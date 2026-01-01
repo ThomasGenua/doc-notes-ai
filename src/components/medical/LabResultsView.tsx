@@ -1,0 +1,271 @@
+import { useEffect, useState } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { 
+  FlaskConical, 
+  Plus, 
+  Search, 
+  TrendingUp, 
+  TrendingDown,
+  AlertTriangle,
+  CheckCircle,
+  Filter
+} from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
+import { format } from "date-fns";
+import { LabResult } from "@/types/medical";
+import { cn } from "@/lib/utils";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+interface LabResultsViewProps {
+  onNewLab: () => void;
+}
+
+const labCategories = [
+  { value: 'all', label: 'All Categories' },
+  { value: 'cbc', label: 'Complete Blood Count' },
+  { value: 'cmp', label: 'Comprehensive Metabolic Panel' },
+  { value: 'lipid', label: 'Lipid Panel' },
+  { value: 'thyroid', label: 'Thyroid' },
+  { value: 'cardiac', label: 'Cardiac Markers' },
+  { value: 'other', label: 'Other' },
+];
+
+export function LabResultsView({ onNewLab }: LabResultsViewProps) {
+  const { user } = useAuth();
+  const [labs, setLabs] = useState<LabResult[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [groupedLabs, setGroupedLabs] = useState<Record<string, LabResult[]>>({});
+
+  useEffect(() => {
+    if (user) {
+      fetchLabs();
+    }
+  }, [user]);
+
+  useEffect(() => {
+    // Group labs by patient
+    const grouped: Record<string, LabResult[]> = {};
+    labs.forEach(lab => {
+      if (!grouped[lab.patientName]) {
+        grouped[lab.patientName] = [];
+      }
+      grouped[lab.patientName].push(lab);
+    });
+    setGroupedLabs(grouped);
+  }, [labs]);
+
+  const fetchLabs = async () => {
+    if (!user) return;
+
+    const { data } = await supabase
+      .from('lab_results')
+      .select('*')
+      .eq('physician_id', user.id)
+      .order('test_date', { ascending: false });
+
+    if (data) {
+      setLabs(data.map(l => ({
+        id: l.id,
+        patientId: l.patient_id || undefined,
+        patientName: l.patient_name,
+        testName: l.test_name,
+        testCategory: l.test_category || undefined,
+        value: l.value ? parseFloat(l.value.toString()) : undefined,
+        unit: l.unit || undefined,
+        referenceRange: l.reference_range || undefined,
+        isAbnormal: l.is_abnormal,
+        testDate: new Date(l.test_date),
+        notes: l.notes || undefined,
+        createdAt: new Date(l.created_at),
+      })));
+    }
+  };
+
+  const filteredLabs = labs.filter(lab => {
+    const matchesSearch = 
+      lab.patientName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      lab.testName.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesCategory = selectedCategory === 'all' || lab.testCategory === selectedCategory;
+    return matchesSearch && matchesCategory;
+  });
+
+  const abnormalCount = labs.filter(l => l.isAbnormal).length;
+  const recentCount = labs.filter(l => {
+    const weekAgo = new Date();
+    weekAgo.setDate(weekAgo.getDate() - 7);
+    return l.testDate >= weekAgo;
+  }).length;
+
+  return (
+    <div className="flex-1 overflow-hidden flex flex-col">
+      {/* Header */}
+      <div className="p-6 border-b border-border">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h1 className="text-2xl font-semibold text-foreground">Lab Results</h1>
+            <p className="text-muted-foreground">Track and monitor patient lab values</p>
+          </div>
+          <Button onClick={onNewLab}>
+            <Plus className="w-4 h-4 mr-2" />
+            Add Lab Result
+          </Button>
+        </div>
+
+        {/* Stats */}
+        <div className="grid grid-cols-3 gap-4 mb-4">
+          <Card>
+            <CardContent className="p-4 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                <FlaskConical className="w-5 h-5 text-primary" />
+              </div>
+              <div>
+                <p className="text-2xl font-bold text-foreground">{labs.length}</p>
+                <p className="text-xs text-muted-foreground">Total Results</p>
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center">
+                <AlertTriangle className="w-5 h-5 text-amber-600" />
+              </div>
+              <div>
+                <p className="text-2xl font-bold text-foreground">{abnormalCount}</p>
+                <p className="text-xs text-muted-foreground">Abnormal Values</p>
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-green-100 dark:bg-green-900/30 flex items-center justify-center">
+                <TrendingUp className="w-5 h-5 text-green-600" />
+              </div>
+              <div>
+                <p className="text-2xl font-bold text-foreground">{recentCount}</p>
+                <p className="text-xs text-muted-foreground">This Week</p>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Filters */}
+        <div className="flex gap-4">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <Input
+              placeholder="Search by patient or test name..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-10"
+            />
+          </div>
+          <Select value={selectedCategory} onValueChange={setSelectedCategory}>
+            <SelectTrigger className="w-[200px]">
+              <Filter className="w-4 h-4 mr-2" />
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {labCategories.map((cat) => (
+                <SelectItem key={cat.value} value={cat.value}>
+                  {cat.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      {/* Labs List */}
+      <div className="flex-1 overflow-auto p-6">
+        {filteredLabs.length === 0 ? (
+          <Card>
+            <CardContent className="p-12 text-center">
+              <FlaskConical className="w-12 h-12 mx-auto text-muted-foreground/50 mb-4" />
+              <h3 className="text-lg font-medium text-foreground mb-1">No lab results</h3>
+              <p className="text-muted-foreground mb-4">
+                {searchQuery ? 'No results match your search' : 'Add your first lab result to get started'}
+              </p>
+              <Button onClick={onNewLab}>
+                <Plus className="w-4 h-4 mr-2" />
+                Add Lab Result
+              </Button>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="space-y-4">
+            {Object.entries(groupedLabs).map(([patientName, patientLabs]) => {
+              const filteredPatientLabs = patientLabs.filter(lab => 
+                filteredLabs.some(fl => fl.id === lab.id)
+              );
+              if (filteredPatientLabs.length === 0) return null;
+
+              return (
+                <Card key={patientName}>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-lg flex items-center gap-2">
+                      {patientName}
+                      <Badge variant="secondary">{filteredPatientLabs.length} results</Badge>
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="divide-y divide-border">
+                      {filteredPatientLabs.map((lab) => (
+                        <div key={lab.id} className="py-3 flex items-center gap-4">
+                          <div className={cn(
+                            "w-10 h-10 rounded-lg flex items-center justify-center",
+                            lab.isAbnormal 
+                              ? "bg-red-100 dark:bg-red-900/30" 
+                              : "bg-green-100 dark:bg-green-900/30"
+                          )}>
+                            {lab.isAbnormal ? (
+                              <AlertTriangle className="w-5 h-5 text-red-600" />
+                            ) : (
+                              <CheckCircle className="w-5 h-5 text-green-600" />
+                            )}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2">
+                              <p className="font-medium text-foreground">{lab.testName}</p>
+                              {lab.testCategory && (
+                                <Badge variant="outline" className="text-xs">
+                                  {lab.testCategory.toUpperCase()}
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="text-sm text-muted-foreground">
+                              {format(lab.testDate, 'MMM d, yyyy')}
+                              {lab.referenceRange && ` • Ref: ${lab.referenceRange}`}
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            <p className={cn(
+                              "text-xl font-bold",
+                              lab.isAbnormal ? "text-red-600" : "text-foreground"
+                            )}>
+                              {lab.value} {lab.unit}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

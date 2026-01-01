@@ -51,4 +51,58 @@ export interface Prescription {
   createdAt: Date;
 }
 
-export type ViewType = 'chat' | 'notes' | 'note-detail' | 'patients' | 'patient-detail' | 'prescriptions' | 'prescription-form';
+export interface Appointment {
+  id: string;
+  patientId?: string;
+  patientName: string;
+  appointmentType: 'new-patient' | 'follow-up' | 'urgent' | 'telehealth' | 'annual-physical';
+  scheduledAt: Date;
+  durationMinutes: number;
+  status: 'scheduled' | 'confirmed' | 'completed' | 'cancelled' | 'no-show';
+  notes?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface NoteTemplate {
+  id: string;
+  name: string;
+  templateType: 'general' | 'annual-physical' | 'acute-visit' | 'follow-up' | 'telehealth';
+  subjective?: string;
+  objective?: string;
+  assessment?: string;
+  plan?: string;
+  isDefault: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface LabResult {
+  id: string;
+  patientId?: string;
+  patientName: string;
+  testName: string;
+  testCategory?: string;
+  value?: number;
+  unit?: string;
+  referenceRange?: string;
+  isAbnormal: boolean;
+  testDate: Date;
+  notes?: string;
+  createdAt: Date;
+}
+
+export type ViewType = 
+  | 'dashboard' 
+  | 'chat' 
+  | 'notes' 
+  | 'note-detail' 
+  | 'patients' 
+  | 'patient-detail' 
+  | 'prescriptions' 
+  | 'prescription-form'
+  | 'appointments'
+  | 'appointment-form'
+  | 'labs'
+  | 'lab-form'
+  | 'calculators';

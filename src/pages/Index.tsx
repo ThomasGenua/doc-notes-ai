@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect } from "react";
 import { Navigate } from "react-router-dom";
 import { Sidebar } from "@/components/medical/Sidebar";
+import { DashboardView } from "@/components/medical/DashboardView";
 import { ChatView } from "@/components/medical/ChatView";
 import { NotesListView } from "@/components/medical/NotesListView";
 import { NoteDetailView } from "@/components/medical/NoteDetailView";
@@ -8,7 +9,12 @@ import { PatientsListView } from "@/components/medical/PatientsListView";
 import { PatientDetailView } from "@/components/medical/PatientDetailView";
 import { PrescriptionsListView } from "@/components/medical/PrescriptionsListView";
 import { PrescriptionFormView } from "@/components/medical/PrescriptionFormView";
-import { PatientNote, Patient, ViewType } from "@/types/medical";
+import { AppointmentsListView } from "@/components/medical/AppointmentsListView";
+import { AppointmentFormView } from "@/components/medical/AppointmentFormView";
+import { LabResultsView } from "@/components/medical/LabResultsView";
+import { LabFormView } from "@/components/medical/LabFormView";
+import { CalculatorsView } from "@/components/medical/CalculatorsView";
+import { PatientNote, Patient, ViewType, Appointment } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
 import { useMedicalChat } from "@/hooks/useMedicalChat";
 import { supabase } from "@/integrations/supabase/client";
@@ -17,13 +23,15 @@ import { Loader2 } from "lucide-react";
 export default function Index() {
   const { user, loading: authLoading } = useAuth();
   const { messages, isLoading, error, sendMessage, clearMessages } = useMedicalChat();
-  const [currentView, setCurrentView] = useState<ViewType>("chat");
+  const [currentView, setCurrentView] = useState<ViewType>("dashboard");
   const [notes, setNotes] = useState<PatientNote[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [selectedNote, setSelectedNote] = useState<PatientNote | null>(null);
   const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
+  const [selectedAppointment, setSelectedAppointment] = useState<Appointment | null>(null);
   const [isNewNote, setIsNewNote] = useState(false);
   const [isNewPatient, setIsNewPatient] = useState(false);
+  const [isNewAppointment, setIsNewAppointment] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -160,6 +168,32 @@ export default function Index() {
     setCurrentView("prescriptions");
   }, []);
 
+  const handleNewAppointment = useCallback(() => {
+    setSelectedAppointment(null);
+    setIsNewAppointment(true);
+    setCurrentView("appointment-form");
+  }, []);
+
+  const handleSelectAppointment = useCallback((appointment: Appointment) => {
+    setSelectedAppointment(appointment);
+    setIsNewAppointment(false);
+    setCurrentView("appointment-form");
+  }, []);
+
+  const handleBackFromAppointment = useCallback(() => {
+    setSelectedAppointment(null);
+    setIsNewAppointment(false);
+    setCurrentView("appointments");
+  }, []);
+
+  const handleNewLab = useCallback(() => {
+    setCurrentView("lab-form");
+  }, []);
+
+  const handleBackFromLab = useCallback(() => {
+    setCurrentView("labs");
+  }, []);
+
   if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
@@ -181,8 +215,17 @@ export default function Index() {
         onNewChat={handleNewChat}
       />
       <main className="flex-1 flex flex-col overflow-hidden">
+        {currentView === "dashboard" && (
+          <DashboardView onNavigate={setCurrentView} onNewNote={handleNewNote} onNewAppointment={handleNewAppointment} />
+        )}
         {currentView === "chat" && (
           <ChatView messages={messages} onSendMessage={sendMessage} isLoading={isLoading} error={error} />
+        )}
+        {currentView === "appointments" && (
+          <AppointmentsListView onNewAppointment={handleNewAppointment} onSelectAppointment={handleSelectAppointment} />
+        )}
+        {currentView === "appointment-form" && (
+          <AppointmentFormView appointment={selectedAppointment} patients={patients} onBack={handleBackFromAppointment} isNew={isNewAppointment} />
         )}
         {currentView === "notes" && (
           <NotesListView notes={notes} onSelectNote={handleSelectNote} />
@@ -201,6 +244,15 @@ export default function Index() {
         )}
         {currentView === "prescription-form" && (
           <PrescriptionFormView onBack={handleBackFromPrescription} patients={patients} />
+        )}
+        {currentView === "labs" && (
+          <LabResultsView onNewLab={handleNewLab} />
+        )}
+        {currentView === "lab-form" && (
+          <LabFormView patients={patients} onBack={handleBackFromLab} />
+        )}
+        {currentView === "calculators" && (
+          <CalculatorsView />
         )}
       </main>
     </div>

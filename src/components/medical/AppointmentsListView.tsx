@@ -1,0 +1,280 @@
+import { useEffect, useState } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { 
+  Calendar, 
+  Plus, 
+  Clock, 
+  User,
+  Phone,
+  Video,
+  AlertCircle,
+  CheckCircle,
+  XCircle,
+  ChevronLeft,
+  ChevronRight
+} from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
+import { format, startOfWeek, endOfWeek, addWeeks, subWeeks, isSameDay, parseISO } from "date-fns";
+import { Appointment } from "@/types/medical";
+import { cn } from "@/lib/utils";
+
+interface AppointmentsListViewProps {
+  onNewAppointment: () => void;
+  onSelectAppointment: (appointment: Appointment) => void;
+}
+
+export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: AppointmentsListViewProps) {
+  const { user } = useAuth();
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [currentWeek, setCurrentWeek] = useState(new Date());
+  const [selectedDate, setSelectedDate] = useState<Date | null>(new Date());
+
+  useEffect(() => {
+    if (user) {
+      fetchAppointments();
+    }
+  }, [user, currentWeek]);
+
+  const fetchAppointments = async () => {
+    if (!user) return;
+
+    const weekStart = startOfWeek(currentWeek, { weekStartsOn: 1 });
+    const weekEnd = endOfWeek(currentWeek, { weekStartsOn: 1 });
+
+    const { data } = await supabase
+      .from('appointments')
+      .select('*')
+      .eq('physician_id', user.id)
+      .gte('scheduled_at', weekStart.toISOString())
+      .lte('scheduled_at', weekEnd.toISOString())
+      .order('scheduled_at', { ascending: true });
+
+    if (data) {
+      setAppointments(data.map(a => ({
+        id: a.id,
+        patientId: a.patient_id || undefined,
+        patientName: a.patient_name,
+        appointmentType: a.appointment_type as Appointment['appointmentType'],
+        scheduledAt: new Date(a.scheduled_at),
+        durationMinutes: a.duration_minutes,
+        status: a.status as Appointment['status'],
+        notes: a.notes || undefined,
+        createdAt: new Date(a.created_at),
+        updatedAt: new Date(a.updated_at),
+      })));
+    }
+  };
+
+  const handleStatusChange = async (appointmentId: string, newStatus: Appointment['status']) => {
+    await supabase
+      .from('appointments')
+      .update({ status: newStatus })
+      .eq('id', appointmentId);
+    fetchAppointments();
+  };
+
+  const weekDays = Array.from({ length: 7 }, (_, i) => {
+    const weekStart = startOfWeek(currentWeek, { weekStartsOn: 1 });
+    const day = new Date(weekStart);
+    day.setDate(weekStart.getDate() + i);
+    return day;
+  });
+
+  const filteredAppointments = selectedDate
+    ? appointments.filter(a => isSameDay(a.scheduledAt, selectedDate))
+    : appointments;
+
+  const getTypeIcon = (type: Appointment['appointmentType']) => {
+    switch (type) {
+      case 'telehealth': return Video;
+      case 'urgent': return AlertCircle;
+      case 'new-patient': return User;
+      default: return Calendar;
+    }
+  };
+
+  const getStatusBadge = (status: Appointment['status']) => {
+    const variants: Record<string, { color: string; icon: typeof CheckCircle }> = {
+      scheduled: { color: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400', icon: Clock },
+      confirmed: { color: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400', icon: CheckCircle },
+      completed: { color: 'bg-muted text-muted-foreground', icon: CheckCircle },
+      cancelled: { color: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400', icon: XCircle },
+      'no-show': { color: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400', icon: AlertCircle },
+    };
+    const { color, icon: Icon } = variants[status] || variants.scheduled;
+    return (
+      <span className={cn("inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium", color)}>
+        <Icon className="w-3 h-3" />
+        {status.replace('-', ' ')}
+      </span>
+    );
+  };
+
+  const getAppointmentCountForDay = (day: Date) => {
+    return appointments.filter(a => isSameDay(a.scheduledAt, day)).length;
+  };
+
+  return (
+    <div className="flex-1 overflow-hidden flex flex-col">
+      {/* Header */}
+      <div className="p-6 border-b border-border">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold text-foreground">Appointments</h1>
+            <p className="text-muted-foreground">Manage your schedule</p>
+          </div>
+          <Button onClick={onNewAppointment}>
+            <Plus className="w-4 h-4 mr-2" />
+            New Appointment
+          </Button>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-auto p-6">
+        {/* Week Navigation */}
+        <Card className="mb-6">
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between mb-4">
+              <Button variant="ghost" size="icon" onClick={() => setCurrentWeek(subWeeks(currentWeek, 1))}>
+                <ChevronLeft className="w-5 h-5" />
+              </Button>
+              <h2 className="text-lg font-medium">
+                {format(startOfWeek(currentWeek, { weekStartsOn: 1 }), 'MMM d')} - {format(endOfWeek(currentWeek, { weekStartsOn: 1 }), 'MMM d, yyyy')}
+              </h2>
+              <Button variant="ghost" size="icon" onClick={() => setCurrentWeek(addWeeks(currentWeek, 1))}>
+                <ChevronRight className="w-5 h-5" />
+              </Button>
+            </div>
+
+            <div className="grid grid-cols-7 gap-2">
+              {weekDays.map((day) => {
+                const count = getAppointmentCountForDay(day);
+                const isSelected = selectedDate && isSameDay(day, selectedDate);
+                const isToday = isSameDay(day, new Date());
+
+                return (
+                  <button
+                    key={day.toISOString()}
+                    onClick={() => setSelectedDate(isSelected ? null : day)}
+                    className={cn(
+                      "p-3 rounded-lg text-center transition-all",
+                      isSelected
+                        ? "bg-primary text-primary-foreground"
+                        : isToday
+                        ? "bg-accent text-accent-foreground"
+                        : "hover:bg-muted"
+                    )}
+                  >
+                    <p className="text-xs font-medium opacity-70">{format(day, 'EEE')}</p>
+                    <p className="text-lg font-semibold">{format(day, 'd')}</p>
+                    {count > 0 && (
+                      <div className={cn(
+                        "mt-1 text-xs rounded-full px-2 py-0.5",
+                        isSelected ? "bg-primary-foreground/20" : "bg-primary/10 text-primary"
+                      )}>
+                        {count}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Appointments List */}
+        <div className="space-y-3">
+          {filteredAppointments.length === 0 ? (
+            <Card>
+              <CardContent className="p-12 text-center">
+                <Calendar className="w-12 h-12 mx-auto text-muted-foreground/50 mb-4" />
+                <h3 className="text-lg font-medium text-foreground mb-1">No appointments</h3>
+                <p className="text-muted-foreground mb-4">
+                  {selectedDate ? `No appointments on ${format(selectedDate, 'MMMM d')}` : 'No appointments this week'}
+                </p>
+                <Button onClick={onNewAppointment}>
+                  <Plus className="w-4 h-4 mr-2" />
+                  Schedule Appointment
+                </Button>
+              </CardContent>
+            </Card>
+          ) : (
+            filteredAppointments.map((appointment) => {
+              const TypeIcon = getTypeIcon(appointment.appointmentType);
+              return (
+                <Card 
+                  key={appointment.id} 
+                  className="cursor-pointer hover:shadow-md transition-shadow"
+                  onClick={() => onSelectAppointment(appointment)}
+                >
+                  <CardContent className="p-4">
+                    <div className="flex items-center gap-4">
+                      <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center">
+                        <TypeIcon className="w-6 h-6 text-primary" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 mb-1">
+                          <h3 className="font-medium text-foreground">{appointment.patientName}</h3>
+                          {getStatusBadge(appointment.status)}
+                        </div>
+                        <div className="flex items-center gap-4 text-sm text-muted-foreground">
+                          <span className="flex items-center gap-1">
+                            <Clock className="w-4 h-4" />
+                            {format(appointment.scheduledAt, 'h:mm a')}
+                          </span>
+                          <span>{appointment.durationMinutes} min</span>
+                          <span className="capitalize">{appointment.appointmentType.replace('-', ' ')}</span>
+                        </div>
+                      </div>
+                      <div className="flex gap-2">
+                        {appointment.status === 'scheduled' && (
+                          <>
+                            <Button 
+                              size="sm" 
+                              variant="outline"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleStatusChange(appointment.id, 'confirmed');
+                              }}
+                            >
+                              Confirm
+                            </Button>
+                            <Button 
+                              size="sm" 
+                              variant="ghost"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleStatusChange(appointment.id, 'cancelled');
+                              }}
+                            >
+                              Cancel
+                            </Button>
+                          </>
+                        )}
+                        {appointment.status === 'confirmed' && (
+                          <Button 
+                            size="sm" 
+                            variant="medical"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleStatusChange(appointment.id, 'completed');
+                            }}
+                          >
+                            Complete
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
