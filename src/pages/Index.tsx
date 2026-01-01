@@ -14,6 +14,13 @@ import { AppointmentFormView } from "@/components/medical/AppointmentFormView";
 import { LabResultsView } from "@/components/medical/LabResultsView";
 import { LabFormView } from "@/components/medical/LabFormView";
 import { CalculatorsView } from "@/components/medical/CalculatorsView";
+import { VitalsView } from "@/components/medical/VitalsView";
+import { VitalsFormView } from "@/components/medical/VitalsFormView";
+import { CodeLookupView } from "@/components/medical/CodeLookupView";
+import { DrugInteractionView } from "@/components/medical/DrugInteractionView";
+import { ReferralLetterView } from "@/components/medical/ReferralLetterView";
+import { ProfileSettingsView } from "@/components/medical/ProfileSettingsView";
+import { GlobalSearch } from "@/components/medical/GlobalSearch";
 import { PatientNote, Patient, ViewType, Appointment } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
 import { useMedicalChat } from "@/hooks/useMedicalChat";
@@ -194,6 +201,31 @@ export default function Index() {
     setCurrentView("labs");
   }, []);
 
+  const handleNewVitals = useCallback(() => {
+    setCurrentView("vitals-form");
+  }, []);
+
+  const handleBackFromVitals = useCallback(() => {
+    setCurrentView("vitals");
+  }, []);
+
+  const handleGlobalSearch = useCallback((view: ViewType, id?: string) => {
+    if (id) {
+      // Handle navigation with ID for specific items
+      if (view === 'patient-detail') {
+        const patient = patients.find(p => p.id === id);
+        if (patient) handleSelectPatient(patient);
+      } else if (view === 'note-detail') {
+        const note = notes.find(n => n.id === id);
+        if (note) handleSelectNote(note);
+      } else {
+        setCurrentView(view);
+      }
+    } else {
+      setCurrentView(view);
+    }
+  }, [patients, notes, handleSelectPatient, handleSelectNote]);
+
   if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
@@ -208,6 +240,7 @@ export default function Index() {
 
   return (
     <div className="flex h-screen bg-background">
+      <GlobalSearch onNavigate={handleGlobalSearch} />
       <Sidebar
         currentView={currentView}
         onViewChange={setCurrentView}
@@ -253,6 +286,24 @@ export default function Index() {
         )}
         {currentView === "calculators" && (
           <CalculatorsView />
+        )}
+        {currentView === "vitals" && (
+          <VitalsView onNewVitals={handleNewVitals} />
+        )}
+        {currentView === "vitals-form" && (
+          <VitalsFormView patients={patients} onBack={handleBackFromVitals} />
+        )}
+        {currentView === "code-lookup" && (
+          <CodeLookupView />
+        )}
+        {currentView === "drug-interactions" && (
+          <DrugInteractionView />
+        )}
+        {currentView === "referral-letter" && (
+          <ReferralLetterView />
+        )}
+        {currentView === "settings" && (
+          <ProfileSettingsView />
         )}
       </main>
     </div>

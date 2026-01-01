@@ -5,6 +5,13 @@ export interface ChatMessage {
   timestamp: Date;
 }
 
+export interface ChatConversation {
+  id: string;
+  title: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export interface PatientNote {
   id: string;
   patientId?: string;
@@ -92,6 +99,24 @@ export interface LabResult {
   createdAt: Date;
 }
 
+export interface Vitals {
+  id: string;
+  patientId?: string;
+  patientName: string;
+  bloodPressureSystolic?: number;
+  bloodPressureDiastolic?: number;
+  heartRate?: number;
+  temperature?: number;
+  weight?: number;
+  height?: number;
+  oxygenSaturation?: number;
+  respiratoryRate?: number;
+  recordedAt: Date;
+  notes?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export type ViewType = 
   | 'dashboard' 
   | 'chat' 
@@ -105,4 +130,10 @@ export type ViewType =
   | 'appointment-form'
   | 'labs'
   | 'lab-form'
-  | 'calculators';
+  | 'calculators'
+  | 'vitals'
+  | 'vitals-form'
+  | 'code-lookup'
+  | 'drug-interactions'
+  | 'referral-letter'
+  | 'settings';
