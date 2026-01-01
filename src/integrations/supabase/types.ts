@@ -14,6 +14,56 @@ export type Database = {
   }
   public: {
     Tables: {
+      appointments: {
+        Row: {
+          appointment_type: string
+          created_at: string
+          duration_minutes: number
+          id: string
+          notes: string | null
+          patient_id: string | null
+          patient_name: string
+          physician_id: string
+          scheduled_at: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          appointment_type?: string
+          created_at?: string
+          duration_minutes?: number
+          id?: string
+          notes?: string | null
+          patient_id?: string | null
+          patient_name: string
+          physician_id: string
+          scheduled_at: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          appointment_type?: string
+          created_at?: string
+          duration_minutes?: number
+          id?: string
+          notes?: string | null
+          patient_id?: string | null
+          patient_name?: string
+          physician_id?: string
+          scheduled_at?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "appointments_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       chat_conversations: {
         Row: {
           created_at: string
@@ -69,6 +119,104 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      lab_results: {
+        Row: {
+          created_at: string
+          id: string
+          is_abnormal: boolean
+          notes: string | null
+          patient_id: string | null
+          patient_name: string
+          physician_id: string
+          reference_range: string | null
+          test_category: string | null
+          test_date: string
+          test_name: string
+          unit: string | null
+          value: number | null
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          is_abnormal?: boolean
+          notes?: string | null
+          patient_id?: string | null
+          patient_name: string
+          physician_id: string
+          reference_range?: string | null
+          test_category?: string | null
+          test_date: string
+          test_name: string
+          unit?: string | null
+          value?: number | null
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          is_abnormal?: boolean
+          notes?: string | null
+          patient_id?: string | null
+          patient_name?: string
+          physician_id?: string
+          reference_range?: string | null
+          test_category?: string | null
+          test_date?: string
+          test_name?: string
+          unit?: string | null
+          value?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lab_results_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      note_templates: {
+        Row: {
+          assessment: string | null
+          created_at: string
+          id: string
+          is_default: boolean
+          name: string
+          objective: string | null
+          physician_id: string
+          plan: string | null
+          subjective: string | null
+          template_type: string
+          updated_at: string
+        }
+        Insert: {
+          assessment?: string | null
+          created_at?: string
+          id?: string
+          is_default?: boolean
+          name: string
+          objective?: string | null
+          physician_id: string
+          plan?: string | null
+          subjective?: string | null
+          template_type?: string
+          updated_at?: string
+        }
+        Update: {
+          assessment?: string | null
+          created_at?: string
+          id?: string
+          is_default?: boolean
+          name?: string
+          objective?: string | null
+          physician_id?: string
+          plan?: string | null
+          subjective?: string | null
+          template_type?: string
+          updated_at?: string
+        }
+        Relationships: []
       }
       patient_notes: {
         Row: {

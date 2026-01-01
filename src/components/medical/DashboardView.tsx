@@ -1,0 +1,338 @@
+import { useEffect, useState } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { 
+  Calendar, 
+  FileText, 
+  Users, 
+  Pill, 
+  Plus, 
+  Clock, 
+  TrendingUp,
+  Activity,
+  AlertCircle
+} from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
+import { format } from "date-fns";
+import { ViewType } from "@/types/medical";
+
+interface DashboardViewProps {
+  onNavigate: (view: ViewType) => void;
+  onNewNote: () => void;
+  onNewAppointment: () => void;
+}
+
+interface DashboardStats {
+  todayAppointments: number;
+  totalPatients: number;
+  pendingNotes: number;
+  recentPrescriptions: number;
+}
+
+interface RecentActivity {
+  id: string;
+  type: 'appointment' | 'note' | 'prescription' | 'patient';
+  title: string;
+  subtitle: string;
+  timestamp: Date;
+}
+
+export function DashboardView({ onNavigate, onNewNote, onNewAppointment }: DashboardViewProps) {
+  const { user } = useAuth();
+  const [stats, setStats] = useState<DashboardStats>({
+    todayAppointments: 0,
+    totalPatients: 0,
+    pendingNotes: 0,
+    recentPrescriptions: 0,
+  });
+  const [recentActivity, setRecentActivity] = useState<RecentActivity[]>([]);
+  const [upcomingAppointments, setUpcomingAppointments] = useState<any[]>([]);
+
+  useEffect(() => {
+    if (user) {
+      fetchDashboardData();
+    }
+  }, [user]);
+
+  const fetchDashboardData = async () => {
+    if (!user) return;
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const tomorrow = new Date(today);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+
+    // Fetch today's appointments
+    const { data: todayAppts } = await supabase
+      .from('appointments')
+      .select('*')
+      .eq('physician_id', user.id)
+      .gte('scheduled_at', today.toISOString())
+      .lt('scheduled_at', tomorrow.toISOString());
+
+    // Fetch upcoming appointments (next 5)
+    const { data: upcoming } = await supabase
+      .from('appointments')
+      .select('*')
+      .eq('physician_id', user.id)
+      .gte('scheduled_at', new Date().toISOString())
+      .order('scheduled_at', { ascending: true })
+      .limit(5);
+
+    // Fetch total patients
+    const { count: patientCount } = await supabase
+      .from('patients')
+      .select('*', { count: 'exact', head: true })
+      .eq('physician_id', user.id);
+
+    // Fetch recent notes count (last 7 days)
+    const weekAgo = new Date();
+    weekAgo.setDate(weekAgo.getDate() - 7);
+    const { count: notesCount } = await supabase
+      .from('patient_notes')
+      .select('*', { count: 'exact', head: true })
+      .eq('physician_id', user.id)
+      .gte('created_at', weekAgo.toISOString());
+
+    // Fetch recent prescriptions (last 30 days)
+    const monthAgo = new Date();
+    monthAgo.setDate(monthAgo.getDate() - 30);
+    const { count: rxCount } = await supabase
+      .from('prescriptions')
+      .select('*', { count: 'exact', head: true })
+      .eq('physician_id', user.id)
+      .gte('created_at', monthAgo.toISOString());
+
+    setStats({
+      todayAppointments: todayAppts?.length || 0,
+      totalPatients: patientCount || 0,
+      pendingNotes: notesCount || 0,
+      recentPrescriptions: rxCount || 0,
+    });
+
+    setUpcomingAppointments(upcoming || []);
+
+    // Build recent activity
+    const activities: RecentActivity[] = [];
+    
+    const { data: recentNotes } = await supabase
+      .from('patient_notes')
+      .select('id, patient_name, updated_at')
+      .eq('physician_id', user.id)
+      .order('updated_at', { ascending: false })
+      .limit(3);
+
+    recentNotes?.forEach(note => {
+      activities.push({
+        id: note.id,
+        type: 'note',
+        title: 'Note updated',
+        subtitle: note.patient_name,
+        timestamp: new Date(note.updated_at),
+      });
+    });
+
+    const { data: recentRx } = await supabase
+      .from('prescriptions')
+      .select('id, patient_name, medication_name, created_at')
+      .eq('physician_id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(3);
+
+    recentRx?.forEach(rx => {
+      activities.push({
+        id: rx.id,
+        type: 'prescription',
+        title: rx.medication_name,
+        subtitle: rx.patient_name,
+        timestamp: new Date(rx.created_at),
+      });
+    });
+
+    activities.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+    setRecentActivity(activities.slice(0, 5));
+  };
+
+  const statCards = [
+    {
+      title: "Today's Appointments",
+      value: stats.todayAppointments,
+      icon: Calendar,
+      color: "text-primary",
+      bgColor: "bg-primary/10",
+      onClick: () => onNavigate('appointments'),
+    },
+    {
+      title: "Total Patients",
+      value: stats.totalPatients,
+      icon: Users,
+      color: "text-blue-600",
+      bgColor: "bg-blue-100 dark:bg-blue-900/30",
+      onClick: () => onNavigate('patients'),
+    },
+    {
+      title: "Notes This Week",
+      value: stats.pendingNotes,
+      icon: FileText,
+      color: "text-amber-600",
+      bgColor: "bg-amber-100 dark:bg-amber-900/30",
+      onClick: () => onNavigate('notes'),
+    },
+    {
+      title: "Prescriptions (30d)",
+      value: stats.recentPrescriptions,
+      icon: Pill,
+      color: "text-purple-600",
+      bgColor: "bg-purple-100 dark:bg-purple-900/30",
+      onClick: () => onNavigate('prescriptions'),
+    },
+  ];
+
+  const quickActions = [
+    { label: "New Appointment", icon: Calendar, onClick: onNewAppointment },
+    { label: "New Note", icon: FileText, onClick: onNewNote },
+    { label: "AI Assistant", icon: Activity, onClick: () => onNavigate('chat') },
+    { label: "Calculators", icon: TrendingUp, onClick: () => onNavigate('calculators') },
+  ];
+
+  const getActivityIcon = (type: string) => {
+    switch (type) {
+      case 'appointment': return Calendar;
+      case 'note': return FileText;
+      case 'prescription': return Pill;
+      case 'patient': return Users;
+      default: return Activity;
+    }
+  };
+
+  return (
+    <div className="flex-1 overflow-auto p-6 space-y-6">
+      {/* Header */}
+      <div>
+        <h1 className="text-2xl font-semibold text-foreground">Dashboard</h1>
+        <p className="text-muted-foreground">Welcome back, Dr. {user?.user_metadata?.full_name || user?.email?.split('@')[0]}</p>
+      </div>
+
+      {/* Stats Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        {statCards.map((stat) => (
+          <Card 
+            key={stat.title} 
+            className="cursor-pointer hover:shadow-md transition-shadow"
+            onClick={stat.onClick}
+          >
+            <CardContent className="p-6">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm text-muted-foreground">{stat.title}</p>
+                  <p className="text-3xl font-bold text-foreground mt-1">{stat.value}</p>
+                </div>
+                <div className={`w-12 h-12 rounded-xl ${stat.bgColor} flex items-center justify-center`}>
+                  <stat.icon className={`w-6 h-6 ${stat.color}`} />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Quick Actions */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">Quick Actions</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {quickActions.map((action) => (
+              <Button
+                key={action.label}
+                variant="outline"
+                className="w-full justify-start"
+                onClick={action.onClick}
+              >
+                <action.icon className="w-4 h-4 mr-3" />
+                {action.label}
+              </Button>
+            ))}
+          </CardContent>
+        </Card>
+
+        {/* Upcoming Appointments */}
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between">
+            <CardTitle className="text-lg">Upcoming Appointments</CardTitle>
+            <Button variant="ghost" size="sm" onClick={() => onNavigate('appointments')}>
+              View all
+            </Button>
+          </CardHeader>
+          <CardContent>
+            {upcomingAppointments.length === 0 ? (
+              <div className="text-center py-6 text-muted-foreground">
+                <Calendar className="w-8 h-8 mx-auto mb-2 opacity-50" />
+                <p className="text-sm">No upcoming appointments</p>
+                <Button variant="link" size="sm" onClick={onNewAppointment}>
+                  Schedule one now
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {upcomingAppointments.map((appt) => (
+                  <div key={appt.id} className="flex items-center gap-3 p-3 rounded-lg bg-muted/50">
+                    <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                      <Clock className="w-5 h-5 text-primary" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium text-foreground truncate">{appt.patient_name}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {format(new Date(appt.scheduled_at), 'MMM d, h:mm a')}
+                      </p>
+                    </div>
+                    <span className="text-xs px-2 py-1 rounded-full bg-accent text-accent-foreground capitalize">
+                      {appt.appointment_type.replace('-', ' ')}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Recent Activity */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">Recent Activity</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {recentActivity.length === 0 ? (
+              <div className="text-center py-6 text-muted-foreground">
+                <Activity className="w-8 h-8 mx-auto mb-2 opacity-50" />
+                <p className="text-sm">No recent activity</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {recentActivity.map((activity) => {
+                  const Icon = getActivityIcon(activity.type);
+                  return (
+                    <div key={activity.id} className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-lg bg-muted flex items-center justify-center">
+                        <Icon className="w-4 h-4 text-muted-foreground" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium text-foreground truncate">{activity.title}</p>
+                        <p className="text-xs text-muted-foreground">{activity.subtitle}</p>
+                      </div>
+                      <span className="text-xs text-muted-foreground">
+                        {format(activity.timestamp, 'MMM d')}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}

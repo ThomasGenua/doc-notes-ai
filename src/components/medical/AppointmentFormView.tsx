@@ -1,0 +1,271 @@
+import { useState } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Calendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ArrowLeft, Calendar as CalendarIcon, Clock, Save } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
+import { format } from "date-fns";
+import { cn } from "@/lib/utils";
+import { toast } from "sonner";
+import { Appointment, Patient } from "@/types/medical";
+
+interface AppointmentFormViewProps {
+  appointment?: Appointment | null;
+  patients: Patient[];
+  onBack: () => void;
+  isNew?: boolean;
+}
+
+const appointmentTypes = [
+  { value: 'new-patient', label: 'New Patient' },
+  { value: 'follow-up', label: 'Follow-up' },
+  { value: 'urgent', label: 'Urgent' },
+  { value: 'telehealth', label: 'Telehealth' },
+  { value: 'annual-physical', label: 'Annual Physical' },
+];
+
+const durations = [
+  { value: 15, label: '15 minutes' },
+  { value: 30, label: '30 minutes' },
+  { value: 45, label: '45 minutes' },
+  { value: 60, label: '1 hour' },
+  { value: 90, label: '1.5 hours' },
+];
+
+const timeSlots = Array.from({ length: 20 }, (_, i) => {
+  const hour = Math.floor(i / 2) + 8; // Start at 8 AM
+  const minute = (i % 2) * 30;
+  const time = `${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}`;
+  const label = format(new Date(2000, 0, 1, hour, minute), 'h:mm a');
+  return { value: time, label };
+});
+
+export function AppointmentFormView({ appointment, patients, onBack, isNew = true }: AppointmentFormViewProps) {
+  const { user } = useAuth();
+  const [loading, setLoading] = useState(false);
+  const [selectedDate, setSelectedDate] = useState<Date | undefined>(
+    appointment?.scheduledAt || undefined
+  );
+  const [selectedTime, setSelectedTime] = useState(
+    appointment?.scheduledAt ? format(appointment.scheduledAt, 'HH:mm') : '09:00'
+  );
+  const [formData, setFormData] = useState({
+    patientId: appointment?.patientId || '',
+    patientName: appointment?.patientName || '',
+    appointmentType: appointment?.appointmentType || 'follow-up',
+    durationMinutes: appointment?.durationMinutes || 30,
+    notes: appointment?.notes || '',
+  });
+
+  const handlePatientSelect = (patientId: string) => {
+    const patient = patients.find(p => p.id === patientId);
+    if (patient) {
+      setFormData({
+        ...formData,
+        patientId,
+        patientName: `${patient.firstName} ${patient.lastName}`,
+      });
+    }
+  };
+
+  const handleSave = async () => {
+    if (!user || !selectedDate || !formData.patientName) {
+      toast.error('Please fill in all required fields');
+      return;
+    }
+
+    setLoading(true);
+
+    const [hours, minutes] = selectedTime.split(':').map(Number);
+    const scheduledAt = new Date(selectedDate);
+    scheduledAt.setHours(hours, minutes, 0, 0);
+
+    const appointmentData = {
+      physician_id: user.id,
+      patient_id: formData.patientId || null,
+      patient_name: formData.patientName,
+      appointment_type: formData.appointmentType,
+      scheduled_at: scheduledAt.toISOString(),
+      duration_minutes: formData.durationMinutes,
+      notes: formData.notes || null,
+    };
+
+    try {
+      if (isNew) {
+        await supabase.from('appointments').insert(appointmentData);
+        toast.success('Appointment scheduled');
+      } else if (appointment) {
+        await supabase.from('appointments').update(appointmentData).eq('id', appointment.id);
+        toast.success('Appointment updated');
+      }
+      onBack();
+    } catch (error) {
+      toast.error('Failed to save appointment');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="flex-1 overflow-auto">
+      <div className="p-6 border-b border-border">
+        <div className="flex items-center gap-4">
+          <Button variant="ghost" size="icon" onClick={onBack}>
+            <ArrowLeft className="w-5 h-5" />
+          </Button>
+          <div>
+            <h1 className="text-2xl font-semibold text-foreground">
+              {isNew ? 'New Appointment' : 'Edit Appointment'}
+            </h1>
+            <p className="text-muted-foreground">Schedule a patient visit</p>
+          </div>
+        </div>
+      </div>
+
+      <div className="p-6 max-w-2xl">
+        <Card>
+          <CardContent className="p-6 space-y-6">
+            {/* Patient Selection */}
+            <div className="space-y-2">
+              <Label>Patient</Label>
+              {patients.length > 0 ? (
+                <Select value={formData.patientId} onValueChange={handlePatientSelect}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select a patient" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {patients.map((patient) => (
+                      <SelectItem key={patient.id} value={patient.id}>
+                        {patient.firstName} {patient.lastName}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <Input
+                  placeholder="Patient name"
+                  value={formData.patientName}
+                  onChange={(e) => setFormData({ ...formData, patientName: e.target.value })}
+                />
+              )}
+            </div>
+
+            {/* Date Selection */}
+            <div className="space-y-2">
+              <Label>Date</Label>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button
+                    variant="outline"
+                    className={cn(
+                      "w-full justify-start text-left font-normal",
+                      !selectedDate && "text-muted-foreground"
+                    )}
+                  >
+                    <CalendarIcon className="mr-2 h-4 w-4" />
+                    {selectedDate ? format(selectedDate, "PPP") : "Pick a date"}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0" align="start">
+                  <Calendar
+                    mode="single"
+                    selected={selectedDate}
+                    onSelect={setSelectedDate}
+                    disabled={(date) => date < new Date()}
+                    initialFocus
+                    className="pointer-events-auto"
+                  />
+                </PopoverContent>
+              </Popover>
+            </div>
+
+            {/* Time Selection */}
+            <div className="space-y-2">
+              <Label>Time</Label>
+              <Select value={selectedTime} onValueChange={setSelectedTime}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {timeSlots.map((slot) => (
+                    <SelectItem key={slot.value} value={slot.value}>
+                      {slot.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Appointment Type */}
+            <div className="space-y-2">
+              <Label>Appointment Type</Label>
+              <Select 
+                value={formData.appointmentType} 
+                onValueChange={(value) => setFormData({ ...formData, appointmentType: value as any })}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {appointmentTypes.map((type) => (
+                    <SelectItem key={type.value} value={type.value}>
+                      {type.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Duration */}
+            <div className="space-y-2">
+              <Label>Duration</Label>
+              <Select 
+                value={formData.durationMinutes.toString()} 
+                onValueChange={(value) => setFormData({ ...formData, durationMinutes: parseInt(value) })}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {durations.map((duration) => (
+                    <SelectItem key={duration.value} value={duration.value.toString()}>
+                      {duration.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Notes */}
+            <div className="space-y-2">
+              <Label>Notes (Optional)</Label>
+              <Textarea
+                placeholder="Add any notes about this appointment..."
+                value={formData.notes}
+                onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                rows={3}
+              />
+            </div>
+
+            {/* Actions */}
+            <div className="flex gap-3 pt-4">
+              <Button variant="outline" onClick={onBack} className="flex-1">
+                Cancel
+              </Button>
+              <Button onClick={handleSave} disabled={loading} className="flex-1">
+                <Save className="w-4 h-4 mr-2" />
+                {isNew ? 'Schedule' : 'Save Changes'}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
