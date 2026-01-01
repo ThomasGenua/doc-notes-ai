@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react';
-import { Search, Plus, Pill, Calendar, User } from 'lucide-react';
+import { Search, Plus, Pill, Calendar, User, FileDown } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Prescription } from '@/types/medical';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
+import { generatePrescriptionPdf } from '@/utils/pdfGenerator';
+import { useToast } from '@/hooks/use-toast';
 
 interface PrescriptionsListViewProps {
   onNewPrescription: () => void;
@@ -12,9 +14,21 @@ interface PrescriptionsListViewProps {
 
 export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListViewProps) {
   const { user } = useAuth();
+  const { toast } = useToast();
   const [searchQuery, setSearchQuery] = useState('');
   const [prescriptions, setPrescriptions] = useState<Prescription[]>([]);
   const [loading, setLoading] = useState(true);
+
+  const handleExportPDF = (rx: Prescription) => {
+    generatePrescriptionPdf({
+      prescription: rx,
+      physicianName: 'Dr. Physician',
+    });
+    toast({
+      title: 'PDF Generated',
+      description: `Prescription for ${rx.patientName} opened for printing.`,
+    });
+  };
 
   useEffect(() => {
     if (user) {
@@ -137,6 +151,14 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
                     </div>
                   )}
                 </div>
+                <Button 
+                  variant="ghost" 
+                  size="icon" 
+                  onClick={() => handleExportPDF(rx)}
+                  title="Export PDF"
+                >
+                  <FileDown className="w-5 h-5 text-muted-foreground hover:text-foreground" />
+                </Button>
               </div>
             ))}
           </div>

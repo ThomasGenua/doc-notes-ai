@@ -1,11 +1,19 @@
 import { useState, useEffect } from "react";
-import { ArrowLeft, Save, Trash2, User, FileText } from "lucide-react";
+import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { PatientNote } from "@/types/medical";
+import { PatientNote, NoteTemplate } from "@/types/medical";
 import { useToast } from "@/hooks/use-toast";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 interface NoteDetailViewProps {
   note: PatientNote | null;
@@ -15,6 +23,36 @@ interface NoteDetailViewProps {
   isNew?: boolean;
 }
 
+const DEFAULT_TEMPLATES: Omit<NoteTemplate, 'id' | 'createdAt' | 'updatedAt'>[] = [
+  {
+    name: 'Annual Physical',
+    templateType: 'annual-physical',
+    subjective: 'Patient presents for annual wellness visit. No acute complaints.',
+    objective: 'Vitals: BP ___, HR ___, RR ___, Temp ___, SpO2 ___\nGeneral: Well-appearing, NAD\nHEENT: NCAT, PERRL, EOMI\nCardiac: RRR, no murmurs\nLungs: CTA bilaterally\nAbdomen: Soft, NT, ND',
+    assessment: '1. Annual wellness examination\n2. Health maintenance',
+    plan: '1. Routine labs ordered\n2. Age-appropriate screenings discussed\n3. Immunizations updated\n4. Follow up in 1 year',
+    isDefault: true,
+  },
+  {
+    name: 'Acute Visit',
+    templateType: 'acute-visit',
+    subjective: 'Chief Complaint: ___\nOnset: ___\nDuration: ___\nSeverity: ___/10\nAssociated symptoms: ___',
+    objective: 'Vitals: BP ___, HR ___, RR ___, Temp ___, SpO2 ___\nGeneral: ___\nPertinent exam: ___',
+    assessment: '1. ',
+    plan: '1. \n2. Follow up as needed',
+    isDefault: true,
+  },
+  {
+    name: 'Follow-up Visit',
+    templateType: 'follow-up',
+    subjective: 'Patient returns for follow-up of ___.\nSymptoms since last visit: ___\nMedication compliance: ___',
+    objective: 'Vitals: BP ___, HR ___, RR ___, Temp ___\nPertinent exam findings: ___',
+    assessment: '1. ___ - stable/improved/worsening',
+    plan: '1. Continue current medications\n2. Follow up in ___',
+    isDefault: true,
+  },
+];
+
 export function NoteDetailView({
   note,
   onBack,
@@ -22,12 +60,55 @@ export function NoteDetailView({
   onDelete,
   isNew = false,
 }: NoteDetailViewProps) {
+  const { user } = useAuth();
   const { toast } = useToast();
+  const [templates, setTemplates] = useState<NoteTemplate[]>([]);
   const [formData, setFormData] = useState({
     patientName: "",
     chiefComplaint: "",
     notes: "",
   });
+
+  useEffect(() => {
+    if (user) {
+      fetchTemplates();
+    }
+  }, [user]);
+
+  const fetchTemplates = async () => {
+    if (!user) return;
+    const { data } = await supabase
+      .from('note_templates')
+      .select('*')
+      .eq('physician_id', user.id);
+    
+    if (data && data.length > 0) {
+      setTemplates(data.map(t => ({
+        id: t.id,
+        name: t.name,
+        templateType: t.template_type as NoteTemplate['templateType'],
+        subjective: t.subjective || undefined,
+        objective: t.objective || undefined,
+        assessment: t.assessment || undefined,
+        plan: t.plan || undefined,
+        isDefault: t.is_default,
+        createdAt: new Date(t.created_at),
+        updatedAt: new Date(t.updated_at),
+      })));
+    }
+  };
+
+  const applyTemplate = (template: Omit<NoteTemplate, 'id' | 'physicianId' | 'createdAt' | 'updatedAt'> | NoteTemplate) => {
+    const soapNote = `SUBJECTIVE:\n${template.subjective || ''}\n\nOBJECTIVE:\n${template.objective || ''}\n\nASSESSMENT:\n${template.assessment || ''}\n\nPLAN:\n${template.plan || ''}`;
+    setFormData(prev => ({
+      ...prev,
+      notes: soapNote,
+    }));
+    toast({
+      title: 'Template Applied',
+      description: `${template.name} template loaded.`,
+    });
+  };
 
   useEffect(() => {
     if (note) {
@@ -100,6 +181,33 @@ export function NoteDetailView({
           </h1>
         </div>
         <div className="flex items-center gap-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline">
+                <LayoutTemplate className="w-4 h-4 mr-2" />
+                Templates
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              {DEFAULT_TEMPLATES.map((t, i) => (
+                <DropdownMenuItem key={i} onClick={() => applyTemplate(t)}>
+                  {t.name}
+                </DropdownMenuItem>
+              ))}
+              {templates.length > 0 && (
+                <>
+                  <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground border-t">
+                    Custom Templates
+                  </div>
+                  {templates.map((t) => (
+                    <DropdownMenuItem key={t.id} onClick={() => applyTemplate(t)}>
+                      {t.name}
+                    </DropdownMenuItem>
+                  ))}
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
           {!isNew && onDelete && (
             <Button variant="ghost" size="icon" onClick={handleDelete} className="text-destructive hover:text-destructive">
               <Trash2 className="w-5 h-5" />
