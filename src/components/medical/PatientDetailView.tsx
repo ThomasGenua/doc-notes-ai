@@ -1,0 +1,263 @@
+import { useState, useEffect } from 'react';
+import { ArrowLeft, Save, Trash2, User, AlertTriangle, Pill, History } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Patient } from '@/types/medical';
+import { useToast } from '@/hooks/use-toast';
+import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/hooks/useAuth';
+
+interface PatientDetailViewProps {
+  patient: Patient | null;
+  onBack: () => void;
+  isNew?: boolean;
+}
+
+export function PatientDetailView({ patient, onBack, isNew = false }: PatientDetailViewProps) {
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const [formData, setFormData] = useState({
+    firstName: '',
+    lastName: '',
+    dateOfBirth: '',
+    gender: '',
+    phone: '',
+    email: '',
+    address: '',
+    allergies: '',
+    medicalHistory: '',
+    currentMedications: '',
+    emergencyContactName: '',
+    emergencyContactPhone: '',
+  });
+
+  useEffect(() => {
+    if (patient) {
+      setFormData({
+        firstName: patient.firstName,
+        lastName: patient.lastName,
+        dateOfBirth: patient.dateOfBirth ? patient.dateOfBirth.toISOString().split('T')[0] : '',
+        gender: patient.gender || '',
+        phone: patient.phone || '',
+        email: patient.email || '',
+        address: patient.address || '',
+        allergies: patient.allergies.join(', '),
+        medicalHistory: patient.medicalHistory.join('\n'),
+        currentMedications: patient.currentMedications.join('\n'),
+        emergencyContactName: patient.emergencyContactName || '',
+        emergencyContactPhone: patient.emergencyContactPhone || '',
+      });
+    } else {
+      setFormData({
+        firstName: '',
+        lastName: '',
+        dateOfBirth: '',
+        gender: '',
+        phone: '',
+        email: '',
+        address: '',
+        allergies: '',
+        medicalHistory: '',
+        currentMedications: '',
+        emergencyContactName: '',
+        emergencyContactPhone: '',
+      });
+    }
+  }, [patient]);
+
+  const handleSave = async () => {
+    if (!user) return;
+    if (!formData.firstName.trim() || !formData.lastName.trim()) {
+      toast({
+        title: 'Missing Information',
+        description: 'Please fill in first and last name.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    const patientData = {
+      physician_id: user.id,
+      first_name: formData.firstName.trim(),
+      last_name: formData.lastName.trim(),
+      date_of_birth: formData.dateOfBirth || null,
+      gender: formData.gender || null,
+      phone: formData.phone || null,
+      email: formData.email || null,
+      address: formData.address || null,
+      allergies: formData.allergies.split(',').map(a => a.trim()).filter(Boolean),
+      medical_history: formData.medicalHistory.split('\n').map(h => h.trim()).filter(Boolean),
+      current_medications: formData.currentMedications.split('\n').map(m => m.trim()).filter(Boolean),
+      emergency_contact_name: formData.emergencyContactName || null,
+      emergency_contact_phone: formData.emergencyContactPhone || null,
+    };
+
+    if (isNew) {
+      const { error } = await supabase.from('patients').insert(patientData);
+      if (error) {
+        toast({ title: 'Error', description: 'Failed to create patient.', variant: 'destructive' });
+        return;
+      }
+      toast({ title: 'Patient Created', description: `${formData.firstName} ${formData.lastName} added.` });
+    } else if (patient) {
+      const { error } = await supabase.from('patients').update(patientData).eq('id', patient.id);
+      if (error) {
+        toast({ title: 'Error', description: 'Failed to update patient.', variant: 'destructive' });
+        return;
+      }
+      toast({ title: 'Patient Updated', description: 'Patient information saved.' });
+    }
+    onBack();
+  };
+
+  const handleDelete = async () => {
+    if (!patient) return;
+    const { error } = await supabase.from('patients').delete().eq('id', patient.id);
+    if (error) {
+      toast({ title: 'Error', description: 'Failed to delete patient.', variant: 'destructive' });
+      return;
+    }
+    toast({ title: 'Patient Deleted', description: 'Patient record removed.' });
+    onBack();
+  };
+
+  return (
+    <div className="flex flex-col h-full animate-fade-in">
+      {/* Header */}
+      <div className="flex items-center justify-between p-6 border-b border-border">
+        <div className="flex items-center gap-4">
+          <Button variant="ghost" size="icon" onClick={onBack}>
+            <ArrowLeft className="w-5 h-5" />
+          </Button>
+          <h1 className="text-xl font-semibold text-foreground">
+            {isNew ? 'New Patient' : 'Edit Patient'}
+          </h1>
+        </div>
+        <div className="flex items-center gap-2">
+          {!isNew && (
+            <Button variant="ghost" size="icon" onClick={handleDelete} className="text-destructive hover:text-destructive">
+              <Trash2 className="w-5 h-5" />
+            </Button>
+          )}
+          <Button variant="medical" onClick={handleSave}>
+            <Save className="w-4 h-4" />
+            Save
+          </Button>
+        </div>
+      </div>
+
+      {/* Form */}
+      <div className="flex-1 overflow-y-auto p-6 scrollbar-thin">
+        <div className="max-w-2xl mx-auto space-y-6">
+          {/* Basic Info */}
+          <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
+            <div className="flex items-center gap-3 mb-2">
+              <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center">
+                <User className="w-5 h-5 text-accent-foreground" />
+              </div>
+              <h2 className="font-medium text-foreground">Basic Information</h2>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="firstName">First Name *</Label>
+                <Input id="firstName" value={formData.firstName} onChange={(e) => setFormData({ ...formData, firstName: e.target.value })} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="lastName">Last Name *</Label>
+                <Input id="lastName" value={formData.lastName} onChange={(e) => setFormData({ ...formData, lastName: e.target.value })} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="dob">Date of Birth</Label>
+                <Input id="dob" type="date" value={formData.dateOfBirth} onChange={(e) => setFormData({ ...formData, dateOfBirth: e.target.value })} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="gender">Gender</Label>
+                <Select value={formData.gender} onValueChange={(v) => setFormData({ ...formData, gender: v })}>
+                  <SelectTrigger><SelectValue placeholder="Select..." /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Male">Male</SelectItem>
+                    <SelectItem value="Female">Female</SelectItem>
+                    <SelectItem value="Other">Other</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="phone">Phone</Label>
+                <Input id="phone" value={formData.phone} onChange={(e) => setFormData({ ...formData, phone: e.target.value })} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="email">Email</Label>
+                <Input id="email" type="email" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="address">Address</Label>
+              <Input id="address" value={formData.address} onChange={(e) => setFormData({ ...formData, address: e.target.value })} />
+            </div>
+          </div>
+
+          {/* Allergies */}
+          <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
+            <div className="flex items-center gap-3 mb-2">
+              <div className="w-10 h-10 rounded-lg bg-destructive/10 flex items-center justify-center">
+                <AlertTriangle className="w-5 h-5 text-destructive" />
+              </div>
+              <h2 className="font-medium text-foreground">Allergies</h2>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="allergies">Known Allergies (comma-separated)</Label>
+              <Input id="allergies" value={formData.allergies} onChange={(e) => setFormData({ ...formData, allergies: e.target.value })} placeholder="Penicillin, Sulfa, Aspirin" />
+            </div>
+          </div>
+
+          {/* Medical History */}
+          <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
+            <div className="flex items-center gap-3 mb-2">
+              <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center">
+                <History className="w-5 h-5 text-accent-foreground" />
+              </div>
+              <h2 className="font-medium text-foreground">Medical History</h2>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="history">Conditions (one per line)</Label>
+              <Textarea id="history" value={formData.medicalHistory} onChange={(e) => setFormData({ ...formData, medicalHistory: e.target.value })} placeholder="Type 2 Diabetes&#10;Hypertension&#10;GERD" className="min-h-[100px]" />
+            </div>
+          </div>
+
+          {/* Current Medications */}
+          <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
+            <div className="flex items-center gap-3 mb-2">
+              <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                <Pill className="w-5 h-5 text-primary" />
+              </div>
+              <h2 className="font-medium text-foreground">Current Medications</h2>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="meds">Medications (one per line)</Label>
+              <Textarea id="meds" value={formData.currentMedications} onChange={(e) => setFormData({ ...formData, currentMedications: e.target.value })} placeholder="Metformin 1000mg BID&#10;Lisinopril 10mg daily" className="min-h-[100px]" />
+            </div>
+          </div>
+
+          {/* Emergency Contact */}
+          <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
+            <h2 className="font-medium text-foreground">Emergency Contact</h2>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="ecName">Name</Label>
+                <Input id="ecName" value={formData.emergencyContactName} onChange={(e) => setFormData({ ...formData, emergencyContactName: e.target.value })} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="ecPhone">Phone</Label>
+                <Input id="ecPhone" value={formData.emergencyContactPhone} onChange={(e) => setFormData({ ...formData, emergencyContactPhone: e.target.value })} />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

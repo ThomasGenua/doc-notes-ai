@@ -1,0 +1,169 @@
+import { useState, useEffect } from 'react';
+import { Search, Plus, User, Phone, Calendar } from 'lucide-react';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { Patient } from '@/types/medical';
+import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/hooks/useAuth';
+
+interface PatientsListViewProps {
+  onSelectPatient: (patient: Patient) => void;
+  onNewPatient: () => void;
+}
+
+export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsListViewProps) {
+  const { user } = useAuth();
+  const [searchQuery, setSearchQuery] = useState('');
+  const [patients, setPatients] = useState<Patient[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (user) {
+      fetchPatients();
+    }
+  }, [user]);
+
+  const fetchPatients = async () => {
+    if (!user) return;
+    
+    const { data, error } = await supabase
+      .from('patients')
+      .select('*')
+      .eq('physician_id', user.id)
+      .order('last_name', { ascending: true });
+
+    if (error) {
+      console.error('Error fetching patients:', error);
+    } else {
+      setPatients(data?.map(p => ({
+        id: p.id,
+        firstName: p.first_name,
+        lastName: p.last_name,
+        dateOfBirth: p.date_of_birth ? new Date(p.date_of_birth) : undefined,
+        gender: p.gender || undefined,
+        phone: p.phone || undefined,
+        email: p.email || undefined,
+        address: p.address || undefined,
+        allergies: p.allergies || [],
+        medicalHistory: p.medical_history || [],
+        currentMedications: p.current_medications || [],
+        emergencyContactName: p.emergency_contact_name || undefined,
+        emergencyContactPhone: p.emergency_contact_phone || undefined,
+        createdAt: new Date(p.created_at),
+        updatedAt: new Date(p.updated_at),
+      })) || []);
+    }
+    setLoading(false);
+  };
+
+  const filteredPatients = patients.filter(
+    (patient) =>
+      patient.firstName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      patient.lastName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      patient.phone?.includes(searchQuery)
+  );
+
+  const calculateAge = (dob?: Date) => {
+    if (!dob) return null;
+    const today = new Date();
+    const birthDate = new Date(dob);
+    let age = today.getFullYear() - birthDate.getFullYear();
+    const monthDiff = today.getMonth() - birthDate.getMonth();
+    if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
+      age--;
+    }
+    return age;
+  };
+
+  return (
+    <div className="flex flex-col h-full animate-fade-in">
+      {/* Header */}
+      <div className="p-6 border-b border-border">
+        <div className="flex items-center justify-between mb-4">
+          <h1 className="text-xl font-semibold text-foreground">Patient Database</h1>
+          <Button variant="medical" onClick={onNewPatient}>
+            <Plus className="w-4 h-4" />
+            Add Patient
+          </Button>
+        </div>
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <Input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search patients by name or phone..."
+            className="pl-10"
+          />
+        </div>
+      </div>
+
+      {/* Patient List */}
+      <div className="flex-1 overflow-y-auto p-6 scrollbar-thin">
+        {loading ? (
+          <div className="flex items-center justify-center h-full">
+            <div className="text-muted-foreground">Loading patients...</div>
+          </div>
+        ) : filteredPatients.length === 0 ? (
+          <div className="flex flex-col items-center justify-center h-full text-center">
+            <div className="w-16 h-16 rounded-2xl bg-accent flex items-center justify-center mb-4">
+              <User className="w-8 h-8 text-muted-foreground" />
+            </div>
+            <p className="text-muted-foreground">
+              {patients.length === 0
+                ? 'No patients yet. Add your first patient.'
+                : 'No patients match your search.'}
+            </p>
+          </div>
+        ) : (
+          <div className="grid gap-3">
+            {filteredPatients.map((patient) => (
+              <button
+                key={patient.id}
+                onClick={() => onSelectPatient(patient)}
+                className="flex items-center gap-4 p-4 bg-card border border-border rounded-xl hover:border-primary/30 hover:shadow-card transition-all text-left"
+              >
+                <div className="w-12 h-12 rounded-xl bg-accent flex items-center justify-center flex-shrink-0">
+                  <User className="w-6 h-6 text-accent-foreground" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h3 className="font-medium text-foreground truncate">
+                    {patient.lastName}, {patient.firstName}
+                  </h3>
+                  <div className="flex items-center gap-4 mt-1 text-sm text-muted-foreground">
+                    {patient.dateOfBirth && (
+                      <span className="flex items-center gap-1">
+                        <Calendar className="w-3 h-3" />
+                        {calculateAge(patient.dateOfBirth)} y/o
+                      </span>
+                    )}
+                    {patient.gender && <span>{patient.gender}</span>}
+                    {patient.phone && (
+                      <span className="flex items-center gap-1">
+                        <Phone className="w-3 h-3" />
+                        {patient.phone}
+                      </span>
+                    )}
+                  </div>
+                  {patient.allergies.length > 0 && (
+                    <div className="flex gap-1 mt-2">
+                      {patient.allergies.slice(0, 3).map((allergy, i) => (
+                        <span key={i} className="px-2 py-0.5 text-xs bg-destructive/10 text-destructive rounded-full">
+                          {allergy}
+                        </span>
+                      ))}
+                      {patient.allergies.length > 3 && (
+                        <span className="px-2 py-0.5 text-xs bg-muted text-muted-foreground rounded-full">
+                          +{patient.allergies.length - 3}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

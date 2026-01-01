@@ -1,175 +1,94 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
+import { Navigate } from "react-router-dom";
 import { Sidebar } from "@/components/medical/Sidebar";
 import { ChatView } from "@/components/medical/ChatView";
 import { NotesListView } from "@/components/medical/NotesListView";
 import { NoteDetailView } from "@/components/medical/NoteDetailView";
-import { ChatMessage, PatientNote, ViewType } from "@/types/medical";
-
-// Mock AI responses for demo
-const getMockResponse = (userMessage: string): string => {
-  const lowerMessage = userMessage.toLowerCase();
-
-  if (lowerMessage.includes("chest pain")) {
-    return `For chest pain, consider the following differential diagnosis:
-
-**Cardiac Causes:**
-• Acute Coronary Syndrome (ACS) - STEMI/NSTEMI/Unstable Angina
-• Stable Angina
-• Pericarditis
-• Myocarditis
-
-**Pulmonary Causes:**
-• Pulmonary Embolism
-• Pneumothorax
-• Pneumonia
-• Pleuritis
-
-**GI Causes:**
-• GERD
-• Esophageal spasm
-• Peptic ulcer disease
-
-**Musculoskeletal:**
-• Costochondritis
-• Muscle strain
-
-**Recommended workup:**
-1. ECG (12-lead)
-2. Troponin levels (serial)
-3. Chest X-ray
-4. D-dimer if PE suspected
-5. Consider CT angiography based on clinical suspicion
-
-Would you like me to elaborate on any specific condition or discuss treatment algorithms?`;
-  }
-
-  if (lowerMessage.includes("hypertension") || lowerMessage.includes("blood pressure")) {
-    return `**Hypertension Treatment Guidelines (JNC 8 / ACC/AHA 2017):**
-
-**Target BP:**
-• General population: <130/80 mmHg
-• Elderly (≥65): <130/80 if tolerated
-
-**First-line medications:**
-1. ACE Inhibitors (Lisinopril, Enalapril)
-2. ARBs (Losartan, Valsartan)
-3. Calcium Channel Blockers (Amlodipine)
-4. Thiazide Diuretics (HCTZ, Chlorthalidone)
-
-**Special Populations:**
-• Diabetes/CKD: Start with ACEi or ARB
-• African American: CCB or Thiazide preferred
-• Heart Failure: ACEi/ARB + Beta-blocker
-
-**Lifestyle Modifications:**
-• DASH diet
-• Sodium restriction (<2.3g/day)
-• Regular aerobic exercise (150 min/week)
-• Weight loss if BMI >25
-• Limit alcohol
-
-Shall I provide dosing recommendations or discuss combination therapy?`;
-  }
-
-  if (lowerMessage.includes("drug interaction") || lowerMessage.includes("interaction")) {
-    return `I can help check for drug interactions. To provide accurate information, please tell me:
-
-1. **Current medications** the patient is taking
-2. **New medication** you're considering adding
-3. **Any relevant conditions** (renal/hepatic impairment)
-
-Common high-risk interactions to always check:
-• Warfarin + NSAIDs/Antibiotics
-• Statins + Macrolides/Azoles
-• SSRIs + MAOIs/Triptans
-• ACE inhibitors + K-sparing diuretics
-• Metformin + IV contrast
-
-I can provide detailed interaction checking once you share the specific medications.`;
-  }
-
-  if (lowerMessage.includes("lab") || lowerMessage.includes("result")) {
-    return `I can help interpret lab results. Please share the specific values you'd like me to analyze.
-
-**Common panels I can help with:**
-
-• **CBC** - WBC, RBC, Hemoglobin, Hematocrit, Platelets
-• **BMP/CMP** - Electrolytes, BUN, Creatinine, Glucose
-• **LFTs** - AST, ALT, Alk Phos, Bilirubin
-• **Lipid Panel** - Total cholesterol, LDL, HDL, Triglycerides
-• **Thyroid** - TSH, T3, T4
-• **Cardiac** - Troponin, BNP, CK-MB
-
-Share the values and I'll provide clinical interpretation with reference ranges.`;
-  }
-
-  return `Thank you for your question. As your clinical AI assistant, I can help with:
-
-• **Differential diagnoses** - Systematic approach to symptoms
-• **Treatment guidelines** - Evidence-based recommendations
-• **Drug interactions** - Safety checking for medications
-• **Lab interpretation** - Understanding test results
-• **Clinical calculations** - GFR, MELD, CHADS-VASC, etc.
-
-Please provide more specific details about your clinical question, and I'll give you a thorough, evidence-based response.
-
-*Note: Always verify critical decisions with current clinical guidelines and specialist consultation when appropriate.*`;
-};
+import { PatientsListView } from "@/components/medical/PatientsListView";
+import { PatientDetailView } from "@/components/medical/PatientDetailView";
+import { PrescriptionsListView } from "@/components/medical/PrescriptionsListView";
+import { PrescriptionFormView } from "@/components/medical/PrescriptionFormView";
+import { PatientNote, Patient, ViewType } from "@/types/medical";
+import { useAuth } from "@/hooks/useAuth";
+import { useMedicalChat } from "@/hooks/useMedicalChat";
+import { supabase } from "@/integrations/supabase/client";
+import { Loader2 } from "lucide-react";
 
 export default function Index() {
+  const { user, loading: authLoading } = useAuth();
+  const { messages, isLoading, error, sendMessage, clearMessages } = useMedicalChat();
   const [currentView, setCurrentView] = useState<ViewType>("chat");
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [notes, setNotes] = useState<PatientNote[]>([
-    {
-      id: "1",
-      patientName: "John Smith",
-      chiefComplaint: "Chest pain, shortness of breath",
-      notes: "62 y/o male presenting with substernal chest pain radiating to left arm. Pain started 2 hours ago. Diaphoretic on arrival. ECG shows ST elevations in leads V1-V4. Troponin pending. STEMI protocol initiated.",
-      createdAt: new Date(Date.now() - 86400000),
-      updatedAt: new Date(Date.now() - 86400000),
-    },
-    {
-      id: "2",
-      patientName: "Maria Garcia",
-      chiefComplaint: "Follow-up: Diabetes management",
-      notes: "54 y/o female with T2DM. HbA1c improved from 8.2% to 7.1%. Currently on Metformin 1000mg BID. No hypoglycemic episodes. Foot exam normal. Scheduled for annual eye exam. Continue current regimen.",
-      createdAt: new Date(Date.now() - 172800000),
-      updatedAt: new Date(Date.now() - 172800000),
-    },
-  ]);
+  const [notes, setNotes] = useState<PatientNote[]>([]);
+  const [patients, setPatients] = useState<Patient[]>([]);
   const [selectedNote, setSelectedNote] = useState<PatientNote | null>(null);
+  const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
   const [isNewNote, setIsNewNote] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isNewPatient, setIsNewPatient] = useState(false);
 
-  const handleSendMessage = useCallback((content: string) => {
-    const userMessage: ChatMessage = {
-      id: crypto.randomUUID(),
-      role: "user",
-      content,
-      timestamp: new Date(),
-    };
+  useEffect(() => {
+    if (user) {
+      fetchNotes();
+      fetchPatients();
+    }
+  }, [user]);
 
-    setMessages((prev) => [...prev, userMessage]);
-    setIsLoading(true);
+  const fetchNotes = async () => {
+    if (!user) return;
+    const { data } = await supabase
+      .from('patient_notes')
+      .select('*')
+      .eq('physician_id', user.id)
+      .order('updated_at', { ascending: false });
+    
+    if (data) {
+      setNotes(data.map(n => ({
+        id: n.id,
+        patientId: n.patient_id || undefined,
+        patientName: n.patient_name,
+        chiefComplaint: n.chief_complaint || '',
+        notes: n.notes || '',
+        diagnosis: n.diagnosis || undefined,
+        treatmentPlan: n.treatment_plan || undefined,
+        followUpDate: n.follow_up_date ? new Date(n.follow_up_date) : undefined,
+        createdAt: new Date(n.created_at),
+        updatedAt: new Date(n.updated_at),
+      })));
+    }
+  };
 
-    // Simulate AI response
-    setTimeout(() => {
-      const response = getMockResponse(content);
-      const assistantMessage: ChatMessage = {
-        id: crypto.randomUUID(),
-        role: "assistant",
-        content: response,
-        timestamp: new Date(),
-      };
-      setMessages((prev) => [...prev, assistantMessage]);
-      setIsLoading(false);
-    }, 1500);
-  }, []);
+  const fetchPatients = async () => {
+    if (!user) return;
+    const { data } = await supabase
+      .from('patients')
+      .select('*')
+      .eq('physician_id', user.id)
+      .order('last_name');
+    
+    if (data) {
+      setPatients(data.map(p => ({
+        id: p.id,
+        firstName: p.first_name,
+        lastName: p.last_name,
+        dateOfBirth: p.date_of_birth ? new Date(p.date_of_birth) : undefined,
+        gender: p.gender || undefined,
+        phone: p.phone || undefined,
+        email: p.email || undefined,
+        address: p.address || undefined,
+        allergies: p.allergies || [],
+        medicalHistory: p.medical_history || [],
+        currentMedications: p.current_medications || [],
+        emergencyContactName: p.emergency_contact_name || undefined,
+        emergencyContactPhone: p.emergency_contact_phone || undefined,
+        createdAt: new Date(p.created_at),
+        updatedAt: new Date(p.updated_at),
+      })));
+    }
+  };
 
   const handleNewChat = useCallback(() => {
-    setMessages([]);
+    clearMessages();
     setCurrentView("chat");
-  }, []);
+  }, [clearMessages]);
 
   const handleNewNote = useCallback(() => {
     setSelectedNote(null);
@@ -183,22 +102,29 @@ export default function Index() {
     setCurrentView("note-detail");
   }, []);
 
-  const handleSaveNote = useCallback((note: PatientNote) => {
-    setNotes((prev) => {
-      const existingIndex = prev.findIndex((n) => n.id === note.id);
-      if (existingIndex >= 0) {
-        const updated = [...prev];
-        updated[existingIndex] = note;
-        return updated;
-      }
-      return [note, ...prev];
-    });
-    setSelectedNote(note);
-    setIsNewNote(false);
-  }, []);
+  const handleSaveNote = useCallback(async (note: PatientNote) => {
+    if (!user) return;
+    const noteData = {
+      physician_id: user.id,
+      patient_name: note.patientName,
+      chief_complaint: note.chiefComplaint,
+      notes: note.notes,
+      diagnosis: note.diagnosis || null,
+      treatment_plan: note.treatmentPlan || null,
+    };
 
-  const handleDeleteNote = useCallback((noteId: string) => {
-    setNotes((prev) => prev.filter((n) => n.id !== noteId));
+    if (isNewNote) {
+      await supabase.from('patient_notes').insert(noteData);
+    } else {
+      await supabase.from('patient_notes').update(noteData).eq('id', note.id);
+    }
+    fetchNotes();
+    setCurrentView("notes");
+  }, [user, isNewNote]);
+
+  const handleDeleteNote = useCallback(async (noteId: string) => {
+    await supabase.from('patient_notes').delete().eq('id', noteId);
+    fetchNotes();
   }, []);
 
   const handleBackFromNote = useCallback(() => {
@@ -206,6 +132,45 @@ export default function Index() {
     setIsNewNote(false);
     setCurrentView("notes");
   }, []);
+
+  const handleNewPatient = useCallback(() => {
+    setSelectedPatient(null);
+    setIsNewPatient(true);
+    setCurrentView("patient-detail");
+  }, []);
+
+  const handleSelectPatient = useCallback((patient: Patient) => {
+    setSelectedPatient(patient);
+    setIsNewPatient(false);
+    setCurrentView("patient-detail");
+  }, []);
+
+  const handleBackFromPatient = useCallback(() => {
+    setSelectedPatient(null);
+    setIsNewPatient(false);
+    setCurrentView("patients");
+    fetchPatients();
+  }, []);
+
+  const handleNewPrescription = useCallback(() => {
+    setCurrentView("prescription-form");
+  }, []);
+
+  const handleBackFromPrescription = useCallback(() => {
+    setCurrentView("prescriptions");
+  }, []);
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <Loader2 className="w-8 h-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/auth" replace />;
+  }
 
   return (
     <div className="flex h-screen bg-background">
@@ -217,23 +182,25 @@ export default function Index() {
       />
       <main className="flex-1 flex flex-col overflow-hidden">
         {currentView === "chat" && (
-          <ChatView
-            messages={messages}
-            onSendMessage={handleSendMessage}
-            isLoading={isLoading}
-          />
+          <ChatView messages={messages} onSendMessage={sendMessage} isLoading={isLoading} error={error} />
         )}
         {currentView === "notes" && (
           <NotesListView notes={notes} onSelectNote={handleSelectNote} />
         )}
         {currentView === "note-detail" && (
-          <NoteDetailView
-            note={selectedNote}
-            onBack={handleBackFromNote}
-            onSave={handleSaveNote}
-            onDelete={handleDeleteNote}
-            isNew={isNewNote}
-          />
+          <NoteDetailView note={selectedNote} onBack={handleBackFromNote} onSave={handleSaveNote} onDelete={handleDeleteNote} isNew={isNewNote} />
+        )}
+        {currentView === "patients" && (
+          <PatientsListView onSelectPatient={handleSelectPatient} onNewPatient={handleNewPatient} />
+        )}
+        {currentView === "patient-detail" && (
+          <PatientDetailView patient={selectedPatient} onBack={handleBackFromPatient} isNew={isNewPatient} />
+        )}
+        {currentView === "prescriptions" && (
+          <PrescriptionsListView onNewPrescription={handleNewPrescription} />
+        )}
+        {currentView === "prescription-form" && (
+          <PrescriptionFormView onBack={handleBackFromPrescription} patients={patients} />
         )}
       </main>
     </div>

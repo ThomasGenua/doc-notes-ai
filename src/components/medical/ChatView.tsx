@@ -1,14 +1,16 @@
 import { useState, useRef, useEffect } from "react";
-import { Send, Sparkles, User, Bot, Loader2 } from "lucide-react";
+import { Send, Sparkles, User, Bot, Loader2, Mic, MicOff, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ChatMessage } from "@/types/medical";
+import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { cn } from "@/lib/utils";
 
 interface ChatViewProps {
   messages: ChatMessage[];
   onSendMessage: (message: string) => void;
   isLoading: boolean;
+  error?: string | null;
 }
 
 const quickPrompts = [
@@ -18,14 +20,21 @@ const quickPrompts = [
   "Lab result interpretation",
 ];
 
-export function ChatView({ messages, onSendMessage, isLoading }: ChatViewProps) {
+export function ChatView({ messages, onSendMessage, isLoading, error }: ChatViewProps) {
   const [input, setInput] = useState("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const { isListening, fullTranscript, isSupported, toggleListening, clearTranscript } = useVoiceDictation();
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
+
+  useEffect(() => {
+    if (fullTranscript) {
+      setInput(prev => prev + fullTranscript);
+      clearTranscript();
+    }
+  }, [fullTranscript, clearTranscript]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,26 +53,17 @@ export function ChatView({ messages, onSendMessage, isLoading }: ChatViewProps) 
 
   return (
     <div className="flex flex-col h-full">
-      {/* Chat Messages */}
       <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin">
         {messages.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center animate-fade-in">
             <div className="w-16 h-16 rounded-2xl bg-accent flex items-center justify-center mb-6">
               <Sparkles className="w-8 h-8 text-primary" />
             </div>
-            <h2 className="text-2xl font-semibold text-foreground mb-2">
-              How can I assist you today?
-            </h2>
-            <p className="text-muted-foreground max-w-md mb-8">
-              Ask me about diagnoses, treatment options, drug interactions, or any clinical questions.
-            </p>
+            <h2 className="text-2xl font-semibold text-foreground mb-2">How can I assist you today?</h2>
+            <p className="text-muted-foreground max-w-md mb-8">Ask me about diagnoses, treatment options, drug interactions, or any clinical questions.</p>
             <div className="flex flex-wrap gap-2 justify-center max-w-lg">
               {quickPrompts.map((prompt) => (
-                <button
-                  key={prompt}
-                  onClick={() => onSendMessage(prompt)}
-                  className="px-4 py-2 text-sm bg-card border border-border rounded-full hover:bg-accent hover:border-primary/30 transition-all duration-200"
-                >
+                <button key={prompt} onClick={() => onSendMessage(prompt)} className="px-4 py-2 text-sm bg-card border border-border rounded-full hover:bg-accent hover:border-primary/30 transition-all duration-200">
                   {prompt}
                 </button>
               ))}
@@ -71,51 +71,14 @@ export function ChatView({ messages, onSendMessage, isLoading }: ChatViewProps) 
           </div>
         ) : (
           messages.map((message, index) => (
-            <div
-              key={message.id}
-              className={cn(
-                "flex gap-4 animate-fade-in",
-                message.role === "user" ? "flex-row-reverse" : ""
-              )}
-              style={{ animationDelay: `${index * 50}ms` }}
-            >
-              <div
-                className={cn(
-                  "w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0",
-                  message.role === "user"
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-accent text-accent-foreground"
-                )}
-              >
-                {message.role === "user" ? (
-                  <User className="w-5 h-5" />
-                ) : (
-                  <Bot className="w-5 h-5" />
-                )}
+            <div key={message.id} className={cn("flex gap-4 animate-fade-in", message.role === "user" ? "flex-row-reverse" : "")} style={{ animationDelay: `${index * 50}ms` }}>
+              <div className={cn("w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0", message.role === "user" ? "bg-primary text-primary-foreground" : "bg-accent text-accent-foreground")}>
+                {message.role === "user" ? <User className="w-5 h-5" /> : <Bot className="w-5 h-5" />}
               </div>
-              <div
-                className={cn(
-                  "flex-1 max-w-2xl px-5 py-4 rounded-2xl",
-                  message.role === "user"
-                    ? "bg-primary text-primary-foreground ml-auto"
-                    : "bg-card border border-border shadow-card"
-                )}
-              >
-                <p className="text-sm leading-relaxed whitespace-pre-wrap">
-                  {message.content}
-                </p>
-                <p
-                  className={cn(
-                    "text-xs mt-3",
-                    message.role === "user"
-                      ? "text-primary-foreground/70"
-                      : "text-muted-foreground"
-                  )}
-                >
-                  {message.timestamp.toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
+              <div className={cn("flex-1 max-w-2xl px-5 py-4 rounded-2xl", message.role === "user" ? "bg-primary text-primary-foreground ml-auto" : "bg-card border border-border shadow-card")}>
+                <p className="text-sm leading-relaxed whitespace-pre-wrap">{message.content}</p>
+                <p className={cn("text-xs mt-3", message.role === "user" ? "text-primary-foreground/70" : "text-muted-foreground")}>
+                  {message.timestamp.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                 </p>
               </div>
             </div>
@@ -135,35 +98,31 @@ export function ChatView({ messages, onSendMessage, isLoading }: ChatViewProps) 
             </div>
           </div>
         )}
+        {error && (
+          <div className="flex items-center gap-2 p-4 bg-destructive/10 border border-destructive/20 rounded-xl text-destructive">
+            <AlertCircle className="w-5 h-5" />
+            <span className="text-sm">{error}</span>
+          </div>
+        )}
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Input Area */}
       <div className="border-t border-border bg-card p-4">
         <form onSubmit={handleSubmit} className="flex gap-3 items-end max-w-4xl mx-auto">
           <div className="flex-1 relative">
-            <Textarea
-              ref={textareaRef}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder="Ask a clinical question..."
-              className="min-h-[52px] max-h-32 resize-none pr-4 bg-background border-border focus:border-primary"
-              rows={1}
-            />
+            <Textarea ref={null} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={handleKeyDown} placeholder="Ask a clinical question..." className="min-h-[52px] max-h-32 resize-none pr-4 bg-background border-border focus:border-primary" rows={1} />
           </div>
-          <Button
-            type="submit"
-            variant="medical"
-            size="icon"
-            className="h-[52px] w-[52px] flex-shrink-0"
-            disabled={!input.trim() || isLoading}
-          >
+          {isSupported && (
+            <Button type="button" variant={isListening ? "destructive" : "outline"} size="icon" className="h-[52px] w-[52px] flex-shrink-0" onClick={toggleListening}>
+              {isListening ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+            </Button>
+          )}
+          <Button type="submit" variant="medical" size="icon" className="h-[52px] w-[52px] flex-shrink-0" disabled={!input.trim() || isLoading}>
             <Send className="w-5 h-5" />
           </Button>
         </form>
         <p className="text-xs text-muted-foreground text-center mt-3">
-          AI responses are for reference only. Always verify with clinical guidelines.
+          {isListening ? "Listening... Speak now" : "AI responses are for reference only. Always verify with clinical guidelines."}
         </p>
       </div>
     </div>
