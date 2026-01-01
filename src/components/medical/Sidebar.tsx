@@ -1,8 +1,29 @@
-import { MessageSquare, FileText, Users, Pill, Plus, Stethoscope, LogOut } from "lucide-react";
+import { 
+  MessageSquare, 
+  FileText, 
+  Users, 
+  Pill, 
+  Plus, 
+  Stethoscope, 
+  LogOut,
+  LayoutDashboard,
+  Calendar,
+  FlaskConical,
+  Calculator,
+  Activity,
+  Search,
+  FileCode,
+  AlertTriangle,
+  FileSignature,
+  Settings,
+  Moon,
+  Sun
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ViewType } from "@/types/medical";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
+import { useTheme } from "next-themes";
 
 interface SidebarProps {
   currentView: ViewType;
@@ -13,12 +34,24 @@ interface SidebarProps {
 
 export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: SidebarProps) {
   const { user, signOut } = useAuth();
+  const { theme, setTheme } = useTheme();
 
-  const navItems = [
+  const mainNavItems = [
+    { id: "dashboard" as ViewType, label: "Dashboard", icon: LayoutDashboard },
     { id: "chat" as ViewType, label: "AI Assistant", icon: MessageSquare },
+    { id: "appointments" as ViewType, label: "Appointments", icon: Calendar },
     { id: "notes" as ViewType, label: "Patient Notes", icon: FileText },
     { id: "patients" as ViewType, label: "Patients", icon: Users },
     { id: "prescriptions" as ViewType, label: "Prescriptions", icon: Pill },
+    { id: "labs" as ViewType, label: "Lab Results", icon: FlaskConical },
+    { id: "vitals" as ViewType, label: "Vitals", icon: Activity },
+  ];
+
+  const toolsNavItems = [
+    { id: "calculators" as ViewType, label: "Calculators", icon: Calculator },
+    { id: "code-lookup" as ViewType, label: "ICD-10 / CPT", icon: FileCode },
+    { id: "drug-interactions" as ViewType, label: "Drug Checker", icon: AlertTriangle },
+    { id: "referral-letter" as ViewType, label: "Referral Letters", icon: FileSignature },
   ];
 
   const isActiveView = (itemId: ViewType) => {
@@ -26,6 +59,9 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     if (currentView === "note-detail" && itemId === "notes") return true;
     if (currentView === "patient-detail" && itemId === "patients") return true;
     if (currentView === "prescription-form" && itemId === "prescriptions") return true;
+    if (currentView === "appointment-form" && itemId === "appointments") return true;
+    if (currentView === "lab-form" && itemId === "labs") return true;
+    if (currentView === "vitals-form" && itemId === "vitals") return true;
     return false;
   };
 
@@ -56,21 +92,42 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
         </Button>
       </div>
 
-      {/* Navigation */}
-      <nav className="flex-1 p-4">
-        <ul className="space-y-1">
-          {navItems.map((item) => (
+      {/* Main Navigation */}
+      <nav className="flex-1 p-4 overflow-y-auto">
+        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2 px-4">Main</p>
+        <ul className="space-y-1 mb-4">
+          {mainNavItems.map((item) => (
             <li key={item.id}>
               <button
                 onClick={() => onViewChange(item.id)}
                 className={cn(
-                  "w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-all duration-200",
+                  "w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-all duration-200",
                   isActiveView(item.id)
                     ? "bg-accent text-accent-foreground"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
               >
-                <item.icon className="w-5 h-5" />
+                <item.icon className="w-4 h-4" />
+                {item.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+
+        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2 px-4">Tools</p>
+        <ul className="space-y-1">
+          {toolsNavItems.map((item) => (
+            <li key={item.id}>
+              <button
+                onClick={() => onViewChange(item.id)}
+                className={cn(
+                  "w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-all duration-200",
+                  isActiveView(item.id)
+                    ? "bg-accent text-accent-foreground"
+                    : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+                )}
+              >
+                <item.icon className="w-4 h-4" />
                 {item.label}
               </button>
             </li>
@@ -79,7 +136,32 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
       </nav>
 
       {/* User Footer */}
-      <div className="p-4 border-t border-border">
+      <div className="p-4 border-t border-border space-y-3">
+        {/* Theme Toggle & Settings */}
+        <div className="flex items-center gap-2">
+          <Button 
+            variant="ghost" 
+            size="icon" 
+            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            className="flex-shrink-0"
+          >
+            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </Button>
+          <Button 
+            variant="ghost" 
+            size="sm"
+            onClick={() => onViewChange('settings')}
+            className={cn(
+              "flex-1 justify-start gap-2",
+              currentView === 'settings' && "bg-accent"
+            )}
+          >
+            <Settings className="w-4 h-4" />
+            Settings
+          </Button>
+        </div>
+
+        {/* User Info */}
         <div className="flex items-center gap-3 px-2">
           <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
             <span className="text-sm font-medium text-primary">

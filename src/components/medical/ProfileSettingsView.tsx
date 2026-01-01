@@ -1,0 +1,240 @@
+import { useState, useEffect } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { User, Save, Key, Shield } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
+import { toast } from "sonner";
+
+const SPECIALTIES = [
+  "Family Medicine",
+  "Internal Medicine",
+  "Pediatrics",
+  "Cardiology",
+  "Dermatology",
+  "Neurology",
+  "Orthopedics",
+  "Psychiatry",
+  "Surgery",
+  "Emergency Medicine",
+  "Obstetrics & Gynecology",
+  "Radiology",
+  "Anesthesiology",
+  "Pathology",
+  "Other",
+];
+
+export function ProfileSettingsView() {
+  const { user } = useAuth();
+  const [isLoading, setIsLoading] = useState(false);
+  const [profile, setProfile] = useState({
+    fullName: "",
+    specialty: "",
+    licenseNumber: "",
+  });
+  const [passwords, setPasswords] = useState({
+    current: "",
+    new: "",
+    confirm: "",
+  });
+
+  useEffect(() => {
+    if (user) fetchProfile();
+  }, [user]);
+
+  const fetchProfile = async () => {
+    if (!user) return;
+    const { data } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('user_id', user.id)
+      .single();
+
+    if (data) {
+      setProfile({
+        fullName: data.full_name || "",
+        specialty: data.specialty || "",
+        licenseNumber: data.license_number || "",
+      });
+    }
+  };
+
+  const handleSaveProfile = async () => {
+    if (!user) return;
+    setIsLoading(true);
+
+    const { error } = await supabase
+      .from('profiles')
+      .update({
+        full_name: profile.fullName,
+        specialty: profile.specialty,
+        license_number: profile.licenseNumber,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('user_id', user.id);
+
+    if (error) {
+      toast.error("Failed to update profile");
+    } else {
+      toast.success("Profile updated successfully");
+    }
+    setIsLoading(false);
+  };
+
+  const handleChangePassword = async () => {
+    if (passwords.new !== passwords.confirm) {
+      toast.error("New passwords do not match");
+      return;
+    }
+    if (passwords.new.length < 6) {
+      toast.error("Password must be at least 6 characters");
+      return;
+    }
+
+    setIsLoading(true);
+    const { error } = await supabase.auth.updateUser({
+      password: passwords.new,
+    });
+
+    if (error) {
+      toast.error(error.message);
+    } else {
+      toast.success("Password updated successfully");
+      setPasswords({ current: "", new: "", confirm: "" });
+    }
+    setIsLoading(false);
+  };
+
+  return (
+    <div className="flex-1 flex flex-col p-6 overflow-y-auto">
+      {/* Header */}
+      <div className="mb-6">
+        <h1 className="text-2xl font-bold text-foreground">Profile Settings</h1>
+        <p className="text-muted-foreground">Manage your account and preferences</p>
+      </div>
+
+      <div className="max-w-2xl space-y-6">
+        {/* Profile Information */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <User className="w-5 h-5 text-primary" />
+              Profile Information
+            </CardTitle>
+            <CardDescription>Update your personal and professional details</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label>Email</Label>
+              <Input value={user?.email || ""} disabled className="bg-muted" />
+              <p className="text-xs text-muted-foreground">Email cannot be changed</p>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Full Name</Label>
+              <Input
+                placeholder="Dr. John Smith"
+                value={profile.fullName}
+                onChange={(e) => setProfile(prev => ({ ...prev, fullName: e.target.value }))}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label>Specialty</Label>
+              <Select 
+                value={profile.specialty} 
+                onValueChange={(value) => setProfile(prev => ({ ...prev, specialty: value }))}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select your specialty" />
+                </SelectTrigger>
+                <SelectContent>
+                  {SPECIALTIES.map((specialty) => (
+                    <SelectItem key={specialty} value={specialty}>
+                      {specialty}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label>License Number</Label>
+              <Input
+                placeholder="MD-12345"
+                value={profile.licenseNumber}
+                onChange={(e) => setProfile(prev => ({ ...prev, licenseNumber: e.target.value }))}
+              />
+            </div>
+
+            <Button variant="medical" onClick={handleSaveProfile} disabled={isLoading}>
+              <Save className="w-4 h-4 mr-2" />
+              Save Profile
+            </Button>
+          </CardContent>
+        </Card>
+
+        {/* Change Password */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Key className="w-5 h-5 text-primary" />
+              Change Password
+            </CardTitle>
+            <CardDescription>Update your account password</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label>New Password</Label>
+              <Input
+                type="password"
+                placeholder="Enter new password"
+                value={passwords.new}
+                onChange={(e) => setPasswords(prev => ({ ...prev, new: e.target.value }))}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label>Confirm New Password</Label>
+              <Input
+                type="password"
+                placeholder="Confirm new password"
+                value={passwords.confirm}
+                onChange={(e) => setPasswords(prev => ({ ...prev, confirm: e.target.value }))}
+              />
+            </div>
+
+            <Button variant="outline" onClick={handleChangePassword} disabled={isLoading || !passwords.new}>
+              <Shield className="w-4 h-4 mr-2" />
+              Update Password
+            </Button>
+          </CardContent>
+        </Card>
+
+        {/* Account Info */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Account Information</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Account ID</span>
+              <span className="font-mono text-xs">{user?.id?.slice(0, 8)}...</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Created</span>
+              <span>{user?.created_at ? new Date(user.created_at).toLocaleDateString() : '—'}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Last Sign In</span>
+              <span>{user?.last_sign_in_at ? new Date(user.last_sign_in_at).toLocaleDateString() : '—'}</span>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}

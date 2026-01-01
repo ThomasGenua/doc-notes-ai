@@ -2,3 +2,9 @@ project_id = "wzxdypzwyihcambuaxpf"
 
 [functions.medical-chat]
 verify_jwt = false
+
+[functions.icd-lookup]
+verify_jwt = false
+
+[functions.drug-interaction]
+verify_jwt = false
