@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { ArrowLeft, Save, Trash2, User, AlertTriangle, Pill, History } from 'lucide-react';
+import { ArrowLeft, Save, Trash2, User, AlertTriangle, Pill, History, Clock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -9,6 +9,8 @@ import { Patient } from '@/types/medical';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
+import { PatientTimeline } from './PatientTimeline';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 interface PatientDetailViewProps {
   patient: Patient | null;
@@ -149,113 +151,139 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
         </div>
       </div>
 
-      {/* Form */}
+      {/* Tabs for Details / Timeline */}
       <div className="flex-1 overflow-y-auto p-6 scrollbar-thin">
-        <div className="max-w-2xl mx-auto space-y-6">
-          {/* Basic Info */}
-          <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
-            <div className="flex items-center gap-3 mb-2">
-              <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center">
-                <User className="w-5 h-5 text-accent-foreground" />
-              </div>
-              <h2 className="font-medium text-foreground">Basic Information</h2>
-            </div>
+        <div className="max-w-2xl mx-auto">
+          <Tabs defaultValue="details" className="w-full">
+            <TabsList className="mb-6">
+              <TabsTrigger value="details" className="flex items-center gap-2">
+                <User className="w-4 h-4" />
+                Details
+              </TabsTrigger>
+              {!isNew && patient && (
+                <TabsTrigger value="timeline" className="flex items-center gap-2">
+                  <Clock className="w-4 h-4" />
+                  Timeline
+                </TabsTrigger>
+              )}
+            </TabsList>
 
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="firstName">First Name *</Label>
-                <Input id="firstName" value={formData.firstName} onChange={(e) => setFormData({ ...formData, firstName: e.target.value })} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="lastName">Last Name *</Label>
-                <Input id="lastName" value={formData.lastName} onChange={(e) => setFormData({ ...formData, lastName: e.target.value })} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="dob">Date of Birth</Label>
-                <Input id="dob" type="date" value={formData.dateOfBirth} onChange={(e) => setFormData({ ...formData, dateOfBirth: e.target.value })} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="gender">Gender</Label>
-                <Select value={formData.gender} onValueChange={(v) => setFormData({ ...formData, gender: v })}>
-                  <SelectTrigger><SelectValue placeholder="Select..." /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Male">Male</SelectItem>
-                    <SelectItem value="Female">Female</SelectItem>
-                    <SelectItem value="Other">Other</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="phone">Phone</Label>
-                <Input id="phone" value={formData.phone} onChange={(e) => setFormData({ ...formData, phone: e.target.value })} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="email">Email</Label>
-                <Input id="email" type="email" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="address">Address</Label>
-              <Input id="address" value={formData.address} onChange={(e) => setFormData({ ...formData, address: e.target.value })} />
-            </div>
-          </div>
+            <TabsContent value="details" className="space-y-6">
+              {/* Basic Info */}
+              <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
+                <div className="flex items-center gap-3 mb-2">
+                  <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center">
+                    <User className="w-5 h-5 text-accent-foreground" />
+                  </div>
+                  <h2 className="font-medium text-foreground">Basic Information</h2>
+                </div>
 
-          {/* Allergies */}
-          <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
-            <div className="flex items-center gap-3 mb-2">
-              <div className="w-10 h-10 rounded-lg bg-destructive/10 flex items-center justify-center">
-                <AlertTriangle className="w-5 h-5 text-destructive" />
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="firstName">First Name *</Label>
+                    <Input id="firstName" value={formData.firstName} onChange={(e) => setFormData({ ...formData, firstName: e.target.value })} />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="lastName">Last Name *</Label>
+                    <Input id="lastName" value={formData.lastName} onChange={(e) => setFormData({ ...formData, lastName: e.target.value })} />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="dob">Date of Birth</Label>
+                    <Input id="dob" type="date" value={formData.dateOfBirth} onChange={(e) => setFormData({ ...formData, dateOfBirth: e.target.value })} />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="gender">Gender</Label>
+                    <Select value={formData.gender} onValueChange={(v) => setFormData({ ...formData, gender: v })}>
+                      <SelectTrigger><SelectValue placeholder="Select..." /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Male">Male</SelectItem>
+                        <SelectItem value="Female">Female</SelectItem>
+                        <SelectItem value="Other">Other</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="phone">Phone</Label>
+                    <Input id="phone" value={formData.phone} onChange={(e) => setFormData({ ...formData, phone: e.target.value })} />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="email">Email</Label>
+                    <Input id="email" type="email" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="address">Address</Label>
+                  <Input id="address" value={formData.address} onChange={(e) => setFormData({ ...formData, address: e.target.value })} />
+                </div>
               </div>
-              <h2 className="font-medium text-foreground">Allergies</h2>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="allergies">Known Allergies (comma-separated)</Label>
-              <Input id="allergies" value={formData.allergies} onChange={(e) => setFormData({ ...formData, allergies: e.target.value })} placeholder="Penicillin, Sulfa, Aspirin" />
-            </div>
-          </div>
 
-          {/* Medical History */}
-          <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
-            <div className="flex items-center gap-3 mb-2">
-              <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center">
-                <History className="w-5 h-5 text-accent-foreground" />
+              {/* Allergies */}
+              <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
+                <div className="flex items-center gap-3 mb-2">
+                  <div className="w-10 h-10 rounded-lg bg-destructive/10 flex items-center justify-center">
+                    <AlertTriangle className="w-5 h-5 text-destructive" />
+                  </div>
+                  <h2 className="font-medium text-foreground">Allergies</h2>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="allergies">Known Allergies (comma-separated)</Label>
+                  <Input id="allergies" value={formData.allergies} onChange={(e) => setFormData({ ...formData, allergies: e.target.value })} placeholder="Penicillin, Sulfa, Aspirin" />
+                </div>
               </div>
-              <h2 className="font-medium text-foreground">Medical History</h2>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="history">Conditions (one per line)</Label>
-              <Textarea id="history" value={formData.medicalHistory} onChange={(e) => setFormData({ ...formData, medicalHistory: e.target.value })} placeholder="Type 2 Diabetes&#10;Hypertension&#10;GERD" className="min-h-[100px]" />
-            </div>
-          </div>
 
-          {/* Current Medications */}
-          <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
-            <div className="flex items-center gap-3 mb-2">
-              <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
-                <Pill className="w-5 h-5 text-primary" />
+              {/* Medical History */}
+              <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
+                <div className="flex items-center gap-3 mb-2">
+                  <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center">
+                    <History className="w-5 h-5 text-accent-foreground" />
+                  </div>
+                  <h2 className="font-medium text-foreground">Medical History</h2>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="history">Conditions (one per line)</Label>
+                  <Textarea id="history" value={formData.medicalHistory} onChange={(e) => setFormData({ ...formData, medicalHistory: e.target.value })} placeholder="Type 2 Diabetes&#10;Hypertension&#10;GERD" className="min-h-[100px]" />
+                </div>
               </div>
-              <h2 className="font-medium text-foreground">Current Medications</h2>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="meds">Medications (one per line)</Label>
-              <Textarea id="meds" value={formData.currentMedications} onChange={(e) => setFormData({ ...formData, currentMedications: e.target.value })} placeholder="Metformin 1000mg BID&#10;Lisinopril 10mg daily" className="min-h-[100px]" />
-            </div>
-          </div>
 
-          {/* Emergency Contact */}
-          <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
-            <h2 className="font-medium text-foreground">Emergency Contact</h2>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="ecName">Name</Label>
-                <Input id="ecName" value={formData.emergencyContactName} onChange={(e) => setFormData({ ...formData, emergencyContactName: e.target.value })} />
+              {/* Current Medications */}
+              <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
+                <div className="flex items-center gap-3 mb-2">
+                  <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                    <Pill className="w-5 h-5 text-primary" />
+                  </div>
+                  <h2 className="font-medium text-foreground">Current Medications</h2>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="meds">Medications (one per line)</Label>
+                  <Textarea id="meds" value={formData.currentMedications} onChange={(e) => setFormData({ ...formData, currentMedications: e.target.value })} placeholder="Metformin 1000mg BID&#10;Lisinopril 10mg daily" className="min-h-[100px]" />
+                </div>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="ecPhone">Phone</Label>
-                <Input id="ecPhone" value={formData.emergencyContactPhone} onChange={(e) => setFormData({ ...formData, emergencyContactPhone: e.target.value })} />
+
+              {/* Emergency Contact */}
+              <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
+                <h2 className="font-medium text-foreground">Emergency Contact</h2>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="ecName">Name</Label>
+                    <Input id="ecName" value={formData.emergencyContactName} onChange={(e) => setFormData({ ...formData, emergencyContactName: e.target.value })} />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="ecPhone">Phone</Label>
+                    <Input id="ecPhone" value={formData.emergencyContactPhone} onChange={(e) => setFormData({ ...formData, emergencyContactPhone: e.target.value })} />
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
+            </TabsContent>
+
+            {!isNew && patient && (
+              <TabsContent value="timeline">
+                <PatientTimeline 
+                  patientId={patient.id} 
+                  patientName={`${patient.firstName} ${patient.lastName}`} 
+                />
+              </TabsContent>
+            )}
+          </Tabs>
         </div>
       </div>
     </div>
