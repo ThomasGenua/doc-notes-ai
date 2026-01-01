@@ -43,9 +43,10 @@ If no interactions, set noInteractions to true and interactions to empty array. 
     return new Response(JSON.stringify(result), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
-  } catch (error) {
+  } catch (error: unknown) {
     console.error('Drug interaction error:', error);
-    return new Response(JSON.stringify({ noInteractions: false, interactions: [], error: error.message }), {
+    const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
+    return new Response(JSON.stringify({ noInteractions: false, interactions: [], error: errorMessage }), {
       status: 500,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
