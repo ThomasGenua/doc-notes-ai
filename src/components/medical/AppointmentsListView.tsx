@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useAuditLog } from "@/hooks/useAuditLog";
 import { format, startOfWeek, endOfWeek, addWeeks, subWeeks, isSameDay, parseISO } from "date-fns";
 import { Appointment } from "@/types/medical";
 import { cn } from "@/lib/utils";
@@ -28,6 +29,7 @@ interface AppointmentsListViewProps {
 
 export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: AppointmentsListViewProps) {
   const { user } = useAuth();
+  const { logAction } = useAuditLog();
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [currentWeek, setCurrentWeek] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState<Date | null>(new Date());
@@ -69,10 +71,24 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
   };
 
   const handleStatusChange = async (appointmentId: string, newStatus: Appointment['status']) => {
+    const appt = appointments.find(a => a.id === appointmentId);
     await supabase
       .from('appointments')
       .update({ status: newStatus })
       .eq('id', appointmentId);
+    
+    if (appt) {
+      await logAction({
+        action: 'update',
+        tableName: 'appointments',
+        recordId: appointmentId,
+        patientId: appt.patientId,
+        patientName: appt.patientName,
+        oldValues: { status: appt.status },
+        newValues: { status: newStatus },
+      });
+    }
+    
     fetchAppointments();
   };
 

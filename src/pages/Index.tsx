@@ -30,12 +30,14 @@ import { AuditLogView } from "@/components/medical/AuditLogView";
 import { GlobalSearch } from "@/components/medical/GlobalSearch";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
+import { useAuditLog } from "@/hooks/useAuditLog";
 import { useMedicalChat } from "@/hooks/useMedicalChat";
 import { supabase } from "@/integrations/supabase/client";
 import { Loader2 } from "lucide-react";
 
 export default function Index() {
   const { user, loading: authLoading } = useAuth();
+  const { logAction } = useAuditLog();
   const { messages, isLoading, error, sendMessage, clearMessages } = useMedicalChat();
   const [currentView, setCurrentView] = useState<ViewType>("dashboard");
   const [notes, setNotes] = useState<PatientNote[]>([]);
@@ -140,18 +142,44 @@ export default function Index() {
     };
 
     if (isNewNote) {
-      await supabase.from('patient_notes').insert(noteData);
+      const { data } = await supabase.from('patient_notes').insert(noteData).select().single();
+      await logAction({
+        action: 'create',
+        tableName: 'patient_notes',
+        recordId: data?.id,
+        patientId: note.patientId,
+        patientName: note.patientName,
+        newValues: noteData,
+      });
     } else {
       await supabase.from('patient_notes').update(noteData).eq('id', note.id);
+      await logAction({
+        action: 'update',
+        tableName: 'patient_notes',
+        recordId: note.id,
+        patientId: note.patientId,
+        patientName: note.patientName,
+        newValues: noteData,
+      });
     }
     fetchNotes();
     setCurrentView("notes");
-  }, [user, isNewNote]);
+  }, [user, isNewNote, logAction]);
 
   const handleDeleteNote = useCallback(async (noteId: string) => {
+    const note = notes.find(n => n.id === noteId);
     await supabase.from('patient_notes').delete().eq('id', noteId);
+    if (note) {
+      await logAction({
+        action: 'delete',
+        tableName: 'patient_notes',
+        recordId: noteId,
+        patientId: note.patientId,
+        patientName: note.patientName,
+      });
+    }
     fetchNotes();
-  }, []);
+  }, [notes, logAction]);
 
   const handleBackFromNote = useCallback(() => {
     setSelectedNote(null);

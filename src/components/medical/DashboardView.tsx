@@ -19,6 +19,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format, isPast, isToday } from "date-fns";
 import { ViewType, Task } from "@/types/medical";
+import { ClinicalAlertsWidget } from "./ClinicalAlertsWidget";
 
 interface DashboardViewProps {
   onNavigate: (view: ViewType) => void;
@@ -262,6 +263,9 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
         <h1 className="text-2xl font-semibold text-foreground">Dashboard</h1>
         <p className="text-muted-foreground">Welcome back, Dr. {user?.user_metadata?.full_name || user?.email?.split('@')[0]}</p>
       </div>
+
+      {/* Clinical Alerts Widget */}
+      <ClinicalAlertsWidget compact />
 
       {/* Stats Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">

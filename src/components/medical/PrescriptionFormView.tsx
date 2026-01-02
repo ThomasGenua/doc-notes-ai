@@ -1,14 +1,16 @@
 import { useState, useEffect } from 'react';
-import { ArrowLeft, Save, Pill, AlertTriangle } from 'lucide-react';
+import { ArrowLeft, Save, Pill, AlertTriangle, ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Prescription, Patient } from '@/types/medical';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
+import { useAuditLog } from '@/hooks/useAuditLog';
 
 interface PrescriptionFormViewProps {
   onBack: () => void;
@@ -38,9 +40,20 @@ const drugWarnings: Record<string, string[]> = {
   'Hydrocodone/APAP': ['Risk of respiratory depression', 'Do not exceed 3000mg APAP/day', 'Controlled substance'],
 };
 
+// Drug-allergy mapping for common drug classes
+const drugAllergyMapping: Record<string, string[]> = {
+  'Penicillin': ['Amoxicillin', 'Ampicillin', 'Augmentin', 'Penicillin'],
+  'Sulfa': ['Sulfamethoxazole', 'Bactrim', 'Septra', 'Sulfasalazine'],
+  'NSAIDs': ['Ibuprofen', 'Naproxen', 'Aspirin', 'Meloxicam', 'Celecoxib'],
+  'ACE Inhibitors': ['Lisinopril', 'Enalapril', 'Captopril', 'Ramipril'],
+  'Statins': ['Atorvastatin', 'Simvastatin', 'Rosuvastatin', 'Pravastatin'],
+  'Opioids': ['Hydrocodone/APAP', 'Oxycodone', 'Morphine', 'Codeine'],
+};
+
 export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewProps) {
   const { user } = useAuth();
   const { toast } = useToast();
+  const { logAction } = useAuditLog();
   const [formData, setFormData] = useState({
     patientId: '',
     patientName: '',
@@ -54,19 +67,58 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
   });
   const [warnings, setWarnings] = useState<string[]>([]);
   const [suggestions, setSuggestions] = useState<typeof commonMedications>([]);
+  const [allergyWarning, setAllergyWarning] = useState<string | null>(null);
+  const [allergyAcknowledged, setAllergyAcknowledged] = useState(false);
+  const [selectedPatientAllergies, setSelectedPatientAllergies] = useState<string[]>([]);
+
+  // Check for drug-allergy interactions
+  const checkDrugAllergyInteraction = (medication: string, allergies: string[]): string | null => {
+    const medicationLower = medication.toLowerCase();
+    for (const allergy of allergies) {
+      const allergyLower = allergy.toLowerCase();
+      // Direct match
+      if (medicationLower.includes(allergyLower) || allergyLower.includes(medicationLower)) {
+        return `ALLERGY ALERT: Patient is allergic to "${allergy}" - "${medication}" may cause an allergic reaction!`;
+      }
+      // Check drug class mappings
+      for (const [allergyClass, drugs] of Object.entries(drugAllergyMapping)) {
+        if (allergyLower.includes(allergyClass.toLowerCase())) {
+          const matchingDrug = drugs.find(d => d.toLowerCase() === medicationLower);
+          if (matchingDrug) {
+            return `ALLERGY ALERT: Patient is allergic to "${allergyClass}" class - "${medication}" is in this drug class!`;
+          }
+        }
+        if (drugs.some(d => d.toLowerCase() === allergyLower)) {
+          const matchingDrug = drugs.find(d => d.toLowerCase() === medicationLower);
+          if (matchingDrug) {
+            return `ALLERGY ALERT: Patient has allergy to "${allergy}" - "${medication}" is in the same drug class!`;
+          }
+        }
+      }
+    }
+    return null;
+  };
 
   useEffect(() => {
-    const med = commonMedications.find(m => m.name.toLowerCase() === formData.medicationName.toLowerCase());
     setWarnings(drugWarnings[formData.medicationName] || []);
     
     if (formData.medicationName.length > 0) {
       setSuggestions(commonMedications.filter(m => 
         m.name.toLowerCase().includes(formData.medicationName.toLowerCase())
       ));
+      // Check for allergy interactions
+      if (selectedPatientAllergies.length > 0) {
+        const interaction = checkDrugAllergyInteraction(formData.medicationName, selectedPatientAllergies);
+        setAllergyWarning(interaction);
+        if (interaction) {
+          setAllergyAcknowledged(false);
+        }
+      }
     } else {
       setSuggestions([]);
+      setAllergyWarning(null);
     }
-  }, [formData.medicationName]);
+  }, [formData.medicationName, selectedPatientAllergies]);
 
   const handlePatientChange = (patientId: string) => {
     const patient = patients.find(p => p.id === patientId);
@@ -76,6 +128,9 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
         patientId,
         patientName: `${patient.firstName} ${patient.lastName}`,
       });
+      setSelectedPatientAllergies(patient.allergies || []);
+      setAllergyWarning(null);
+      setAllergyAcknowledged(false);
     }
   };
 
@@ -101,7 +156,17 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
       return;
     }
 
-    const { error } = await supabase.from('prescriptions').insert({
+    // Require acknowledgment if there's an allergy warning
+    if (allergyWarning && !allergyAcknowledged) {
+      toast({
+        title: 'Allergy Acknowledgment Required',
+        description: 'Please acknowledge the allergy warning before proceeding.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    const prescriptionData = {
       physician_id: user.id,
       patient_id: formData.patientId || null,
       patient_name: formData.patientName.trim(),
@@ -113,11 +178,36 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
       refills: parseInt(formData.refills) || 0,
       instructions: formData.instructions || null,
       warnings: warnings,
-    });
+    };
+
+    const { data, error } = await supabase.from('prescriptions').insert(prescriptionData).select().single();
 
     if (error) {
       toast({ title: 'Error', description: 'Failed to create prescription.', variant: 'destructive' });
       return;
+    }
+
+    // Log the prescription creation
+    await logAction({
+      action: 'create',
+      tableName: 'prescriptions',
+      recordId: data?.id,
+      patientId: formData.patientId || undefined,
+      patientName: formData.patientName.trim(),
+      newValues: prescriptionData,
+    });
+
+    // If there was an allergy warning, create a clinical alert
+    if (allergyWarning && formData.patientId) {
+      await supabase.from('clinical_alerts').insert({
+        physician_id: user.id,
+        patient_id: formData.patientId,
+        patient_name: formData.patientName.trim(),
+        alert_type: 'drug-allergy',
+        severity: 'critical',
+        title: 'Drug-Allergy Interaction Acknowledged',
+        description: `${formData.medicationName} prescribed despite allergy. Physician acknowledged risk.`,
+      });
     }
 
     toast({ title: 'Prescription Created', description: `${formData.medicationName} prescribed for ${formData.patientName}.` });
@@ -242,7 +332,28 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
             </div>
           </div>
 
-          {/* Warnings */}
+          {/* Allergy Warning */}
+          {allergyWarning && (
+            <div className="bg-destructive border border-destructive rounded-xl p-6 space-y-3">
+              <div className="flex items-center gap-3">
+                <ShieldAlert className="w-6 h-6 text-destructive-foreground" />
+                <h2 className="font-bold text-destructive-foreground text-lg">CRITICAL: Drug-Allergy Interaction</h2>
+              </div>
+              <p className="text-destructive-foreground font-medium">{allergyWarning}</p>
+              <div className="flex items-center gap-3 pt-2 border-t border-destructive-foreground/20">
+                <Checkbox
+                  id="allergy-ack"
+                  checked={allergyAcknowledged}
+                  onCheckedChange={(checked) => setAllergyAcknowledged(checked as boolean)}
+                />
+                <label htmlFor="allergy-ack" className="text-sm text-destructive-foreground cursor-pointer">
+                  I acknowledge this potential drug-allergy interaction and wish to proceed with prescribing.
+                </label>
+              </div>
+            </div>
+          )}
+
+          {/* Drug Warnings */}
           {warnings.length > 0 && (
             <div className="bg-destructive/5 border border-destructive/20 rounded-xl p-6 space-y-3">
               <div className="flex items-center gap-3">

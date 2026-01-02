@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Plus, Search, Calendar, User, AlertCircle, CheckCircle2, Clock, Filter } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useAuditLog } from "@/hooks/useAuditLog";
 import { Task } from "@/types/medical";
 import { format, isPast, isToday } from "date-fns";
 import { toast } from "sonner";
@@ -19,6 +20,7 @@ interface TasksViewProps {
 
 export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
   const { user } = useAuth();
+  const { logAction } = useAuditLog();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -76,6 +78,15 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
     if (error) {
       toast.error('Failed to update task');
     } else {
+      await logAction({
+        action: 'update',
+        tableName: 'tasks',
+        recordId: task.id,
+        patientId: task.patientId,
+        patientName: task.patientName,
+        oldValues: { status: task.status },
+        newValues: { status: newStatus },
+      });
       toast.success(newStatus === 'completed' ? 'Task completed!' : 'Task reopened');
       fetchTasks();
     }

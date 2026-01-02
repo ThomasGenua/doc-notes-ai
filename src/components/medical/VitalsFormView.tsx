@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ArrowLeft, Save, Activity, Mic, MicOff } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { Patient } from "@/types/medical";
 import { toast } from "sonner";
@@ -19,6 +20,7 @@ interface VitalsFormViewProps {
 
 export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
   const { user } = useAuth();
+  const { logAction } = useAuditLog();
   const [formData, setFormData] = useState({
     patientId: "",
     patientName: "",
@@ -80,7 +82,7 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
       return;
     }
 
-    const { error } = await supabase.from('vitals').insert({
+    const vitalsData = {
       physician_id: user.id,
       patient_id: formData.patientId || null,
       patient_name: formData.patientName,
@@ -93,12 +95,22 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
       oxygen_saturation: formData.oxygenSaturation ? parseInt(formData.oxygenSaturation) : null,
       respiratory_rate: formData.respiratoryRate ? parseInt(formData.respiratoryRate) : null,
       notes: formData.notes || null,
-    });
+    };
+
+    const { data, error } = await supabase.from('vitals').insert(vitalsData).select().single();
 
     if (error) {
       toast.error("Failed to save vitals");
       console.error(error);
     } else {
+      await logAction({
+        action: 'create',
+        tableName: 'vitals',
+        recordId: data?.id,
+        patientId: formData.patientId || undefined,
+        patientName: formData.patientName,
+        newValues: vitalsData,
+      });
       toast.success("Vitals recorded successfully");
       onBack();
     }
