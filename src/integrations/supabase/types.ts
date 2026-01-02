@@ -14,16 +14,73 @@ export type Database = {
   }
   public: {
     Tables: {
+      appointment_waitlist: {
+        Row: {
+          appointment_type: string | null
+          created_at: string | null
+          id: string
+          notes: string | null
+          patient_id: string | null
+          patient_name: string
+          physician_id: string
+          preferred_date_end: string | null
+          preferred_date_start: string | null
+          preferred_time: string | null
+          status: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          appointment_type?: string | null
+          created_at?: string | null
+          id?: string
+          notes?: string | null
+          patient_id?: string | null
+          patient_name: string
+          physician_id: string
+          preferred_date_end?: string | null
+          preferred_date_start?: string | null
+          preferred_time?: string | null
+          status?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          appointment_type?: string | null
+          created_at?: string | null
+          id?: string
+          notes?: string | null
+          patient_id?: string | null
+          patient_name?: string
+          physician_id?: string
+          preferred_date_end?: string | null
+          preferred_date_start?: string | null
+          preferred_time?: string | null
+          status?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "appointment_waitlist_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       appointments: {
         Row: {
           appointment_type: string
           created_at: string
           duration_minutes: number
           id: string
+          is_recurring: boolean | null
           notes: string | null
+          parent_appointment_id: string | null
           patient_id: string | null
           patient_name: string
           physician_id: string
+          recurrence_end_date: string | null
+          recurrence_pattern: string | null
           scheduled_at: string
           status: string
           updated_at: string
@@ -33,10 +90,14 @@ export type Database = {
           created_at?: string
           duration_minutes?: number
           id?: string
+          is_recurring?: boolean | null
           notes?: string | null
+          parent_appointment_id?: string | null
           patient_id?: string | null
           patient_name: string
           physician_id: string
+          recurrence_end_date?: string | null
+          recurrence_pattern?: string | null
           scheduled_at: string
           status?: string
           updated_at?: string
@@ -46,15 +107,26 @@ export type Database = {
           created_at?: string
           duration_minutes?: number
           id?: string
+          is_recurring?: boolean | null
           notes?: string | null
+          parent_appointment_id?: string | null
           patient_id?: string | null
           patient_name?: string
           physician_id?: string
+          recurrence_end_date?: string | null
+          recurrence_pattern?: string | null
           scheduled_at?: string
           status?: string
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "appointments_parent_appointment_id_fkey"
+            columns: ["parent_appointment_id"]
+            isOneToOne: false
+            referencedRelation: "appointments"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "appointments_patient_id_fkey"
             columns: ["patient_id"]
@@ -281,6 +353,7 @@ export type Database = {
           patient_id: string | null
           patient_name: string
           physician_id: string
+          physician_notes: string | null
           reference_range: string | null
           test_category: string | null
           test_date: string
@@ -296,6 +369,7 @@ export type Database = {
           patient_id?: string | null
           patient_name: string
           physician_id: string
+          physician_notes?: string | null
           reference_range?: string | null
           test_category?: string | null
           test_date: string
@@ -311,6 +385,7 @@ export type Database = {
           patient_id?: string | null
           patient_name?: string
           physician_id?: string
+          physician_notes?: string | null
           reference_range?: string | null
           test_category?: string | null
           test_date?: string
@@ -532,45 +607,57 @@ export type Database = {
           created_at: string
           dosage: string
           duration: string | null
+          expiration_date: string | null
           frequency: string
           id: string
           instructions: string | null
+          last_refill_date: string | null
           medication_name: string
           patient_id: string | null
           patient_name: string
           physician_id: string
           quantity: number | null
           refills: number | null
+          refills_remaining: number | null
+          status: string | null
           warnings: string[] | null
         }
         Insert: {
           created_at?: string
           dosage: string
           duration?: string | null
+          expiration_date?: string | null
           frequency: string
           id?: string
           instructions?: string | null
+          last_refill_date?: string | null
           medication_name: string
           patient_id?: string | null
           patient_name: string
           physician_id: string
           quantity?: number | null
           refills?: number | null
+          refills_remaining?: number | null
+          status?: string | null
           warnings?: string[] | null
         }
         Update: {
           created_at?: string
           dosage?: string
           duration?: string | null
+          expiration_date?: string | null
           frequency?: string
           id?: string
           instructions?: string | null
+          last_refill_date?: string | null
           medication_name?: string
           patient_id?: string | null
           patient_name?: string
           physician_id?: string
           quantity?: number | null
           refills?: number | null
+          refills_remaining?: number | null
+          status?: string | null
           warnings?: string[] | null
         }
         Relationships: [

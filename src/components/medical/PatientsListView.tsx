@@ -1,7 +1,9 @@
-import { useState, useEffect } from 'react';
-import { Search, Plus, User, Phone, Calendar } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import { Search, Plus, User, Phone, Calendar, Filter, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Patient } from '@/types/medical';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
@@ -16,6 +18,9 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
   const [searchQuery, setSearchQuery] = useState('');
   const [patients, setPatients] = useState<Patient[]>([]);
   const [loading, setLoading] = useState(true);
+  const [genderFilter, setGenderFilter] = useState<string>('all');
+  const [allergyFilter, setAllergyFilter] = useState<string>('');
+  const [showFilters, setShowFilters] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -56,12 +61,28 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
     setLoading(false);
   };
 
-  const filteredPatients = patients.filter(
-    (patient) =>
-      patient.firstName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+  // Get unique allergies for filter suggestions
+  const uniqueAllergies = useMemo(() => {
+    const allAllergies = new Set<string>();
+    patients.forEach(p => p.allergies.forEach(a => allAllergies.add(a)));
+    return Array.from(allAllergies).sort();
+  }, [patients]);
+
+  const filteredPatients = patients.filter((patient) => {
+    const matchesSearch = patient.firstName.toLowerCase().includes(searchQuery.toLowerCase()) ||
       patient.lastName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      patient.phone?.includes(searchQuery)
-  );
+      patient.phone?.includes(searchQuery) ||
+      patient.allergies.some(a => a.toLowerCase().includes(searchQuery.toLowerCase())) ||
+      patient.currentMedications.some(m => m.toLowerCase().includes(searchQuery.toLowerCase())) ||
+      patient.medicalHistory.some(h => h.toLowerCase().includes(searchQuery.toLowerCase()));
+    
+    const matchesGender = genderFilter === 'all' || patient.gender?.toLowerCase() === genderFilter.toLowerCase();
+    const matchesAllergy = !allergyFilter || patient.allergies.some(a => 
+      a.toLowerCase().includes(allergyFilter.toLowerCase())
+    );
+    
+    return matchesSearch && matchesGender && matchesAllergy;
+  });
 
   const calculateAge = (dob?: Date) => {
     if (!dob) return null;
@@ -86,15 +107,75 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
             Add Patient
           </Button>
         </div>
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search patients by name or phone..."
-            className="pl-10"
-          />
+        <div className="flex gap-3">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <Input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by name, phone, allergy, medication, or condition..."
+              className="pl-10"
+            />
+          </div>
+          <Button
+            variant={showFilters ? "secondary" : "outline"}
+            onClick={() => setShowFilters(!showFilters)}
+          >
+            <Filter className="w-4 h-4 mr-2" />
+            Filters
+            {(genderFilter !== 'all' || allergyFilter) && (
+              <Badge variant="secondary" className="ml-2">{(genderFilter !== 'all' ? 1 : 0) + (allergyFilter ? 1 : 0)}</Badge>
+            )}
+          </Button>
         </div>
+
+        {/* Advanced Filters */}
+        {showFilters && (
+          <div className="mt-4 p-4 bg-muted/50 rounded-lg">
+            <div className="flex items-center gap-4 flex-wrap">
+              <div className="space-y-1">
+                <label className="text-xs text-muted-foreground">Gender</label>
+                <Select value={genderFilter} onValueChange={setGenderFilter}>
+                  <SelectTrigger className="w-[140px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All</SelectItem>
+                    <SelectItem value="male">Male</SelectItem>
+                    <SelectItem value="female">Female</SelectItem>
+                    <SelectItem value="other">Other</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1 flex-1 max-w-[200px]">
+                <label className="text-xs text-muted-foreground">Has Allergy</label>
+                <Input
+                  placeholder="e.g., Penicillin"
+                  value={allergyFilter}
+                  onChange={(e) => setAllergyFilter(e.target.value)}
+                  list="allergy-suggestions"
+                />
+                <datalist id="allergy-suggestions">
+                  {uniqueAllergies.map(a => <option key={a} value={a} />)}
+                </datalist>
+              </div>
+              {(genderFilter !== 'all' || allergyFilter) && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setGenderFilter('all');
+                    setAllergyFilter('');
+                  }}
+                  className="self-end"
+                >
+                  <X className="w-4 h-4 mr-1" />
+                  Clear
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Patient List */}

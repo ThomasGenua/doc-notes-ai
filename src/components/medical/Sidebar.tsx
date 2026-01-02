@@ -59,6 +59,8 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "code-lookup" as ViewType, label: "ICD-10 / CPT", icon: FileCode },
     { id: "drug-interactions" as ViewType, label: "Drug Checker", icon: AlertTriangle },
     { id: "referral-letter" as ViewType, label: "Referral Letters", icon: FileSignature },
+    { id: "templates" as ViewType, label: "Note Templates", icon: FileText },
+    { id: "waitlist" as ViewType, label: "Waitlist", icon: Calendar },
     { id: "audit-log" as ViewType, label: "Audit Log", icon: FileText },
   ];
 

@@ -4,10 +4,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { ArrowLeft, Calendar as CalendarIcon, Clock, Save } from "lucide-react";
+import { ArrowLeft, Calendar as CalendarIcon, Clock, Save, Repeat } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
@@ -39,6 +40,14 @@ const durations = [
   { value: 90, label: '1.5 hours' },
 ];
 
+const recurrencePatterns = [
+  { value: 'weekly', label: 'Weekly' },
+  { value: 'biweekly', label: 'Every 2 weeks' },
+  { value: 'monthly', label: 'Monthly' },
+  { value: 'quarterly', label: 'Quarterly' },
+  { value: 'annual', label: 'Annual' },
+];
+
 const timeSlots = Array.from({ length: 20 }, (_, i) => {
   const hour = Math.floor(i / 2) + 8; // Start at 8 AM
   const minute = (i % 2) * 30;
@@ -57,12 +66,17 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
   const [selectedTime, setSelectedTime] = useState(
     appointment?.scheduledAt ? format(appointment.scheduledAt, 'HH:mm') : '09:00'
   );
+  const [recurrenceEndDate, setRecurrenceEndDate] = useState<Date | undefined>(
+    appointment?.recurrenceEndDate || undefined
+  );
   const [formData, setFormData] = useState({
     patientId: appointment?.patientId || '',
     patientName: appointment?.patientName || '',
     appointmentType: appointment?.appointmentType || 'follow-up',
     durationMinutes: appointment?.durationMinutes || 30,
     notes: appointment?.notes || '',
+    isRecurring: appointment?.isRecurring || false,
+    recurrencePattern: appointment?.recurrencePattern || 'weekly',
   });
 
   const handlePatientSelect = (patientId: string) => {
@@ -96,6 +110,9 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
       scheduled_at: scheduledAt.toISOString(),
       duration_minutes: formData.durationMinutes,
       notes: formData.notes || null,
+      is_recurring: formData.isRecurring,
+      recurrence_pattern: formData.isRecurring ? formData.recurrencePattern : null,
+      recurrence_end_date: formData.isRecurring && recurrenceEndDate ? recurrenceEndDate.toISOString().split('T')[0] : null,
     };
 
     try {
@@ -269,6 +286,70 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
                 onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
                 rows={3}
               />
+            </div>
+
+            {/* Recurring */}
+            <div className="space-y-4 pt-4 border-t border-border">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Repeat className="w-4 h-4 text-muted-foreground" />
+                  <Label>Recurring Appointment</Label>
+                </div>
+                <Switch
+                  checked={formData.isRecurring}
+                  onCheckedChange={(checked) => setFormData({ ...formData, isRecurring: checked })}
+                />
+              </div>
+
+              {formData.isRecurring && (
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label>Recurrence Pattern</Label>
+                    <Select
+                      value={formData.recurrencePattern}
+                      onValueChange={(value: any) => setFormData({ ...formData, recurrencePattern: value })}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {recurrencePatterns.map((pattern) => (
+                          <SelectItem key={pattern.value} value={pattern.value}>
+                            {pattern.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>End Date</Label>
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <Button
+                          variant="outline"
+                          className={cn(
+                            "w-full justify-start text-left font-normal",
+                            !recurrenceEndDate && "text-muted-foreground"
+                          )}
+                        >
+                          <CalendarIcon className="mr-2 h-4 w-4" />
+                          {recurrenceEndDate ? format(recurrenceEndDate, "PPP") : "No end date"}
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-auto p-0" align="start">
+                        <Calendar
+                          mode="single"
+                          selected={recurrenceEndDate}
+                          onSelect={setRecurrenceEndDate}
+                          disabled={(date) => date < new Date()}
+                          initialFocus
+                          className="pointer-events-auto"
+                        />
+                      </PopoverContent>
+                    </Popover>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Actions */}

@@ -27,6 +27,8 @@ import { ImmunizationsView } from "@/components/medical/ImmunizationsView";
 import { ImmunizationFormView } from "@/components/medical/ImmunizationFormView";
 import { AnalyticsView } from "@/components/medical/AnalyticsView";
 import { AuditLogView } from "@/components/medical/AuditLogView";
+import { TemplateManagementView } from "@/components/medical/TemplateManagementView";
+import { WaitlistView } from "@/components/medical/WaitlistView";
 import { GlobalSearch } from "@/components/medical/GlobalSearch";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
@@ -286,6 +288,24 @@ export default function Index() {
     setCurrentView("immunizations");
   }, []);
 
+  const handleScheduleFromWaitlist = useCallback((entry: any) => {
+    // Pre-fill appointment form with waitlist data
+    setIsNewAppointment(true);
+    setSelectedAppointment({
+      id: '',
+      patientId: entry.patientId,
+      patientName: entry.patientName,
+      appointmentType: entry.appointmentType,
+      scheduledAt: entry.preferredDateStart || new Date(),
+      durationMinutes: 30,
+      status: 'scheduled',
+      notes: entry.notes,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    setCurrentView("appointment-form");
+  }, []);
+
   const handleGlobalSearch = useCallback((view: ViewType, id?: string) => {
     if (id) {
       if (view === 'patient-detail') {
@@ -401,6 +421,12 @@ export default function Index() {
         )}
         {currentView === "audit-log" && (
           <AuditLogView />
+        )}
+        {currentView === "templates" && (
+          <TemplateManagementView />
+        )}
+        {currentView === "waitlist" && (
+          <WaitlistView patients={patients} onScheduleFromWaitlist={handleScheduleFromWaitlist} />
         )}
       </main>
     </div>
