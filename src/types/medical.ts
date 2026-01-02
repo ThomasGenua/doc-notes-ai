@@ -202,4 +202,6 @@ export type ViewType =
   | 'analytics'
   | 'audit-log'
   | 'templates'
-  | 'waitlist';
+  | 'waitlist'
+  | 'portal-messages'
+  | 'practice';

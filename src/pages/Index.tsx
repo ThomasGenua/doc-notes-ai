@@ -29,6 +29,8 @@ import { AnalyticsView } from "@/components/medical/AnalyticsView";
 import { AuditLogView } from "@/components/medical/AuditLogView";
 import { TemplateManagementView } from "@/components/medical/TemplateManagementView";
 import { WaitlistView } from "@/components/medical/WaitlistView";
+import PortalMessagesView from "@/components/medical/PortalMessagesView";
+import PracticeManagementView from "@/components/medical/PracticeManagementView";
 import { GlobalSearch } from "@/components/medical/GlobalSearch";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
@@ -427,6 +429,12 @@ export default function Index() {
         )}
         {currentView === "waitlist" && (
           <WaitlistView patients={patients} onScheduleFromWaitlist={handleScheduleFromWaitlist} />
+        )}
+        {currentView === "portal-messages" && (
+          <PortalMessagesView />
+        )}
+        {currentView === "practice" && (
+          <PracticeManagementView />
         )}
       </main>
     </div>
