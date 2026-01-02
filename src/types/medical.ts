@@ -117,6 +117,54 @@ export interface Vitals {
   updatedAt: Date;
 }
 
+export interface Task {
+  id: string;
+  patientId?: string;
+  patientName?: string;
+  title: string;
+  description?: string;
+  taskType: 'follow-up' | 'callback' | 'lab-review' | 'refill' | 'referral' | 'general';
+  priority: 'low' | 'medium' | 'high' | 'urgent';
+  status: 'pending' | 'in-progress' | 'completed' | 'cancelled';
+  dueDate?: Date;
+  completedAt?: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface PatientDocument {
+  id: string;
+  patientId?: string;
+  patientName: string;
+  fileName: string;
+  filePath: string;
+  fileType: string;
+  fileSize: number;
+  category: 'lab-report' | 'imaging' | 'referral' | 'consent' | 'insurance' | 'general';
+  description?: string;
+  uploadedAt: Date;
+}
+
+export interface Immunization {
+  id: string;
+  patientId?: string;
+  patientName: string;
+  vaccineName: string;
+  vaccineCode?: string;
+  doseNumber: number;
+  administeredDate: Date;
+  expirationDate?: Date;
+  lotNumber?: string;
+  manufacturer?: string;
+  site?: 'left-arm' | 'right-arm' | 'left-thigh' | 'right-thigh' | 'other';
+  route?: 'intramuscular' | 'subcutaneous' | 'intradermal' | 'oral' | 'intranasal';
+  administeringProvider?: string;
+  notes?: string;
+  nextDoseDue?: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export type ViewType = 
   | 'dashboard' 
   | 'chat' 
@@ -136,4 +184,9 @@ export type ViewType =
   | 'code-lookup'
   | 'drug-interactions'
   | 'referral-letter'
-  | 'settings';
+  | 'settings'
+  | 'tasks'
+  | 'task-form'
+  | 'documents'
+  | 'immunizations'
+  | 'immunization-form';

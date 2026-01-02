@@ -120,6 +120,77 @@ export type Database = {
           },
         ]
       }
+      immunizations: {
+        Row: {
+          administered_date: string
+          administering_provider: string | null
+          created_at: string
+          dose_number: number | null
+          expiration_date: string | null
+          id: string
+          lot_number: string | null
+          manufacturer: string | null
+          next_dose_due: string | null
+          notes: string | null
+          patient_id: string | null
+          patient_name: string
+          physician_id: string
+          route: string | null
+          site: string | null
+          updated_at: string
+          vaccine_code: string | null
+          vaccine_name: string
+        }
+        Insert: {
+          administered_date: string
+          administering_provider?: string | null
+          created_at?: string
+          dose_number?: number | null
+          expiration_date?: string | null
+          id?: string
+          lot_number?: string | null
+          manufacturer?: string | null
+          next_dose_due?: string | null
+          notes?: string | null
+          patient_id?: string | null
+          patient_name: string
+          physician_id: string
+          route?: string | null
+          site?: string | null
+          updated_at?: string
+          vaccine_code?: string | null
+          vaccine_name: string
+        }
+        Update: {
+          administered_date?: string
+          administering_provider?: string | null
+          created_at?: string
+          dose_number?: number | null
+          expiration_date?: string | null
+          id?: string
+          lot_number?: string | null
+          manufacturer?: string | null
+          next_dose_due?: string | null
+          notes?: string | null
+          patient_id?: string | null
+          patient_name?: string
+          physician_id?: string
+          route?: string | null
+          site?: string | null
+          updated_at?: string
+          vaccine_code?: string | null
+          vaccine_name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "immunizations_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       lab_results: {
         Row: {
           created_at: string
@@ -217,6 +288,56 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      patient_documents: {
+        Row: {
+          category: string | null
+          description: string | null
+          file_name: string
+          file_path: string
+          file_size: number
+          file_type: string
+          id: string
+          patient_id: string | null
+          patient_name: string
+          physician_id: string
+          uploaded_at: string
+        }
+        Insert: {
+          category?: string | null
+          description?: string | null
+          file_name: string
+          file_path: string
+          file_size: number
+          file_type: string
+          id?: string
+          patient_id?: string | null
+          patient_name: string
+          physician_id: string
+          uploaded_at?: string
+        }
+        Update: {
+          category?: string | null
+          description?: string | null
+          file_name?: string
+          file_path?: string
+          file_size?: number
+          file_type?: string
+          id?: string
+          patient_id?: string | null
+          patient_name?: string
+          physician_id?: string
+          uploaded_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "patient_documents_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       patient_notes: {
         Row: {
@@ -410,6 +531,62 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      tasks: {
+        Row: {
+          completed_at: string | null
+          created_at: string
+          description: string | null
+          due_date: string | null
+          id: string
+          patient_id: string | null
+          patient_name: string | null
+          physician_id: string
+          priority: string
+          status: string
+          task_type: string
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          completed_at?: string | null
+          created_at?: string
+          description?: string | null
+          due_date?: string | null
+          id?: string
+          patient_id?: string | null
+          patient_name?: string | null
+          physician_id: string
+          priority?: string
+          status?: string
+          task_type?: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          completed_at?: string | null
+          created_at?: string
+          description?: string | null
+          due_date?: string | null
+          id?: string
+          patient_id?: string | null
+          patient_name?: string | null
+          physician_id?: string
+          priority?: string
+          status?: string
+          task_type?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tasks_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       vitals: {
         Row: {
