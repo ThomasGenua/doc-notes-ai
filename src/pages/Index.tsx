@@ -295,7 +295,7 @@ export default function Index() {
       />
       <main className="flex-1 flex flex-col overflow-hidden">
         {currentView === "dashboard" && (
-          <DashboardView onNavigate={setCurrentView} onNewNote={handleNewNote} onNewAppointment={handleNewAppointment} />
+          <DashboardView onNavigate={setCurrentView} onNewNote={handleNewNote} onNewAppointment={handleNewAppointment} onNewTask={handleNewTask} />
         )}
         {currentView === "chat" && (
           <ChatView messages={messages} onSendMessage={sendMessage} isLoading={isLoading} error={error} />
