@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Progress } from "@/components/ui/progress";
 import {
   Dialog,
   DialogContent,
@@ -13,16 +14,25 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { Plus, Search, Upload, FileText, Image, File, Trash2, ExternalLink, FolderOpen, User } from "lucide-react";
+import { Plus, Search, Upload, FileText, Image, File, Trash2, ExternalLink, FolderOpen, User, X, CheckCircle, AlertCircle } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { PatientDocument, Patient } from "@/types/medical";
 import { format } from "date-fns";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 
 interface DocumentsViewProps {
   patients: Patient[];
+}
+
+interface FileUploadItem {
+  id: string;
+  file: File;
+  progress: number;
+  status: 'pending' | 'uploading' | 'success' | 'error';
+  error?: string;
 }
 
 export function DocumentsView({ patients }: DocumentsViewProps) {
@@ -34,6 +44,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [uploadData, setUploadData] = useState({
@@ -41,8 +52,9 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
     patientName: "",
     category: "general" as PatientDocument['category'],
     description: "",
-    file: null as File | null,
   });
+
+  const [fileQueue, setFileQueue] = useState<FileUploadItem[]>([]);
 
   useEffect(() => {
     if (user) fetchDocuments();
@@ -87,47 +99,96 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
     }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
+  const addFilesToQueue = useCallback((files: FileList | File[]) => {
+    const fileArray = Array.from(files);
+    const validFiles = fileArray.filter(file => {
       if (file.size > 10 * 1024 * 1024) {
-        toast.error("File size must be under 10MB");
-        return;
+        toast.error(`${file.name} exceeds 10MB limit`);
+        return false;
       }
-      setUploadData(prev => ({ ...prev, file }));
+      return true;
+    }).slice(0, 10 - fileQueue.length); // Limit to 10 files
+
+    if (validFiles.length === 0) return;
+
+    const newItems: FileUploadItem[] = validFiles.map(file => ({
+      id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+      file,
+      progress: 0,
+      status: 'pending',
+    }));
+
+    setFileQueue(prev => [...prev, ...newItems]);
+  }, [fileQueue.length]);
+
+  const removeFromQueue = (id: string) => {
+    setFileQueue(prev => prev.filter(item => item.id !== id));
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files) {
+      addFilesToQueue(e.target.files);
     }
   };
 
-  const handleUpload = async () => {
-    if (!user || !uploadData.file || !uploadData.patientName) {
-      toast.error("Please select a file and enter patient name");
-      return;
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragOver(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragOver(false);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragOver(false);
+    if (e.dataTransfer.files) {
+      addFilesToQueue(e.dataTransfer.files);
     }
+  };
 
-    setUploading(true);
+  const uploadSingleFile = async (item: FileUploadItem): Promise<boolean> => {
+    if (!user) return false;
+
+    const fileExt = item.file.name.split('.').pop();
+    const filePath = `${user.id}/${uploadData.patientId || 'unlinked'}/${Date.now()}-${item.id}.${fileExt}`;
+
+    setFileQueue(prev => prev.map(f => 
+      f.id === item.id ? { ...f, status: 'uploading', progress: 10 } : f
+    ));
+
     try {
-      const fileExt = uploadData.file.name.split('.').pop();
-      const filePath = `${user.id}/${uploadData.patientId || 'unlinked'}/${Date.now()}.${fileExt}`;
-
+      // Upload to storage
       const { error: uploadError } = await supabase.storage
         .from('patient-documents')
-        .upload(filePath, uploadData.file);
+        .upload(filePath, item.file);
 
       if (uploadError) throw uploadError;
 
+      setFileQueue(prev => prev.map(f => 
+        f.id === item.id ? { ...f, progress: 60 } : f
+      ));
+
+      // Save to database
       const { data: docData, error: dbError } = await supabase.from('patient_documents').insert({
         physician_id: user.id,
         patient_id: uploadData.patientId || null,
         patient_name: uploadData.patientName,
-        file_name: uploadData.file.name,
+        file_name: item.file.name,
         file_path: filePath,
-        file_type: uploadData.file.type,
-        file_size: uploadData.file.size,
+        file_type: item.file.type,
+        file_size: item.file.size,
         category: uploadData.category,
         description: uploadData.description || null,
       }).select().single();
 
       if (dbError) throw dbError;
+
+      setFileQueue(prev => prev.map(f => 
+        f.id === item.id ? { ...f, progress: 100, status: 'success' } : f
+      ));
 
       await logAction({
         action: 'create',
@@ -135,24 +196,54 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
         recordId: docData?.id,
         patientId: uploadData.patientId || undefined,
         patientName: uploadData.patientName,
-        newValues: { fileName: uploadData.file.name, category: uploadData.category },
+        newValues: { fileName: item.file.name, category: uploadData.category },
       });
 
-      toast.success("Document uploaded successfully");
+      return true;
+    } catch (error) {
+      console.error('Upload error:', error);
+      setFileQueue(prev => prev.map(f => 
+        f.id === item.id ? { ...f, status: 'error', error: 'Upload failed' } : f
+      ));
+      return false;
+    }
+  };
+
+  const handleBulkUpload = async () => {
+    if (!user || fileQueue.length === 0 || !uploadData.patientName) {
+      toast.error("Please add files and enter patient name");
+      return;
+    }
+
+    setUploading(true);
+    let successCount = 0;
+    let failCount = 0;
+
+    for (const item of fileQueue) {
+      if (item.status === 'success') {
+        successCount++;
+        continue;
+      }
+      const success = await uploadSingleFile(item);
+      if (success) successCount++;
+      else failCount++;
+    }
+
+    setUploading(false);
+    
+    if (failCount === 0) {
+      toast.success(`${successCount} file${successCount > 1 ? 's' : ''} uploaded successfully`);
       setUploadModalOpen(false);
+      setFileQueue([]);
       setUploadData({
         patientId: "",
         patientName: "",
         category: "general",
         description: "",
-        file: null,
       });
       fetchDocuments();
-    } catch (error) {
-      console.error('Upload error:', error);
-      toast.error("Failed to upload document");
-    } finally {
-      setUploading(false);
+    } else {
+      toast.error(`${failCount} of ${successCount + failCount} files failed to upload`);
     }
   };
 
@@ -238,7 +329,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
         </div>
         <Button variant="medical" onClick={() => setUploadModalOpen(true)}>
           <Upload className="w-4 h-4 mr-2" />
-          Upload Document
+          Upload Documents
         </Button>
       </div>
 
@@ -324,13 +415,76 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
         )}
       </div>
 
-      {/* Upload Modal */}
+      {/* Bulk Upload Modal */}
       <Dialog open={uploadModalOpen} onOpenChange={setUploadModalOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Upload Document</DialogTitle>
+            <DialogTitle>Upload Documents</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-4">
+            {/* Drag and Drop Zone */}
+            <div
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+              onClick={() => fileInputRef.current?.click()}
+              className={cn(
+                "border-2 border-dashed rounded-lg p-8 text-center cursor-pointer transition-all duration-200",
+                isDragOver 
+                  ? "border-primary bg-primary/5" 
+                  : "border-border hover:border-primary/50"
+              )}
+            >
+              <Upload className="w-10 h-10 mx-auto text-muted-foreground mb-3" />
+              <p className="text-sm font-medium text-foreground mb-1">
+                Drag & drop files here, or click to browse
+              </p>
+              <p className="text-xs text-muted-foreground">
+                PDF, images, or documents (max 10MB each, up to 10 files)
+              </p>
+            </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              className="hidden"
+              accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.gif"
+              onChange={handleFileChange}
+              multiple
+            />
+
+            {/* File Queue */}
+            {fileQueue.length > 0 && (
+              <div className="space-y-2 max-h-40 overflow-y-auto">
+                <Label>Files to upload ({fileQueue.length})</Label>
+                {fileQueue.map((item) => (
+                  <div key={item.id} className="flex items-center gap-3 p-2 bg-muted/50 rounded-lg">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm truncate">{item.file.name}</p>
+                      {item.status === 'uploading' && (
+                        <Progress value={item.progress} className="h-1 mt-1" />
+                      )}
+                    </div>
+                    {item.status === 'success' && (
+                      <CheckCircle className="w-4 h-4 text-green-500" />
+                    )}
+                    {item.status === 'error' && (
+                      <AlertCircle className="w-4 h-4 text-destructive" />
+                    )}
+                    {item.status === 'pending' && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-6 w-6"
+                        onClick={() => removeFromQueue(item.id)}
+                      >
+                        <X className="w-3 h-3" />
+                      </Button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
             <div className="space-y-2">
               <Label>Select Patient</Label>
               <Select value={uploadData.patientId} onValueChange={handlePatientSelect}>
@@ -355,7 +509,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
               />
             </div>
             <div className="space-y-2">
-              <Label>Category</Label>
+              <Label>Category (applies to all files)</Label>
               <Select
                 value={uploadData.category}
                 onValueChange={(v: PatientDocument['category']) => setUploadData(prev => ({ ...prev, category: v }))}
@@ -376,46 +530,23 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
             <div className="space-y-2">
               <Label>Description</Label>
               <Textarea
-                placeholder="Optional description..."
+                placeholder="Optional description for all files..."
                 value={uploadData.description}
                 onChange={(e) => setUploadData(prev => ({ ...prev, description: e.target.value }))}
                 rows={2}
               />
             </div>
-            <div className="space-y-2">
-              <Label>File *</Label>
-              <div
-                onClick={() => fileInputRef.current?.click()}
-                className="border-2 border-dashed border-border rounded-lg p-6 text-center cursor-pointer hover:border-primary/50 transition-colors"
-              >
-                {uploadData.file ? (
-                  <div className="flex items-center justify-center gap-2">
-                    <FileText className="w-5 h-5 text-primary" />
-                    <span className="text-sm">{uploadData.file.name}</span>
-                  </div>
-                ) : (
-                  <>
-                    <Upload className="w-8 h-8 mx-auto text-muted-foreground mb-2" />
-                    <p className="text-sm text-muted-foreground">Click to select a file</p>
-                    <p className="text-xs text-muted-foreground mt-1">PDF, images, or documents (max 10MB)</p>
-                  </>
-                )}
-              </div>
-              <input
-                ref={fileInputRef}
-                type="file"
-                className="hidden"
-                accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.gif"
-                onChange={handleFileChange}
-              />
-            </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setUploadModalOpen(false)}>
+            <Button variant="outline" onClick={() => { setUploadModalOpen(false); setFileQueue([]); }}>
               Cancel
             </Button>
-            <Button variant="medical" onClick={handleUpload} disabled={uploading}>
-              {uploading ? "Uploading..." : "Upload"}
+            <Button 
+              variant="medical" 
+              onClick={handleBulkUpload} 
+              disabled={uploading || fileQueue.length === 0}
+            >
+              {uploading ? "Uploading..." : `Upload ${fileQueue.length} File${fileQueue.length !== 1 ? 's' : ''}`}
             </Button>
           </DialogFooter>
         </DialogContent>
