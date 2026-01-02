@@ -17,7 +17,10 @@ import {
   FileSignature,
   Settings,
   Moon,
-  Sun
+  Sun,
+  CheckSquare,
+  FolderOpen,
+  Syringe
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ViewType } from "@/types/medical";
@@ -40,11 +43,14 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "dashboard" as ViewType, label: "Dashboard", icon: LayoutDashboard },
     { id: "chat" as ViewType, label: "AI Assistant", icon: MessageSquare },
     { id: "appointments" as ViewType, label: "Appointments", icon: Calendar },
+    { id: "tasks" as ViewType, label: "Tasks", icon: CheckSquare },
     { id: "notes" as ViewType, label: "Patient Notes", icon: FileText },
     { id: "patients" as ViewType, label: "Patients", icon: Users },
     { id: "prescriptions" as ViewType, label: "Prescriptions", icon: Pill },
     { id: "labs" as ViewType, label: "Lab Results", icon: FlaskConical },
     { id: "vitals" as ViewType, label: "Vitals", icon: Activity },
+    { id: "immunizations" as ViewType, label: "Immunizations", icon: Syringe },
+    { id: "documents" as ViewType, label: "Documents", icon: FolderOpen },
   ];
 
   const toolsNavItems = [
@@ -62,6 +68,8 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     if (currentView === "appointment-form" && itemId === "appointments") return true;
     if (currentView === "lab-form" && itemId === "labs") return true;
     if (currentView === "vitals-form" && itemId === "vitals") return true;
+    if (currentView === "task-form" && itemId === "tasks") return true;
+    if (currentView === "immunization-form" && itemId === "immunizations") return true;
     return false;
   };
 
