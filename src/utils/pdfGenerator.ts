@@ -1,4 +1,4 @@
-import { Prescription, Patient, PatientNote, LabResult } from "@/types/medical";
+import { Prescription, Patient, PatientNote, LabResult, Immunization } from "@/types/medical";
 import { format } from "date-fns";
 
 interface PrescriptionPdfData {
@@ -466,6 +466,211 @@ export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
   <div class="no-print">
     <button onclick="window.print()" style="background: #2d9c91; color: white; border: none; padding: 12px 24px; font-size: 16px; border-radius: 8px; cursor: pointer;">Print Summary</button>
     <button onclick="window.close()" style="background: #e0e0e0; color: #333; border: none; padding: 12px 24px; font-size: 16px; border-radius: 8px; cursor: pointer; margin-left: 10px;">Close</button>
+  </div>
+</body>
+</html>
+  `;
+
+  printWindow.document.write(html);
+  printWindow.document.close();
+}
+
+interface ImmunizationRecordPdfData {
+  patientName: string;
+  immunizations: Immunization[];
+  physicianName: string;
+}
+
+export function generateImmunizationRecordPdf(data: ImmunizationRecordPdfData): void {
+  const { patientName, immunizations, physicianName } = data;
+
+  const printWindow = window.open('', '_blank');
+  if (!printWindow) {
+    alert('Please allow popups to print immunization records');
+    return;
+  }
+
+  const formatDate = (date: Date) => {
+    return format(date, 'MMM d, yyyy');
+  };
+
+  const getSiteLabel = (site?: Immunization['site']) => {
+    const labels: Record<string, string> = {
+      'left-arm': 'Left Arm',
+      'right-arm': 'Right Arm',
+      'left-thigh': 'Left Thigh',
+      'right-thigh': 'Right Thigh',
+      'other': 'Other',
+    };
+    return site ? labels[site] || site : 'N/A';
+  };
+
+  const getRouteLabel = (route?: Immunization['route']) => {
+    const labels: Record<string, string> = {
+      'intramuscular': 'IM',
+      'subcutaneous': 'SC',
+      'intradermal': 'ID',
+      'oral': 'Oral',
+      'intranasal': 'Intranasal',
+    };
+    return route ? labels[route] || route : 'N/A';
+  };
+
+  const immunizationRows = immunizations.map(imm => `
+    <tr>
+      <td>${imm.vaccineName}</td>
+      <td>${formatDate(imm.administeredDate)}</td>
+      <td>${imm.doseNumber}</td>
+      <td>${imm.manufacturer || 'N/A'}</td>
+      <td>${imm.lotNumber || 'N/A'}</td>
+      <td>${getSiteLabel(imm.site)}</td>
+      <td>${getRouteLabel(imm.route)}</td>
+      <td>${imm.nextDoseDue ? formatDate(imm.nextDoseDue) : 'N/A'}</td>
+    </tr>
+  `).join('');
+
+  const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Immunization Record - ${patientName}</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    body {
+      font-family: 'Arial', sans-serif;
+      padding: 40px;
+      max-width: 1000px;
+      margin: 0 auto;
+      color: #1a1a1a;
+    }
+    .header {
+      border-bottom: 3px solid #2d9c91;
+      padding-bottom: 20px;
+      margin-bottom: 30px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+    }
+    .title {
+      font-size: 28px;
+      font-weight: bold;
+      color: #2d9c91;
+      margin-bottom: 5px;
+    }
+    .subtitle {
+      font-size: 14px;
+      color: #666;
+    }
+    .patient-info {
+      background: #f8f9fa;
+      padding: 20px;
+      border-radius: 8px;
+      margin-bottom: 30px;
+    }
+    .patient-name {
+      font-size: 20px;
+      font-weight: bold;
+      margin-bottom: 5px;
+    }
+    .print-date {
+      font-size: 12px;
+      color: #666;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 30px;
+    }
+    th {
+      background: #2d9c91;
+      color: white;
+      padding: 12px 8px;
+      text-align: left;
+      font-size: 12px;
+      text-transform: uppercase;
+    }
+    td {
+      padding: 10px 8px;
+      border-bottom: 1px solid #e0e0e0;
+      font-size: 13px;
+    }
+    tr:hover {
+      background: #f8f9fa;
+    }
+    .footer {
+      margin-top: 40px;
+      padding-top: 20px;
+      border-top: 1px solid #e0e0e0;
+      display: flex;
+      justify-content: space-between;
+    }
+    .signature {
+      border-top: 1px solid #333;
+      padding-top: 5px;
+      width: 250px;
+      margin-top: 50px;
+    }
+    .no-print {
+      margin-bottom: 20px;
+    }
+    @media print {
+      .no-print { display: none; }
+      body { padding: 20px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="no-print">
+    <button onclick="window.print()" style="padding: 10px 20px; background: #2d9c91; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 10px;">Print Record</button>
+    <button onclick="window.close()" style="padding: 10px 20px; background: #666; color: white; border: none; border-radius: 4px; cursor: pointer;">Close</button>
+  </div>
+
+  <div class="header">
+    <div>
+      <div class="title">Immunization Record</div>
+      <div class="subtitle">Official Vaccination History</div>
+    </div>
+    <div style="text-align: right;">
+      <div style="font-weight: bold;">MedAssist</div>
+      <div style="font-size: 12px; color: #666;">Clinical AI Platform</div>
+    </div>
+  </div>
+
+  <div class="patient-info">
+    <div class="patient-name">${patientName}</div>
+    <div class="print-date">Generated on ${format(new Date(), 'MMMM d, yyyy')}</div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Vaccine</th>
+        <th>Date</th>
+        <th>Dose #</th>
+        <th>Manufacturer</th>
+        <th>Lot #</th>
+        <th>Site</th>
+        <th>Route</th>
+        <th>Next Dose</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${immunizationRows}
+    </tbody>
+  </table>
+
+  <div class="footer">
+    <div>
+      <p style="font-size: 12px; color: #666;">This record contains ${immunizations.length} immunization(s).</p>
+    </div>
+    <div>
+      <div class="signature">${physicianName}</div>
+      <div style="font-size: 12px; color: #666;">Healthcare Provider</div>
+    </div>
   </div>
 </body>
 </html>

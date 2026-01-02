@@ -1,13 +1,14 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ArrowLeft, Save, Activity } from "lucide-react";
+import { ArrowLeft, Save, Activity, Mic, MicOff } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { Patient } from "@/types/medical";
 import { toast } from "sonner";
 
@@ -31,6 +32,26 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
     respiratoryRate: "",
     notes: "",
   });
+
+  const {
+    isListening,
+    transcript,
+    interimTranscript,
+    isSupported,
+    toggleListening,
+    clearTranscript,
+  } = useVoiceDictation();
+
+  // Append transcript to notes when it changes
+  useEffect(() => {
+    if (transcript) {
+      setFormData(prev => ({
+        ...prev,
+        notes: prev.notes + (prev.notes && !prev.notes.endsWith(' ') ? ' ' : '') + transcript,
+      }));
+      clearTranscript();
+    }
+  }, [transcript, clearTranscript]);
 
   const handlePatientSelect = (patientId: string) => {
     const patient = patients.find(p => p.id === patientId);
@@ -278,9 +299,39 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
         {/* Notes */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Notes</CardTitle>
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-lg">Notes</CardTitle>
+              {isSupported && (
+                <Button
+                  variant={isListening ? "destructive" : "outline"}
+                  size="sm"
+                  onClick={toggleListening}
+                  className="gap-2"
+                >
+                  {isListening ? (
+                    <>
+                      <MicOff className="w-4 h-4" />
+                      Stop
+                    </>
+                  ) : (
+                    <>
+                      <Mic className="w-4 h-4" />
+                      Dictate
+                    </>
+                  )}
+                </Button>
+              )}
+            </div>
           </CardHeader>
           <CardContent>
+            {isListening && (
+              <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-center gap-3 mb-3">
+                <div className="w-3 h-3 bg-destructive rounded-full animate-pulse" />
+                <span className="text-sm text-destructive">
+                  Listening... {interimTranscript && <span className="text-muted-foreground">"{interimTranscript}"</span>}
+                </span>
+              </div>
+            )}
             <Textarea
               placeholder="Additional observations or notes..."
               value={formData.notes}

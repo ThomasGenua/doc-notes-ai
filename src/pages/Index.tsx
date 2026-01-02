@@ -20,8 +20,13 @@ import { CodeLookupView } from "@/components/medical/CodeLookupView";
 import { DrugInteractionView } from "@/components/medical/DrugInteractionView";
 import { ReferralLetterView } from "@/components/medical/ReferralLetterView";
 import { ProfileSettingsView } from "@/components/medical/ProfileSettingsView";
+import { TasksView } from "@/components/medical/TasksView";
+import { TaskFormView } from "@/components/medical/TaskFormView";
+import { DocumentsView } from "@/components/medical/DocumentsView";
+import { ImmunizationsView } from "@/components/medical/ImmunizationsView";
+import { ImmunizationFormView } from "@/components/medical/ImmunizationFormView";
 import { GlobalSearch } from "@/components/medical/GlobalSearch";
-import { PatientNote, Patient, ViewType, Appointment } from "@/types/medical";
+import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
 import { useMedicalChat } from "@/hooks/useMedicalChat";
 import { supabase } from "@/integrations/supabase/client";
@@ -36,9 +41,13 @@ export default function Index() {
   const [selectedNote, setSelectedNote] = useState<PatientNote | null>(null);
   const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
   const [selectedAppointment, setSelectedAppointment] = useState<Appointment | null>(null);
+  const [selectedTask, setSelectedTask] = useState<Task | null>(null);
+  const [selectedImmunization, setSelectedImmunization] = useState<Immunization | null>(null);
   const [isNewNote, setIsNewNote] = useState(false);
   const [isNewPatient, setIsNewPatient] = useState(false);
   const [isNewAppointment, setIsNewAppointment] = useState(false);
+  const [isNewTask, setIsNewTask] = useState(false);
+  const [isNewImmunization, setIsNewImmunization] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -209,9 +218,46 @@ export default function Index() {
     setCurrentView("vitals");
   }, []);
 
+  // Task handlers
+  const handleNewTask = useCallback(() => {
+    setSelectedTask(null);
+    setIsNewTask(true);
+    setCurrentView("task-form");
+  }, []);
+
+  const handleSelectTask = useCallback((task: Task) => {
+    setSelectedTask(task);
+    setIsNewTask(false);
+    setCurrentView("task-form");
+  }, []);
+
+  const handleBackFromTask = useCallback(() => {
+    setSelectedTask(null);
+    setIsNewTask(false);
+    setCurrentView("tasks");
+  }, []);
+
+  // Immunization handlers
+  const handleNewImmunization = useCallback(() => {
+    setSelectedImmunization(null);
+    setIsNewImmunization(true);
+    setCurrentView("immunization-form");
+  }, []);
+
+  const handleSelectImmunization = useCallback((immunization: Immunization) => {
+    setSelectedImmunization(immunization);
+    setIsNewImmunization(false);
+    setCurrentView("immunization-form");
+  }, []);
+
+  const handleBackFromImmunization = useCallback(() => {
+    setSelectedImmunization(null);
+    setIsNewImmunization(false);
+    setCurrentView("immunizations");
+  }, []);
+
   const handleGlobalSearch = useCallback((view: ViewType, id?: string) => {
     if (id) {
-      // Handle navigation with ID for specific items
       if (view === 'patient-detail') {
         const patient = patients.find(p => p.id === id);
         if (patient) handleSelectPatient(patient);
@@ -304,6 +350,21 @@ export default function Index() {
         )}
         {currentView === "settings" && (
           <ProfileSettingsView />
+        )}
+        {currentView === "tasks" && (
+          <TasksView onNewTask={handleNewTask} onSelectTask={handleSelectTask} />
+        )}
+        {currentView === "task-form" && (
+          <TaskFormView task={selectedTask} patients={patients} onBack={handleBackFromTask} isNew={isNewTask} />
+        )}
+        {currentView === "documents" && (
+          <DocumentsView patients={patients} />
+        )}
+        {currentView === "immunizations" && (
+          <ImmunizationsView onNewImmunization={handleNewImmunization} onSelectImmunization={handleSelectImmunization} />
+        )}
+        {currentView === "immunization-form" && (
+          <ImmunizationFormView immunization={selectedImmunization} patients={patients} onBack={handleBackFromImmunization} isNew={isNewImmunization} />
         )}
       </main>
     </div>

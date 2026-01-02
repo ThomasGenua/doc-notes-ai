@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate } from "lucide-react";
+import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -8,6 +8,7 @@ import { PatientNote, NoteTemplate } from "@/types/medical";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -68,6 +69,26 @@ export function NoteDetailView({
     chiefComplaint: "",
     notes: "",
   });
+
+  const {
+    isListening,
+    transcript,
+    interimTranscript,
+    isSupported,
+    toggleListening,
+    clearTranscript,
+  } = useVoiceDictation();
+
+  // Append transcript to notes when it changes
+  useEffect(() => {
+    if (transcript) {
+      setFormData(prev => ({
+        ...prev,
+        notes: prev.notes + (prev.notes && !prev.notes.endsWith(' ') ? ' ' : '') + transcript,
+      }));
+      clearTranscript();
+    }
+  }, [transcript, clearTranscript]);
 
   useEffect(() => {
     if (user) {
@@ -261,12 +282,43 @@ export function NoteDetailView({
 
           {/* Clinical Notes Card */}
           <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
-            <div className="flex items-center gap-3 mb-2">
-              <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center">
-                <FileText className="w-5 h-5 text-accent-foreground" />
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center">
+                  <FileText className="w-5 h-5 text-accent-foreground" />
+                </div>
+                <h2 className="font-medium text-foreground">Clinical Notes</h2>
               </div>
-              <h2 className="font-medium text-foreground">Clinical Notes</h2>
+              {isSupported && (
+                <Button
+                  variant={isListening ? "destructive" : "outline"}
+                  size="sm"
+                  onClick={toggleListening}
+                  className="gap-2"
+                >
+                  {isListening ? (
+                    <>
+                      <MicOff className="w-4 h-4" />
+                      Stop Dictation
+                    </>
+                  ) : (
+                    <>
+                      <Mic className="w-4 h-4" />
+                      Dictate
+                    </>
+                  )}
+                </Button>
+              )}
             </div>
+
+            {isListening && (
+              <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-center gap-3">
+                <div className="w-3 h-3 bg-destructive rounded-full animate-pulse" />
+                <span className="text-sm text-destructive">
+                  Listening... {interimTranscript && <span className="text-muted-foreground">"{interimTranscript}"</span>}
+                </span>
+              </div>
+            )}
 
             <div className="space-y-2">
               <Label htmlFor="notes">Notes</Label>
