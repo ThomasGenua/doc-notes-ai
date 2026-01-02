@@ -1,0 +1,271 @@
+import { useState, useEffect } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Plus, Search, Calendar, User, AlertCircle, CheckCircle2, Clock, Filter } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
+import { Task } from "@/types/medical";
+import { format, isPast, isToday } from "date-fns";
+import { toast } from "sonner";
+
+interface TasksViewProps {
+  onNewTask: () => void;
+  onSelectTask: (task: Task) => void;
+}
+
+export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
+  const { user } = useAuth();
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [typeFilter, setTypeFilter] = useState<string>("all");
+  const [priorityFilter, setPriorityFilter] = useState<string>("all");
+
+  useEffect(() => {
+    if (user) fetchTasks();
+  }, [user]);
+
+  const fetchTasks = async () => {
+    if (!user) return;
+    setLoading(true);
+    const { data, error } = await supabase
+      .from('tasks')
+      .select('*')
+      .eq('physician_id', user.id)
+      .order('due_date', { ascending: true, nullsFirst: false });
+
+    if (error) {
+      console.error('Error fetching tasks:', error);
+    } else if (data) {
+      setTasks(data.map(t => ({
+        id: t.id,
+        patientId: t.patient_id || undefined,
+        patientName: t.patient_name || undefined,
+        title: t.title,
+        description: t.description || undefined,
+        taskType: t.task_type as Task['taskType'],
+        priority: t.priority as Task['priority'],
+        status: t.status as Task['status'],
+        dueDate: t.due_date ? new Date(t.due_date) : undefined,
+        completedAt: t.completed_at ? new Date(t.completed_at) : undefined,
+        createdAt: new Date(t.created_at),
+        updatedAt: new Date(t.updated_at),
+      })));
+    }
+    setLoading(false);
+  };
+
+  const handleQuickComplete = async (task: Task, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!user) return;
+
+    const newStatus = task.status === 'completed' ? 'pending' : 'completed';
+    const { error } = await supabase
+      .from('tasks')
+      .update({
+        status: newStatus,
+        completed_at: newStatus === 'completed' ? new Date().toISOString() : null,
+      })
+      .eq('id', task.id);
+
+    if (error) {
+      toast.error('Failed to update task');
+    } else {
+      toast.success(newStatus === 'completed' ? 'Task completed!' : 'Task reopened');
+      fetchTasks();
+    }
+  };
+
+  const getPriorityColor = (priority: Task['priority']) => {
+    switch (priority) {
+      case 'urgent': return 'bg-destructive text-destructive-foreground';
+      case 'high': return 'bg-orange-500 text-white';
+      case 'medium': return 'bg-yellow-500 text-white';
+      case 'low': return 'bg-muted text-muted-foreground';
+    }
+  };
+
+  const getStatusIcon = (status: Task['status']) => {
+    switch (status) {
+      case 'completed': return <CheckCircle2 className="w-4 h-4 text-green-500" />;
+      case 'in-progress': return <Clock className="w-4 h-4 text-blue-500" />;
+      case 'cancelled': return <AlertCircle className="w-4 h-4 text-muted-foreground" />;
+      default: return <Clock className="w-4 h-4 text-muted-foreground" />;
+    }
+  };
+
+  const getTypeLabel = (type: Task['taskType']) => {
+    switch (type) {
+      case 'follow-up': return 'Follow-up';
+      case 'callback': return 'Callback';
+      case 'lab-review': return 'Lab Review';
+      case 'refill': return 'Rx Refill';
+      case 'referral': return 'Referral';
+      default: return 'General';
+    }
+  };
+
+  const filteredTasks = tasks.filter(task => {
+    const matchesSearch = task.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (task.patientName?.toLowerCase().includes(searchQuery.toLowerCase()));
+    const matchesStatus = statusFilter === 'all' || task.status === statusFilter;
+    const matchesType = typeFilter === 'all' || task.taskType === typeFilter;
+    const matchesPriority = priorityFilter === 'all' || task.priority === priorityFilter;
+    return matchesSearch && matchesStatus && matchesType && matchesPriority;
+  });
+
+  const pendingCount = tasks.filter(t => t.status === 'pending' || t.status === 'in-progress').length;
+  const overdueCount = tasks.filter(t => 
+    t.dueDate && isPast(t.dueDate) && !isToday(t.dueDate) && t.status !== 'completed' && t.status !== 'cancelled'
+  ).length;
+
+  return (
+    <div className="flex-1 flex flex-col p-6 overflow-hidden">
+      {/* Header */}
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">Tasks</h1>
+          <p className="text-muted-foreground">
+            {pendingCount} pending{overdueCount > 0 && `, ${overdueCount} overdue`}
+          </p>
+        </div>
+        <Button variant="medical" onClick={onNewTask}>
+          <Plus className="w-4 h-4 mr-2" />
+          New Task
+        </Button>
+      </div>
+
+      {/* Filters */}
+      <div className="flex flex-wrap items-center gap-3 mb-4">
+        <div className="relative flex-1 min-w-[200px] max-w-sm">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <Input
+            placeholder="Search tasks..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="pl-9"
+          />
+        </div>
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="w-[140px]">
+            <SelectValue placeholder="Status" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Status</SelectItem>
+            <SelectItem value="pending">Pending</SelectItem>
+            <SelectItem value="in-progress">In Progress</SelectItem>
+            <SelectItem value="completed">Completed</SelectItem>
+            <SelectItem value="cancelled">Cancelled</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={typeFilter} onValueChange={setTypeFilter}>
+          <SelectTrigger className="w-[140px]">
+            <SelectValue placeholder="Type" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Types</SelectItem>
+            <SelectItem value="follow-up">Follow-up</SelectItem>
+            <SelectItem value="callback">Callback</SelectItem>
+            <SelectItem value="lab-review">Lab Review</SelectItem>
+            <SelectItem value="refill">Rx Refill</SelectItem>
+            <SelectItem value="referral">Referral</SelectItem>
+            <SelectItem value="general">General</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={priorityFilter} onValueChange={setPriorityFilter}>
+          <SelectTrigger className="w-[140px]">
+            <SelectValue placeholder="Priority" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Priority</SelectItem>
+            <SelectItem value="urgent">Urgent</SelectItem>
+            <SelectItem value="high">High</SelectItem>
+            <SelectItem value="medium">Medium</SelectItem>
+            <SelectItem value="low">Low</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      {/* Task List */}
+      <div className="flex-1 overflow-y-auto space-y-2">
+        {loading ? (
+          <div className="text-center py-12 text-muted-foreground">Loading tasks...</div>
+        ) : filteredTasks.length === 0 ? (
+          <div className="text-center py-12">
+            <p className="text-muted-foreground mb-4">No tasks found</p>
+            <Button variant="outline" onClick={onNewTask}>
+              <Plus className="w-4 h-4 mr-2" />
+              Create your first task
+            </Button>
+          </div>
+        ) : (
+          filteredTasks.map((task) => {
+            const isOverdue = task.dueDate && isPast(task.dueDate) && !isToday(task.dueDate) && 
+              task.status !== 'completed' && task.status !== 'cancelled';
+            
+            return (
+              <Card
+                key={task.id}
+                onClick={() => onSelectTask(task)}
+                className={`p-4 cursor-pointer hover:bg-accent/50 transition-colors ${
+                  isOverdue ? 'border-destructive/50 bg-destructive/5' : ''
+                } ${task.status === 'completed' ? 'opacity-60' : ''}`}
+              >
+                <div className="flex items-start gap-3">
+                  <div
+                    onClick={(e) => handleQuickComplete(task, e)}
+                    className="mt-1 cursor-pointer"
+                  >
+                    <Checkbox
+                      checked={task.status === 'completed'}
+                      className="pointer-events-none"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 mb-1">
+                      <h3 className={`font-medium ${task.status === 'completed' ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
+                        {task.title}
+                      </h3>
+                      <Badge variant="outline" className="text-xs">
+                        {getTypeLabel(task.taskType)}
+                      </Badge>
+                      <Badge className={`text-xs ${getPriorityColor(task.priority)}`}>
+                        {task.priority}
+                      </Badge>
+                    </div>
+                    {task.description && (
+                      <p className="text-sm text-muted-foreground line-clamp-1 mb-1">
+                        {task.description}
+                      </p>
+                    )}
+                    <div className="flex items-center gap-4 text-xs text-muted-foreground">
+                      {task.patientName && (
+                        <span className="flex items-center gap-1">
+                          <User className="w-3 h-3" />
+                          {task.patientName}
+                        </span>
+                      )}
+                      {task.dueDate && (
+                        <span className={`flex items-center gap-1 ${isOverdue ? 'text-destructive font-medium' : ''}`}>
+                          <Calendar className="w-3 h-3" />
+                          {isToday(task.dueDate) ? 'Today' : format(task.dueDate, 'MMM d, yyyy')}
+                          {isOverdue && ' (Overdue)'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {getStatusIcon(task.status)}
+                </div>
+              </Card>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+}
