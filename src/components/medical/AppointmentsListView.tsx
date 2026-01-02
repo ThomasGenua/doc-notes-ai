@@ -13,7 +13,8 @@ import {
   CheckCircle,
   XCircle,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Repeat
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -64,6 +65,10 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
         durationMinutes: a.duration_minutes,
         status: a.status as Appointment['status'],
         notes: a.notes || undefined,
+        isRecurring: (a as any).is_recurring || false,
+        recurrencePattern: (a as any).recurrence_pattern || undefined,
+        recurrenceEndDate: (a as any).recurrence_end_date ? new Date((a as any).recurrence_end_date) : undefined,
+        parentAppointmentId: (a as any).parent_appointment_id || undefined,
         createdAt: new Date(a.created_at),
         updatedAt: new Date(a.updated_at),
       })));
@@ -227,16 +232,22 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
                   onClick={() => onSelectAppointment(appointment)}
                 >
                   <CardContent className="p-4">
-                    <div className="flex items-center gap-4">
-                      <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center">
-                        <TypeIcon className="w-6 h-6 text-primary" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-1">
-                          <h3 className="font-medium text-foreground">{appointment.patientName}</h3>
-                          {getStatusBadge(appointment.status)}
+                      <div className="flex items-center gap-4">
+                        <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center">
+                          <TypeIcon className="w-6 h-6 text-primary" />
                         </div>
-                        <div className="flex items-center gap-4 text-sm text-muted-foreground">
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 mb-1">
+                            <h3 className="font-medium text-foreground">{appointment.patientName}</h3>
+                            {getStatusBadge(appointment.status)}
+                            {appointment.isRecurring && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-primary/10 text-primary">
+                                <Repeat className="w-3 h-3" />
+                                {appointment.recurrencePattern}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-4 text-sm text-muted-foreground">
                           <span className="flex items-center gap-1">
                             <Clock className="w-4 h-4" />
                             {format(appointment.scheduledAt, 'h:mm a')}

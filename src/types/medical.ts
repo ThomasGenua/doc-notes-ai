@@ -53,8 +53,12 @@ export interface Prescription {
   duration?: string;
   quantity?: number;
   refills: number;
+  refillsRemaining?: number;
   instructions?: string;
   warnings: string[];
+  expirationDate?: Date;
+  lastRefillDate?: Date;
+  status?: 'active' | 'expired' | 'needs-refill' | 'discontinued';
   createdAt: Date;
 }
 
@@ -67,6 +71,10 @@ export interface Appointment {
   durationMinutes: number;
   status: 'scheduled' | 'confirmed' | 'completed' | 'cancelled' | 'no-show';
   notes?: string;
+  isRecurring?: boolean;
+  recurrencePattern?: 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'annual';
+  recurrenceEndDate?: Date;
+  parentAppointmentId?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -96,6 +104,7 @@ export interface LabResult {
   isAbnormal: boolean;
   testDate: Date;
   notes?: string;
+  physicianNotes?: string;
   createdAt: Date;
 }
 
@@ -191,4 +200,6 @@ export type ViewType =
   | 'immunizations'
   | 'immunization-form'
   | 'analytics'
-  | 'audit-log';
+  | 'audit-log'
+  | 'templates'
+  | 'waitlist';

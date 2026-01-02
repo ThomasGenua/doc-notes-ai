@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { 
   FlaskConical, 
   Plus, 
@@ -11,13 +12,18 @@ import {
   TrendingDown,
   AlertTriangle,
   CheckCircle,
-  Filter
+  Filter,
+  LineChart,
+  MessageSquare,
+  Save
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format } from "date-fns";
 import { LabResult } from "@/types/medical";
 import { cn } from "@/lib/utils";
+import { LabTrendChart } from "./LabTrendChart";
+import { toast } from "sonner";
 import {
   Select,
   SelectContent,
@@ -46,6 +52,9 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [groupedLabs, setGroupedLabs] = useState<Record<string, LabResult[]>>({});
+  const [showTrendChart, setShowTrendChart] = useState(false);
+  const [editingNote, setEditingNote] = useState<string | null>(null);
+  const [noteText, setNoteText] = useState('');
 
   useEffect(() => {
     if (user) {
@@ -87,6 +96,7 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
         isAbnormal: l.is_abnormal,
         testDate: new Date(l.test_date),
         notes: l.notes || undefined,
+        physicianNotes: (l as any).physician_notes || undefined,
         createdAt: new Date(l.created_at),
       })));
     }
@@ -107,6 +117,19 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
     return l.testDate >= weekAgo;
   }).length;
 
+  const handleSaveNote = async (labId: string) => {
+    await supabase.from('lab_results').update({ physician_notes: noteText }).eq('id', labId);
+    toast.success('Note saved');
+    setEditingNote(null);
+    setNoteText('');
+    fetchLabs();
+  };
+
+  const startEditingNote = (lab: LabResult) => {
+    setEditingNote(lab.id);
+    setNoteText(lab.physicianNotes || '');
+  };
+
   return (
     <div className="flex-1 overflow-hidden flex flex-col">
       {/* Header */}
@@ -116,10 +139,16 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
             <h1 className="text-2xl font-semibold text-foreground">Lab Results</h1>
             <p className="text-muted-foreground">Track and monitor patient lab values</p>
           </div>
-          <Button onClick={onNewLab}>
-            <Plus className="w-4 h-4 mr-2" />
-            Add Lab Result
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setShowTrendChart(!showTrendChart)}>
+              <LineChart className="w-4 h-4 mr-2" />
+              {showTrendChart ? 'Hide Trends' : 'View Trends'}
+            </Button>
+            <Button onClick={onNewLab}>
+              <Plus className="w-4 h-4 mr-2" />
+              Add Lab Result
+            </Button>
+          </div>
         </div>
 
         {/* Stats */}
@@ -188,6 +217,8 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
 
       {/* Labs List */}
       <div className="flex-1 overflow-auto p-6">
+        {showTrendChart && <LabTrendChart labs={labs} onClose={() => setShowTrendChart(false)} />}
+
         {filteredLabs.length === 0 ? (
           <Card>
             <CardContent className="p-12 text-center">
@@ -221,41 +252,75 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
                   <CardContent>
                     <div className="divide-y divide-border">
                       {filteredPatientLabs.map((lab) => (
-                        <div key={lab.id} className="py-3 flex items-center gap-4">
-                          <div className={cn(
-                            "w-10 h-10 rounded-lg flex items-center justify-center",
-                            lab.isAbnormal 
-                              ? "bg-red-100 dark:bg-red-900/30" 
-                              : "bg-green-100 dark:bg-green-900/30"
-                          )}>
-                            {lab.isAbnormal ? (
-                              <AlertTriangle className="w-5 h-5 text-red-600" />
-                            ) : (
-                              <CheckCircle className="w-5 h-5 text-green-600" />
-                            )}
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2">
-                              <p className="font-medium text-foreground">{lab.testName}</p>
-                              {lab.testCategory && (
-                                <Badge variant="outline" className="text-xs">
-                                  {lab.testCategory.toUpperCase()}
-                                </Badge>
+                        <div key={lab.id} className="py-3">
+                          <div className="flex items-center gap-4">
+                            <div className={cn(
+                              "w-10 h-10 rounded-lg flex items-center justify-center",
+                              lab.isAbnormal 
+                                ? "bg-red-100 dark:bg-red-900/30" 
+                                : "bg-green-100 dark:bg-green-900/30"
+                            )}>
+                              {lab.isAbnormal ? (
+                                <AlertTriangle className="w-5 h-5 text-red-600" />
+                              ) : (
+                                <CheckCircle className="w-5 h-5 text-green-600" />
                               )}
                             </div>
-                            <p className="text-sm text-muted-foreground">
-                              {format(lab.testDate, 'MMM d, yyyy')}
-                              {lab.referenceRange && ` • Ref: ${lab.referenceRange}`}
-                            </p>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2">
+                                <p className="font-medium text-foreground">{lab.testName}</p>
+                                {lab.testCategory && (
+                                  <Badge variant="outline" className="text-xs">
+                                    {lab.testCategory.toUpperCase()}
+                                  </Badge>
+                                )}
+                              </div>
+                              <p className="text-sm text-muted-foreground">
+                                {format(lab.testDate, 'MMM d, yyyy')}
+                                {lab.referenceRange && ` • Ref: ${lab.referenceRange}`}
+                              </p>
+                            </div>
+                            <div className="text-right">
+                              <p className={cn(
+                                "text-xl font-bold",
+                                lab.isAbnormal ? "text-red-600" : "text-foreground"
+                              )}>
+                                {lab.value} {lab.unit}
+                              </p>
+                            </div>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => startEditingNote(lab)}
+                              title="Add physician note"
+                            >
+                              <MessageSquare className={cn("w-4 h-4", lab.physicianNotes ? "text-primary" : "text-muted-foreground")} />
+                            </Button>
                           </div>
-                          <div className="text-right">
-                            <p className={cn(
-                              "text-xl font-bold",
-                              lab.isAbnormal ? "text-red-600" : "text-foreground"
-                            )}>
-                              {lab.value} {lab.unit}
+                          {editingNote === lab.id && (
+                            <div className="mt-3 pt-3 border-t border-border space-y-2">
+                              <Textarea
+                                placeholder="Add your interpretation or notes..."
+                                value={noteText}
+                                onChange={(e) => setNoteText(e.target.value)}
+                                rows={2}
+                              />
+                              <div className="flex gap-2">
+                                <Button size="sm" onClick={() => handleSaveNote(lab.id)}>
+                                  <Save className="w-3 h-3 mr-1" />
+                                  Save
+                                </Button>
+                                <Button size="sm" variant="ghost" onClick={() => setEditingNote(null)}>
+                                  Cancel
+                                </Button>
+                              </div>
+                            </div>
+                          )}
+                          {lab.physicianNotes && editingNote !== lab.id && (
+                            <p className="mt-2 text-sm text-muted-foreground italic border-t border-border pt-2">
+                              <strong>Note:</strong> {lab.physicianNotes}
                             </p>
-                          </div>
+                          )}
                         </div>
                       ))}
                     </div>
