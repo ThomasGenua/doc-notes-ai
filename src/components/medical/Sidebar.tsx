@@ -54,10 +54,12 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
   ];
 
   const toolsNavItems = [
+    { id: "analytics" as ViewType, label: "Analytics", icon: Calculator },
     { id: "calculators" as ViewType, label: "Calculators", icon: Calculator },
     { id: "code-lookup" as ViewType, label: "ICD-10 / CPT", icon: FileCode },
     { id: "drug-interactions" as ViewType, label: "Drug Checker", icon: AlertTriangle },
     { id: "referral-letter" as ViewType, label: "Referral Letters", icon: FileSignature },
+    { id: "audit-log" as ViewType, label: "Audit Log", icon: FileText },
   ];
 
   const isActiveView = (itemId: ViewType) => {

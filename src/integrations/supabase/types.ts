@@ -64,6 +64,45 @@ export type Database = {
           },
         ]
       }
+      audit_logs: {
+        Row: {
+          action: string
+          created_at: string
+          id: string
+          new_values: Json | null
+          old_values: Json | null
+          patient_id: string | null
+          patient_name: string | null
+          physician_id: string
+          record_id: string | null
+          table_name: string
+        }
+        Insert: {
+          action: string
+          created_at?: string
+          id?: string
+          new_values?: Json | null
+          old_values?: Json | null
+          patient_id?: string | null
+          patient_name?: string | null
+          physician_id: string
+          record_id?: string | null
+          table_name: string
+        }
+        Update: {
+          action?: string
+          created_at?: string
+          id?: string
+          new_values?: Json | null
+          old_values?: Json | null
+          patient_id?: string | null
+          patient_name?: string | null
+          physician_id?: string
+          record_id?: string | null
+          table_name?: string
+        }
+        Relationships: []
+      }
       chat_conversations: {
         Row: {
           created_at: string
@@ -119,6 +158,48 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      clinical_alerts: {
+        Row: {
+          alert_type: string
+          created_at: string
+          description: string | null
+          dismissed_at: string | null
+          id: string
+          is_dismissed: boolean | null
+          patient_id: string | null
+          patient_name: string | null
+          physician_id: string
+          severity: string
+          title: string
+        }
+        Insert: {
+          alert_type: string
+          created_at?: string
+          description?: string | null
+          dismissed_at?: string | null
+          id?: string
+          is_dismissed?: boolean | null
+          patient_id?: string | null
+          patient_name?: string | null
+          physician_id: string
+          severity?: string
+          title: string
+        }
+        Update: {
+          alert_type?: string
+          created_at?: string
+          description?: string | null
+          dismissed_at?: string | null
+          id?: string
+          is_dismissed?: boolean | null
+          patient_id?: string | null
+          patient_name?: string | null
+          physician_id?: string
+          severity?: string
+          title?: string
+        }
+        Relationships: []
       }
       immunizations: {
         Row: {
