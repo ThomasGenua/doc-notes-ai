@@ -1,4 +1,4 @@
-import { Prescription, Patient } from "@/types/medical";
+import { Prescription, Patient, PatientNote, LabResult } from "@/types/medical";
 import { format } from "date-fns";
 
 interface PrescriptionPdfData {
@@ -6,6 +6,14 @@ interface PrescriptionPdfData {
   patient?: Patient;
   physicianName: string;
   physicianEmail?: string;
+}
+
+interface PatientSummaryPdfData {
+  patient: Patient;
+  notes: PatientNote[];
+  labResults: LabResult[];
+  prescriptions: Prescription[];
+  physicianName: string;
 }
 
 export function generatePrescriptionPdf(data: PrescriptionPdfData): void {
@@ -256,6 +264,208 @@ export function generatePrescriptionPdf(data: PrescriptionPdfData): void {
       cursor: pointer;
       margin-left: 10px;
     ">Close</button>
+  </div>
+</body>
+</html>
+  `;
+
+  printWindow.document.write(html);
+  printWindow.document.close();
+}
+
+export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
+  const { patient, notes, labResults, prescriptions, physicianName } = data;
+
+  const printWindow = window.open('', '_blank');
+  if (!printWindow) {
+    alert('Please allow popups to print patient summary');
+    return;
+  }
+
+  const patientAge = patient.dateOfBirth 
+    ? Math.floor((new Date().getTime() - patient.dateOfBirth.getTime()) / (365.25 * 24 * 60 * 60 * 1000))
+    : null;
+
+  const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Patient Summary - ${patient.firstName} ${patient.lastName}</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Georgia', serif; padding: 40px; max-width: 900px; margin: 0 auto; color: #1a1a1a; font-size: 14px; }
+    .header { border-bottom: 3px double #2d9c91; padding-bottom: 20px; margin-bottom: 30px; }
+    .header h1 { font-size: 28px; color: #2d9c91; margin-bottom: 5px; }
+    .header p { font-size: 12px; color: #666; }
+    .section { margin-bottom: 25px; page-break-inside: avoid; }
+    .section-title { font-size: 16px; color: #2d9c91; border-bottom: 2px solid #2d9c91; padding-bottom: 8px; margin-bottom: 15px; font-weight: bold; }
+    .demographics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; background: #f8f9fa; padding: 20px; border-radius: 8px; }
+    .demo-item { }
+    .demo-item label { font-size: 11px; color: #666; text-transform: uppercase; display: block; margin-bottom: 3px; }
+    .demo-item span { font-size: 14px; font-weight: 500; }
+    .list-item { padding: 10px 15px; border-left: 3px solid #2d9c91; background: #f8f9fa; margin-bottom: 10px; }
+    .allergy-list { display: flex; flex-wrap: wrap; gap: 8px; }
+    .allergy-tag { background: #ffebee; color: #c62828; padding: 5px 12px; border-radius: 15px; font-size: 12px; }
+    .med-tag { background: #e3f2fd; color: #1565c0; padding: 5px 12px; border-radius: 15px; font-size: 12px; }
+    .note-card { background: #fff; border: 1px solid #e0e0e0; border-radius: 8px; padding: 15px; margin-bottom: 15px; }
+    .note-header { display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 12px; color: #666; }
+    .note-content p { margin: 5px 0; }
+    .note-content strong { color: #333; }
+    .lab-table { width: 100%; border-collapse: collapse; }
+    .lab-table th { background: #2d9c91; color: white; padding: 10px; text-align: left; font-size: 12px; }
+    .lab-table td { padding: 10px; border-bottom: 1px solid #e0e0e0; font-size: 13px; }
+    .lab-table tr:nth-child(even) { background: #f8f9fa; }
+    .abnormal { color: #c62828; font-weight: bold; }
+    .rx-card { background: #fff8e1; border-left: 4px solid #ffc107; padding: 12px; margin-bottom: 10px; }
+    .rx-name { font-weight: bold; font-size: 15px; }
+    .rx-details { font-size: 13px; color: #666; margin-top: 5px; }
+    .footer { margin-top: 40px; padding-top: 20px; border-top: 1px solid #e0e0e0; font-size: 11px; color: #999; text-align: center; }
+    .no-print { margin-top: 30px; text-align: center; }
+    @media print { .no-print { display: none; } body { padding: 20px; } }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>Patient Summary Report</h1>
+    <p>Generated on ${format(new Date(), 'MMMM d, yyyy')} by ${physicianName}</p>
+  </div>
+
+  <div class="section">
+    <h2 class="section-title">Demographics</h2>
+    <div class="demographics">
+      <div class="demo-item">
+        <label>Full Name</label>
+        <span>${patient.firstName} ${patient.lastName}</span>
+      </div>
+      <div class="demo-item">
+        <label>Date of Birth</label>
+        <span>${patient.dateOfBirth ? format(patient.dateOfBirth, 'MMM d, yyyy') : 'N/A'}${patientAge ? ` (${patientAge} years)` : ''}</span>
+      </div>
+      <div class="demo-item">
+        <label>Gender</label>
+        <span>${patient.gender || 'N/A'}</span>
+      </div>
+      <div class="demo-item">
+        <label>Phone</label>
+        <span>${patient.phone || 'N/A'}</span>
+      </div>
+      <div class="demo-item">
+        <label>Email</label>
+        <span>${patient.email || 'N/A'}</span>
+      </div>
+      <div class="demo-item">
+        <label>Address</label>
+        <span>${patient.address || 'N/A'}</span>
+      </div>
+    </div>
+  </div>
+
+  ${patient.allergies.length > 0 ? `
+  <div class="section">
+    <h2 class="section-title">Allergies</h2>
+    <div class="allergy-list">
+      ${patient.allergies.map(a => `<span class="allergy-tag">${a}</span>`).join('')}
+    </div>
+  </div>
+  ` : ''}
+
+  ${patient.medicalHistory.length > 0 ? `
+  <div class="section">
+    <h2 class="section-title">Medical History</h2>
+    ${patient.medicalHistory.map(h => `<div class="list-item">${h}</div>`).join('')}
+  </div>
+  ` : ''}
+
+  ${patient.currentMedications.length > 0 ? `
+  <div class="section">
+    <h2 class="section-title">Current Medications</h2>
+    <div class="allergy-list">
+      ${patient.currentMedications.map(m => `<span class="med-tag">${m}</span>`).join('')}
+    </div>
+  </div>
+  ` : ''}
+
+  ${prescriptions.length > 0 ? `
+  <div class="section">
+    <h2 class="section-title">Recent Prescriptions</h2>
+    ${prescriptions.slice(0, 10).map(rx => `
+      <div class="rx-card">
+        <div class="rx-name">${rx.medicationName}</div>
+        <div class="rx-details">${rx.dosage} - ${rx.frequency}${rx.duration ? ` for ${rx.duration}` : ''}</div>
+        <div class="rx-details">Prescribed: ${format(rx.createdAt, 'MMM d, yyyy')}</div>
+      </div>
+    `).join('')}
+  </div>
+  ` : ''}
+
+  ${labResults.length > 0 ? `
+  <div class="section">
+    <h2 class="section-title">Recent Lab Results</h2>
+    <table class="lab-table">
+      <thead>
+        <tr>
+          <th>Test</th>
+          <th>Result</th>
+          <th>Reference</th>
+          <th>Date</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${labResults.slice(0, 15).map(lab => `
+          <tr>
+            <td>${lab.testName}</td>
+            <td class="${lab.isAbnormal ? 'abnormal' : ''}">${lab.value ?? 'N/A'}${lab.unit ? ` ${lab.unit}` : ''}</td>
+            <td>${lab.referenceRange || 'N/A'}</td>
+            <td>${format(lab.testDate, 'MMM d, yyyy')}</td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+  </div>
+  ` : ''}
+
+  ${notes.length > 0 ? `
+  <div class="section">
+    <h2 class="section-title">Recent Clinical Notes</h2>
+    ${notes.slice(0, 5).map(note => `
+      <div class="note-card">
+        <div class="note-header">
+          <span>${format(note.createdAt, 'MMMM d, yyyy')}</span>
+        </div>
+        <div class="note-content">
+          ${note.chiefComplaint ? `<p><strong>Chief Complaint:</strong> ${note.chiefComplaint}</p>` : ''}
+          ${note.diagnosis ? `<p><strong>Diagnosis:</strong> ${note.diagnosis}</p>` : ''}
+          ${note.treatmentPlan ? `<p><strong>Treatment Plan:</strong> ${note.treatmentPlan}</p>` : ''}
+        </div>
+      </div>
+    `).join('')}
+  </div>
+  ` : ''}
+
+  ${patient.emergencyContactName ? `
+  <div class="section">
+    <h2 class="section-title">Emergency Contact</h2>
+    <div class="demographics" style="grid-template-columns: repeat(2, 1fr);">
+      <div class="demo-item">
+        <label>Name</label>
+        <span>${patient.emergencyContactName}</span>
+      </div>
+      <div class="demo-item">
+        <label>Phone</label>
+        <span>${patient.emergencyContactPhone || 'N/A'}</span>
+      </div>
+    </div>
+  </div>
+  ` : ''}
+
+  <div class="footer">
+    <p>This document is confidential and intended for medical use only.</p>
+    <p>Generated by MedAssist Clinical AI</p>
+  </div>
+
+  <div class="no-print">
+    <button onclick="window.print()" style="background: #2d9c91; color: white; border: none; padding: 12px 24px; font-size: 16px; border-radius: 8px; cursor: pointer;">Print Summary</button>
+    <button onclick="window.close()" style="background: #e0e0e0; color: #333; border: none; padding: 12px 24px; font-size: 16px; border-radius: 8px; cursor: pointer; margin-left: 10px;">Close</button>
   </div>
 </body>
 </html>
