@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { 
   Calendar, 
   FileText, 
@@ -10,17 +11,20 @@ import {
   Clock, 
   TrendingUp,
   Activity,
-  AlertCircle
+  AlertCircle,
+  CheckSquare,
+  AlertTriangle
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { format } from "date-fns";
-import { ViewType } from "@/types/medical";
+import { format, isPast, isToday } from "date-fns";
+import { ViewType, Task } from "@/types/medical";
 
 interface DashboardViewProps {
   onNavigate: (view: ViewType) => void;
   onNewNote: () => void;
   onNewAppointment: () => void;
+  onNewTask: () => void;
 }
 
 interface DashboardStats {
@@ -38,7 +42,7 @@ interface RecentActivity {
   timestamp: Date;
 }
 
-export function DashboardView({ onNavigate, onNewNote, onNewAppointment }: DashboardViewProps) {
+export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTask }: DashboardViewProps) {
   const { user } = useAuth();
   const [stats, setStats] = useState<DashboardStats>({
     todayAppointments: 0,
@@ -48,10 +52,12 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment }: Dashb
   });
   const [recentActivity, setRecentActivity] = useState<RecentActivity[]>([]);
   const [upcomingAppointments, setUpcomingAppointments] = useState<any[]>([]);
+  const [pendingTasks, setPendingTasks] = useState<Task[]>([]);
 
   useEffect(() => {
     if (user) {
       fetchDashboardData();
+      fetchPendingTasks();
     }
   }, [user]);
 
@@ -154,6 +160,49 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment }: Dashb
     setRecentActivity(activities.slice(0, 5));
   };
 
+  const fetchPendingTasks = async () => {
+    if (!user) return;
+
+    const { data } = await supabase
+      .from('tasks')
+      .select('*')
+      .eq('physician_id', user.id)
+      .in('status', ['pending', 'in-progress'])
+      .order('due_date', { ascending: true, nullsFirst: false })
+      .limit(5);
+
+    if (data) {
+      setPendingTasks(data.map(task => ({
+        id: task.id,
+        patientId: task.patient_id || undefined,
+        patientName: task.patient_name || undefined,
+        title: task.title,
+        description: task.description || undefined,
+        taskType: task.task_type as Task['taskType'],
+        priority: task.priority as Task['priority'],
+        status: task.status as Task['status'],
+        dueDate: task.due_date ? new Date(task.due_date) : undefined,
+        completedAt: task.completed_at ? new Date(task.completed_at) : undefined,
+        createdAt: new Date(task.created_at),
+        updatedAt: new Date(task.updated_at),
+      })));
+    }
+  };
+
+  const isOverdue = (task: Task) => {
+    if (!task.dueDate) return false;
+    return isPast(task.dueDate) && !isToday(task.dueDate);
+  };
+
+  const getPriorityColor = (priority: Task['priority']) => {
+    switch (priority) {
+      case 'urgent': return 'bg-destructive text-destructive-foreground';
+      case 'high': return 'bg-orange-500 text-white';
+      case 'medium': return 'bg-amber-500 text-white';
+      case 'low': return 'bg-muted text-muted-foreground';
+    }
+  };
+
   const statCards = [
     {
       title: "Today's Appointments",
@@ -192,8 +241,8 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment }: Dashb
   const quickActions = [
     { label: "New Appointment", icon: Calendar, onClick: onNewAppointment },
     { label: "New Note", icon: FileText, onClick: onNewNote },
+    { label: "New Task", icon: CheckSquare, onClick: onNewTask },
     { label: "AI Assistant", icon: Activity, onClick: () => onNavigate('chat') },
-    { label: "Calculators", icon: TrendingUp, onClick: () => onNavigate('calculators') },
   ];
 
   const getActivityIcon = (type: string) => {
@@ -237,27 +286,91 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment }: Dashb
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Quick Actions */}
         <Card>
           <CardHeader>
             <CardTitle className="text-lg">Quick Actions</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-2">
+          <CardContent className="grid grid-cols-2 gap-2">
             {quickActions.map((action) => (
               <Button
                 key={action.label}
                 variant="outline"
-                className="w-full justify-start"
+                className="justify-start"
                 onClick={action.onClick}
               >
-                <action.icon className="w-4 h-4 mr-3" />
+                <action.icon className="w-4 h-4 mr-2" />
                 {action.label}
               </Button>
             ))}
           </CardContent>
         </Card>
 
+        {/* Pending Tasks */}
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between">
+            <CardTitle className="text-lg flex items-center gap-2">
+              <CheckSquare className="w-5 h-5" />
+              Tasks
+            </CardTitle>
+            <Button variant="ghost" size="sm" onClick={() => onNavigate('tasks')}>
+              View all
+            </Button>
+          </CardHeader>
+          <CardContent>
+            {pendingTasks.length === 0 ? (
+              <div className="text-center py-6 text-muted-foreground">
+                <CheckSquare className="w-8 h-8 mx-auto mb-2 opacity-50" />
+                <p className="text-sm">No pending tasks</p>
+                <Button variant="link" size="sm" onClick={onNewTask}>
+                  Create a task
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {pendingTasks.map((task) => (
+                  <div 
+                    key={task.id} 
+                    className={`flex items-center gap-3 p-3 rounded-lg cursor-pointer transition-colors ${
+                      isOverdue(task) ? 'bg-destructive/10 border border-destructive/20' : 'bg-muted/50 hover:bg-muted'
+                    }`}
+                    onClick={() => onNavigate('tasks')}
+                  >
+                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+                      isOverdue(task) ? 'bg-destructive/20' : 'bg-primary/10'
+                    }`}>
+                      {isOverdue(task) ? (
+                        <AlertTriangle className="w-4 h-4 text-destructive" />
+                      ) : (
+                        <CheckSquare className="w-4 h-4 text-primary" />
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-foreground truncate">{task.title}</p>
+                      <div className="flex items-center gap-2">
+                        {task.patientName && (
+                          <span className="text-xs text-muted-foreground truncate">{task.patientName}</span>
+                        )}
+                        {task.dueDate && (
+                          <span className={`text-xs ${isOverdue(task) ? 'text-destructive font-medium' : 'text-muted-foreground'}`}>
+                            {isOverdue(task) ? 'Overdue: ' : ''}{format(task.dueDate, 'MMM d')}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <Badge className={`text-xs ${getPriorityColor(task.priority)}`}>
+                      {task.priority}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Upcoming Appointments */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
