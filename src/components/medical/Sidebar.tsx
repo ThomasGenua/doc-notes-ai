@@ -20,7 +20,9 @@ import {
   Sun,
   CheckSquare,
   FolderOpen,
-  Syringe
+  Syringe,
+  Building2,
+  Mail
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ViewType } from "@/types/medical";
@@ -54,6 +56,8 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
   ];
 
   const toolsNavItems = [
+    { id: "portal-messages" as ViewType, label: "Patient Messages", icon: Mail },
+    { id: "practice" as ViewType, label: "Practice", icon: Building2 },
     { id: "analytics" as ViewType, label: "Analytics", icon: Calculator },
     { id: "calculators" as ViewType, label: "Calculators", icon: Calculator },
     { id: "code-lookup" as ViewType, label: "ICD-10 / CPT", icon: FileCode },
