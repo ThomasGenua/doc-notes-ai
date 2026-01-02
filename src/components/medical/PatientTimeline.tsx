@@ -7,7 +7,9 @@ import {
   Pill, 
   FlaskConical, 
   Activity,
-  Clock
+  Clock,
+  FolderOpen,
+  Syringe
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -16,7 +18,7 @@ import { cn } from "@/lib/utils";
 
 interface TimelineEvent {
   id: string;
-  type: 'appointment' | 'note' | 'prescription' | 'lab';
+  type: 'appointment' | 'note' | 'prescription' | 'lab' | 'document' | 'immunization';
   title: string;
   subtitle: string;
   date: Date;
@@ -120,6 +122,42 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
       });
     });
 
+    // Fetch documents
+    const { data: documents } = await supabase
+      .from('patient_documents')
+      .select('*')
+      .eq('physician_id', user.id)
+      .eq('patient_id', patientId)
+      .order('uploaded_at', { ascending: false });
+
+    documents?.forEach(doc => {
+      allEvents.push({
+        id: doc.id,
+        type: 'document',
+        title: doc.file_name,
+        subtitle: doc.category ? doc.category.replace('-', ' ') : 'Document',
+        date: new Date(doc.uploaded_at),
+      });
+    });
+
+    // Fetch immunizations
+    const { data: immunizations } = await supabase
+      .from('immunizations')
+      .select('*')
+      .eq('physician_id', user.id)
+      .eq('patient_id', patientId)
+      .order('administered_date', { ascending: false });
+
+    immunizations?.forEach(imm => {
+      allEvents.push({
+        id: imm.id,
+        type: 'immunization',
+        title: imm.vaccine_name,
+        subtitle: `Dose ${imm.dose_number || 1}`,
+        date: new Date(imm.administered_date),
+      });
+    });
+
     // Sort by date
     allEvents.sort((a, b) => b.date.getTime() - a.date.getTime());
     setEvents(allEvents);
@@ -132,6 +170,8 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
       case 'note': return FileText;
       case 'prescription': return Pill;
       case 'lab': return FlaskConical;
+      case 'document': return FolderOpen;
+      case 'immunization': return Syringe;
       default: return Activity;
     }
   };
@@ -143,6 +183,8 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
       case 'note': return 'bg-amber-100 text-amber-600 dark:bg-amber-900/30';
       case 'prescription': return 'bg-purple-100 text-purple-600 dark:bg-purple-900/30';
       case 'lab': return 'bg-green-100 text-green-600 dark:bg-green-900/30';
+      case 'document': return 'bg-pink-100 text-pink-600 dark:bg-pink-900/30';
+      case 'immunization': return 'bg-teal-100 text-teal-600 dark:bg-teal-900/30';
       default: return 'bg-muted text-muted-foreground';
     }
   };

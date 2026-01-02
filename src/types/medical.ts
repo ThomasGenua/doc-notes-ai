@@ -189,4 +189,6 @@ export type ViewType =
   | 'task-form'
   | 'documents'
   | 'immunizations'
-  | 'immunization-form';
+  | 'immunization-form'
+  | 'analytics'
+  | 'audit-log';

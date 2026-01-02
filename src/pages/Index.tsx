@@ -25,6 +25,8 @@ import { TaskFormView } from "@/components/medical/TaskFormView";
 import { DocumentsView } from "@/components/medical/DocumentsView";
 import { ImmunizationsView } from "@/components/medical/ImmunizationsView";
 import { ImmunizationFormView } from "@/components/medical/ImmunizationFormView";
+import { AnalyticsView } from "@/components/medical/AnalyticsView";
+import { AuditLogView } from "@/components/medical/AuditLogView";
 import { GlobalSearch } from "@/components/medical/GlobalSearch";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
@@ -365,6 +367,12 @@ export default function Index() {
         )}
         {currentView === "immunization-form" && (
           <ImmunizationFormView immunization={selectedImmunization} patients={patients} onBack={handleBackFromImmunization} isNew={isNewImmunization} />
+        )}
+        {currentView === "analytics" && (
+          <AnalyticsView />
+        )}
+        {currentView === "audit-log" && (
+          <AuditLogView />
         )}
       </main>
     </div>
