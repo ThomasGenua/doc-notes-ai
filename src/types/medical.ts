@@ -185,6 +185,7 @@ export type ViewType =
   | 'prescription-form'
   | 'appointments'
   | 'appointment-form'
+  | 'appointment-calendar'
   | 'labs'
   | 'lab-form'
   | 'calculators'
@@ -204,4 +205,5 @@ export type ViewType =
   | 'templates'
   | 'waitlist'
   | 'portal-messages'
-  | 'practice';
+  | 'practice'
+  | 'medication-favorites';

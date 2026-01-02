@@ -403,6 +403,54 @@ export type Database = {
           },
         ]
       }
+      medication_favorites: {
+        Row: {
+          created_at: string
+          default_dosage: string
+          default_duration: string | null
+          default_frequency: string
+          default_instructions: string | null
+          default_quantity: number | null
+          default_refills: number | null
+          id: string
+          medication_name: string
+          physician_id: string
+          updated_at: string
+          use_count: number | null
+          warnings: string[] | null
+        }
+        Insert: {
+          created_at?: string
+          default_dosage: string
+          default_duration?: string | null
+          default_frequency: string
+          default_instructions?: string | null
+          default_quantity?: number | null
+          default_refills?: number | null
+          id?: string
+          medication_name: string
+          physician_id: string
+          updated_at?: string
+          use_count?: number | null
+          warnings?: string[] | null
+        }
+        Update: {
+          created_at?: string
+          default_dosage?: string
+          default_duration?: string | null
+          default_frequency?: string
+          default_instructions?: string | null
+          default_quantity?: number | null
+          default_refills?: number | null
+          id?: string
+          medication_name?: string
+          physician_id?: string
+          updated_at?: string
+          use_count?: number | null
+          warnings?: string[] | null
+        }
+        Relationships: []
+      }
       note_templates: {
         Row: {
           assessment: string | null
@@ -583,6 +631,62 @@ export type Database = {
           },
         ]
       }
+      patient_problems: {
+        Row: {
+          created_at: string
+          icd_code: string | null
+          id: string
+          notes: string | null
+          onset_date: string | null
+          patient_id: string | null
+          patient_name: string
+          physician_id: string
+          problem_name: string
+          resolution_date: string | null
+          severity: string | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          icd_code?: string | null
+          id?: string
+          notes?: string | null
+          onset_date?: string | null
+          patient_id?: string | null
+          patient_name: string
+          physician_id: string
+          problem_name: string
+          resolution_date?: string | null
+          severity?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          icd_code?: string | null
+          id?: string
+          notes?: string | null
+          onset_date?: string | null
+          patient_id?: string | null
+          patient_name?: string
+          physician_id?: string
+          problem_name?: string
+          resolution_date?: string | null
+          severity?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "patient_problems_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       patients: {
         Row: {
           address: string | null
@@ -639,6 +743,35 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      pinned_patients: {
+        Row: {
+          id: string
+          patient_id: string
+          physician_id: string
+          pinned_at: string
+        }
+        Insert: {
+          id?: string
+          patient_id: string
+          physician_id: string
+          pinned_at?: string
+        }
+        Update: {
+          id?: string
+          patient_id?: string
+          physician_id?: string
+          pinned_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pinned_patients_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       portal_messages: {
         Row: {

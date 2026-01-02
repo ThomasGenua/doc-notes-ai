@@ -32,6 +32,10 @@ import { WaitlistView } from "@/components/medical/WaitlistView";
 import PortalMessagesView from "@/components/medical/PortalMessagesView";
 import PracticeManagementView from "@/components/medical/PracticeManagementView";
 import { GlobalSearch } from "@/components/medical/GlobalSearch";
+import { AppointmentCalendarView } from "@/components/medical/AppointmentCalendarView";
+import { MedicationFavoritesView } from "@/components/medical/MedicationFavoritesView";
+import { KeyboardShortcutsDialog } from "@/components/medical/KeyboardShortcutsDialog";
+import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
@@ -44,6 +48,7 @@ export default function Index() {
   const { logAction } = useAuditLog();
   const { messages, isLoading, error, sendMessage, clearMessages } = useMedicalChat();
   const [currentView, setCurrentView] = useState<ViewType>("dashboard");
+  const [showShortcutsDialog, setShowShortcutsDialog] = useState(false);
   const [notes, setNotes] = useState<PatientNote[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [selectedNote, setSelectedNote] = useState<PatientNote | null>(null);
@@ -436,7 +441,14 @@ export default function Index() {
         {currentView === "practice" && (
           <PracticeManagementView />
         )}
+        {currentView === "appointment-calendar" && (
+          <AppointmentCalendarView onNewAppointment={handleNewAppointment} onSelectAppointment={handleSelectAppointment} />
+        )}
+        {currentView === "medication-favorites" && (
+          <MedicationFavoritesView />
+        )}
       </main>
+      <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />
     </div>
   );
 }
