@@ -1,4 +1,4 @@
-import { Prescription, Patient, PatientNote, LabResult, Immunization } from "@/types/medical";
+import { Prescription, Patient, PatientNote, LabResult, Immunization, Vitals } from "@/types/medical";
 import { format } from "date-fns";
 
 interface PrescriptionPdfData {
@@ -14,6 +14,20 @@ interface PatientSummaryPdfData {
   labResults: LabResult[];
   prescriptions: Prescription[];
   physicianName: string;
+}
+
+interface VisitSummaryPdfData {
+  patientName: string;
+  visitDate: Date;
+  chiefComplaint?: string;
+  diagnosis?: string;
+  treatmentPlan?: string;
+  vitals?: Vitals;
+  prescriptions: Prescription[];
+  followUpDate?: Date;
+  instructions?: string;
+  physicianName: string;
+  clinicName?: string;
 }
 
 export function generatePrescriptionPdf(data: PrescriptionPdfData): void {
@@ -671,6 +685,277 @@ export function generateImmunizationRecordPdf(data: ImmunizationRecordPdfData): 
       <div class="signature">${physicianName}</div>
       <div style="font-size: 12px; color: #666;">Healthcare Provider</div>
     </div>
+  </div>
+</body>
+</html>
+  `;
+
+  printWindow.document.write(html);
+  printWindow.document.close();
+}
+
+export function generateVisitSummaryPdf(data: VisitSummaryPdfData): void {
+  const { 
+    patientName, 
+    visitDate, 
+    chiefComplaint, 
+    diagnosis, 
+    treatmentPlan, 
+    vitals, 
+    prescriptions, 
+    followUpDate, 
+    instructions,
+    physicianName,
+    clinicName = 'MedAssist Clinic'
+  } = data;
+
+  const printWindow = window.open('', '_blank');
+  if (!printWindow) {
+    alert('Please allow popups to print visit summary');
+    return;
+  }
+
+  const vitalsSection = vitals ? `
+    <div class="vitals-section">
+      <h3>Vitals</h3>
+      <div class="vitals-grid">
+        ${vitals.bloodPressureSystolic && vitals.bloodPressureDiastolic ? `
+          <div class="vital-item">
+            <span class="vital-label">Blood Pressure</span>
+            <span class="vital-value">${vitals.bloodPressureSystolic}/${vitals.bloodPressureDiastolic} mmHg</span>
+          </div>
+        ` : ''}
+        ${vitals.heartRate ? `
+          <div class="vital-item">
+            <span class="vital-label">Heart Rate</span>
+            <span class="vital-value">${vitals.heartRate} bpm</span>
+          </div>
+        ` : ''}
+        ${vitals.temperature ? `
+          <div class="vital-item">
+            <span class="vital-label">Temperature</span>
+            <span class="vital-value">${vitals.temperature}°F</span>
+          </div>
+        ` : ''}
+        ${vitals.weight ? `
+          <div class="vital-item">
+            <span class="vital-label">Weight</span>
+            <span class="vital-value">${vitals.weight} lbs</span>
+          </div>
+        ` : ''}
+        ${vitals.oxygenSaturation ? `
+          <div class="vital-item">
+            <span class="vital-label">O2 Saturation</span>
+            <span class="vital-value">${vitals.oxygenSaturation}%</span>
+          </div>
+        ` : ''}
+        ${vitals.respiratoryRate ? `
+          <div class="vital-item">
+            <span class="vital-label">Respiratory Rate</span>
+            <span class="vital-value">${vitals.respiratoryRate}/min</span>
+          </div>
+        ` : ''}
+      </div>
+    </div>
+  ` : '';
+
+  const prescriptionsSection = prescriptions.length > 0 ? `
+    <div class="section">
+      <h3>Prescriptions</h3>
+      <ul class="prescription-list">
+        ${prescriptions.map(rx => `
+          <li>
+            <strong>${rx.medicationName}</strong> - ${rx.dosage}<br/>
+            <span class="rx-details">${rx.frequency}${rx.duration ? ` for ${rx.duration}` : ''}</span>
+            ${rx.instructions ? `<br/><span class="rx-instructions">${rx.instructions}</span>` : ''}
+          </li>
+        `).join('')}
+      </ul>
+    </div>
+  ` : '';
+
+  const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Visit Summary - ${patientName}</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { 
+      font-family: 'Georgia', serif; 
+      padding: 40px; 
+      max-width: 800px; 
+      margin: 0 auto; 
+      color: #1a1a1a;
+      line-height: 1.6;
+    }
+    .header {
+      background: linear-gradient(135deg, #2d9c91 0%, #3ab5a9 100%);
+      color: white;
+      padding: 30px;
+      margin: -40px -40px 30px -40px;
+    }
+    .header h1 { font-size: 24px; margin-bottom: 5px; }
+    .header p { font-size: 14px; opacity: 0.9; }
+    .patient-box {
+      background: #f8f9fa;
+      border-radius: 8px;
+      padding: 20px;
+      margin-bottom: 25px;
+      border-left: 4px solid #2d9c91;
+    }
+    .patient-name { font-size: 22px; font-weight: bold; color: #333; }
+    .visit-date { font-size: 14px; color: #666; margin-top: 5px; }
+    .section {
+      margin-bottom: 25px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid #e0e0e0;
+    }
+    .section:last-child { border-bottom: none; }
+    .section h3 {
+      font-size: 16px;
+      color: #2d9c91;
+      margin-bottom: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .section p { font-size: 14px; color: #333; }
+    .vitals-section {
+      background: #e8f5f3;
+      padding: 20px;
+      border-radius: 8px;
+      margin-bottom: 25px;
+    }
+    .vitals-section h3 { color: #2d9c91; margin-bottom: 15px; }
+    .vitals-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 15px;
+    }
+    .vital-item {
+      text-align: center;
+      padding: 10px;
+      background: white;
+      border-radius: 6px;
+    }
+    .vital-label { display: block; font-size: 11px; color: #666; text-transform: uppercase; }
+    .vital-value { display: block; font-size: 18px; font-weight: bold; color: #333; margin-top: 5px; }
+    .prescription-list {
+      list-style: none;
+      padding: 0;
+    }
+    .prescription-list li {
+      background: #fff8e1;
+      padding: 15px;
+      margin-bottom: 10px;
+      border-radius: 6px;
+      border-left: 3px solid #ffc107;
+    }
+    .rx-details { font-size: 13px; color: #666; }
+    .rx-instructions { font-size: 12px; color: #856404; font-style: italic; }
+    .follow-up {
+      background: #e3f2fd;
+      padding: 20px;
+      border-radius: 8px;
+      text-align: center;
+    }
+    .follow-up h3 { color: #1565c0; margin-bottom: 10px; }
+    .follow-up .date { font-size: 20px; font-weight: bold; color: #1565c0; }
+    .instructions-box {
+      background: #fff3e0;
+      padding: 20px;
+      border-radius: 8px;
+      margin-bottom: 25px;
+    }
+    .instructions-box h3 { color: #e65100; margin-bottom: 10px; }
+    .footer {
+      margin-top: 40px;
+      padding-top: 20px;
+      border-top: 2px solid #2d9c91;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+    }
+    .signature-line {
+      border-bottom: 1px solid #333;
+      width: 200px;
+      margin-bottom: 5px;
+    }
+    .signature-name { font-size: 12px; color: #666; }
+    .no-print { margin-top: 30px; text-align: center; }
+    @media print { 
+      .no-print { display: none; } 
+      body { padding: 20px; }
+      .header { margin: -20px -20px 20px -20px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>${clinicName}</h1>
+    <p>Visit Summary</p>
+  </div>
+
+  <div class="patient-box">
+    <div class="patient-name">${patientName}</div>
+    <div class="visit-date">Visit Date: ${format(visitDate, 'MMMM d, yyyy')}</div>
+  </div>
+
+  ${chiefComplaint ? `
+    <div class="section">
+      <h3>Reason for Visit</h3>
+      <p>${chiefComplaint}</p>
+    </div>
+  ` : ''}
+
+  ${vitalsSection}
+
+  ${diagnosis ? `
+    <div class="section">
+      <h3>Diagnosis</h3>
+      <p>${diagnosis}</p>
+    </div>
+  ` : ''}
+
+  ${treatmentPlan ? `
+    <div class="section">
+      <h3>Treatment Plan</h3>
+      <p>${treatmentPlan}</p>
+    </div>
+  ` : ''}
+
+  ${prescriptionsSection}
+
+  ${instructions ? `
+    <div class="instructions-box">
+      <h3>Patient Instructions</h3>
+      <p>${instructions}</p>
+    </div>
+  ` : ''}
+
+  ${followUpDate ? `
+    <div class="follow-up">
+      <h3>Follow-up Appointment</h3>
+      <div class="date">${format(followUpDate, 'MMMM d, yyyy')}</div>
+    </div>
+  ` : ''}
+
+  <div class="footer">
+    <div>
+      <p style="font-size: 11px; color: #999;">
+        This summary is for patient reference only.<br/>
+        Contact your provider with any questions.
+      </p>
+    </div>
+    <div>
+      <div class="signature-line"></div>
+      <div class="signature-name">${physicianName}</div>
+    </div>
+  </div>
+
+  <div class="no-print">
+    <button onclick="window.print()" style="background: #2d9c91; color: white; border: none; padding: 12px 24px; font-size: 16px; border-radius: 8px; cursor: pointer;">Print Summary</button>
+    <button onclick="window.close()" style="background: #e0e0e0; color: #333; border: none; padding: 12px 24px; font-size: 16px; border-radius: 8px; cursor: pointer; margin-left: 10px;">Close</button>
   </div>
 </body>
 </html>
