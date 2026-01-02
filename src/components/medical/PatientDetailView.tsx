@@ -1,16 +1,17 @@
 import { useState, useEffect } from 'react';
-import { ArrowLeft, Save, Trash2, User, AlertTriangle, Pill, History, Clock } from 'lucide-react';
+import { ArrowLeft, Save, Trash2, User, AlertTriangle, Pill, History, Clock, FileDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Patient } from '@/types/medical';
+import { Patient, PatientNote, LabResult, Prescription } from '@/types/medical';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { PatientTimeline } from './PatientTimeline';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { generatePatientSummaryPdf } from '@/utils/pdfGenerator';
 
 interface PatientDetailViewProps {
   patient: Patient | null;
@@ -126,6 +127,71 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
     onBack();
   };
 
+  const handleExportPdf = async () => {
+    if (!patient || !user) return;
+
+    // Fetch related data for the patient
+    const [notesRes, labsRes, rxRes, profileRes] = await Promise.all([
+      supabase.from('patient_notes').select('*').eq('patient_id', patient.id).order('created_at', { ascending: false }),
+      supabase.from('lab_results').select('*').eq('patient_id', patient.id).order('test_date', { ascending: false }),
+      supabase.from('prescriptions').select('*').eq('patient_id', patient.id).order('created_at', { ascending: false }),
+      supabase.from('profiles').select('full_name').eq('user_id', user.id).maybeSingle(),
+    ]);
+
+    const notes: PatientNote[] = (notesRes.data || []).map(n => ({
+      id: n.id,
+      patientId: n.patient_id,
+      patientName: n.patient_name,
+      chiefComplaint: n.chief_complaint,
+      diagnosis: n.diagnosis,
+      treatmentPlan: n.treatment_plan,
+      notes: n.notes,
+      followUpDate: n.follow_up_date ? new Date(n.follow_up_date) : undefined,
+      createdAt: new Date(n.created_at),
+      updatedAt: new Date(n.updated_at),
+    }));
+
+    const labResults: LabResult[] = (labsRes.data || []).map(l => ({
+      id: l.id,
+      patientId: l.patient_id,
+      patientName: l.patient_name,
+      testName: l.test_name,
+      testCategory: l.test_category,
+      value: l.value,
+      unit: l.unit,
+      referenceRange: l.reference_range,
+      isAbnormal: l.is_abnormal,
+      testDate: new Date(l.test_date),
+      notes: l.notes,
+      createdAt: new Date(l.created_at),
+    }));
+
+    const prescriptions: Prescription[] = (rxRes.data || []).map(p => ({
+      id: p.id,
+      patientId: p.patient_id,
+      patientName: p.patient_name,
+      medicationName: p.medication_name,
+      dosage: p.dosage,
+      frequency: p.frequency,
+      duration: p.duration,
+      quantity: p.quantity,
+      refills: p.refills ?? 0,
+      instructions: p.instructions,
+      warnings: p.warnings,
+      createdAt: new Date(p.created_at),
+    }));
+
+    generatePatientSummaryPdf({
+      patient,
+      notes,
+      labResults,
+      prescriptions,
+      physicianName: profileRes.data?.full_name || 'Physician',
+    });
+
+    toast({ title: 'PDF Generated', description: 'Patient summary opened in new tab.' });
+  };
+
   return (
     <div className="flex flex-col h-full animate-fade-in">
       {/* Header */}
@@ -139,10 +205,16 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
           </h1>
         </div>
         <div className="flex items-center gap-2">
-          {!isNew && (
-            <Button variant="ghost" size="icon" onClick={handleDelete} className="text-destructive hover:text-destructive">
-              <Trash2 className="w-5 h-5" />
-            </Button>
+          {!isNew && patient && (
+            <>
+              <Button variant="outline" onClick={handleExportPdf}>
+                <FileDown className="w-4 h-4 mr-2" />
+                Export PDF
+              </Button>
+              <Button variant="ghost" size="icon" onClick={handleDelete} className="text-destructive hover:text-destructive">
+                <Trash2 className="w-5 h-5" />
+              </Button>
+            </>
           )}
           <Button variant="medical" onClick={handleSave}>
             <Save className="w-4 h-4" />
