@@ -16,6 +16,7 @@ import {
 import { Plus, Search, Upload, FileText, Image, File, Trash2, ExternalLink, FolderOpen, User } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useAuditLog } from "@/hooks/useAuditLog";
 import { PatientDocument, Patient } from "@/types/medical";
 import { format } from "date-fns";
 import { toast } from "sonner";
@@ -26,6 +27,7 @@ interface DocumentsViewProps {
 
 export function DocumentsView({ patients }: DocumentsViewProps) {
   const { user } = useAuth();
+  const { logAction } = useAuditLog();
   const [documents, setDocuments] = useState<PatientDocument[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -113,7 +115,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
 
       if (uploadError) throw uploadError;
 
-      const { error: dbError } = await supabase.from('patient_documents').insert({
+      const { data: docData, error: dbError } = await supabase.from('patient_documents').insert({
         physician_id: user.id,
         patient_id: uploadData.patientId || null,
         patient_name: uploadData.patientName,
@@ -123,9 +125,18 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
         file_size: uploadData.file.size,
         category: uploadData.category,
         description: uploadData.description || null,
-      });
+      }).select().single();
 
       if (dbError) throw dbError;
+
+      await logAction({
+        action: 'create',
+        tableName: 'patient_documents',
+        recordId: docData?.id,
+        patientId: uploadData.patientId || undefined,
+        patientName: uploadData.patientName,
+        newValues: { fileName: uploadData.file.name, category: uploadData.category },
+      });
 
       toast.success("Document uploaded successfully");
       setUploadModalOpen(false);
@@ -174,6 +185,13 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
     if (dbError) {
       toast.error("Failed to delete document");
     } else {
+      await logAction({
+        action: 'delete',
+        tableName: 'patient_documents',
+        recordId: doc.id,
+        patientId: doc.patientId,
+        patientName: doc.patientName,
+      });
       toast.success("Document deleted");
       fetchDocuments();
     }

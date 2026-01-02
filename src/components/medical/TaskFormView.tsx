@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ArrowLeft, Save, Trash2, CheckSquare } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useAuditLog } from "@/hooks/useAuditLog";
 import { Task, Patient } from "@/types/medical";
 import { toast } from "sonner";
 import { format } from "date-fns";
@@ -21,6 +22,7 @@ interface TaskFormViewProps {
 
 export function TaskFormView({ task, patients, onBack, isNew = false }: TaskFormViewProps) {
   const { user } = useAuth();
+  const { logAction } = useAuditLog();
   const [formData, setFormData] = useState({
     patientId: "",
     patientName: "",
@@ -79,11 +81,19 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
     };
 
     if (isNew) {
-      const { error } = await supabase.from('tasks').insert(taskData);
+      const { data, error } = await supabase.from('tasks').insert(taskData).select().single();
       if (error) {
         toast.error("Failed to create task");
         console.error(error);
       } else {
+        await logAction({
+          action: 'create',
+          tableName: 'tasks',
+          recordId: data?.id,
+          patientId: formData.patientId || undefined,
+          patientName: formData.patientName || undefined,
+          newValues: taskData,
+        });
         toast.success("Task created successfully");
         onBack();
       }
@@ -93,6 +103,14 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
         toast.error("Failed to update task");
         console.error(error);
       } else {
+        await logAction({
+          action: 'update',
+          tableName: 'tasks',
+          recordId: task.id,
+          patientId: formData.patientId || undefined,
+          patientName: formData.patientName || undefined,
+          newValues: taskData,
+        });
         toast.success("Task updated successfully");
         onBack();
       }
@@ -105,6 +123,13 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
     if (error) {
       toast.error("Failed to delete task");
     } else {
+      await logAction({
+        action: 'delete',
+        tableName: 'tasks',
+        recordId: task.id,
+        patientId: task.patientId,
+        patientName: task.patientName,
+      });
       toast.success("Task deleted");
       onBack();
     }

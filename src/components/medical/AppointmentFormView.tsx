@@ -10,6 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ArrowLeft, Calendar as CalendarIcon, Clock, Save } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useAuditLog } from "@/hooks/useAuditLog";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -48,6 +49,7 @@ const timeSlots = Array.from({ length: 20 }, (_, i) => {
 
 export function AppointmentFormView({ appointment, patients, onBack, isNew = true }: AppointmentFormViewProps) {
   const { user } = useAuth();
+  const { logAction } = useAuditLog();
   const [loading, setLoading] = useState(false);
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(
     appointment?.scheduledAt || undefined
@@ -98,10 +100,26 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
 
     try {
       if (isNew) {
-        await supabase.from('appointments').insert(appointmentData);
+        const { data } = await supabase.from('appointments').insert(appointmentData).select().single();
+        await logAction({
+          action: 'create',
+          tableName: 'appointments',
+          recordId: data?.id,
+          patientId: formData.patientId || undefined,
+          patientName: formData.patientName,
+          newValues: appointmentData,
+        });
         toast.success('Appointment scheduled');
       } else if (appointment) {
         await supabase.from('appointments').update(appointmentData).eq('id', appointment.id);
+        await logAction({
+          action: 'update',
+          tableName: 'appointments',
+          recordId: appointment.id,
+          patientId: formData.patientId || undefined,
+          patientName: formData.patientName,
+          newValues: appointmentData,
+        });
         toast.success('Appointment updated');
       }
       onBack();

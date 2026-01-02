@@ -17,6 +17,7 @@ import {
 import { ArrowLeft, Calendar as CalendarIcon, Save, FlaskConical } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useAuditLog } from "@/hooks/useAuditLog";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -57,6 +58,7 @@ const categories = [
 
 export function LabFormView({ patients, onBack }: LabFormViewProps) {
   const { user } = useAuth();
+  const { logAction } = useAuditLog();
   const [loading, setLoading] = useState(false);
   const [testDate, setTestDate] = useState<Date | undefined>(new Date());
   const [formData, setFormData] = useState({
@@ -118,7 +120,15 @@ export function LabFormView({ patients, onBack }: LabFormViewProps) {
     };
 
     try {
-      await supabase.from('lab_results').insert(labData);
+      const { data } = await supabase.from('lab_results').insert(labData).select().single();
+      await logAction({
+        action: 'create',
+        tableName: 'lab_results',
+        recordId: data?.id,
+        patientId: formData.patientId || undefined,
+        patientName: formData.patientName,
+        newValues: labData,
+      });
       toast.success('Lab result added');
       onBack();
     } catch (error) {

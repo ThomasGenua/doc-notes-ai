@@ -1,15 +1,19 @@
 import { useState, useEffect } from 'react';
-import { ArrowLeft, Save, Trash2, User, AlertTriangle, Pill, History, Clock, FileDown } from 'lucide-react';
+import { ArrowLeft, Save, Trash2, User, AlertTriangle, Pill, History, Clock, FileDown, Bell } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Badge } from '@/components/ui/badge';
 import { Patient, PatientNote, LabResult, Prescription } from '@/types/medical';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
+import { useAuditLog } from '@/hooks/useAuditLog';
+import { useClinicalAlerts } from '@/hooks/useClinicalAlerts';
 import { PatientTimeline } from './PatientTimeline';
+import { ClinicalAlertsWidget } from './ClinicalAlertsWidget';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { generatePatientSummaryPdf } from '@/utils/pdfGenerator';
 
@@ -22,6 +26,8 @@ interface PatientDetailViewProps {
 export function PatientDetailView({ patient, onBack, isNew = false }: PatientDetailViewProps) {
   const { user } = useAuth();
   const { toast } = useToast();
+  const { logAction } = useAuditLog();
+  const { criticalCount, warningCount } = useClinicalAlerts(patient?.id);
   const [formData, setFormData] = useState({
     firstName: '',
     lastName: '',
@@ -99,11 +105,19 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
     };
 
     if (isNew) {
-      const { error } = await supabase.from('patients').insert(patientData);
+      const { data, error } = await supabase.from('patients').insert(patientData).select().single();
       if (error) {
         toast({ title: 'Error', description: 'Failed to create patient.', variant: 'destructive' });
         return;
       }
+      await logAction({
+        action: 'create',
+        tableName: 'patients',
+        recordId: data?.id,
+        patientId: data?.id,
+        patientName: `${formData.firstName} ${formData.lastName}`,
+        newValues: patientData,
+      });
       toast({ title: 'Patient Created', description: `${formData.firstName} ${formData.lastName} added.` });
     } else if (patient) {
       const { error } = await supabase.from('patients').update(patientData).eq('id', patient.id);
@@ -111,6 +125,15 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
         toast({ title: 'Error', description: 'Failed to update patient.', variant: 'destructive' });
         return;
       }
+      await logAction({
+        action: 'update',
+        tableName: 'patients',
+        recordId: patient.id,
+        patientId: patient.id,
+        patientName: `${formData.firstName} ${formData.lastName}`,
+        oldValues: { firstName: patient.firstName, lastName: patient.lastName },
+        newValues: patientData,
+      });
       toast({ title: 'Patient Updated', description: 'Patient information saved.' });
     }
     onBack();
@@ -123,6 +146,13 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
       toast({ title: 'Error', description: 'Failed to delete patient.', variant: 'destructive' });
       return;
     }
+    await logAction({
+      action: 'delete',
+      tableName: 'patients',
+      recordId: patient.id,
+      patientId: patient.id,
+      patientName: `${patient.firstName} ${patient.lastName}`,
+    });
     toast({ title: 'Patient Deleted', description: 'Patient record removed.' });
     onBack();
   };
@@ -189,8 +219,18 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
       physicianName: profileRes.data?.full_name || 'Physician',
     });
 
+    await logAction({
+      action: 'export',
+      tableName: 'patients',
+      recordId: patient.id,
+      patientId: patient.id,
+      patientName: `${patient.firstName} ${patient.lastName}`,
+    });
+
     toast({ title: 'PDF Generated', description: 'Patient summary opened in new tab.' });
   };
+
+  const alertCount = criticalCount + warningCount;
 
   return (
     <div className="flex flex-col h-full animate-fade-in">
@@ -233,10 +273,21 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
                 Details
               </TabsTrigger>
               {!isNew && patient && (
-                <TabsTrigger value="timeline" className="flex items-center gap-2">
-                  <Clock className="w-4 h-4" />
-                  Timeline
-                </TabsTrigger>
+                <>
+                  <TabsTrigger value="alerts" className="flex items-center gap-2">
+                    <Bell className="w-4 h-4" />
+                    Alerts
+                    {alertCount > 0 && (
+                      <Badge variant="destructive" className="ml-1 h-5 px-1.5 text-xs">
+                        {alertCount}
+                      </Badge>
+                    )}
+                  </TabsTrigger>
+                  <TabsTrigger value="timeline" className="flex items-center gap-2">
+                    <Clock className="w-4 h-4" />
+                    Timeline
+                  </TabsTrigger>
+                </>
               )}
             </TabsList>
 
@@ -348,12 +399,17 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
             </TabsContent>
 
             {!isNew && patient && (
-              <TabsContent value="timeline">
-                <PatientTimeline 
-                  patientId={patient.id} 
-                  patientName={`${patient.firstName} ${patient.lastName}`} 
-                />
-              </TabsContent>
+              <>
+                <TabsContent value="alerts">
+                  <ClinicalAlertsWidget patientId={patient.id} />
+                </TabsContent>
+                <TabsContent value="timeline">
+                  <PatientTimeline 
+                    patientId={patient.id} 
+                    patientName={`${patient.firstName} ${patient.lastName}`} 
+                  />
+                </TabsContent>
+              </>
             )}
           </Tabs>
         </div>

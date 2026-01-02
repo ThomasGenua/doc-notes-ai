@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ArrowLeft, Save, Trash2, Syringe } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useAuditLog } from "@/hooks/useAuditLog";
 import { Immunization, Patient } from "@/types/medical";
 import { toast } from "sonner";
 import { format } from "date-fns";
@@ -38,6 +39,7 @@ const COMMON_VACCINES = [
 
 export function ImmunizationFormView({ immunization, patients, onBack, isNew = false }: ImmunizationFormViewProps) {
   const { user } = useAuth();
+  const { logAction } = useAuditLog();
   const [formData, setFormData] = useState({
     patientId: "",
     patientName: "",
@@ -124,11 +126,19 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
     };
 
     if (isNew) {
-      const { error } = await supabase.from('immunizations').insert(immunizationData);
+      const { data, error } = await supabase.from('immunizations').insert(immunizationData).select().single();
       if (error) {
         toast.error("Failed to add immunization");
         console.error(error);
       } else {
+        await logAction({
+          action: 'create',
+          tableName: 'immunizations',
+          recordId: data?.id,
+          patientId: formData.patientId || undefined,
+          patientName: formData.patientName,
+          newValues: immunizationData,
+        });
         toast.success("Immunization recorded");
         onBack();
       }
@@ -138,6 +148,14 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
         toast.error("Failed to update immunization");
         console.error(error);
       } else {
+        await logAction({
+          action: 'update',
+          tableName: 'immunizations',
+          recordId: immunization.id,
+          patientId: formData.patientId || undefined,
+          patientName: formData.patientName,
+          newValues: immunizationData,
+        });
         toast.success("Immunization updated");
         onBack();
       }
@@ -150,6 +168,13 @@ export function ImmunizationFormView({ immunization, patients, onBack, isNew = f
     if (error) {
       toast.error("Failed to delete immunization");
     } else {
+      await logAction({
+        action: 'delete',
+        tableName: 'immunizations',
+        recordId: immunization.id,
+        patientId: immunization.patientId,
+        patientName: immunization.patientName,
+      });
       toast.success("Immunization deleted");
       onBack();
     }
