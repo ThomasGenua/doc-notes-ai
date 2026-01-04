@@ -2,12 +2,14 @@ import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Plus, Search, Activity, Heart, Thermometer, Weight, Wind, Droplets } from "lucide-react";
+import { Plus, Search, Activity, Heart, Thermometer, Weight, Wind, Droplets, Download } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Vitals } from "@/types/medical";
 import { format } from "date-fns";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from "recharts";
+import { exportVitalsToCSV } from "@/utils/exportUtils";
+import { toast } from "sonner";
 
 interface VitalsViewProps {
   onNewVitals: () => void;
@@ -88,10 +90,23 @@ export function VitalsView({ onNewVitals }: VitalsViewProps) {
           <h1 className="text-2xl font-bold text-foreground">Vital Signs</h1>
           <p className="text-muted-foreground">Track and monitor patient vitals over time</p>
         </div>
-        <Button variant="medical" onClick={onNewVitals}>
-          <Plus className="w-4 h-4 mr-2" />
-          Record Vitals
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => {
+            if (vitals.length === 0) {
+              toast.error('No vitals to export');
+              return;
+            }
+            exportVitalsToCSV(vitals);
+            toast.success('Vitals exported to CSV');
+          }}>
+            <Download className="w-4 h-4 mr-2" />
+            Export
+          </Button>
+          <Button variant="medical" onClick={onNewVitals}>
+            <Plus className="w-4 h-4 mr-2" />
+            Record Vitals
+          </Button>
+        </div>
       </div>
 
       <div className="flex gap-6 flex-1 overflow-hidden">

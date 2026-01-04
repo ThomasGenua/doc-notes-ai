@@ -40,6 +40,8 @@ import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from 
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { useMedicalChat } from "@/hooks/useMedicalChat";
+import { useSessionTimeout } from "@/hooks/useSessionTimeout";
+import { SessionTimeoutWarning } from "@/components/medical/SessionTimeoutWarning";
 import { supabase } from "@/integrations/supabase/client";
 import { Loader2 } from "lucide-react";
 
@@ -47,6 +49,10 @@ export default function Index() {
   const { user, loading: authLoading } = useAuth();
   const { logAction } = useAuditLog();
   const { messages, isLoading, error, sendMessage, clearMessages } = useMedicalChat();
+  const { showWarning, remainingSeconds, extendSession, logout } = useSessionTimeout({
+    timeoutMinutes: 30,
+    warningMinutes: 2,
+  });
   const [currentView, setCurrentView] = useState<ViewType>("dashboard");
   const [showShortcutsDialog, setShowShortcutsDialog] = useState(false);
   const [notes, setNotes] = useState<PatientNote[]>([]);
@@ -352,7 +358,13 @@ export default function Index() {
       />
       <main className="flex-1 flex flex-col overflow-hidden">
         {currentView === "dashboard" && (
-          <DashboardView onNavigate={setCurrentView} onNewNote={handleNewNote} onNewAppointment={handleNewAppointment} onNewTask={handleNewTask} />
+          <DashboardView 
+            onNavigate={setCurrentView} 
+            onNewNote={handleNewNote} 
+            onNewAppointment={handleNewAppointment} 
+            onNewTask={handleNewTask}
+            onSelectPatient={handleSelectPatient}
+          />
         )}
         {currentView === "chat" && (
           <ChatView messages={messages} onSendMessage={sendMessage} isLoading={isLoading} error={error} />
@@ -449,6 +461,12 @@ export default function Index() {
         )}
       </main>
       <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />
+      <SessionTimeoutWarning
+        open={showWarning}
+        remainingSeconds={remainingSeconds}
+        onExtend={extendSession}
+        onLogout={logout}
+      />
     </div>
   );
 }
