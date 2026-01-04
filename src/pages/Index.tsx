@@ -35,6 +35,11 @@ import { GlobalSearch } from "@/components/medical/GlobalSearch";
 import { AppointmentCalendarView } from "@/components/medical/AppointmentCalendarView";
 import { MedicationFavoritesView } from "@/components/medical/MedicationFavoritesView";
 import { KeyboardShortcutsDialog } from "@/components/medical/KeyboardShortcutsDialog";
+import { WorklistView } from "@/components/medical/WorklistView";
+import { CareGapsWidget } from "@/components/medical/CareGapsWidget";
+import { DailyScheduleView } from "@/components/medical/DailyScheduleView";
+import { MessageTemplatesView } from "@/components/medical/MessageTemplatesView";
+import { SuperbillView } from "@/components/medical/SuperbillView";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
@@ -458,6 +463,40 @@ export default function Index() {
         )}
         {currentView === "medication-favorites" && (
           <MedicationFavoritesView />
+        )}
+        {currentView === "worklist" && (
+          <WorklistView onNavigate={(view, id) => {
+            if (id && view === 'patient-detail') {
+              const patient = patients.find(p => p.id === id);
+              if (patient) handleSelectPatient(patient);
+            } else if (id && view === 'note-detail') {
+              const note = notes.find(n => n.id === id);
+              if (note) handleSelectNote(note);
+            } else if (id && view === 'task-form') {
+              setCurrentView('task-form');
+            } else {
+              setCurrentView(view as ViewType);
+            }
+          }} />
+        )}
+        {currentView === "care-gaps" && (
+          <CareGapsWidget onNavigate={(view, patientId) => {
+            if (patientId && view === 'patient-detail') {
+              const patient = patients.find(p => p.id === patientId);
+              if (patient) handleSelectPatient(patient);
+            } else {
+              setCurrentView(view as ViewType);
+            }
+          }} />
+        )}
+        {currentView === "daily-schedule" && (
+          <DailyScheduleView onSelectAppointment={handleSelectAppointment} onNewAppointment={handleNewAppointment} />
+        )}
+        {currentView === "message-templates" && (
+          <MessageTemplatesView />
+        )}
+        {currentView === "superbills" && (
+          <SuperbillView patients={patients} />
         )}
       </main>
       <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />

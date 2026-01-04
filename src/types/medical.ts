@@ -206,4 +206,9 @@ export type ViewType =
   | 'waitlist'
   | 'portal-messages'
   | 'practice'
-  | 'medication-favorites';
+  | 'medication-favorites'
+  | 'worklist'
+  | 'care-gaps'
+  | 'daily-schedule'
+  | 'message-templates'
+  | 'superbills';

@@ -22,7 +22,10 @@ import {
   FolderOpen,
   Syringe,
   Building2,
-  Mail
+  Mail,
+  Inbox,
+  Receipt,
+  ClipboardList
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ViewType } from "@/types/medical";
@@ -43,12 +46,15 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
 
   const mainNavItems = [
     { id: "dashboard" as ViewType, label: "Dashboard", icon: LayoutDashboard },
+    { id: "worklist" as ViewType, label: "Smart Inbox", icon: Inbox },
     { id: "chat" as ViewType, label: "AI Assistant", icon: MessageSquare },
     { id: "appointments" as ViewType, label: "Appointments", icon: Calendar },
+    { id: "daily-schedule" as ViewType, label: "Daily Schedule", icon: ClipboardList },
     { id: "appointment-calendar" as ViewType, label: "Calendar", icon: Calendar },
     { id: "tasks" as ViewType, label: "Tasks", icon: CheckSquare },
     { id: "notes" as ViewType, label: "Patient Notes", icon: FileText },
     { id: "patients" as ViewType, label: "Patients", icon: Users },
+    { id: "care-gaps" as ViewType, label: "Care Gaps", icon: AlertTriangle },
     { id: "prescriptions" as ViewType, label: "Prescriptions", icon: Pill },
     { id: "medication-favorites" as ViewType, label: "Rx Favorites", icon: Pill },
     { id: "labs" as ViewType, label: "Lab Results", icon: FlaskConical },
@@ -59,6 +65,8 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
 
   const toolsNavItems = [
     { id: "portal-messages" as ViewType, label: "Patient Messages", icon: Mail },
+    { id: "message-templates" as ViewType, label: "Message Templates", icon: Mail },
+    { id: "superbills" as ViewType, label: "Superbills", icon: Receipt },
     { id: "practice" as ViewType, label: "Practice", icon: Building2 },
     { id: "analytics" as ViewType, label: "Analytics", icon: Calculator },
     { id: "calculators" as ViewType, label: "Calculators", icon: Calculator },
