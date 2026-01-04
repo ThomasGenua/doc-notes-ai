@@ -252,4 +252,5 @@ export type ViewType =
   | 'telehealth'
   | 'notifications'
   | 'reports'
-  | 'claims';
+  | 'claims'
+  | 'data-export';

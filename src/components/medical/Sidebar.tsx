@@ -99,6 +99,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "reports" as ViewType, label: "Reports", icon: BarChart3 },
     { id: "practice" as ViewType, label: "Practice", icon: Building2 },
     { id: "analytics" as ViewType, label: "Analytics", icon: Calculator },
+    { id: "data-export" as ViewType, label: "Data Export", icon: FolderOpen },
     { id: "calculators" as ViewType, label: "Calculators", icon: Calculator },
     { id: "code-lookup" as ViewType, label: "ICD-10 / CPT", icon: FileCode },
     { id: "drug-interactions" as ViewType, label: "Drug Checker", icon: AlertTriangle },
