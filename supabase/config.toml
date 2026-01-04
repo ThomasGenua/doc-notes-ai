@@ -8,3 +8,12 @@ verify_jwt = false
 
 [functions.drug-interaction]
 verify_jwt = false
+
+[functions.voice-to-note]
+verify_jwt = false
+
+[functions.treatment-suggestions]
+verify_jwt = false
+
+[functions.risk-calculator]
+verify_jwt = false

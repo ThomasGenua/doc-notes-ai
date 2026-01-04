@@ -40,6 +40,8 @@ import { CareGapsWidget } from "@/components/medical/CareGapsWidget";
 import { DailyScheduleView } from "@/components/medical/DailyScheduleView";
 import { MessageTemplatesView } from "@/components/medical/MessageTemplatesView";
 import { SuperbillView } from "@/components/medical/SuperbillView";
+import { RiskStratificationView } from "@/components/medical/RiskStratificationView";
+import { VoiceNotesView } from "@/components/medical/VoiceNotesView";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
@@ -497,6 +499,12 @@ export default function Index() {
         )}
         {currentView === "superbills" && (
           <SuperbillView patients={patients} />
+        )}
+        {currentView === "risk-stratification" && (
+          <RiskStratificationView />
+        )}
+        {currentView === "voice-notes" && (
+          <VoiceNotesView />
         )}
       </main>
       <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />

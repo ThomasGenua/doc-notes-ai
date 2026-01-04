@@ -1,3 +1,16 @@
+export interface PatientContext {
+  id: string;
+  name: string;
+  age?: number;
+  gender?: string;
+  allergies?: string[];
+  medications?: string[];
+  problems?: string[];
+  recentLabs?: Array<{ name: string; value: number; unit?: string; isAbnormal?: boolean }>;
+  vitals?: { bp?: string; hr?: string; weight?: string };
+  lastVisit?: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -211,4 +224,6 @@ export type ViewType =
   | 'care-gaps'
   | 'daily-schedule'
   | 'message-templates'
-  | 'superbills';
+  | 'superbills'
+  | 'risk-stratification'
+  | 'voice-notes';
