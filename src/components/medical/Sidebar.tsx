@@ -27,7 +27,9 @@ import {
   Receipt,
   ClipboardList,
   TrendingUp,
-  Mic
+  Mic,
+  BarChart3,
+  BookOpen
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ViewType } from "@/types/medical";
@@ -67,7 +69,9 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
 
   const toolsNavItems = [
     { id: "risk-stratification" as ViewType, label: "Risk Scores", icon: TrendingUp },
+    { id: "quality-measures" as ViewType, label: "Quality Measures", icon: BarChart3 },
     { id: "voice-notes" as ViewType, label: "Voice Notes", icon: Mic },
+    { id: "patient-education" as ViewType, label: "Patient Education", icon: BookOpen },
     { id: "portal-messages" as ViewType, label: "Patient Messages", icon: Mail },
     { id: "message-templates" as ViewType, label: "Message Templates", icon: Mail },
     { id: "superbills" as ViewType, label: "Superbills", icon: Receipt },

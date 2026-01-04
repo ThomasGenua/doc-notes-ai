@@ -187,7 +187,22 @@ export interface Immunization {
   updatedAt: Date;
 }
 
-export type ViewType = 
+export interface Problem {
+  id: string;
+  patientId?: string;
+  patientName: string;
+  problemName: string;
+  icdCode?: string;
+  status: 'active' | 'resolved' | 'inactive';
+  severity?: 'mild' | 'moderate' | 'severe';
+  onsetDate?: Date;
+  resolutionDate?: Date;
+  notes?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type ViewType =
   | 'dashboard' 
   | 'chat' 
   | 'notes' 
@@ -226,4 +241,6 @@ export type ViewType =
   | 'message-templates'
   | 'superbills'
   | 'risk-stratification'
-  | 'voice-notes';
+  | 'voice-notes'
+  | 'quality-measures'
+  | 'patient-education';

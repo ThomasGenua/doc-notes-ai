@@ -42,6 +42,8 @@ import { MessageTemplatesView } from "@/components/medical/MessageTemplatesView"
 import { SuperbillView } from "@/components/medical/SuperbillView";
 import { RiskStratificationView } from "@/components/medical/RiskStratificationView";
 import { VoiceNotesView } from "@/components/medical/VoiceNotesView";
+import { QualityMeasuresView } from "@/components/medical/QualityMeasuresView";
+import { PatientEducationView } from "@/components/medical/PatientEducationView";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
@@ -505,6 +507,12 @@ export default function Index() {
         )}
         {currentView === "voice-notes" && (
           <VoiceNotesView />
+        )}
+        {currentView === "quality-measures" && (
+          <QualityMeasuresView />
+        )}
+        {currentView === "patient-education" && (
+          <PatientEducationView />
         )}
       </main>
       <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />
