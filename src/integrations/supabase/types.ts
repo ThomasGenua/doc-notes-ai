@@ -491,6 +491,75 @@ export type Database = {
           },
         ]
       }
+      lab_orders: {
+        Row: {
+          created_at: string
+          id: string
+          notes: string | null
+          order_date: string
+          ordering_diagnosis: string | null
+          patient_id: string | null
+          patient_name: string
+          physician_id: string
+          priority: string | null
+          requisition_number: string | null
+          result_id: string | null
+          status: string | null
+          test_code: string | null
+          test_name: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          notes?: string | null
+          order_date?: string
+          ordering_diagnosis?: string | null
+          patient_id?: string | null
+          patient_name: string
+          physician_id: string
+          priority?: string | null
+          requisition_number?: string | null
+          result_id?: string | null
+          status?: string | null
+          test_code?: string | null
+          test_name: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          notes?: string | null
+          order_date?: string
+          ordering_diagnosis?: string | null
+          patient_id?: string | null
+          patient_name?: string
+          physician_id?: string
+          priority?: string | null
+          requisition_number?: string | null
+          result_id?: string | null
+          status?: string | null
+          test_code?: string | null
+          test_name?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lab_orders_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lab_orders_result_id_fkey"
+            columns: ["result_id"]
+            isOneToOne: false
+            referencedRelation: "lab_results"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       lab_results: {
         Row: {
           created_at: string

@@ -47,6 +47,12 @@ import { PatientEducationView } from "@/components/medical/PatientEducationView"
 import { PriorAuthView } from "@/components/medical/PriorAuthView";
 import { MedicationReconciliationView } from "@/components/medical/MedicationReconciliationView";
 import { ChronicDiseaseRegistryView } from "@/components/medical/ChronicDiseaseRegistryView";
+import { TelehealthView } from "@/components/medical/TelehealthView";
+import { NotificationCenter } from "@/components/medical/NotificationCenter";
+import { LabOrdersView } from "@/components/medical/LabOrdersView";
+import { ReportsView } from "@/components/medical/ReportsView";
+import { ClaimsTrackingView } from "@/components/medical/ClaimsTrackingView";
+import { SecuritySettingsView } from "@/components/medical/SecuritySettingsView";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
@@ -525,6 +531,24 @@ export default function Index() {
         )}
         {currentView === "disease-registry" && (
           <ChronicDiseaseRegistryView />
+        )}
+        {currentView === "telehealth" && (
+          <TelehealthView />
+        )}
+        {currentView === "notifications" && (
+          <NotificationCenter />
+        )}
+        {currentView === "lab-orders" && (
+          <LabOrdersView />
+        )}
+        {currentView === "reports" && (
+          <ReportsView />
+        )}
+        {currentView === "claims" && (
+          <ClaimsTrackingView />
+        )}
+        {currentView === "security-settings" && (
+          <SecuritySettingsView />
         )}
       </main>
       <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />
