@@ -1,4 +1,4 @@
-import { Prescription } from '@/types/medical';
+import { Prescription, LabResult } from '@/types/medical';
 import { format } from 'date-fns';
 
 interface PrintOptions {
@@ -7,6 +7,44 @@ interface PrintOptions {
   practicePhone?: string;
   physicianName?: string;
   licenseNumber?: string;
+}
+
+// Print lab results
+export function printLabResults(labs: LabResult[], title: string = 'Lab Results'): void {
+  const tableRows = labs.map(lab => `
+    <tr>
+      <td>${lab.patientName}</td>
+      <td>${lab.testName}</td>
+      <td>${lab.testCategory || '-'}</td>
+      <td style="${lab.isAbnormal ? 'color: red; font-weight: bold;' : ''}">${lab.value ?? '-'} ${lab.unit || ''}</td>
+      <td>${lab.referenceRange || '-'}</td>
+      <td>${format(lab.testDate, 'MMM d, yyyy')}</td>
+    </tr>
+  `).join('');
+
+  const bodyHTML = `
+    <h1>${title}</h1>
+    <table>
+      <thead>
+        <tr>
+          <th>Patient</th>
+          <th>Test</th>
+          <th>Category</th>
+          <th>Value</th>
+          <th>Reference</th>
+          <th>Date</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${tableRows}
+      </tbody>
+    </table>
+    <p style="margin-top: 20px; font-size: 10pt; color: #666;">
+      Total: ${labs.length} result(s) • Abnormal: ${labs.filter(l => l.isAbnormal).length}
+    </p>
+  `;
+  
+  printContent(title, bodyHTML);
 }
 
 // Generate print-friendly HTML for prescription

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -18,14 +18,19 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format, isPast, isToday } from "date-fns";
-import { ViewType, Task } from "@/types/medical";
+import { ViewType, Task, Patient } from "@/types/medical";
 import { ClinicalAlertsWidget } from "./ClinicalAlertsWidget";
+import { PrescriptionRenewalQueue } from "./PrescriptionRenewalQueue";
+import { FollowUpRemindersWidget } from "./FollowUpRemindersWidget";
+import { AbnormalLabsWidget } from "./AbnormalLabsWidget";
+import { PinnedPatientsWidget } from "./PinnedPatientsWidget";
 
 interface DashboardViewProps {
   onNavigate: (view: ViewType) => void;
   onNewNote: () => void;
   onNewAppointment: () => void;
   onNewTask: () => void;
+  onSelectPatient?: (patient: Patient) => void;
 }
 
 interface DashboardStats {
@@ -43,7 +48,7 @@ interface RecentActivity {
   timestamp: Date;
 }
 
-export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTask }: DashboardViewProps) {
+export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTask, onSelectPatient }: DashboardViewProps) {
   const { user } = useAuth();
   const [stats, setStats] = useState<DashboardStats>({
     todayAppointments: 0,
@@ -373,6 +378,20 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
           </CardContent>
         </Card>
       </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Pinned Patients Widget */}
+        <PinnedPatientsWidget onNavigate={onNavigate} onSelectPatient={onSelectPatient} />
+        
+        {/* Follow-up Reminders Widget */}
+        <FollowUpRemindersWidget onNavigate={onNavigate} />
+        
+        {/* Abnormal Labs Widget */}
+        <AbnormalLabsWidget onNavigate={onNavigate} />
+      </div>
+
+      {/* Prescription Renewal Queue */}
+      <PrescriptionRenewalQueue onNavigate={onNavigate} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Upcoming Appointments */}

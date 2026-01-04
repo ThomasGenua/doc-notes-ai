@@ -15,7 +15,9 @@ import {
   Filter,
   LineChart,
   MessageSquare,
-  Save
+  Save,
+  Download,
+  Printer
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -24,6 +26,8 @@ import { LabResult } from "@/types/medical";
 import { cn } from "@/lib/utils";
 import { LabTrendChart } from "./LabTrendChart";
 import { toast } from "sonner";
+import { exportLabResultsToCSV } from "@/utils/exportUtils";
+import { printLabResults } from "@/utils/printUtils";
 import {
   Select,
   SelectContent,
@@ -143,6 +147,27 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
             <Button variant="outline" onClick={() => setShowTrendChart(!showTrendChart)}>
               <LineChart className="w-4 h-4 mr-2" />
               {showTrendChart ? 'Hide Trends' : 'View Trends'}
+            </Button>
+            <Button variant="outline" onClick={() => {
+              if (filteredLabs.length === 0) {
+                toast.error('No lab results to export');
+                return;
+              }
+              exportLabResultsToCSV(filteredLabs);
+              toast.success('Lab results exported to CSV');
+            }}>
+              <Download className="w-4 h-4 mr-2" />
+              Export
+            </Button>
+            <Button variant="outline" onClick={() => {
+              if (filteredLabs.length === 0) {
+                toast.error('No lab results to print');
+                return;
+              }
+              printLabResults(filteredLabs, 'Lab Results Report');
+            }}>
+              <Printer className="w-4 h-4 mr-2" />
+              Print
             </Button>
             <Button onClick={onNewLab}>
               <Plus className="w-4 h-4 mr-2" />

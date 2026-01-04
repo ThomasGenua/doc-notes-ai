@@ -1,5 +1,31 @@
-import { Patient, Appointment, LabResult } from '@/types/medical';
+import { Patient, Appointment, LabResult, Vitals } from '@/types/medical';
 import { format } from 'date-fns';
+
+// Export vitals to CSV
+export function exportVitalsToCSV(vitals: Vitals[]): void {
+  const headers = ['Patient Name', 'Date', 'BP Systolic', 'BP Diastolic', 'Heart Rate', 'Temperature', 'Weight', 'Height', 'O2 Sat', 'Resp Rate', 'Notes'];
+  
+  const rows = vitals.map(v => [
+    v.patientName,
+    format(v.recordedAt, 'yyyy-MM-dd HH:mm'),
+    v.bloodPressureSystolic?.toString() || '',
+    v.bloodPressureDiastolic?.toString() || '',
+    v.heartRate?.toString() || '',
+    v.temperature?.toString() || '',
+    v.weight?.toString() || '',
+    v.height?.toString() || '',
+    v.oxygenSaturation?.toString() || '',
+    v.respiratoryRate?.toString() || '',
+    v.notes || '',
+  ]);
+
+  const csvContent = [
+    headers.join(','),
+    ...rows.map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+  ].join('\n');
+
+  downloadFile(csvContent, 'vitals.csv', 'text/csv');
+}
 
 // Export patients to CSV
 export function exportPatientsToCSV(patients: Patient[]): void {
