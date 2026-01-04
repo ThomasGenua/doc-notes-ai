@@ -70,6 +70,7 @@ export type Database = {
       appointments: {
         Row: {
           appointment_type: string
+          check_in_status: string | null
           created_at: string
           duration_minutes: number
           id: string
@@ -87,6 +88,7 @@ export type Database = {
         }
         Insert: {
           appointment_type?: string
+          check_in_status?: string | null
           created_at?: string
           duration_minutes?: number
           id?: string
@@ -104,6 +106,7 @@ export type Database = {
         }
         Update: {
           appointment_type?: string
+          check_in_status?: string | null
           created_at?: string
           duration_minutes?: number
           id?: string
@@ -390,6 +393,97 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "immunizations_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      intake_forms: {
+        Row: {
+          created_at: string
+          description: string | null
+          form_type: string
+          id: string
+          is_active: boolean
+          physician_id: string | null
+          questions: Json
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          description?: string | null
+          form_type?: string
+          id?: string
+          is_active?: boolean
+          physician_id?: string | null
+          questions?: Json
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          description?: string | null
+          form_type?: string
+          id?: string
+          is_active?: boolean
+          physician_id?: string | null
+          questions?: Json
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      intake_responses: {
+        Row: {
+          appointment_id: string | null
+          created_at: string
+          form_id: string
+          id: string
+          patient_id: string
+          responses: Json
+          submitted_at: string | null
+          updated_at: string
+        }
+        Insert: {
+          appointment_id?: string | null
+          created_at?: string
+          form_id: string
+          id?: string
+          patient_id: string
+          responses?: Json
+          submitted_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          appointment_id?: string | null
+          created_at?: string
+          form_id?: string
+          id?: string
+          patient_id?: string
+          responses?: Json
+          submitted_at?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "intake_responses_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: false
+            referencedRelation: "appointments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "intake_responses_form_id_fkey"
+            columns: ["form_id"]
+            isOneToOne: false
+            referencedRelation: "intake_forms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "intake_responses_patient_id_fkey"
             columns: ["patient_id"]
             isOneToOne: false
             referencedRelation: "patients"

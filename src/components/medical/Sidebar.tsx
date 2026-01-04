@@ -70,6 +70,9 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
   const toolsNavItems = [
     { id: "risk-stratification" as ViewType, label: "Risk Scores", icon: TrendingUp },
     { id: "quality-measures" as ViewType, label: "Quality Measures", icon: BarChart3 },
+    { id: "disease-registry" as ViewType, label: "Disease Registry", icon: Activity },
+    { id: "prior-auth" as ViewType, label: "Prior Auth", icon: FileText },
+    { id: "med-reconciliation" as ViewType, label: "Med Reconciliation", icon: Pill },
     { id: "voice-notes" as ViewType, label: "Voice Notes", icon: Mic },
     { id: "patient-education" as ViewType, label: "Patient Education", icon: BookOpen },
     { id: "portal-messages" as ViewType, label: "Patient Messages", icon: Mail },

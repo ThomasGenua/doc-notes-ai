@@ -243,4 +243,7 @@ export type ViewType =
   | 'risk-stratification'
   | 'voice-notes'
   | 'quality-measures'
-  | 'patient-education';
+  | 'patient-education'
+  | 'prior-auth'
+  | 'med-reconciliation'
+  | 'disease-registry';
