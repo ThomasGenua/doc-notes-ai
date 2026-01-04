@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { ArrowLeft, Save, Trash2, User, AlertTriangle, Pill, History, Clock, FileDown, Bell, Brain } from 'lucide-react';
+import { ArrowLeft, Save, Trash2, User, AlertTriangle, Pill, History, Clock, FileDown, Bell, Brain, MessageSquare } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -15,6 +15,8 @@ import { useClinicalAlerts } from '@/hooks/useClinicalAlerts';
 import { PatientTimeline } from './PatientTimeline';
 import { ClinicalAlertsWidget } from './ClinicalAlertsWidget';
 import { AIInsightsPanel } from './AIInsightsPanel';
+import { PatientPhotoUpload } from './PatientPhotoUpload';
+import { PatientCommunicationLog } from './PatientCommunicationLog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { generatePatientSummaryPdf } from '@/utils/pdfGenerator';
 
@@ -42,6 +44,7 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
     currentMedications: '',
     emergencyContactName: '',
     emergencyContactPhone: '',
+    photoUrl: '',
   });
 
   useEffect(() => {
@@ -59,6 +62,7 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
         currentMedications: patient.currentMedications.join('\n'),
         emergencyContactName: patient.emergencyContactName || '',
         emergencyContactPhone: patient.emergencyContactPhone || '',
+        photoUrl: (patient as any).photoUrl || '',
       });
     } else {
       setFormData({
@@ -74,6 +78,7 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
         currentMedications: '',
         emergencyContactName: '',
         emergencyContactPhone: '',
+        photoUrl: '',
       });
     }
   }, [patient]);
@@ -103,6 +108,7 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
       current_medications: formData.currentMedications.split('\n').map(m => m.trim()).filter(Boolean),
       emergency_contact_name: formData.emergencyContactName || null,
       emergency_contact_phone: formData.emergencyContactPhone || null,
+      photo_url: formData.photoUrl || null,
     };
 
     if (isNew) {
@@ -288,6 +294,10 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
                     <Clock className="w-4 h-4" />
                     Timeline
                   </TabsTrigger>
+                  <TabsTrigger value="communications" className="flex items-center gap-2">
+                    <MessageSquare className="w-4 h-4" />
+                    Communications
+                  </TabsTrigger>
                   <TabsTrigger value="ai-insights" className="flex items-center gap-2">
                     <Brain className="w-4 h-4" />
                     AI Insights
@@ -304,6 +314,17 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
                     <User className="w-5 h-5 text-accent-foreground" />
                   </div>
                   <h2 className="font-medium text-foreground">Basic Information</h2>
+                </div>
+
+                {/* Photo Upload */}
+                <div className="pb-4 border-b border-border">
+                  <Label className="mb-2 block">Patient Photo</Label>
+                  <PatientPhotoUpload
+                    patientId={patient?.id}
+                    currentPhotoUrl={formData.photoUrl}
+                    patientName={`${formData.firstName} ${formData.lastName}`}
+                    onPhotoChange={(url) => setFormData({ ...formData, photoUrl: url || '' })}
+                  />
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">
@@ -412,6 +433,12 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
                   <PatientTimeline 
                     patientId={patient.id} 
                     patientName={`${patient.firstName} ${patient.lastName}`} 
+                  />
+                </TabsContent>
+                <TabsContent value="communications">
+                  <PatientCommunicationLog 
+                    patientId={patient.id}
+                    patientName={`${patient.firstName} ${patient.lastName}`}
                   />
                 </TabsContent>
                 <TabsContent value="ai-insights">

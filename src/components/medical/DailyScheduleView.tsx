@@ -13,13 +13,18 @@ import {
   ChevronRight,
   UserCheck,
   Video,
-  Stethoscope
+  Stethoscope,
+  DoorOpen,
+  ClipboardCheck,
+  LogOut
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { format, addDays, subDays, startOfDay, endOfDay, isSameDay, setHours, setMinutes } from "date-fns";
 import { cn } from "@/lib/utils";
 import { Appointment } from "@/types/medical";
+import { CheckInDialog } from "./CheckInDialog";
+import { useToast } from "@/hooks/use-toast";
 
 interface DailyScheduleViewProps {
   onSelectAppointment: (appointment: Appointment) => void;
@@ -28,9 +33,12 @@ interface DailyScheduleViewProps {
 
 export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: DailyScheduleViewProps) {
   const { user } = useAuth();
+  const { toast } = useToast();
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [checkInDialogOpen, setCheckInDialogOpen] = useState(false);
+  const [selectedAppointmentForCheckIn, setSelectedAppointmentForCheckIn] = useState<Appointment | null>(null);
 
   // Generate time slots from 7 AM to 7 PM
   const timeSlots = Array.from({ length: 24 }, (_, i) => {
@@ -45,6 +53,28 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
   useEffect(() => {
     if (user) {
       fetchAppointments();
+
+      // Subscribe to real-time updates
+      const channel = supabase
+        .channel('appointments-realtime')
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'appointments',
+            filter: `physician_id=eq.${user.id}`,
+          },
+          (payload) => {
+            console.log('Appointment update:', payload);
+            fetchAppointments();
+          }
+        )
+        .subscribe();
+
+      return () => {
+        supabase.removeChannel(channel);
+      };
     }
   }, [user, selectedDate]);
 
@@ -74,6 +104,7 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
           scheduledAt: new Date(a.scheduled_at),
           durationMinutes: a.duration_minutes,
           status: a.status as any,
+          checkInStatus: a.check_in_status || undefined,
           notes: a.notes || undefined,
           createdAt: new Date(a.created_at),
           updatedAt: new Date(a.updated_at),
@@ -83,6 +114,61 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
       console.error('Error fetching appointments:', error);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleCheckIn = (appointment: Appointment) => {
+    setSelectedAppointmentForCheckIn(appointment);
+    setCheckInDialogOpen(true);
+  };
+
+  const confirmCheckIn = async (notes?: string) => {
+    if (!selectedAppointmentForCheckIn) return;
+
+    try {
+      const { error } = await supabase
+        .from('appointments')
+        .update({ 
+          check_in_status: 'checked-in',
+          status: 'checked-in',
+          notes: notes ? `${selectedAppointmentForCheckIn.notes || ''}\nCheck-in: ${notes}`.trim() : selectedAppointmentForCheckIn.notes
+        })
+        .eq('id', selectedAppointmentForCheckIn.id);
+
+      if (error) throw error;
+
+      toast({
+        title: "Patient Checked In",
+        description: `${selectedAppointmentForCheckIn.patientName} has been checked in.`,
+      });
+    } catch (error) {
+      console.error('Check-in error:', error);
+      toast({
+        title: "Error",
+        description: "Failed to check in patient.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const updateStatus = async (appointmentId: string, newStatus: string) => {
+    try {
+      const { error } = await supabase
+        .from('appointments')
+        .update({ 
+          status: newStatus,
+          check_in_status: newStatus
+        })
+        .eq('id', appointmentId);
+
+      if (error) throw error;
+
+      toast({
+        title: "Status Updated",
+        description: `Appointment status changed to ${newStatus}.`,
+      });
+    } catch (error) {
+      console.error('Status update error:', error);
     }
   };
 
@@ -105,8 +191,25 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
       case 'scheduled': return 'bg-blue-500';
       case 'completed': return 'bg-muted';
       case 'checked-in': return 'bg-purple-500';
+      case 'in-room': return 'bg-amber-500';
+      case 'with-provider': return 'bg-primary';
+      case 'checkout': return 'bg-emerald-500';
       case 'no-show': return 'bg-destructive';
       default: return 'bg-muted';
+    }
+  };
+
+  const getStatusLabel = (status: string) => {
+    switch (status) {
+      case 'scheduled': return 'Scheduled';
+      case 'confirmed': return 'Confirmed';
+      case 'checked-in': return 'Checked In';
+      case 'in-room': return 'In Room';
+      case 'with-provider': return 'With Provider';
+      case 'checkout': return 'Checkout';
+      case 'completed': return 'Completed';
+      case 'no-show': return 'No Show';
+      default: return status;
     }
   };
 
@@ -126,6 +229,23 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
       case 'telehealth': return 'Telehealth';
       case 'annual-physical': return 'Annual';
       default: return type;
+    }
+  };
+
+  const getNextStatus = (currentStatus: string) => {
+    const statusFlow = ['scheduled', 'confirmed', 'checked-in', 'in-room', 'with-provider', 'checkout', 'completed'];
+    const currentIndex = statusFlow.indexOf(currentStatus);
+    if (currentIndex === -1 || currentIndex >= statusFlow.length - 1) return null;
+    return statusFlow[currentIndex + 1];
+  };
+
+  const getStatusActionIcon = (status: string) => {
+    switch (status) {
+      case 'checked-in': return DoorOpen;
+      case 'in-room': return ClipboardCheck;
+      case 'with-provider': return Stethoscope;
+      case 'checkout': return LogOut;
+      default: return UserCheck;
     }
   };
 
@@ -267,17 +387,19 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
                       {appointment ? (
                         <div 
                           className={cn(
-                            "p-3 rounded-lg cursor-pointer transition-colors hover:opacity-90",
+                            "p-3 rounded-lg transition-colors",
                             appointment.status === 'completed' ? 'bg-muted' :
                             appointment.appointmentType === 'telehealth' ? 'bg-purple-100 dark:bg-purple-900' :
                             appointment.appointmentType === 'urgent' ? 'bg-red-100 dark:bg-red-900' :
                             appointment.appointmentType === 'new-patient' ? 'bg-green-100 dark:bg-green-900' :
                             'bg-blue-100 dark:bg-blue-900'
                           )}
-                          onClick={() => onSelectAppointment(appointment)}
                         >
                           <div className="flex items-start justify-between">
-                            <div className="flex items-center gap-2">
+                            <div 
+                              className="flex items-center gap-2 cursor-pointer hover:opacity-70"
+                              onClick={() => onSelectAppointment(appointment)}
+                            >
                               {Icon && <Icon className="w-4 h-4" />}
                               <span className="font-medium">{appointment.patientName}</span>
                             </div>
@@ -285,13 +407,48 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
                               <Badge variant="outline" className="text-xs">
                                 {getTypeLabel(appointment.appointmentType)}
                               </Badge>
-                              <div className={cn("w-2 h-2 rounded-full", getStatusColor(appointment.status))} />
+                              <Badge className={cn("text-xs text-white", getStatusColor(appointment.status))}>
+                                {getStatusLabel(appointment.status)}
+                              </Badge>
                             </div>
                           </div>
-                          <div className="text-sm text-muted-foreground mt-1 flex items-center gap-4">
-                            <span>{appointment.durationMinutes} min</span>
-                            <span className="capitalize">{appointment.status}</span>
-                            {appointment.notes && <span className="truncate">{appointment.notes}</span>}
+                          <div className="flex items-center justify-between mt-2">
+                            <div className="text-sm text-muted-foreground flex items-center gap-4">
+                              <span>{appointment.durationMinutes} min</span>
+                              {appointment.notes && <span className="truncate max-w-[200px]">{appointment.notes}</span>}
+                            </div>
+                            <div className="flex items-center gap-1">
+                              {(appointment.status === 'scheduled' || appointment.status === 'confirmed') && (
+                                <Button 
+                                  size="sm" 
+                                  variant="outline"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleCheckIn(appointment);
+                                  }}
+                                >
+                                  <UserCheck className="w-3 h-3 mr-1" />
+                                  Check In
+                                </Button>
+                              )}
+                              {getNextStatus(appointment.status) && appointment.status !== 'scheduled' && appointment.status !== 'confirmed' && (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    const nextStatus = getNextStatus(appointment.status);
+                                    if (nextStatus) updateStatus(appointment.id, nextStatus);
+                                  }}
+                                >
+                                  {(() => {
+                                    const NextIcon = getStatusActionIcon(getNextStatus(appointment.status) || '');
+                                    return <NextIcon className="w-3 h-3 mr-1" />;
+                                  })()}
+                                  {getStatusLabel(getNextStatus(appointment.status) || '')}
+                                </Button>
+                              )}
+                            </div>
                           </div>
                         </div>
                       ) : (
@@ -307,6 +464,17 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
           </ScrollArea>
         </CardContent>
       </Card>
+
+      {/* Check-In Dialog */}
+      {selectedAppointmentForCheckIn && (
+        <CheckInDialog
+          open={checkInDialogOpen}
+          onOpenChange={setCheckInDialogOpen}
+          patientName={selectedAppointmentForCheckIn.patientName}
+          appointmentTime={selectedAppointmentForCheckIn.scheduledAt}
+          onConfirm={confirmCheckIn}
+        />
+      )}
     </div>
   );
 }

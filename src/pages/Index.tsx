@@ -374,7 +374,7 @@ export default function Index() {
         onNewNote={handleNewNote}
         onNewChat={handleNewChat}
       />
-      <main className="flex-1 flex flex-col overflow-hidden">
+      <main className="flex-1 flex flex-col overflow-hidden pt-14 md:pt-0">
         {currentView === "dashboard" && (
           <DashboardView 
             onNavigate={setCurrentView} 
