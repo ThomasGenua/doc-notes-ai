@@ -44,6 +44,9 @@ import { RiskStratificationView } from "@/components/medical/RiskStratificationV
 import { VoiceNotesView } from "@/components/medical/VoiceNotesView";
 import { QualityMeasuresView } from "@/components/medical/QualityMeasuresView";
 import { PatientEducationView } from "@/components/medical/PatientEducationView";
+import { PriorAuthView } from "@/components/medical/PriorAuthView";
+import { MedicationReconciliationView } from "@/components/medical/MedicationReconciliationView";
+import { ChronicDiseaseRegistryView } from "@/components/medical/ChronicDiseaseRegistryView";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
@@ -513,6 +516,15 @@ export default function Index() {
         )}
         {currentView === "patient-education" && (
           <PatientEducationView />
+        )}
+        {currentView === "prior-auth" && (
+          <PriorAuthView />
+        )}
+        {currentView === "med-reconciliation" && (
+          <MedicationReconciliationView />
+        )}
+        {currentView === "disease-registry" && (
+          <ChronicDiseaseRegistryView />
         )}
       </main>
       <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />
