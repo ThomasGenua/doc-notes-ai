@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { 
   Calendar, 
   Plus, 
@@ -14,7 +15,9 @@ import {
   XCircle,
   ChevronLeft,
   ChevronRight,
-  Repeat
+  Repeat,
+  Download,
+  UserCheck
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -22,6 +25,9 @@ import { useAuditLog } from "@/hooks/useAuditLog";
 import { format, startOfWeek, endOfWeek, addWeeks, subWeeks, isSameDay, parseISO } from "date-fns";
 import { Appointment } from "@/types/medical";
 import { cn } from "@/lib/utils";
+import { exportAppointmentsToICS } from "@/utils/exportUtils";
+import { CheckInDialog } from "./CheckInDialog";
+import { toast } from "sonner";
 
 interface AppointmentsListViewProps {
   onNewAppointment: () => void;
@@ -34,6 +40,8 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [currentWeek, setCurrentWeek] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState<Date | null>(new Date());
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [checkInAppointment, setCheckInAppointment] = useState<Appointment | null>(null);
 
   useEffect(() => {
     if (user) {
@@ -97,6 +105,83 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
     fetchAppointments();
   };
 
+  const handleCheckIn = async (notes?: string) => {
+    if (!checkInAppointment) return;
+    
+    const updatedNotes = notes 
+      ? `${checkInAppointment.notes || ''}\n\nCheck-in: ${notes}`.trim()
+      : checkInAppointment.notes;
+
+    await supabase
+      .from('appointments')
+      .update({ 
+        status: 'confirmed',
+        notes: updatedNotes 
+      })
+      .eq('id', checkInAppointment.id);
+
+    await logAction({
+      action: 'update',
+      tableName: 'appointments',
+      recordId: checkInAppointment.id,
+      patientId: checkInAppointment.patientId,
+      patientName: checkInAppointment.patientName,
+      oldValues: { status: checkInAppointment.status },
+      newValues: { status: 'confirmed', checkedIn: true },
+    });
+
+    toast.success(`${checkInAppointment.patientName} checked in`);
+    setCheckInAppointment(null);
+    fetchAppointments();
+  };
+
+  const handleExportICS = () => {
+    const toExport = selectedIds.size > 0 
+      ? appointments.filter(a => selectedIds.has(a.id))
+      : filteredAppointments;
+    
+    if (toExport.length === 0) {
+      toast.error('No appointments to export');
+      return;
+    }
+    
+    exportAppointmentsToICS(toExport);
+    toast.success(`${toExport.length} appointment(s) exported to iCal`);
+  };
+
+  const toggleSelection = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.size === filteredAppointments.length) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filteredAppointments.map(a => a.id)));
+    }
+  };
+
+  const handleBatchAction = async (action: 'confirm' | 'cancel') => {
+    const status = action === 'confirm' ? 'confirmed' : 'cancelled';
+    await Promise.all(
+      Array.from(selectedIds).map(id =>
+        supabase.from('appointments').update({ status }).eq('id', id)
+      )
+    );
+    toast.success(`${selectedIds.size} appointment(s) ${action}ed`);
+    setSelectedIds(new Set());
+    fetchAppointments();
+  };
+
   const weekDays = Array.from({ length: 7 }, (_, i) => {
     const weekStart = startOfWeek(currentWeek, { weekStartsOn: 1 });
     const day = new Date(weekStart);
@@ -147,10 +232,28 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
             <h1 className="text-2xl font-semibold text-foreground">Appointments</h1>
             <p className="text-muted-foreground">Manage your schedule</p>
           </div>
-          <Button onClick={onNewAppointment}>
-            <Plus className="w-4 h-4 mr-2" />
-            New Appointment
-          </Button>
+          <div className="flex gap-2">
+            {selectedIds.size > 0 && (
+              <>
+                <Button variant="outline" onClick={() => handleBatchAction('confirm')}>
+                  <CheckCircle className="w-4 h-4 mr-2" />
+                  Confirm ({selectedIds.size})
+                </Button>
+                <Button variant="outline" onClick={() => handleBatchAction('cancel')}>
+                  <XCircle className="w-4 h-4 mr-2" />
+                  Cancel ({selectedIds.size})
+                </Button>
+              </>
+            )}
+            <Button variant="outline" onClick={handleExportICS}>
+              <Download className="w-4 h-4 mr-2" />
+              Export iCal
+            </Button>
+            <Button onClick={onNewAppointment}>
+              <Plus className="w-4 h-4 mr-2" />
+              New Appointment
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -206,6 +309,17 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
           </CardContent>
         </Card>
 
+        {/* Select All */}
+        {filteredAppointments.length > 0 && (
+          <div className="flex items-center gap-2 mb-2">
+            <Checkbox
+              checked={selectedIds.size === filteredAppointments.length && filteredAppointments.length > 0}
+              onCheckedChange={toggleSelectAll}
+            />
+            <span className="text-sm text-muted-foreground">Select all</span>
+          </div>
+        )}
+
         {/* Appointments List */}
         <div className="space-y-3">
           {filteredAppointments.length === 0 ? (
@@ -228,11 +342,19 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
               return (
                 <Card 
                   key={appointment.id} 
-                  className="cursor-pointer hover:shadow-md transition-shadow"
+                  className={cn(
+                    "cursor-pointer hover:shadow-md transition-shadow",
+                    selectedIds.has(appointment.id) && "ring-2 ring-primary"
+                  )}
                   onClick={() => onSelectAppointment(appointment)}
                 >
                   <CardContent className="p-4">
                       <div className="flex items-center gap-4">
+                        <Checkbox
+                          checked={selectedIds.has(appointment.id)}
+                          onCheckedChange={() => {}}
+                          onClick={(e) => toggleSelection(appointment.id, e)}
+                        />
                         <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center">
                           <TypeIcon className="w-6 h-6 text-primary" />
                         </div>
@@ -264,10 +386,11 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
                               variant="outline"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                handleStatusChange(appointment.id, 'confirmed');
+                                setCheckInAppointment(appointment);
                               }}
                             >
-                              Confirm
+                              <UserCheck className="w-3 h-3 mr-1" />
+                              Check In
                             </Button>
                             <Button 
                               size="sm" 
@@ -302,6 +425,17 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
           )}
         </div>
       </div>
+
+      {/* Check-in Dialog */}
+      {checkInAppointment && (
+        <CheckInDialog
+          open={!!checkInAppointment}
+          onOpenChange={(open) => !open && setCheckInAppointment(null)}
+          patientName={checkInAppointment.patientName}
+          appointmentTime={checkInAppointment.scheduledAt}
+          onConfirm={handleCheckIn}
+        />
+      )}
     </div>
   );
 }

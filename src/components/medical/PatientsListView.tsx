@@ -1,9 +1,20 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Search, Plus, User, Phone, Calendar, Filter, X, Download, Star } from 'lucide-react';
+import { Search, Plus, User, Phone, Calendar, Filter, X, Download, Star, Trash2 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Patient } from '@/types/medical';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
@@ -24,6 +35,8 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
   const [allergyFilter, setAllergyFilter] = useState<string>('');
   const [showFilters, setShowFilters] = useState(false);
   const [pinnedPatientIds, setPinnedPatientIds] = useState<Set<string>>(new Set());
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -68,12 +81,49 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
   };
 
   const handleExport = () => {
-    if (filteredPatients.length === 0) {
+    const toExport = selectedIds.size > 0 
+      ? filteredPatients.filter(p => selectedIds.has(p.id))
+      : filteredPatients;
+    
+    if (toExport.length === 0) {
       toast.error('No patients to export');
       return;
     }
-    exportPatientsToCSV(filteredPatients);
-    toast.success('Patients exported to CSV');
+    exportPatientsToCSV(toExport);
+    toast.success(`${toExport.length} patient(s) exported to CSV`);
+  };
+
+  const toggleSelection = (patientId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(patientId)) {
+        next.delete(patientId);
+      } else {
+        next.add(patientId);
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.size === filteredPatients.length) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filteredPatients.map(p => p.id)));
+    }
+  };
+
+  const handleBatchDelete = async () => {
+    await Promise.all(
+      Array.from(selectedIds).map(id =>
+        supabase.from('patients').delete().eq('id', id)
+      )
+    );
+    toast.success(`${selectedIds.size} patient(s) deleted`);
+    setSelectedIds(new Set());
+    setShowDeleteDialog(false);
+    fetchPatients();
   };
 
   const fetchPatients = async () => {
@@ -159,9 +209,15 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
         <div className="flex items-center justify-between mb-4">
           <h1 className="text-xl font-semibold text-foreground">Patient Database</h1>
           <div className="flex gap-2">
+            {selectedIds.size > 0 && (
+              <Button variant="destructive" onClick={() => setShowDeleteDialog(true)}>
+                <Trash2 className="w-4 h-4 mr-2" />
+                Delete ({selectedIds.size})
+              </Button>
+            )}
             <Button variant="outline" onClick={handleExport}>
               <Download className="w-4 h-4 mr-2" />
-              Export CSV
+              {selectedIds.size > 0 ? `Export (${selectedIds.size})` : 'Export CSV'}
             </Button>
             <Button variant="medical" onClick={onNewPatient}>
               <Plus className="w-4 h-4" />
@@ -258,15 +314,30 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
             </p>
           </div>
         ) : (
-          <div className="grid gap-3">
+          <div className="space-y-3">
+            {/* Select All */}
+            <div className="flex items-center gap-2 px-1">
+              <Checkbox
+                checked={selectedIds.size === filteredPatients.length && filteredPatients.length > 0}
+                onCheckedChange={toggleSelectAll}
+              />
+              <span className="text-sm text-muted-foreground">Select all</span>
+            </div>
+
+            <div className="grid gap-3">
             {filteredPatients.map((patient) => (
-              <button
+              <div
                 key={patient.id}
                 onClick={() => onSelectPatient(patient)}
-                className={`flex items-center gap-4 p-4 bg-card border rounded-xl hover:border-primary/30 hover:shadow-card transition-all text-left ${
+                className={`relative flex items-center gap-4 p-4 bg-card border rounded-xl hover:border-primary/30 hover:shadow-card transition-all text-left cursor-pointer ${
                   pinnedPatientIds.has(patient.id) ? 'border-primary/50 bg-primary/5' : 'border-border'
-                }`}
+                } ${selectedIds.has(patient.id) ? 'ring-2 ring-primary' : ''}`}
               >
+                <Checkbox
+                  checked={selectedIds.has(patient.id)}
+                  onCheckedChange={() => {}}
+                  onClick={(e) => toggleSelection(patient.id, e)}
+                />
                 <button
                   onClick={(e) => togglePin(patient.id, e)}
                   className="absolute top-2 right-2 p-1 hover:bg-muted rounded-lg transition-colors"
@@ -312,11 +383,30 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
                     </div>
                   )}
                 </div>
-              </button>
+              </div>
             ))}
+            </div>
           </div>
         )}
       </div>
+
+      {/* Delete Confirmation Dialog */}
+      <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {selectedIds.size} patient(s)?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This action cannot be undone. This will permanently delete the selected patients and all their associated records.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleBatchDelete} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
