@@ -53,6 +53,7 @@ import { LabOrdersView } from "@/components/medical/LabOrdersView";
 import { ReportsView } from "@/components/medical/ReportsView";
 import { ClaimsTrackingView } from "@/components/medical/ClaimsTrackingView";
 import { SecuritySettingsView } from "@/components/medical/SecuritySettingsView";
+import { DataExportView } from "@/components/medical/DataExportView";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
@@ -549,6 +550,9 @@ export default function Index() {
         )}
         {currentView === "security-settings" && (
           <SecuritySettingsView />
+        )}
+        {currentView === "data-export" && (
+          <DataExportView />
         )}
       </main>
       <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />

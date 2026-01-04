@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Plus, Search, Calendar, User, AlertCircle, CheckCircle2, Clock, Filter } from "lucide-react";
+import { Plus, Search, Calendar, User, AlertCircle, CheckCircle2, Clock, Filter, CheckCheck } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
@@ -27,6 +27,7 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [priorityFilter, setPriorityFilter] = useState<string>("all");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (user) fetchTasks();
@@ -135,6 +136,45 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
     t.dueDate && isPast(t.dueDate) && !isToday(t.dueDate) && t.status !== 'completed' && t.status !== 'cancelled'
   ).length;
 
+  const toggleSelection = (taskId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(taskId)) {
+        next.delete(taskId);
+      } else {
+        next.add(taskId);
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.size === filteredTasks.length) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filteredTasks.map(t => t.id)));
+    }
+  };
+
+  const handleBatchComplete = async () => {
+    if (!user) return;
+    
+    const idsToComplete = Array.from(selectedIds);
+    await Promise.all(
+      idsToComplete.map(id => 
+        supabase.from('tasks').update({ 
+          status: 'completed', 
+          completed_at: new Date().toISOString() 
+        }).eq('id', id)
+      )
+    );
+    
+    toast.success(`${idsToComplete.length} task(s) marked complete`);
+    setSelectedIds(new Set());
+    fetchTasks();
+  };
+
   return (
     <div className="flex-1 flex flex-col p-6 overflow-hidden">
       {/* Header */}
@@ -145,10 +185,18 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
             {pendingCount} pending{overdueCount > 0 && `, ${overdueCount} overdue`}
           </p>
         </div>
-        <Button variant="medical" onClick={onNewTask}>
-          <Plus className="w-4 h-4 mr-2" />
-          New Task
-        </Button>
+        <div className="flex gap-2">
+          {selectedIds.size > 0 && (
+            <Button variant="outline" onClick={handleBatchComplete}>
+              <CheckCheck className="w-4 h-4 mr-2" />
+              Complete ({selectedIds.size})
+            </Button>
+          )}
+          <Button variant="medical" onClick={onNewTask}>
+            <Plus className="w-4 h-4 mr-2" />
+            New Task
+          </Button>
+        </div>
       </div>
 
       {/* Filters */}
@@ -204,6 +252,17 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
 
       {/* Task List */}
       <div className="flex-1 overflow-y-auto space-y-2">
+        {/* Select All */}
+        {filteredTasks.length > 0 && (
+          <div className="flex items-center gap-2 px-1 mb-2">
+            <Checkbox
+              checked={selectedIds.size === filteredTasks.length && filteredTasks.length > 0}
+              onCheckedChange={toggleSelectAll}
+            />
+            <span className="text-sm text-muted-foreground">Select all</span>
+          </div>
+        )}
+        
         {loading ? (
           <div className="text-center py-12 text-muted-foreground">Loading tasks...</div>
         ) : filteredTasks.length === 0 ? (
@@ -225,9 +284,20 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
                 onClick={() => onSelectTask(task)}
                 className={`p-4 cursor-pointer hover:bg-accent/50 transition-colors ${
                   isOverdue ? 'border-destructive/50 bg-destructive/5' : ''
-                } ${task.status === 'completed' ? 'opacity-60' : ''}`}
+                } ${task.status === 'completed' ? 'opacity-60' : ''} ${
+                  selectedIds.has(task.id) ? 'ring-2 ring-primary' : ''
+                }`}
               >
                 <div className="flex items-start gap-3">
+                  <div 
+                    onClick={(e) => toggleSelection(task.id, e)}
+                    className="mt-1"
+                  >
+                    <Checkbox
+                      checked={selectedIds.has(task.id)}
+                      className="pointer-events-none"
+                    />
+                  </div>
                   <div
                     onClick={(e) => handleQuickComplete(task, e)}
                     className="mt-1 cursor-pointer"

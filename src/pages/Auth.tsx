@@ -5,12 +5,15 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
-import { Stethoscope, Loader2 } from 'lucide-react';
+import { Stethoscope, Loader2, ArrowLeft } from 'lucide-react';
+import { supabase } from '@/integrations/supabase/client';
+
+type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset-sent';
 
 export default function Auth() {
   const { user, loading, signIn, signUp } = useAuth();
   const { toast } = useToast();
-  const [isSignUp, setIsSignUp] = useState(false);
+  const [mode, setMode] = useState<AuthMode>('signin');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formData, setFormData] = useState({
     email: '',
@@ -30,12 +33,47 @@ export default function Auth() {
     return <Navigate to="/" replace />;
   }
 
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formData.email.trim()) {
+      toast({
+        title: 'Email Required',
+        description: 'Please enter your email address.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    
+    setIsSubmitting(true);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(formData.email, {
+        redirectTo: `${window.location.origin}/auth`,
+      });
+      
+      if (error) {
+        toast({
+          title: 'Error',
+          description: error.message,
+          variant: 'destructive',
+        });
+      } else {
+        setMode('reset-sent');
+        toast({
+          title: 'Email Sent',
+          description: 'Check your inbox for the password reset link.',
+        });
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
 
     try {
-      if (isSignUp) {
+      if (mode === 'signup') {
         if (!formData.fullName.trim()) {
           toast({
             title: 'Name Required',
@@ -73,6 +111,79 @@ export default function Auth() {
     }
   };
 
+  // Reset sent confirmation
+  if (mode === 'reset-sent') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background p-4">
+        <div className="w-full max-w-md space-y-8 animate-fade-in text-center">
+          <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
+            <Stethoscope className="w-8 h-8 text-primary-foreground" />
+          </div>
+          <h1 className="text-2xl font-bold text-foreground">Check Your Email</h1>
+          <p className="text-muted-foreground">
+            We've sent a password reset link to <strong>{formData.email}</strong>
+          </p>
+          <Button variant="outline" onClick={() => setMode('signin')} className="mt-4">
+            <ArrowLeft className="w-4 h-4 mr-2" />
+            Back to Sign In
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  // Forgot password form
+  if (mode === 'forgot') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background p-4">
+        <div className="w-full max-w-md space-y-8 animate-fade-in">
+          <div className="text-center">
+            <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
+              <Stethoscope className="w-8 h-8 text-primary-foreground" />
+            </div>
+            <h1 className="text-2xl font-bold text-foreground">Reset Password</h1>
+            <p className="text-muted-foreground mt-2">
+              Enter your email to receive a reset link
+            </p>
+          </div>
+
+          <form onSubmit={handleForgotPassword} className="bg-card border border-border rounded-xl p-6 shadow-card space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="email">Email</Label>
+              <Input
+                id="email"
+                type="email"
+                value={formData.email}
+                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                placeholder="doctor@hospital.com"
+                required
+              />
+            </div>
+
+            <Button type="submit" variant="medical" className="w-full" disabled={isSubmitting}>
+              {isSubmitting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                'Send Reset Link'
+              )}
+            </Button>
+          </form>
+
+          <p className="text-center text-sm text-muted-foreground">
+            <button
+              type="button"
+              onClick={() => setMode('signin')}
+              className="text-primary hover:underline font-medium flex items-center justify-center gap-1 mx-auto"
+            >
+              <ArrowLeft className="w-3 h-3" />
+              Back to Sign In
+            </button>
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen flex items-center justify-center bg-background p-4">
       <div className="w-full max-w-md space-y-8 animate-fade-in">
@@ -83,13 +194,13 @@ export default function Auth() {
           </div>
           <h1 className="text-2xl font-bold text-foreground">MedAssist</h1>
           <p className="text-muted-foreground mt-2">
-            {isSignUp ? 'Create your physician account' : 'Sign in to your account'}
+            {mode === 'signup' ? 'Create your physician account' : 'Sign in to your account'}
           </p>
         </div>
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="bg-card border border-border rounded-xl p-6 shadow-card space-y-4">
-          {isSignUp && (
+          {mode === 'signup' && (
             <div className="space-y-2">
               <Label htmlFor="fullName">Full Name</Label>
               <Input
@@ -98,7 +209,7 @@ export default function Auth() {
                 value={formData.fullName}
                 onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
                 placeholder="Dr. John Smith"
-                required={isSignUp}
+                required={mode === 'signup'}
               />
             </div>
           )}
@@ -116,7 +227,18 @@ export default function Auth() {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="password">Password</Label>
+            <div className="flex items-center justify-between">
+              <Label htmlFor="password">Password</Label>
+              {mode === 'signin' && (
+                <button
+                  type="button"
+                  onClick={() => setMode('forgot')}
+                  className="text-xs text-primary hover:underline"
+                >
+                  Forgot password?
+                </button>
+              )}
+            </div>
             <Input
               id="password"
               type="password"
@@ -131,7 +253,7 @@ export default function Auth() {
           <Button type="submit" variant="medical" className="w-full" disabled={isSubmitting}>
             {isSubmitting ? (
               <Loader2 className="w-4 h-4 animate-spin" />
-            ) : isSignUp ? (
+            ) : mode === 'signup' ? (
               'Create Account'
             ) : (
               'Sign In'
@@ -141,13 +263,13 @@ export default function Auth() {
 
         {/* Toggle */}
         <p className="text-center text-sm text-muted-foreground">
-          {isSignUp ? 'Already have an account?' : "Don't have an account?"}{' '}
+          {mode === 'signup' ? 'Already have an account?' : "Don't have an account?"}{' '}
           <button
             type="button"
-            onClick={() => setIsSignUp(!isSignUp)}
+            onClick={() => setMode(mode === 'signup' ? 'signin' : 'signup')}
             className="text-primary hover:underline font-medium"
           >
-            {isSignUp ? 'Sign In' : 'Sign Up'}
+            {mode === 'signup' ? 'Sign In' : 'Sign Up'}
           </button>
         </p>
       </div>
