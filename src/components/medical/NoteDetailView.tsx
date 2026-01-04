@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2 } from "lucide-react";
+import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -11,6 +11,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { printContent } from "@/utils/printUtils";
 import { NoteToTaskDialog } from "./NoteToTaskDialog";
+import { TreatmentSuggestionsWidget } from "./TreatmentSuggestionsWidget";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,6 +24,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 
 interface NoteDetailViewProps {
   note: PatientNote | null;
@@ -76,11 +82,32 @@ export function NoteDetailView({
   const [showAVSDialog, setShowAVSDialog] = useState(false);
   const [avsContent, setAvsContent] = useState("");
   const [avsLoading, setAvsLoading] = useState(false);
+  const [showTreatmentSuggestions, setShowTreatmentSuggestions] = useState(false);
+  const [patientData, setPatientData] = useState<{ allergies?: string[]; medications?: string[] }>({});
   const [formData, setFormData] = useState({
     patientName: "",
     chiefComplaint: "",
     notes: "",
   });
+
+  // Fetch patient data for treatment suggestions
+  useEffect(() => {
+    if (note?.patientId) {
+      supabase
+        .from("patients")
+        .select("allergies, current_medications")
+        .eq("id", note.patientId)
+        .single()
+        .then(({ data }) => {
+          if (data) {
+            setPatientData({
+              allergies: data.allergies || [],
+              medications: data.current_medications || [],
+            });
+          }
+        });
+    }
+  }, [note?.patientId]);
 
   const handlePrint = () => {
     const noteContent = `
@@ -478,6 +505,31 @@ ${formData.notes}`
               />
             </div>
           </div>
+
+          {/* AI Treatment Suggestions */}
+          {!isNew && note && formData.notes && (
+            <Collapsible open={showTreatmentSuggestions} onOpenChange={setShowTreatmentSuggestions}>
+              <CollapsibleTrigger asChild>
+                <Button variant="outline" className="w-full justify-between">
+                  <span className="flex items-center gap-2">
+                    <Lightbulb className="w-4 h-4 text-amber-500" />
+                    AI Treatment Suggestions
+                  </span>
+                  <span className="text-muted-foreground text-xs">
+                    {showTreatmentSuggestions ? "Hide" : "Show"}
+                  </span>
+                </Button>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="mt-4">
+                <TreatmentSuggestionsWidget
+                  diagnosis={formData.chiefComplaint}
+                  patientName={formData.patientName}
+                  allergies={patientData.allergies}
+                  currentMedications={patientData.medications}
+                />
+              </CollapsibleContent>
+            </Collapsible>
+          )}
 
           {/* Timestamps */}
           {!isNew && note && (

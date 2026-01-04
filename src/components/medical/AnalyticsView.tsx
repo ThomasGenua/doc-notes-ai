@@ -38,6 +38,10 @@ interface AnalyticsData {
   patientsByMonth: { month: string; count: number }[];
   diagnosisCounts: { name: string; value: number }[];
   appointmentStatus: { name: string; value: number }[];
+  noShowRate: number;
+  completionRate: number;
+  avgAppointmentsPerDay: number;
+  revenueEstimate: number;
 }
 
 const COLORS = ['hsl(var(--primary))', 'hsl(var(--chart-2))', 'hsl(var(--chart-3))', 'hsl(var(--chart-4))', 'hsl(var(--chart-5))'];
@@ -55,6 +59,10 @@ export function AnalyticsView() {
     patientsByMonth: [],
     diagnosisCounts: [],
     appointmentStatus: [],
+    noShowRate: 0,
+    completionRate: 0,
+    avgAppointmentsPerDay: 0,
+    revenueEstimate: 0,
   });
 
   useEffect(() => {
@@ -125,6 +133,18 @@ export function AnalyticsView() {
       monthCounts[month] = (monthCounts[month] || 0) + 1;
     });
 
+    // Calculate additional metrics
+    const noShowCount = statusCounts['no-show'] || 0;
+    const completedCount = statusCounts['completed'] || 0;
+    const totalAppts = appointments?.length || 0;
+    const noShowRate = totalAppts > 0 ? (noShowCount / totalAppts) * 100 : 0;
+    const completionRate = totalAppts > 0 ? (completedCount / totalAppts) * 100 : 0;
+    const avgAppointmentsPerDay = days > 0 ? totalAppts / days : 0;
+    
+    // Estimate revenue (assuming $150 avg per appointment)
+    const avgRevenuePerAppt = 150;
+    const revenueEstimate = completedCount * avgRevenuePerAppt;
+
     setData({
       totalPatients: patientsRes.count || 0,
       totalAppointments: appointmentsRes.count || 0,
@@ -137,17 +157,41 @@ export function AnalyticsView() {
         .sort((a, b) => b.value - a.value)
         .slice(0, 5),
       appointmentStatus: Object.entries(statusCounts).map(([name, value]) => ({ name, value })),
+      noShowRate,
+      completionRate,
+      avgAppointmentsPerDay,
+      revenueEstimate,
     });
 
     setLoading(false);
   };
 
   const statCards = [
-    { title: "Total Patients", value: data.totalPatients, icon: Users, color: "text-primary" },
-    { title: `Appointments (${dateRange}d)`, value: data.totalAppointments, icon: Calendar, color: "text-blue-600" },
-    { title: `Notes (${dateRange}d)`, value: data.totalNotes, icon: FileText, color: "text-amber-600" },
-    { title: `Prescriptions (${dateRange}d)`, value: data.totalPrescriptions, icon: Pill, color: "text-purple-600" },
+    { title: "Total Patients", value: data.totalPatients, icon: Users, color: "text-primary", format: "number" },
+    { title: `Appointments (${dateRange}d)`, value: data.totalAppointments, icon: Calendar, color: "text-blue-600", format: "number" },
+    { title: `Notes (${dateRange}d)`, value: data.totalNotes, icon: FileText, color: "text-amber-600", format: "number" },
+    { title: `Prescriptions (${dateRange}d)`, value: data.totalPrescriptions, icon: Pill, color: "text-purple-600", format: "number" },
   ];
+
+  const performanceCards = [
+    { title: "Completion Rate", value: data.completionRate, icon: TrendingUp, color: "text-green-600", format: "percent" },
+    { title: "No-Show Rate", value: data.noShowRate, icon: Activity, color: data.noShowRate > 10 ? "text-destructive" : "text-amber-600", format: "percent" },
+    { title: "Avg/Day", value: data.avgAppointmentsPerDay, icon: Calendar, color: "text-blue-600", format: "decimal" },
+    { title: "Est. Revenue", value: data.revenueEstimate, icon: TrendingUp, color: "text-green-600", format: "currency" },
+  ];
+
+  const formatValue = (value: number, format: string) => {
+    switch (format) {
+      case "percent":
+        return `${value.toFixed(1)}%`;
+      case "decimal":
+        return value.toFixed(1);
+      case "currency":
+        return `$${value.toLocaleString()}`;
+      default:
+        return value.toString();
+    }
+  };
 
   if (loading) {
     return (
@@ -190,9 +234,26 @@ export function AnalyticsView() {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm text-muted-foreground">{stat.title}</p>
-                  <p className="text-3xl font-bold text-foreground mt-1">{stat.value}</p>
+                  <p className="text-3xl font-bold text-foreground mt-1">{formatValue(stat.value, stat.format)}</p>
                 </div>
                 <stat.icon className={`w-8 h-8 ${stat.color}`} />
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      {/* Performance Metrics */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        {performanceCards.map((stat) => (
+          <Card key={stat.title}>
+            <CardContent className="p-6">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm text-muted-foreground">{stat.title}</p>
+                  <p className="text-2xl font-bold text-foreground mt-1">{formatValue(stat.value, stat.format)}</p>
+                </div>
+                <stat.icon className={`w-6 h-6 ${stat.color}`} />
               </div>
             </CardContent>
           </Card>

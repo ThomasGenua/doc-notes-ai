@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { 
   MessageSquare, 
   FileText, 
@@ -33,13 +34,20 @@ import {
   Video,
   Bell,
   Shield,
-  DollarSign
+  DollarSign,
+  Menu,
+  X,
+  ChevronDown,
+  ChevronRight
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ViewType } from "@/types/medical";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
 import { useTheme } from "next-themes";
+import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 
 interface SidebarProps {
   currentView: ViewType;
@@ -51,6 +59,8 @@ interface SidebarProps {
 export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: SidebarProps) {
   const { user, signOut } = useAuth();
   const { theme, setTheme } = useTheme();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [toolsExpanded, setToolsExpanded] = useState(false);
 
   const mainNavItems = [
     { id: "dashboard" as ViewType, label: "Dashboard", icon: LayoutDashboard },
@@ -112,10 +122,15 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     return false;
   };
 
-  return (
-    <aside className="w-64 bg-card border-r border-border flex flex-col">
+  const handleNavClick = (view: ViewType) => {
+    onViewChange(view);
+    setMobileOpen(false);
+  };
+
+  const SidebarContent = () => (
+    <>
       {/* Logo */}
-      <div className="p-6 border-b border-border">
+      <div className="p-4 md:p-6 border-b border-border">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center shadow-glow">
             <Stethoscope className="w-5 h-5 text-primary-foreground" />
@@ -128,25 +143,25 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
       </div>
 
       {/* Quick Actions */}
-      <div className="p-4 space-y-2">
-        <Button variant="medical" className="w-full justify-start" onClick={onNewChat}>
+      <div className="p-3 md:p-4 space-y-2">
+        <Button variant="medical" className="w-full justify-start" onClick={() => { onNewChat(); setMobileOpen(false); }}>
           <Plus className="w-4 h-4" />
           New Consultation
         </Button>
-        <Button variant="outline" className="w-full justify-start" onClick={onNewNote}>
+        <Button variant="outline" className="w-full justify-start" onClick={() => { onNewNote(); setMobileOpen(false); }}>
           <Plus className="w-4 h-4" />
           New Note
         </Button>
       </div>
 
       {/* Main Navigation */}
-      <nav className="flex-1 p-4 overflow-y-auto">
+      <ScrollArea className="flex-1 p-3 md:p-4">
         <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2 px-4">Main</p>
         <ul className="space-y-1 mb-4">
           {mainNavItems.map((item) => (
             <li key={item.id}>
               <button
-                onClick={() => onViewChange(item.id)}
+                onClick={() => handleNavClick(item.id)}
                 className={cn(
                   "w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-all duration-200",
                   isActiveView(item.id)
@@ -154,36 +169,43 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
               >
-                <item.icon className="w-4 h-4" />
-                {item.label}
+                <item.icon className="w-4 h-4 flex-shrink-0" />
+                <span className="truncate">{item.label}</span>
               </button>
             </li>
           ))}
         </ul>
 
-        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2 px-4">Tools</p>
-        <ul className="space-y-1">
-          {toolsNavItems.map((item) => (
-            <li key={item.id}>
-              <button
-                onClick={() => onViewChange(item.id)}
-                className={cn(
-                  "w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-all duration-200",
-                  isActiveView(item.id)
-                    ? "bg-accent text-accent-foreground"
-                    : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
-                )}
-              >
-                <item.icon className="w-4 h-4" />
-                {item.label}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </nav>
+        <Collapsible open={toolsExpanded} onOpenChange={setToolsExpanded}>
+          <CollapsibleTrigger className="flex items-center justify-between w-full px-4 py-2 text-xs font-medium text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors">
+            <span>Tools</span>
+            {toolsExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <ul className="space-y-1 mt-2">
+              {toolsNavItems.map((item) => (
+                <li key={item.id}>
+                  <button
+                    onClick={() => handleNavClick(item.id)}
+                    className={cn(
+                      "w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-all duration-200",
+                      isActiveView(item.id)
+                        ? "bg-accent text-accent-foreground"
+                        : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+                    )}
+                  >
+                    <item.icon className="w-4 h-4 flex-shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </CollapsibleContent>
+        </Collapsible>
+      </ScrollArea>
 
       {/* User Footer */}
-      <div className="p-4 border-t border-border space-y-3">
+      <div className="p-3 md:p-4 border-t border-border space-y-3">
         {/* Theme Toggle & Settings */}
         <div className="flex items-center gap-2">
           <Button 
@@ -197,7 +219,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
           <Button 
             variant="ghost" 
             size="sm"
-            onClick={() => onViewChange('settings')}
+            onClick={() => handleNavClick('settings')}
             className={cn(
               "flex-1 justify-start gap-2",
               currentView === 'settings' && "bg-accent"
@@ -210,7 +232,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
 
         {/* User Info */}
         <div className="flex items-center gap-3 px-2">
-          <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
+          <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
             <span className="text-sm font-medium text-primary">
               {user?.email?.charAt(0).toUpperCase() || "D"}
             </span>
@@ -226,6 +248,48 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
           </Button>
         </div>
       </div>
-    </aside>
+    </>
+  );
+
+  return (
+    <>
+      {/* Mobile Header with Hamburger Menu */}
+      <div className="md:hidden fixed top-0 left-0 right-0 z-50 bg-card border-b border-border p-3 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+            <SheetTrigger asChild>
+              <Button variant="ghost" size="icon">
+                <Menu className="w-5 h-5" />
+              </Button>
+            </SheetTrigger>
+            <SheetContent side="left" className="w-[280px] p-0">
+              <div className="flex flex-col h-full">
+                <SidebarContent />
+              </div>
+            </SheetContent>
+          </Sheet>
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center">
+              <Stethoscope className="w-4 h-4 text-primary-foreground" />
+            </div>
+            <span className="font-semibold text-foreground">MedAssist</span>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button 
+            variant="ghost" 
+            size="icon" 
+            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          >
+            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </Button>
+        </div>
+      </div>
+
+      {/* Desktop Sidebar */}
+      <aside className="hidden md:flex w-64 bg-card border-r border-border flex-col">
+        <SidebarContent />
+      </aside>
+    </>
   );
 }
