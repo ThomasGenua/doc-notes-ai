@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { ArrowLeft, Save, Trash2, User, AlertTriangle, Pill, History, Clock, FileDown, Bell } from 'lucide-react';
+import { ArrowLeft, Save, Trash2, User, AlertTriangle, Pill, History, Clock, FileDown, Bell, Brain } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -14,6 +14,7 @@ import { useAuditLog } from '@/hooks/useAuditLog';
 import { useClinicalAlerts } from '@/hooks/useClinicalAlerts';
 import { PatientTimeline } from './PatientTimeline';
 import { ClinicalAlertsWidget } from './ClinicalAlertsWidget';
+import { AIInsightsPanel } from './AIInsightsPanel';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { generatePatientSummaryPdf } from '@/utils/pdfGenerator';
 
@@ -287,6 +288,10 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
                     <Clock className="w-4 h-4" />
                     Timeline
                   </TabsTrigger>
+                  <TabsTrigger value="ai-insights" className="flex items-center gap-2">
+                    <Brain className="w-4 h-4" />
+                    AI Insights
+                  </TabsTrigger>
                 </>
               )}
             </TabsList>
@@ -407,6 +412,20 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
                   <PatientTimeline 
                     patientId={patient.id} 
                     patientName={`${patient.firstName} ${patient.lastName}`} 
+                  />
+                </TabsContent>
+                <TabsContent value="ai-insights">
+                  <AIInsightsPanel 
+                    patient={{
+                      name: `${patient.firstName} ${patient.lastName}`,
+                      age: patient.dateOfBirth 
+                        ? Math.floor((Date.now() - patient.dateOfBirth.getTime()) / (365.25 * 24 * 60 * 60 * 1000))
+                        : undefined,
+                      gender: patient.gender,
+                      allergies: patient.allergies,
+                      medications: patient.currentMedications,
+                      problems: patient.medicalHistory,
+                    }}
                   />
                 </TabsContent>
               </>

@@ -779,6 +779,48 @@ export type Database = {
           },
         ]
       }
+      patient_risk_scores: {
+        Row: {
+          calculated_at: string | null
+          created_at: string | null
+          factors: Json | null
+          id: string
+          patient_id: string | null
+          patient_name: string
+          physician_id: string
+          risk_level: string
+          score_type: string
+          score_value: number | null
+          updated_at: string | null
+        }
+        Insert: {
+          calculated_at?: string | null
+          created_at?: string | null
+          factors?: Json | null
+          id?: string
+          patient_id?: string | null
+          patient_name: string
+          physician_id: string
+          risk_level?: string
+          score_type: string
+          score_value?: number | null
+          updated_at?: string | null
+        }
+        Update: {
+          calculated_at?: string | null
+          created_at?: string | null
+          factors?: Json | null
+          id?: string
+          patient_id?: string | null
+          patient_name?: string
+          physician_id?: string
+          risk_level?: string
+          score_type?: string
+          score_value?: number | null
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
       patients: {
         Row: {
           address: string | null
@@ -1056,6 +1098,57 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      prior_authorizations: {
+        Row: {
+          appeal_notes: string | null
+          created_at: string | null
+          denial_reason: string | null
+          id: string
+          medication_name: string
+          notes: string | null
+          patient_id: string | null
+          patient_name: string
+          physician_id: string
+          prescription_id: string | null
+          response_at: string | null
+          status: string
+          submitted_at: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          appeal_notes?: string | null
+          created_at?: string | null
+          denial_reason?: string | null
+          id?: string
+          medication_name: string
+          notes?: string | null
+          patient_id?: string | null
+          patient_name: string
+          physician_id: string
+          prescription_id?: string | null
+          response_at?: string | null
+          status?: string
+          submitted_at?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          appeal_notes?: string | null
+          created_at?: string | null
+          denial_reason?: string | null
+          id?: string
+          medication_name?: string
+          notes?: string | null
+          patient_id?: string | null
+          patient_name?: string
+          physician_id?: string
+          prescription_id?: string | null
+          response_at?: string | null
+          status?: string
+          submitted_at?: string | null
+          updated_at?: string | null
+        }
+        Relationships: []
       }
       profiles: {
         Row: {

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare } from "lucide-react";
+import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -17,6 +17,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 interface NoteDetailViewProps {
   note: PatientNote | null;
@@ -67,6 +73,9 @@ export function NoteDetailView({
   const { toast } = useToast();
   const [templates, setTemplates] = useState<NoteTemplate[]>([]);
   const [showTaskDialog, setShowTaskDialog] = useState(false);
+  const [showAVSDialog, setShowAVSDialog] = useState(false);
+  const [avsContent, setAvsContent] = useState("");
+  const [avsLoading, setAvsLoading] = useState(false);
   const [formData, setFormData] = useState({
     patientName: "",
     chiefComplaint: "",
@@ -81,6 +90,71 @@ export function NoteDetailView({
       ${note?.createdAt ? `<p style="margin-top: 24px; font-size: 12px; color: #666;">Created: ${note.createdAt.toLocaleString()}</p>` : ''}
     `;
     printContent('Clinical Note', noteContent);
+  };
+
+  const generateAVS = async () => {
+    if (!formData.notes.trim()) {
+      toast({
+        title: "No notes to summarize",
+        description: "Please add clinical notes first.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setAvsLoading(true);
+    setShowAVSDialog(true);
+    
+    try {
+      const { data, error } = await supabase.functions.invoke('medical-chat', {
+        body: {
+          messages: [{
+            role: 'user',
+            content: `Generate a patient-friendly after-visit summary from the following clinical note. Use simple language, avoid medical jargon, and format it clearly with sections for: Visit Summary, Diagnosis, Treatment Plan, Medications, and Follow-up Instructions. Keep it concise and easy to understand.
+
+Patient: ${formData.patientName}
+Chief Complaint: ${formData.chiefComplaint}
+
+Clinical Notes:
+${formData.notes}`
+          }]
+        },
+      });
+
+      if (error) throw error;
+
+      // Parse SSE response
+      const text = typeof data === 'string' ? data : '';
+      const lines = text.split('\n');
+      let content = '';
+      
+      for (const line of lines) {
+        if (line.startsWith('data: ') && line !== 'data: [DONE]') {
+          try {
+            const json = JSON.parse(line.slice(6));
+            content += json.choices?.[0]?.delta?.content || '';
+          } catch {}
+        }
+      }
+      
+      setAvsContent(content || "After-Visit Summary could not be generated. Please try again.");
+    } catch (error) {
+      console.error('AVS generation error:', error);
+      setAvsContent("Error generating summary. Please try again.");
+    } finally {
+      setAvsLoading(false);
+    }
+  };
+
+  const printAVS = () => {
+    const content = `
+      <h2 style="margin-bottom: 16px;">After-Visit Summary</h2>
+      <p style="margin-bottom: 8px;"><strong>Patient:</strong> ${formData.patientName}</p>
+      <p style="margin-bottom: 16px;"><strong>Visit Date:</strong> ${new Date().toLocaleDateString()}</p>
+      <div style="white-space: pre-wrap; line-height: 1.8;">${avsContent}</div>
+      <p style="margin-top: 24px; font-size: 12px; color: #666;">Questions? Contact your healthcare provider.</p>
+    `;
+    printContent('After-Visit Summary', content);
   };
 
   const {
@@ -243,10 +317,16 @@ export function NoteDetailView({
             </DropdownMenuContent>
           </DropdownMenu>
           {!isNew && note && (
-            <Button variant="outline" onClick={() => setShowTaskDialog(true)}>
-              <CheckSquare className="w-4 h-4 mr-2" />
-              Create Task
-            </Button>
+            <>
+              <Button variant="outline" onClick={() => setShowTaskDialog(true)}>
+                <CheckSquare className="w-4 h-4 mr-2" />
+                Create Task
+              </Button>
+              <Button variant="outline" onClick={generateAVS}>
+                <FileDown className="w-4 h-4 mr-2" />
+                After-Visit Summary
+              </Button>
+            </>
           )}
           <Button variant="outline" size="icon" onClick={handlePrint} title="Print Note">
             <Printer className="w-4 h-4" />
@@ -273,6 +353,38 @@ export function NoteDetailView({
           noteId={note.id}
         />
       )}
+
+      {/* After-Visit Summary Dialog */}
+      <Dialog open={showAVSDialog} onOpenChange={setShowAVSDialog}>
+        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>After-Visit Summary</DialogTitle>
+          </DialogHeader>
+          {avsLoading ? (
+            <div className="flex items-center justify-center py-12">
+              <Loader2 className="w-6 h-6 animate-spin text-primary mr-2" />
+              <span className="text-muted-foreground">Generating patient-friendly summary...</span>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="bg-muted p-4 rounded-lg">
+                <pre className="whitespace-pre-wrap text-sm leading-relaxed font-sans">
+                  {avsContent}
+                </pre>
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" onClick={() => setShowAVSDialog(false)}>
+                  Close
+                </Button>
+                <Button variant="medical" onClick={printAVS}>
+                  <Printer className="w-4 h-4 mr-2" />
+                  Print Summary
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* Form */}
       <div className="flex-1 overflow-y-auto p-6 scrollbar-thin">

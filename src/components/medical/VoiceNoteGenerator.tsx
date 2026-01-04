@@ -1,0 +1,235 @@
+import { useState, useEffect } from "react";
+import { Mic, MicOff, Wand2, FileText, AlertCircle, Copy, Check, Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { useToast } from "@/hooks/use-toast";
+import { useVoiceDictation } from "@/hooks/useVoiceDictation";
+import { supabase } from "@/integrations/supabase/client";
+
+interface PatientContext {
+  name?: string;
+  age?: number;
+  allergies?: string[];
+  medications?: string[];
+  problems?: string[];
+}
+
+interface VoiceNoteGeneratorProps {
+  patientContext?: PatientContext;
+  onNoteGenerated?: (note: string) => void;
+}
+
+export function VoiceNoteGenerator({ patientContext, onNoteGenerated }: VoiceNoteGeneratorProps) {
+  const { toast } = useToast();
+  const [transcript, setTranscript] = useState("");
+  const [generatedNote, setGeneratedNote] = useState("");
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const {
+    isListening,
+    transcript: liveTranscript,
+    interimTranscript,
+    isSupported,
+    toggleListening,
+    clearTranscript,
+  } = useVoiceDictation();
+
+  // Append live transcript
+  useEffect(() => {
+    if (liveTranscript) {
+      setTranscript(prev => prev + (prev && !prev.endsWith(' ') ? ' ' : '') + liveTranscript);
+      clearTranscript();
+    }
+  }, [liveTranscript, clearTranscript]);
+
+  const handleGenerateNote = async () => {
+    if (!transcript.trim()) {
+      toast({
+        title: "No transcript",
+        description: "Please record or enter a transcript first.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsGenerating(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('voice-to-note', {
+        body: { transcript: transcript.trim(), patientContext },
+      });
+
+      if (error) throw error;
+
+      if (data?.soapNote) {
+        setGeneratedNote(data.soapNote);
+        onNoteGenerated?.(data.soapNote);
+        toast({
+          title: "SOAP Note Generated",
+          description: "AI has converted your transcript to a structured note.",
+        });
+      }
+    } catch (error) {
+      console.error('Error generating note:', error);
+      toast({
+        title: "Generation Failed",
+        description: "Could not generate SOAP note. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleCopy = async () => {
+    await navigator.clipboard.writeText(generatedNote);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+    toast({ title: "Copied to clipboard" });
+  };
+
+  const handleClear = () => {
+    setTranscript("");
+    setGeneratedNote("");
+  };
+
+  if (!isSupported) {
+    return (
+      <Card className="border-yellow-200 bg-yellow-50 dark:bg-yellow-950/20">
+        <CardContent className="p-6">
+          <div className="flex items-center gap-3 text-yellow-700 dark:text-yellow-400">
+            <AlertCircle className="w-5 h-5" />
+            <p>Voice dictation is not supported in this browser. Please use Chrome or Edge.</p>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Recording Section */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2">
+            <Mic className="w-5 h-5" />
+            Voice-to-Note Generator
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {/* Patient Context */}
+          {patientContext?.name && (
+            <div className="p-3 bg-muted rounded-lg text-sm">
+              <span className="font-medium">Patient Context:</span> {patientContext.name}
+              {patientContext.age && ` (${patientContext.age}y)`}
+            </div>
+          )}
+
+          {/* Recording Controls */}
+          <div className="flex items-center gap-3">
+            <Button
+              variant={isListening ? "destructive" : "medical"}
+              size="lg"
+              onClick={toggleListening}
+              className="gap-2"
+            >
+              {isListening ? (
+                <>
+                  <MicOff className="w-5 h-5" />
+                  Stop Recording
+                </>
+              ) : (
+                <>
+                  <Mic className="w-5 h-5" />
+                  Start Recording
+                </>
+              )}
+            </Button>
+            
+            {isListening && (
+              <div className="flex items-center gap-2 text-destructive">
+                <div className="w-3 h-3 bg-destructive rounded-full animate-pulse" />
+                <span className="text-sm font-medium">Recording...</span>
+              </div>
+            )}
+          </div>
+
+          {/* Live Interim */}
+          {isListening && interimTranscript && (
+            <div className="p-3 bg-primary/5 border border-primary/20 rounded-lg">
+              <p className="text-sm text-muted-foreground italic">"{interimTranscript}"</p>
+            </div>
+          )}
+
+          {/* Transcript Area */}
+          <div className="space-y-2">
+            <Label htmlFor="transcript">Transcript</Label>
+            <Textarea
+              id="transcript"
+              value={transcript}
+              onChange={(e) => setTranscript(e.target.value)}
+              placeholder="Speak or type the encounter notes here..."
+              className="min-h-[150px]"
+            />
+          </div>
+
+          {/* Actions */}
+          <div className="flex items-center gap-3">
+            <Button
+              variant="medical"
+              onClick={handleGenerateNote}
+              disabled={!transcript.trim() || isGenerating}
+              className="gap-2"
+            >
+              {isGenerating ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Wand2 className="w-4 h-4" />
+              )}
+              Generate SOAP Note
+            </Button>
+            <Button variant="outline" onClick={handleClear}>
+              Clear
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Generated Note */}
+      {generatedNote && (
+        <Card>
+          <CardHeader className="pb-3">
+            <div className="flex items-center justify-between">
+              <CardTitle className="flex items-center gap-2">
+                <FileText className="w-5 h-5" />
+                Generated SOAP Note
+              </CardTitle>
+              <Button variant="outline" size="sm" onClick={handleCopy}>
+                {copied ? (
+                  <>
+                    <Check className="w-4 h-4 mr-1" />
+                    Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4 mr-1" />
+                    Copy
+                  </>
+                )}
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="bg-muted p-4 rounded-lg">
+              <pre className="whitespace-pre-wrap text-sm font-mono leading-relaxed">
+                {generatedNote}
+              </pre>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}
