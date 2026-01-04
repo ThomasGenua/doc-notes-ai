@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff } from "lucide-react";
+import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -9,6 +9,8 @@ import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
+import { printContent } from "@/utils/printUtils";
+import { NoteToTaskDialog } from "./NoteToTaskDialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -64,11 +66,22 @@ export function NoteDetailView({
   const { user } = useAuth();
   const { toast } = useToast();
   const [templates, setTemplates] = useState<NoteTemplate[]>([]);
+  const [showTaskDialog, setShowTaskDialog] = useState(false);
   const [formData, setFormData] = useState({
     patientName: "",
     chiefComplaint: "",
     notes: "",
   });
+
+  const handlePrint = () => {
+    const noteContent = `
+      <h2 style="margin-bottom: 8px;">Patient: ${formData.patientName}</h2>
+      <p style="margin-bottom: 16px;"><strong>Chief Complaint:</strong> ${formData.chiefComplaint}</p>
+      <div style="white-space: pre-wrap; line-height: 1.6;">${formData.notes}</div>
+      ${note?.createdAt ? `<p style="margin-top: 24px; font-size: 12px; color: #666;">Created: ${note.createdAt.toLocaleString()}</p>` : ''}
+    `;
+    printContent('Clinical Note', noteContent);
+  };
 
   const {
     isListening,
@@ -229,6 +242,15 @@ export function NoteDetailView({
               )}
             </DropdownMenuContent>
           </DropdownMenu>
+          {!isNew && note && (
+            <Button variant="outline" onClick={() => setShowTaskDialog(true)}>
+              <CheckSquare className="w-4 h-4 mr-2" />
+              Create Task
+            </Button>
+          )}
+          <Button variant="outline" size="icon" onClick={handlePrint} title="Print Note">
+            <Printer className="w-4 h-4" />
+          </Button>
           {!isNew && onDelete && (
             <Button variant="ghost" size="icon" onClick={handleDelete} className="text-destructive hover:text-destructive">
               <Trash2 className="w-5 h-5" />
@@ -240,6 +262,17 @@ export function NoteDetailView({
           </Button>
         </div>
       </div>
+
+      {/* Note to Task Dialog */}
+      {note && (
+        <NoteToTaskDialog
+          open={showTaskDialog}
+          onOpenChange={setShowTaskDialog}
+          patientName={formData.patientName}
+          patientId={note.patientId}
+          noteId={note.id}
+        />
+      )}
 
       {/* Form */}
       <div className="flex-1 overflow-y-auto p-6 scrollbar-thin">

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,11 +8,12 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { ArrowLeft, Calendar as CalendarIcon, Clock, Save, Repeat } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { ArrowLeft, Calendar as CalendarIcon, Clock, Save, Repeat, AlertTriangle } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
-import { format } from "date-fns";
+import { format, isSameDay } from "date-fns";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { Appointment, Patient } from "@/types/medical";
@@ -22,6 +23,14 @@ interface AppointmentFormViewProps {
   patients: Patient[];
   onBack: () => void;
   isNew?: boolean;
+}
+
+interface ConflictingAppointment {
+  id: string;
+  patientName: string;
+  startTime: Date;
+  endTime: Date;
+  type: string;
 }
 
 const appointmentTypes = [
@@ -60,6 +69,8 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
   const { user } = useAuth();
   const { logAction } = useAuditLog();
   const [loading, setLoading] = useState(false);
+  const [conflicts, setConflicts] = useState<ConflictingAppointment[]>([]);
+  const [acknowledgeConflict, setAcknowledgeConflict] = useState(false);
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(
     appointment?.scheduledAt || undefined
   );
@@ -79,6 +90,60 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
     recurrencePattern: appointment?.recurrencePattern || 'weekly',
   });
 
+  // Check for conflicts when date, time, or duration changes
+  useEffect(() => {
+    if (selectedDate && user) {
+      checkForConflicts();
+    }
+  }, [selectedDate, selectedTime, formData.durationMinutes, user]);
+
+  const checkForConflicts = async () => {
+    if (!user || !selectedDate) return;
+
+    const [hours, minutes] = selectedTime.split(':').map(Number);
+    const proposedStart = new Date(selectedDate);
+    proposedStart.setHours(hours, minutes, 0, 0);
+    const proposedEnd = new Date(proposedStart.getTime() + formData.durationMinutes * 60000);
+
+    // Fetch all appointments for the selected date
+    const dayStart = new Date(selectedDate);
+    dayStart.setHours(0, 0, 0, 0);
+    const dayEnd = new Date(selectedDate);
+    dayEnd.setHours(23, 59, 59, 999);
+
+    const { data } = await supabase
+      .from('appointments')
+      .select('id, patient_name, scheduled_at, duration_minutes, appointment_type')
+      .eq('physician_id', user.id)
+      .gte('scheduled_at', dayStart.toISOString())
+      .lte('scheduled_at', dayEnd.toISOString())
+      .neq('status', 'cancelled');
+
+    if (data) {
+      const conflicting = data
+        .filter(a => appointment?.id ? a.id !== appointment.id : true) // Exclude current appointment when editing
+        .filter(a => {
+          const existingStart = new Date(a.scheduled_at);
+          const existingEnd = new Date(existingStart.getTime() + a.duration_minutes * 60000);
+          
+          // Check for overlap
+          return (proposedStart < existingEnd && proposedEnd > existingStart);
+        })
+        .map(a => ({
+          id: a.id,
+          patientName: a.patient_name,
+          startTime: new Date(a.scheduled_at),
+          endTime: new Date(new Date(a.scheduled_at).getTime() + a.duration_minutes * 60000),
+          type: a.appointment_type,
+        }));
+
+      setConflicts(conflicting);
+      if (conflicting.length === 0) {
+        setAcknowledgeConflict(false);
+      }
+    }
+  };
+
   const handlePatientSelect = (patientId: string) => {
     const patient = patients.find(p => p.id === patientId);
     if (patient) {
@@ -93,6 +158,11 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
   const handleSave = async () => {
     if (!user || !selectedDate || !formData.patientName) {
       toast.error('Please fill in all required fields');
+      return;
+    }
+
+    if (conflicts.length > 0 && !acknowledgeConflict) {
+      toast.error('Please acknowledge the scheduling conflict before proceeding');
       return;
     }
 
@@ -163,7 +233,36 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
         </div>
       </div>
 
-      <div className="p-6 max-w-2xl">
+      <div className="p-6 max-w-2xl space-y-4">
+        {/* Conflict Warning */}
+        {conflicts.length > 0 && (
+          <Alert variant="destructive">
+            <AlertTriangle className="h-4 w-4" />
+            <AlertTitle>Scheduling Conflict Detected</AlertTitle>
+            <AlertDescription className="space-y-2">
+              <p>This time slot overlaps with existing appointments:</p>
+              <ul className="list-disc list-inside space-y-1">
+                {conflicts.map((c) => (
+                  <li key={c.id} className="text-sm">
+                    <strong>{c.patientName}</strong> - {c.type.replace('-', ' ')} ({format(c.startTime, 'h:mm a')} - {format(c.endTime, 'h:mm a')})
+                  </li>
+                ))}
+              </ul>
+              <div className="flex items-center gap-2 mt-3 pt-3 border-t border-destructive/20">
+                <input
+                  type="checkbox"
+                  id="acknowledge-conflict"
+                  checked={acknowledgeConflict}
+                  onChange={(e) => setAcknowledgeConflict(e.target.checked)}
+                  className="rounded border-destructive"
+                />
+                <label htmlFor="acknowledge-conflict" className="text-sm cursor-pointer">
+                  I acknowledge this conflict and want to proceed anyway
+                </label>
+              </div>
+            </AlertDescription>
+          </Alert>
+        )}
         <Card>
           <CardContent className="p-6 space-y-6">
             {/* Patient Selection */}

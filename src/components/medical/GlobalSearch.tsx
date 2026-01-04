@@ -6,11 +6,13 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  CommandSeparator,
 } from "@/components/ui/command";
-import { User, FileText, Calendar, Pill, FlaskConical } from "lucide-react";
+import { User, FileText, Calendar, Pill, FlaskConical, Plus, ExternalLink } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { ViewType } from "@/types/medical";
+import { Button } from "@/components/ui/button";
 
 interface SearchResult {
   id: string;
@@ -21,13 +23,44 @@ interface SearchResult {
 
 interface GlobalSearchProps {
   onNavigate: (view: ViewType, id?: string) => void;
+  onNewNote?: () => void;
+  onNewAppointment?: () => void;
+  onNewPrescription?: () => void;
 }
 
-export function GlobalSearch({ onNavigate }: GlobalSearchProps) {
+export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPrescription }: GlobalSearchProps) {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
+  const [recentPatients, setRecentPatients] = useState<SearchResult[]>([]);
+
+  // Fetch recent patients on mount
+  useEffect(() => {
+    if (user) {
+      fetchRecentPatients();
+    }
+  }, [user]);
+
+  const fetchRecentPatients = async () => {
+    if (!user) return;
+    
+    const { data } = await supabase
+      .from('patients')
+      .select('id, first_name, last_name, phone')
+      .eq('physician_id', user.id)
+      .order('updated_at', { ascending: false })
+      .limit(5);
+
+    if (data) {
+      setRecentPatients(data.map(p => ({
+        id: p.id,
+        type: 'patient' as const,
+        title: `${p.first_name} ${p.last_name}`,
+        subtitle: p.phone || 'Patient',
+      })));
+    }
+  };
 
   // Keyboard shortcut
   useEffect(() => {
@@ -191,12 +224,55 @@ export function GlobalSearch({ onNavigate }: GlobalSearchProps) {
   return (
     <CommandDialog open={open} onOpenChange={setOpen}>
       <CommandInput 
-        placeholder="Search patients, notes, appointments..." 
+        placeholder="Search patients, notes, appointments... (⌘K)" 
         value={query}
         onValueChange={setQuery}
       />
       <CommandList>
         <CommandEmpty>No results found.</CommandEmpty>
+
+        {/* Quick Actions - show when no query */}
+        {!query && (
+          <CommandGroup heading="Quick Actions">
+            {onNewNote && (
+              <CommandItem onSelect={() => { setOpen(false); onNewNote(); }}>
+                <Plus className="w-4 h-4 mr-2" />
+                <span>New Note</span>
+              </CommandItem>
+            )}
+            {onNewAppointment && (
+              <CommandItem onSelect={() => { setOpen(false); onNewAppointment(); }}>
+                <Plus className="w-4 h-4 mr-2" />
+                <span>New Appointment</span>
+              </CommandItem>
+            )}
+            {onNewPrescription && (
+              <CommandItem onSelect={() => { setOpen(false); onNewPrescription(); }}>
+                <Plus className="w-4 h-4 mr-2" />
+                <span>New Prescription</span>
+              </CommandItem>
+            )}
+          </CommandGroup>
+        )}
+
+        {/* Recent Patients - show when no query */}
+        {!query && recentPatients.length > 0 && (
+          <>
+            <CommandSeparator />
+            <CommandGroup heading="Recent Patients">
+              {recentPatients.map((result) => (
+                <CommandItem key={result.id} onSelect={() => handleSelect(result)}>
+                  {getIcon(result.type)}
+                  <div className="ml-2 flex-1">
+                    <p className="font-medium">{result.title}</p>
+                    <p className="text-sm text-muted-foreground">{result.subtitle}</p>
+                  </div>
+                  <ExternalLink className="w-3 h-3 text-muted-foreground" />
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </>
+        )}
         
         {results.filter(r => r.type === 'patient').length > 0 && (
           <CommandGroup heading="Patients">
