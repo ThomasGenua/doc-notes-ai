@@ -17,3 +17,6 @@ verify_jwt = false
 
 [functions.risk-calculator]
 verify_jwt = false
+
+[functions.differential-diagnosis]
+verify_jwt = false

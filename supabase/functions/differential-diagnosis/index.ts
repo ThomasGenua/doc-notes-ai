@@ -1,0 +1,147 @@
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+};
+
+serve(async (req) => {
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { headers: corsHeaders });
+  }
+
+  try {
+    const { symptoms, patientContext } = await req.json();
+
+    if (!symptoms) {
+      return new Response(
+        JSON.stringify({ error: 'Symptoms are required' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const LOVABLE_API_KEY = Deno.env.get('LOVABLE_API_KEY');
+    if (!LOVABLE_API_KEY) {
+      throw new Error('LOVABLE_API_KEY is not configured');
+    }
+
+    const systemPrompt = `You are an expert clinical decision support system for physicians. Generate differential diagnoses based on the presented symptoms and patient context.
+
+IMPORTANT: You are assisting licensed physicians, not providing direct patient care. Your suggestions support clinical decision-making.
+
+For each differential diagnosis, provide:
+1. The diagnosis name
+2. Probability assessment (high/moderate/low)
+3. Clinical reasoning explaining why this diagnosis fits
+4. Red flags that would increase concern for this diagnosis
+5. Suggested diagnostic workup
+
+Format your response as a JSON object with this structure:
+{
+  "differentials": [
+    {
+      "name": "Diagnosis Name",
+      "probability": "high|moderate|low",
+      "reasoning": "Explanation of why this fits the presentation",
+      "redFlags": ["Red flag 1", "Red flag 2"],
+      "suggestedWorkup": ["Test 1", "Test 2", "Referral"]
+    }
+  ]
+}
+
+Provide 3-5 diagnoses ranked by probability. Include at least one "can't miss" diagnosis even if lower probability.`;
+
+    const userPrompt = `Please generate a differential diagnosis for the following presentation:
+
+SYMPTOMS AND FINDINGS:
+${symptoms}
+
+${patientContext || ''}
+
+Generate a ranked differential diagnosis with reasoning, red flags, and suggested workup for each.`;
+
+    console.log('Calling Lovable AI for differential diagnosis...');
+
+    const response = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${LOVABLE_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: 'google/gemini-2.5-flash',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt }
+        ],
+        temperature: 0.3,
+      }),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error('Lovable AI error:', response.status, errorText);
+      
+      if (response.status === 429) {
+        return new Response(
+          JSON.stringify({ error: 'Rate limit exceeded. Please try again in a moment.' }),
+          { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+      if (response.status === 402) {
+        return new Response(
+          JSON.stringify({ error: 'AI credits exhausted. Please contact support.' }),
+          { status: 402, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+      
+      throw new Error(`AI gateway error: ${response.status}`);
+    }
+
+    const data = await response.json();
+    const content = data.choices?.[0]?.message?.content;
+
+    if (!content) {
+      throw new Error('No content in AI response');
+    }
+
+    // Parse the JSON from the response
+    let differentials;
+    try {
+      // Try to extract JSON from markdown code blocks if present
+      const jsonMatch = content.match(/```(?:json)?\s*([\s\S]*?)```/);
+      const jsonStr = jsonMatch ? jsonMatch[1] : content;
+      const parsed = JSON.parse(jsonStr.trim());
+      differentials = parsed.differentials || parsed;
+    } catch (parseError) {
+      console.error('JSON parse error:', parseError);
+      console.log('Raw content:', content);
+      
+      // Fallback: generate structured response from text
+      differentials = [
+        {
+          name: 'Unable to parse AI response',
+          probability: 'moderate',
+          reasoning: content.substring(0, 500),
+          redFlags: ['Please review the raw AI response'],
+          suggestedWorkup: ['Consider re-running the analysis'],
+        }
+      ];
+    }
+
+    console.log('Successfully generated differential diagnosis');
+
+    return new Response(
+      JSON.stringify({ differentials }),
+      { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    );
+
+  } catch (error: unknown) {
+    console.error('Differential diagnosis error:', error);
+    const errorMessage = error instanceof Error ? error.message : 'Failed to generate differential diagnosis';
+    return new Response(
+      JSON.stringify({ error: errorMessage }),
+      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    );
+  }
+});
