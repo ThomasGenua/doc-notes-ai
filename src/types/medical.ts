@@ -216,6 +216,7 @@ export type ViewType =
   | 'appointment-calendar'
   | 'labs'
   | 'lab-form'
+  | 'lab-orders'
   | 'calculators'
   | 'vitals'
   | 'vitals-form'
@@ -223,6 +224,7 @@ export type ViewType =
   | 'drug-interactions'
   | 'referral-letter'
   | 'settings'
+  | 'security-settings'
   | 'tasks'
   | 'task-form'
   | 'documents'
@@ -246,4 +248,8 @@ export type ViewType =
   | 'patient-education'
   | 'prior-auth'
   | 'med-reconciliation'
-  | 'disease-registry';
+  | 'disease-registry'
+  | 'telehealth'
+  | 'notifications'
+  | 'reports'
+  | 'claims';

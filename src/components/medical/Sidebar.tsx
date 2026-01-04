@@ -29,7 +29,11 @@ import {
   TrendingUp,
   Mic,
   BarChart3,
-  BookOpen
+  BookOpen,
+  Video,
+  Bell,
+  Shield,
+  DollarSign
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ViewType } from "@/types/medical";
@@ -51,9 +55,11 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
   const mainNavItems = [
     { id: "dashboard" as ViewType, label: "Dashboard", icon: LayoutDashboard },
     { id: "worklist" as ViewType, label: "Smart Inbox", icon: Inbox },
+    { id: "notifications" as ViewType, label: "Notifications", icon: Bell },
     { id: "chat" as ViewType, label: "AI Assistant", icon: MessageSquare },
     { id: "appointments" as ViewType, label: "Appointments", icon: Calendar },
     { id: "daily-schedule" as ViewType, label: "Daily Schedule", icon: ClipboardList },
+    { id: "telehealth" as ViewType, label: "Telehealth", icon: Video },
     { id: "appointment-calendar" as ViewType, label: "Calendar", icon: Calendar },
     { id: "tasks" as ViewType, label: "Tasks", icon: CheckSquare },
     { id: "notes" as ViewType, label: "Patient Notes", icon: FileText },
@@ -62,6 +68,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "prescriptions" as ViewType, label: "Prescriptions", icon: Pill },
     { id: "medication-favorites" as ViewType, label: "Rx Favorites", icon: Pill },
     { id: "labs" as ViewType, label: "Lab Results", icon: FlaskConical },
+    { id: "lab-orders" as ViewType, label: "Lab Orders", icon: FlaskConical },
     { id: "vitals" as ViewType, label: "Vitals", icon: Activity },
     { id: "immunizations" as ViewType, label: "Immunizations", icon: Syringe },
     { id: "documents" as ViewType, label: "Documents", icon: FolderOpen },
@@ -78,6 +85,8 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "portal-messages" as ViewType, label: "Patient Messages", icon: Mail },
     { id: "message-templates" as ViewType, label: "Message Templates", icon: Mail },
     { id: "superbills" as ViewType, label: "Superbills", icon: Receipt },
+    { id: "claims" as ViewType, label: "Claims Tracking", icon: DollarSign },
+    { id: "reports" as ViewType, label: "Reports", icon: BarChart3 },
     { id: "practice" as ViewType, label: "Practice", icon: Building2 },
     { id: "analytics" as ViewType, label: "Analytics", icon: Calculator },
     { id: "calculators" as ViewType, label: "Calculators", icon: Calculator },
@@ -86,6 +95,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "referral-letter" as ViewType, label: "Referral Letters", icon: FileSignature },
     { id: "templates" as ViewType, label: "Note Templates", icon: FileText },
     { id: "waitlist" as ViewType, label: "Waitlist", icon: Calendar },
+    { id: "security-settings" as ViewType, label: "Security", icon: Shield },
     { id: "audit-log" as ViewType, label: "Audit Log", icon: FileText },
   ];
 
