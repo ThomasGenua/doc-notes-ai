@@ -175,6 +175,59 @@ export type Database = {
         }
         Relationships: []
       }
+      care_gaps: {
+        Row: {
+          created_at: string
+          description: string
+          due_date: string | null
+          gap_type: string
+          id: string
+          last_completed: string | null
+          patient_id: string | null
+          patient_name: string
+          physician_id: string
+          priority: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          description: string
+          due_date?: string | null
+          gap_type: string
+          id?: string
+          last_completed?: string | null
+          patient_id?: string | null
+          patient_name: string
+          physician_id: string
+          priority?: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          description?: string
+          due_date?: string | null
+          gap_type?: string
+          id?: string
+          last_completed?: string | null
+          patient_id?: string | null
+          patient_name?: string
+          physician_id?: string
+          priority?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "care_gaps_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       chat_conversations: {
         Row: {
           created_at: string
@@ -448,6 +501,45 @@ export type Database = {
           updated_at?: string
           use_count?: number | null
           warnings?: string[] | null
+        }
+        Relationships: []
+      }
+      message_templates: {
+        Row: {
+          category: string
+          content: string
+          created_at: string
+          id: string
+          is_default: boolean
+          name: string
+          physician_id: string
+          subject: string
+          updated_at: string
+          use_count: number | null
+        }
+        Insert: {
+          category?: string
+          content: string
+          created_at?: string
+          id?: string
+          is_default?: boolean
+          name: string
+          physician_id: string
+          subject: string
+          updated_at?: string
+          use_count?: number | null
+        }
+        Update: {
+          category?: string
+          content?: string
+          created_at?: string
+          id?: string
+          is_default?: boolean
+          name?: string
+          physician_id?: string
+          subject?: string
+          updated_at?: string
+          use_count?: number | null
         }
         Relationships: []
       }
@@ -994,6 +1086,69 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      superbills: {
+        Row: {
+          appointment_id: string | null
+          created_at: string
+          diagnosis_codes: Json | null
+          id: string
+          notes: string | null
+          patient_id: string | null
+          patient_name: string
+          physician_id: string
+          procedure_codes: Json | null
+          service_date: string
+          status: string
+          total_charges: number | null
+          updated_at: string
+        }
+        Insert: {
+          appointment_id?: string | null
+          created_at?: string
+          diagnosis_codes?: Json | null
+          id?: string
+          notes?: string | null
+          patient_id?: string | null
+          patient_name: string
+          physician_id: string
+          procedure_codes?: Json | null
+          service_date: string
+          status?: string
+          total_charges?: number | null
+          updated_at?: string
+        }
+        Update: {
+          appointment_id?: string | null
+          created_at?: string
+          diagnosis_codes?: Json | null
+          id?: string
+          notes?: string | null
+          patient_id?: string | null
+          patient_name?: string
+          physician_id?: string
+          procedure_codes?: Json | null
+          service_date?: string
+          status?: string
+          total_charges?: number | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "superbills_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: false
+            referencedRelation: "appointments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "superbills_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       tasks: {
         Row: {
