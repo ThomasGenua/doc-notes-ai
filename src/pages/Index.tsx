@@ -58,6 +58,10 @@ import { OnboardingWizard } from "@/components/medical/OnboardingWizard";
 import { ProviderMessaging } from "@/components/medical/ProviderMessaging";
 import { PatientFeedbackView } from "@/components/medical/PatientFeedbackView";
 import { ConsentFormView } from "@/components/medical/ConsentFormView";
+import { BillingDashboardView } from "@/components/medical/BillingDashboardView";
+import { StaffScheduleView } from "@/components/medical/StaffScheduleView";
+import { ComplianceTrackerView } from "@/components/medical/ComplianceTrackerView";
+import { ReminderSettingsView } from "@/components/medical/ReminderSettingsView";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
@@ -586,6 +590,18 @@ export default function Index() {
         )}
         {currentView === "consent-forms" && (
           <ConsentFormView />
+        )}
+        {currentView === "billing-dashboard" && (
+          <BillingDashboardView />
+        )}
+        {currentView === "staff-schedule" && (
+          <StaffScheduleView />
+        )}
+        {currentView === "compliance-tracker" && (
+          <ComplianceTrackerView />
+        )}
+        {currentView === "reminder-settings" && (
+          <ReminderSettingsView />
         )}
       </main>
       <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />
