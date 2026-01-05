@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { ArrowLeft, Save, Pill, AlertTriangle, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, Save, Pill, AlertTriangle, ShieldAlert, Building2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -11,6 +11,7 @@ import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useAuditLog } from '@/hooks/useAuditLog';
+import { PharmacySearch, PharmacyDisplay, Pharmacy } from './PharmacySearch';
 
 interface PrescriptionFormViewProps {
   onBack: () => void;
@@ -70,6 +71,8 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
   const [allergyWarning, setAllergyWarning] = useState<string | null>(null);
   const [allergyAcknowledged, setAllergyAcknowledged] = useState(false);
   const [selectedPatientAllergies, setSelectedPatientAllergies] = useState<string[]>([]);
+  const [selectedPharmacy, setSelectedPharmacy] = useState<Pharmacy | null>(null);
+  const [showPharmacySearch, setShowPharmacySearch] = useState(false);
 
   // Check for drug-allergy interactions
   const checkDrugAllergyInteraction = (medication: string, allergies: string[]): string | null => {
@@ -329,6 +332,35 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
                   placeholder="Take with food, avoid grapefruit, etc."
                 />
               </div>
+
+              {/* Pharmacy Selection */}
+              <div className="space-y-2 md:col-span-2">
+                <Label>Send to Pharmacy</Label>
+                {selectedPharmacy ? (
+                  <div className="space-y-2">
+                    <PharmacyDisplay pharmacy={selectedPharmacy} />
+                    <Button 
+                      type="button" 
+                      variant="outline" 
+                      size="sm"
+                      onClick={() => setShowPharmacySearch(true)}
+                    >
+                      <Building2 className="w-4 h-4 mr-2" />
+                      Change Pharmacy
+                    </Button>
+                  </div>
+                ) : (
+                  <Button 
+                    type="button" 
+                    variant="outline" 
+                    onClick={() => setShowPharmacySearch(true)}
+                    className="w-full justify-start"
+                  >
+                    <Building2 className="w-4 h-4 mr-2" />
+                    Select Pharmacy
+                  </Button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -369,6 +401,14 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
           )}
         </div>
       </div>
+
+      {/* Pharmacy Search Dialog */}
+      <PharmacySearch
+        open={showPharmacySearch}
+        onOpenChange={setShowPharmacySearch}
+        onSelect={setSelectedPharmacy}
+        selectedPharmacy={selectedPharmacy}
+      />
     </div>
   );
 }

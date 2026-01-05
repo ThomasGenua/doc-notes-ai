@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
-import { Search, Plus, Pill, Calendar, User, FileDown, AlertCircle, RefreshCw, XCircle, CheckCircle } from 'lucide-react';
+import { Search, Plus, Pill, Calendar, User, FileDown, AlertCircle, RefreshCw, XCircle, CheckCircle, Download } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Prescription } from '@/types/medical';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
@@ -11,6 +12,7 @@ import { generatePrescriptionPdf } from '@/utils/pdfGenerator';
 import { useToast } from '@/hooks/use-toast';
 import { format, addDays, isBefore } from 'date-fns';
 import { cn } from '@/lib/utils';
+import { toast as sonnerToast } from 'sonner';
 
 interface PrescriptionsListViewProps {
   onNewPrescription: () => void;
@@ -24,6 +26,7 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
   const [prescriptions, setPrescriptions] = useState<Prescription[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const handleExportPDF = (rx: Prescription) => {
     generatePrescriptionPdf({
@@ -105,6 +108,73 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
     fetchPrescriptions();
   };
 
+  const toggleSelection = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.size === filteredPrescriptions.length) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filteredPrescriptions.map(rx => rx.id)));
+    }
+  };
+
+  const handleBatchRefill = async () => {
+    const eligibleRx = filteredPrescriptions.filter(
+      rx => selectedIds.has(rx.id) && (rx.refillsRemaining || 0) > 0 && getStatus(rx).label === 'Active'
+    );
+
+    if (eligibleRx.length === 0) {
+      sonnerToast.error('No eligible prescriptions for refill');
+      return;
+    }
+
+    for (const rx of eligibleRx) {
+      await handleRefill(rx);
+    }
+    
+    setSelectedIds(new Set());
+    sonnerToast.success(`${eligibleRx.length} prescription(s) refilled`);
+  };
+
+  const handleExportSelected = () => {
+    const toExport = filteredPrescriptions.filter(rx => selectedIds.has(rx.id));
+    if (toExport.length === 0) return;
+
+    // Export as CSV
+    const headers = ['Patient', 'Medication', 'Dosage', 'Frequency', 'Status', 'Refills Remaining', 'Created'];
+    const rows = toExport.map(rx => [
+      rx.patientName,
+      rx.medicationName,
+      rx.dosage,
+      rx.frequency,
+      getStatus(rx).label,
+      rx.refillsRemaining || 0,
+      format(rx.createdAt, 'yyyy-MM-dd'),
+    ]);
+
+    const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `prescriptions-${format(new Date(), 'yyyy-MM-dd')}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+
+    sonnerToast.success(`${toExport.length} prescription(s) exported`);
+  };
+
   const getStatus = (rx: Prescription): { label: string; color: string; icon: typeof CheckCircle } => {
     if (rx.expirationDate && isBefore(rx.expirationDate, new Date())) {
       return { label: 'Expired', color: 'bg-destructive/10 text-destructive', icon: XCircle };
@@ -146,10 +216,24 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
               <p className="text-sm text-amber-600">{needsAttentionCount} prescription(s) need attention</p>
             )}
           </div>
-          <Button variant="medical" onClick={onNewPrescription}>
-            <Plus className="w-4 h-4" />
-            New Prescription
-          </Button>
+          <div className="flex gap-2">
+            {selectedIds.size > 0 && (
+              <>
+                <Button variant="outline" onClick={handleExportSelected}>
+                  <Download className="w-4 h-4 mr-2" />
+                  Export ({selectedIds.size})
+                </Button>
+                <Button variant="outline" onClick={handleBatchRefill}>
+                  <RefreshCw className="w-4 h-4 mr-2" />
+                  Batch Refill
+                </Button>
+              </>
+            )}
+            <Button variant="medical" onClick={onNewPrescription}>
+              <Plus className="w-4 h-4" />
+              New Prescription
+            </Button>
+          </div>
         </div>
         <div className="flex gap-4">
           <div className="relative flex-1">
@@ -193,92 +277,109 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
             </p>
           </div>
         ) : (
-          <div className="grid gap-3">
-            {filteredPrescriptions.map((rx) => {
-              const status = getStatus(rx);
-              const StatusIcon = status.icon;
-              const expiringSoon = isExpiringSoon(rx);
+          <div className="space-y-3">
+            {/* Select All */}
+            <div className="flex items-center gap-2 px-1">
+              <Checkbox
+                checked={selectedIds.size === filteredPrescriptions.length && filteredPrescriptions.length > 0}
+                onCheckedChange={toggleSelectAll}
+              />
+              <span className="text-sm text-muted-foreground">Select all</span>
+            </div>
 
-              return (
-                <div
-                  key={rx.id}
-                  className={cn(
-                    "flex items-start gap-4 p-4 bg-card border rounded-xl shadow-sm",
-                    expiringSoon ? "border-amber-300 dark:border-amber-700" : "border-border"
-                  )}
-                >
-                  <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center flex-shrink-0">
-                    <Pill className="w-6 h-6 text-primary" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
-                      <h3 className="font-medium text-foreground">
-                        {rx.medicationName} {rx.dosage}
-                      </h3>
-                      <span className={cn("inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium", status.color)}>
-                        <StatusIcon className="w-3 h-3" />
-                        {status.label}
-                      </span>
-                      {expiringSoon && (
-                        <Badge variant="outline" className="text-amber-600 border-amber-300">
-                          Expires {rx.expirationDate && format(rx.expirationDate, 'MMM d')}
-                        </Badge>
-                      )}
+            <div className="grid gap-3">
+              {filteredPrescriptions.map((rx) => {
+                const status = getStatus(rx);
+                const StatusIcon = status.icon;
+                const expiringSoon = isExpiringSoon(rx);
+
+                return (
+                  <div
+                    key={rx.id}
+                    className={cn(
+                      "flex items-start gap-4 p-4 bg-card border rounded-xl shadow-sm transition-all",
+                      expiringSoon ? "border-amber-300 dark:border-amber-700" : "border-border",
+                      selectedIds.has(rx.id) ? "ring-2 ring-primary" : ""
+                    )}
+                  >
+                    <Checkbox
+                      checked={selectedIds.has(rx.id)}
+                      onCheckedChange={() => {}}
+                      onClick={(e) => toggleSelection(rx.id, e)}
+                    />
+                    <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center flex-shrink-0">
+                      <Pill className="w-6 h-6 text-primary" />
                     </div>
-                    <p className="text-sm text-muted-foreground">{rx.frequency}</p>
-                    <div className="flex flex-wrap items-center gap-3 mt-2 text-sm text-muted-foreground">
-                      <span className="flex items-center gap-1">
-                        <User className="w-3 h-3" />
-                        {rx.patientName}
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <Calendar className="w-3 h-3" />
-                        {format(rx.createdAt, 'MMM d, yyyy')}
-                      </span>
-                      <span className={cn(
-                        "px-2 py-0.5 rounded-full text-xs",
-                        (rx.refillsRemaining || 0) <= 1 ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400" : "bg-accent text-accent-foreground"
-                      )}>
-                        {rx.refillsRemaining ?? rx.refills} refill{(rx.refillsRemaining ?? rx.refills) !== 1 ? 's' : ''} left
-                      </span>
-                      {rx.lastRefillDate && (
-                        <span className="text-xs">Last refill: {format(rx.lastRefillDate, 'MMM d')}</span>
-                      )}
-                    </div>
-                    {rx.warnings.length > 0 && (
-                      <div className="flex gap-1 mt-2">
-                        {rx.warnings.slice(0, 2).map((warning, i) => (
-                          <span key={i} className="px-2 py-0.5 text-xs bg-destructive/10 text-destructive rounded-full truncate max-w-[200px]">
-                            {warning}
-                          </span>
-                        ))}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1">
+                        <h3 className="font-medium text-foreground">
+                          {rx.medicationName} {rx.dosage}
+                        </h3>
+                        <span className={cn("inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium", status.color)}>
+                          <StatusIcon className="w-3 h-3" />
+                          {status.label}
+                        </span>
+                        {expiringSoon && (
+                          <Badge variant="outline" className="text-amber-600 border-amber-300">
+                            Expires {rx.expirationDate && format(rx.expirationDate, 'MMM d')}
+                          </Badge>
+                        )}
                       </div>
-                    )}
-                  </div>
-                  <div className="flex gap-2">
-                    {status.label === 'Active' && (rx.refillsRemaining || 0) > 0 && (
+                      <p className="text-sm text-muted-foreground">{rx.frequency}</p>
+                      <div className="flex flex-wrap items-center gap-3 mt-2 text-sm text-muted-foreground">
+                        <span className="flex items-center gap-1">
+                          <User className="w-3 h-3" />
+                          {rx.patientName}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <Calendar className="w-3 h-3" />
+                          {format(rx.createdAt, 'MMM d, yyyy')}
+                        </span>
+                        <span className={cn(
+                          "px-2 py-0.5 rounded-full text-xs",
+                          (rx.refillsRemaining || 0) <= 1 ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400" : "bg-accent text-accent-foreground"
+                        )}>
+                          {rx.refillsRemaining ?? rx.refills} refill{(rx.refillsRemaining ?? rx.refills) !== 1 ? 's' : ''} left
+                        </span>
+                        {rx.lastRefillDate && (
+                          <span className="text-xs">Last refill: {format(rx.lastRefillDate, 'MMM d')}</span>
+                        )}
+                      </div>
+                      {rx.warnings.length > 0 && (
+                        <div className="flex gap-1 mt-2">
+                          {rx.warnings.slice(0, 2).map((warning, i) => (
+                            <span key={i} className="px-2 py-0.5 text-xs bg-destructive/10 text-destructive rounded-full truncate max-w-[200px]">
+                              {warning}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex gap-2">
+                      {status.label === 'Active' && (rx.refillsRemaining || 0) > 0 && (
+                        <Button 
+                          variant="outline" 
+                          size="sm" 
+                          onClick={() => handleRefill(rx)}
+                          title="Process Refill"
+                        >
+                          <RefreshCw className="w-4 h-4 mr-1" />
+                          Refill
+                        </Button>
+                      )}
                       <Button 
-                        variant="outline" 
-                        size="sm" 
-                        onClick={() => handleRefill(rx)}
-                        title="Process Refill"
+                        variant="ghost" 
+                        size="icon" 
+                        onClick={() => handleExportPDF(rx)}
+                        title="Export PDF"
                       >
-                        <RefreshCw className="w-4 h-4 mr-1" />
-                        Refill
+                        <FileDown className="w-5 h-5 text-muted-foreground hover:text-foreground" />
                       </Button>
-                    )}
-                    <Button 
-                      variant="ghost" 
-                      size="icon" 
-                      onClick={() => handleExportPDF(rx)}
-                      title="Export PDF"
-                    >
-                      <FileDown className="w-5 h-5 text-muted-foreground hover:text-foreground" />
-                    </Button>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
