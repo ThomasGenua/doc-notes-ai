@@ -20,3 +20,6 @@ verify_jwt = false
 
 [functions.differential-diagnosis]
 verify_jwt = false
+
+[functions.clinical-documentation]
+verify_jwt = false
