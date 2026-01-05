@@ -329,6 +329,62 @@ export type Database = {
         }
         Relationships: []
       }
+      compliance_records: {
+        Row: {
+          certificate_url: string | null
+          completed_at: string | null
+          created_at: string
+          description: string | null
+          expires_at: string | null
+          id: string
+          practice_id: string | null
+          record_type: string
+          staff_id: string
+          staff_name: string
+          status: string | null
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          certificate_url?: string | null
+          completed_at?: string | null
+          created_at?: string
+          description?: string | null
+          expires_at?: string | null
+          id?: string
+          practice_id?: string | null
+          record_type: string
+          staff_id: string
+          staff_name: string
+          status?: string | null
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          certificate_url?: string | null
+          completed_at?: string | null
+          created_at?: string
+          description?: string | null
+          expires_at?: string | null
+          id?: string
+          practice_id?: string | null
+          record_type?: string
+          staff_id?: string
+          staff_name?: string
+          status?: string | null
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "compliance_records_practice_id_fkey"
+            columns: ["practice_id"]
+            isOneToOne: false
+            referencedRelation: "practices"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       consent_forms: {
         Row: {
           created_at: string
@@ -1133,6 +1189,7 @@ export type Database = {
         Row: {
           address: string | null
           allergies: string[] | null
+          contact_time_preference: string | null
           created_at: string
           current_medications: string[] | null
           date_of_birth: string | null
@@ -1142,15 +1199,19 @@ export type Database = {
           first_name: string
           gender: string | null
           id: string
+          language_preference: string | null
           last_name: string
+          marketing_opt_out: boolean | null
           medical_history: string[] | null
           phone: string | null
           physician_id: string
+          preferred_contact_method: string | null
           updated_at: string
         }
         Insert: {
           address?: string | null
           allergies?: string[] | null
+          contact_time_preference?: string | null
           created_at?: string
           current_medications?: string[] | null
           date_of_birth?: string | null
@@ -1160,15 +1221,19 @@ export type Database = {
           first_name: string
           gender?: string | null
           id?: string
+          language_preference?: string | null
           last_name: string
+          marketing_opt_out?: boolean | null
           medical_history?: string[] | null
           phone?: string | null
           physician_id: string
+          preferred_contact_method?: string | null
           updated_at?: string
         }
         Update: {
           address?: string | null
           allergies?: string[] | null
+          contact_time_preference?: string | null
           created_at?: string
           current_medications?: string[] | null
           date_of_birth?: string | null
@@ -1178,10 +1243,13 @@ export type Database = {
           first_name?: string
           gender?: string | null
           id?: string
+          language_preference?: string | null
           last_name?: string
+          marketing_opt_out?: boolean | null
           medical_history?: string[] | null
           phone?: string | null
           physician_id?: string
+          preferred_contact_method?: string | null
           updated_at?: string
         }
         Relationships: []
@@ -1255,6 +1323,59 @@ export type Database = {
             columns: ["patient_id"]
             isOneToOne: false
             referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      practice_locations: {
+        Row: {
+          address: string | null
+          created_at: string
+          email: string | null
+          fax: string | null
+          id: string
+          is_primary: boolean | null
+          name: string
+          operating_hours: Json | null
+          phone: string | null
+          practice_id: string | null
+          timezone: string | null
+          updated_at: string
+        }
+        Insert: {
+          address?: string | null
+          created_at?: string
+          email?: string | null
+          fax?: string | null
+          id?: string
+          is_primary?: boolean | null
+          name: string
+          operating_hours?: Json | null
+          phone?: string | null
+          practice_id?: string | null
+          timezone?: string | null
+          updated_at?: string
+        }
+        Update: {
+          address?: string | null
+          created_at?: string
+          email?: string | null
+          fax?: string | null
+          id?: string
+          is_primary?: boolean | null
+          name?: string
+          operating_hours?: Json | null
+          phone?: string | null
+          practice_id?: string | null
+          timezone?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "practice_locations_practice_id_fkey"
+            columns: ["practice_id"]
+            isOneToOne: false
+            referencedRelation: "practices"
             referencedColumns: ["id"]
           },
         ]
@@ -1548,6 +1669,59 @@ export type Database = {
           },
           {
             foreignKeyName: "provider_messages_practice_id_fkey"
+            columns: ["practice_id"]
+            isOneToOne: false
+            referencedRelation: "practices"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      staff_schedules: {
+        Row: {
+          created_at: string
+          day_of_week: number
+          end_time: string
+          id: string
+          is_available: boolean | null
+          location_id: string | null
+          notes: string | null
+          practice_id: string | null
+          staff_id: string
+          staff_name: string
+          start_time: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          day_of_week: number
+          end_time: string
+          id?: string
+          is_available?: boolean | null
+          location_id?: string | null
+          notes?: string | null
+          practice_id?: string | null
+          staff_id: string
+          staff_name: string
+          start_time: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          day_of_week?: number
+          end_time?: string
+          id?: string
+          is_available?: boolean | null
+          location_id?: string | null
+          notes?: string | null
+          practice_id?: string | null
+          staff_id?: string
+          staff_name?: string
+          start_time?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "staff_schedules_practice_id_fkey"
             columns: ["practice_id"]
             isOneToOne: false
             referencedRelation: "practices"

@@ -256,4 +256,8 @@ export type ViewType =
   | 'data-export'
   | 'provider-messages'
   | 'patient-feedback'
-  | 'consent-forms';
+  | 'consent-forms'
+  | 'billing-dashboard'
+  | 'staff-schedule'
+  | 'compliance-tracker'
+  | 'reminder-settings';

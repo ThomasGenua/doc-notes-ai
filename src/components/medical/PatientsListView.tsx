@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Search, Plus, User, Phone, Calendar, Filter, X, Download, Star, Trash2 } from 'lucide-react';
+import { Search, Plus, User, Phone, Calendar, Filter, X, Download, Star, Trash2, Upload, Merge } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -20,6 +20,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { exportPatientsToCSV } from '@/utils/exportUtils';
 import { toast } from 'sonner';
+import { PatientImportDialog } from './PatientImportDialog';
+import { PatientMergeDialog } from './PatientMergeDialog';
 
 interface PatientsListViewProps {
   onSelectPatient: (patient: Patient) => void;
@@ -37,6 +39,8 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
   const [pinnedPatientIds, setPinnedPatientIds] = useState<Set<string>>(new Set());
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [showImportDialog, setShowImportDialog] = useState(false);
+  const [showMergeDialog, setShowMergeDialog] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -215,9 +219,17 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
                 Delete ({selectedIds.size})
               </Button>
             )}
+            <Button variant="outline" onClick={() => setShowMergeDialog(true)}>
+              <Merge className="w-4 h-4 mr-2" />
+              Merge
+            </Button>
+            <Button variant="outline" onClick={() => setShowImportDialog(true)}>
+              <Upload className="w-4 h-4 mr-2" />
+              Import
+            </Button>
             <Button variant="outline" onClick={handleExport}>
               <Download className="w-4 h-4 mr-2" />
-              {selectedIds.size > 0 ? `Export (${selectedIds.size})` : 'Export CSV'}
+              {selectedIds.size > 0 ? `Export (${selectedIds.size})` : 'Export'}
             </Button>
             <Button variant="medical" onClick={onNewPatient}>
               <Plus className="w-4 h-4" />
@@ -407,6 +419,20 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Import Dialog */}
+      <PatientImportDialog 
+        open={showImportDialog} 
+        onOpenChange={setShowImportDialog}
+        onImportComplete={fetchPatients}
+      />
+
+      {/* Merge Dialog */}
+      <PatientMergeDialog
+        open={showMergeDialog}
+        onOpenChange={setShowMergeDialog}
+        onMergeComplete={fetchPatients}
+      />
     </div>
   );
 }

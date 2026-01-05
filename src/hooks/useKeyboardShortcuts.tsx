@@ -85,6 +85,43 @@ export function useKeyboardShortcuts(config: KeyboardShortcutsConfig) {
         case '?':
           config.onShowHelp();
           break;
+        // G+key navigation shortcuts
+        case 'g':
+          // Set a flag to check for the next key
+          document.addEventListener('keydown', function gHandler(nextE: KeyboardEvent) {
+            document.removeEventListener('keydown', gHandler);
+            switch (nextE.key.toLowerCase()) {
+              case 'p':
+                nextE.preventDefault();
+                config.onNavigate('patients');
+                break;
+              case 'n':
+                nextE.preventDefault();
+                config.onNavigate('notes');
+                break;
+              case 't':
+                nextE.preventDefault();
+                config.onNavigate('tasks');
+                break;
+              case 'a':
+                nextE.preventDefault();
+                config.onNavigate('appointments');
+                break;
+              case 'd':
+                nextE.preventDefault();
+                config.onNavigate('dashboard');
+                break;
+              case 'l':
+                nextE.preventDefault();
+                config.onNavigate('labs');
+                break;
+              case 'r':
+                nextE.preventDefault();
+                config.onNavigate('prescriptions');
+                break;
+            }
+          }, { once: true });
+          break;
       }
     }
   }, [config]);
@@ -110,6 +147,13 @@ export const keyboardShortcutsList = [
   { keys: ['7'], description: 'Go to Notes' },
   { keys: ['8'], description: 'Go to Tasks' },
   { keys: ['9'], description: 'Go to Calculators' },
+  { keys: ['G', 'P'], description: 'Go to Patients' },
+  { keys: ['G', 'N'], description: 'Go to Notes' },
+  { keys: ['G', 'T'], description: 'Go to Tasks' },
+  { keys: ['G', 'A'], description: 'Go to Appointments' },
+  { keys: ['G', 'D'], description: 'Go to Dashboard' },
+  { keys: ['G', 'L'], description: 'Go to Labs' },
+  { keys: ['G', 'R'], description: 'Go to Prescriptions' },
   { keys: ['?'], description: 'Show this help dialog' },
   { keys: ['Esc'], description: 'Close dialogs / Blur inputs' },
 ];
