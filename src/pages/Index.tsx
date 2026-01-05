@@ -54,6 +54,7 @@ import { ReportsView } from "@/components/medical/ReportsView";
 import { ClaimsTrackingView } from "@/components/medical/ClaimsTrackingView";
 import { SecuritySettingsView } from "@/components/medical/SecuritySettingsView";
 import { DataExportView } from "@/components/medical/DataExportView";
+import { OnboardingWizard } from "@/components/medical/OnboardingWizard";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
@@ -86,6 +87,26 @@ export default function Index() {
   const [isNewAppointment, setIsNewAppointment] = useState(false);
   const [isNewTask, setIsNewTask] = useState(false);
   const [isNewImmunization, setIsNewImmunization] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(false);
+
+  // Check if onboarding is needed
+  useEffect(() => {
+    if (user) {
+      const onboardingComplete = localStorage.getItem(`onboarding_complete_${user.id}`);
+      if (!onboardingComplete) {
+        // Check if user has any patients (existing user vs new user)
+        supabase.from('patients').select('id').eq('physician_id', user.id).limit(1)
+          .then(({ data }) => {
+            if (!data || data.length === 0) {
+              setShowOnboarding(true);
+            } else {
+              // Existing user with patients, mark onboarding complete
+              localStorage.setItem(`onboarding_complete_${user.id}`, 'true');
+            }
+          });
+      }
+    }
+  }, [user]);
 
   useEffect(() => {
     if (user) {
@@ -562,6 +583,9 @@ export default function Index() {
         onExtend={extendSession}
         onLogout={logout}
       />
+      {showOnboarding && (
+        <OnboardingWizard onComplete={() => setShowOnboarding(false)} />
+      )}
     </div>
   );
 }
