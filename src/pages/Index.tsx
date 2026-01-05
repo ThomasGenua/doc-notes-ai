@@ -55,6 +55,9 @@ import { ClaimsTrackingView } from "@/components/medical/ClaimsTrackingView";
 import { SecuritySettingsView } from "@/components/medical/SecuritySettingsView";
 import { DataExportView } from "@/components/medical/DataExportView";
 import { OnboardingWizard } from "@/components/medical/OnboardingWizard";
+import { ProviderMessaging } from "@/components/medical/ProviderMessaging";
+import { PatientFeedbackView } from "@/components/medical/PatientFeedbackView";
+import { ConsentFormView } from "@/components/medical/ConsentFormView";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
@@ -574,6 +577,15 @@ export default function Index() {
         )}
         {currentView === "data-export" && (
           <DataExportView />
+        )}
+        {currentView === "provider-messages" && (
+          <ProviderMessaging />
+        )}
+        {currentView === "patient-feedback" && (
+          <PatientFeedbackView />
+        )}
+        {currentView === "consent-forms" && (
+          <ConsentFormView />
         )}
       </main>
       <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />

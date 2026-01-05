@@ -329,6 +329,72 @@ export type Database = {
         }
         Relationships: []
       }
+      consent_forms: {
+        Row: {
+          created_at: string
+          expires_at: string | null
+          form_content: string
+          form_type: string
+          form_version: string | null
+          id: string
+          ip_address: string | null
+          patient_id: string
+          practice_id: string | null
+          signature_data: string | null
+          signed_at: string | null
+          signed_by_name: string | null
+          status: string | null
+          witness_name: string | null
+        }
+        Insert: {
+          created_at?: string
+          expires_at?: string | null
+          form_content: string
+          form_type: string
+          form_version?: string | null
+          id?: string
+          ip_address?: string | null
+          patient_id: string
+          practice_id?: string | null
+          signature_data?: string | null
+          signed_at?: string | null
+          signed_by_name?: string | null
+          status?: string | null
+          witness_name?: string | null
+        }
+        Update: {
+          created_at?: string
+          expires_at?: string | null
+          form_content?: string
+          form_type?: string
+          form_version?: string | null
+          id?: string
+          ip_address?: string | null
+          patient_id?: string
+          practice_id?: string | null
+          signature_data?: string | null
+          signed_at?: string | null
+          signed_by_name?: string | null
+          status?: string | null
+          witness_name?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "consent_forms_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "consent_forms_practice_id_fkey"
+            columns: ["practice_id"]
+            isOneToOne: false
+            referencedRelation: "practices"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       immunizations: {
         Row: {
           administered_date: string
@@ -794,6 +860,85 @@ export type Database = {
             columns: ["patient_id"]
             isOneToOne: false
             referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      patient_feedback: {
+        Row: {
+          appointment_id: string | null
+          comments: string | null
+          created_at: string
+          facility_rating: number | null
+          id: string
+          nps_score: number | null
+          overall_rating: number | null
+          patient_id: string | null
+          practice_id: string | null
+          provider_rating: number | null
+          responded_at: string | null
+          responded_by: string | null
+          response_text: string | null
+          staff_rating: number | null
+          wait_time_rating: number | null
+          would_recommend: boolean | null
+        }
+        Insert: {
+          appointment_id?: string | null
+          comments?: string | null
+          created_at?: string
+          facility_rating?: number | null
+          id?: string
+          nps_score?: number | null
+          overall_rating?: number | null
+          patient_id?: string | null
+          practice_id?: string | null
+          provider_rating?: number | null
+          responded_at?: string | null
+          responded_by?: string | null
+          response_text?: string | null
+          staff_rating?: number | null
+          wait_time_rating?: number | null
+          would_recommend?: boolean | null
+        }
+        Update: {
+          appointment_id?: string | null
+          comments?: string | null
+          created_at?: string
+          facility_rating?: number | null
+          id?: string
+          nps_score?: number | null
+          overall_rating?: number | null
+          patient_id?: string | null
+          practice_id?: string | null
+          provider_rating?: number | null
+          responded_at?: string | null
+          responded_by?: string | null
+          response_text?: string | null
+          staff_rating?: number | null
+          wait_time_rating?: number | null
+          would_recommend?: boolean | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "patient_feedback_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: false
+            referencedRelation: "appointments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "patient_feedback_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "patient_feedback_practice_id_fkey"
+            columns: ["practice_id"]
+            isOneToOne: false
+            referencedRelation: "practices"
             referencedColumns: ["id"]
           },
         ]
@@ -1343,6 +1488,73 @@ export type Database = {
         }
         Relationships: []
       }
+      provider_messages: {
+        Row: {
+          content: string
+          created_at: string
+          id: string
+          is_read: boolean | null
+          parent_message_id: string | null
+          patient_id: string | null
+          practice_id: string | null
+          priority: string | null
+          read_at: string | null
+          recipient_id: string
+          sender_id: string
+          subject: string
+        }
+        Insert: {
+          content: string
+          created_at?: string
+          id?: string
+          is_read?: boolean | null
+          parent_message_id?: string | null
+          patient_id?: string | null
+          practice_id?: string | null
+          priority?: string | null
+          read_at?: string | null
+          recipient_id: string
+          sender_id: string
+          subject: string
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          id?: string
+          is_read?: boolean | null
+          parent_message_id?: string | null
+          patient_id?: string | null
+          practice_id?: string | null
+          priority?: string | null
+          read_at?: string | null
+          recipient_id?: string
+          sender_id?: string
+          subject?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "provider_messages_parent_message_id_fkey"
+            columns: ["parent_message_id"]
+            isOneToOne: false
+            referencedRelation: "provider_messages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "provider_messages_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "provider_messages_practice_id_fkey"
+            columns: ["practice_id"]
+            isOneToOne: false
+            referencedRelation: "practices"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       superbills: {
         Row: {
           appointment_id: string | null
@@ -1402,6 +1614,62 @@ export type Database = {
             columns: ["patient_id"]
             isOneToOne: false
             referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      task_templates: {
+        Row: {
+          category: string | null
+          created_at: string
+          created_by: string
+          default_due_days: number | null
+          default_priority: string | null
+          description: string | null
+          id: string
+          is_active: boolean | null
+          is_recurring: boolean | null
+          name: string
+          practice_id: string | null
+          recurrence_pattern: string | null
+          updated_at: string
+        }
+        Insert: {
+          category?: string | null
+          created_at?: string
+          created_by: string
+          default_due_days?: number | null
+          default_priority?: string | null
+          description?: string | null
+          id?: string
+          is_active?: boolean | null
+          is_recurring?: boolean | null
+          name: string
+          practice_id?: string | null
+          recurrence_pattern?: string | null
+          updated_at?: string
+        }
+        Update: {
+          category?: string | null
+          created_at?: string
+          created_by?: string
+          default_due_days?: number | null
+          default_priority?: string | null
+          description?: string | null
+          id?: string
+          is_active?: boolean | null
+          is_recurring?: boolean | null
+          name?: string
+          practice_id?: string | null
+          recurrence_pattern?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "task_templates_practice_id_fkey"
+            columns: ["practice_id"]
+            isOneToOne: false
+            referencedRelation: "practices"
             referencedColumns: ["id"]
           },
         ]

@@ -38,7 +38,10 @@ import {
   Menu,
   X,
   ChevronDown,
-  ChevronRight
+  ChevronRight,
+  Star,
+  Brain,
+  FileSignature as ConsentIcon
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ViewType } from "@/types/medical";
@@ -85,6 +88,9 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
   ];
 
   const toolsNavItems = [
+    { id: "provider-messages" as ViewType, label: "Team Messages", icon: MessageSquare },
+    { id: "patient-feedback" as ViewType, label: "Patient Feedback", icon: Star },
+    { id: "consent-forms" as ViewType, label: "Consent Forms", icon: ConsentIcon },
     { id: "risk-stratification" as ViewType, label: "Risk Scores", icon: TrendingUp },
     { id: "quality-measures" as ViewType, label: "Quality Measures", icon: BarChart3 },
     { id: "disease-registry" as ViewType, label: "Disease Registry", icon: Activity },

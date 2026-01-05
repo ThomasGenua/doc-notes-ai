@@ -253,4 +253,7 @@ export type ViewType =
   | 'notifications'
   | 'reports'
   | 'claims'
-  | 'data-export';
+  | 'data-export'
+  | 'provider-messages'
+  | 'patient-feedback'
+  | 'consent-forms';
