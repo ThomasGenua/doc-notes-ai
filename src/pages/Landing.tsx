@@ -1,6 +1,13 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
 import {
   Heart,
   Shield,
@@ -16,9 +23,20 @@ import {
   Star,
   ArrowRight,
   Play,
+  Menu,
+  X,
+  ShieldCheck,
+  Lock,
+  Cloud,
+  Zap,
+  UserPlus,
+  ClipboardCheck,
+  Rocket,
 } from "lucide-react";
 
 const Landing = () => {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
   const features = [
     {
       icon: FileText,
@@ -83,6 +101,71 @@ const Landing = () => {
     { value: "99.9%", label: "Uptime Guaranteed" },
   ];
 
+  const howItWorks = [
+    {
+      icon: UserPlus,
+      step: "01",
+      title: "Sign Up in Minutes",
+      description: "Create your account and configure your practice settings. No credit card required for the free trial.",
+    },
+    {
+      icon: Cloud,
+      step: "02",
+      title: "Import Your Data",
+      description: "Seamlessly migrate patient records from your existing EHR with our secure import tools.",
+    },
+    {
+      icon: ClipboardCheck,
+      step: "03",
+      title: "Customize Your Workflow",
+      description: "Set up templates, schedules, and preferences tailored to your specialty and practice style.",
+    },
+    {
+      icon: Rocket,
+      step: "04",
+      title: "Go Live",
+      description: "Start seeing patients with AI-powered documentation and clinical decision support from day one.",
+    },
+  ];
+
+  const trustBadges = [
+    { icon: ShieldCheck, label: "HIPAA Compliant", description: "Certified" },
+    { icon: Lock, label: "SOC 2 Type II", description: "Audited" },
+    { icon: Shield, label: "256-bit Encryption", description: "End-to-end" },
+    { icon: Cloud, label: "99.9% Uptime", description: "SLA Guaranteed" },
+  ];
+
+  const integrations = [
+    "Epic", "Cerner", "Allscripts", "athenahealth", "eClinicalWorks", "NextGen"
+  ];
+
+  const faqs = [
+    {
+      question: "How long does it take to get started?",
+      answer: "Most practices are up and running within 24-48 hours. Our onboarding team provides white-glove support to ensure a smooth transition, including data migration from your existing EHR system.",
+    },
+    {
+      question: "Is MedFlow HIPAA compliant?",
+      answer: "Absolutely. MedFlow is fully HIPAA compliant and SOC 2 Type II certified. We use 256-bit encryption for all data at rest and in transit, and maintain comprehensive audit logs for all system access.",
+    },
+    {
+      question: "Can I migrate data from my current EHR?",
+      answer: "Yes! We support data migration from all major EHR systems including Epic, Cerner, Allscripts, and more. Our team handles the entire migration process to ensure no data is lost.",
+    },
+    {
+      question: "What kind of support do you offer?",
+      answer: "We offer 24/7 phone and email support for all plans. Professional and Enterprise plans include dedicated account managers and priority response times under 1 hour.",
+    },
+    {
+      question: "Is there a free trial?",
+      answer: "Yes! We offer a 14-day free trial with full access to all Professional plan features. No credit card required to start. You can cancel anytime during the trial with no obligation.",
+    },
+    {
+      question: "Can I use MedFlow on mobile devices?",
+      answer: "MedFlow is fully responsive and works on any device. We also offer native iOS and Android apps for on-the-go access to patient records, scheduling, and secure messaging.",
+    },
+  ];
+
   return (
     <div className="min-h-screen bg-background">
       {/* Navigation */}
@@ -97,10 +180,12 @@ const Landing = () => {
             </div>
             <div className="hidden md:flex items-center gap-8">
               <a href="#features" className="text-muted-foreground hover:text-foreground transition-colors">Features</a>
+              <a href="#how-it-works" className="text-muted-foreground hover:text-foreground transition-colors">How It Works</a>
               <a href="#testimonials" className="text-muted-foreground hover:text-foreground transition-colors">Testimonials</a>
               <a href="#pricing" className="text-muted-foreground hover:text-foreground transition-colors">Pricing</a>
+              <a href="#faq" className="text-muted-foreground hover:text-foreground transition-colors">FAQ</a>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="hidden md:flex items-center gap-3">
               <Link to="/auth">
                 <Button variant="ghost">Sign In</Button>
               </Link>
@@ -111,8 +196,73 @@ const Landing = () => {
                 </Button>
               </Link>
             </div>
+            {/* Mobile menu button */}
+            <button
+              className="md:hidden p-2 rounded-lg hover:bg-muted transition-colors"
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            >
+              {mobileMenuOpen ? (
+                <X className="w-6 h-6 text-foreground" />
+              ) : (
+                <Menu className="w-6 h-6 text-foreground" />
+              )}
+            </button>
           </div>
         </div>
+
+        {/* Mobile menu */}
+        {mobileMenuOpen && (
+          <div className="md:hidden bg-background border-b border-border">
+            <div className="px-4 py-4 space-y-3">
+              <a 
+                href="#features" 
+                className="block py-2 text-foreground hover:text-primary transition-colors"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                Features
+              </a>
+              <a 
+                href="#how-it-works" 
+                className="block py-2 text-foreground hover:text-primary transition-colors"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                How It Works
+              </a>
+              <a 
+                href="#testimonials" 
+                className="block py-2 text-foreground hover:text-primary transition-colors"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                Testimonials
+              </a>
+              <a 
+                href="#pricing" 
+                className="block py-2 text-foreground hover:text-primary transition-colors"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                Pricing
+              </a>
+              <a 
+                href="#faq" 
+                className="block py-2 text-foreground hover:text-primary transition-colors"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                FAQ
+              </a>
+              <div className="pt-4 border-t border-border space-y-3">
+                <Link to="/auth" onClick={() => setMobileMenuOpen(false)}>
+                  <Button variant="outline" className="w-full">Sign In</Button>
+                </Link>
+                <Link to="/auth" onClick={() => setMobileMenuOpen(false)}>
+                  <Button className="w-full bg-primary hover:bg-primary/90">
+                    Get Started
+                    <ArrowRight className="w-4 h-4 ml-2" />
+                  </Button>
+                </Link>
+              </div>
+            </div>
+          </div>
+        )}
       </nav>
 
       {/* Hero Section */}
@@ -184,6 +334,43 @@ const Landing = () => {
         </div>
       </section>
 
+      {/* Trust Badges Section */}
+      <section className="py-12 px-4 sm:px-6 lg:px-8 border-y border-border bg-muted/20">
+        <div className="max-w-7xl mx-auto">
+          <div className="text-center mb-8">
+            <p className="text-sm font-medium text-muted-foreground uppercase tracking-wider">
+              Enterprise-Grade Security & Compliance
+            </p>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-6 mb-10">
+            {trustBadges.map((badge, index) => (
+              <div key={index} className="flex flex-col items-center text-center p-4">
+                <div className="w-14 h-14 rounded-full bg-primary/10 flex items-center justify-center mb-3">
+                  <badge.icon className="w-7 h-7 text-primary" />
+                </div>
+                <div className="font-semibold text-foreground">{badge.label}</div>
+                <div className="text-sm text-muted-foreground">{badge.description}</div>
+              </div>
+            ))}
+          </div>
+          <div className="border-t border-border pt-8">
+            <p className="text-center text-sm text-muted-foreground mb-4">
+              Seamlessly integrates with leading EHR systems
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-6 md:gap-10">
+              {integrations.map((name, index) => (
+                <div 
+                  key={index} 
+                  className="px-4 py-2 text-lg font-semibold text-muted-foreground/60 hover:text-muted-foreground transition-colors"
+                >
+                  {name}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Stats Section */}
       <section className="py-16 px-4 sm:px-6 lg:px-8 bg-muted/30">
         <div className="max-w-7xl mx-auto">
@@ -225,8 +412,43 @@ const Landing = () => {
         </div>
       </section>
 
+      {/* How It Works Section */}
+      <section id="how-it-works" className="py-20 px-4 sm:px-6 lg:px-8 bg-muted/30">
+        <div className="max-w-7xl mx-auto">
+          <div className="text-center mb-16">
+            <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
+              Get Started in 4 Simple Steps
+            </h2>
+            <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
+              From signup to seeing your first patient — we make the transition seamless.
+            </p>
+          </div>
+          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-8">
+            {howItWorks.map((step, index) => (
+              <div key={index} className="relative">
+                {index < howItWorks.length - 1 && (
+                  <div className="hidden lg:block absolute top-12 left-full w-full h-0.5 bg-gradient-to-r from-primary/50 to-transparent -translate-x-4" />
+                )}
+                <div className="text-center">
+                  <div className="relative inline-block mb-6">
+                    <div className="w-24 h-24 rounded-2xl bg-primary/10 flex items-center justify-center">
+                      <step.icon className="w-10 h-10 text-primary" />
+                    </div>
+                    <div className="absolute -top-2 -right-2 w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-sm font-bold">
+                      {step.step}
+                    </div>
+                  </div>
+                  <h3 className="text-xl font-semibold text-foreground mb-2">{step.title}</h3>
+                  <p className="text-muted-foreground">{step.description}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* Testimonials Section */}
-      <section id="testimonials" className="py-20 px-4 sm:px-6 lg:px-8 bg-muted/30">
+      <section id="testimonials" className="py-20 px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto">
           <div className="text-center mb-16">
             <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
@@ -263,7 +485,7 @@ const Landing = () => {
       </section>
 
       {/* Pricing Section */}
-      <section id="pricing" className="py-20 px-4 sm:px-6 lg:px-8">
+      <section id="pricing" className="py-20 px-4 sm:px-6 lg:px-8 bg-muted/30">
         <div className="max-w-7xl mx-auto">
           <div className="text-center mb-16">
             <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
@@ -348,6 +570,36 @@ const Landing = () => {
         </div>
       </section>
 
+      {/* FAQ Section */}
+      <section id="faq" className="py-20 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-3xl mx-auto">
+          <div className="text-center mb-16">
+            <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
+              Frequently Asked Questions
+            </h2>
+            <p className="text-xl text-muted-foreground">
+              Got questions? We've got answers.
+            </p>
+          </div>
+          <Accordion type="single" collapsible className="space-y-4">
+            {faqs.map((faq, index) => (
+              <AccordionItem 
+                key={index} 
+                value={`item-${index}`}
+                className="bg-card border border-border rounded-lg px-6"
+              >
+                <AccordionTrigger className="text-left text-foreground hover:no-underline py-4">
+                  {faq.question}
+                </AccordionTrigger>
+                <AccordionContent className="text-muted-foreground pb-4">
+                  {faq.answer}
+                </AccordionContent>
+              </AccordionItem>
+            ))}
+          </Accordion>
+        </div>
+      </section>
+
       {/* CTA Section */}
       <section className="py-20 px-4 sm:px-6 lg:px-8 bg-primary">
         <div className="max-w-4xl mx-auto text-center">
@@ -414,13 +666,17 @@ const Landing = () => {
               </ul>
             </div>
           </div>
-          <div className="pt-8 border-t border-border flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="pt-8 border-t border-border flex flex-col md:flex-row items-center justify-between gap-4">
             <p className="text-muted-foreground text-sm">
-              © 2025 MedFlow. All rights reserved.
+              © 2024 MedFlow. All rights reserved.
             </p>
             <div className="flex items-center gap-4">
-              <Users className="w-5 h-5 text-muted-foreground hover:text-foreground cursor-pointer transition-colors" />
-              <Clock className="w-5 h-5 text-muted-foreground hover:text-foreground cursor-pointer transition-colors" />
+              <a href="#" className="text-muted-foreground hover:text-foreground transition-colors">
+                <Users className="w-5 h-5" />
+              </a>
+              <a href="#" className="text-muted-foreground hover:text-foreground transition-colors">
+                <MessageSquare className="w-5 h-5" />
+              </a>
             </div>
           </div>
         </div>
