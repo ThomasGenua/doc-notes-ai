@@ -186,15 +186,15 @@ const Landing = () => {
               <a href="#faq" className="text-muted-foreground hover:text-foreground transition-colors">FAQ</a>
             </div>
             <div className="hidden md:flex items-center gap-3">
-              <Link to="/auth">
-                <Button variant="ghost">Sign In</Button>
-              </Link>
-              <Link to="/auth">
-                <Button className="bg-primary hover:bg-primary/90">
+              <Button variant="ghost" asChild>
+                <Link to="/auth">Sign In</Link>
+              </Button>
+              <Button className="bg-primary hover:bg-primary/90" asChild>
+                <Link to="/auth">
                   Get Started
                   <ArrowRight className="w-4 h-4 ml-2" />
-                </Button>
-              </Link>
+                </Link>
+              </Button>
             </div>
             {/* Mobile menu button */}
             <button
@@ -250,15 +250,15 @@ const Landing = () => {
                 FAQ
               </a>
               <div className="pt-4 border-t border-border space-y-3">
-                <Link to="/auth" onClick={() => setMobileMenuOpen(false)}>
-                  <Button variant="outline" className="w-full">Sign In</Button>
-                </Link>
-                <Link to="/auth" onClick={() => setMobileMenuOpen(false)}>
-                  <Button className="w-full bg-primary hover:bg-primary/90">
+                <Button variant="outline" className="w-full" asChild>
+                  <Link to="/auth" onClick={() => setMobileMenuOpen(false)}>Sign In</Link>
+                </Button>
+                <Button className="w-full bg-primary hover:bg-primary/90" asChild>
+                  <Link to="/auth" onClick={() => setMobileMenuOpen(false)}>
                     Get Started
                     <ArrowRight className="w-4 h-4 ml-2" />
-                  </Button>
-                </Link>
+                  </Link>
+                </Button>
               </div>
             </div>
           </div>
@@ -288,12 +288,12 @@ const Landing = () => {
               AI-powered EHR that automates documentation, enhances diagnoses, and gives you back time for what matters most — your patients.
             </p>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-              <Link to="/auth">
-                <Button size="lg" className="text-lg px-8 py-6 bg-primary hover:bg-primary/90">
+              <Button size="lg" className="text-lg px-8 py-6 bg-primary hover:bg-primary/90" asChild>
+                <Link to="/auth">
                   Start Free Trial
                   <ArrowRight className="w-5 h-5 ml-2" />
-                </Button>
-              </Link>
+                </Link>
+              </Button>
               <Button size="lg" variant="outline" className="text-lg px-8 py-6">
                 <Play className="w-5 h-5 mr-2" />
                 Watch Demo
@@ -307,8 +307,8 @@ const Landing = () => {
             <div className="rounded-2xl border border-border bg-card shadow-2xl overflow-hidden">
               <div className="bg-muted/50 px-4 py-3 border-b border-border flex items-center gap-2">
                 <div className="w-3 h-3 rounded-full bg-destructive/60" />
-                <div className="w-3 h-3 rounded-full bg-yellow-500/60" />
-                <div className="w-3 h-3 rounded-full bg-green-500/60" />
+                <div className="w-3 h-3 rounded-full bg-warning/60" />
+                <div className="w-3 h-3 rounded-full bg-success/60" />
               </div>
               <div className="p-6 bg-gradient-to-br from-card to-muted/20">
                 <div className="grid grid-cols-3 gap-4">
@@ -464,7 +464,7 @@ const Landing = () => {
                 <CardContent className="p-6">
                   <div className="flex items-center gap-1 mb-4">
                     {[...Array(testimonial.rating)].map((_, i) => (
-                      <Star key={i} className="w-5 h-5 fill-yellow-500 text-yellow-500" />
+                      <Star key={i} className="w-5 h-5 fill-warning text-warning" />
                     ))}
                   </div>
                   <p className="text-foreground mb-6 italic">"{testimonial.quote}"</p>
@@ -513,9 +513,9 @@ const Landing = () => {
                     </li>
                   ))}
                 </ul>
-                <Link to="/auth">
-                  <Button variant="outline" className="w-full">Get Started</Button>
-                </Link>
+                <Button variant="outline" className="w-full" asChild>
+                  <Link to="/auth">Get Started</Link>
+                </Button>
               </CardContent>
             </Card>
 
@@ -539,9 +539,9 @@ const Landing = () => {
                     </li>
                   ))}
                 </ul>
-                <Link to="/auth">
-                  <Button className="w-full bg-primary hover:bg-primary/90">Get Started</Button>
-                </Link>
+                <Button className="w-full bg-primary hover:bg-primary/90" asChild>
+                  <Link to="/auth">Get Started</Link>
+                </Button>
               </CardContent>
             </Card>
 
@@ -561,9 +561,9 @@ const Landing = () => {
                     </li>
                   ))}
                 </ul>
-                <Link to="/auth">
-                  <Button variant="outline" className="w-full">Contact Sales</Button>
-                </Link>
+                <Button variant="outline" className="w-full" asChild>
+                  <Link to="/auth">Contact Sales</Link>
+                </Button>
               </CardContent>
             </Card>
           </div>
@@ -610,12 +610,12 @@ const Landing = () => {
             Join thousands of healthcare providers who've made the switch. Start your free trial today.
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-            <Link to="/auth">
-              <Button size="lg" variant="secondary" className="text-lg px-8 py-6">
+            <Button size="lg" variant="secondary" className="text-lg px-8 py-6" asChild>
+              <Link to="/auth">
                 Start Free Trial
                 <ArrowRight className="w-5 h-5 ml-2" />
-              </Button>
-            </Link>
+              </Link>
+            </Button>
             <Button size="lg" variant="outline" className="text-lg px-8 py-6 bg-transparent border-primary-foreground/30 text-primary-foreground hover:bg-primary-foreground/10">
               Schedule Demo
             </Button>
