@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -33,9 +33,17 @@ import {
   ClipboardCheck,
   Rocket,
 } from "lucide-react";
+import { useDemoMode } from "@/hooks/useDemoMode";
 
 const Landing = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { enterDemoMode } = useDemoMode();
+  const navigate = useNavigate();
+
+  const handleTryDemo = () => {
+    enterDemoMode();
+    navigate('/app');
+  };
 
   const features = [
     {
@@ -250,7 +258,18 @@ const Landing = () => {
                 FAQ
               </a>
               <div className="pt-4 border-t border-border space-y-3">
-                <Button variant="outline" className="w-full" asChild>
+                <Button 
+                  variant="outline" 
+                  className="w-full"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    handleTryDemo();
+                  }}
+                >
+                  <Play className="w-4 h-4 mr-2" />
+                  Try Live Demo
+                </Button>
+                <Button variant="ghost" className="w-full" asChild>
                   <Link to="/auth" onClick={() => setMobileMenuOpen(false)}>Sign In</Link>
                 </Button>
                 <Button className="w-full bg-primary hover:bg-primary/90" asChild>
@@ -294,9 +313,14 @@ const Landing = () => {
                   <ArrowRight className="w-5 h-5 ml-2" />
                 </Link>
               </Button>
-              <Button size="lg" variant="outline" className="text-lg px-8 py-6">
+              <Button 
+                size="lg" 
+                variant="outline" 
+                className="text-lg px-8 py-6"
+                onClick={handleTryDemo}
+              >
                 <Play className="w-5 h-5 mr-2" />
-                Watch Demo
+                Try Live Demo
               </Button>
             </div>
           </div>

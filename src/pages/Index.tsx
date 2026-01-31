@@ -65,15 +65,19 @@ import { ReminderSettingsView } from "@/components/medical/ReminderSettingsView"
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
+import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { useMedicalChat } from "@/hooks/useMedicalChat";
 import { useSessionTimeout } from "@/hooks/useSessionTimeout";
 import { SessionTimeoutWarning } from "@/components/medical/SessionTimeoutWarning";
 import { supabase } from "@/integrations/supabase/client";
-import { Loader2 } from "lucide-react";
+import { Loader2, AlertTriangle, LogIn } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Link } from "react-router-dom";
 
 export default function Index() {
   const { user, loading: authLoading } = useAuth();
+  const { isDemoMode, exitDemoMode } = useDemoMode();
   const { logAction } = useAuditLog();
   const { messages, isLoading, error, sendMessage, clearMessages } = useMedicalChat();
   const { showWarning, remainingSeconds, extendSession, logout } = useSessionTimeout({
@@ -96,8 +100,91 @@ export default function Index() {
   const [isNewImmunization, setIsNewImmunization] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
 
+  // Effective user for demo mode
+  const effectiveUser = isDemoMode ? DEMO_USER : user;
+
+  // Demo sample data
+  const loadDemoData = useCallback(() => {
+    const demoPatients: Patient[] = [
+      {
+        id: 'demo-patient-1',
+        firstName: 'Emily',
+        lastName: 'Johnson',
+        dateOfBirth: new Date('1985-03-15'),
+        gender: 'female',
+        phone: '(555) 123-4567',
+        email: 'emily.johnson@example.com',
+        allergies: ['Penicillin', 'Peanuts'],
+        medicalHistory: ['Type 2 Diabetes', 'Hypertension'],
+        currentMedications: ['Metformin 500mg', 'Lisinopril 10mg'],
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      {
+        id: 'demo-patient-2',
+        firstName: 'Michael',
+        lastName: 'Chen',
+        dateOfBirth: new Date('1972-08-22'),
+        gender: 'male',
+        phone: '(555) 234-5678',
+        email: 'michael.chen@example.com',
+        allergies: [],
+        medicalHistory: ['Hyperlipidemia'],
+        currentMedications: ['Atorvastatin 20mg'],
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      {
+        id: 'demo-patient-3',
+        firstName: 'Sarah',
+        lastName: 'Williams',
+        dateOfBirth: new Date('1990-11-08'),
+        gender: 'female',
+        phone: '(555) 345-6789',
+        email: 'sarah.williams@example.com',
+        allergies: ['Sulfa drugs'],
+        medicalHistory: ['Asthma', 'Seasonal allergies'],
+        currentMedications: ['Albuterol inhaler PRN', 'Cetirizine 10mg'],
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    ];
+
+    const demoNotes: PatientNote[] = [
+      {
+        id: 'demo-note-1',
+        patientId: 'demo-patient-1',
+        patientName: 'Emily Johnson',
+        chiefComplaint: 'Follow-up for diabetes management',
+        notes: 'Patient reports good adherence to medication. Blood glucose logs show improved control.',
+        diagnosis: 'Type 2 Diabetes Mellitus, controlled',
+        treatmentPlan: 'Continue current regimen. Recheck HbA1c in 3 months.',
+        createdAt: new Date(Date.now() - 86400000),
+        updatedAt: new Date(Date.now() - 86400000),
+      },
+      {
+        id: 'demo-note-2',
+        patientId: 'demo-patient-2',
+        patientName: 'Michael Chen',
+        chiefComplaint: 'Annual physical examination',
+        notes: 'No new complaints. Vitals within normal limits. Lipid panel improved.',
+        diagnosis: 'Hyperlipidemia, improved',
+        treatmentPlan: 'Continue statin therapy. Lifestyle modifications reinforced.',
+        createdAt: new Date(Date.now() - 172800000),
+        updatedAt: new Date(Date.now() - 172800000),
+      },
+    ];
+
+    setPatients(demoPatients);
+    setNotes(demoNotes);
+  }, []);
+
   // Check if onboarding is needed
   useEffect(() => {
+    if (isDemoMode) {
+      loadDemoData();
+      return;
+    }
     if (user) {
       const onboardingComplete = localStorage.getItem(`onboarding_complete_${user.id}`);
       if (!onboardingComplete) {
@@ -113,14 +200,15 @@ export default function Index() {
           });
       }
     }
-  }, [user]);
+  }, [user, isDemoMode, loadDemoData]);
 
   useEffect(() => {
+    if (isDemoMode) return; // Demo mode uses pre-loaded data
     if (user) {
       fetchNotes();
       fetchPatients();
     }
-  }, [user]);
+  }, [user, isDemoMode]);
 
   const fetchNotes = async () => {
     if (!user) return;
@@ -390,12 +478,31 @@ export default function Index() {
     );
   }
 
-  if (!user) {
+  // Allow access if user is authenticated OR in demo mode
+  if (!user && !isDemoMode) {
     return <Navigate to="/auth" replace />;
   }
 
   return (
     <div className="flex h-screen bg-background">
+      {/* Demo Mode Banner */}
+      {isDemoMode && (
+        <div className="fixed top-0 left-0 right-0 z-50 bg-warning/90 text-warning-foreground px-4 py-2 flex items-center justify-center gap-4 text-sm">
+          <AlertTriangle className="w-4 h-4" />
+          <span className="font-medium">Demo Mode — Data is not saved. Sign up to save your work!</span>
+          <Button 
+            size="sm" 
+            variant="secondary" 
+            className="h-7 text-xs"
+            asChild
+          >
+            <Link to="/auth" onClick={() => exitDemoMode()}>
+              <LogIn className="w-3 h-3 mr-1" />
+              Sign Up
+            </Link>
+          </Button>
+        </div>
+      )}
       <GlobalSearch onNavigate={handleGlobalSearch} />
       <Sidebar
         currentView={currentView}
@@ -403,7 +510,7 @@ export default function Index() {
         onNewNote={handleNewNote}
         onNewChat={handleNewChat}
       />
-      <main className="flex-1 flex flex-col overflow-hidden pt-14 md:pt-0">
+      <main className={`flex-1 flex flex-col overflow-hidden ${isDemoMode ? 'pt-24 md:pt-10' : 'pt-14 md:pt-0'}`}>
         {currentView === "dashboard" && (
           <DashboardView 
             onNavigate={setCurrentView} 
