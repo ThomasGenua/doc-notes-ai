@@ -1,185 +1,208 @@
 
-# Insurance Billing Enhancement Plan
+# EDI 837P File Export Implementation Plan
 
-## Current State
-The EHR currently supports billing documentation (superbills, prior authorizations, ICD/CPT codes) but lacks the infrastructure to actually submit claims to insurance payers.
+## Overview
+Add the capability to generate EDI 837P (Professional Claim) files from existing claims data for electronic submission to clearinghouses. The 837P is the HIPAA-mandated standard format for submitting professional healthcare claims electronically.
 
-## Proposed Enhancements
+## Current State Analysis
+The project already has:
+- **Claims table** with full lifecycle tracking (draft, submitted, pending, paid, denied, appealed)
+- **Patient insurance table** with member ID, group number, payer info, subscriber details
+- **Payers table** with electronic_payer_id field (designed for clearinghouse routing)
+- **Superbills** with ICD-10 diagnosis codes and CPT procedure codes
+- **Practices table** with NPI and Tax ID
+- **CMS-1500 PDF generator** utility that can serve as reference for data mapping
 
-### Phase 1: Patient Insurance Data Management
-Add insurance information storage to enable proper billing workflows.
+## Implementation Components
 
-**Database Changes:**
-- Create `patient_insurance` table with fields:
-  - `payer_name`, `payer_id`, `member_id`, `group_number`
-  - `subscriber_name`, `subscriber_dob`, `relationship_to_patient`
-  - `plan_type` (HMO, PPO, Medicare, Medicaid)
-  - `effective_date`, `termination_date`
-  - `copay_amount`, `deductible_amount`
-  - `is_primary` (support for secondary insurance)
+### 1. EDI 837P Generator Utility
+Create `src/utils/edi837Generator.ts` - a utility that constructs valid X12 837P formatted files.
 
-**UI Updates:**
-- Add "Insurance" tab to Patient Detail view
-- Insurance card capture/display
-- Support primary + secondary insurance
+**Key EDI Segments to implement:**
+- **ISA** - Interchange Control Header (sender/receiver IDs, control numbers)
+- **GS** - Functional Group Header (application sender/receiver codes)
+- **ST** - Transaction Set Header (837 identifier)
+- **BHT** - Beginning of Hierarchical Transaction
+- **NM1** - Name segments (billing provider, subscriber, patient)
+- **N3/N4** - Address segments
+- **DMG** - Demographic information
+- **SBR** - Subscriber information
+- **CLM** - Claim information (claim ID, total charge, facility code)
+- **HI** - Health Care Diagnosis Codes
+- **LX** - Service Line Number
+- **SV1** - Professional Service (CPT code, charge, units)
+- **DTP** - Date/Time Period
+- **SE** - Transaction Set Trailer
+- **GE** - Functional Group Trailer
+- **IEA** - Interchange Control Trailer
 
----
-
-### Phase 2: CMS-1500 Form Generation
-Generate printable/faxable claim forms for practices not using electronic submission.
-
-**Features:**
-- Generate CMS-1500 (HCFA) PDF from superbill data
-- Auto-populate from patient demographics + insurance
-- Include provider NPI, Tax ID from practice settings
-- Print-ready formatting
-
----
-
-### Phase 3: Insurance Eligibility Verification
-Verify patient coverage before appointments.
-
-**Implementation:**
-- Create `verify-eligibility` edge function
-- Integration-ready structure (mock data initially)
-- Display eligibility status: active/inactive, copay, deductible remaining
-- Add eligibility check to check-in workflow
-
----
-
-### Phase 4: Electronic Claims Preparation
-Structure data for clearinghouse submission (EDI 837P format-ready).
-
-**Features:**
-- Create `claims` table to track claim lifecycle
-- Generate claim data in structured JSON (837P-compatible fields)
-- Export options: JSON, CSV for clearinghouse import
-- Claim scrubbing: validate required fields before submission
-
----
-
-### Phase 5: Remittance Tracking (ERA/EOB)
-Track payments and adjustments from payers.
-
-**Features:**
-- Create `claim_payments` table
-- Manual payment posting UI
-- Link payments to claims
-- Track adjustments, denials, patient responsibility
-- Reconciliation reports
-
----
-
-### Phase 6: Payer Directory & Fee Schedules
-Manage contracted rates per payer.
-
-**Features:**
-- Create `payers` table (payer ID, name, address, phone)
-- Create `fee_schedules` table (CPT code, payer, contracted rate)
-- Auto-apply contracted rates on superbill creation
-- Expected vs actual reimbursement tracking
-
----
-
-## Technical Implementation Details
-
-### New Database Tables
-
+**Data structure input:**
 ```text
-patient_insurance
-├── id (UUID)
-├── patient_id (FK → patients)
-├── is_primary (boolean)
-├── payer_name (text)
-├── payer_id (text)
-├── member_id (text)
-├── group_number (text)
-├── subscriber_name (text)
-├── subscriber_dob (date)
-├── relationship_to_patient (self/spouse/child/other)
-├── plan_type (HMO/PPO/Medicare/Medicaid/Other)
-├── effective_date (date)
-├── termination_date (date, nullable)
-├── copay_amount (decimal)
-├── deductible_amount (decimal)
-└── created_at, updated_at
-
-claims
-├── id (UUID)
-├── superbill_id (FK → superbills)
-├── patient_id (FK → patients)
-├── insurance_id (FK → patient_insurance)
-├── claim_number (text)
-├── status (draft/submitted/pending/paid/denied/appealed)
-├── submitted_at (timestamp)
-├── total_billed (decimal)
-├── total_allowed (decimal)
-├── total_paid (decimal)
-├── patient_responsibility (decimal)
-├── denial_reason (text, nullable)
-├── era_data (JSONB)
-└── created_at, updated_at
-
-payers
-├── id (UUID)
-├── name (text)
-├── payer_id (text, industry ID)
-├── address, phone, fax
-├── electronic_payer_id (for clearinghouse)
-├── is_active (boolean)
-└── created_at, updated_at
-
-fee_schedules
-├── id (UUID)
-├── payer_id (FK → payers)
-├── cpt_code (text)
-├── description (text)
-├── contracted_rate (decimal)
-├── effective_date, termination_date
-└── created_at, updated_at
+EDI837ClaimData
+├── Interchange Control Data
+│   ├── senderId
+│   ├── receiverId (clearinghouse ID)
+│   └── controlNumber
+├── Submitter Information
+│   ├── name, NPI, taxId
+│   └── address, phone
+├── Receiver (Payer) Information
+│   ├── payerName, electronicPayerId
+│   └── address
+├── Billing Provider
+│   ├── practiceName, NPI, taxId
+│   └── address, phone
+├── Subscriber (Insurance Holder)
+│   ├── name, memberId, groupNumber
+│   ├── address, dateOfBirth
+│   └── relationshipCode
+├── Patient (if different from subscriber)
+│   ├── name, dateOfBirth, gender
+│   └── address
+├── Claim Details
+│   ├── claimId, totalCharge
+│   ├── serviceDate, placeOfService
+│   └── frequencyCode
+├── Diagnosis Codes (up to 12)
+│   └── Array of ICD-10 codes
+└── Service Lines
+    ├── CPT code, modifier
+    ├── charge, units
+    └── diagnosis pointers
 ```
 
-### New UI Components
+### 2. Export Claims UI Component
+Create `src/components/medical/EDIExportView.tsx` for batch export functionality.
 
-1. **PatientInsuranceView.tsx** - Manage patient insurance cards
-2. **CMS1500Generator.tsx** - Generate printable claim forms
-3. **EligibilityCheckView.tsx** - Verify insurance coverage
-4. **ClaimFormView.tsx** - Create/edit claims from superbills
-5. **PaymentPostingView.tsx** - Record payments and adjustments
-6. **PayerManagementView.tsx** - Manage payer directory
-7. **FeeScheduleView.tsx** - Manage contracted rates
+**Features:**
+- Select multiple claims for batch export
+- Filter by status (ready for submission = finalized claims)
+- Validate claims before export (check required fields)
+- Generate single or batch 837P files
+- Download as `.edi` or `.x12` file
+- Option to export as structured JSON for debugging
 
-### New Edge Functions
+### 3. Claims View Integration
+Update `ClaimFormView.tsx` to add export button for individual claims.
 
-1. **verify-eligibility** - Check patient insurance status
-2. **generate-cms1500** - Generate PDF claim form
-3. **export-claims** - Export claims data for clearinghouse
+**Add to existing UI:**
+- "Export 837P" button for each claim with status "submitted" or ready
+- Pre-submission validation with error messages
+- Batch selection checkbox for multi-claim export
+
+### 4. Validation Service
+Create claim validation logic to ensure data completeness before 837P generation.
+
+**Required validations:**
+- Patient demographics complete (name, DOB, gender, address)
+- Insurance information present (member ID, payer)
+- Billing provider info (NPI, Tax ID required)
+- At least one diagnosis code
+- At least one service line with valid CPT
+- Dates in valid format
 
 ---
 
-## Implementation Priority
+## Technical Details
 
-| Phase | Feature | Complexity | HIPAA Impact |
-|-------|---------|------------|--------------|
-| 1 | Patient Insurance Data | Medium | High - Required for any billing |
-| 2 | CMS-1500 Forms | Medium | High - Paper backup for claims |
-| 3 | Eligibility Verification | Medium | Medium - Reduces denials |
-| 4 | Claims Preparation | High | High - Core billing workflow |
-| 5 | Remittance Tracking | Medium | Medium - Revenue tracking |
-| 6 | Payer/Fee Schedules | Low | Low - Optimization |
+### EDI 837P File Structure
+The 837P follows X12 standard with specific segment ordering:
+
+```text
+ISA*00*          *00*          *ZZ*SENDER...    *IEA*1*000000001~
+  GS*HC*SENDER*RECEIVER*20260131*1200*1*X*005010X222A1~
+    ST*837*0001*005010X222A1~
+      BHT*0019*00*CLAIMID*20260131*1200*CH~
+      NM1*41*2*BILLING PROVIDER NAME*****XX*1234567890~
+      PER*IC*CONTACT NAME*TE*5551234567~
+      NM1*40*2*PAYER NAME*****PI*PAYERID~
+      HL*1**20*1~  (Billing Provider Level)
+      HL*2*1*22*1~ (Subscriber Level)
+      SBR*P*18*GROUPNUM******MC~
+      NM1*IL*1*LASTNAME*FIRSTNAME****MI*MEMBERID~
+      N3*123 MAIN ST~
+      N4*CITY*ST*12345~
+      DMG*D8*19800101*M~
+      HL*3*2*23*0~ (Patient Level - if different from subscriber)
+      CLM*CLAIMID*150*****11:B:1*Y*A*Y~
+      HI*ABK:J069~  (Diagnosis)
+      LX*1~
+      SV1*HC:99213*95*UN*1***1~
+      DTP*472*D8*20260115~
+    SE*XX*0001~
+  GE*1*1~
+IEA*1*000000001~
+```
+
+### New Files to Create
+
+1. **src/utils/edi837Generator.ts**
+   - `generateEDI837P(claims: EDI837ClaimData[]): string`
+   - `validateClaimForEDI(claim): ValidationResult`
+   - `formatEDISegment(...elements): string`
+   - `generateControlNumbers(): ControlNumbers`
+
+2. **src/components/medical/EDIExportView.tsx**
+   - Batch claim selection UI
+   - Validation results display
+   - Export button with file download
+   - Export history/log
+
+3. **src/types/edi.ts**
+   - TypeScript interfaces for EDI data structures
+
+### Files to Modify
+
+1. **src/components/medical/ClaimFormView.tsx**
+   - Add "Export EDI" button to claim actions
+   - Add validation status indicator
+
+2. **src/components/medical/Sidebar.tsx**
+   - Add "EDI Export" navigation item under Billing section
+
+3. **src/types/medical.ts**
+   - Add 'edi-export' to ViewType union
+
+4. **src/pages/Index.tsx**
+   - Add EDIExportView route handler
+
+### Export Options
+
+The generator will support multiple output formats:
+1. **Standard 837P (.edi)** - Raw X12 format for clearinghouse upload
+2. **JSON Export** - Structured data for API-based clearinghouse integration
+3. **CSV Summary** - Human-readable summary for records
+
+---
+
+## User Workflow
+
+1. Create claims from superbills (existing flow)
+2. Navigate to Billing → EDI Export
+3. Select claims ready for submission
+4. Click "Validate Selected" to check data completeness
+5. Fix any validation errors (missing NPI, patient address, etc.)
+6. Click "Generate 837P" to create the file
+7. Download the .edi file
+8. Upload to clearinghouse portal (external step)
+9. Mark claims as "submitted" in the system
 
 ---
 
 ## Important Notes
 
-**Clearinghouse Integration:**
-Electronic claims submission to payers requires a clearinghouse (Availity, Change Healthcare, Trizetto, etc.). This plan prepares data in the correct format but actual submission would require:
-- Clearinghouse account and credentials
-- API integration or EDI file export
-- This is typically a paid service ($50-200/month for small practices)
+**Clearinghouse Requirements:**
+- Each clearinghouse has specific sender/receiver ID requirements
+- The electronic_payer_id in the payers table maps to the payer routing in the 837P
+- Control numbers must be unique per submission batch
+- Production use requires clearinghouse enrollment and testing
 
-**HIPAA Compliance:**
-All new tables will have RLS policies restricting access to the physician/practice who owns the data.
+**Compliance:**
+- 837P follows HIPAA X12 5010 standards
+- File format is 005010X222A1 (Professional Claims)
+- All PHI handling follows existing RLS security model
 
-**Recommendation:**
-Start with Phase 1 (Patient Insurance) and Phase 2 (CMS-1500) as these provide immediate value for practices currently doing manual billing.
+**Limitations:**
+- This generates the file format only; actual submission requires clearinghouse account
+- No real-time status tracking (that would require clearinghouse API integration)
+- Initial implementation covers primary insurance claims only
