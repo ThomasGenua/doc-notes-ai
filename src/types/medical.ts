@@ -266,4 +266,5 @@ export type ViewType =
   | 'fee-schedules'
   | 'claims-management'
   | 'payment-posting'
-  | 'eligibility-check';
+  | 'eligibility-check'
+  | 'edi-export';

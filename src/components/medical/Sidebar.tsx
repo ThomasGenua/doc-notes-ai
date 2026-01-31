@@ -106,6 +106,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "message-templates" as ViewType, label: "Message Templates", icon: Mail },
     { id: "superbills" as ViewType, label: "Superbills", icon: Receipt },
     { id: "claims-management" as ViewType, label: "Claims", icon: DollarSign },
+    { id: "edi-export" as ViewType, label: "EDI Export", icon: FileText },
     { id: "payment-posting" as ViewType, label: "Payments", icon: DollarSign },
     { id: "payer-management" as ViewType, label: "Payers", icon: Building2 },
     { id: "fee-schedules" as ViewType, label: "Fee Schedules", icon: DollarSign },

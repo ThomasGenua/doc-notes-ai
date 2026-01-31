@@ -68,6 +68,7 @@ import { FeeScheduleView } from "@/components/medical/FeeScheduleView";
 import { ClaimFormView } from "@/components/medical/ClaimFormView";
 import { PaymentPostingView } from "@/components/medical/PaymentPostingView";
 import { EligibilityCheckView } from "@/components/medical/EligibilityCheckView";
+import { EDIExportView } from "@/components/medical/EDIExportView";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
@@ -730,6 +731,9 @@ export default function Index() {
         )}
         {currentView === "eligibility-check" && (
           <EligibilityCheckView patients={patients} />
+        )}
+        {currentView === "edi-export" && (
+          <EDIExportView patients={patients} />
         )}
       </main>
       <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />
