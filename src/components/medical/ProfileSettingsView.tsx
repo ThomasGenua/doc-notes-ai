@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { User, Save, Key, Shield } from "lucide-react";
+import { User, Save, Key, Shield, Mail, Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
@@ -30,6 +30,7 @@ const SPECIALTIES = [
 export function ProfileSettingsView() {
   const { user } = useAuth();
   const [isLoading, setIsLoading] = useState(false);
+  const [isEmailLoading, setIsEmailLoading] = useState(false);
   const [profile, setProfile] = useState({
     fullName: "",
     specialty: "",
@@ -40,6 +41,8 @@ export function ProfileSettingsView() {
     new: "",
     confirm: "",
   });
+  const [newEmail, setNewEmail] = useState("");
+  const [showEmailChange, setShowEmailChange] = useState(false);
 
   useEffect(() => {
     if (user) fetchProfile();
@@ -108,6 +111,35 @@ export function ProfileSettingsView() {
     setIsLoading(false);
   };
 
+  const handleChangeEmail = async () => {
+    if (!newEmail.trim()) {
+      toast.error("Please enter a new email address");
+      return;
+    }
+
+    if (newEmail === user?.email) {
+      toast.error("New email must be different from current email");
+      return;
+    }
+
+    setIsEmailLoading(true);
+    try {
+      const { error } = await supabase.auth.updateUser({
+        email: newEmail.trim(),
+      });
+
+      if (error) {
+        toast.error(error.message);
+      } else {
+        toast.success("Verification email sent to your new address. Please check your inbox.");
+        setNewEmail("");
+        setShowEmailChange(false);
+      }
+    } finally {
+      setIsEmailLoading(false);
+    }
+  };
+
   return (
     <div className="flex-1 flex flex-col p-6 overflow-y-auto">
       {/* Header */}
@@ -129,8 +161,50 @@ export function ProfileSettingsView() {
           <CardContent className="space-y-4">
             <div className="space-y-2">
               <Label>Email</Label>
-              <Input value={user?.email || ""} disabled className="bg-muted" />
-              <p className="text-xs text-muted-foreground">Email cannot be changed</p>
+              {!showEmailChange ? (
+                <div className="flex gap-2">
+                  <Input value={user?.email || ""} disabled className="bg-muted flex-1" />
+                  <Button variant="outline" onClick={() => setShowEmailChange(true)}>
+                    <Mail className="w-4 h-4 mr-2" />
+                    Change
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <Input
+                    type="email"
+                    placeholder="Enter new email address"
+                    value={newEmail}
+                    onChange={(e) => setNewEmail(e.target.value)}
+                  />
+                  <div className="flex gap-2">
+                    <Button 
+                      variant="medical" 
+                      onClick={handleChangeEmail} 
+                      disabled={isEmailLoading}
+                      className="flex-1"
+                    >
+                      {isEmailLoading ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        "Send Verification"
+                      )}
+                    </Button>
+                    <Button 
+                      variant="outline" 
+                      onClick={() => {
+                        setShowEmailChange(false);
+                        setNewEmail("");
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    A verification link will be sent to your new email address
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="space-y-2">

@@ -7,6 +7,17 @@ import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { 
   Shield, 
   Key, 
@@ -18,9 +29,14 @@ import {
   LogOut,
   Lock,
   Eye,
-  EyeOff
+  EyeOff,
+  Trash2,
+  Loader2
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
+import { useLoginHistory } from "@/hooks/useLoginHistory";
+import { useNavigate } from "react-router-dom";
+import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { format } from "date-fns";
 
@@ -33,12 +49,16 @@ interface ActiveSession {
 }
 
 export function SecuritySettingsView() {
-  const { user } = useAuth();
+  const { user, signOut } = useAuth();
+  const { history: loginHistory, isLoading: isLoadingHistory, logEvent } = useLoginHistory();
+  const navigate = useNavigate();
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
   const [showSetup2FA, setShowSetup2FA] = useState(false);
   const [sessionTimeoutMinutes, setSessionTimeoutMinutes] = useState(30);
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
   
   // Password change form
   const [currentPassword, setCurrentPassword] = useState('');
@@ -389,6 +409,188 @@ export function SecuritySettingsView() {
               ))}
             </div>
           </ScrollArea>
+        </CardContent>
+      </Card>
+
+      {/* Login History */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Clock className="w-5 h-5" />
+            Login History
+          </CardTitle>
+          <CardDescription>
+            Recent authentication events for your account
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {isLoadingHistory ? (
+            <div className="flex items-center justify-center py-8">
+              <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+            </div>
+          ) : loginHistory.length === 0 ? (
+            <div className="text-center py-8 text-muted-foreground">
+              <Clock className="w-8 h-8 mx-auto mb-2 opacity-50" />
+              <p>No login history available</p>
+            </div>
+          ) : (
+            <ScrollArea className="h-[250px]">
+              <div className="space-y-2">
+                {loginHistory.map((entry) => (
+                  <div 
+                    key={entry.id}
+                    className="flex items-center justify-between p-3 border border-border rounded-lg"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className={`w-2 h-2 rounded-full ${
+                        entry.event_type === 'login_success' ? 'bg-green-500' :
+                        entry.event_type === 'login_failed' ? 'bg-red-500' :
+                        entry.event_type === 'logout' ? 'bg-gray-500' :
+                        'bg-yellow-500'
+                      }`} />
+                      <div>
+                        <p className="font-medium text-sm">
+                          {entry.event_type === 'login_success' && 'Successful Login'}
+                          {entry.event_type === 'login_failed' && 'Failed Login Attempt'}
+                          {entry.event_type === 'logout' && 'Signed Out'}
+                          {entry.event_type === 'password_reset' && 'Password Reset'}
+                          {entry.event_type === 'password_change' && 'Password Changed'}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {entry.user_agent ? entry.user_agent.substring(0, 50) + '...' : 'Unknown device'}
+                          {entry.location && ` • ${entry.location}`}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="text-xs text-muted-foreground">
+                      {format(new Date(entry.created_at), 'MMM d, h:mm a')}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </ScrollArea>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Danger Zone - Account Deletion */}
+      <Card className="border-destructive/50">
+        <CardHeader className="bg-destructive/5">
+          <CardTitle className="flex items-center gap-2 text-destructive">
+            <Trash2 className="w-5 h-5" />
+            Danger Zone
+          </CardTitle>
+          <CardDescription>
+            Irreversible actions that permanently affect your account
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="pt-6">
+          <div className="space-y-4">
+            <div className="p-4 bg-destructive/5 border border-destructive/20 rounded-lg">
+              <h4 className="font-medium text-foreground mb-2">Delete Account</h4>
+              <p className="text-sm text-muted-foreground mb-4">
+                Permanently delete your account and all associated data. This action cannot be undone. 
+                All patient records, notes, appointments, and other data will be permanently removed.
+              </p>
+              
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button variant="destructive">
+                    <Trash2 className="w-4 h-4 mr-2" />
+                    Delete My Account
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle className="flex items-center gap-2 text-destructive">
+                      <AlertTriangle className="w-5 h-5" />
+                      Are you absolutely sure?
+                    </AlertDialogTitle>
+                    <AlertDialogDescription className="space-y-4">
+                      <p>
+                        This action <strong>cannot be undone</strong>. This will permanently delete your 
+                        account and remove all of your data from our servers, including:
+                      </p>
+                      <ul className="list-disc list-inside space-y-1 text-sm">
+                        <li>All patient records and medical history</li>
+                        <li>Clinical notes and documentation</li>
+                        <li>Appointments and scheduling data</li>
+                        <li>Prescriptions and lab orders</li>
+                        <li>Messages and communications</li>
+                        <li>Profile and account settings</li>
+                      </ul>
+                      <div className="pt-2">
+                        <Label htmlFor="delete-confirm" className="text-foreground">
+                          Type <strong>DELETE</strong> to confirm:
+                        </Label>
+                        <Input
+                          id="delete-confirm"
+                          value={deleteConfirmText}
+                          onChange={(e) => setDeleteConfirmText(e.target.value)}
+                          placeholder="DELETE"
+                          className="mt-2"
+                        />
+                      </div>
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel onClick={() => setDeleteConfirmText('')}>
+                      Cancel
+                    </AlertDialogCancel>
+                    <AlertDialogAction
+                      disabled={deleteConfirmText !== 'DELETE' || isDeleting}
+                      onClick={async (e) => {
+                        e.preventDefault();
+                        if (deleteConfirmText !== 'DELETE') return;
+                        
+                        setIsDeleting(true);
+                        try {
+                          const { data: { session } } = await supabase.auth.getSession();
+                          
+                          if (!session) {
+                            toast.error('Please sign in again to delete your account');
+                            return;
+                          }
+
+                          const response = await supabase.functions.invoke('delete-account', {
+                            headers: {
+                              Authorization: `Bearer ${session.access_token}`,
+                            },
+                          });
+
+                          if (response.error) {
+                            throw new Error(response.error.message || 'Failed to delete account');
+                          }
+
+                          toast.success('Account deleted successfully');
+                          await signOut();
+                          navigate('/');
+                        } catch (error) {
+                          console.error('Account deletion error:', error);
+                          toast.error(error instanceof Error ? error.message : 'Failed to delete account');
+                        } finally {
+                          setIsDeleting(false);
+                        }
+                      }}
+                      className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                    >
+                      {isDeleting ? (
+                        <>
+                          <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                          Deleting...
+                        </>
+                      ) : (
+                        <>
+                          <Trash2 className="w-4 h-4 mr-2" />
+                          Delete Account Permanently
+                        </>
+                      )}
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            </div>
+          </div>
         </CardContent>
       </Card>
     </div>
