@@ -9,8 +9,12 @@ import { useToast } from '@/hooks/use-toast';
 import { Stethoscope, Loader2, ArrowLeft, Play, Check } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
+import { TermsCheckbox } from '@/components/auth/TermsCheckbox';
+import { RememberMeCheckbox } from '@/components/auth/RememberMeCheckbox';
+import { EmailVerificationPending } from '@/components/auth/EmailVerificationPending';
 
-type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset-sent' | 'update-password' | 'password-updated';
+type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset-sent' | 'update-password' | 'password-updated' | 'verify-email';
 
 export default function Auth() {
   const { user, loading, signIn, signUp } = useAuth();
@@ -27,6 +31,8 @@ export default function Auth() {
     confirmPassword: '',
     fullName: '',
     country: 'US' as Country,
+    acceptedTerms: false,
+    rememberMe: false,
   });
 
   const handleTryDemo = () => {
@@ -156,6 +162,17 @@ export default function Auth() {
           setIsSubmitting(false);
           return;
         }
+        
+        if (!formData.acceptedTerms) {
+          toast({
+            title: 'Terms Required',
+            description: 'Please accept the Terms of Service and Privacy Policy.',
+            variant: 'destructive',
+          });
+          setIsSubmitting(false);
+          return;
+        }
+
         const { error } = await signUp(formData.email, formData.password, formData.fullName, formData.country);
         if (error) {
           toast({
@@ -164,25 +181,47 @@ export default function Auth() {
             variant: 'destructive',
           });
         } else {
+          // Show email verification pending screen
+          setMode('verify-email');
           toast({
             title: 'Account Created',
-            description: `Welcome to MedFlow! Your account is set up for ${formData.country === 'CA' ? 'Canada' : 'United States'}.`,
+            description: 'Please check your email to verify your account.',
           });
         }
       } else {
         const { error } = await signIn(formData.email, formData.password);
         if (error) {
-          toast({
-            title: 'Sign In Failed',
-            description: error.message,
-            variant: 'destructive',
-          });
+          // Check if error is due to unverified email
+          if (error.message.includes('Email not confirmed')) {
+            setMode('verify-email');
+            toast({
+              title: 'Email Not Verified',
+              description: 'Please verify your email before signing in.',
+              variant: 'destructive',
+            });
+          } else {
+            toast({
+              title: 'Sign In Failed',
+              description: error.message,
+              variant: 'destructive',
+            });
+          }
         }
       }
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  // Email verification pending screen
+  if (mode === 'verify-email') {
+    return (
+      <EmailVerificationPending
+        email={formData.email}
+        onBack={() => setMode('signin')}
+      />
+    );
+  }
 
   // Password updated confirmation
   if (mode === 'password-updated') {
@@ -334,7 +373,7 @@ export default function Auth() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-background p-4">
-      <div className="w-full max-w-md space-y-8 animate-fade-in">
+      <div className="w-full max-w-md space-y-6 animate-fade-in">
         {/* Back to Home */}
         <Link to="/" className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors">
           <ArrowLeft className="w-4 h-4" />
@@ -350,6 +389,22 @@ export default function Auth() {
           <p className="text-muted-foreground mt-2">
             {mode === 'signup' ? 'Create your physician account' : 'Sign in to your account'}
           </p>
+        </div>
+
+        {/* Social Sign In */}
+        <div className="space-y-3">
+          <GoogleSignInButton />
+          
+          <div className="relative">
+            <div className="absolute inset-0 flex items-center">
+              <span className="w-full border-t border-border" />
+            </div>
+            <div className="relative flex justify-center text-xs uppercase">
+              <span className="bg-background px-2 text-muted-foreground">
+                Or continue with email
+              </span>
+            </div>
+          </div>
         </div>
 
         {/* Form */}
@@ -434,6 +489,22 @@ export default function Auth() {
               minLength={6}
             />
           </div>
+
+          {/* Remember Me for Sign In */}
+          {mode === 'signin' && (
+            <RememberMeCheckbox
+              checked={formData.rememberMe}
+              onCheckedChange={(checked) => setFormData({ ...formData, rememberMe: checked })}
+            />
+          )}
+
+          {/* Terms for Sign Up */}
+          {mode === 'signup' && (
+            <TermsCheckbox
+              checked={formData.acceptedTerms}
+              onCheckedChange={(checked) => setFormData({ ...formData, acceptedTerms: checked })}
+            />
+          )}
 
           <Button type="submit" variant="medical" className="w-full" disabled={isSubmitting}>
             {isSubmitting ? (
