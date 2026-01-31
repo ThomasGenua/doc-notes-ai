@@ -13,6 +13,8 @@ import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
 import { TermsCheckbox } from '@/components/auth/TermsCheckbox';
 import { RememberMeCheckbox } from '@/components/auth/RememberMeCheckbox';
 import { EmailVerificationPending } from '@/components/auth/EmailVerificationPending';
+import { PasswordStrengthIndicator } from '@/components/auth/PasswordStrengthIndicator';
+import { MagicLinkButton } from '@/components/auth/MagicLinkButton';
 
 type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset-sent' | 'update-password' | 'password-updated' | 'verify-email';
 
@@ -488,6 +490,9 @@ export default function Auth() {
               required
               minLength={6}
             />
+            {mode === 'signup' && (
+              <PasswordStrengthIndicator password={formData.password} />
+            )}
           </div>
 
           {/* Remember Me for Sign In */}
@@ -530,8 +535,12 @@ export default function Auth() {
         </p>
 
         {/* Demo Mode Option */}
-        <div className="pt-4 border-t border-border">
-          <p className="text-center text-sm text-muted-foreground mb-3">
+        <div className="pt-4 border-t border-border space-y-3">
+          {mode === 'signin' && (
+            <MagicLinkButton email={formData.email} />
+          )}
+          
+          <p className="text-center text-sm text-muted-foreground">
             Want to explore without an account?
           </p>
           <Button 
