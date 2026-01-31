@@ -69,6 +69,11 @@ import { ClaimFormView } from "@/components/medical/ClaimFormView";
 import { PaymentPostingView } from "@/components/medical/PaymentPostingView";
 import { EligibilityCheckView } from "@/components/medical/EligibilityCheckView";
 import { EDIExportView } from "@/components/medical/EDIExportView";
+import { BatchEligibilityView } from "@/components/medical/BatchEligibilityView";
+import { DenialAnalyticsView } from "@/components/medical/DenialAnalyticsView";
+import { PatientStatementsView } from "@/components/medical/PatientStatementsView";
+import { ARAgingReportView } from "@/components/medical/ARAgingReportView";
+import { ERAImportView } from "@/components/medical/ERAImportView";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
@@ -734,6 +739,21 @@ export default function Index() {
         )}
         {currentView === "edi-export" && (
           <EDIExportView patients={patients} />
+        )}
+        {currentView === "batch-eligibility" && (
+          <BatchEligibilityView />
+        )}
+        {currentView === "denial-analytics" && (
+          <DenialAnalyticsView />
+        )}
+        {currentView === "patient-statements" && (
+          <PatientStatementsView />
+        )}
+        {currentView === "ar-aging" && (
+          <ARAgingReportView />
+        )}
+        {currentView === "era-import" && (
+          <ERAImportView />
         )}
       </main>
       <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />
