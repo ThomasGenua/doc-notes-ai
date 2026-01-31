@@ -267,4 +267,9 @@ export type ViewType =
   | 'claims-management'
   | 'payment-posting'
   | 'eligibility-check'
-  | 'edi-export';
+  | 'edi-export'
+  | 'batch-eligibility'
+  | 'denial-analytics'
+  | 'patient-statements'
+  | 'ar-aging'
+  | 'era-import';

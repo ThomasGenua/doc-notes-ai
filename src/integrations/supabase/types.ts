@@ -340,9 +340,11 @@ export type Database = {
       claims: {
         Row: {
           appeal_notes: string | null
+          appealed_at: string | null
           claim_data: Json | null
           claim_number: string | null
           created_at: string
+          denial_code: string | null
           denial_reason: string | null
           era_data: Json | null
           id: string
@@ -364,9 +366,11 @@ export type Database = {
         }
         Insert: {
           appeal_notes?: string | null
+          appealed_at?: string | null
           claim_data?: Json | null
           claim_number?: string | null
           created_at?: string
+          denial_code?: string | null
           denial_reason?: string | null
           era_data?: Json | null
           id?: string
@@ -388,9 +392,11 @@ export type Database = {
         }
         Update: {
           appeal_notes?: string | null
+          appealed_at?: string | null
           claim_data?: Json | null
           claim_number?: string | null
           created_at?: string
+          denial_code?: string | null
           denial_reason?: string | null
           era_data?: Json | null
           id?: string
