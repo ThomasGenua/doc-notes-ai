@@ -22,13 +22,15 @@ import {
   Calendar as CalendarIcon,
   Printer,
   Download,
-  Search
+  Search,
+  FileText
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import { Patient } from "@/types/medical";
+import { generateCMS1500Pdf, CMS1500Data } from "@/utils/cms1500Generator";
 
 interface DiagnosisCode {
   code: string;
@@ -239,6 +241,62 @@ export function SuperbillView({ patients }: SuperbillViewProps) {
       printWindow.document.close();
       printWindow.print();
     }
+  };
+
+  const handleGenerateCMS1500 = async (superbill: Superbill) => {
+    // Get patient details if available
+    let patientData: CMS1500Data['patient'] = undefined;
+    let insuranceData: CMS1500Data['insurance'] = undefined;
+
+    if (superbill.patientId) {
+      const patient = patients.find(p => p.id === superbill.patientId);
+      if (patient) {
+        patientData = {
+          firstName: patient.firstName,
+          lastName: patient.lastName,
+          dateOfBirth: patient.dateOfBirth,
+          gender: patient.gender,
+          address: patient.address,
+          phone: patient.phone,
+        };
+      }
+
+      // Fetch patient's primary insurance
+      const { data: insuranceRecords } = await supabase
+        .from('patient_insurance')
+        .select('*')
+        .eq('patient_id', superbill.patientId)
+        .eq('is_primary', true)
+        .limit(1);
+
+      if (insuranceRecords && insuranceRecords.length > 0) {
+        const ins = insuranceRecords[0];
+        insuranceData = {
+          payerName: ins.payer_name,
+          memberId: ins.member_id,
+          groupNumber: ins.group_number || undefined,
+          subscriberName: ins.subscriber_name || undefined,
+          subscriberDob: ins.subscriber_dob ? new Date(ins.subscriber_dob) : undefined,
+          relationshipToPatient: ins.relationship_to_patient || undefined,
+          planType: ins.plan_type || undefined,
+        };
+      }
+    }
+
+    const cms1500Data: CMS1500Data = {
+      superbillId: superbill.id,
+      patientName: superbill.patientName,
+      patient: patientData,
+      insurance: insuranceData,
+      serviceDate: superbill.serviceDate,
+      diagnosisCodes: superbill.diagnosisCodes,
+      procedureCodes: superbill.procedureCodes,
+      totalCharges: superbill.totalCharges,
+      notes: superbill.notes,
+    };
+
+    generateCMS1500Pdf(cms1500Data);
+    toast({ title: "CMS-1500 Generated", description: "Printable claim form opened in new window" });
   };
 
   if (showForm) {
@@ -473,7 +531,15 @@ export function SuperbillView({ patients }: SuperbillViewProps) {
                       </p>
                     </div>
                     <div className="flex items-center gap-1">
-                      <Button variant="ghost" size="icon" onClick={() => handlePrint(bill)}>
+                      <Button 
+                        variant="ghost" 
+                        size="icon" 
+                        onClick={() => handleGenerateCMS1500(bill)}
+                        title="Generate CMS-1500"
+                      >
+                        <FileText className="w-4 h-4" />
+                      </Button>
+                      <Button variant="ghost" size="icon" onClick={() => handlePrint(bill)} title="Print Superbill">
                         <Printer className="w-4 h-4" />
                       </Button>
                     </div>
