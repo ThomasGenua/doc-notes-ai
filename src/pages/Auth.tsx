@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react';
 import { Navigate, Link, useSearchParams } from 'react-router-dom';
-import { useAuth } from '@/hooks/useAuth';
+import { useAuth, Country } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
 import { Stethoscope, Loader2, ArrowLeft } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset-sent';
 
@@ -21,6 +22,7 @@ export default function Auth() {
     email: '',
     password: '',
     fullName: '',
+    country: 'US' as Country,
   });
 
   // Sync mode with URL param changes
@@ -93,7 +95,7 @@ export default function Auth() {
           setIsSubmitting(false);
           return;
         }
-        const { error } = await signUp(formData.email, formData.password, formData.fullName);
+        const { error } = await signUp(formData.email, formData.password, formData.fullName, formData.country);
         if (error) {
           toast({
             title: 'Sign Up Failed',
@@ -103,7 +105,7 @@ export default function Auth() {
         } else {
           toast({
             title: 'Account Created',
-            description: 'Welcome to MedAssist!',
+            description: `Welcome to MedFlow! Your account is set up for ${formData.country === 'CA' ? 'Canada' : 'United States'}.`,
           });
         }
       } else {
@@ -217,17 +219,48 @@ export default function Auth() {
         {/* Form */}
         <form onSubmit={handleSubmit} className="bg-card border border-border rounded-xl p-6 shadow-card space-y-4">
           {mode === 'signup' && (
-            <div className="space-y-2">
-              <Label htmlFor="fullName">Full Name</Label>
-              <Input
-                id="fullName"
-                type="text"
-                value={formData.fullName}
-                onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                placeholder="Dr. John Smith"
-                required={mode === 'signup'}
-              />
-            </div>
+            <>
+              <div className="space-y-2">
+                <Label htmlFor="fullName">Full Name</Label>
+                <Input
+                  id="fullName"
+                  type="text"
+                  value={formData.fullName}
+                  onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
+                  placeholder="Dr. John Smith"
+                  required={mode === 'signup'}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="country">Country / Region</Label>
+                <Select
+                  value={formData.country}
+                  onValueChange={(value: Country) => setFormData({ ...formData, country: value })}
+                >
+                  <SelectTrigger id="country" className="w-full">
+                    <SelectValue placeholder="Select your country" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="US">
+                      <div className="flex items-center gap-2">
+                        <span className="text-lg">🇺🇸</span>
+                        <span>United States</span>
+                      </div>
+                    </SelectItem>
+                    <SelectItem value="CA">
+                      <div className="flex items-center gap-2">
+                        <span className="text-lg">🇨🇦</span>
+                        <span>Canada</span>
+                      </div>
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  This determines units, drug databases, and billing codes
+                </p>
+              </div>
+            </>
           )}
 
           <div className="space-y-2">
