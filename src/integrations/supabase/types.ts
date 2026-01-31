@@ -1611,32 +1611,41 @@ export type Database = {
       }
       profiles: {
         Row: {
+          backup_codes: string[] | null
           country: string | null
           created_at: string
           full_name: string | null
           id: string
           license_number: string | null
           specialty: string | null
+          two_factor_enabled: boolean | null
+          two_factor_secret: string | null
           updated_at: string
           user_id: string
         }
         Insert: {
+          backup_codes?: string[] | null
           country?: string | null
           created_at?: string
           full_name?: string | null
           id?: string
           license_number?: string | null
           specialty?: string | null
+          two_factor_enabled?: boolean | null
+          two_factor_secret?: string | null
           updated_at?: string
           user_id: string
         }
         Update: {
+          backup_codes?: string[] | null
           country?: string | null
           created_at?: string
           full_name?: string | null
           id?: string
           license_number?: string | null
           specialty?: string | null
+          two_factor_enabled?: boolean | null
+          two_factor_secret?: string | null
           updated_at?: string
           user_id?: string
         }
