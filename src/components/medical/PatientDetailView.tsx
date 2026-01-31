@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { ArrowLeft, Save, Trash2, User, AlertTriangle, Pill, History, Clock, FileDown, Bell, Brain, MessageSquare } from 'lucide-react';
+import { ArrowLeft, Save, Trash2, User, AlertTriangle, Pill, History, Clock, FileDown, Bell, Brain, MessageSquare, CreditCard } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -17,6 +17,7 @@ import { ClinicalAlertsWidget } from './ClinicalAlertsWidget';
 import { AIInsightsPanel } from './AIInsightsPanel';
 import { PatientPhotoUpload } from './PatientPhotoUpload';
 import { PatientCommunicationLog } from './PatientCommunicationLog';
+import { PatientInsuranceView } from './PatientInsuranceView';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { generatePatientSummaryPdf } from '@/utils/pdfGenerator';
 
@@ -302,6 +303,10 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
                     <Brain className="w-4 h-4" />
                     AI Insights
                   </TabsTrigger>
+                  <TabsTrigger value="insurance" className="flex items-center gap-2">
+                    <CreditCard className="w-4 h-4" />
+                    Insurance
+                  </TabsTrigger>
                 </>
               )}
             </TabsList>
@@ -453,6 +458,12 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
                       medications: patient.currentMedications,
                       problems: patient.medicalHistory,
                     }}
+                  />
+                </TabsContent>
+                <TabsContent value="insurance">
+                  <PatientInsuranceView 
+                    patientId={patient.id}
+                    patientName={`${patient.firstName} ${patient.lastName}`}
                   />
                 </TabsContent>
               </>

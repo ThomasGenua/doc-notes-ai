@@ -29,3 +29,6 @@ verify_jwt = false
 
 [functions.two-factor-auth]
 verify_jwt = false
+
+[functions.verify-eligibility]
+verify_jwt = false
