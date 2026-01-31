@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { format, isPast, isToday } from "date-fns";
 import { ViewType, Task, Patient } from "@/types/medical";
 import { ClinicalAlertsWidget } from "./ClinicalAlertsWidget";
@@ -50,6 +51,8 @@ interface RecentActivity {
 
 export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTask, onSelectPatient }: DashboardViewProps) {
   const { user } = useAuth();
+  const { isDemoMode } = useDemoMode();
+  const effectiveUser = isDemoMode ? DEMO_USER : user;
   const [stats, setStats] = useState<DashboardStats>({
     todayAppointments: 0,
     totalPatients: 0,
@@ -61,11 +64,30 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
   const [pendingTasks, setPendingTasks] = useState<Task[]>([]);
 
   useEffect(() => {
+    if (isDemoMode) {
+      // Load demo stats
+      setStats({
+        todayAppointments: 3,
+        totalPatients: 3,
+        pendingNotes: 2,
+        recentPrescriptions: 4,
+      });
+      setRecentActivity([
+        { id: 'demo-1', type: 'note', title: 'Note updated', subtitle: 'Emily Johnson', timestamp: new Date(Date.now() - 86400000) },
+        { id: 'demo-2', type: 'prescription', title: 'Metformin 500mg', subtitle: 'Emily Johnson', timestamp: new Date(Date.now() - 172800000) },
+      ]);
+      setPendingTasks([]);
+      setUpcomingAppointments([
+        { id: 'demo-appt-1', patient_name: 'Emily Johnson', scheduled_at: new Date(Date.now() + 3600000).toISOString(), appointment_type: 'follow-up' },
+        { id: 'demo-appt-2', patient_name: 'Michael Chen', scheduled_at: new Date(Date.now() + 7200000).toISOString(), appointment_type: 'check-up' },
+      ]);
+      return;
+    }
     if (user) {
       fetchDashboardData();
       fetchPendingTasks();
     }
-  }, [user]);
+  }, [user, isDemoMode]);
 
   const fetchDashboardData = async () => {
     if (!user) return;
@@ -266,7 +288,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
       {/* Header */}
       <div>
         <h1 className="text-2xl font-semibold text-foreground">Dashboard</h1>
-        <p className="text-muted-foreground">Welcome back, Dr. {user?.user_metadata?.full_name || user?.email?.split('@')[0]}</p>
+        <p className="text-muted-foreground">Welcome back, Dr. {effectiveUser?.user_metadata?.full_name || effectiveUser?.email?.split('@')[0]}</p>
       </div>
 
       {/* Clinical Alerts Widget */}
