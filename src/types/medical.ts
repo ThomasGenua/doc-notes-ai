@@ -260,4 +260,10 @@ export type ViewType =
   | 'billing-dashboard'
   | 'staff-schedule'
   | 'compliance-tracker'
-  | 'reminder-settings';
+  | 'reminder-settings'
+  | 'patient-insurance'
+  | 'payer-management'
+  | 'fee-schedules'
+  | 'claims-management'
+  | 'payment-posting'
+  | 'eligibility-check';

@@ -62,6 +62,12 @@ import { BillingDashboardView } from "@/components/medical/BillingDashboardView"
 import { StaffScheduleView } from "@/components/medical/StaffScheduleView";
 import { ComplianceTrackerView } from "@/components/medical/ComplianceTrackerView";
 import { ReminderSettingsView } from "@/components/medical/ReminderSettingsView";
+import { PatientInsuranceView } from "@/components/medical/PatientInsuranceView";
+import { PayerManagementView } from "@/components/medical/PayerManagementView";
+import { FeeScheduleView } from "@/components/medical/FeeScheduleView";
+import { ClaimFormView } from "@/components/medical/ClaimFormView";
+import { PaymentPostingView } from "@/components/medical/PaymentPostingView";
+import { EligibilityCheckView } from "@/components/medical/EligibilityCheckView";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
@@ -709,6 +715,21 @@ export default function Index() {
         )}
         {currentView === "reminder-settings" && (
           <ReminderSettingsView />
+        )}
+        {currentView === "payer-management" && (
+          <PayerManagementView />
+        )}
+        {currentView === "fee-schedules" && (
+          <FeeScheduleView />
+        )}
+        {currentView === "claims-management" && (
+          <ClaimFormView patients={patients} />
+        )}
+        {currentView === "payment-posting" && (
+          <PaymentPostingView />
+        )}
+        {currentView === "eligibility-check" && (
+          <EligibilityCheckView patients={patients} />
         )}
       </main>
       <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />

@@ -287,6 +287,146 @@ export type Database = {
           },
         ]
       }
+      claim_payments: {
+        Row: {
+          adjustment_reason: string | null
+          amount: number
+          check_number: string | null
+          claim_id: string
+          created_at: string
+          eft_number: string | null
+          id: string
+          notes: string | null
+          payment_date: string
+          payment_type: string
+          physician_id: string
+        }
+        Insert: {
+          adjustment_reason?: string | null
+          amount: number
+          check_number?: string | null
+          claim_id: string
+          created_at?: string
+          eft_number?: string | null
+          id?: string
+          notes?: string | null
+          payment_date: string
+          payment_type: string
+          physician_id: string
+        }
+        Update: {
+          adjustment_reason?: string | null
+          amount?: number
+          check_number?: string | null
+          claim_id?: string
+          created_at?: string
+          eft_number?: string | null
+          id?: string
+          notes?: string | null
+          payment_date?: string
+          payment_type?: string
+          physician_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "claim_payments_claim_id_fkey"
+            columns: ["claim_id"]
+            isOneToOne: false
+            referencedRelation: "claims"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      claims: {
+        Row: {
+          appeal_notes: string | null
+          claim_data: Json | null
+          claim_number: string | null
+          created_at: string
+          denial_reason: string | null
+          era_data: Json | null
+          id: string
+          insurance_id: string | null
+          notes: string | null
+          patient_id: string | null
+          patient_name: string
+          patient_responsibility: number | null
+          payer_name: string | null
+          physician_id: string
+          service_date: string
+          status: string
+          submitted_at: string | null
+          superbill_id: string | null
+          total_allowed: number | null
+          total_billed: number
+          total_paid: number | null
+          updated_at: string
+        }
+        Insert: {
+          appeal_notes?: string | null
+          claim_data?: Json | null
+          claim_number?: string | null
+          created_at?: string
+          denial_reason?: string | null
+          era_data?: Json | null
+          id?: string
+          insurance_id?: string | null
+          notes?: string | null
+          patient_id?: string | null
+          patient_name: string
+          patient_responsibility?: number | null
+          payer_name?: string | null
+          physician_id: string
+          service_date: string
+          status?: string
+          submitted_at?: string | null
+          superbill_id?: string | null
+          total_allowed?: number | null
+          total_billed?: number
+          total_paid?: number | null
+          updated_at?: string
+        }
+        Update: {
+          appeal_notes?: string | null
+          claim_data?: Json | null
+          claim_number?: string | null
+          created_at?: string
+          denial_reason?: string | null
+          era_data?: Json | null
+          id?: string
+          insurance_id?: string | null
+          notes?: string | null
+          patient_id?: string | null
+          patient_name?: string
+          patient_responsibility?: number | null
+          payer_name?: string | null
+          physician_id?: string
+          service_date?: string
+          status?: string
+          submitted_at?: string | null
+          superbill_id?: string | null
+          total_allowed?: number | null
+          total_billed?: number
+          total_paid?: number | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "claims_insurance_id_fkey"
+            columns: ["insurance_id"]
+            isOneToOne: false
+            referencedRelation: "patient_insurance"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "claims_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       clinical_alerts: {
         Row: {
           alert_type: string
@@ -447,6 +587,53 @@ export type Database = {
             columns: ["practice_id"]
             isOneToOne: false
             referencedRelation: "practices"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      fee_schedules: {
+        Row: {
+          contracted_rate: number
+          cpt_code: string
+          created_at: string
+          description: string | null
+          effective_date: string | null
+          id: string
+          payer_id: string | null
+          physician_id: string
+          termination_date: string | null
+          updated_at: string
+        }
+        Insert: {
+          contracted_rate: number
+          cpt_code: string
+          created_at?: string
+          description?: string | null
+          effective_date?: string | null
+          id?: string
+          payer_id?: string | null
+          physician_id: string
+          termination_date?: string | null
+          updated_at?: string
+        }
+        Update: {
+          contracted_rate?: number
+          cpt_code?: string
+          created_at?: string
+          description?: string | null
+          effective_date?: string | null
+          id?: string
+          payer_id?: string | null
+          physician_id?: string
+          termination_date?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fee_schedules_payer_id_fkey"
+            columns: ["payer_id"]
+            isOneToOne: false
+            referencedRelation: "payers"
             referencedColumns: ["id"]
           },
         ]
@@ -1029,6 +1216,83 @@ export type Database = {
           },
         ]
       }
+      patient_insurance: {
+        Row: {
+          copay_amount: number | null
+          created_at: string
+          deductible_amount: number | null
+          effective_date: string | null
+          group_number: string | null
+          id: string
+          insurance_phone: string | null
+          is_primary: boolean
+          member_id: string
+          notes: string | null
+          patient_id: string
+          payer_id: string | null
+          payer_name: string
+          physician_id: string
+          plan_type: string | null
+          relationship_to_patient: string | null
+          subscriber_dob: string | null
+          subscriber_name: string | null
+          termination_date: string | null
+          updated_at: string
+        }
+        Insert: {
+          copay_amount?: number | null
+          created_at?: string
+          deductible_amount?: number | null
+          effective_date?: string | null
+          group_number?: string | null
+          id?: string
+          insurance_phone?: string | null
+          is_primary?: boolean
+          member_id: string
+          notes?: string | null
+          patient_id: string
+          payer_id?: string | null
+          payer_name: string
+          physician_id: string
+          plan_type?: string | null
+          relationship_to_patient?: string | null
+          subscriber_dob?: string | null
+          subscriber_name?: string | null
+          termination_date?: string | null
+          updated_at?: string
+        }
+        Update: {
+          copay_amount?: number | null
+          created_at?: string
+          deductible_amount?: number | null
+          effective_date?: string | null
+          group_number?: string | null
+          id?: string
+          insurance_phone?: string | null
+          is_primary?: boolean
+          member_id?: string
+          notes?: string | null
+          patient_id?: string
+          payer_id?: string | null
+          payer_name?: string
+          physician_id?: string
+          plan_type?: string | null
+          relationship_to_patient?: string | null
+          subscriber_dob?: string | null
+          subscriber_name?: string | null
+          termination_date?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "patient_insurance_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       patient_notes: {
         Row: {
           chief_complaint: string | null
@@ -1281,6 +1545,57 @@ export type Database = {
           physician_id?: string
           preferred_contact_method?: string | null
           updated_at?: string
+        }
+        Relationships: []
+      }
+      payers: {
+        Row: {
+          address: string | null
+          created_at: string
+          electronic_payer_id: string | null
+          email: string | null
+          fax: string | null
+          id: string
+          is_active: boolean
+          name: string
+          notes: string | null
+          payer_id: string | null
+          phone: string | null
+          physician_id: string
+          updated_at: string
+          website: string | null
+        }
+        Insert: {
+          address?: string | null
+          created_at?: string
+          electronic_payer_id?: string | null
+          email?: string | null
+          fax?: string | null
+          id?: string
+          is_active?: boolean
+          name: string
+          notes?: string | null
+          payer_id?: string | null
+          phone?: string | null
+          physician_id: string
+          updated_at?: string
+          website?: string | null
+        }
+        Update: {
+          address?: string | null
+          created_at?: string
+          electronic_payer_id?: string | null
+          email?: string | null
+          fax?: string | null
+          id?: string
+          is_active?: boolean
+          name?: string
+          notes?: string | null
+          payer_id?: string | null
+          phone?: string | null
+          physician_id?: string
+          updated_at?: string
+          website?: string | null
         }
         Relationships: []
       }
