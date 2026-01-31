@@ -15,11 +15,12 @@ import { RememberMeCheckbox } from '@/components/auth/RememberMeCheckbox';
 import { EmailVerificationPending } from '@/components/auth/EmailVerificationPending';
 import { PasswordStrengthIndicator } from '@/components/auth/PasswordStrengthIndicator';
 import { MagicLinkButton } from '@/components/auth/MagicLinkButton';
+import { TwoFactorVerify } from '@/components/auth/TwoFactorVerify';
 
-type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset-sent' | 'update-password' | 'password-updated' | 'verify-email';
+type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset-sent' | 'update-password' | 'password-updated' | 'verify-email' | 'verify-2fa';
 
 export default function Auth() {
-  const { user, loading, signIn, signUp } = useAuth();
+  const { user, loading, signIn, signUp, session } = useAuth();
   const { enterDemoMode } = useDemoMode();
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -27,6 +28,7 @@ export default function Auth() {
   const initialMode = searchParams.get('mode') === 'signup' ? 'signup' : 'signin';
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [pending2FAVerification, setPending2FAVerification] = useState(false);
   const [formData, setFormData] = useState({
     email: '',
     password: '',
@@ -102,6 +104,50 @@ export default function Auth() {
     }
   };
 
+  // Check if user needs 2FA verification
+  const check2FARequired = async () => {
+    if (!session) return false;
+    
+    try {
+      const { data, error } = await supabase.functions.invoke('two-factor-auth', {
+        body: { action: 'status' },
+      });
+      
+      if (error) {
+        console.error('Error checking 2FA status:', error);
+        return false;
+      }
+      
+      return data?.enabled || false;
+    } catch (err) {
+      console.error('Error checking 2FA:', err);
+      return false;
+    }
+  };
+
+  // Handle 2FA verification after login
+  const handle2FAVerify = async (code: string): Promise<{ success: boolean; error?: string }> => {
+    try {
+      const { data, error } = await supabase.functions.invoke('two-factor-auth', {
+        body: { action: 'verify', code },
+      });
+
+      if (error) {
+        return { success: false, error: error.message };
+      }
+
+      if (data?.success) {
+        setPending2FAVerification(false);
+        navigate('/app');
+        return { success: true };
+      }
+
+      return { success: false, error: data?.error || 'Invalid code' };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Verification failed' };
+    }
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
@@ -110,7 +156,21 @@ export default function Auth() {
     );
   }
 
-  if (user) {
+  // If user is logged in but needs 2FA verification
+  if (user && pending2FAVerification) {
+    return (
+      <TwoFactorVerify
+        onVerify={handle2FAVerify}
+        onBack={() => {
+          supabase.auth.signOut();
+          setPending2FAVerification(false);
+        }}
+        isProcessing={isSubmitting}
+      />
+    );
+  }
+
+  if (user && !pending2FAVerification) {
     return <Navigate to="/app" replace />;
   }
 
@@ -208,6 +268,13 @@ export default function Auth() {
               variant: 'destructive',
             });
           }
+        } else {
+          // Check if user has 2FA enabled
+          const needs2FA = await check2FARequired();
+          if (needs2FA) {
+            setPending2FAVerification(true);
+          }
+          // Navigation will happen automatically via the user check
         }
       }
     } finally {

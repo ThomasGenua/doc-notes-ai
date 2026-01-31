@@ -31,14 +31,18 @@ import {
   Eye,
   EyeOff,
   Trash2,
-  Loader2
+  Loader2,
+  RefreshCw
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useLoginHistory } from "@/hooks/useLoginHistory";
+import { useTwoFactorAuth } from "@/hooks/useTwoFactorAuth";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { format } from "date-fns";
+import { TwoFactorSetup } from "@/components/auth/TwoFactorSetup";
+import { DisableTwoFactorDialog } from "@/components/auth/DisableTwoFactorDialog";
 
 interface ActiveSession {
   id: string;
@@ -51,9 +55,10 @@ interface ActiveSession {
 export function SecuritySettingsView() {
   const { user, signOut } = useAuth();
   const { history: loginHistory, isLoading: isLoadingHistory, logEvent } = useLoginHistory();
+  const { isEnabled: twoFactorEnabled, isLoading: is2FALoading, refetchStatus } = useTwoFactorAuth();
   const navigate = useNavigate();
-  const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
   const [showSetup2FA, setShowSetup2FA] = useState(false);
+  const [showDisable2FA, setShowDisable2FA] = useState(false);
   const [sessionTimeoutMinutes, setSessionTimeoutMinutes] = useState(30);
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
@@ -104,21 +109,6 @@ export function SecuritySettingsView() {
     setCurrentPassword('');
     setNewPassword('');
     setConfirmPassword('');
-  };
-
-  const enable2FA = () => {
-    setShowSetup2FA(true);
-  };
-
-  const complete2FASetup = () => {
-    setTwoFactorEnabled(true);
-    setShowSetup2FA(false);
-    toast.success('Two-factor authentication enabled');
-  };
-
-  const disable2FA = () => {
-    setTwoFactorEnabled(false);
-    toast.success('Two-factor authentication disabled');
   };
 
   const revokeSession = (sessionId: string) => {
@@ -259,11 +249,15 @@ export function SecuritySettingsView() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            {!showSetup2FA ? (
+            {is2FALoading ? (
+              <div className="flex items-center justify-center py-8">
+                <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+              </div>
+            ) : (
               <>
                 <div className="flex items-center justify-between p-4 bg-accent/50 rounded-lg">
                   <div className="flex items-center gap-3">
-                    <Lock className={twoFactorEnabled ? 'text-green-500' : 'text-muted-foreground'} />
+                    <Lock className={twoFactorEnabled ? 'text-success' : 'text-muted-foreground'} />
                     <div>
                       <p className="font-medium">2FA Status</p>
                       <p className="text-sm text-muted-foreground">
@@ -275,20 +269,20 @@ export function SecuritySettingsView() {
                     checked={twoFactorEnabled}
                     onCheckedChange={checked => {
                       if (checked) {
-                        enable2FA();
+                        setShowSetup2FA(true);
                       } else {
-                        disable2FA();
+                        setShowDisable2FA(true);
                       }
                     }}
                   />
                 </div>
                 
                 {!twoFactorEnabled && (
-                  <div className="p-4 border border-yellow-500/50 bg-yellow-500/10 rounded-lg">
+                  <div className="p-4 border border-warning/50 bg-warning/10 rounded-lg">
                     <div className="flex items-start gap-3">
-                      <AlertTriangle className="w-5 h-5 text-yellow-500 flex-shrink-0 mt-0.5" />
+                      <AlertTriangle className="w-5 h-5 text-warning flex-shrink-0 mt-0.5" />
                       <div>
-                        <p className="font-medium text-yellow-600 dark:text-yellow-400">
+                        <p className="font-medium text-warning">
                           Recommended for HIPAA Compliance
                         </p>
                         <p className="text-sm text-muted-foreground mt-1">
@@ -298,34 +292,36 @@ export function SecuritySettingsView() {
                     </div>
                   </div>
                 )}
+
+                {twoFactorEnabled && (
+                  <Button 
+                    variant="outline" 
+                    onClick={() => toast.info('Regenerate backup codes coming soon')}
+                    className="w-full"
+                  >
+                    <RefreshCw className="w-4 h-4 mr-2" />
+                    Regenerate Backup Codes
+                  </Button>
+                )}
               </>
-            ) : (
-              <div className="space-y-4">
-                <div className="p-4 bg-muted rounded-lg text-center">
-                  <div className="w-32 h-32 bg-background mx-auto mb-4 rounded-lg flex items-center justify-center border">
-                    <p className="text-xs text-muted-foreground">QR Code Placeholder</p>
-                  </div>
-                  <p className="text-sm text-muted-foreground">
-                    Scan this QR code with your authenticator app
-                  </p>
-                </div>
-                <div className="space-y-2">
-                  <Label>Enter verification code</Label>
-                  <Input placeholder="000000" maxLength={6} />
-                </div>
-                <div className="flex gap-2">
-                  <Button variant="outline" onClick={() => setShowSetup2FA(false)} className="flex-1">
-                    Cancel
-                  </Button>
-                  <Button onClick={complete2FASetup} className="flex-1">
-                    Verify & Enable
-                  </Button>
-                </div>
-              </div>
             )}
           </CardContent>
         </Card>
       </div>
+
+      {/* 2FA Setup Dialog */}
+      <TwoFactorSetup 
+        open={showSetup2FA} 
+        onOpenChange={setShowSetup2FA}
+        onComplete={refetchStatus}
+      />
+
+      {/* Disable 2FA Dialog */}
+      <DisableTwoFactorDialog
+        open={showDisable2FA}
+        onOpenChange={setShowDisable2FA}
+        onDisabled={refetchStatus}
+      />
 
       {/* Session Timeout */}
       <Card>
