@@ -6,11 +6,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
-import { Stethoscope, Loader2, ArrowLeft, Play } from 'lucide-react';
+import { Stethoscope, Loader2, ArrowLeft, Play, Check } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
-type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset-sent';
+type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset-sent' | 'update-password' | 'password-updated';
 
 export default function Auth() {
   const { user, loading, signIn, signUp } = useAuth();
@@ -24,6 +24,7 @@ export default function Auth() {
   const [formData, setFormData] = useState({
     email: '',
     password: '',
+    confirmPassword: '',
     fullName: '',
     country: 'US' as Country,
   });
@@ -33,13 +34,65 @@ export default function Auth() {
     navigate('/app');
   };
 
-  // Sync mode with URL param changes
+  // Sync mode with URL param changes and detect password recovery
   useEffect(() => {
     const modeParam = searchParams.get('mode');
     if (modeParam === 'signup') {
       setMode('signup');
     }
+
+    // Listen for password recovery event
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setMode('update-password');
+      }
+    });
+
+    return () => subscription.unsubscribe();
   }, [searchParams]);
+
+  const handleUpdatePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    
+    if (formData.password !== formData.confirmPassword) {
+      toast({
+        title: 'Passwords do not match',
+        description: 'Please make sure your passwords match.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    if (formData.password.length < 6) {
+      toast({
+        title: 'Password too short',
+        description: 'Password must be at least 6 characters.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const { error } = await supabase.auth.updateUser({ password: formData.password });
+      
+      if (error) {
+        toast({
+          title: 'Error',
+          description: error.message,
+          variant: 'destructive',
+        });
+      } else {
+        setMode('password-updated');
+        toast({
+          title: 'Password Updated',
+          description: 'Your password has been successfully updated.',
+        });
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -130,6 +183,81 @@ export default function Auth() {
       setIsSubmitting(false);
     }
   };
+
+  // Password updated confirmation
+  if (mode === 'password-updated') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background p-4">
+        <div className="w-full max-w-md space-y-8 animate-fade-in text-center">
+          <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
+            <Check className="w-8 h-8 text-primary-foreground" />
+          </div>
+          <h1 className="text-2xl font-bold text-foreground">Password Updated!</h1>
+          <p className="text-muted-foreground">
+            Your password has been successfully changed. You can now sign in with your new password.
+          </p>
+          <Button variant="medical" onClick={() => setMode('signin')} className="mt-4">
+            Continue to Sign In
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  // Update password form (after clicking email link)
+  if (mode === 'update-password') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background p-4">
+        <div className="w-full max-w-md space-y-8 animate-fade-in">
+          <div className="text-center">
+            <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
+              <Stethoscope className="w-8 h-8 text-primary-foreground" />
+            </div>
+            <h1 className="text-2xl font-bold text-foreground">Set New Password</h1>
+            <p className="text-muted-foreground mt-2">
+              Enter your new password below
+            </p>
+          </div>
+
+          <form onSubmit={handleUpdatePassword} className="bg-card border border-border rounded-xl p-6 shadow-card space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="new-password">New Password</Label>
+              <Input
+                id="new-password"
+                type="password"
+                value={formData.password}
+                onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                placeholder="••••••••"
+                required
+                minLength={6}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="confirm-password">Confirm New Password</Label>
+              <Input
+                id="confirm-password"
+                type="password"
+                value={formData.confirmPassword}
+                onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
+                placeholder="••••••••"
+                required
+                minLength={6}
+              />
+            </div>
+
+            <Button type="submit" variant="medical" className="w-full" disabled={isSubmitting}>
+              {isSubmitting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                'Update Password'
+              )}
+            </Button>
+          </form>
+        </div>
+      </div>
+    );
+  }
 
   // Reset sent confirmation
   if (mode === 'reset-sent') {
