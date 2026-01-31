@@ -1,208 +1,213 @@
 
-# EDI 837P File Export Implementation Plan
+# Comprehensive Billing Enhancement Plan
 
 ## Overview
-Add the capability to generate EDI 837P (Professional Claim) files from existing claims data for electronic submission to clearinghouses. The 837P is the HIPAA-mandated standard format for submitting professional healthcare claims electronically.
+This plan covers five major billing enhancements to complete the revenue cycle management functionality:
 
-## Current State Analysis
-The project already has:
-- **Claims table** with full lifecycle tracking (draft, submitted, pending, paid, denied, appealed)
-- **Patient insurance table** with member ID, group number, payer info, subscriber details
-- **Payers table** with electronic_payer_id field (designed for clearinghouse routing)
-- **Superbills** with ICD-10 diagnosis codes and CPT procedure codes
-- **Practices table** with NPI and Tax ID
-- **CMS-1500 PDF generator** utility that can serve as reference for data mapping
+1. **Batch Eligibility Verification** - Pre-appointment insurance verification for multiple patients
+2. **Denial Analytics Dashboard** - Track rejection trends, reasons, and appeal success rates
+3. **Patient Billing Statements** - Generate statements for patient responsibility balances
+4. **A/R Aging Report** - Dedicated view for tracking unpaid claims by aging bucket
+5. **ERA/835 Import** - Parse Electronic Remittance Advice files for automated payment posting
 
-## Implementation Components
+---
 
-### 1. EDI 837P Generator Utility
-Create `src/utils/edi837Generator.ts` - a utility that constructs valid X12 837P formatted files.
+## Current State
 
-**Key EDI Segments to implement:**
-- **ISA** - Interchange Control Header (sender/receiver IDs, control numbers)
-- **GS** - Functional Group Header (application sender/receiver codes)
-- **ST** - Transaction Set Header (837 identifier)
-- **BHT** - Beginning of Hierarchical Transaction
-- **NM1** - Name segments (billing provider, subscriber, patient)
-- **N3/N4** - Address segments
-- **DMG** - Demographic information
-- **SBR** - Subscriber information
-- **CLM** - Claim information (claim ID, total charge, facility code)
-- **HI** - Health Care Diagnosis Codes
-- **LX** - Service Line Number
-- **SV1** - Professional Service (CPT code, charge, units)
-- **DTP** - Date/Time Period
-- **SE** - Transaction Set Trailer
-- **GE** - Functional Group Trailer
-- **IEA** - Interchange Control Trailer
+The system already has:
+- Claims table with full lifecycle tracking (draft, submitted, pending, paid, denied, appealed)
+- Claim payments table for recording insurance and patient payments
+- Patient insurance table with member ID, group number, payer info
+- Single-patient eligibility verification (mock implementation in EligibilityCheckView)
+- Basic billing dashboard with simulated aging buckets and payer mix
+- EDI 837P export capability for electronic claims submission
 
-**Data structure input:**
-```text
-EDI837ClaimData
-├── Interchange Control Data
-│   ├── senderId
-│   ├── receiverId (clearinghouse ID)
-│   └── controlNumber
-├── Submitter Information
-│   ├── name, NPI, taxId
-│   └── address, phone
-├── Receiver (Payer) Information
-│   ├── payerName, electronicPayerId
-│   └── address
-├── Billing Provider
-│   ├── practiceName, NPI, taxId
-│   └── address, phone
-├── Subscriber (Insurance Holder)
-│   ├── name, memberId, groupNumber
-│   ├── address, dateOfBirth
-│   └── relationshipCode
-├── Patient (if different from subscriber)
-│   ├── name, dateOfBirth, gender
-│   └── address
-├── Claim Details
-│   ├── claimId, totalCharge
-│   ├── serviceDate, placeOfService
-│   └── frequencyCode
-├── Diagnosis Codes (up to 12)
-│   └── Array of ICD-10 codes
-└── Service Lines
-    ├── CPT code, modifier
-    ├── charge, units
-    └── diagnosis pointers
+---
+
+## Implementation Details
+
+### 1. Batch Eligibility Verification
+
+**New File: `src/components/medical/BatchEligibilityView.tsx`**
+
+Features:
+- Select patients by upcoming appointment date range
+- Filter by payer or appointment type
+- "Check All" button to verify multiple patients in sequence
+- Progress indicator during batch processing
+- Results table showing status (Active/Inactive/Error) for each patient
+- Export verification results to CSV
+- Visual indicators for patients with coverage issues
+
+The verification will use the existing `verify-eligibility` edge function, calling it sequentially for each selected patient and aggregating results.
+
+---
+
+### 2. Denial Analytics Dashboard
+
+**New File: `src/components/medical/DenialAnalyticsView.tsx`**
+
+Features:
+- KPI cards: Total denials, denial rate (%), average days to appeal, appeal success rate
+- Denial trend chart (line chart by month)
+- Denial reasons breakdown (pie chart showing top reasons)
+- Denials by payer (bar chart showing which payers deny most often)
+- Actionable denied claims list with "Start Appeal" button
+- Appeal tracking with outcome logging
+
+**Database Enhancement:**
+Add `denial_code` and `appealed_at` columns to the claims table to track denial categories and appeal dates.
+
+---
+
+### 3. Patient Billing Statements
+
+**New Files:**
+- `src/components/medical/PatientStatementsView.tsx` - UI for generating statements
+- `src/utils/statementGenerator.ts` - PDF generation utility
+
+Features:
+- Select patients with outstanding balances
+- Generate individual or batch statements
+- Statement includes: patient info, service date, charges, insurance payments, adjustments, patient responsibility
+- Print-ready PDF format
+- Email statement option (placeholder for future integration)
+- Track statement generation history
+
+**Statement Layout:**
+- Practice header with logo/address
+- Patient demographics and account number
+- Itemized services table
+- Payment summary (total charges, insurance paid, adjustments, balance due)
+- Payment instructions and due date
+
+---
+
+### 4. A/R Aging Report
+
+**New File: `src/components/medical/ARAgingReportView.tsx`**
+
+Features:
+- Aging buckets: Current (0-30), 31-60, 61-90, 91-120, 120+ days
+- Drill-down capability to see claims in each bucket
+- Filter by payer, provider, date range
+- Summary totals and percentages per bucket
+- Export to Excel/CSV
+- Visual charts showing aging distribution
+- Comparison to previous period
+
+This enhances the existing aging tab in BillingDashboardView with a dedicated, detailed view.
+
+---
+
+### 5. ERA/835 Import
+
+**New Files:**
+- `src/components/medical/ERAImportView.tsx` - Upload and parse ERA files
+- `src/utils/era835Parser.ts` - Parser for X12 835 format
+
+Features:
+- File upload for .835 or .edi files
+- Parse and display remittance data in readable format
+- Match payments to existing claims by claim number
+- Show matched vs unmatched payments
+- One-click "Post All Payments" to record payments
+- Handle adjustments, denials, and partial payments
+- Audit trail of ERA imports
+
+**835 Segments to Parse:**
+- BPR - Financial information (check/EFT amount, date)
+- TRN - Trace number
+- N1 - Payer and payee info
+- CLP - Claim payment information
+- SVC - Service line detail
+- CAS - Claim adjustment codes
+
+---
+
+## Files to Create
+
+| File | Purpose |
+|------|---------|
+| `src/components/medical/BatchEligibilityView.tsx` | Batch insurance verification UI |
+| `src/components/medical/DenialAnalyticsView.tsx` | Denial trends and analytics |
+| `src/components/medical/PatientStatementsView.tsx` | Statement generation UI |
+| `src/components/medical/ARAgingReportView.tsx` | Detailed aging report |
+| `src/components/medical/ERAImportView.tsx` | ERA file upload and processing |
+| `src/utils/statementGenerator.ts` | PDF statement generation |
+| `src/utils/era835Parser.ts` | X12 835 file parser |
+
+---
+
+## Files to Modify
+
+| File | Changes |
+|------|---------|
+| `src/types/medical.ts` | Add 5 new view types |
+| `src/components/medical/Sidebar.tsx` | Add navigation items in billing section |
+| `src/pages/Index.tsx` | Add route handlers for new views |
+
+---
+
+## Database Changes
+
+Add columns to the `claims` table:
+```sql
+ALTER TABLE claims ADD COLUMN denial_code text;
+ALTER TABLE claims ADD COLUMN appealed_at timestamp with time zone;
 ```
 
-### 2. Export Claims UI Component
-Create `src/components/medical/EDIExportView.tsx` for batch export functionality.
+---
 
-**Features:**
-- Select multiple claims for batch export
-- Filter by status (ready for submission = finalized claims)
-- Validate claims before export (check required fields)
-- Generate single or batch 837P files
-- Download as `.edi` or `.x12` file
-- Option to export as structured JSON for debugging
+## Navigation Structure
 
-### 3. Claims View Integration
-Update `ClaimFormView.tsx` to add export button for individual claims.
-
-**Add to existing UI:**
-- "Export 837P" button for each claim with status "submitted" or ready
-- Pre-submission validation with error messages
-- Batch selection checkbox for multi-claim export
-
-### 4. Validation Service
-Create claim validation logic to ensure data completeness before 837P generation.
-
-**Required validations:**
-- Patient demographics complete (name, DOB, gender, address)
-- Insurance information present (member ID, payer)
-- Billing provider info (NPI, Tax ID required)
-- At least one diagnosis code
-- At least one service line with valid CPT
-- Dates in valid format
+New items in the Tools section (grouped logically):
+- **Billing** (existing)
+- **Batch Eligibility** (new)
+- **Claims** (existing)
+- **Denial Analytics** (new)
+- **A/R Aging** (new)
+- **Patient Statements** (new)
+- **ERA Import** (new)
+- **Payments** (existing)
 
 ---
 
-## Technical Details
+## User Workflows
 
-### EDI 837P File Structure
-The 837P follows X12 standard with specific segment ordering:
+**Batch Eligibility:**
+1. Navigate to Batch Eligibility
+2. Select date range for upcoming appointments
+3. Click "Verify All"
+4. Review results - address any inactive/error patients before visits
 
-```text
-ISA*00*          *00*          *ZZ*SENDER...    *IEA*1*000000001~
-  GS*HC*SENDER*RECEIVER*20260131*1200*1*X*005010X222A1~
-    ST*837*0001*005010X222A1~
-      BHT*0019*00*CLAIMID*20260131*1200*CH~
-      NM1*41*2*BILLING PROVIDER NAME*****XX*1234567890~
-      PER*IC*CONTACT NAME*TE*5551234567~
-      NM1*40*2*PAYER NAME*****PI*PAYERID~
-      HL*1**20*1~  (Billing Provider Level)
-      HL*2*1*22*1~ (Subscriber Level)
-      SBR*P*18*GROUPNUM******MC~
-      NM1*IL*1*LASTNAME*FIRSTNAME****MI*MEMBERID~
-      N3*123 MAIN ST~
-      N4*CITY*ST*12345~
-      DMG*D8*19800101*M~
-      HL*3*2*23*0~ (Patient Level - if different from subscriber)
-      CLM*CLAIMID*150*****11:B:1*Y*A*Y~
-      HI*ABK:J069~  (Diagnosis)
-      LX*1~
-      SV1*HC:99213*95*UN*1***1~
-      DTP*472*D8*20260115~
-    SE*XX*0001~
-  GE*1*1~
-IEA*1*000000001~
-```
+**Denial Management:**
+1. Navigate to Denial Analytics
+2. Review denial rate and top reasons
+3. Click on specific denial to view claim details
+4. File appeal with corrected information
+5. Track appeal outcome
 
-### New Files to Create
+**Patient Statements:**
+1. Navigate to Patient Statements
+2. Filter for patients with balances over threshold
+3. Select patients for statement generation
+4. Generate and download/print statements
+5. Mail or email to patients
 
-1. **src/utils/edi837Generator.ts**
-   - `generateEDI837P(claims: EDI837ClaimData[]): string`
-   - `validateClaimForEDI(claim): ValidationResult`
-   - `formatEDISegment(...elements): string`
-   - `generateControlNumbers(): ControlNumbers`
-
-2. **src/components/medical/EDIExportView.tsx**
-   - Batch claim selection UI
-   - Validation results display
-   - Export button with file download
-   - Export history/log
-
-3. **src/types/edi.ts**
-   - TypeScript interfaces for EDI data structures
-
-### Files to Modify
-
-1. **src/components/medical/ClaimFormView.tsx**
-   - Add "Export EDI" button to claim actions
-   - Add validation status indicator
-
-2. **src/components/medical/Sidebar.tsx**
-   - Add "EDI Export" navigation item under Billing section
-
-3. **src/types/medical.ts**
-   - Add 'edi-export' to ViewType union
-
-4. **src/pages/Index.tsx**
-   - Add EDIExportView route handler
-
-### Export Options
-
-The generator will support multiple output formats:
-1. **Standard 837P (.edi)** - Raw X12 format for clearinghouse upload
-2. **JSON Export** - Structured data for API-based clearinghouse integration
-3. **CSV Summary** - Human-readable summary for records
+**ERA Processing:**
+1. Receive 835 file from clearinghouse
+2. Upload to ERA Import view
+3. Review parsed payments and matches
+4. Click "Post Payments" to auto-apply
+5. Review unmatched items for manual resolution
 
 ---
 
-## User Workflow
+## Technical Considerations
 
-1. Create claims from superbills (existing flow)
-2. Navigate to Billing → EDI Export
-3. Select claims ready for submission
-4. Click "Validate Selected" to check data completeness
-5. Fix any validation errors (missing NPI, patient address, etc.)
-6. Click "Generate 837P" to create the file
-7. Download the .edi file
-8. Upload to clearinghouse portal (external step)
-9. Mark claims as "submitted" in the system
-
----
-
-## Important Notes
-
-**Clearinghouse Requirements:**
-- Each clearinghouse has specific sender/receiver ID requirements
-- The electronic_payer_id in the payers table maps to the payer routing in the 837P
-- Control numbers must be unique per submission batch
-- Production use requires clearinghouse enrollment and testing
-
-**Compliance:**
-- 837P follows HIPAA X12 5010 standards
-- File format is 005010X222A1 (Professional Claims)
-- All PHI handling follows existing RLS security model
-
-**Limitations:**
-- This generates the file format only; actual submission requires clearinghouse account
-- No real-time status tracking (that would require clearinghouse API integration)
-- Initial implementation covers primary insurance claims only
+- ERA parser handles variable segment delimiters (commonly `~` for segments, `*` for elements)
+- Statement generator uses existing printUtils patterns
+- All views follow existing RLS security model (physician_id filtering)
+- Batch operations include progress feedback and error handling
+- Large data sets use pagination to maintain performance
