@@ -1,122 +1,185 @@
 
-# Authentication Enhancements Plan
+# Insurance Billing Enhancement Plan
 
-## Status: ✅ COMPLETED
+## Current State
+The EHR currently supports billing documentation (superbills, prior authorizations, ICD/CPT codes) but lacks the infrastructure to actually submit claims to insurance payers.
 
-All features have been implemented successfully.
+## Proposed Enhancements
 
----
+### Phase 1: Patient Insurance Data Management
+Add insurance information storage to enable proper billing workflows.
 
-## ✅ Priority 1: Legal Compliance Pages
+**Database Changes:**
+- Create `patient_insurance` table with fields:
+  - `payer_name`, `payer_id`, `member_id`, `group_number`
+  - `subscriber_name`, `subscriber_dob`, `relationship_to_patient`
+  - `plan_type` (HMO, PPO, Medicare, Medicaid)
+  - `effective_date`, `termination_date`
+  - `copay_amount`, `deductible_amount`
+  - `is_primary` (support for secondary insurance)
 
-### Terms of Service Page (`/terms`) — DONE
-- Created comprehensive page with HIPAA compliance notice
-- User responsibilities and professional use requirements
-- Limitation of liability and termination clauses
-
-### Privacy Policy Page (`/privacy`) — DONE
-- Data collection practices and PHI handling
-- Third-party sharing policies
-- Data retention policies
-- User rights (access, deletion, export)
-- HIPAA privacy notice
-
-**Files created:**
-- `src/pages/Terms.tsx`
-- `src/pages/Privacy.tsx`
-- Updated `src/App.tsx` with routes
+**UI Updates:**
+- Add "Insurance" tab to Patient Detail view
+- Insurance card capture/display
+- Support primary + secondary insurance
 
 ---
 
-## ✅ Priority 2: Account Management
+### Phase 2: CMS-1500 Form Generation
+Generate printable/faxable claim forms for practices not using electronic submission.
 
-### Email Change Feature — DONE
-- Added to Profile Settings with "Change" button
-- Sends verification email to new address
-- Uses `supabase.auth.updateUser({ email })`
-
-### Account Deletion — DONE
-- Added "Danger Zone" section to Security Settings
-- Confirmation dialog requiring "DELETE" text input
-- Edge function for secure cascading deletion
-- Deletes all user data (patients, notes, appointments, etc.)
-
-**Files modified:**
-- `src/components/medical/ProfileSettingsView.tsx`
-- `src/components/medical/SecuritySettingsView.tsx`
-- Created `supabase/functions/delete-account/index.ts`
+**Features:**
+- Generate CMS-1500 (HCFA) PDF from superbill data
+- Auto-populate from patient demographics + insurance
+- Include provider NPI, Tax ID from practice settings
+- Print-ready formatting
 
 ---
 
-## ✅ Priority 3: Enhanced Security Features
+### Phase 3: Insurance Eligibility Verification
+Verify patient coverage before appointments.
 
-### Password Strength Indicator — DONE
-- Real-time visual progress bar (weak/fair/good/strong/very strong)
-- Requirements checklist with icons
-- Color-coded feedback
-- Integrated into sign-up form
-
-**Component:** `src/components/auth/PasswordStrengthIndicator.tsx`
-
-### Login History — DONE
-- Database table `login_history` created
-- UI section in Security Settings
-- Tracks: login_success, login_failed, logout, password_reset, password_change
-- Stores user_agent and timestamp
-- RLS policies for user-only access
-
-**Files:**
-- `src/hooks/useLoginHistory.tsx`
-- Updated `src/components/medical/SecuritySettingsView.tsx`
-- Database migration for `login_history` table
+**Implementation:**
+- Create `verify-eligibility` edge function
+- Integration-ready structure (mock data initially)
+- Display eligibility status: active/inactive, copay, deductible remaining
+- Add eligibility check to check-in workflow
 
 ---
 
-## ✅ Priority 4: Passwordless Login (Magic Link)
+### Phase 4: Electronic Claims Preparation
+Structure data for clearinghouse submission (EDI 837P format-ready).
 
-### Magic Link Authentication — DONE
-- "Sign in with Email Link" button on auth page
-- Expandable email input form
-- Uses `supabase.auth.signInWithOtp({ email })`
-- Confirmation state after sending
-
-**Component:** `src/components/auth/MagicLinkButton.tsx`
-
----
-
-## Summary of Completed Work
-
-### New Files Created:
-1. `src/pages/Terms.tsx` - Terms of Service page
-2. `src/pages/Privacy.tsx` - Privacy Policy page
-3. `src/components/auth/PasswordStrengthIndicator.tsx` - Password strength meter
-4. `src/components/auth/MagicLinkButton.tsx` - Passwordless login button
-5. `src/hooks/useLoginHistory.tsx` - Login history hook
-6. `supabase/functions/delete-account/index.ts` - Account deletion edge function
-
-### Files Modified:
-1. `src/App.tsx` - Added /terms and /privacy routes
-2. `src/pages/Auth.tsx` - Integrated password strength and magic link
-3. `src/components/medical/ProfileSettingsView.tsx` - Added email change feature
-4. `src/components/medical/SecuritySettingsView.tsx` - Added login history and account deletion
-5. `supabase/config.toml` - Added delete-account function config
-
-### Database Changes:
-- Created `login_history` table with RLS policies
+**Features:**
+- Create `claims` table to track claim lifecycle
+- Generate claim data in structured JSON (837P-compatible fields)
+- Export options: JSON, CSV for clearinghouse import
+- Claim scrubbing: validate required fields before submission
 
 ---
 
-## All Authentication Features Now Available:
+### Phase 5: Remittance Tracking (ERA/EOB)
+Track payments and adjustments from payers.
 
-- ✅ Sign In / Sign Up with email
-- ✅ Google Sign-In (OAuth)
-- ✅ Magic Link (Passwordless)
-- ✅ Password Reset
-- ✅ Email Verification
-- ✅ Password Strength Indicator
-- ✅ Remember Me
-- ✅ Terms of Service acceptance
-- ✅ Email Change
-- ✅ Account Deletion
-- ✅ Login History Tracking
-- ✅ Legal Pages (Terms & Privacy)
+**Features:**
+- Create `claim_payments` table
+- Manual payment posting UI
+- Link payments to claims
+- Track adjustments, denials, patient responsibility
+- Reconciliation reports
+
+---
+
+### Phase 6: Payer Directory & Fee Schedules
+Manage contracted rates per payer.
+
+**Features:**
+- Create `payers` table (payer ID, name, address, phone)
+- Create `fee_schedules` table (CPT code, payer, contracted rate)
+- Auto-apply contracted rates on superbill creation
+- Expected vs actual reimbursement tracking
+
+---
+
+## Technical Implementation Details
+
+### New Database Tables
+
+```text
+patient_insurance
+├── id (UUID)
+├── patient_id (FK → patients)
+├── is_primary (boolean)
+├── payer_name (text)
+├── payer_id (text)
+├── member_id (text)
+├── group_number (text)
+├── subscriber_name (text)
+├── subscriber_dob (date)
+├── relationship_to_patient (self/spouse/child/other)
+├── plan_type (HMO/PPO/Medicare/Medicaid/Other)
+├── effective_date (date)
+├── termination_date (date, nullable)
+├── copay_amount (decimal)
+├── deductible_amount (decimal)
+└── created_at, updated_at
+
+claims
+├── id (UUID)
+├── superbill_id (FK → superbills)
+├── patient_id (FK → patients)
+├── insurance_id (FK → patient_insurance)
+├── claim_number (text)
+├── status (draft/submitted/pending/paid/denied/appealed)
+├── submitted_at (timestamp)
+├── total_billed (decimal)
+├── total_allowed (decimal)
+├── total_paid (decimal)
+├── patient_responsibility (decimal)
+├── denial_reason (text, nullable)
+├── era_data (JSONB)
+└── created_at, updated_at
+
+payers
+├── id (UUID)
+├── name (text)
+├── payer_id (text, industry ID)
+├── address, phone, fax
+├── electronic_payer_id (for clearinghouse)
+├── is_active (boolean)
+└── created_at, updated_at
+
+fee_schedules
+├── id (UUID)
+├── payer_id (FK → payers)
+├── cpt_code (text)
+├── description (text)
+├── contracted_rate (decimal)
+├── effective_date, termination_date
+└── created_at, updated_at
+```
+
+### New UI Components
+
+1. **PatientInsuranceView.tsx** - Manage patient insurance cards
+2. **CMS1500Generator.tsx** - Generate printable claim forms
+3. **EligibilityCheckView.tsx** - Verify insurance coverage
+4. **ClaimFormView.tsx** - Create/edit claims from superbills
+5. **PaymentPostingView.tsx** - Record payments and adjustments
+6. **PayerManagementView.tsx** - Manage payer directory
+7. **FeeScheduleView.tsx** - Manage contracted rates
+
+### New Edge Functions
+
+1. **verify-eligibility** - Check patient insurance status
+2. **generate-cms1500** - Generate PDF claim form
+3. **export-claims** - Export claims data for clearinghouse
+
+---
+
+## Implementation Priority
+
+| Phase | Feature | Complexity | HIPAA Impact |
+|-------|---------|------------|--------------|
+| 1 | Patient Insurance Data | Medium | High - Required for any billing |
+| 2 | CMS-1500 Forms | Medium | High - Paper backup for claims |
+| 3 | Eligibility Verification | Medium | Medium - Reduces denials |
+| 4 | Claims Preparation | High | High - Core billing workflow |
+| 5 | Remittance Tracking | Medium | Medium - Revenue tracking |
+| 6 | Payer/Fee Schedules | Low | Low - Optimization |
+
+---
+
+## Important Notes
+
+**Clearinghouse Integration:**
+Electronic claims submission to payers requires a clearinghouse (Availity, Change Healthcare, Trizetto, etc.). This plan prepares data in the correct format but actual submission would require:
+- Clearinghouse account and credentials
+- API integration or EDI file export
+- This is typically a paid service ($50-200/month for small practices)
+
+**HIPAA Compliance:**
+All new tables will have RLS policies restricting access to the physician/practice who owns the data.
+
+**Recommendation:**
+Start with Phase 1 (Patient Insurance) and Phase 2 (CMS-1500) as these provide immediate value for practices currently doing manual billing.
