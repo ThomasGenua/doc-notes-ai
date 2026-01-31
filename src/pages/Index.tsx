@@ -496,7 +496,7 @@ export default function Index() {
             className="h-7 text-xs"
             asChild
           >
-            <Link to="/auth" onClick={() => exitDemoMode()}>
+            <Link to="/auth?mode=signup" onClick={() => exitDemoMode()}>
               <LogIn className="w-3 h-3 mr-1" />
               Sign Up
             </Link>
