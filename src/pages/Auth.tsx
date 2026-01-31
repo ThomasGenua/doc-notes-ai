@@ -1,11 +1,12 @@
 import { useState, useEffect } from 'react';
-import { Navigate, Link, useSearchParams } from 'react-router-dom';
+import { Navigate, Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { useAuth, Country } from '@/hooks/useAuth';
+import { useDemoMode } from '@/hooks/useDemoMode';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
-import { Stethoscope, Loader2, ArrowLeft } from 'lucide-react';
+import { Stethoscope, Loader2, ArrowLeft, Play } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
@@ -13,6 +14,8 @@ type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset-sent';
 
 export default function Auth() {
   const { user, loading, signIn, signUp } = useAuth();
+  const { enterDemoMode } = useDemoMode();
+  const navigate = useNavigate();
   const { toast } = useToast();
   const [searchParams] = useSearchParams();
   const initialMode = searchParams.get('mode') === 'signup' ? 'signup' : 'signin';
@@ -24,6 +27,11 @@ export default function Auth() {
     fullName: '',
     country: 'US' as Country,
   });
+
+  const handleTryDemo = () => {
+    enterDemoMode();
+    navigate('/app');
+  };
 
   // Sync mode with URL param changes
   useEffect(() => {
@@ -321,6 +329,21 @@ export default function Auth() {
             {mode === 'signup' ? 'Sign In' : 'Sign Up'}
           </button>
         </p>
+
+        {/* Demo Mode Option */}
+        <div className="pt-4 border-t border-border">
+          <p className="text-center text-sm text-muted-foreground mb-3">
+            Want to explore without an account?
+          </p>
+          <Button 
+            variant="outline" 
+            className="w-full" 
+            onClick={handleTryDemo}
+          >
+            <Play className="w-4 h-4 mr-2" />
+            Try Live Demo
+          </Button>
+        </div>
       </div>
     </div>
   );
