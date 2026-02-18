@@ -8,9 +8,84 @@ interface RoleAccess {
   loading: boolean;
   hasRole: (role: string) => boolean;
   hasPermission: (permission: string) => boolean;
+  hasAnyPermission: (...perms: string[]) => boolean;
   isAdmin: boolean;
   isPhysician: boolean;
+  isNurse: boolean;
+  isMedicalAssistant: boolean;
+  isFrontDesk: boolean;
+  isBilling: boolean;
 }
+
+// Map sidebar/view items to required permissions
+export const VIEW_PERMISSIONS: Record<string, string[]> = {
+  // Main nav
+  dashboard: [],
+  worklist: [],
+  notifications: [],
+  chat: [],
+  appointments: ["view_appointments"],
+  "daily-schedule": ["view_appointments"],
+  telehealth: ["view_telehealth"],
+  "appointment-calendar": ["view_appointments"],
+  tasks: ["view_tasks"],
+  notes: ["view_notes"],
+  patients: ["view_patients"],
+  "care-gaps": ["view_patients"],
+  prescriptions: ["view_prescriptions"],
+  "medication-favorites": ["edit_prescriptions"],
+  labs: ["view_labs"],
+  "lab-orders": ["view_labs"],
+  vitals: ["view_vitals"],
+  immunizations: ["view_immunizations"],
+  documents: ["view_documents"],
+
+  // Tools
+  "provider-messages": [],
+  "patient-feedback": ["manage_practice"],
+  "consent-forms": ["view_patients"],
+  "billing-dashboard": ["manage_billing"],
+  "batch-eligibility": ["manage_billing"],
+  "claims-management": ["manage_billing"],
+  "denial-analytics": ["manage_billing"],
+  "ar-aging": ["manage_billing"],
+  "patient-statements": ["manage_billing"],
+  "era-import": ["manage_billing"],
+  "payment-posting": ["manage_billing"],
+  "edi-export": ["manage_billing"],
+  "payer-management": ["manage_billing"],
+  "fee-schedules": ["manage_billing"],
+  "eligibility-check": ["manage_billing"],
+  superbills: ["manage_billing"],
+  claims: ["manage_billing"],
+  "staff-schedule": ["manage_staff"],
+  "compliance-tracker": ["manage_staff"],
+  "reminder-settings": ["manage_reminders"],
+  "appointment-reminders": ["manage_reminders"],
+  "role-management": ["manage_roles"],
+  "risk-stratification": ["view_patients"],
+  "quality-measures": ["view_reports"],
+  "disease-registry": ["view_patients"],
+  "prior-auth": ["view_prescriptions"],
+  "med-reconciliation": ["view_prescriptions"],
+  "voice-notes": ["edit_notes"],
+  "patient-education": ["view_patients"],
+  "portal-messages": ["view_patients"],
+  "message-templates": ["manage_templates"],
+  reports: ["view_reports"],
+  practice: ["manage_practice"],
+  analytics: ["view_analytics"],
+  "data-export": ["view_reports"],
+  calculators: [],
+  "code-lookup": [],
+  "drug-interactions": [],
+  "referral-letter": ["view_patients"],
+  templates: ["manage_templates"],
+  waitlist: ["view_appointments"],
+  "security-settings": ["admin_settings"],
+  "audit-log": ["view_audit_log"],
+  settings: [],
+};
 
 export function useRoleAccess(): RoleAccess {
   const { user } = useAuth();
@@ -49,10 +124,14 @@ export function useRoleAccess(): RoleAccess {
         setPermissions(uniquePerms);
       } else {
         // Default: treat authenticated users as physicians (backward compatibility)
-        setPermissions([
-          "view_patients", "edit_patients", "view_notes", "edit_notes",
-          "delete_notes", "manage_billing", "view_audit_log",
-        ]);
+        const { data: rolePerms } = await supabase
+          .from("role_permissions")
+          .select("permission")
+          .eq("role", "physician");
+        
+        const uniquePerms = [...new Set(rolePerms?.map(p => p.permission) || [])];
+        // Add manage_roles and admin_settings for users with no role (owner/initial user)
+        setPermissions([...uniquePerms, "manage_roles", "admin_settings", "manage_staff", "manage_practice", "view_audit_log"]);
       }
       
       setLoading(false);
@@ -61,13 +140,21 @@ export function useRoleAccess(): RoleAccess {
     fetchAccess();
   }, [user]);
 
+  const hasPermission = (permission: string) => permissions.includes(permission);
+  const hasAnyPermission = (...perms: string[]) => perms.some(p => permissions.includes(p));
+
   return {
     roles,
     permissions,
     loading,
     hasRole: (role: string) => roles.includes(role),
-    hasPermission: (permission: string) => permissions.includes(permission),
+    hasPermission,
+    hasAnyPermission,
     isAdmin: roles.includes("admin"),
     isPhysician: roles.includes("physician") || roles.length === 0, // default
+    isNurse: roles.includes("nurse"),
+    isMedicalAssistant: roles.includes("medical_assistant"),
+    isFrontDesk: roles.includes("front_desk"),
+    isBilling: roles.includes("billing"),
   };
 }

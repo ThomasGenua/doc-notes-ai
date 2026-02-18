@@ -26,12 +26,22 @@ interface RolePermission {
   permission: string;
 }
 
-const ALL_ROLES = ["admin", "physician", "nurse", "billing", "front_desk"];
+const ALL_ROLES = ["admin", "physician", "nurse", "medical_assistant", "front_desk", "billing"];
 const ALL_PERMISSIONS = [
   "view_patients", "edit_patients", "delete_patients",
   "view_notes", "edit_notes", "delete_notes",
-  "manage_billing", "admin_settings", "manage_roles",
-  "view_audit_log", "manage_staff",
+  "view_appointments", "edit_appointments",
+  "view_labs", "edit_labs",
+  "view_prescriptions", "edit_prescriptions",
+  "view_vitals", "edit_vitals",
+  "view_immunizations", "edit_immunizations",
+  "view_documents", "edit_documents",
+  "view_tasks", "edit_tasks",
+  "view_reports", "view_analytics",
+  "view_telehealth", "view_audit_log",
+  "manage_billing", "manage_staff", "manage_roles",
+  "manage_practice", "manage_templates", "manage_reminders",
+  "admin_settings",
 ];
 
 export function RoleManagementView() {

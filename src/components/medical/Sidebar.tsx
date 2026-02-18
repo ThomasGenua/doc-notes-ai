@@ -48,6 +48,7 @@ import { ViewType } from "@/types/medical";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
 import { useTheme } from "next-themes";
+import { useRoleAccess, VIEW_PERMISSIONS } from "@/hooks/useRoleAccess";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -62,9 +63,17 @@ interface SidebarProps {
 export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: SidebarProps) {
   const { user, signOut } = useAuth();
   const { theme, setTheme } = useTheme();
+  const { permissions, loading: rolesLoading } = useRoleAccess();
   const [mobileOpen, setMobileOpen] = useState(false);
   const isToolsView = (view: ViewType) => toolsNavItems.some(item => item.id === view);
   const [toolsExpanded, setToolsExpanded] = useState(isToolsView(currentView));
+
+  // Filter nav items by user permissions
+  const canAccessView = (viewId: string) => {
+    const requiredPerms = VIEW_PERMISSIONS[viewId];
+    if (!requiredPerms || requiredPerms.length === 0) return true;
+    return requiredPerms.some(p => permissions.includes(p));
+  };
 
   useEffect(() => {
     if (isToolsView(currentView)) {
@@ -140,6 +149,9 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "audit-log" as ViewType, label: "Audit Log", icon: FileText },
   ];
 
+  const filteredMainNavItems = mainNavItems.filter(item => canAccessView(item.id));
+  const filteredToolsNavItems = toolsNavItems.filter(item => canAccessView(item.id));
+
   const isActiveView = (itemId: ViewType) => {
     if (currentView === itemId) return true;
     if (currentView === "note-detail" && itemId === "notes") return true;
@@ -189,7 +201,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
       <ScrollArea className="flex-1 p-3 md:p-4">
         <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2 px-4">Main</p>
         <ul className="space-y-1 mb-4">
-          {mainNavItems.map((item) => (
+          {filteredMainNavItems.map((item) => (
             <li key={item.id}>
               <button
                 onClick={() => handleNavClick(item.id)}
@@ -214,7 +226,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
           </CollapsibleTrigger>
           <CollapsibleContent>
             <ul className="space-y-1 mt-2">
-              {toolsNavItems.map((item) => (
+              {filteredToolsNavItems.map((item) => (
                 <li key={item.id}>
                   <button
                     onClick={() => handleNavClick(item.id)}
