@@ -93,6 +93,15 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "clinical-decision-support": [],
   "order-sets": ["view_prescriptions"],
   "fhir-export": ["view_reports"],
+  "referral-tracking": ["view_patients"],
+  "claim-scrubber": ["manage_billing"],
+  "care-plans": ["view_patients"],
+  "mips-dashboard": ["view_analytics"],
+  "incident-reports": ["manage_practice"],
+  "payment-plans": ["manage_billing"],
+  "recall-management": ["view_appointments"],
+  "audit-analytics": ["view_audit_log"],
+  "medication-timeline": ["view_prescriptions"],
 };
 
 export function useRoleAccess(): RoleAccess {

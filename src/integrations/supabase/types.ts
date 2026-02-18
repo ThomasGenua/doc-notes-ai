@@ -287,6 +287,60 @@ export type Database = {
           },
         ]
       }
+      care_plans: {
+        Row: {
+          created_at: string
+          diagnosis: string | null
+          goals: Json
+          icd_code: string | null
+          id: string
+          interventions: Json
+          notes: string | null
+          patient_id: string | null
+          patient_name: string
+          physician_id: string
+          start_date: string | null
+          status: string | null
+          target_date: string | null
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          diagnosis?: string | null
+          goals?: Json
+          icd_code?: string | null
+          id?: string
+          interventions?: Json
+          notes?: string | null
+          patient_id?: string | null
+          patient_name: string
+          physician_id: string
+          start_date?: string | null
+          status?: string | null
+          target_date?: string | null
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          diagnosis?: string | null
+          goals?: Json
+          icd_code?: string | null
+          id?: string
+          interventions?: Json
+          notes?: string | null
+          patient_id?: string | null
+          patient_name?: string
+          physician_id?: string
+          start_date?: string | null
+          status?: string | null
+          target_date?: string | null
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       chat_conversations: {
         Row: {
           created_at: string
@@ -847,6 +901,72 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      incident_reports: {
+        Row: {
+          category: string
+          contributing_factors: string | null
+          created_at: string
+          description: string
+          follow_up_actions: string | null
+          id: string
+          immediate_actions: string | null
+          incident_date: string
+          location: string | null
+          patient_id: string | null
+          patient_name: string | null
+          physician_id: string
+          reported_by: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          root_cause: string | null
+          severity: string
+          status: string | null
+          updated_at: string
+        }
+        Insert: {
+          category?: string
+          contributing_factors?: string | null
+          created_at?: string
+          description: string
+          follow_up_actions?: string | null
+          id?: string
+          immediate_actions?: string | null
+          incident_date: string
+          location?: string | null
+          patient_id?: string | null
+          patient_name?: string | null
+          physician_id: string
+          reported_by?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          root_cause?: string | null
+          severity?: string
+          status?: string | null
+          updated_at?: string
+        }
+        Update: {
+          category?: string
+          contributing_factors?: string | null
+          created_at?: string
+          description?: string
+          follow_up_actions?: string | null
+          id?: string
+          immediate_actions?: string | null
+          incident_date?: string
+          location?: string | null
+          patient_id?: string | null
+          patient_name?: string | null
+          physician_id?: string
+          reported_by?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          root_cause?: string | null
+          severity?: string
+          status?: string | null
+          updated_at?: string
+        }
+        Relationships: []
       }
       intake_forms: {
         Row: {
@@ -1932,6 +2052,60 @@ export type Database = {
         }
         Relationships: []
       }
+      payment_plans: {
+        Row: {
+          created_at: string
+          id: string
+          installments_paid: number | null
+          monthly_amount: number
+          next_payment_date: string | null
+          notes: string | null
+          num_installments: number
+          patient_id: string | null
+          patient_name: string
+          physician_id: string
+          remaining_balance: number
+          start_date: string
+          status: string | null
+          total_amount: number
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          installments_paid?: number | null
+          monthly_amount: number
+          next_payment_date?: string | null
+          notes?: string | null
+          num_installments: number
+          patient_id?: string | null
+          patient_name: string
+          physician_id: string
+          remaining_balance: number
+          start_date: string
+          status?: string | null
+          total_amount: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          installments_paid?: number | null
+          monthly_amount?: number
+          next_payment_date?: string | null
+          notes?: string | null
+          num_installments?: number
+          patient_id?: string | null
+          patient_name?: string
+          physician_id?: string
+          remaining_balance?: number
+          start_date?: string
+          status?: string | null
+          total_amount?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       pinned_patients: {
         Row: {
           id: string
@@ -2414,6 +2588,114 @@ export type Database = {
           rvu_work?: number | null
           visit_date?: string
           visit_duration_minutes?: number | null
+        }
+        Relationships: []
+      }
+      recall_list: {
+        Row: {
+          attempts: number | null
+          contact_method: string | null
+          created_at: string
+          due_date: string
+          id: string
+          last_contact_date: string | null
+          last_visit_date: string | null
+          notes: string | null
+          patient_id: string | null
+          patient_name: string
+          physician_id: string
+          recall_type: string
+          status: string | null
+          updated_at: string
+        }
+        Insert: {
+          attempts?: number | null
+          contact_method?: string | null
+          created_at?: string
+          due_date: string
+          id?: string
+          last_contact_date?: string | null
+          last_visit_date?: string | null
+          notes?: string | null
+          patient_id?: string | null
+          patient_name: string
+          physician_id: string
+          recall_type?: string
+          status?: string | null
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number | null
+          contact_method?: string | null
+          created_at?: string
+          due_date?: string
+          id?: string
+          last_contact_date?: string | null
+          last_visit_date?: string | null
+          notes?: string | null
+          patient_id?: string | null
+          patient_name?: string
+          physician_id?: string
+          recall_type?: string
+          status?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      referrals: {
+        Row: {
+          created_at: string
+          icd_code: string | null
+          id: string
+          notes: string | null
+          outcome: string | null
+          patient_id: string | null
+          patient_name: string
+          physician_id: string
+          reason: string
+          referring_provider: string | null
+          scheduled_date: string | null
+          specialist_name: string
+          specialty: string
+          status: string | null
+          updated_at: string
+          urgency: string | null
+        }
+        Insert: {
+          created_at?: string
+          icd_code?: string | null
+          id?: string
+          notes?: string | null
+          outcome?: string | null
+          patient_id?: string | null
+          patient_name: string
+          physician_id: string
+          reason: string
+          referring_provider?: string | null
+          scheduled_date?: string | null
+          specialist_name: string
+          specialty: string
+          status?: string | null
+          updated_at?: string
+          urgency?: string | null
+        }
+        Update: {
+          created_at?: string
+          icd_code?: string | null
+          id?: string
+          notes?: string | null
+          outcome?: string | null
+          patient_id?: string | null
+          patient_name?: string
+          physician_id?: string
+          reason?: string
+          referring_provider?: string | null
+          scheduled_date?: string | null
+          specialist_name?: string
+          specialty?: string
+          status?: string | null
+          updated_at?: string
+          urgency?: string | null
         }
         Relationships: []
       }

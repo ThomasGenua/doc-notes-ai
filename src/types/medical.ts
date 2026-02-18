@@ -282,4 +282,13 @@ export type ViewType =
   | 'form-builder'
   | 'clinical-decision-support'
   | 'order-sets'
-  | 'fhir-export';
+  | 'fhir-export'
+  | 'referral-tracking'
+  | 'claim-scrubber'
+  | 'care-plans'
+  | 'mips-dashboard'
+  | 'incident-reports'
+  | 'payment-plans'
+  | 'recall-management'
+  | 'audit-analytics'
+  | 'medication-timeline';
