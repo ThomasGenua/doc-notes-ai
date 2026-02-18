@@ -44,7 +44,9 @@ import {
   Monitor,
   Package,
   PenTool,
-  FileSignature as ConsentIcon
+  FileSignature as ConsentIcon,
+  ShieldAlert,
+  Share2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ViewType } from "@/types/medical";
@@ -153,6 +155,9 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "provider-productivity" as ViewType, label: "Productivity", icon: BarChart3 },
     { id: "inventory" as ViewType, label: "Inventory", icon: Package },
     { id: "form-builder" as ViewType, label: "Form Builder", icon: PenTool },
+    { id: "clinical-decision-support" as ViewType, label: "CDS Alerts", icon: ShieldAlert },
+    { id: "order-sets" as ViewType, label: "Order Sets", icon: ClipboardList },
+    { id: "fhir-export" as ViewType, label: "FHIR Export", icon: Share2 },
     { id: "security-settings" as ViewType, label: "Security", icon: Shield },
     { id: "audit-log" as ViewType, label: "Audit Log", icon: FileText },
   ];

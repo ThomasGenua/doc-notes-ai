@@ -1327,6 +1327,45 @@ export type Database = {
         }
         Relationships: []
       }
+      order_sets: {
+        Row: {
+          created_at: string
+          description: string | null
+          diagnosis: string | null
+          icd_code: string | null
+          id: string
+          is_active: boolean | null
+          name: string
+          orders: Json
+          physician_id: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          description?: string | null
+          diagnosis?: string | null
+          icd_code?: string | null
+          id?: string
+          is_active?: boolean | null
+          name: string
+          orders?: Json
+          physician_id: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          description?: string | null
+          diagnosis?: string | null
+          icd_code?: string | null
+          id?: string
+          is_active?: boolean | null
+          name?: string
+          orders?: Json
+          physician_id?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       patient_documents: {
         Row: {
           category: string | null
