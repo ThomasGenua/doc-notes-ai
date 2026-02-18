@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { 
   MessageSquare, 
   FileText, 
@@ -63,7 +63,14 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
   const { user, signOut } = useAuth();
   const { theme, setTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [toolsExpanded, setToolsExpanded] = useState(false);
+  const isToolsView = (view: ViewType) => toolsNavItems.some(item => item.id === view);
+  const [toolsExpanded, setToolsExpanded] = useState(isToolsView(currentView));
+
+  useEffect(() => {
+    if (isToolsView(currentView)) {
+      setToolsExpanded(true);
+    }
+  }, [currentView]);
 
   const mainNavItems = [
     { id: "dashboard" as ViewType, label: "Dashboard", icon: LayoutDashboard },
