@@ -784,6 +784,45 @@ export type Database = {
         }
         Relationships: []
       }
+      disease_flowsheets: {
+        Row: {
+          condition_type: string
+          created_at: string
+          id: string
+          metrics: Json
+          notes: string | null
+          patient_id: string | null
+          patient_name: string
+          physician_id: string
+          recorded_date: string
+          updated_at: string
+        }
+        Insert: {
+          condition_type?: string
+          created_at?: string
+          id?: string
+          metrics?: Json
+          notes?: string | null
+          patient_id?: string | null
+          patient_name: string
+          physician_id: string
+          recorded_date?: string
+          updated_at?: string
+        }
+        Update: {
+          condition_type?: string
+          created_at?: string
+          id?: string
+          metrics?: Json
+          notes?: string | null
+          patient_id?: string | null
+          patient_name?: string
+          physician_id?: string
+          recorded_date?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       fee_schedules: {
         Row: {
           contracted_rate: number
@@ -2470,6 +2509,57 @@ export type Database = {
           two_factor_secret?: string | null
           updated_at?: string
           user_id?: string
+        }
+        Relationships: []
+      }
+      provider_credentials: {
+        Row: {
+          created_at: string
+          credential_name: string
+          credential_number: string | null
+          credential_type: string
+          document_url: string | null
+          expiration_date: string | null
+          id: string
+          issue_date: string | null
+          issuing_body: string | null
+          notes: string | null
+          physician_id: string
+          reminder_days: number | null
+          status: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          credential_name: string
+          credential_number?: string | null
+          credential_type: string
+          document_url?: string | null
+          expiration_date?: string | null
+          id?: string
+          issue_date?: string | null
+          issuing_body?: string | null
+          notes?: string | null
+          physician_id: string
+          reminder_days?: number | null
+          status?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          credential_name?: string
+          credential_number?: string | null
+          credential_type?: string
+          document_url?: string | null
+          expiration_date?: string | null
+          id?: string
+          issue_date?: string | null
+          issuing_body?: string | null
+          notes?: string | null
+          physician_id?: string
+          reminder_days?: number | null
+          status?: string | null
+          updated_at?: string
         }
         Relationships: []
       }

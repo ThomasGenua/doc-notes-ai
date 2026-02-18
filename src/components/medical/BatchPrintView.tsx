@@ -1,0 +1,174 @@
+import { useState, useEffect } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
+import { toast } from "sonner";
+import { Printer, FileText } from "lucide-react";
+import { format } from "date-fns";
+
+type DocType = "superbills" | "prescriptions" | "lab_results" | "referrals";
+
+export function BatchPrintView() {
+  const { user } = useAuth();
+  const [docType, setDocType] = useState<DocType>("prescriptions");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [documents, setDocuments] = useState<any[]>([]);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [loading, setLoading] = useState(false);
+
+  const fetchDocuments = async () => {
+    if (!user) return;
+    setLoading(true);
+    setSelected(new Set());
+
+    let query: any;
+    switch (docType) {
+      case "prescriptions":
+        query = supabase.from("prescriptions").select("id, patient_name, medication_name, dosage, created_at").eq("physician_id", user.id);
+        if (dateFrom) query = query.gte("created_at", dateFrom);
+        if (dateTo) query = query.lte("created_at", dateTo + "T23:59:59");
+        break;
+      case "lab_results":
+        query = supabase.from("lab_results").select("id, patient_name, test_name, test_date, value, unit").eq("physician_id", user.id);
+        if (dateFrom) query = query.gte("test_date", dateFrom);
+        if (dateTo) query = query.lte("test_date", dateTo);
+        break;
+      case "referrals":
+        query = supabase.from("referrals").select("id, patient_name, specialist_name, specialty, created_at").eq("physician_id", user.id);
+        if (dateFrom) query = query.gte("created_at", dateFrom);
+        if (dateTo) query = query.lte("created_at", dateTo + "T23:59:59");
+        break;
+      default:
+        query = supabase.from("prescriptions").select("id, patient_name, medication_name, dosage, created_at").eq("physician_id", user.id);
+    }
+
+    const { data } = await query.order("created_at", { ascending: false }).limit(100);
+    if (data) setDocuments(data);
+    setLoading(false);
+  };
+
+  useEffect(() => { if (user) fetchDocuments(); }, [user, docType]);
+
+  const toggleSelect = (id: string) => {
+    setSelected(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
+
+  const selectAll = () => {
+    if (selected.size === documents.length) setSelected(new Set());
+    else setSelected(new Set(documents.map(d => d.id)));
+  };
+
+  const handlePrint = () => {
+    const selectedDocs = documents.filter(d => selected.has(d.id));
+    if (selectedDocs.length === 0) { toast.error("No documents selected"); return; }
+
+    const win = window.open("", "_blank");
+    if (!win) return;
+
+    let html = `<html><head><style>body{font-family:sans-serif;padding:20px} .doc{page-break-after:always;margin-bottom:40px;border-bottom:1px solid #ccc;padding-bottom:20px} table{width:100%;border-collapse:collapse} td,th{padding:8px;border:1px solid #ddd;text-align:left}</style></head><body>`;
+    selectedDocs.forEach(doc => {
+      html += `<div class="doc"><h2>${docType.replace("_", " ").toUpperCase()}</h2><table>`;
+      Object.entries(doc).forEach(([k, v]) => {
+        if (k !== "id") html += `<tr><th>${k.replace(/_/g, " ")}</th><td>${v || "—"}</td></tr>`;
+      });
+      html += `</table></div>`;
+    });
+    html += `</body></html>`;
+
+    win.document.write(html);
+    win.document.close();
+    win.print();
+    toast.success(`Printing ${selectedDocs.length} document(s)`);
+  };
+
+  const getDisplayField = (doc: any) => {
+    if (docType === "prescriptions") return `${doc.medication_name} ${doc.dosage}`;
+    if (docType === "lab_results") return `${doc.test_name}: ${doc.value || "—"} ${doc.unit || ""}`;
+    if (docType === "referrals") return `${doc.specialist_name} (${doc.specialty})`;
+    return doc.id;
+  };
+
+  return (
+    <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
+          <Printer className="w-6 h-6 text-primary" /> Batch Document Printing
+        </h1>
+        <p className="text-muted-foreground">Select and print multiple documents at once</p>
+      </div>
+
+      <Card>
+        <CardHeader><CardTitle>Filters</CardTitle></CardHeader>
+        <CardContent className="flex gap-4 flex-wrap items-end">
+          <div>
+            <Label>Document Type</Label>
+            <Select value={docType} onValueChange={v => setDocType(v as DocType)}>
+              <SelectTrigger className="w-48"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="prescriptions">Prescriptions</SelectItem>
+                <SelectItem value="lab_results">Lab Results</SelectItem>
+                <SelectItem value="referrals">Referral Letters</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div><Label>From</Label><Input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} /></div>
+          <div><Label>To</Label><Input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} /></div>
+          <Button variant="outline" onClick={fetchDocuments}>Apply</Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <CardTitle>Documents ({documents.length})</CardTitle>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={selectAll}>
+                {selected.size === documents.length ? "Deselect All" : "Select All"}
+              </Button>
+              <Button size="sm" onClick={handlePrint} disabled={selected.size === 0}>
+                <Printer className="w-4 h-4 mr-2" /> Print Selected ({selected.size})
+              </Button>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {loading ? <p className="text-muted-foreground">Loading...</p> : documents.length === 0 ? (
+            <p className="text-muted-foreground">No documents found.</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-10"></TableHead>
+                  <TableHead>Patient</TableHead>
+                  <TableHead>Details</TableHead>
+                  <TableHead>Date</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {documents.map(doc => (
+                  <TableRow key={doc.id} className="cursor-pointer" onClick={() => toggleSelect(doc.id)}>
+                    <TableCell><Checkbox checked={selected.has(doc.id)} /></TableCell>
+                    <TableCell className="font-medium">{doc.patient_name}</TableCell>
+                    <TableCell>{getDisplayField(doc)}</TableCell>
+                    <TableCell>{format(new Date(doc.created_at || doc.test_date), "MM/dd/yyyy")}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

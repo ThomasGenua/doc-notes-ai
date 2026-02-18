@@ -93,6 +93,15 @@ import { PaymentPlanView } from "@/components/medical/PaymentPlanView";
 import { RecallManagementView } from "@/components/medical/RecallManagementView";
 import { AuditAnalyticsView } from "@/components/medical/AuditAnalyticsView";
 import { MedicationTimelineView } from "@/components/medical/MedicationTimelineView";
+import { DiseaseFlowsheetsView } from "@/components/medical/DiseaseFlowsheetsView";
+import { AutoAVSView } from "@/components/medical/AutoAVSView";
+import { PopulationHealthView } from "@/components/medical/PopulationHealthView";
+import { DemographicsAnalyticsView } from "@/components/medical/DemographicsAnalyticsView";
+import { CredentialingTrackerView } from "@/components/medical/CredentialingTrackerView";
+import { MultiLocationView } from "@/components/medical/MultiLocationView";
+import { BatchPrintView } from "@/components/medical/BatchPrintView";
+import { HL7LabInterfaceView } from "@/components/medical/HL7LabInterfaceView";
+import { CCDAImportView } from "@/components/medical/CCDAImportView";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
@@ -813,6 +822,15 @@ export default function Index() {
         {currentView === "recall-management" && <RecallManagementView />}
         {currentView === "audit-analytics" && <AuditAnalyticsView />}
         {currentView === "medication-timeline" && <MedicationTimelineView />}
+        {currentView === "disease-flowsheets" && <DiseaseFlowsheetsView />}
+        {currentView === "auto-avs" && <AutoAVSView />}
+        {currentView === "population-health" && <PopulationHealthView />}
+        {currentView === "demographics-analytics" && <DemographicsAnalyticsView />}
+        {currentView === "credentialing" && <CredentialingTrackerView />}
+        {currentView === "multi-location" && <MultiLocationView />}
+        {currentView === "batch-print" && <BatchPrintView />}
+        {currentView === "hl7-lab-interface" && <HL7LabInterfaceView />}
+        {currentView === "ccda-import" && <CCDAImportView />}
       </main>
       <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />
       <SessionTimeoutWarning

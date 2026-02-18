@@ -102,6 +102,15 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "recall-management": ["view_appointments"],
   "audit-analytics": ["view_audit_log"],
   "medication-timeline": ["view_prescriptions"],
+  "disease-flowsheets": ["view_patients"],
+  "auto-avs": ["view_notes"],
+  "population-health": ["view_analytics"],
+  "demographics-analytics": ["view_analytics"],
+  "credentialing": ["manage_practice"],
+  "multi-location": ["manage_practice"],
+  "batch-print": ["view_reports"],
+  "hl7-lab-interface": ["view_labs"],
+  "ccda-import": ["view_patients"],
 };
 
 export function useRoleAccess(): RoleAccess {
