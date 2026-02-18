@@ -653,6 +653,83 @@ export type Database = {
           },
         ]
       }
+      custom_form_submissions: {
+        Row: {
+          created_at: string
+          form_id: string | null
+          id: string
+          patient_id: string | null
+          patient_name: string | null
+          physician_id: string
+          responses: Json
+          submitted_at: string
+        }
+        Insert: {
+          created_at?: string
+          form_id?: string | null
+          id?: string
+          patient_id?: string | null
+          patient_name?: string | null
+          physician_id: string
+          responses?: Json
+          submitted_at?: string
+        }
+        Update: {
+          created_at?: string
+          form_id?: string | null
+          id?: string
+          patient_id?: string | null
+          patient_name?: string | null
+          physician_id?: string
+          responses?: Json
+          submitted_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "custom_form_submissions_form_id_fkey"
+            columns: ["form_id"]
+            isOneToOne: false
+            referencedRelation: "custom_forms"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      custom_forms: {
+        Row: {
+          category: string | null
+          created_at: string
+          description: string | null
+          fields: Json
+          form_name: string
+          id: string
+          is_active: boolean | null
+          physician_id: string
+          updated_at: string
+        }
+        Insert: {
+          category?: string | null
+          created_at?: string
+          description?: string | null
+          fields?: Json
+          form_name: string
+          id?: string
+          is_active?: boolean | null
+          physician_id: string
+          updated_at?: string
+        }
+        Update: {
+          category?: string | null
+          created_at?: string
+          description?: string | null
+          fields?: Json
+          form_name?: string
+          id?: string
+          is_active?: boolean | null
+          physician_id?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       fee_schedules: {
         Row: {
           contracted_rate: number
@@ -858,6 +935,107 @@ export type Database = {
             columns: ["patient_id"]
             isOneToOne: false
             referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      inventory_items: {
+        Row: {
+          category: string
+          cost_per_unit: number | null
+          created_at: string
+          current_quantity: number
+          expiration_date: string | null
+          id: string
+          item_name: string
+          location: string | null
+          lot_number: string | null
+          notes: string | null
+          physician_id: string
+          reorder_level: number | null
+          sku: string | null
+          supplier: string | null
+          unit: string | null
+          updated_at: string
+        }
+        Insert: {
+          category?: string
+          cost_per_unit?: number | null
+          created_at?: string
+          current_quantity?: number
+          expiration_date?: string | null
+          id?: string
+          item_name: string
+          location?: string | null
+          lot_number?: string | null
+          notes?: string | null
+          physician_id: string
+          reorder_level?: number | null
+          sku?: string | null
+          supplier?: string | null
+          unit?: string | null
+          updated_at?: string
+        }
+        Update: {
+          category?: string
+          cost_per_unit?: number | null
+          created_at?: string
+          current_quantity?: number
+          expiration_date?: string | null
+          id?: string
+          item_name?: string
+          location?: string | null
+          lot_number?: string | null
+          notes?: string | null
+          physician_id?: string
+          reorder_level?: number | null
+          sku?: string | null
+          supplier?: string | null
+          unit?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      inventory_transactions: {
+        Row: {
+          created_at: string
+          id: string
+          item_id: string | null
+          notes: string | null
+          patient_id: string | null
+          patient_name: string | null
+          physician_id: string
+          quantity: number
+          transaction_type: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          item_id?: string | null
+          notes?: string | null
+          patient_id?: string | null
+          patient_name?: string | null
+          physician_id: string
+          quantity: number
+          transaction_type?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          item_id?: string | null
+          notes?: string | null
+          patient_id?: string | null
+          patient_name?: string | null
+          physician_id?: string
+          quantity?: number
+          transaction_type?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "inventory_transactions_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "inventory_items"
             referencedColumns: ["id"]
           },
         ]
@@ -2148,6 +2326,57 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      provider_productivity: {
+        Row: {
+          appointment_id: string | null
+          charge_amount: number | null
+          cpt_code: string | null
+          created_at: string
+          id: string
+          patient_id: string | null
+          patient_name: string | null
+          physician_id: string
+          rvu_malpractice: number | null
+          rvu_practice: number | null
+          rvu_total: number | null
+          rvu_work: number | null
+          visit_date: string
+          visit_duration_minutes: number | null
+        }
+        Insert: {
+          appointment_id?: string | null
+          charge_amount?: number | null
+          cpt_code?: string | null
+          created_at?: string
+          id?: string
+          patient_id?: string | null
+          patient_name?: string | null
+          physician_id: string
+          rvu_malpractice?: number | null
+          rvu_practice?: number | null
+          rvu_total?: number | null
+          rvu_work?: number | null
+          visit_date: string
+          visit_duration_minutes?: number | null
+        }
+        Update: {
+          appointment_id?: string | null
+          charge_amount?: number | null
+          cpt_code?: string | null
+          created_at?: string
+          id?: string
+          patient_id?: string | null
+          patient_name?: string | null
+          physician_id?: string
+          rvu_malpractice?: number | null
+          rvu_practice?: number | null
+          rvu_total?: number | null
+          rvu_work?: number | null
+          visit_date?: string
+          visit_duration_minutes?: number | null
+        }
+        Relationships: []
       }
       role_permissions: {
         Row: {

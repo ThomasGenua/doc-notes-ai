@@ -76,6 +76,11 @@ import { ARAgingReportView } from "@/components/medical/ARAgingReportView";
 import { ERAImportView } from "@/components/medical/ERAImportView";
 import { AppointmentRemindersView } from "@/components/medical/AppointmentRemindersView";
 import { RoleManagementView } from "@/components/medical/RoleManagementView";
+import { PediatricGrowthChartsView } from "@/components/medical/PediatricGrowthChartsView";
+import { CheckInKioskView } from "@/components/medical/CheckInKioskView";
+import { ProviderProductivityView } from "@/components/medical/ProviderProductivityView";
+import { InventoryManagementView } from "@/components/medical/InventoryManagementView";
+import { FormBuilderView } from "@/components/medical/FormBuilderView";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
@@ -762,6 +767,21 @@ export default function Index() {
         )}
         {currentView === "role-management" && (
           <RoleManagementView />
+        )}
+        {currentView === "growth-charts" && (
+          <PediatricGrowthChartsView />
+        )}
+        {currentView === "check-in-kiosk" && (
+          <CheckInKioskView />
+        )}
+        {currentView === "provider-productivity" && (
+          <ProviderProductivityView />
+        )}
+        {currentView === "inventory" && (
+          <InventoryManagementView />
+        )}
+        {currentView === "form-builder" && (
+          <FormBuilderView />
         )}
       </main>
       <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />
