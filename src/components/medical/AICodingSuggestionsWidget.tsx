@@ -1,0 +1,145 @@
+import { useState } from "react";
+import { Brain, Loader2, Copy, Check } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useToast } from "@/hooks/use-toast";
+import { supabase } from "@/integrations/supabase/client";
+
+interface CodeSuggestion {
+  code: string;
+  description: string;
+  confidence: string;
+  rationale: string;
+}
+
+interface AICodingSuggestionsWidgetProps {
+  noteText: string;
+  chiefComplaint: string;
+  diagnosis?: string;
+}
+
+export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis }: AICodingSuggestionsWidgetProps) {
+  const { toast } = useToast();
+  const [icd10Codes, setIcd10Codes] = useState<CodeSuggestion[]>([]);
+  const [cptCodes, setCptCodes] = useState<CodeSuggestion[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+
+  const fetchSuggestions = async () => {
+    if (!noteText.trim()) {
+      toast({ title: "No notes", description: "Add clinical notes before requesting suggestions.", variant: "destructive" });
+      return;
+    }
+    setLoading(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("ai-coding-suggestions", {
+        body: { noteText, chiefComplaint, diagnosis },
+      });
+      if (error) throw error;
+      setIcd10Codes(data.icd10_codes || []);
+      setCptCodes(data.cpt_codes || []);
+      setLoaded(true);
+    } catch (e: any) {
+      toast({ title: "Error", description: e.message || "Failed to get suggestions.", variant: "destructive" });
+    }
+    setLoading(false);
+  };
+
+  const copyCode = (code: string) => {
+    navigator.clipboard.writeText(code);
+    setCopiedCode(code);
+    setTimeout(() => setCopiedCode(null), 2000);
+    toast({ title: "Copied", description: `${code} copied to clipboard.` });
+  };
+
+  const confidenceBadge = (confidence: string) => {
+    const variants: Record<string, "default" | "secondary" | "outline"> = {
+      high: "default", medium: "secondary", low: "outline",
+    };
+    return <Badge variant={variants[confidence] || "outline"}>{confidence}</Badge>;
+  };
+
+  if (!loaded && !loading) {
+    return (
+      <Button variant="outline" onClick={fetchSuggestions} className="w-full gap-2">
+        <Brain className="w-4 h-4" />
+        Suggest ICD-10 / CPT Codes
+      </Button>
+    );
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-8 gap-2">
+        <Loader2 className="w-5 h-5 animate-spin text-primary" />
+        <span className="text-muted-foreground">Analyzing clinical note...</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h3 className="font-medium flex items-center gap-2 text-foreground">
+          <Brain className="w-4 h-4 text-primary" />
+          AI Coding Suggestions
+        </h3>
+        <Button variant="ghost" size="sm" onClick={fetchSuggestions}>
+          Refresh
+        </Button>
+      </div>
+
+      {icd10Codes.length > 0 && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm">ICD-10-CM Codes</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {icd10Codes.map((code, i) => (
+              <div key={i} className="flex items-start justify-between p-2 rounded-lg bg-muted/50 gap-2">
+                <div className="flex-1">
+                  <div className="flex items-center gap-2">
+                    <code className="font-mono font-semibold text-primary">{code.code}</code>
+                    {confidenceBadge(code.confidence)}
+                  </div>
+                  <p className="text-sm text-foreground">{code.description}</p>
+                  <p className="text-xs text-muted-foreground mt-1">{code.rationale}</p>
+                </div>
+                <Button variant="ghost" size="icon" onClick={() => copyCode(code.code)} className="shrink-0">
+                  {copiedCode === code.code ? <Check className="w-3 h-3 text-green-500" /> : <Copy className="w-3 h-3" />}
+                </Button>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {cptCodes.length > 0 && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm">CPT Codes</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {cptCodes.map((code, i) => (
+              <div key={i} className="flex items-start justify-between p-2 rounded-lg bg-muted/50 gap-2">
+                <div className="flex-1">
+                  <div className="flex items-center gap-2">
+                    <code className="font-mono font-semibold text-primary">{code.code}</code>
+                    {confidenceBadge(code.confidence)}
+                  </div>
+                  <p className="text-sm text-foreground">{code.description}</p>
+                  <p className="text-xs text-muted-foreground mt-1">{code.rationale}</p>
+                </div>
+                <Button variant="ghost" size="icon" onClick={() => copyCode(code.code)} className="shrink-0">
+                  {copiedCode === code.code ? <Check className="w-3 h-3 text-green-500" /> : <Copy className="w-3 h-3" />}
+                </Button>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}

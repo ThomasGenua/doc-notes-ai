@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
-import { Heart, Calendar, FileText, MessageSquare, Pill, TestTube, LogOut, ClipboardList, User } from 'lucide-react';
+import { Heart, Calendar, FileText, MessageSquare, Pill, TestTube, LogOut, ClipboardList, User, CalendarPlus, DollarSign } from 'lucide-react';
 import PatientPortalDashboard from '@/components/portal/PatientPortalDashboard';
 import PatientPortalMessages from '@/components/portal/PatientPortalMessages';
 import PatientPortalAppointments from '@/components/portal/PatientPortalAppointments';
@@ -16,6 +16,8 @@ import PatientPortalLabResults from '@/components/portal/PatientPortalLabResults
 import PatientPortalMedications from '@/components/portal/PatientPortalMedications';
 import PatientPortalHealthSummary from '@/components/portal/PatientPortalHealthSummary';
 import PatientIntakeForms from '@/components/portal/PatientIntakeForms';
+import PatientSelfScheduling from '@/components/portal/PatientSelfScheduling';
+import PatientPayments from '@/components/portal/PatientPayments';
 
 export default function PatientPortal() {
   const { user, loading, signIn, signOut } = useAuth();
@@ -227,7 +229,7 @@ export default function PatientPortal() {
       {/* Main Content */}
       <main className="container mx-auto px-4 py-6">
         <Tabs defaultValue="dashboard" className="space-y-6">
-          <TabsList className="grid w-full grid-cols-7 lg:w-auto lg:inline-grid">
+          <TabsList className="grid w-full grid-cols-9 lg:w-auto lg:inline-grid">
             <TabsTrigger value="dashboard" className="gap-2">
               <FileText className="w-4 h-4" />
               <span className="hidden sm:inline">Dashboard</span>
@@ -235,6 +237,10 @@ export default function PatientPortal() {
             <TabsTrigger value="appointments" className="gap-2">
               <Calendar className="w-4 h-4" />
               <span className="hidden sm:inline">Appointments</span>
+            </TabsTrigger>
+            <TabsTrigger value="schedule" className="gap-2">
+              <CalendarPlus className="w-4 h-4" />
+              <span className="hidden sm:inline">Schedule</span>
             </TabsTrigger>
             <TabsTrigger value="medications" className="gap-2">
               <Pill className="w-4 h-4" />
@@ -251,6 +257,10 @@ export default function PatientPortal() {
             <TabsTrigger value="forms" className="gap-2">
               <ClipboardList className="w-4 h-4" />
               <span className="hidden sm:inline">Forms</span>
+            </TabsTrigger>
+            <TabsTrigger value="payments" className="gap-2">
+              <DollarSign className="w-4 h-4" />
+              <span className="hidden sm:inline">Payments</span>
             </TabsTrigger>
             <TabsTrigger value="messages" className="gap-2">
               <MessageSquare className="w-4 h-4" />
@@ -278,8 +288,16 @@ export default function PatientPortal() {
             <PatientPortalHealthSummary patient={patientData} />
           </TabsContent>
 
+          <TabsContent value="schedule">
+            <PatientSelfScheduling patientId={patientData?.id} patientName={`${patientData?.first_name} ${patientData?.last_name}`} />
+          </TabsContent>
+
           <TabsContent value="forms">
             <PatientIntakeForms patientId={patientData?.id} />
+          </TabsContent>
+
+          <TabsContent value="payments">
+            <PatientPayments patientId={patientData?.id} />
           </TabsContent>
 
           <TabsContent value="messages">

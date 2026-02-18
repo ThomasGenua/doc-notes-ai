@@ -12,6 +12,7 @@ import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { printContent } from "@/utils/printUtils";
 import { NoteToTaskDialog } from "./NoteToTaskDialog";
 import { TreatmentSuggestionsWidget } from "./TreatmentSuggestionsWidget";
+import { AICodingSuggestionsWidget } from "./AICodingSuggestionsWidget";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -529,6 +530,15 @@ ${formData.notes}`
                 />
               </CollapsibleContent>
             </Collapsible>
+          )}
+
+          {/* AI Coding Suggestions */}
+          {!isNew && note && formData.notes && (
+            <AICodingSuggestionsWidget
+              noteText={formData.notes}
+              chiefComplaint={formData.chiefComplaint}
+              diagnosis={note.diagnosis}
+            />
           )}
 
           {/* Timestamps */}

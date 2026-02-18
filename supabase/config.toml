@@ -32,3 +32,9 @@ verify_jwt = false
 
 [functions.verify-eligibility]
 verify_jwt = false
+
+[functions.send-reminder]
+verify_jwt = false
+
+[functions.ai-coding-suggestions]
+verify_jwt = false
