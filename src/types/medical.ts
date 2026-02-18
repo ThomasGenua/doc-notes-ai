@@ -272,4 +272,6 @@ export type ViewType =
   | 'denial-analytics'
   | 'patient-statements'
   | 'ar-aging'
-  | 'era-import';
+  | 'era-import'
+  | 'appointment-reminders'
+  | 'role-management';

@@ -74,6 +74,8 @@ import { DenialAnalyticsView } from "@/components/medical/DenialAnalyticsView";
 import { PatientStatementsView } from "@/components/medical/PatientStatementsView";
 import { ARAgingReportView } from "@/components/medical/ARAgingReportView";
 import { ERAImportView } from "@/components/medical/ERAImportView";
+import { AppointmentRemindersView } from "@/components/medical/AppointmentRemindersView";
+import { RoleManagementView } from "@/components/medical/RoleManagementView";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
@@ -754,6 +756,12 @@ export default function Index() {
         )}
         {currentView === "era-import" && (
           <ERAImportView />
+        )}
+        {currentView === "appointment-reminders" && (
+          <AppointmentRemindersView />
+        )}
+        {currentView === "role-management" && (
+          <RoleManagementView />
         )}
       </main>
       <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />

@@ -115,6 +115,8 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "staff-schedule" as ViewType, label: "Staff Schedule", icon: Calendar },
     { id: "compliance-tracker" as ViewType, label: "Compliance", icon: Shield },
     { id: "reminder-settings" as ViewType, label: "Reminders", icon: Bell },
+    { id: "appointment-reminders" as ViewType, label: "Reminder Queue", icon: Bell },
+    { id: "role-management" as ViewType, label: "Role Management", icon: Shield },
     { id: "risk-stratification" as ViewType, label: "Risk Scores", icon: TrendingUp },
     { id: "quality-measures" as ViewType, label: "Quality Measures", icon: BarChart3 },
     { id: "disease-registry" as ViewType, label: "Disease Registry", icon: Activity },
