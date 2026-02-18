@@ -85,6 +85,11 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "security-settings": ["admin_settings"],
   "audit-log": ["view_audit_log"],
   settings: [],
+  "growth-charts": ["view_vitals"],
+  "check-in-kiosk": ["view_appointments"],
+  "provider-productivity": ["view_analytics"],
+  inventory: ["manage_practice"],
+  "form-builder": ["manage_templates"],
 };
 
 export function useRoleAccess(): RoleAccess {

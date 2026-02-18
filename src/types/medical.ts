@@ -274,4 +274,9 @@ export type ViewType =
   | 'ar-aging'
   | 'era-import'
   | 'appointment-reminders'
-  | 'role-management';
+  | 'role-management'
+  | 'growth-charts'
+  | 'check-in-kiosk'
+  | 'provider-productivity'
+  | 'inventory'
+  | 'form-builder';

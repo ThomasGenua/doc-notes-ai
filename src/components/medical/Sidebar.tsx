@@ -41,6 +41,9 @@ import {
   ChevronRight,
   Star,
   Brain,
+  Monitor,
+  Package,
+  PenTool,
   FileSignature as ConsentIcon
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -99,6 +102,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "labs" as ViewType, label: "Lab Results", icon: FlaskConical },
     { id: "lab-orders" as ViewType, label: "Lab Orders", icon: FlaskConical },
     { id: "vitals" as ViewType, label: "Vitals", icon: Activity },
+    { id: "growth-charts" as ViewType, label: "Growth Charts", icon: TrendingUp },
     { id: "immunizations" as ViewType, label: "Immunizations", icon: Syringe },
     { id: "documents" as ViewType, label: "Documents", icon: FolderOpen },
   ];
@@ -145,6 +149,10 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "referral-letter" as ViewType, label: "Referral Letters", icon: FileSignature },
     { id: "templates" as ViewType, label: "Note Templates", icon: FileText },
     { id: "waitlist" as ViewType, label: "Waitlist", icon: Calendar },
+    { id: "check-in-kiosk" as ViewType, label: "Check-In Kiosk", icon: Monitor },
+    { id: "provider-productivity" as ViewType, label: "Productivity", icon: BarChart3 },
+    { id: "inventory" as ViewType, label: "Inventory", icon: Package },
+    { id: "form-builder" as ViewType, label: "Form Builder", icon: PenTool },
     { id: "security-settings" as ViewType, label: "Security", icon: Shield },
     { id: "audit-log" as ViewType, label: "Audit Log", icon: FileText },
   ];
