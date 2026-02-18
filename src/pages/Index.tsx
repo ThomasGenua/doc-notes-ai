@@ -84,6 +84,15 @@ import { FormBuilderView } from "@/components/medical/FormBuilderView";
 import { ClinicalDecisionSupportView } from "@/components/medical/ClinicalDecisionSupportView";
 import { OrderSetsView } from "@/components/medical/OrderSetsView";
 import { FHIRExportView } from "@/components/medical/FHIRExportView";
+import { ReferralTrackingView } from "@/components/medical/ReferralTrackingView";
+import { ClaimScrubberView } from "@/components/medical/ClaimScrubberView";
+import { CarePlanBuilderView } from "@/components/medical/CarePlanBuilderView";
+import { MIPSDashboardView } from "@/components/medical/MIPSDashboardView";
+import { IncidentReportingView } from "@/components/medical/IncidentReportingView";
+import { PaymentPlanView } from "@/components/medical/PaymentPlanView";
+import { RecallManagementView } from "@/components/medical/RecallManagementView";
+import { AuditAnalyticsView } from "@/components/medical/AuditAnalyticsView";
+import { MedicationTimelineView } from "@/components/medical/MedicationTimelineView";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
@@ -795,6 +804,15 @@ export default function Index() {
         {currentView === "fhir-export" && (
           <FHIRExportView />
         )}
+        {currentView === "referral-tracking" && <ReferralTrackingView />}
+        {currentView === "claim-scrubber" && <ClaimScrubberView />}
+        {currentView === "care-plans" && <CarePlanBuilderView />}
+        {currentView === "mips-dashboard" && <MIPSDashboardView />}
+        {currentView === "incident-reports" && <IncidentReportingView />}
+        {currentView === "payment-plans" && <PaymentPlanView />}
+        {currentView === "recall-management" && <RecallManagementView />}
+        {currentView === "audit-analytics" && <AuditAnalyticsView />}
+        {currentView === "medication-timeline" && <MedicationTimelineView />}
       </main>
       <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />
       <SessionTimeoutWarning

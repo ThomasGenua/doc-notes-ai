@@ -1,0 +1,161 @@
+import { useState, useEffect } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
+import { BarChart3, Activity, FileText, Clock } from "lucide-react";
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } from "recharts";
+import { format, subDays, startOfDay, getHours } from "date-fns";
+
+const PIE_COLORS = ["hsl(var(--primary))", "hsl(var(--chart-2))", "hsl(var(--chart-3))", "hsl(var(--chart-4))", "hsl(var(--chart-5))"];
+
+export function AuditAnalyticsView() {
+  const { user } = useAuth();
+  const [logs, setLogs] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!user) return;
+    const fetch = async () => {
+      const { data } = await supabase.from("audit_logs").select("*")
+        .eq("physician_id", user.id).order("created_at", { ascending: false }).limit(1000);
+      setLogs(data || []);
+      setLoading(false);
+    };
+    fetch();
+  }, [user]);
+
+  // Action distribution
+  const actionCounts = logs.reduce((a, l) => { a[l.action] = (a[l.action] || 0) + 1; return a; }, {} as Record<string, number>);
+  const actionData = Object.entries(actionCounts).map(([name, value]) => ({ name, value }));
+
+  // Table activity
+  const tableCounts = logs.reduce((a, l) => { a[l.table_name] = (a[l.table_name] || 0) + 1; return a; }, {} as Record<string, number>);
+  const tableData = Object.entries(tableCounts).sort((a, b) => (b[1] as number) - (a[1] as number)).slice(0, 10).map(([name, value]) => ({ name, value: value as number }));
+
+  // Activity by hour
+  const hourCounts = new Array(24).fill(0);
+  logs.forEach(l => { hourCounts[getHours(new Date(l.created_at))]++; });
+  const hourData = hourCounts.map((count, hour) => ({ hour: `${hour}:00`, count }));
+
+  // Daily activity (last 30 days)
+  const dailyCounts: Record<string, number> = {};
+  for (let i = 29; i >= 0; i--) {
+    const day = format(subDays(new Date(), i), "MMM d");
+    dailyCounts[day] = 0;
+  }
+  logs.forEach(l => {
+    const day = format(new Date(l.created_at), "MMM d");
+    if (dailyCounts[day] !== undefined) dailyCounts[day]++;
+  });
+  const dailyData = Object.entries(dailyCounts).map(([date, count]) => ({ date, count }));
+
+  // Most modified records
+  const recordCounts = logs.filter(l => l.record_id).reduce((a, l) => {
+    const key = `${l.table_name}/${l.record_id?.substring(0, 8)}`;
+    a[key] = (a[key] || 0) + 1;
+    return a;
+  }, {} as Record<string, number>);
+  const topRecords = Object.entries(recordCounts).sort((a, b) => (b[1] as number) - (a[1] as number)).slice(0, 5);
+
+  if (loading) return <div className="flex-1 flex items-center justify-center text-muted-foreground">Loading analytics...</div>;
+
+  return (
+    <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-foreground flex items-center gap-2"><BarChart3 className="w-6 h-6 text-primary" />Audit Analytics</h1>
+        <p className="text-muted-foreground">Activity insights from {logs.length} audit log entries</p>
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-foreground">{logs.length}</p><p className="text-xs text-muted-foreground">Total Events</p></CardContent></Card>
+        <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-foreground">{Object.keys(tableCounts).length}</p><p className="text-xs text-muted-foreground">Tables Modified</p></CardContent></Card>
+        <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-foreground">{actionCounts["create"] || 0}</p><p className="text-xs text-muted-foreground">Creates</p></CardContent></Card>
+        <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-foreground">{actionCounts["delete"] || 0}</p><p className="text-xs text-muted-foreground">Deletes</p></CardContent></Card>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {/* Daily Activity */}
+        <Card>
+          <CardHeader><CardTitle className="text-sm flex items-center gap-2"><Activity className="w-4 h-4" />Daily Activity (30 days)</CardTitle></CardHeader>
+          <CardContent>
+            <ResponsiveContainer width="100%" height={200}>
+              <AreaChart data={dailyData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                <XAxis dataKey="date" tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} interval={6} />
+                <YAxis tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }} />
+                <Tooltip />
+                <Area type="monotone" dataKey="count" fill="hsl(var(--primary))" fillOpacity={0.2} stroke="hsl(var(--primary))" />
+              </AreaChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+
+        {/* Action Distribution */}
+        <Card>
+          <CardHeader><CardTitle className="text-sm flex items-center gap-2"><FileText className="w-4 h-4" />Action Distribution</CardTitle></CardHeader>
+          <CardContent>
+            {actionData.length > 0 ? (
+              <ResponsiveContainer width="100%" height={200}>
+                <PieChart>
+                  <Pie data={actionData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={70} label={({ name, value }) => `${name} (${value})`}>
+                    {actionData.map((_, i) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}
+                  </Pie>
+                  <Tooltip />
+                </PieChart>
+              </ResponsiveContainer>
+            ) : <p className="text-center text-muted-foreground py-8">No data</p>}
+          </CardContent>
+        </Card>
+
+        {/* Activity by Hour */}
+        <Card>
+          <CardHeader><CardTitle className="text-sm flex items-center gap-2"><Clock className="w-4 h-4" />Activity by Hour</CardTitle></CardHeader>
+          <CardContent>
+            <ResponsiveContainer width="100%" height={200}>
+              <BarChart data={hourData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                <XAxis dataKey="hour" tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} interval={3} />
+                <YAxis tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }} />
+                <Tooltip />
+                <Bar dataKey="count" fill="hsl(var(--chart-2))" radius={[2, 2, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+
+        {/* Table Activity */}
+        <Card>
+          <CardHeader><CardTitle className="text-sm flex items-center gap-2"><BarChart3 className="w-4 h-4" />Top Tables</CardTitle></CardHeader>
+          <CardContent>
+            <ResponsiveContainer width="100%" height={200}>
+              <BarChart data={tableData} layout="vertical">
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                <XAxis type="number" tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }} />
+                <YAxis dataKey="name" type="category" width={120} tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
+                <Tooltip />
+                <Bar dataKey="value" fill="hsl(var(--chart-3))" radius={[0, 4, 4, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Most Modified Records */}
+      {topRecords.length > 0 && (
+        <Card>
+          <CardHeader><CardTitle className="text-sm">Most Modified Records</CardTitle></CardHeader>
+          <CardContent>
+            <div className="space-y-2">
+              {topRecords.map(([key, count], i) => (
+                <div key={i} className="flex items-center justify-between p-2 bg-muted/50 rounded text-sm">
+                  <span className="text-foreground font-mono">{key}</span>
+                  <span className="text-muted-foreground">{count as number} changes</span>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}
