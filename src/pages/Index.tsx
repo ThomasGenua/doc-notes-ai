@@ -81,6 +81,9 @@ import { CheckInKioskView } from "@/components/medical/CheckInKioskView";
 import { ProviderProductivityView } from "@/components/medical/ProviderProductivityView";
 import { InventoryManagementView } from "@/components/medical/InventoryManagementView";
 import { FormBuilderView } from "@/components/medical/FormBuilderView";
+import { ClinicalDecisionSupportView } from "@/components/medical/ClinicalDecisionSupportView";
+import { OrderSetsView } from "@/components/medical/OrderSetsView";
+import { FHIRExportView } from "@/components/medical/FHIRExportView";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
@@ -782,6 +785,15 @@ export default function Index() {
         )}
         {currentView === "form-builder" && (
           <FormBuilderView />
+        )}
+        {currentView === "clinical-decision-support" && (
+          <ClinicalDecisionSupportView />
+        )}
+        {currentView === "order-sets" && (
+          <OrderSetsView />
+        )}
+        {currentView === "fhir-export" && (
+          <FHIRExportView />
         )}
       </main>
       <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />

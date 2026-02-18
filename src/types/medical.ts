@@ -279,4 +279,7 @@ export type ViewType =
   | 'check-in-kiosk'
   | 'provider-productivity'
   | 'inventory'
-  | 'form-builder';
+  | 'form-builder'
+  | 'clinical-decision-support'
+  | 'order-sets'
+  | 'fhir-export';

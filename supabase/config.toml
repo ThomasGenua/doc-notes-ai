@@ -38,3 +38,6 @@ verify_jwt = false
 
 [functions.ai-coding-suggestions]
 verify_jwt = false
+
+[functions.clinical-decision-support]
+verify_jwt = false

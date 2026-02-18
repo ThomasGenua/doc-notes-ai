@@ -90,6 +90,9 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "provider-productivity": ["view_analytics"],
   inventory: ["manage_practice"],
   "form-builder": ["manage_templates"],
+  "clinical-decision-support": [],
+  "order-sets": ["view_prescriptions"],
+  "fhir-export": ["view_reports"],
 };
 
 export function useRoleAccess(): RoleAccess {
