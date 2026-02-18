@@ -291,4 +291,13 @@ export type ViewType =
   | 'payment-plans'
   | 'recall-management'
   | 'audit-analytics'
-  | 'medication-timeline';
+  | 'medication-timeline'
+  | 'disease-flowsheets'
+  | 'auto-avs'
+  | 'population-health'
+  | 'demographics-analytics'
+  | 'credentialing'
+  | 'multi-location'
+  | 'batch-print'
+  | 'hl7-lab-interface'
+  | 'ccda-import';
