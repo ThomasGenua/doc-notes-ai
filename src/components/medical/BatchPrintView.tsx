@@ -102,19 +102,19 @@ export function BatchPrintView() {
   return (
     <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-          <Printer className="w-6 h-6 text-primary" /> Batch Document Printing
+        <h1 className="text-xl md:text-2xl font-bold text-foreground flex items-center gap-2">
+          <Printer className="w-5 h-5 md:w-6 md:h-6 text-primary flex-shrink-0" /> <span className="truncate">Batch Document Printing</span>
         </h1>
         <p className="text-muted-foreground">Select and print multiple documents at once</p>
       </div>
 
       <Card>
         <CardHeader><CardTitle>Filters</CardTitle></CardHeader>
-        <CardContent className="flex gap-4 flex-wrap items-end">
-          <div>
+        <CardContent className="flex gap-3 flex-wrap items-end">
+          <div className="w-full sm:w-auto">
             <Label>Document Type</Label>
             <Select value={docType} onValueChange={v => setDocType(v as DocType)}>
-              <SelectTrigger className="w-48"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-full sm:w-48"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="prescriptions">Prescriptions</SelectItem>
                 <SelectItem value="lab_results">Lab Results</SelectItem>
@@ -122,22 +122,22 @@ export function BatchPrintView() {
               </SelectContent>
             </Select>
           </div>
-          <div><Label>From</Label><Input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} /></div>
-          <div><Label>To</Label><Input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} /></div>
+          <div className="w-full sm:w-auto"><Label>From</Label><Input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} /></div>
+          <div className="w-full sm:w-auto"><Label>To</Label><Input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} /></div>
           <Button variant="outline" onClick={fetchDocuments}>Apply</Button>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <CardTitle>Documents ({documents.length})</CardTitle>
             <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={selectAll}>
+              <Button variant="outline" size="sm" onClick={selectAll} className="text-xs">
                 {selected.size === documents.length ? "Deselect All" : "Select All"}
               </Button>
-              <Button size="sm" onClick={handlePrint} disabled={selected.size === 0}>
-                <Printer className="w-4 h-4 mr-2" /> Print Selected ({selected.size})
+              <Button size="sm" onClick={handlePrint} disabled={selected.size === 0} className="text-xs">
+                <Printer className="w-4 h-4 mr-1" /> Print ({selected.size})
               </Button>
             </div>
           </div>
@@ -146,7 +146,7 @@ export function BatchPrintView() {
           {loading ? <p className="text-muted-foreground">Loading...</p> : documents.length === 0 ? (
             <p className="text-muted-foreground">No documents found.</p>
           ) : (
-            <Table>
+            <div className="overflow-x-auto"><Table>
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-10"></TableHead>
@@ -165,7 +165,7 @@ export function BatchPrintView() {
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
+            </Table></div>
           )}
         </CardContent>
       </Card>

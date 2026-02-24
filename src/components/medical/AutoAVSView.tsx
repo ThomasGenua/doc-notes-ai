@@ -112,8 +112,8 @@ export function AutoAVSView() {
   return (
     <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-          <FileText className="w-6 h-6 text-primary" /> Automated After-Visit Summary
+        <h1 className="text-xl md:text-2xl font-bold text-foreground flex items-center gap-2">
+          <FileText className="w-5 h-5 md:w-6 md:h-6 text-primary flex-shrink-0" /> <span className="truncate">Automated After-Visit Summary</span>
         </h1>
         <p className="text-muted-foreground">Auto-generate visit summaries from clinical notes</p>
       </div>

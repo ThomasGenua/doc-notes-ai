@@ -118,16 +118,16 @@ export function DiseaseFlowsheetsView() {
 
   return (
     <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-            <Activity className="w-6 h-6 text-primary" /> Disease Flowsheets
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-xl md:text-2xl font-bold text-foreground flex items-center gap-2">
+            <Activity className="w-5 h-5 md:w-6 md:h-6 text-primary flex-shrink-0" /> Disease Flowsheets
           </h1>
-          <p className="text-muted-foreground">Track condition-specific metrics over time</p>
+          <p className="text-sm text-muted-foreground">Track condition-specific metrics over time</p>
         </div>
         <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
           <DialogTrigger asChild>
-            <Button><Plus className="w-4 h-4 mr-2" /> Add Entry</Button>
+            <Button className="w-full sm:w-auto"><Plus className="w-4 h-4 mr-2" /> Add Entry</Button>
           </DialogTrigger>
           <DialogContent className="max-w-lg">
             <DialogHeader><DialogTitle>New Flowsheet Entry</DialogTitle></DialogHeader>
@@ -163,9 +163,9 @@ export function DiseaseFlowsheetsView() {
         </Dialog>
       </div>
 
-      <div className="flex gap-4 flex-wrap">
+      <div className="flex gap-3 flex-wrap">
         <Select value={conditionType} onValueChange={setConditionType}>
-          <SelectTrigger className="w-48"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="w-full sm:w-48"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="diabetes">Diabetes</SelectItem>
             <SelectItem value="hypertension">Hypertension</SelectItem>
@@ -173,7 +173,7 @@ export function DiseaseFlowsheetsView() {
           </SelectContent>
         </Select>
         <Select value={filterPatient} onValueChange={setFilterPatient}>
-          <SelectTrigger className="w-48"><SelectValue placeholder="Filter by patient" /></SelectTrigger>
+          <SelectTrigger className="w-full sm:w-48"><SelectValue placeholder="Filter by patient" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Patients</SelectItem>
             {uniquePatientNames.map(n => <SelectItem key={n} value={n}>{n}</SelectItem>)}

@@ -62,8 +62,8 @@ export function HL7LabInterfaceView() {
   return (
     <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-          <FlaskConical className="w-6 h-6 text-primary" /> HL7 Lab Interface
+        <h1 className="text-xl md:text-2xl font-bold text-foreground flex items-center gap-2">
+          <FlaskConical className="w-5 h-5 md:w-6 md:h-6 text-primary flex-shrink-0" /> HL7 Lab Interface
         </h1>
         <p className="text-muted-foreground">Parse and import HL7 v2 ORU lab result messages</p>
       </div>

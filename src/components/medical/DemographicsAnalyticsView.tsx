@@ -61,8 +61,8 @@ export function DemographicsAnalyticsView() {
   return (
     <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-          <BarChart3 className="w-6 h-6 text-primary" /> Demographics Analytics
+        <h1 className="text-xl md:text-2xl font-bold text-foreground flex items-center gap-2">
+          <BarChart3 className="w-5 h-5 md:w-6 md:h-6 text-primary flex-shrink-0" /> Demographics Analytics
         </h1>
         <p className="text-muted-foreground">Patient population demographics breakdown</p>
       </div>

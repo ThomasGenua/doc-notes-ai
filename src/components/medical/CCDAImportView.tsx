@@ -48,8 +48,8 @@ export function CCDAImportView() {
   return (
     <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-          <Share2 className="w-6 h-6 text-primary" /> C-CDA Import
+        <h1 className="text-xl md:text-2xl font-bold text-foreground flex items-center gap-2">
+          <Share2 className="w-5 h-5 md:w-6 md:h-6 text-primary flex-shrink-0" /> C-CDA Import
         </h1>
         <p className="text-muted-foreground">Import patient records from other EHR systems via C-CDA XML</p>
       </div>
@@ -80,12 +80,12 @@ export function CCDAImportView() {
                 </div>
 
                 <Tabs defaultValue="problems">
-                  <TabsList className="grid grid-cols-5 w-full">
-                    <TabsTrigger value="problems">Problems ({parsed.problems.length})</TabsTrigger>
-                    <TabsTrigger value="meds">Meds ({parsed.medications.length})</TabsTrigger>
-                    <TabsTrigger value="allergies">Allergies ({parsed.allergies.length})</TabsTrigger>
-                    <TabsTrigger value="imm">Imm ({parsed.immunizations.length})</TabsTrigger>
-                    <TabsTrigger value="labs">Labs ({parsed.labResults.length})</TabsTrigger>
+                  <TabsList className="flex flex-wrap h-auto gap-1 w-full">
+                    <TabsTrigger value="problems" className="text-xs flex-1 min-w-[60px]">Problems ({parsed.problems.length})</TabsTrigger>
+                    <TabsTrigger value="meds" className="text-xs flex-1 min-w-[60px]">Meds ({parsed.medications.length})</TabsTrigger>
+                    <TabsTrigger value="allergies" className="text-xs flex-1 min-w-[60px]">Allergies ({parsed.allergies.length})</TabsTrigger>
+                    <TabsTrigger value="imm" className="text-xs flex-1 min-w-[60px]">Imm ({parsed.immunizations.length})</TabsTrigger>
+                    <TabsTrigger value="labs" className="text-xs flex-1 min-w-[60px]">Labs ({parsed.labResults.length})</TabsTrigger>
                   </TabsList>
                   <TabsContent value="problems">
                     {parsed.problems.length === 0 ? <p className="text-muted-foreground text-sm">None found</p> : (
