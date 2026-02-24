@@ -80,12 +80,12 @@ export function CCDAImportView() {
                 </div>
 
                 <Tabs defaultValue="problems">
-                  <TabsList className="grid grid-cols-5 w-full">
-                    <TabsTrigger value="problems">Problems ({parsed.problems.length})</TabsTrigger>
-                    <TabsTrigger value="meds">Meds ({parsed.medications.length})</TabsTrigger>
-                    <TabsTrigger value="allergies">Allergies ({parsed.allergies.length})</TabsTrigger>
-                    <TabsTrigger value="imm">Imm ({parsed.immunizations.length})</TabsTrigger>
-                    <TabsTrigger value="labs">Labs ({parsed.labResults.length})</TabsTrigger>
+                  <TabsList className="flex flex-wrap h-auto gap-1 w-full">
+                    <TabsTrigger value="problems" className="text-xs flex-1 min-w-[60px]">Problems ({parsed.problems.length})</TabsTrigger>
+                    <TabsTrigger value="meds" className="text-xs flex-1 min-w-[60px]">Meds ({parsed.medications.length})</TabsTrigger>
+                    <TabsTrigger value="allergies" className="text-xs flex-1 min-w-[60px]">Allergies ({parsed.allergies.length})</TabsTrigger>
+                    <TabsTrigger value="imm" className="text-xs flex-1 min-w-[60px]">Imm ({parsed.immunizations.length})</TabsTrigger>
+                    <TabsTrigger value="labs" className="text-xs flex-1 min-w-[60px]">Labs ({parsed.labResults.length})</TabsTrigger>
                   </TabsList>
                   <TabsContent value="problems">
                     {parsed.problems.length === 0 ? <p className="text-muted-foreground text-sm">None found</p> : (
