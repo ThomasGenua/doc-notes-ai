@@ -74,11 +74,11 @@ export function PopulationHealthView() {
 
       {loading ? <p className="text-muted-foreground">Loading...</p> : (
         <>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <Card><CardContent className="pt-6 text-center"><p className="text-3xl font-bold text-primary">{stats.total}</p><p className="text-sm text-muted-foreground">Total Patients</p></CardContent></Card>
-            <Card><CardContent className="pt-6 text-center"><p className="text-3xl font-bold text-primary">{stats.withProblems}</p><p className="text-sm text-muted-foreground">With Active Problems</p></CardContent></Card>
-            <Card><CardContent className="pt-6 text-center"><p className="text-3xl font-bold text-primary">{stats.avgAge}</p><p className="text-sm text-muted-foreground">Average Age</p></CardContent></Card>
-            <Card><CardContent className="pt-6 text-center"><p className="text-3xl font-bold text-primary">{riskDist.find(d => d.name === "High Risk")?.value || 0}</p><p className="text-sm text-muted-foreground">High Risk Patients</p></CardContent></Card>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
+            <Card><CardContent className="pt-4 md:pt-6 text-center"><p className="text-2xl md:text-3xl font-bold text-primary">{stats.total}</p><p className="text-xs md:text-sm text-muted-foreground">Total Patients</p></CardContent></Card>
+            <Card><CardContent className="pt-4 md:pt-6 text-center"><p className="text-2xl md:text-3xl font-bold text-primary">{stats.withProblems}</p><p className="text-xs md:text-sm text-muted-foreground">Active Problems</p></CardContent></Card>
+            <Card><CardContent className="pt-4 md:pt-6 text-center"><p className="text-2xl md:text-3xl font-bold text-primary">{stats.avgAge}</p><p className="text-xs md:text-sm text-muted-foreground">Average Age</p></CardContent></Card>
+            <Card><CardContent className="pt-4 md:pt-6 text-center"><p className="text-2xl md:text-3xl font-bold text-primary">{riskDist.find(d => d.name === "High Risk")?.value || 0}</p><p className="text-xs md:text-sm text-muted-foreground">High Risk</p></CardContent></Card>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
