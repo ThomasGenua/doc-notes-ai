@@ -122,8 +122,8 @@ export function BatchPrintView() {
               </SelectContent>
             </Select>
           </div>
-          <div><Label>From</Label><Input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} /></div>
-          <div><Label>To</Label><Input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} /></div>
+          <div className="w-full sm:w-auto"><Label>From</Label><Input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} /></div>
+          <div className="w-full sm:w-auto"><Label>To</Label><Input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} /></div>
           <Button variant="outline" onClick={fetchDocuments}>Apply</Button>
         </CardContent>
       </Card>
