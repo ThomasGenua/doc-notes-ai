@@ -165,7 +165,7 @@ export function BatchPrintView() {
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
+            </Table></div>
           )}
         </CardContent>
       </Card>
