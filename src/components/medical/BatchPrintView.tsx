@@ -110,11 +110,11 @@ export function BatchPrintView() {
 
       <Card>
         <CardHeader><CardTitle>Filters</CardTitle></CardHeader>
-        <CardContent className="flex gap-4 flex-wrap items-end">
-          <div>
+        <CardContent className="flex gap-3 flex-wrap items-end">
+          <div className="w-full sm:w-auto">
             <Label>Document Type</Label>
             <Select value={docType} onValueChange={v => setDocType(v as DocType)}>
-              <SelectTrigger className="w-48"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-full sm:w-48"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="prescriptions">Prescriptions</SelectItem>
                 <SelectItem value="lab_results">Lab Results</SelectItem>
