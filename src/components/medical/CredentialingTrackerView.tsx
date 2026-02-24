@@ -134,7 +134,7 @@ export function CredentialingTrackerView() {
           {loading ? <p className="text-muted-foreground">Loading...</p> : credentials.length === 0 ? (
             <p className="text-muted-foreground">No credentials tracked yet.</p>
           ) : (
-            <Table>
+            <div className="overflow-x-auto"><Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Type</TableHead><TableHead>Name</TableHead><TableHead>Number</TableHead>
