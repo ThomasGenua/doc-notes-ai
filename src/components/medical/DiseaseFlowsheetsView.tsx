@@ -163,9 +163,9 @@ export function DiseaseFlowsheetsView() {
         </Dialog>
       </div>
 
-      <div className="flex gap-4 flex-wrap">
+      <div className="flex gap-3 flex-wrap">
         <Select value={conditionType} onValueChange={setConditionType}>
-          <SelectTrigger className="w-48"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="w-full sm:w-48"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="diabetes">Diabetes</SelectItem>
             <SelectItem value="hypertension">Hypertension</SelectItem>
