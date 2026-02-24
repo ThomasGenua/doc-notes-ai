@@ -85,15 +85,15 @@ export function CredentialingTrackerView() {
 
   return (
     <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-            <Shield className="w-6 h-6 text-primary" /> Provider Credentialing
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-xl md:text-2xl font-bold text-foreground flex items-center gap-2">
+            <Shield className="w-5 h-5 md:w-6 md:h-6 text-primary flex-shrink-0" /> Provider Credentialing
           </h1>
-          <p className="text-muted-foreground">Track licenses, certifications, and CME credits</p>
+          <p className="text-sm text-muted-foreground">Track licenses, certifications, and CME credits</p>
         </div>
         <Dialog open={showDialog} onOpenChange={setShowDialog}>
-          <DialogTrigger asChild><Button><Plus className="w-4 h-4 mr-2" /> Add Credential</Button></DialogTrigger>
+          <DialogTrigger asChild><Button className="w-full sm:w-auto"><Plus className="w-4 h-4 mr-2" /> Add Credential</Button></DialogTrigger>
           <DialogContent>
             <DialogHeader><DialogTitle>Add Credential</DialogTitle></DialogHeader>
             <div className="space-y-3">
