@@ -153,7 +153,7 @@ export function CredentialingTrackerView() {
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
+            </Table></div>
           )}
         </CardContent>
       </Card>

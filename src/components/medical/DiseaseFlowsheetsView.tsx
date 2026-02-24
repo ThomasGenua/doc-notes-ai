@@ -173,7 +173,7 @@ export function DiseaseFlowsheetsView() {
           </SelectContent>
         </Select>
         <Select value={filterPatient} onValueChange={setFilterPatient}>
-          <SelectTrigger className="w-48"><SelectValue placeholder="Filter by patient" /></SelectTrigger>
+          <SelectTrigger className="w-full sm:w-48"><SelectValue placeholder="Filter by patient" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Patients</SelectItem>
             {uniquePatientNames.map(n => <SelectItem key={n} value={n}>{n}</SelectItem>)}

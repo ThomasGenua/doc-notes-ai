@@ -48,8 +48,8 @@ export function CCDAImportView() {
   return (
     <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-          <Share2 className="w-6 h-6 text-primary" /> C-CDA Import
+        <h1 className="text-xl md:text-2xl font-bold text-foreground flex items-center gap-2">
+          <Share2 className="w-5 h-5 md:w-6 md:h-6 text-primary flex-shrink-0" /> C-CDA Import
         </h1>
         <p className="text-muted-foreground">Import patient records from other EHR systems via C-CDA XML</p>
       </div>
