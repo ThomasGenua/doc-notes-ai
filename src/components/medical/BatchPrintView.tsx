@@ -146,7 +146,7 @@ export function BatchPrintView() {
           {loading ? <p className="text-muted-foreground">Loading...</p> : documents.length === 0 ? (
             <p className="text-muted-foreground">No documents found.</p>
           ) : (
-            <Table>
+            <div className="overflow-x-auto"><Table>
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-10"></TableHead>
