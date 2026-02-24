@@ -130,14 +130,14 @@ export function BatchPrintView() {
 
       <Card>
         <CardHeader>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <CardTitle>Documents ({documents.length})</CardTitle>
             <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={selectAll}>
+              <Button variant="outline" size="sm" onClick={selectAll} className="text-xs">
                 {selected.size === documents.length ? "Deselect All" : "Select All"}
               </Button>
-              <Button size="sm" onClick={handlePrint} disabled={selected.size === 0}>
-                <Printer className="w-4 h-4 mr-2" /> Print Selected ({selected.size})
+              <Button size="sm" onClick={handlePrint} disabled={selected.size === 0} className="text-xs">
+                <Printer className="w-4 h-4 mr-1" /> Print ({selected.size})
               </Button>
             </div>
           </div>
