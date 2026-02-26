@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect } from "react";
-import { Navigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { Sidebar } from "@/components/medical/Sidebar";
 import { DashboardView } from "@/components/medical/DashboardView";
 import { ChatView } from "@/components/medical/ChatView";
