@@ -518,9 +518,20 @@ export default function Index() {
     );
   }
 
-  // Allow access if user is authenticated OR in demo mode
+  // Auto-enter demo mode if not authenticated
+  useEffect(() => {
+    if (!authLoading && !user && !isDemoMode) {
+      enterDemoMode();
+    }
+  }, [authLoading, user, isDemoMode, enterDemoMode]);
+
+  // Show loader while determining auth state
   if (!user && !isDemoMode) {
-    return <Navigate to="/auth" replace />;
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <Loader2 className="w-8 h-8 animate-spin text-primary" />
+      </div>
+    );
   }
 
   return (
