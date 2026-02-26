@@ -510,6 +510,13 @@ export default function Index() {
     }
   }, [patients, notes, handleSelectPatient, handleSelectNote]);
 
+  // Auto-enter demo mode if not authenticated
+  useEffect(() => {
+    if (!authLoading && !user && !isDemoMode) {
+      enterDemoMode();
+    }
+  }, [authLoading, user, isDemoMode, enterDemoMode]);
+
   if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
@@ -518,14 +525,7 @@ export default function Index() {
     );
   }
 
-  // Auto-enter demo mode if not authenticated
-  useEffect(() => {
-    if (!authLoading && !user && !isDemoMode) {
-      enterDemoMode();
-    }
-  }, [authLoading, user, isDemoMode, enterDemoMode]);
-
-  // Show loader while determining auth state
+  // Show loader while auto-entering demo mode
   if (!user && !isDemoMode) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
