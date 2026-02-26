@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect } from "react";
-import { Navigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { Sidebar } from "@/components/medical/Sidebar";
 import { DashboardView } from "@/components/medical/DashboardView";
 import { ChatView } from "@/components/medical/ChatView";
@@ -117,7 +117,7 @@ import { Link } from "react-router-dom";
 
 export default function Index() {
   const { user, loading: authLoading } = useAuth();
-  const { isDemoMode, exitDemoMode } = useDemoMode();
+  const { isDemoMode, exitDemoMode, enterDemoMode } = useDemoMode();
   const { logAction } = useAuditLog();
   const { messages, isLoading, error, sendMessage, clearMessages } = useMedicalChat();
   const { showWarning, remainingSeconds, extendSession, logout } = useSessionTimeout({
@@ -510,6 +510,13 @@ export default function Index() {
     }
   }, [patients, notes, handleSelectPatient, handleSelectNote]);
 
+  // Auto-enter demo mode if not authenticated
+  useEffect(() => {
+    if (!authLoading && !user && !isDemoMode) {
+      enterDemoMode();
+    }
+  }, [authLoading, user, isDemoMode, enterDemoMode]);
+
   if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
@@ -518,9 +525,13 @@ export default function Index() {
     );
   }
 
-  // Allow access if user is authenticated OR in demo mode
+  // Show loader while auto-entering demo mode
   if (!user && !isDemoMode) {
-    return <Navigate to="/auth" replace />;
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <Loader2 className="w-8 h-8 animate-spin text-primary" />
+      </div>
+    );
   }
 
   return (
