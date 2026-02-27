@@ -1,107 +1,9 @@
-import { useState, useCallback, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useState, useCallback, useEffect, lazy, Suspense } from "react";
+import { Link } from "react-router-dom";
 import { Sidebar } from "@/components/medical/Sidebar";
-import { DashboardView } from "@/components/medical/DashboardView";
-import { ChatView } from "@/components/medical/ChatView";
-import { NotesListView } from "@/components/medical/NotesListView";
-import { NoteDetailView } from "@/components/medical/NoteDetailView";
-import { PatientsListView } from "@/components/medical/PatientsListView";
-import { PatientDetailView } from "@/components/medical/PatientDetailView";
-import { PrescriptionsListView } from "@/components/medical/PrescriptionsListView";
-import { PrescriptionFormView } from "@/components/medical/PrescriptionFormView";
-import { AppointmentsListView } from "@/components/medical/AppointmentsListView";
-import { AppointmentFormView } from "@/components/medical/AppointmentFormView";
-import { LabResultsView } from "@/components/medical/LabResultsView";
-import { LabFormView } from "@/components/medical/LabFormView";
-import { CalculatorsView } from "@/components/medical/CalculatorsView";
-import { VitalsView } from "@/components/medical/VitalsView";
-import { VitalsFormView } from "@/components/medical/VitalsFormView";
-import { CodeLookupView } from "@/components/medical/CodeLookupView";
-import { DrugInteractionView } from "@/components/medical/DrugInteractionView";
-import { ReferralLetterView } from "@/components/medical/ReferralLetterView";
-import { ProfileSettingsView } from "@/components/medical/ProfileSettingsView";
-import { TasksView } from "@/components/medical/TasksView";
-import { TaskFormView } from "@/components/medical/TaskFormView";
-import { DocumentsView } from "@/components/medical/DocumentsView";
-import { ImmunizationsView } from "@/components/medical/ImmunizationsView";
-import { ImmunizationFormView } from "@/components/medical/ImmunizationFormView";
-import { AnalyticsView } from "@/components/medical/AnalyticsView";
-import { AuditLogView } from "@/components/medical/AuditLogView";
-import { TemplateManagementView } from "@/components/medical/TemplateManagementView";
-import { WaitlistView } from "@/components/medical/WaitlistView";
-import PortalMessagesView from "@/components/medical/PortalMessagesView";
-import PracticeManagementView from "@/components/medical/PracticeManagementView";
 import { GlobalSearch } from "@/components/medical/GlobalSearch";
-import { AppointmentCalendarView } from "@/components/medical/AppointmentCalendarView";
-import { MedicationFavoritesView } from "@/components/medical/MedicationFavoritesView";
 import { KeyboardShortcutsDialog } from "@/components/medical/KeyboardShortcutsDialog";
-import { WorklistView } from "@/components/medical/WorklistView";
-import { CareGapsWidget } from "@/components/medical/CareGapsWidget";
-import { DailyScheduleView } from "@/components/medical/DailyScheduleView";
-import { MessageTemplatesView } from "@/components/medical/MessageTemplatesView";
-import { SuperbillView } from "@/components/medical/SuperbillView";
-import { RiskStratificationView } from "@/components/medical/RiskStratificationView";
-import { VoiceNotesView } from "@/components/medical/VoiceNotesView";
-import { QualityMeasuresView } from "@/components/medical/QualityMeasuresView";
-import { PatientEducationView } from "@/components/medical/PatientEducationView";
-import { PriorAuthView } from "@/components/medical/PriorAuthView";
-import { MedicationReconciliationView } from "@/components/medical/MedicationReconciliationView";
-import { ChronicDiseaseRegistryView } from "@/components/medical/ChronicDiseaseRegistryView";
-import { TelehealthView } from "@/components/medical/TelehealthView";
-import { NotificationCenter } from "@/components/medical/NotificationCenter";
-import { LabOrdersView } from "@/components/medical/LabOrdersView";
-import { ReportsView } from "@/components/medical/ReportsView";
-import { ClaimsTrackingView } from "@/components/medical/ClaimsTrackingView";
-import { SecuritySettingsView } from "@/components/medical/SecuritySettingsView";
-import { DataExportView } from "@/components/medical/DataExportView";
-import { OnboardingWizard } from "@/components/medical/OnboardingWizard";
-import { ProviderMessaging } from "@/components/medical/ProviderMessaging";
-import { PatientFeedbackView } from "@/components/medical/PatientFeedbackView";
-import { ConsentFormView } from "@/components/medical/ConsentFormView";
-import { BillingDashboardView } from "@/components/medical/BillingDashboardView";
-import { StaffScheduleView } from "@/components/medical/StaffScheduleView";
-import { ComplianceTrackerView } from "@/components/medical/ComplianceTrackerView";
-import { ReminderSettingsView } from "@/components/medical/ReminderSettingsView";
-import { PatientInsuranceView } from "@/components/medical/PatientInsuranceView";
-import { PayerManagementView } from "@/components/medical/PayerManagementView";
-import { FeeScheduleView } from "@/components/medical/FeeScheduleView";
-import { ClaimFormView } from "@/components/medical/ClaimFormView";
-import { PaymentPostingView } from "@/components/medical/PaymentPostingView";
-import { EligibilityCheckView } from "@/components/medical/EligibilityCheckView";
-import { EDIExportView } from "@/components/medical/EDIExportView";
-import { BatchEligibilityView } from "@/components/medical/BatchEligibilityView";
-import { DenialAnalyticsView } from "@/components/medical/DenialAnalyticsView";
-import { PatientStatementsView } from "@/components/medical/PatientStatementsView";
-import { ARAgingReportView } from "@/components/medical/ARAgingReportView";
-import { ERAImportView } from "@/components/medical/ERAImportView";
-import { AppointmentRemindersView } from "@/components/medical/AppointmentRemindersView";
-import { RoleManagementView } from "@/components/medical/RoleManagementView";
-import { PediatricGrowthChartsView } from "@/components/medical/PediatricGrowthChartsView";
-import { CheckInKioskView } from "@/components/medical/CheckInKioskView";
-import { ProviderProductivityView } from "@/components/medical/ProviderProductivityView";
-import { InventoryManagementView } from "@/components/medical/InventoryManagementView";
-import { FormBuilderView } from "@/components/medical/FormBuilderView";
-import { ClinicalDecisionSupportView } from "@/components/medical/ClinicalDecisionSupportView";
-import { OrderSetsView } from "@/components/medical/OrderSetsView";
-import { FHIRExportView } from "@/components/medical/FHIRExportView";
-import { ReferralTrackingView } from "@/components/medical/ReferralTrackingView";
-import { ClaimScrubberView } from "@/components/medical/ClaimScrubberView";
-import { CarePlanBuilderView } from "@/components/medical/CarePlanBuilderView";
-import { MIPSDashboardView } from "@/components/medical/MIPSDashboardView";
-import { IncidentReportingView } from "@/components/medical/IncidentReportingView";
-import { PaymentPlanView } from "@/components/medical/PaymentPlanView";
-import { RecallManagementView } from "@/components/medical/RecallManagementView";
-import { AuditAnalyticsView } from "@/components/medical/AuditAnalyticsView";
-import { MedicationTimelineView } from "@/components/medical/MedicationTimelineView";
-import { DiseaseFlowsheetsView } from "@/components/medical/DiseaseFlowsheetsView";
-import { AutoAVSView } from "@/components/medical/AutoAVSView";
-import { PopulationHealthView } from "@/components/medical/PopulationHealthView";
-import { DemographicsAnalyticsView } from "@/components/medical/DemographicsAnalyticsView";
-import { CredentialingTrackerView } from "@/components/medical/CredentialingTrackerView";
-import { MultiLocationView } from "@/components/medical/MultiLocationView";
-import { BatchPrintView } from "@/components/medical/BatchPrintView";
-import { HL7LabInterfaceView } from "@/components/medical/HL7LabInterfaceView";
-import { CCDAImportView } from "@/components/medical/CCDAImportView";
+import { SessionTimeoutWarning } from "@/components/medical/SessionTimeoutWarning";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
@@ -109,11 +11,118 @@ import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { useMedicalChat } from "@/hooks/useMedicalChat";
 import { useSessionTimeout } from "@/hooks/useSessionTimeout";
-import { SessionTimeoutWarning } from "@/components/medical/SessionTimeoutWarning";
 import { supabase } from "@/integrations/supabase/client";
 import { Loader2, AlertTriangle, LogIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Link } from "react-router-dom";
+
+// Lazy-load all view components to avoid circular dependency issues
+const DashboardView = lazy(() => import("@/components/medical/DashboardView").then(m => ({ default: m.DashboardView })));
+const ChatView = lazy(() => import("@/components/medical/ChatView").then(m => ({ default: m.ChatView })));
+const NotesListView = lazy(() => import("@/components/medical/NotesListView").then(m => ({ default: m.NotesListView })));
+const NoteDetailView = lazy(() => import("@/components/medical/NoteDetailView").then(m => ({ default: m.NoteDetailView })));
+const PatientsListView = lazy(() => import("@/components/medical/PatientsListView").then(m => ({ default: m.PatientsListView })));
+const PatientDetailView = lazy(() => import("@/components/medical/PatientDetailView").then(m => ({ default: m.PatientDetailView })));
+const PrescriptionsListView = lazy(() => import("@/components/medical/PrescriptionsListView").then(m => ({ default: m.PrescriptionsListView })));
+const PrescriptionFormView = lazy(() => import("@/components/medical/PrescriptionFormView").then(m => ({ default: m.PrescriptionFormView })));
+const AppointmentsListView = lazy(() => import("@/components/medical/AppointmentsListView").then(m => ({ default: m.AppointmentsListView })));
+const AppointmentFormView = lazy(() => import("@/components/medical/AppointmentFormView").then(m => ({ default: m.AppointmentFormView })));
+const LabResultsView = lazy(() => import("@/components/medical/LabResultsView").then(m => ({ default: m.LabResultsView })));
+const LabFormView = lazy(() => import("@/components/medical/LabFormView").then(m => ({ default: m.LabFormView })));
+const CalculatorsView = lazy(() => import("@/components/medical/CalculatorsView").then(m => ({ default: m.CalculatorsView })));
+const VitalsView = lazy(() => import("@/components/medical/VitalsView").then(m => ({ default: m.VitalsView })));
+const VitalsFormView = lazy(() => import("@/components/medical/VitalsFormView").then(m => ({ default: m.VitalsFormView })));
+const CodeLookupView = lazy(() => import("@/components/medical/CodeLookupView").then(m => ({ default: m.CodeLookupView })));
+const DrugInteractionView = lazy(() => import("@/components/medical/DrugInteractionView").then(m => ({ default: m.DrugInteractionView })));
+const ReferralLetterView = lazy(() => import("@/components/medical/ReferralLetterView").then(m => ({ default: m.ReferralLetterView })));
+const ProfileSettingsView = lazy(() => import("@/components/medical/ProfileSettingsView").then(m => ({ default: m.ProfileSettingsView })));
+const TasksView = lazy(() => import("@/components/medical/TasksView").then(m => ({ default: m.TasksView })));
+const TaskFormView = lazy(() => import("@/components/medical/TaskFormView").then(m => ({ default: m.TaskFormView })));
+const DocumentsView = lazy(() => import("@/components/medical/DocumentsView").then(m => ({ default: m.DocumentsView })));
+const ImmunizationsView = lazy(() => import("@/components/medical/ImmunizationsView").then(m => ({ default: m.ImmunizationsView })));
+const ImmunizationFormView = lazy(() => import("@/components/medical/ImmunizationFormView").then(m => ({ default: m.ImmunizationFormView })));
+const AnalyticsView = lazy(() => import("@/components/medical/AnalyticsView").then(m => ({ default: m.AnalyticsView })));
+const AuditLogView = lazy(() => import("@/components/medical/AuditLogView").then(m => ({ default: m.AuditLogView })));
+const TemplateManagementView = lazy(() => import("@/components/medical/TemplateManagementView").then(m => ({ default: m.TemplateManagementView })));
+const WaitlistView = lazy(() => import("@/components/medical/WaitlistView").then(m => ({ default: m.WaitlistView })));
+const PortalMessagesView = lazy(() => import("@/components/medical/PortalMessagesView"));
+const PracticeManagementView = lazy(() => import("@/components/medical/PracticeManagementView"));
+const AppointmentCalendarView = lazy(() => import("@/components/medical/AppointmentCalendarView").then(m => ({ default: m.AppointmentCalendarView })));
+const MedicationFavoritesView = lazy(() => import("@/components/medical/MedicationFavoritesView").then(m => ({ default: m.MedicationFavoritesView })));
+const WorklistView = lazy(() => import("@/components/medical/WorklistView").then(m => ({ default: m.WorklistView })));
+const CareGapsWidget = lazy(() => import("@/components/medical/CareGapsWidget").then(m => ({ default: m.CareGapsWidget })));
+const DailyScheduleView = lazy(() => import("@/components/medical/DailyScheduleView").then(m => ({ default: m.DailyScheduleView })));
+const MessageTemplatesView = lazy(() => import("@/components/medical/MessageTemplatesView").then(m => ({ default: m.MessageTemplatesView })));
+const SuperbillView = lazy(() => import("@/components/medical/SuperbillView").then(m => ({ default: m.SuperbillView })));
+const RiskStratificationView = lazy(() => import("@/components/medical/RiskStratificationView").then(m => ({ default: m.RiskStratificationView })));
+const VoiceNotesView = lazy(() => import("@/components/medical/VoiceNotesView").then(m => ({ default: m.VoiceNotesView })));
+const QualityMeasuresView = lazy(() => import("@/components/medical/QualityMeasuresView").then(m => ({ default: m.QualityMeasuresView })));
+const PatientEducationView = lazy(() => import("@/components/medical/PatientEducationView").then(m => ({ default: m.PatientEducationView })));
+const PriorAuthView = lazy(() => import("@/components/medical/PriorAuthView").then(m => ({ default: m.PriorAuthView })));
+const MedicationReconciliationView = lazy(() => import("@/components/medical/MedicationReconciliationView").then(m => ({ default: m.MedicationReconciliationView })));
+const ChronicDiseaseRegistryView = lazy(() => import("@/components/medical/ChronicDiseaseRegistryView").then(m => ({ default: m.ChronicDiseaseRegistryView })));
+const TelehealthView = lazy(() => import("@/components/medical/TelehealthView").then(m => ({ default: m.TelehealthView })));
+const NotificationCenter = lazy(() => import("@/components/medical/NotificationCenter").then(m => ({ default: m.NotificationCenter })));
+const LabOrdersView = lazy(() => import("@/components/medical/LabOrdersView").then(m => ({ default: m.LabOrdersView })));
+const ReportsView = lazy(() => import("@/components/medical/ReportsView").then(m => ({ default: m.ReportsView })));
+const ClaimsTrackingView = lazy(() => import("@/components/medical/ClaimsTrackingView").then(m => ({ default: m.ClaimsTrackingView })));
+const SecuritySettingsView = lazy(() => import("@/components/medical/SecuritySettingsView").then(m => ({ default: m.SecuritySettingsView })));
+const DataExportView = lazy(() => import("@/components/medical/DataExportView").then(m => ({ default: m.DataExportView })));
+const OnboardingWizard = lazy(() => import("@/components/medical/OnboardingWizard").then(m => ({ default: m.OnboardingWizard })));
+const ProviderMessaging = lazy(() => import("@/components/medical/ProviderMessaging").then(m => ({ default: m.ProviderMessaging })));
+const PatientFeedbackView = lazy(() => import("@/components/medical/PatientFeedbackView").then(m => ({ default: m.PatientFeedbackView })));
+const ConsentFormView = lazy(() => import("@/components/medical/ConsentFormView").then(m => ({ default: m.ConsentFormView })));
+const BillingDashboardView = lazy(() => import("@/components/medical/BillingDashboardView").then(m => ({ default: m.BillingDashboardView })));
+const StaffScheduleView = lazy(() => import("@/components/medical/StaffScheduleView").then(m => ({ default: m.StaffScheduleView })));
+const ComplianceTrackerView = lazy(() => import("@/components/medical/ComplianceTrackerView").then(m => ({ default: m.ComplianceTrackerView })));
+const ReminderSettingsView = lazy(() => import("@/components/medical/ReminderSettingsView").then(m => ({ default: m.ReminderSettingsView })));
+const PatientInsuranceView = lazy(() => import("@/components/medical/PatientInsuranceView").then(m => ({ default: m.PatientInsuranceView })));
+const PayerManagementView = lazy(() => import("@/components/medical/PayerManagementView").then(m => ({ default: m.PayerManagementView })));
+const FeeScheduleView = lazy(() => import("@/components/medical/FeeScheduleView").then(m => ({ default: m.FeeScheduleView })));
+const ClaimFormView = lazy(() => import("@/components/medical/ClaimFormView").then(m => ({ default: m.ClaimFormView })));
+const PaymentPostingView = lazy(() => import("@/components/medical/PaymentPostingView").then(m => ({ default: m.PaymentPostingView })));
+const EligibilityCheckView = lazy(() => import("@/components/medical/EligibilityCheckView").then(m => ({ default: m.EligibilityCheckView })));
+const EDIExportView = lazy(() => import("@/components/medical/EDIExportView").then(m => ({ default: m.EDIExportView })));
+const BatchEligibilityView = lazy(() => import("@/components/medical/BatchEligibilityView").then(m => ({ default: m.BatchEligibilityView })));
+const DenialAnalyticsView = lazy(() => import("@/components/medical/DenialAnalyticsView").then(m => ({ default: m.DenialAnalyticsView })));
+const PatientStatementsView = lazy(() => import("@/components/medical/PatientStatementsView").then(m => ({ default: m.PatientStatementsView })));
+const ARAgingReportView = lazy(() => import("@/components/medical/ARAgingReportView").then(m => ({ default: m.ARAgingReportView })));
+const ERAImportView = lazy(() => import("@/components/medical/ERAImportView").then(m => ({ default: m.ERAImportView })));
+const AppointmentRemindersView = lazy(() => import("@/components/medical/AppointmentRemindersView").then(m => ({ default: m.AppointmentRemindersView })));
+const RoleManagementView = lazy(() => import("@/components/medical/RoleManagementView").then(m => ({ default: m.RoleManagementView })));
+const PediatricGrowthChartsView = lazy(() => import("@/components/medical/PediatricGrowthChartsView").then(m => ({ default: m.PediatricGrowthChartsView })));
+const CheckInKioskView = lazy(() => import("@/components/medical/CheckInKioskView").then(m => ({ default: m.CheckInKioskView })));
+const ProviderProductivityView = lazy(() => import("@/components/medical/ProviderProductivityView").then(m => ({ default: m.ProviderProductivityView })));
+const InventoryManagementView = lazy(() => import("@/components/medical/InventoryManagementView").then(m => ({ default: m.InventoryManagementView })));
+const FormBuilderView = lazy(() => import("@/components/medical/FormBuilderView").then(m => ({ default: m.FormBuilderView })));
+const ClinicalDecisionSupportView = lazy(() => import("@/components/medical/ClinicalDecisionSupportView").then(m => ({ default: m.ClinicalDecisionSupportView })));
+const OrderSetsView = lazy(() => import("@/components/medical/OrderSetsView").then(m => ({ default: m.OrderSetsView })));
+const FHIRExportView = lazy(() => import("@/components/medical/FHIRExportView").then(m => ({ default: m.FHIRExportView })));
+const ReferralTrackingView = lazy(() => import("@/components/medical/ReferralTrackingView").then(m => ({ default: m.ReferralTrackingView })));
+const ClaimScrubberView = lazy(() => import("@/components/medical/ClaimScrubberView").then(m => ({ default: m.ClaimScrubberView })));
+const CarePlanBuilderView = lazy(() => import("@/components/medical/CarePlanBuilderView").then(m => ({ default: m.CarePlanBuilderView })));
+const MIPSDashboardView = lazy(() => import("@/components/medical/MIPSDashboardView").then(m => ({ default: m.MIPSDashboardView })));
+const IncidentReportingView = lazy(() => import("@/components/medical/IncidentReportingView").then(m => ({ default: m.IncidentReportingView })));
+const PaymentPlanView = lazy(() => import("@/components/medical/PaymentPlanView").then(m => ({ default: m.PaymentPlanView })));
+const RecallManagementView = lazy(() => import("@/components/medical/RecallManagementView").then(m => ({ default: m.RecallManagementView })));
+const AuditAnalyticsView = lazy(() => import("@/components/medical/AuditAnalyticsView").then(m => ({ default: m.AuditAnalyticsView })));
+const MedicationTimelineView = lazy(() => import("@/components/medical/MedicationTimelineView").then(m => ({ default: m.MedicationTimelineView })));
+const DiseaseFlowsheetsView = lazy(() => import("@/components/medical/DiseaseFlowsheetsView").then(m => ({ default: m.DiseaseFlowsheetsView })));
+const AutoAVSView = lazy(() => import("@/components/medical/AutoAVSView").then(m => ({ default: m.AutoAVSView })));
+const PopulationHealthView = lazy(() => import("@/components/medical/PopulationHealthView").then(m => ({ default: m.PopulationHealthView })));
+const DemographicsAnalyticsView = lazy(() => import("@/components/medical/DemographicsAnalyticsView").then(m => ({ default: m.DemographicsAnalyticsView })));
+const CredentialingTrackerView = lazy(() => import("@/components/medical/CredentialingTrackerView").then(m => ({ default: m.CredentialingTrackerView })));
+const MultiLocationView = lazy(() => import("@/components/medical/MultiLocationView").then(m => ({ default: m.MultiLocationView })));
+const BatchPrintView = lazy(() => import("@/components/medical/BatchPrintView").then(m => ({ default: m.BatchPrintView })));
+const HL7LabInterfaceView = lazy(() => import("@/components/medical/HL7LabInterfaceView").then(m => ({ default: m.HL7LabInterfaceView })));
+const CCDAImportView = lazy(() => import("@/components/medical/CCDAImportView").then(m => ({ default: m.CCDAImportView })));
+
+function ViewLoader() {
+  return (
+    <div className="flex-1 flex items-center justify-center">
+      <Loader2 className="w-6 h-6 animate-spin text-primary" />
+    </div>
+  );
+}
 
 export default function Index() {
   const { user, loading: authLoading } = useAuth();
@@ -228,13 +237,11 @@ export default function Index() {
     if (user) {
       const onboardingComplete = localStorage.getItem(`onboarding_complete_${user.id}`);
       if (!onboardingComplete) {
-        // Check if user has any patients (existing user vs new user)
         supabase.from('patients').select('id').eq('physician_id', user.id).limit(1)
           .then(({ data }) => {
             if (!data || data.length === 0) {
               setShowOnboarding(true);
             } else {
-              // Existing user with patients, mark onboarding complete
               localStorage.setItem(`onboarding_complete_${user.id}`, 'true');
             }
           });
@@ -243,7 +250,7 @@ export default function Index() {
   }, [user, isDemoMode, loadDemoData]);
 
   useEffect(() => {
-    if (isDemoMode) return; // Demo mode uses pre-loaded data
+    if (isDemoMode) return;
     if (user) {
       fetchNotes();
       fetchPatients();
@@ -438,7 +445,6 @@ export default function Index() {
     setCurrentView("vitals");
   }, []);
 
-  // Task handlers
   const handleNewTask = useCallback(() => {
     setSelectedTask(null);
     setIsNewTask(true);
@@ -457,7 +463,6 @@ export default function Index() {
     setCurrentView("tasks");
   }, []);
 
-  // Immunization handlers
   const handleNewImmunization = useCallback(() => {
     setSelectedImmunization(null);
     setIsNewImmunization(true);
@@ -477,7 +482,6 @@ export default function Index() {
   }, []);
 
   const handleScheduleFromWaitlist = useCallback((entry: any) => {
-    // Pre-fill appointment form with waitlist data
     setIsNewAppointment(true);
     setSelectedAppointment({
       id: '',
@@ -525,7 +529,6 @@ export default function Index() {
     );
   }
 
-  // Show loader while auto-entering demo mode
   if (!user && !isDemoMode) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
@@ -536,7 +539,6 @@ export default function Index() {
 
   return (
     <div className="flex h-screen bg-background">
-      {/* Demo Mode Banner */}
       {isDemoMode && (
         <div className="fixed top-0 left-0 right-0 z-50 bg-warning/90 text-warning-foreground px-4 py-2 flex items-center justify-center gap-4 text-sm">
           <AlertTriangle className="w-4 h-4" />
@@ -562,286 +564,158 @@ export default function Index() {
         onNewChat={handleNewChat}
       />
       <main className={`flex-1 flex flex-col overflow-hidden ${isDemoMode ? 'pt-24 md:pt-10' : 'pt-14 md:pt-0'}`}>
-        {currentView === "dashboard" && (
-          <DashboardView 
-            onNavigate={setCurrentView} 
-            onNewNote={handleNewNote} 
-            onNewAppointment={handleNewAppointment} 
-            onNewTask={handleNewTask}
-            onSelectPatient={handleSelectPatient}
-          />
-        )}
-        {currentView === "chat" && (
-          <ChatView messages={messages} onSendMessage={sendMessage} isLoading={isLoading} error={error} />
-        )}
-        {currentView === "appointments" && (
-          <AppointmentsListView onNewAppointment={handleNewAppointment} onSelectAppointment={handleSelectAppointment} />
-        )}
-        {currentView === "appointment-form" && (
-          <AppointmentFormView appointment={selectedAppointment} patients={patients} onBack={handleBackFromAppointment} isNew={isNewAppointment} />
-        )}
-        {currentView === "notes" && (
-          <NotesListView notes={notes} onSelectNote={handleSelectNote} />
-        )}
-        {currentView === "note-detail" && (
-          <NoteDetailView note={selectedNote} onBack={handleBackFromNote} onSave={handleSaveNote} onDelete={handleDeleteNote} isNew={isNewNote} />
-        )}
-        {currentView === "patients" && (
-          <PatientsListView onSelectPatient={handleSelectPatient} onNewPatient={handleNewPatient} />
-        )}
-        {currentView === "patient-detail" && (
-          <PatientDetailView patient={selectedPatient} onBack={handleBackFromPatient} isNew={isNewPatient} />
-        )}
-        {currentView === "prescriptions" && (
-          <PrescriptionsListView onNewPrescription={handleNewPrescription} />
-        )}
-        {currentView === "prescription-form" && (
-          <PrescriptionFormView onBack={handleBackFromPrescription} patients={patients} />
-        )}
-        {currentView === "labs" && (
-          <LabResultsView onNewLab={handleNewLab} />
-        )}
-        {currentView === "lab-form" && (
-          <LabFormView patients={patients} onBack={handleBackFromLab} />
-        )}
-        {currentView === "calculators" && (
-          <CalculatorsView />
-        )}
-        {currentView === "vitals" && (
-          <VitalsView onNewVitals={handleNewVitals} />
-        )}
-        {currentView === "vitals-form" && (
-          <VitalsFormView patients={patients} onBack={handleBackFromVitals} />
-        )}
-        {currentView === "code-lookup" && (
-          <CodeLookupView />
-        )}
-        {currentView === "drug-interactions" && (
-          <DrugInteractionView />
-        )}
-        {currentView === "referral-letter" && (
-          <ReferralLetterView />
-        )}
-        {currentView === "settings" && (
-          <ProfileSettingsView />
-        )}
-        {currentView === "tasks" && (
-          <TasksView onNewTask={handleNewTask} onSelectTask={handleSelectTask} />
-        )}
-        {currentView === "task-form" && (
-          <TaskFormView task={selectedTask} patients={patients} onBack={handleBackFromTask} isNew={isNewTask} />
-        )}
-        {currentView === "documents" && (
-          <DocumentsView patients={patients} />
-        )}
-        {currentView === "immunizations" && (
-          <ImmunizationsView onNewImmunization={handleNewImmunization} onSelectImmunization={handleSelectImmunization} />
-        )}
-        {currentView === "immunization-form" && (
-          <ImmunizationFormView immunization={selectedImmunization} patients={patients} onBack={handleBackFromImmunization} isNew={isNewImmunization} />
-        )}
-        {currentView === "analytics" && (
-          <AnalyticsView />
-        )}
-        {currentView === "audit-log" && (
-          <AuditLogView />
-        )}
-        {currentView === "templates" && (
-          <TemplateManagementView />
-        )}
-        {currentView === "waitlist" && (
-          <WaitlistView patients={patients} onScheduleFromWaitlist={handleScheduleFromWaitlist} />
-        )}
-        {currentView === "portal-messages" && (
-          <PortalMessagesView />
-        )}
-        {currentView === "practice" && (
-          <PracticeManagementView />
-        )}
-        {currentView === "appointment-calendar" && (
-          <AppointmentCalendarView onNewAppointment={handleNewAppointment} onSelectAppointment={handleSelectAppointment} />
-        )}
-        {currentView === "medication-favorites" && (
-          <MedicationFavoritesView />
-        )}
-        {currentView === "worklist" && (
-          <WorklistView onNavigate={(view, id) => {
-            if (id && view === 'patient-detail') {
-              const patient = patients.find(p => p.id === id);
-              if (patient) handleSelectPatient(patient);
-            } else if (id && view === 'note-detail') {
-              const note = notes.find(n => n.id === id);
-              if (note) handleSelectNote(note);
-            } else if (id && view === 'task-form') {
-              setCurrentView('task-form');
-            } else {
-              setCurrentView(view as ViewType);
-            }
-          }} />
-        )}
-        {currentView === "care-gaps" && (
-          <CareGapsWidget onNavigate={(view, patientId) => {
-            if (patientId && view === 'patient-detail') {
-              const patient = patients.find(p => p.id === patientId);
-              if (patient) handleSelectPatient(patient);
-            } else {
-              setCurrentView(view as ViewType);
-            }
-          }} />
-        )}
-        {currentView === "daily-schedule" && (
-          <DailyScheduleView onSelectAppointment={handleSelectAppointment} onNewAppointment={handleNewAppointment} />
-        )}
-        {currentView === "message-templates" && (
-          <MessageTemplatesView />
-        )}
-        {currentView === "superbills" && (
-          <SuperbillView patients={patients} />
-        )}
-        {currentView === "risk-stratification" && (
-          <RiskStratificationView />
-        )}
-        {currentView === "voice-notes" && (
-          <VoiceNotesView />
-        )}
-        {currentView === "quality-measures" && (
-          <QualityMeasuresView />
-        )}
-        {currentView === "patient-education" && (
-          <PatientEducationView />
-        )}
-        {currentView === "prior-auth" && (
-          <PriorAuthView />
-        )}
-        {currentView === "med-reconciliation" && (
-          <MedicationReconciliationView />
-        )}
-        {currentView === "disease-registry" && (
-          <ChronicDiseaseRegistryView />
-        )}
-        {currentView === "telehealth" && (
-          <TelehealthView />
-        )}
-        {currentView === "notifications" && (
-          <NotificationCenter />
-        )}
-        {currentView === "lab-orders" && (
-          <LabOrdersView />
-        )}
-        {currentView === "reports" && (
-          <ReportsView />
-        )}
-        {currentView === "claims" && (
-          <ClaimsTrackingView />
-        )}
-        {currentView === "security-settings" && (
-          <SecuritySettingsView />
-        )}
-        {currentView === "data-export" && (
-          <DataExportView />
-        )}
-        {currentView === "provider-messages" && (
-          <ProviderMessaging />
-        )}
-        {currentView === "patient-feedback" && (
-          <PatientFeedbackView />
-        )}
-        {currentView === "consent-forms" && (
-          <ConsentFormView />
-        )}
-        {currentView === "billing-dashboard" && (
-          <BillingDashboardView />
-        )}
-        {currentView === "staff-schedule" && (
-          <StaffScheduleView />
-        )}
-        {currentView === "compliance-tracker" && (
-          <ComplianceTrackerView />
-        )}
-        {currentView === "reminder-settings" && (
-          <ReminderSettingsView />
-        )}
-        {currentView === "payer-management" && (
-          <PayerManagementView />
-        )}
-        {currentView === "fee-schedules" && (
-          <FeeScheduleView />
-        )}
-        {currentView === "claims-management" && (
-          <ClaimFormView patients={patients} />
-        )}
-        {currentView === "payment-posting" && (
-          <PaymentPostingView />
-        )}
-        {currentView === "eligibility-check" && (
-          <EligibilityCheckView patients={patients} />
-        )}
-        {currentView === "edi-export" && (
-          <EDIExportView patients={patients} />
-        )}
-        {currentView === "batch-eligibility" && (
-          <BatchEligibilityView />
-        )}
-        {currentView === "denial-analytics" && (
-          <DenialAnalyticsView />
-        )}
-        {currentView === "patient-statements" && (
-          <PatientStatementsView />
-        )}
-        {currentView === "ar-aging" && (
-          <ARAgingReportView />
-        )}
-        {currentView === "era-import" && (
-          <ERAImportView />
-        )}
-        {currentView === "appointment-reminders" && (
-          <AppointmentRemindersView />
-        )}
-        {currentView === "role-management" && (
-          <RoleManagementView />
-        )}
-        {currentView === "growth-charts" && (
-          <PediatricGrowthChartsView />
-        )}
-        {currentView === "check-in-kiosk" && (
-          <CheckInKioskView />
-        )}
-        {currentView === "provider-productivity" && (
-          <ProviderProductivityView />
-        )}
-        {currentView === "inventory" && (
-          <InventoryManagementView />
-        )}
-        {currentView === "form-builder" && (
-          <FormBuilderView />
-        )}
-        {currentView === "clinical-decision-support" && (
-          <ClinicalDecisionSupportView />
-        )}
-        {currentView === "order-sets" && (
-          <OrderSetsView />
-        )}
-        {currentView === "fhir-export" && (
-          <FHIRExportView />
-        )}
-        {currentView === "referral-tracking" && <ReferralTrackingView />}
-        {currentView === "claim-scrubber" && <ClaimScrubberView />}
-        {currentView === "care-plans" && <CarePlanBuilderView />}
-        {currentView === "mips-dashboard" && <MIPSDashboardView />}
-        {currentView === "incident-reports" && <IncidentReportingView />}
-        {currentView === "payment-plans" && <PaymentPlanView />}
-        {currentView === "recall-management" && <RecallManagementView />}
-        {currentView === "audit-analytics" && <AuditAnalyticsView />}
-        {currentView === "medication-timeline" && <MedicationTimelineView />}
-        {currentView === "disease-flowsheets" && <DiseaseFlowsheetsView />}
-        {currentView === "auto-avs" && <AutoAVSView />}
-        {currentView === "population-health" && <PopulationHealthView />}
-        {currentView === "demographics-analytics" && <DemographicsAnalyticsView />}
-        {currentView === "credentialing" && <CredentialingTrackerView />}
-        {currentView === "multi-location" && <MultiLocationView />}
-        {currentView === "batch-print" && <BatchPrintView />}
-        {currentView === "hl7-lab-interface" && <HL7LabInterfaceView />}
-        {currentView === "ccda-import" && <CCDAImportView />}
+        <Suspense fallback={<ViewLoader />}>
+          {currentView === "dashboard" && (
+            <DashboardView 
+              onNavigate={setCurrentView} 
+              onNewNote={handleNewNote} 
+              onNewAppointment={handleNewAppointment} 
+              onNewTask={handleNewTask}
+              onSelectPatient={handleSelectPatient}
+            />
+          )}
+          {currentView === "chat" && (
+            <ChatView messages={messages} onSendMessage={sendMessage} isLoading={isLoading} error={error} />
+          )}
+          {currentView === "appointments" && (
+            <AppointmentsListView onNewAppointment={handleNewAppointment} onSelectAppointment={handleSelectAppointment} />
+          )}
+          {currentView === "appointment-form" && (
+            <AppointmentFormView appointment={selectedAppointment} patients={patients} onBack={handleBackFromAppointment} isNew={isNewAppointment} />
+          )}
+          {currentView === "notes" && (
+            <NotesListView notes={notes} onSelectNote={handleSelectNote} />
+          )}
+          {currentView === "note-detail" && (
+            <NoteDetailView note={selectedNote} onBack={handleBackFromNote} onSave={handleSaveNote} onDelete={handleDeleteNote} isNew={isNewNote} />
+          )}
+          {currentView === "patients" && (
+            <PatientsListView onSelectPatient={handleSelectPatient} onNewPatient={handleNewPatient} />
+          )}
+          {currentView === "patient-detail" && (
+            <PatientDetailView patient={selectedPatient} onBack={handleBackFromPatient} isNew={isNewPatient} />
+          )}
+          {currentView === "prescriptions" && (
+            <PrescriptionsListView onNewPrescription={handleNewPrescription} />
+          )}
+          {currentView === "prescription-form" && (
+            <PrescriptionFormView onBack={handleBackFromPrescription} patients={patients} />
+          )}
+          {currentView === "labs" && (
+            <LabResultsView onNewLab={handleNewLab} />
+          )}
+          {currentView === "lab-form" && (
+            <LabFormView patients={patients} onBack={handleBackFromLab} />
+          )}
+          {currentView === "calculators" && <CalculatorsView />}
+          {currentView === "vitals" && <VitalsView onNewVitals={handleNewVitals} />}
+          {currentView === "vitals-form" && <VitalsFormView patients={patients} onBack={handleBackFromVitals} />}
+          {currentView === "code-lookup" && <CodeLookupView />}
+          {currentView === "drug-interactions" && <DrugInteractionView />}
+          {currentView === "referral-letter" && <ReferralLetterView />}
+          {currentView === "settings" && <ProfileSettingsView />}
+          {currentView === "tasks" && <TasksView onNewTask={handleNewTask} onSelectTask={handleSelectTask} />}
+          {currentView === "task-form" && <TaskFormView task={selectedTask} patients={patients} onBack={handleBackFromTask} isNew={isNewTask} />}
+          {currentView === "documents" && <DocumentsView patients={patients} />}
+          {currentView === "immunizations" && <ImmunizationsView onNewImmunization={handleNewImmunization} onSelectImmunization={handleSelectImmunization} />}
+          {currentView === "immunization-form" && <ImmunizationFormView immunization={selectedImmunization} patients={patients} onBack={handleBackFromImmunization} isNew={isNewImmunization} />}
+          {currentView === "analytics" && <AnalyticsView />}
+          {currentView === "audit-log" && <AuditLogView />}
+          {currentView === "templates" && <TemplateManagementView />}
+          {currentView === "waitlist" && <WaitlistView patients={patients} onScheduleFromWaitlist={handleScheduleFromWaitlist} />}
+          {currentView === "portal-messages" && <PortalMessagesView />}
+          {currentView === "practice" && <PracticeManagementView />}
+          {currentView === "appointment-calendar" && <AppointmentCalendarView onNewAppointment={handleNewAppointment} onSelectAppointment={handleSelectAppointment} />}
+          {currentView === "medication-favorites" && <MedicationFavoritesView />}
+          {currentView === "worklist" && (
+            <WorklistView onNavigate={(view, id) => {
+              if (id && view === 'patient-detail') {
+                const patient = patients.find(p => p.id === id);
+                if (patient) handleSelectPatient(patient);
+              } else if (id && view === 'note-detail') {
+                const note = notes.find(n => n.id === id);
+                if (note) handleSelectNote(note);
+              } else if (id && view === 'task-form') {
+                setCurrentView('task-form');
+              } else {
+                setCurrentView(view as ViewType);
+              }
+            }} />
+          )}
+          {currentView === "care-gaps" && (
+            <CareGapsWidget onNavigate={(view, patientId) => {
+              if (patientId && view === 'patient-detail') {
+                const patient = patients.find(p => p.id === patientId);
+                if (patient) handleSelectPatient(patient);
+              } else {
+                setCurrentView(view as ViewType);
+              }
+            }} />
+          )}
+          {currentView === "daily-schedule" && <DailyScheduleView onSelectAppointment={handleSelectAppointment} onNewAppointment={handleNewAppointment} />}
+          {currentView === "message-templates" && <MessageTemplatesView />}
+          {currentView === "superbills" && <SuperbillView patients={patients} />}
+          {currentView === "risk-stratification" && <RiskStratificationView />}
+          {currentView === "voice-notes" && <VoiceNotesView />}
+          {currentView === "quality-measures" && <QualityMeasuresView />}
+          {currentView === "patient-education" && <PatientEducationView />}
+          {currentView === "prior-auth" && <PriorAuthView />}
+          {currentView === "med-reconciliation" && <MedicationReconciliationView />}
+          {currentView === "disease-registry" && <ChronicDiseaseRegistryView />}
+          {currentView === "telehealth" && <TelehealthView />}
+          {currentView === "notifications" && <NotificationCenter />}
+          {currentView === "lab-orders" && <LabOrdersView />}
+          {currentView === "reports" && <ReportsView />}
+          {currentView === "claims" && <ClaimsTrackingView />}
+          {currentView === "security-settings" && <SecuritySettingsView />}
+          {currentView === "data-export" && <DataExportView />}
+          {currentView === "provider-messages" && <ProviderMessaging />}
+          {currentView === "patient-feedback" && <PatientFeedbackView />}
+          {currentView === "consent-forms" && <ConsentFormView />}
+          {currentView === "billing-dashboard" && <BillingDashboardView />}
+          {currentView === "staff-schedule" && <StaffScheduleView />}
+          {currentView === "compliance-tracker" && <ComplianceTrackerView />}
+          {currentView === "reminder-settings" && <ReminderSettingsView />}
+          {currentView === "payer-management" && <PayerManagementView />}
+          {currentView === "fee-schedules" && <FeeScheduleView />}
+          {currentView === "claims-management" && <ClaimFormView patients={patients} />}
+          {currentView === "payment-posting" && <PaymentPostingView />}
+          {currentView === "eligibility-check" && <EligibilityCheckView patients={patients} />}
+          {currentView === "edi-export" && <EDIExportView patients={patients} />}
+          {currentView === "batch-eligibility" && <BatchEligibilityView />}
+          {currentView === "denial-analytics" && <DenialAnalyticsView />}
+          {currentView === "patient-statements" && <PatientStatementsView />}
+          {currentView === "ar-aging" && <ARAgingReportView />}
+          {currentView === "era-import" && <ERAImportView />}
+          {currentView === "appointment-reminders" && <AppointmentRemindersView />}
+          {currentView === "role-management" && <RoleManagementView />}
+          {currentView === "growth-charts" && <PediatricGrowthChartsView />}
+          {currentView === "check-in-kiosk" && <CheckInKioskView />}
+          {currentView === "provider-productivity" && <ProviderProductivityView />}
+          {currentView === "inventory" && <InventoryManagementView />}
+          {currentView === "form-builder" && <FormBuilderView />}
+          {currentView === "clinical-decision-support" && <ClinicalDecisionSupportView />}
+          {currentView === "order-sets" && <OrderSetsView />}
+          {currentView === "fhir-export" && <FHIRExportView />}
+          {currentView === "referral-tracking" && <ReferralTrackingView />}
+          {currentView === "claim-scrubber" && <ClaimScrubberView />}
+          {currentView === "care-plans" && <CarePlanBuilderView />}
+          {currentView === "mips-dashboard" && <MIPSDashboardView />}
+          {currentView === "incident-reports" && <IncidentReportingView />}
+          {currentView === "payment-plans" && <PaymentPlanView />}
+          {currentView === "recall-management" && <RecallManagementView />}
+          {currentView === "audit-analytics" && <AuditAnalyticsView />}
+          {currentView === "medication-timeline" && <MedicationTimelineView />}
+          {currentView === "disease-flowsheets" && <DiseaseFlowsheetsView />}
+          {currentView === "auto-avs" && <AutoAVSView />}
+          {currentView === "population-health" && <PopulationHealthView />}
+          {currentView === "demographics-analytics" && <DemographicsAnalyticsView />}
+          {currentView === "credentialing" && <CredentialingTrackerView />}
+          {currentView === "multi-location" && <MultiLocationView />}
+          {currentView === "batch-print" && <BatchPrintView />}
+          {currentView === "hl7-lab-interface" && <HL7LabInterfaceView />}
+          {currentView === "ccda-import" && <CCDAImportView />}
+        </Suspense>
       </main>
       <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />
       <SessionTimeoutWarning
@@ -851,7 +725,9 @@ export default function Index() {
         onLogout={logout}
       />
       {showOnboarding && (
-        <OnboardingWizard onComplete={() => setShowOnboarding(false)} />
+        <Suspense fallback={null}>
+          <OnboardingWizard onComplete={() => setShowOnboarding(false)} />
+        </Suspense>
       )}
     </div>
   );
