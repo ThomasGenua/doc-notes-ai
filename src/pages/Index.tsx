@@ -723,13 +723,17 @@ export default function Index() {
           {currentView === "ccda-import" && <CCDAImportView />}
         </Suspense>
       </main>
-      <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />
-      <SessionTimeoutWarning
-        open={showWarning}
-        remainingSeconds={remainingSeconds}
-        onExtend={extendSession}
-        onLogout={logout}
-      />
+      <Suspense fallback={null}>
+        <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <SessionTimeoutWarning
+          open={showWarning}
+          remainingSeconds={remainingSeconds}
+          onExtend={extendSession}
+          onLogout={logout}
+        />
+      </Suspense>
       {showOnboarding && (
         <Suspense fallback={null}>
           <OnboardingWizard onComplete={() => setShowOnboarding(false)} />
