@@ -558,13 +558,17 @@ export default function Index() {
           </Button>
         </div>
       )}
-      <GlobalSearch onNavigate={handleGlobalSearch} />
-      <Sidebar
-        currentView={currentView}
-        onViewChange={setCurrentView}
-        onNewNote={handleNewNote}
-        onNewChat={handleNewChat}
-      />
+      <Suspense fallback={null}>
+        <GlobalSearch onNavigate={handleGlobalSearch} />
+      </Suspense>
+      <Suspense fallback={<div className="w-16 md:w-64 bg-card border-r border-border" />}>
+        <Sidebar
+          currentView={currentView}
+          onViewChange={setCurrentView}
+          onNewNote={handleNewNote}
+          onNewChat={handleNewChat}
+        />
+      </Suspense>
       <main className={`flex-1 flex flex-col overflow-hidden ${isDemoMode ? 'pt-24 md:pt-10' : 'pt-14 md:pt-0'}`}>
         <Suspense fallback={<ViewLoader />}>
           {currentView === "dashboard" && (
