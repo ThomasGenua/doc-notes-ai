@@ -1,19 +1,21 @@
 import { useState, useCallback, useEffect, lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
-import { Sidebar } from "@/components/medical/Sidebar";
-import { GlobalSearch } from "@/components/medical/GlobalSearch";
-import { KeyboardShortcutsDialog } from "@/components/medical/KeyboardShortcutsDialog";
-import { SessionTimeoutWarning } from "@/components/medical/SessionTimeoutWarning";
-import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { useMedicalChat } from "@/hooks/useMedicalChat";
 import { useSessionTimeout } from "@/hooks/useSessionTimeout";
+import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { supabase } from "@/integrations/supabase/client";
 import { Loader2, AlertTriangle, LogIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
+
+// Lazy-load layout components to break circular dependency chains
+const Sidebar = lazy(() => import("@/components/medical/Sidebar").then(m => ({ default: m.Sidebar })));
+const GlobalSearch = lazy(() => import("@/components/medical/GlobalSearch").then(m => ({ default: m.GlobalSearch })));
+const KeyboardShortcutsDialog = lazy(() => import("@/components/medical/KeyboardShortcutsDialog").then(m => ({ default: m.KeyboardShortcutsDialog })));
+const SessionTimeoutWarning = lazy(() => import("@/components/medical/SessionTimeoutWarning").then(m => ({ default: m.SessionTimeoutWarning })));
 
 // Lazy-load all view components to avoid circular dependency issues
 const DashboardView = lazy(() => import("@/components/medical/DashboardView").then(m => ({ default: m.DashboardView })));
@@ -556,13 +558,17 @@ export default function Index() {
           </Button>
         </div>
       )}
-      <GlobalSearch onNavigate={handleGlobalSearch} />
-      <Sidebar
-        currentView={currentView}
-        onViewChange={setCurrentView}
-        onNewNote={handleNewNote}
-        onNewChat={handleNewChat}
-      />
+      <Suspense fallback={null}>
+        <GlobalSearch onNavigate={handleGlobalSearch} />
+      </Suspense>
+      <Suspense fallback={<div className="w-16 md:w-64 bg-card border-r border-border" />}>
+        <Sidebar
+          currentView={currentView}
+          onViewChange={setCurrentView}
+          onNewNote={handleNewNote}
+          onNewChat={handleNewChat}
+        />
+      </Suspense>
       <main className={`flex-1 flex flex-col overflow-hidden ${isDemoMode ? 'pt-24 md:pt-10' : 'pt-14 md:pt-0'}`}>
         <Suspense fallback={<ViewLoader />}>
           {currentView === "dashboard" && (
@@ -717,13 +723,17 @@ export default function Index() {
           {currentView === "ccda-import" && <CCDAImportView />}
         </Suspense>
       </main>
-      <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />
-      <SessionTimeoutWarning
-        open={showWarning}
-        remainingSeconds={remainingSeconds}
-        onExtend={extendSession}
-        onLogout={logout}
-      />
+      <Suspense fallback={null}>
+        <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <SessionTimeoutWarning
+          open={showWarning}
+          remainingSeconds={remainingSeconds}
+          onExtend={extendSession}
+          onLogout={logout}
+        />
+      </Suspense>
       {showOnboarding && (
         <Suspense fallback={null}>
           <OnboardingWizard onComplete={() => setShowOnboarding(false)} />
