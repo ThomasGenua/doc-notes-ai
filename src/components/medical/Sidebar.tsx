@@ -57,6 +57,7 @@ import { useRoleAccess, VIEW_PERMISSIONS } from "@/hooks/useRoleAccess";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { CountrySelector } from "@/components/medical/CountrySelector";
 
 interface SidebarProps {
   currentView: ViewType;
@@ -303,6 +304,9 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
             Settings
           </Button>
         </div>
+
+        {/* Country Selector */}
+        <CountrySelector />
 
         {/* User Info */}
         <div className="flex items-center gap-3 px-2">

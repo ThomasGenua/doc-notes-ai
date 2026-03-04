@@ -7,6 +7,7 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { ThemeProvider } from "next-themes";
 import { AuthProvider } from "@/hooks/useAuth";
 import { DemoModeProvider } from "@/hooks/useDemoMode";
+import { CountryProvider } from "@/hooks/useCountry";
 import { Loader2 } from "lucide-react";
 
 const Landing = lazy(() => import("./pages/Landing"));
@@ -30,6 +31,7 @@ const App = () => (
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
       <AuthProvider>
         <DemoModeProvider>
+          <CountryProvider>
           <TooltipProvider>
             <Toaster />
             <Sonner />
@@ -49,6 +51,7 @@ const App = () => (
               </Suspense>
             </BrowserRouter>
           </TooltipProvider>
+          </CountryProvider>
         </DemoModeProvider>
       </AuthProvider>
     </ThemeProvider>
