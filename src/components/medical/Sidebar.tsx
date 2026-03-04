@@ -304,6 +304,9 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
           </Button>
         </div>
 
+        {/* Country Selector */}
+        <CountrySelector />
+
         {/* User Info */}
         <div className="flex items-center gap-3 px-2">
           <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
