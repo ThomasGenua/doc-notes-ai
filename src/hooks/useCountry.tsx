@@ -91,31 +91,44 @@ export function CountryProvider({ children }: { children: ReactNode }) {
     localStorage.setItem('selected_country', newCountry);
   };
 
-  // Sync from profile on auth
-  const auth = (() => {
-    try {
-      // eslint-disable-next-line react-hooks/rules-of-hooks
-      return useAuth();
-    } catch {
-      return null;
-    }
-  })();
+  return (
+    <CountryContext.Provider
+      value={{
+        country,
+        setCountry,
+        config: REGIONAL_CONFIGS[country],
+        allConfigs: REGIONAL_CONFIGS,
+      }}
+    >
+      {children}
+    </CountryContext.Provider>
+  );
+}
+
+/**
+ * Inner component that syncs country from user profile when authenticated.
+ * Separated to avoid conditional hook calls.
+ */
+function CountryAuthSync({ setCountry }: { setCountry: (c: Country) => void }) {
+  const { user } = useAuth();
 
   useEffect(() => {
-    if (auth?.user) {
+    if (user) {
       supabase
         .from('profiles')
         .select('country')
-        .eq('user_id', auth.user.id)
+        .eq('user_id', user.id)
         .single()
         .then(({ data }) => {
           if (data?.country && ['US', 'CA', 'EU'].includes(data.country)) {
-            setCountryState(data.country as Country);
-            localStorage.setItem('selected_country', data.country);
+            setCountry(data.country as Country);
           }
         });
     }
-  }, [auth?.user?.id]);
+  }, [user?.id, setCountry]);
+
+  return null;
+}
 
   return (
     <CountryContext.Provider
