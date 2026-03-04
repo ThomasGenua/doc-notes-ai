@@ -100,15 +100,12 @@ export function CountryProvider({ children }: { children: ReactNode }) {
         allConfigs: REGIONAL_CONFIGS,
       }}
     >
+      <CountryAuthSync setCountry={setCountry} />
       {children}
     </CountryContext.Provider>
   );
 }
 
-/**
- * Inner component that syncs country from user profile when authenticated.
- * Separated to avoid conditional hook calls.
- */
 function CountryAuthSync({ setCountry }: { setCountry: (c: Country) => void }) {
   const { user } = useAuth();
 
@@ -128,20 +125,6 @@ function CountryAuthSync({ setCountry }: { setCountry: (c: Country) => void }) {
   }, [user?.id, setCountry]);
 
   return null;
-}
-
-  return (
-    <CountryContext.Provider
-      value={{
-        country,
-        setCountry,
-        config: REGIONAL_CONFIGS[country],
-        allConfigs: REGIONAL_CONFIGS,
-      }}
-    >
-      {children}
-    </CountryContext.Provider>
-  );
 }
 
 export function useCountry() {
