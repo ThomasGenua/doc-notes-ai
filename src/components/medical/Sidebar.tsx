@@ -72,7 +72,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
   const { permissions, loading: rolesLoading } = useRoleAccess();
   const [mobileOpen, setMobileOpen] = useState(false);
   const isToolsView = (view: ViewType) => toolsNavItems.some(item => item.id === view);
-  const [toolsExpanded, setToolsExpanded] = useState(isToolsView(currentView));
+  const [toolsExpanded, setToolsExpanded] = useState(false);
 
   // Filter nav items by user permissions
   const canAccessView = (viewId: string) => {
