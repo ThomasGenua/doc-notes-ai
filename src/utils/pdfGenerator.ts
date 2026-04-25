@@ -35,10 +35,11 @@ interface ClinicalNotePdfData {
   note: PatientNote;
   physicianName?: string;
   clinicName?: string;
+  format?: "clinical-summary" | "soap-note";
 }
 
 export function generateClinicalNotePdf(data: ClinicalNotePdfData): void {
-  const { note, physicianName, clinicName = "MedAssist Clinic" } = data;
+  const { note, physicianName, clinicName = "MedAssist Clinic", format: pdfFormat = "clinical-summary" } = data;
   const doc = new jsPDF({ unit: "pt", format: "letter" });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
@@ -71,7 +72,7 @@ export function generateClinicalNotePdf(data: ClinicalNotePdfData): void {
   doc.setTextColor(255, 255, 255);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(20);
-  doc.text("Clinical Note Summary", margin, 44);
+  doc.text(pdfFormat === "soap-note" ? "SOAP Note" : "Clinical Note Summary", margin, 44);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(10);
   doc.text(clinicName, margin, 64);
@@ -103,13 +104,27 @@ export function generateClinicalNotePdf(data: ClinicalNotePdfData): void {
   doc.setTextColor(26, 26, 26);
   y = addWrappedText(note.chiefComplaint, margin, y, { fontSize: 11, lineGap: 16 }) + 18;
 
-  doc.setTextColor(45, 156, 145);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(11);
-  doc.text("CLINICAL NOTE", margin, y);
-  y += 18;
-  doc.setTextColor(26, 26, 26);
-  y = addWrappedText(note.notes, margin, y, { fontSize: 10, lineGap: 15 }) + 18;
+  const soapSections = pdfFormat === "soap-note" ? parseSoapSections(note.notes) : null;
+
+  if (soapSections) {
+    (["subjective", "objective", "assessment", "plan"] as const).forEach((section) => {
+      doc.setTextColor(45, 156, 145);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.text(section.toUpperCase(), margin, y);
+      y += 18;
+      doc.setTextColor(26, 26, 26);
+      y = addWrappedText(soapSections[section], margin, y, { fontSize: 10, lineGap: 15 }) + 18;
+    });
+  } else {
+    doc.setTextColor(45, 156, 145);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.text("CLINICAL NOTE", margin, y);
+    y += 18;
+    doc.setTextColor(26, 26, 26);
+    y = addWrappedText(note.notes, margin, y, { fontSize: 10, lineGap: 15 }) + 18;
+  }
 
   if (note.diagnosis) {
     doc.setTextColor(45, 156, 145);
@@ -147,7 +162,31 @@ export function generateClinicalNotePdf(data: ClinicalNotePdfData): void {
   }
 
   const safePatientName = (note.patientName || "patient").replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "");
-  doc.save(`${safePatientName}_clinical_note_${format(new Date(), "yyyy-MM-dd")}.pdf`);
+  const fileLabel = pdfFormat === "soap-note" ? "soap_note" : "clinical_note_summary";
+  doc.save(`${safePatientName}_${fileLabel}_${format(new Date(), "yyyy-MM-dd")}.pdf`);
+}
+
+function parseSoapSections(notes: string): { subjective: string; objective: string; assessment: string; plan: string } | null {
+  const labels = ["SUBJECTIVE", "OBJECTIVE", "ASSESSMENT", "PLAN"];
+  const hasSoapLabels = labels.every((label) => new RegExp(`${label}:`, "i").test(notes));
+
+  if (!hasSoapLabels) {
+    return null;
+  }
+
+  const extract = (label: string, nextLabel?: string) => {
+    const pattern = nextLabel
+      ? new RegExp(`${label}:\\s*([\\s\\S]*?)(?=${nextLabel}:)`, "i")
+      : new RegExp(`${label}:\\s*([\\s\\S]*)`, "i");
+    return notes.match(pattern)?.[1]?.trim() || "—";
+  };
+
+  return {
+    subjective: extract("SUBJECTIVE", "OBJECTIVE"),
+    objective: extract("OBJECTIVE", "ASSESSMENT"),
+    assessment: extract("ASSESSMENT", "PLAN"),
+    plan: extract("PLAN"),
+  };
 }
 
 export function generatePrescriptionPdf(data: PrescriptionPdfData): void {
