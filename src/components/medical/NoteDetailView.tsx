@@ -82,6 +82,7 @@ export function NoteDetailView({
   const [templates, setTemplates] = useState<NoteTemplate[]>([]);
   const [showTaskDialog, setShowTaskDialog] = useState(false);
   const [showAVSDialog, setShowAVSDialog] = useState(false);
+  const [showPdfFormatDialog, setShowPdfFormatDialog] = useState(false);
   const [avsContent, setAvsContent] = useState("");
   const [avsLoading, setAvsLoading] = useState(false);
   const [showTreatmentSuggestions, setShowTreatmentSuggestions] = useState(false);
@@ -137,11 +138,12 @@ export function NoteDetailView({
     };
   };
 
-  const handleDownloadPdf = () => {
-    generateClinicalNotePdf({ note: buildCurrentNote() });
+  const handleDownloadPdf = (format: "clinical-summary" | "soap-note") => {
+    generateClinicalNotePdf({ note: buildCurrentNote(), format });
+    setShowPdfFormatDialog(false);
     toast({
       title: "PDF downloaded",
-      description: "The current note summary has been exported.",
+      description: format === "soap-note" ? "The SOAP note PDF has been exported." : "The clinical note summary PDF has been exported.",
     });
   };
 
@@ -384,7 +386,7 @@ ${formData.notes}`
           <Button variant="outline" size="icon" onClick={handlePrint} title="Print Note">
             <Printer className="w-4 h-4" />
           </Button>
-          <Button variant="outline" size="icon" onClick={handleDownloadPdf} title="Download Note PDF">
+          <Button variant="outline" size="icon" onClick={() => setShowPdfFormatDialog(true)} title="Download Note PDF">
             <FileDown className="w-4 h-4" />
           </Button>
           {!isNew && onDelete && (
@@ -439,6 +441,28 @@ ${formData.notes}`
               </div>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showPdfFormatDialog} onOpenChange={setShowPdfFormatDialog}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Choose PDF format</DialogTitle>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <Button variant="outline" className="h-auto justify-start p-4" onClick={() => handleDownloadPdf("clinical-summary")}>
+              <div className="text-left">
+                <div className="font-medium">Clinical Note Summary</div>
+                <div className="text-sm text-muted-foreground">Patient, complaint, full note, and metadata.</div>
+              </div>
+            </Button>
+            <Button variant="outline" className="h-auto justify-start p-4" onClick={() => handleDownloadPdf("soap-note")}>
+              <div className="text-left">
+                <div className="font-medium">SOAP Note</div>
+                <div className="text-sm text-muted-foreground">Formats Subjective, Objective, Assessment, and Plan sections.</div>
+              </div>
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
 
