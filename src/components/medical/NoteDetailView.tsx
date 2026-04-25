@@ -10,6 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { printContent } from "@/utils/printUtils";
+import { generateClinicalNotePdf } from "@/utils/pdfGenerator";
 import { NoteToTaskDialog } from "./NoteToTaskDialog";
 import { TreatmentSuggestionsWidget } from "./TreatmentSuggestionsWidget";
 import { AICodingSuggestionsWidget } from "./AICodingSuggestionsWidget";
@@ -118,6 +119,30 @@ export function NoteDetailView({
       ${note?.createdAt ? `<p style="margin-top: 24px; font-size: 12px; color: #666;">Created: ${note.createdAt.toLocaleString()}</p>` : ''}
     `;
     printContent('Clinical Note', noteContent);
+  };
+
+  const buildCurrentNote = (): PatientNote => {
+    const now = new Date();
+    return {
+      id: note?.id || crypto.randomUUID(),
+      patientId: note?.patientId,
+      patientName: formData.patientName.trim() || "Unnamed Patient",
+      chiefComplaint: formData.chiefComplaint.trim() || "Not specified",
+      notes: formData.notes.trim() || "No clinical notes entered.",
+      diagnosis: note?.diagnosis,
+      treatmentPlan: note?.treatmentPlan,
+      followUpDate: note?.followUpDate,
+      createdAt: note?.createdAt || now,
+      updatedAt: now,
+    };
+  };
+
+  const handleDownloadPdf = () => {
+    generateClinicalNotePdf({ note: buildCurrentNote() });
+    toast({
+      title: "PDF downloaded",
+      description: "The current note summary has been exported.",
+    });
   };
 
   const generateAVS = async () => {
@@ -358,6 +383,9 @@ ${formData.notes}`
           )}
           <Button variant="outline" size="icon" onClick={handlePrint} title="Print Note">
             <Printer className="w-4 h-4" />
+          </Button>
+          <Button variant="outline" size="icon" onClick={handleDownloadPdf} title="Download Note PDF">
+            <FileDown className="w-4 h-4" />
           </Button>
           {!isNew && onDelete && (
             <Button variant="ghost" size="icon" onClick={handleDelete} className="text-destructive hover:text-destructive">
