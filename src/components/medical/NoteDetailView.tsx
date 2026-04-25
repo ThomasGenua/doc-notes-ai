@@ -82,6 +82,7 @@ export function NoteDetailView({
   const [templates, setTemplates] = useState<NoteTemplate[]>([]);
   const [showTaskDialog, setShowTaskDialog] = useState(false);
   const [showAVSDialog, setShowAVSDialog] = useState(false);
+  const [showPdfFormatDialog, setShowPdfFormatDialog] = useState(false);
   const [avsContent, setAvsContent] = useState("");
   const [avsLoading, setAvsLoading] = useState(false);
   const [showTreatmentSuggestions, setShowTreatmentSuggestions] = useState(false);
@@ -137,11 +138,12 @@ export function NoteDetailView({
     };
   };
 
-  const handleDownloadPdf = () => {
-    generateClinicalNotePdf({ note: buildCurrentNote() });
+  const handleDownloadPdf = (format: "clinical-summary" | "soap-note") => {
+    generateClinicalNotePdf({ note: buildCurrentNote(), format });
+    setShowPdfFormatDialog(false);
     toast({
       title: "PDF downloaded",
-      description: "The current note summary has been exported.",
+      description: format === "soap-note" ? "The SOAP note PDF has been exported." : "The clinical note summary PDF has been exported.",
     });
   };
 
