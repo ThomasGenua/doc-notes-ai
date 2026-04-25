@@ -1,5 +1,6 @@
 import { Prescription, Patient, PatientNote, LabResult, Immunization, Vitals } from "@/types/medical";
 import { format } from "date-fns";
+import { jsPDF } from "jspdf";
 
 interface PrescriptionPdfData {
   prescription: Prescription;
@@ -28,6 +29,125 @@ interface VisitSummaryPdfData {
   instructions?: string;
   physicianName: string;
   clinicName?: string;
+}
+
+interface ClinicalNotePdfData {
+  note: PatientNote;
+  physicianName?: string;
+  clinicName?: string;
+}
+
+export function generateClinicalNotePdf(data: ClinicalNotePdfData): void {
+  const { note, physicianName, clinicName = "MedAssist Clinic" } = data;
+  const doc = new jsPDF({ unit: "pt", format: "letter" });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 48;
+  const contentWidth = pageWidth - margin * 2;
+  let y = margin;
+
+  const addWrappedText = (text: string, x: number, startY: number, options: { fontSize?: number; lineGap?: number; bold?: boolean } = {}) => {
+    const fontSize = options.fontSize ?? 10;
+    const lineGap = options.lineGap ?? 15;
+    doc.setFont("helvetica", options.bold ? "bold" : "normal");
+    doc.setFontSize(fontSize);
+    const lines = doc.splitTextToSize(text || "—", contentWidth - (x - margin));
+    let currentY = startY;
+
+    lines.forEach((line: string) => {
+      if (currentY > pageHeight - margin) {
+        doc.addPage();
+        currentY = margin;
+      }
+      doc.text(line, x, currentY);
+      currentY += lineGap;
+    });
+
+    return currentY;
+  };
+
+  doc.setFillColor(45, 156, 145);
+  doc.rect(0, 0, pageWidth, 92, "F");
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(20);
+  doc.text("Clinical Note Summary", margin, 44);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(10);
+  doc.text(clinicName, margin, 64);
+  doc.text(`Generated ${format(new Date(), "MMM d, yyyy h:mm a")}`, pageWidth - margin, 64, { align: "right" });
+
+  y = 126;
+  doc.setTextColor(26, 26, 26);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(16);
+  doc.text(note.patientName || "Unnamed Patient", margin, y);
+  y += 24;
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(10);
+  doc.setTextColor(90, 90, 90);
+  doc.text(`Created: ${format(note.createdAt, "MMM d, yyyy h:mm a")}`, margin, y);
+  doc.text(`Updated: ${format(note.updatedAt, "MMM d, yyyy h:mm a")}`, pageWidth - margin, y, { align: "right" });
+  y += 34;
+
+  doc.setDrawColor(220, 225, 230);
+  doc.line(margin, y, pageWidth - margin, y);
+  y += 26;
+
+  doc.setTextColor(45, 156, 145);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  doc.text("CHIEF COMPLAINT", margin, y);
+  y += 18;
+  doc.setTextColor(26, 26, 26);
+  y = addWrappedText(note.chiefComplaint, margin, y, { fontSize: 11, lineGap: 16 }) + 18;
+
+  doc.setTextColor(45, 156, 145);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  doc.text("CLINICAL NOTE", margin, y);
+  y += 18;
+  doc.setTextColor(26, 26, 26);
+  y = addWrappedText(note.notes, margin, y, { fontSize: 10, lineGap: 15 }) + 18;
+
+  if (note.diagnosis) {
+    doc.setTextColor(45, 156, 145);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.text("DIAGNOSIS", margin, y);
+    y += 18;
+    doc.setTextColor(26, 26, 26);
+    y = addWrappedText(note.diagnosis, margin, y, { fontSize: 10, lineGap: 15 }) + 18;
+  }
+
+  if (note.treatmentPlan) {
+    doc.setTextColor(45, 156, 145);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.text("TREATMENT PLAN", margin, y);
+    y += 18;
+    doc.setTextColor(26, 26, 26);
+    y = addWrappedText(note.treatmentPlan, margin, y, { fontSize: 10, lineGap: 15 }) + 18;
+  }
+
+  const pageCount = doc.getNumberOfPages();
+  for (let page = 1; page <= pageCount; page += 1) {
+    doc.setPage(page);
+    doc.setDrawColor(220, 225, 230);
+    doc.line(margin, pageHeight - 42, pageWidth - margin, pageHeight - 42);
+    doc.setTextColor(120, 120, 120);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.text("CONFIDENTIAL - Protected Health Information", margin, pageHeight - 24);
+    doc.text(`Page ${page} of ${pageCount}`, pageWidth - margin, pageHeight - 24, { align: "right" });
+    if (physicianName) {
+      doc.text(`Provider: ${physicianName}`, margin, pageHeight - 56);
+    }
+  }
+
+  const safePatientName = (note.patientName || "patient").replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "");
+  doc.save(`${safePatientName}_clinical_note_${format(new Date(), "yyyy-MM-dd")}.pdf`);
 }
 
 export function generatePrescriptionPdf(data: PrescriptionPdfData): void {
