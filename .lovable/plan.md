@@ -1,51 +1,47 @@
-Plan: PDF export audit log
+Recommended next build-out: Compliance Audit Reports
 
-1. Record every PDF export in the existing audit log
-- Use the current Lovable Cloud-backed `audit_logs` table, which already supports `export` actions and protects each physician’s entries with row-level access rules.
-- No new database table is needed.
-- For each PDF download, save:
-  - who exported it: current authenticated user / physician id
-  - what was exported: patient note record id and patient name
-  - which template was used: template id and readable template label
-  - when it happened: `audit_logs.created_at` timestamp, plus the PDF generator’s exported timestamp
-  - supporting metadata: generated filename and export source/workflow
+Since you just added PDF export audit logging, the most valuable next step is to make those logs usable for compliance reviews, internal audits, and download/export requests.
 
-2. Wire audit logging into all current PDF export paths
-- `NoteDetailView.tsx`: log exports from the template picker and After-Visit Summary dialog.
-- `AutoAVSView.tsx`: log exports of generated AVS PDFs.
-- `BatchPrintView.tsx`: log one export entry per selected note PDF, including the shared selected template.
-- Keep the local “Recent exports” UI as a session convenience, but make the real audit trail persistent in Lovable Cloud.
+1. Upgrade Audit Log filtering
+- Add date range filters: today, 7 days, 30 days, custom range.
+- Add action filter improvements, with quick access to PDF exports.
+- Add patient/name search and template/filename search for export events.
+- Add a “PDF Exports Only” shortcut view.
 
-3. Improve the audit log display for PDF exports
-- Update `AuditLogView.tsx` so export rows show meaningful details like:
-  - template label
-  - filename
-  - export source, when available
-- Add `patient_notes` / export metadata visibility without exposing raw JSON awkwardly.
-- Ensure the existing action filter “Export” continues to work.
+2. Add compliance-ready export reports
+- Add CSV export for filtered audit results.
+- Add printable/PDF audit summary for a selected date range.
+- Include the key compliance fields:
+  - user / physician id
+  - action
+  - patient name/id
+  - record id
+  - template used
+  - exported filename
+  - source workflow
+  - timestamp
+
+3. Add reviewer workflow
+- Add a lightweight “Review status” section to Audit Analytics:
+  - total events reviewed
+  - export events needing review
+  - most active export users/templates
+- Add UI badges for export log rows: template, source, and file.
+- Add a “mark reviewed locally” option for audit sessions if persistent reviewer sign-off is not required yet.
+
+4. Improve Audit Analytics for the new export logs
+- Add PDF export count cards.
+- Add top templates chart.
+- Add exports by day chart.
+- Add exports by source chart: note detail, auto AVS, batch print.
 
 Technical details
 
-- Reuse `useAuditLog()` and its existing `newValues` JSON field to store export details, for example:
-
-```text
-new_values: {
-  template: "soap-note",
-  templateLabel: "SOAP Note",
-  fileName: "Jane_Doe_soap_note_2026-04-27.pdf",
-  exportedAt: "...",
-  source: "note-detail" | "auto-avs" | "batch-print"
-}
-```
-
-- The audit record itself will use:
-
-```text
-action: "export"
-tableName: "patient_notes"
-recordId: note.id
-patientId: note.patientId
-patientName: note.patientName
-```
-
-- Export logging should be best-effort: if the audit insert fails, the PDF download should still complete and the failure should only be logged to the console, matching the existing `useAuditLog` behavior.
+- Reuse the existing `audit_logs` table and `useAuditLog` metadata already implemented.
+- No new database table is needed for the first version.
+- Update:
+  - `src/components/medical/AuditLogView.tsx`
+  - `src/components/medical/AuditAnalyticsView.tsx`
+  - optionally add `src/utils/auditExportUtils.ts` for CSV/report generation helpers.
+- Keep backend access protected by the existing user-based audit log query.
+- Keep export reporting client-side for now, using only rows the authenticated user can already read.
