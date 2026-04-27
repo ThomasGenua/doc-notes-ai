@@ -1,75 +1,51 @@
-# Plan: Build out the full PDF and document workflow
+Plan: PDF export audit log
 
-## What I’ll add
+1. Record every PDF export in the existing audit log
+- Use the current Lovable Cloud-backed `audit_logs` table, which already supports `export` actions and protects each physician’s entries with row-level access rules.
+- No new database table is needed.
+- For each PDF download, save:
+  - who exported it: current authenticated user / physician id
+  - what was exported: patient note record id and patient name
+  - which template was used: template id and readable template label
+  - when it happened: `audit_logs.created_at` timestamp, plus the PDF generator’s exported timestamp
+  - supporting metadata: generated filename and export source/workflow
 
-### 1. PDF polish for current note exports
-- Upgrade the existing PDF generator so the PDFs look more like clinical documents.
-- Add clearer headers, patient/provider metadata, visit date, region/country-aware formatting, section dividers, and page footers.
-- Add optional signature/provider attestation block.
-- Improve wrapping and pagination for long notes.
+2. Wire audit logging into all current PDF export paths
+- `NoteDetailView.tsx`: log exports from the template picker and After-Visit Summary dialog.
+- `AutoAVSView.tsx`: log exports of generated AVS PDFs.
+- `BatchPrintView.tsx`: log one export entry per selected note PDF, including the shared selected template.
+- Keep the local “Recent exports” UI as a session convenience, but make the real audit trail persistent in Lovable Cloud.
 
-### 2. Expanded template picker
-Add more export template choices beyond the current two:
-- Clinical Note Summary
-- SOAP Note
-- Patient-Friendly Summary
-- Referral Letter
-- Work/School Note
-- Medication + Plan Summary
+3. Improve the audit log display for PDF exports
+- Update `AuditLogView.tsx` so export rows show meaningful details like:
+  - template label
+  - filename
+  - export source, when available
+- Add `patient_notes` / export metadata visibility without exposing raw JSON awkwardly.
+- Ensure the existing action filter “Export” continues to work.
 
-Each template will use the same current note data but format it differently for the intended audience.
+Technical details
 
-### 3. Automated AVS generation
-Add an After-Visit Summary workflow that can generate a patient-facing summary from the active note, including:
-- Reason for visit
-- Diagnosis/assessment
-- Treatment plan
-- Follow-up instructions
-- Medications/instructions if available
-- Patient education section
-- Red-flag symptoms / when to seek care
+- Reuse `useAuditLog()` and its existing `newValues` JSON field to store export details, for example:
 
-This will be available from the note export flow and/or as a new view depending on the existing routing patterns.
+```text
+new_values: {
+  template: "soap-note",
+  templateLabel: "SOAP Note",
+  fileName: "Jane_Doe_soap_note_2026-04-27.pdf",
+  exportedAt: "...",
+  source: "note-detail" | "auto-avs" | "batch-print"
+}
+```
 
-### 4. Saved export history
-Add a lightweight local export history in the UI so users can see recent document exports during the session/browser use:
-- Template used
-- Patient/note name
-- Export timestamp
-- File name
+- The audit record itself will use:
 
-If persistent history is desired later, this can be moved into Lovable Cloud with proper user-scoped access rules.
+```text
+action: "export"
+tableName: "patient_notes"
+recordId: note.id
+patientId: note.patientId
+patientName: note.patientName
+```
 
-### 5. Batch exports
-Add a batch export screen/tool that lets users:
-- Select multiple notes/documents
-- Choose a template
-- Export selected items as individual PDFs or a combined PDF
-- Use filters such as patient, date range, and document type where supported by existing data
-
-### 6. Template library
-Add a template library UI for reusable document formats:
-- View built-in templates
-- Preview template purpose/content
-- Mark favorites or default template
-- Organize templates by clinical vs patient-facing document type
-
-For the first version, I’ll keep this mostly client-side and use built-in templates. A later version can support custom saved templates in the backend.
-
-## Technical approach
-
-- Extend `src/utils/pdfGenerator.ts` to support multiple template renderers cleanly instead of packing all logic into one branch.
-- Update `src/components/medical/NoteDetailView.tsx` so the export button opens a richer picker/workflow.
-- Reuse existing UI components such as `Dialog`, `Select`, `Tabs`, `Card`, `Button`, and toast notifications.
-- Add new medical components as needed, likely including:
-  - `AutoAVSView.tsx`
-  - `BatchPrintView.tsx` or batch export equivalent
-  - `PdfTemplateLibraryView.tsx` if the sidebar/navigation pattern supports it cleanly
-- Update routing/sidebar/view types only for features that should be reachable as standalone views.
-- Preserve the existing one-click path: users should still be able to export quickly after selecting a default/template.
-
-## Notes
-
-- I’ll avoid backend/database changes in the first pass unless they are necessary for the existing app structure.
-- This keeps the feature fast to build and avoids adding persistence complexity until the document workflow is validated.
-- After implementation, I’ll run the project build to catch TypeScript/runtime issues.
+- Export logging should be best-effort: if the audit insert fails, the PDF download should still complete and the failure should only be logged to the console, matching the existing `useAuditLog` behavior.
