@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
 import { 
   History, 
   Search, 
@@ -17,10 +19,15 @@ import {
   Eye,
   Download,
   Printer,
-  CheckCircle2
+  CheckCircle2,
+  AlertTriangle,
+  Clock,
+  XCircle
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useToast } from "@/hooks/use-toast";
+import { AuditReviewStatus, useAuditReviews } from "@/hooks/useAuditReviews";
 import { format, startOfDay, subDays } from "date-fns";
 import { exportAuditLogsToCSV, getAuditExportDetails, printAuditSummary } from "@/utils/auditExportUtils";
 
@@ -41,6 +48,7 @@ type DateRangeFilter = "today" | "7d" | "30d" | "custom" | "all";
 
 export function AuditLogView() {
   const { user } = useAuth();
+  const { toast } = useToast();
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -49,13 +57,10 @@ export function AuditLogView() {
   const [dateRange, setDateRange] = useState<DateRangeFilter>("30d");
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
-  const [reviewedIds, setReviewedIds] = useState<string[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem("audit_reviewed_ids") || "[]");
-    } catch {
-      return [];
-    }
-  });
+  const [reviewDialogLogId, setReviewDialogLogId] = useState<string | null>(null);
+  const [reviewStatus, setReviewStatus] = useState<AuditReviewStatus>("reviewed");
+  const [reviewNote, setReviewNote] = useState("");
+  const { reviewsByLogId, saveReview, clearReview } = useAuditReviews(logs.map(log => log.id));
 
   useEffect(() => {
     if (user) {
@@ -166,18 +171,36 @@ export function AuditLogView() {
   }), [logs, search]);
 
   const exportLogs = filteredLogs.filter(log => log.action === 'export');
-  const reviewedCount = filteredLogs.filter(log => reviewedIds.includes(log.id)).length;
+  const reviewedCount = filteredLogs.filter(log => reviewsByLogId[log.id]?.status === "reviewed").length;
+  const flaggedCount = filteredLogs.filter(log => reviewsByLogId[log.id]?.status === "flagged" || reviewsByLogId[log.id]?.status === "needs_follow_up").length;
 
-  const markReviewed = (logId: string) => {
-    const next = reviewedIds.includes(logId) ? reviewedIds : [...reviewedIds, logId];
-    setReviewedIds(next);
-    localStorage.setItem("audit_reviewed_ids", JSON.stringify(next));
+  const markReviewed = async (logId: string, status: AuditReviewStatus = "reviewed", note?: string) => {
+    const { error } = await saveReview(logId, status, note);
+    toast({ title: error ? "Review not saved" : "Review saved", description: error ? error.message : "Audit review status has been recorded." });
   };
 
-  const markFilteredReviewed = () => {
-    const next = Array.from(new Set([...reviewedIds, ...filteredLogs.map(log => log.id)]));
-    setReviewedIds(next);
-    localStorage.setItem("audit_reviewed_ids", JSON.stringify(next));
+  const markFilteredReviewed = async () => {
+    await Promise.all(filteredLogs.filter(log => !reviewsByLogId[log.id]).map(log => saveReview(log.id, "reviewed")));
+    toast({ title: "Filtered events reviewed", description: `${filteredLogs.length} audit events were checked for persistent review status.` });
+  };
+
+  const openReviewDialog = (logId: string, status: AuditReviewStatus) => {
+    const existing = reviewsByLogId[logId];
+    setReviewDialogLogId(logId);
+    setReviewStatus(existing?.status || status);
+    setReviewNote(existing?.note || "");
+  };
+
+  const submitReviewDialog = async () => {
+    if (!reviewDialogLogId) return;
+    await markReviewed(reviewDialogLogId, reviewStatus, reviewNote);
+    setReviewDialogLogId(null);
+    setReviewNote("");
+  };
+
+  const clearReviewStatus = async (logId: string) => {
+    const { error } = await clearReview(logId);
+    toast({ title: error ? "Review not cleared" : "Review cleared", description: error ? error.message : "The review workflow state was removed." });
   };
 
   const showPdfExportsOnly = () => {
