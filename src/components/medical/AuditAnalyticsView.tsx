@@ -124,15 +124,16 @@ export function AuditAnalyticsView() {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-foreground">{logs.length}</p><p className="text-xs text-muted-foreground">Total Events</p></CardContent></Card>
         <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-foreground">{exportLogs.length}</p><p className="text-xs text-muted-foreground">PDF Exports</p></CardContent></Card>
-        <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-foreground">{reviewedCount}</p><p className="text-xs text-muted-foreground">Reviewed</p></CardContent></Card>
-        <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-foreground">{exportNeedsReview}</p><p className="text-xs text-muted-foreground">Exports Need Review</p></CardContent></Card>
+        <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-foreground">{exportNeedsReview}</p><p className="text-xs text-muted-foreground">Pending Export Reviews</p></CardContent></Card>
+        <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-foreground">{flaggedCount}</p><p className="text-xs text-muted-foreground">Flagged Reviews</p></CardContent></Card>
       </div>
 
       <Card>
         <CardHeader><CardTitle className="text-sm flex items-center gap-2"><CheckCircle2 className="w-4 h-4" />Review Status</CardTitle></CardHeader>
-        <CardContent className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div className="rounded-lg border border-border p-4"><p className="text-sm text-muted-foreground">Events reviewed this session</p><p className="mt-1 text-2xl font-semibold text-foreground">{reviewedCount}</p></div>
+          <CardContent className="grid grid-cols-1 gap-4 md:grid-cols-4">
+          <div className="rounded-lg border border-border p-4"><p className="text-sm text-muted-foreground">Persistent reviewed events</p><p className="mt-1 text-2xl font-semibold text-foreground">{reviewedCount}</p></div>
           <div className="rounded-lg border border-border p-4"><p className="text-sm text-muted-foreground">Export events needing review</p><p className="mt-1 text-2xl font-semibold text-foreground">{exportNeedsReview}</p></div>
+          <div className="rounded-lg border border-border p-4"><p className="text-sm text-muted-foreground">Reviewed this week</p><p className="mt-1 text-2xl font-semibold text-foreground">{reviewedThisWeek}</p><p className="mt-1 text-xs text-muted-foreground">Avg. {averageReviewHours}h to review</p></div>
           <div className="rounded-lg border border-border p-4">
             <p className="text-sm text-muted-foreground">Most active export users</p>
             <div className="mt-2 space-y-1">
@@ -193,18 +194,18 @@ export function AuditAnalyticsView() {
         </Card>
 
         <Card>
-          <CardHeader><CardTitle className="text-sm flex items-center gap-2"><AlertCircle className="w-4 h-4" />Exports by Source</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-sm flex items-center gap-2"><AlertCircle className="w-4 h-4" />Review Status</CardTitle></CardHeader>
           <CardContent>
-            {sourceData.length > 0 ? (
+            {reviewStatusData.length > 0 ? (
               <ResponsiveContainer width="100%" height={220}>
                 <PieChart>
-                  <Pie data={sourceData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={70} label={({ name, value }) => `${name} (${value})`}>
-                    {sourceData.map((_, i) => <Cell key={i} fill={PIE_COLORS[(i + 1) % PIE_COLORS.length]} />)}
+                  <Pie data={reviewStatusData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={70} label={({ name, value }) => `${name} (${value})`}>
+                    {reviewStatusData.map((_, i) => <Cell key={i} fill={PIE_COLORS[(i + 1) % PIE_COLORS.length]} />)}
                   </Pie>
                   <Tooltip />
                 </PieChart>
               </ResponsiveContainer>
-            ) : <p className="text-center text-muted-foreground py-8">No export data</p>}
+            ) : <p className="text-center text-muted-foreground py-8">No review data</p>}
           </CardContent>
         </Card>
 
