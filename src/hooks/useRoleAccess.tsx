@@ -104,6 +104,7 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "medication-timeline": ["view_prescriptions"],
   "disease-flowsheets": ["view_patients"],
   "auto-avs": ["view_notes"],
+  "pdf-templates": ["view_notes"],
   "population-health": ["view_analytics"],
   "demographics-analytics": ["view_analytics"],
   "credentialing": ["manage_practice"],

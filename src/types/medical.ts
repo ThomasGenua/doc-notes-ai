@@ -300,4 +300,5 @@ export type ViewType =
   | 'multi-location'
   | 'batch-print'
   | 'hl7-lab-interface'
-  | 'ccda-import';
+  | 'ccda-import'
+  | 'pdf-templates';

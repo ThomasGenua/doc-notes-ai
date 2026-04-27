@@ -9,14 +9,17 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
-import { Printer, FileText } from "lucide-react";
+import { FileDown, Printer } from "lucide-react";
 import { format } from "date-fns";
+import { generateClinicalNotePdf, ClinicalNotePdfFormat, CLINICAL_PDF_TEMPLATES } from "@/utils/pdfGenerator";
+import { PatientNote } from "@/types/medical";
 
-type DocType = "superbills" | "prescriptions" | "lab_results" | "referrals";
+type DocType = "notes" | "prescriptions" | "lab_results" | "referrals";
 
 export function BatchPrintView() {
   const { user } = useAuth();
-  const [docType, setDocType] = useState<DocType>("prescriptions");
+  const [docType, setDocType] = useState<DocType>("notes");
+  const [pdfTemplate, setPdfTemplate] = useState<ClinicalNotePdfFormat>("clinical-summary");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [documents, setDocuments] = useState<any[]>([]);
@@ -30,6 +33,11 @@ export function BatchPrintView() {
 
     let query: any;
     switch (docType) {
+      case "notes":
+        query = supabase.from("patient_notes").select("id, patient_name, chief_complaint, notes, diagnosis, treatment_plan, follow_up_date, created_at, updated_at").eq("physician_id", user.id);
+        if (dateFrom) query = query.gte("created_at", dateFrom);
+        if (dateTo) query = query.lte("created_at", dateTo + "T23:59:59");
+        break;
       case "prescriptions":
         query = supabase.from("prescriptions").select("id, patient_name, medication_name, dosage, created_at").eq("physician_id", user.id);
         if (dateFrom) query = query.gte("created_at", dateFrom);
@@ -46,7 +54,7 @@ export function BatchPrintView() {
         if (dateTo) query = query.lte("created_at", dateTo + "T23:59:59");
         break;
       default:
-        query = supabase.from("prescriptions").select("id, patient_name, medication_name, dosage, created_at").eq("physician_id", user.id);
+        query = supabase.from("patient_notes").select("id, patient_name, chief_complaint, notes, diagnosis, treatment_plan, follow_up_date, created_at, updated_at").eq("physician_id", user.id);
     }
 
     const { data } = await query.order("created_at", { ascending: false }).limit(100);
@@ -67,6 +75,29 @@ export function BatchPrintView() {
   const selectAll = () => {
     if (selected.size === documents.length) setSelected(new Set());
     else setSelected(new Set(documents.map(d => d.id)));
+  };
+
+  const handleExportPdfs = () => {
+    const selectedDocs = documents.filter(d => selected.has(d.id));
+    if (selectedDocs.length === 0) { toast.error("No documents selected"); return; }
+    if (docType !== "notes") { toast.error("PDF template export is currently available for notes."); return; }
+
+    selectedDocs.forEach(doc => {
+      const note: PatientNote = {
+        id: doc.id,
+        patientName: doc.patient_name || "Unnamed Patient",
+        chiefComplaint: doc.chief_complaint || "Not specified",
+        notes: doc.notes || "No note content available.",
+        diagnosis: doc.diagnosis || undefined,
+        treatmentPlan: doc.treatment_plan || undefined,
+        followUpDate: doc.follow_up_date ? new Date(doc.follow_up_date) : undefined,
+        createdAt: new Date(doc.created_at || Date.now()),
+        updatedAt: new Date(doc.updated_at || doc.created_at || Date.now()),
+      };
+      generateClinicalNotePdf({ note, format: pdfTemplate });
+    });
+
+    toast.success(`Exported ${selectedDocs.length} PDF document(s)`);
   };
 
   const handlePrint = () => {
@@ -93,6 +124,7 @@ export function BatchPrintView() {
   };
 
   const getDisplayField = (doc: any) => {
+    if (docType === "notes") return doc.chief_complaint || "Clinical note";
     if (docType === "prescriptions") return `${doc.medication_name} ${doc.dosage}`;
     if (docType === "lab_results") return `${doc.test_name}: ${doc.value || "—"} ${doc.unit || ""}`;
     if (docType === "referrals") return `${doc.specialist_name} (${doc.specialty})`;
@@ -116,6 +148,7 @@ export function BatchPrintView() {
             <Select value={docType} onValueChange={v => setDocType(v as DocType)}>
               <SelectTrigger className="w-full sm:w-48"><SelectValue /></SelectTrigger>
               <SelectContent>
+                <SelectItem value="notes">Clinical Notes</SelectItem>
                 <SelectItem value="prescriptions">Prescriptions</SelectItem>
                 <SelectItem value="lab_results">Lab Results</SelectItem>
                 <SelectItem value="referrals">Referral Letters</SelectItem>
@@ -124,6 +157,19 @@ export function BatchPrintView() {
           </div>
           <div className="w-full sm:w-auto"><Label>From</Label><Input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} /></div>
           <div className="w-full sm:w-auto"><Label>To</Label><Input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} /></div>
+          {docType === "notes" && (
+            <div className="w-full sm:w-auto">
+              <Label>PDF Template</Label>
+              <Select value={pdfTemplate} onValueChange={v => setPdfTemplate(v as ClinicalNotePdfFormat)}>
+                <SelectTrigger className="w-full sm:w-60"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {CLINICAL_PDF_TEMPLATES.map(template => (
+                    <SelectItem key={template.id} value={template.id}>{template.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           <Button variant="outline" onClick={fetchDocuments}>Apply</Button>
         </CardContent>
       </Card>
@@ -136,6 +182,11 @@ export function BatchPrintView() {
               <Button variant="outline" size="sm" onClick={selectAll} className="text-xs">
                 {selected.size === documents.length ? "Deselect All" : "Select All"}
               </Button>
+              {docType === "notes" && (
+                <Button variant="outline" size="sm" onClick={handleExportPdfs} disabled={selected.size === 0} className="text-xs">
+                  <FileDown className="w-4 h-4 mr-1" /> PDFs ({selected.size})
+                </Button>
+              )}
               <Button size="sm" onClick={handlePrint} disabled={selected.size === 0} className="text-xs">
                 <Printer className="w-4 h-4 mr-1" /> Print ({selected.size})
               </Button>

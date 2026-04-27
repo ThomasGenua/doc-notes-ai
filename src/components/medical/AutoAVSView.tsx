@@ -7,8 +7,10 @@ import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
-import { FileText, Printer, Send, CheckCircle } from "lucide-react";
+import { FileDown, FileText, Printer, CheckCircle } from "lucide-react";
 import { format } from "date-fns";
+import { generateClinicalNotePdf } from "@/utils/pdfGenerator";
+import { PatientNote } from "@/types/medical";
 
 export function AutoAVSView() {
   const { user } = useAuth();
@@ -88,6 +90,32 @@ export function AutoAVSView() {
     setGenerating(false);
   };
 
+  const selectedNote = notes.find(n => n.id === selectedNoteId);
+
+  const buildNoteForPdf = (): PatientNote | null => {
+    const note = selectedNote;
+    if (!note) return null;
+    return {
+      id: note.id,
+      patientId: note.patient_id,
+      patientName: note.patient_name || "Unnamed Patient",
+      chiefComplaint: note.chief_complaint || "Not specified",
+      notes: note.notes || "No note content available.",
+      diagnosis: note.diagnosis || undefined,
+      treatmentPlan: note.treatment_plan || undefined,
+      followUpDate: note.follow_up_date ? new Date(note.follow_up_date) : undefined,
+      createdAt: new Date(note.created_at || Date.now()),
+      updatedAt: new Date(note.updated_at || Date.now()),
+    };
+  };
+
+  const handleDownloadPdf = () => {
+    const pdfNote = buildNoteForPdf();
+    if (!pdfNote || !avsContent) return;
+    generateClinicalNotePdf({ note: pdfNote, format: "after-visit-summary", avsContent });
+    toast.success("AVS PDF downloaded");
+  };
+
   const handlePrint = () => {
     const win = window.open("", "_blank");
     if (win) {
@@ -141,6 +169,7 @@ export function AutoAVSView() {
               <>
                 <Textarea value={avsContent} onChange={e => setAvsContent(e.target.value)} rows={20} className="font-mono text-xs" />
                 <div className="flex gap-2">
+                  <Button variant="outline" onClick={handleDownloadPdf}><FileDown className="w-4 h-4 mr-2" /> PDF</Button>
                   <Button variant="outline" onClick={handlePrint}><Printer className="w-4 h-4 mr-2" /> Print</Button>
                   <Button variant="outline" onClick={handleSaveToHistory}><CheckCircle className="w-4 h-4 mr-2" /> Save</Button>
                 </div>
