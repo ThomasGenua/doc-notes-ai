@@ -291,6 +291,7 @@ export type ViewType =
   | 'payment-plans'
   | 'recall-management'
   | 'audit-analytics'
+  | 'compliance-review'
   | 'medication-timeline'
   | 'disease-flowsheets'
   | 'auto-avs'
