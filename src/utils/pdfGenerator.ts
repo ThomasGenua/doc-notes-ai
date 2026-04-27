@@ -31,32 +31,114 @@ interface VisitSummaryPdfData {
   clinicName?: string;
 }
 
+export type ClinicalNotePdfFormat =
+  | "clinical-summary"
+  | "soap-note"
+  | "patient-summary"
+  | "referral-letter"
+  | "work-school-note"
+  | "medication-plan"
+  | "after-visit-summary";
+
+export interface PdfExportRecord {
+  id: string;
+  patientName: string;
+  template: ClinicalNotePdfFormat;
+  templateLabel: string;
+  fileName: string;
+  exportedAt: string;
+}
+
 interface ClinicalNotePdfData {
   note: PatientNote;
   physicianName?: string;
   clinicName?: string;
-  format?: "clinical-summary" | "soap-note";
+  format?: ClinicalNotePdfFormat;
+  avsContent?: string;
 }
 
-export function generateClinicalNotePdf(data: ClinicalNotePdfData): void {
-  const { note, physicianName, clinicName = "MedAssist Clinic", format: pdfFormat = "clinical-summary" } = data;
+export const CLINICAL_PDF_TEMPLATES: Array<{
+  id: ClinicalNotePdfFormat;
+  label: string;
+  description: string;
+  audience: "Clinical" | "Patient" | "Administrative";
+}> = [
+  { id: "clinical-summary", label: "Clinical Note Summary", description: "Full clinical record with complaint, note body, assessment, plan, and attestation.", audience: "Clinical" },
+  { id: "soap-note", label: "SOAP Note", description: "Structured Subjective, Objective, Assessment, and Plan format.", audience: "Clinical" },
+  { id: "patient-summary", label: "Patient-Friendly Summary", description: "Plain-language visit recap for patients and caregivers.", audience: "Patient" },
+  { id: "after-visit-summary", label: "After-Visit Summary", description: "Patient-facing AVS with care plan, follow-up, and red flags.", audience: "Patient" },
+  { id: "referral-letter", label: "Referral Letter", description: "Concise handoff letter for another clinician or specialist.", audience: "Clinical" },
+  { id: "work-school-note", label: "Work/School Note", description: "Administrative excuse note without unnecessary clinical detail.", audience: "Administrative" },
+  { id: "medication-plan", label: "Medication + Plan Summary", description: "Focused medication and treatment plan summary.", audience: "Patient" },
+];
+
+const TEMPLATE_LABELS = CLINICAL_PDF_TEMPLATES.reduce<Record<ClinicalNotePdfFormat, string>>((acc, template) => {
+  acc[template.id] = template.label;
+  return acc;
+}, {} as Record<ClinicalNotePdfFormat, string>);
+
+export function getClinicalPdfTemplateLabel(template: ClinicalNotePdfFormat) {
+  return TEMPLATE_LABELS[template] || "Clinical Document";
+}
+
+export function buildAfterVisitSummaryText(note: PatientNote, options: { medications?: string[]; clinicName?: string } = {}): string {
+  const medications = options.medications?.filter(Boolean) || [];
+  const followUp = note.followUpDate ? format(note.followUpDate, "MMM d, yyyy") : "As directed by your care team";
+
+  return [
+    "VISIT SUMMARY",
+    `You were seen for: ${note.chiefComplaint || "your visit"}.`,
+    "",
+    "WHAT WE DISCUSSED",
+    note.notes || "Your clinician reviewed your symptoms, exam findings, and care plan.",
+    "",
+    "DIAGNOSIS / ASSESSMENT",
+    note.diagnosis || "Please refer to your clinician's assessment.",
+    "",
+    "YOUR CARE PLAN",
+    note.treatmentPlan || "Follow the care plan discussed with your clinician.",
+    "",
+    "MEDICATIONS",
+    medications.length ? medications.map((med) => `• ${med}`).join("\n") : "Continue medications as directed. Contact the office before stopping prescribed medication.",
+    "",
+    "FOLLOW-UP",
+    followUp,
+    "",
+    "WHEN TO SEEK CARE",
+    "Seek urgent care for worsening symptoms, chest pain, trouble breathing, fainting, severe pain, or any symptom that feels like an emergency.",
+    "",
+    "QUESTIONS",
+    `Contact ${options.clinicName || "your clinic"} if you have questions about this summary or your treatment plan.`,
+  ].join("\n");
+}
+
+export function generateClinicalNotePdf(data: ClinicalNotePdfData): PdfExportRecord {
+  const { note, physicianName = "Clinician", clinicName = "MedAssist Clinic", format: pdfFormat = "clinical-summary", avsContent } = data;
   const doc = new jsPDF({ unit: "pt", format: "letter" });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 48;
   const contentWidth = pageWidth - margin * 2;
-  let y = margin;
+  const title = getClinicalPdfTemplateLabel(pdfFormat);
+  let y = 118;
 
-  const addWrappedText = (text: string, x: number, startY: number, options: { fontSize?: number; lineGap?: number; bold?: boolean } = {}) => {
+  const ensureSpace = (height = 80) => {
+    if (y + height > pageHeight - 70) {
+      doc.addPage();
+      y = margin;
+    }
+  };
+
+  const addWrappedText = (text: string, x: number, startY: number, options: { fontSize?: number; lineGap?: number; bold?: boolean; width?: number } = {}) => {
     const fontSize = options.fontSize ?? 10;
     const lineGap = options.lineGap ?? 15;
     doc.setFont("helvetica", options.bold ? "bold" : "normal");
     doc.setFontSize(fontSize);
-    const lines = doc.splitTextToSize(text || "—", contentWidth - (x - margin));
+    const lines = doc.splitTextToSize(text || "—", options.width ?? contentWidth - (x - margin));
     let currentY = startY;
 
     lines.forEach((line: string) => {
-      if (currentY > pageHeight - margin) {
+      if (currentY > pageHeight - 72) {
         doc.addPage();
         currentY = margin;
       }
@@ -67,84 +149,113 @@ export function generateClinicalNotePdf(data: ClinicalNotePdfData): void {
     return currentY;
   };
 
+  const addSection = (heading: string, body?: string, options: { patientTone?: boolean } = {}) => {
+    if (!body && body !== "") return;
+    ensureSpace(84);
+    doc.setTextColor(45, 156, 145);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.text(heading.toUpperCase(), margin, y);
+    y += 16;
+    doc.setDrawColor(224, 231, 236);
+    doc.line(margin, y, pageWidth - margin, y);
+    y += 18;
+    doc.setTextColor(26, 26, 26);
+    y = addWrappedText(body || "—", margin, y, { fontSize: options.patientTone ? 11 : 10, lineGap: options.patientTone ? 17 : 15 }) + 18;
+  };
+
+  const addMetaRow = (label: string, value: string, x: number, rowY: number) => {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    doc.setTextColor(95, 103, 112);
+    doc.text(label.toUpperCase(), x, rowY);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.setTextColor(26, 26, 26);
+    doc.text(value || "—", x, rowY + 15);
+  };
+
   doc.setFillColor(45, 156, 145);
-  doc.rect(0, 0, pageWidth, 92, "F");
+  doc.rect(0, 0, pageWidth, 82, "F");
   doc.setTextColor(255, 255, 255);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(20);
-  doc.text(pdfFormat === "soap-note" ? "SOAP Note" : "Clinical Note Summary", margin, 44);
+  doc.setFontSize(18);
+  doc.text(title, margin, 38);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(10);
-  doc.text(clinicName, margin, 64);
-  doc.text(`Generated ${format(new Date(), "MMM d, yyyy h:mm a")}`, pageWidth - margin, 64, { align: "right" });
+  doc.text(clinicName, margin, 58);
+  doc.text(`Generated ${format(new Date(), "MMM d, yyyy h:mm a")}`, pageWidth - margin, 58, { align: "right" });
 
-  y = 126;
   doc.setTextColor(26, 26, 26);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(16);
   doc.text(note.patientName || "Unnamed Patient", margin, y);
-  y += 24;
+  y += 28;
 
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(10);
-  doc.setTextColor(90, 90, 90);
-  doc.text(`Created: ${format(note.createdAt, "MMM d, yyyy h:mm a")}`, margin, y);
-  doc.text(`Updated: ${format(note.updatedAt, "MMM d, yyyy h:mm a")}`, pageWidth - margin, y, { align: "right" });
-  y += 34;
+  addMetaRow("Chief complaint", note.chiefComplaint || "Not specified", margin, y);
+  addMetaRow("Visit date", format(note.updatedAt || new Date(), "MMM d, yyyy"), margin + 220, y);
+  addMetaRow("Provider", physicianName, margin + 380, y);
+  y += 48;
 
   doc.setDrawColor(220, 225, 230);
   doc.line(margin, y, pageWidth - margin, y);
   y += 26;
 
-  doc.setTextColor(45, 156, 145);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(11);
-  doc.text("CHIEF COMPLAINT", margin, y);
-  y += 18;
-  doc.setTextColor(26, 26, 26);
-  y = addWrappedText(note.chiefComplaint, margin, y, { fontSize: 11, lineGap: 16 }) + 18;
+  const soapSections = parseSoapSections(note.notes || "");
+  const avsText = avsContent || buildAfterVisitSummaryText(note, { clinicName });
 
-  const soapSections = pdfFormat === "soap-note" ? parseSoapSections(note.notes) : null;
-
-  if (soapSections) {
-    (["subjective", "objective", "assessment", "plan"] as const).forEach((section) => {
-      doc.setTextColor(45, 156, 145);
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(11);
-      doc.text(section.toUpperCase(), margin, y);
-      y += 18;
-      doc.setTextColor(26, 26, 26);
-      y = addWrappedText(soapSections[section], margin, y, { fontSize: 10, lineGap: 15 }) + 18;
+  if (pdfFormat === "soap-note") {
+    if (soapSections) {
+      addSection("Subjective", soapSections.subjective);
+      addSection("Objective", soapSections.objective);
+      addSection("Assessment", soapSections.assessment || note.diagnosis);
+      addSection("Plan", soapSections.plan || note.treatmentPlan);
+    } else {
+      addSection("Subjective", note.chiefComplaint);
+      addSection("Objective", "See clinical note.");
+      addSection("Assessment", note.diagnosis || note.notes);
+      addSection("Plan", note.treatmentPlan || "Plan not specified.");
+    }
+  } else if (pdfFormat === "patient-summary") {
+    addSection("Your Visit", `You were seen for ${note.chiefComplaint || "a clinical visit"}.`, { patientTone: true });
+    addSection("What Your Clinician Noted", note.notes, { patientTone: true });
+    addSection("Assessment", note.diagnosis || "Your clinician reviewed your symptoms and findings.", { patientTone: true });
+    addSection("Next Steps", note.treatmentPlan || "Follow the instructions provided by your care team.", { patientTone: true });
+  } else if (pdfFormat === "after-visit-summary") {
+    avsText.split(/\n\n+/).forEach((block) => {
+      const [firstLine, ...rest] = block.split("\n");
+      addSection(firstLine, rest.join("\n") || firstLine, { patientTone: true });
     });
+  } else if (pdfFormat === "referral-letter") {
+    addSection("Referral Request", `Please evaluate ${note.patientName} for ${note.chiefComplaint || "the concern described below"}.`);
+    addSection("Clinical Background", note.notes);
+    addSection("Assessment", note.diagnosis || "Assessment not specified.");
+    addSection("Current Plan", note.treatmentPlan || "Please advise regarding next steps.");
+    addSection("Requested Follow-Up", "Please send consultation findings and recommendations back to the referring provider.");
+  } else if (pdfFormat === "work-school-note") {
+    addSection("Administrative Note", `${note.patientName} was seen by ${clinicName} on ${format(note.updatedAt || new Date(), "MMM d, yyyy")}.`);
+    addSection("Recommendation", note.treatmentPlan || "Please excuse the patient as medically appropriate. Restrictions or return date should be determined by provider instructions.");
+    addSection("Verification", "This note verifies attendance for a medical visit and does not disclose unnecessary protected clinical details.");
+  } else if (pdfFormat === "medication-plan") {
+    addSection("Reason for Plan", note.chiefComplaint);
+    addSection("Medication / Treatment Plan", note.treatmentPlan || note.notes);
+    addSection("Diagnosis / Assessment", note.diagnosis || "See provider assessment.");
+    addSection("Follow-Up", note.followUpDate ? format(note.followUpDate, "MMM d, yyyy") : "As directed by the provider.");
   } else {
-    doc.setTextColor(45, 156, 145);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(11);
-    doc.text("CLINICAL NOTE", margin, y);
-    y += 18;
-    doc.setTextColor(26, 26, 26);
-    y = addWrappedText(note.notes, margin, y, { fontSize: 10, lineGap: 15 }) + 18;
+    addSection("Chief Complaint", note.chiefComplaint);
+    addSection("Clinical Note", note.notes);
+    addSection("Diagnosis", note.diagnosis || "Not specified");
+    addSection("Treatment Plan", note.treatmentPlan || "Not specified");
   }
 
-  if (note.diagnosis) {
-    doc.setTextColor(45, 156, 145);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(11);
-    doc.text("DIAGNOSIS", margin, y);
-    y += 18;
-    doc.setTextColor(26, 26, 26);
-    y = addWrappedText(note.diagnosis, margin, y, { fontSize: 10, lineGap: 15 }) + 18;
-  }
-
-  if (note.treatmentPlan) {
-    doc.setTextColor(45, 156, 145);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(11);
-    doc.text("TREATMENT PLAN", margin, y);
-    y += 18;
-    doc.setTextColor(26, 26, 26);
-    y = addWrappedText(note.treatmentPlan, margin, y, { fontSize: 10, lineGap: 15 }) + 18;
-  }
+  ensureSpace(90);
+  doc.setDrawColor(180, 190, 198);
+  doc.line(margin, y + 28, margin + 220, y + 28);
+  doc.setTextColor(95, 103, 112);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.text(`Electronically signed by ${physicianName}`, margin, y + 44);
+  doc.text(format(new Date(), "MMM d, yyyy"), margin + 300, y + 44);
 
   const pageCount = doc.getNumberOfPages();
   for (let page = 1; page <= pageCount; page += 1) {
@@ -156,14 +267,21 @@ export function generateClinicalNotePdf(data: ClinicalNotePdfData): void {
     doc.setFontSize(8);
     doc.text("CONFIDENTIAL - Protected Health Information", margin, pageHeight - 24);
     doc.text(`Page ${page} of ${pageCount}`, pageWidth - margin, pageHeight - 24, { align: "right" });
-    if (physicianName) {
-      doc.text(`Provider: ${physicianName}`, margin, pageHeight - 56);
-    }
   }
 
   const safePatientName = (note.patientName || "patient").replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "");
-  const fileLabel = pdfFormat === "soap-note" ? "soap_note" : "clinical_note_summary";
-  doc.save(`${safePatientName}_${fileLabel}_${format(new Date(), "yyyy-MM-dd")}.pdf`);
+  const fileLabel = pdfFormat.replace(/-/g, "_");
+  const fileName = `${safePatientName}_${fileLabel}_${format(new Date(), "yyyy-MM-dd")}.pdf`;
+  doc.save(fileName);
+
+  return {
+    id: crypto.randomUUID(),
+    patientName: note.patientName || "Unnamed Patient",
+    template: pdfFormat,
+    templateLabel: title,
+    fileName,
+    exportedAt: new Date().toISOString(),
+  };
 }
 
 function parseSoapSections(notes: string): { subjective: string; objective: string; assessment: string; plan: string } | null {
