@@ -228,8 +228,8 @@ export function AuditLogView() {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <Card><CardContent className="p-4"><p className="text-2xl font-bold text-foreground">{filteredLogs.length}</p><p className="text-xs text-muted-foreground">Filtered Events</p></CardContent></Card>
         <Card><CardContent className="p-4"><p className="text-2xl font-bold text-foreground">{exportLogs.length}</p><p className="text-xs text-muted-foreground">PDF Exports</p></CardContent></Card>
-        <Card><CardContent className="p-4"><p className="text-2xl font-bold text-foreground">{reviewedCount}</p><p className="text-xs text-muted-foreground">Reviewed Locally</p></CardContent></Card>
-        <Card><CardContent className="p-4"><p className="text-2xl font-bold text-foreground">{Math.max(filteredLogs.length - reviewedCount, 0)}</p><p className="text-xs text-muted-foreground">Needs Review</p></CardContent></Card>
+        <Card><CardContent className="p-4"><p className="text-2xl font-bold text-foreground">{reviewedCount}</p><p className="text-xs text-muted-foreground">Reviewed</p></CardContent></Card>
+        <Card><CardContent className="p-4"><p className="text-2xl font-bold text-foreground">{flaggedCount}</p><p className="text-xs text-muted-foreground">Flagged</p></CardContent></Card>
       </div>
 
       <Card>
@@ -293,7 +293,8 @@ export function AuditLogView() {
                 const ActionIcon = getActionIcon(log.action);
                 const TableIcon = getTableIcon(log.tableName);
                 const exportDetails = getAuditExportDetails(log);
-                const isReviewed = reviewedIds.includes(log.id);
+                const review = reviewsByLogId[log.id];
+                const isReviewed = review?.status === "reviewed";
                 return (
                   <div key={log.id} className="flex flex-col gap-3 p-4 rounded-lg border border-border hover:bg-muted/50 transition-colors md:flex-row md:items-center">
                     <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${getActionColor(log.action)}`}>
@@ -304,18 +305,25 @@ export function AuditLogView() {
                         <span className="font-medium text-foreground capitalize">{log.action}</span>
                         <Badge variant="outline" className="text-xs"><TableIcon className="w-3 h-3 mr-1" />{formatTableName(log.tableName)}</Badge>
                         {isReviewed && <Badge variant="secondary" className="text-xs"><CheckCircle2 className="w-3 h-3 mr-1" />Reviewed</Badge>}
+                        {review?.status === "flagged" && <Badge variant="destructive" className="text-xs"><AlertTriangle className="w-3 h-3 mr-1" />Flagged</Badge>}
+                        {review?.status === "needs_follow_up" && <Badge variant="outline" className="text-xs"><Clock className="w-3 h-3 mr-1" />Needs follow-up</Badge>}
                         {exportDetails?.templateLabel && <Badge variant="outline" className="text-xs">Template: {exportDetails.templateLabel}</Badge>}
                         {exportDetails?.source && <Badge variant="outline" className="text-xs capitalize">{exportDetails.source}</Badge>}
                       </div>
                       {log.patientName && <p className="text-sm text-muted-foreground">Patient: {log.patientName}</p>}
                       {exportDetails?.fileName && <p className="mt-1 truncate text-xs text-muted-foreground">File: {exportDetails.fileName}</p>}
+                      {review?.note && <p className="mt-1 text-xs text-muted-foreground">Reviewer note: {review.note}</p>}
                     </div>
                     <div className="flex items-center justify-between gap-3 md:justify-end md:text-right">
                       <div>
                         <p className="text-sm text-muted-foreground">{format(log.createdAt, 'MMM d, yyyy')}</p>
                         <p className="text-xs text-muted-foreground">{format(log.createdAt, 'h:mm a')}</p>
                       </div>
-                      {!isReviewed && <Button variant="ghost" size="sm" onClick={() => markReviewed(log.id)}>Mark reviewed</Button>}
+                      <div className="flex flex-wrap justify-end gap-2">
+                        {!isReviewed && <Button variant="ghost" size="sm" onClick={() => markReviewed(log.id)}>Mark reviewed</Button>}
+                        <Button variant="ghost" size="sm" onClick={() => openReviewDialog(log.id, review?.status || "flagged")}>Review note</Button>
+                        {review && <Button variant="ghost" size="icon" onClick={() => clearReviewStatus(log.id)} aria-label="Clear review"><XCircle className="h-4 w-4" /></Button>}
+                      </div>
                     </div>
                   </div>
                 );
@@ -324,6 +332,23 @@ export function AuditLogView() {
           )}
         </CardContent>
       </Card>
+      <Dialog open={Boolean(reviewDialogLogId)} onOpenChange={(open) => !open && setReviewDialogLogId(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Audit review note</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            <Select value={reviewStatus} onValueChange={(value) => setReviewStatus(value as AuditReviewStatus)}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="reviewed">Reviewed</SelectItem>
+                <SelectItem value="flagged">Flagged</SelectItem>
+                <SelectItem value="needs_follow_up">Needs follow-up</SelectItem>
+              </SelectContent>
+            </Select>
+            <Textarea value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} placeholder="Reviewer note" rows={4} />
+          </div>
+          <DialogFooter><Button onClick={submitReviewDialog}>Save review</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
