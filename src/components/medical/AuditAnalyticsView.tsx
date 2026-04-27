@@ -5,8 +5,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { BarChart3, Activity, FileText, Clock, Download, CheckCircle2, AlertCircle } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } from "recharts";
-import { format, subDays, getHours } from "date-fns";
+import { differenceInHours, format, isAfter, subDays, getHours } from "date-fns";
 import { getAuditExportDetails } from "@/utils/auditExportUtils";
+import { useAuditReviews } from "@/hooks/useAuditReviews";
 
 const PIE_COLORS = ["hsl(var(--primary))", "hsl(var(--chart-2))", "hsl(var(--chart-3))", "hsl(var(--chart-4))", "hsl(var(--chart-5))"];
 
@@ -14,7 +15,7 @@ export function AuditAnalyticsView() {
   const { user } = useAuth();
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [reviewedIds, setReviewedIds] = useState<string[]>([]);
+  const { reviewsByLogId } = useAuditReviews(logs.map(log => log.id));
 
   useEffect(() => {
     if (!user) return;
@@ -26,14 +27,6 @@ export function AuditAnalyticsView() {
     };
     fetch();
   }, [user]);
-
-  useEffect(() => {
-    try {
-      setReviewedIds(JSON.parse(localStorage.getItem("audit_reviewed_ids") || "[]"));
-    } catch {
-      setReviewedIds([]);
-    }
-  }, []);
 
   const normalizedLogs = logs.map(log => ({
     id: log.id,
@@ -48,9 +41,18 @@ export function AuditAnalyticsView() {
   }));
 
   const exportLogs = normalizedLogs.filter(log => log.action === "export");
-  const reviewedCount = normalizedLogs.filter(log => reviewedIds.includes(log.id)).length;
-  const exportReviewedCount = exportLogs.filter(log => reviewedIds.includes(log.id)).length;
+  const reviewRecords = Object.values(reviewsByLogId);
+  const reviewedCount = reviewRecords.filter(review => review.status === "reviewed").length;
+  const flaggedCount = reviewRecords.filter(review => review.status === "flagged" || review.status === "needs_follow_up").length;
+  const reviewedThisWeek = reviewRecords.filter(review => isAfter(review.reviewedAt, subDays(new Date(), 7))).length;
+  const exportReviewedCount = exportLogs.filter(log => Boolean(reviewsByLogId[log.id])).length;
   const exportNeedsReview = Math.max(exportLogs.length - exportReviewedCount, 0);
+  const averageReviewHours = reviewRecords.length
+    ? Math.round(reviewRecords.reduce((sum, review) => {
+      const log = normalizedLogs.find(item => item.id === review.auditLogId);
+      return sum + (log ? Math.max(differenceInHours(review.reviewedAt, log.createdAt), 0) : 0);
+    }, 0) / reviewRecords.length)
+    : 0;
 
   const actionCounts = logs.reduce((a, l) => { a[l.action] = (a[l.action] || 0) + 1; return a; }, {} as Record<string, number>);
   const actionData = Object.entries(actionCounts).map(([name, value]) => ({ name, value }));
@@ -96,6 +98,12 @@ export function AuditAnalyticsView() {
     return a;
   }, {} as Record<string, number>);
   const sourceData = Object.entries(sourceCounts).map(([name, value]) => ({ name, value }));
+
+  const reviewStatusData = [
+    { name: "Reviewed", value: reviewedCount },
+    { name: "Flagged", value: flaggedCount },
+    { name: "Pending", value: Math.max(normalizedLogs.length - reviewRecords.length, 0) },
+  ].filter(item => item.value > 0);
 
   const userCounts = exportLogs.reduce((a, log) => {
     const key = log.physicianId?.substring(0, 8) || "Unknown";
