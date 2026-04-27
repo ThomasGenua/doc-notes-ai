@@ -10,7 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { printContent } from "@/utils/printUtils";
-import { generateClinicalNotePdf } from "@/utils/pdfGenerator";
+import { CLINICAL_PDF_TEMPLATES, ClinicalNotePdfFormat, PdfExportRecord, generateClinicalNotePdf } from "@/utils/pdfGenerator";
 import { NoteToTaskDialog } from "./NoteToTaskDialog";
 import { TreatmentSuggestionsWidget } from "./TreatmentSuggestionsWidget";
 import { AICodingSuggestionsWidget } from "./AICodingSuggestionsWidget";
@@ -86,6 +86,13 @@ export function NoteDetailView({
   const [avsContent, setAvsContent] = useState("");
   const [avsLoading, setAvsLoading] = useState(false);
   const [showTreatmentSuggestions, setShowTreatmentSuggestions] = useState(false);
+  const [pdfExportHistory, setPdfExportHistory] = useState<PdfExportRecord[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("pdf_export_history") || "[]");
+    } catch {
+      return [];
+    }
+  });
   const [patientData, setPatientData] = useState<{ allergies?: string[]; medications?: string[] }>({});
   const [formData, setFormData] = useState({
     patientName: "",
@@ -138,12 +145,17 @@ export function NoteDetailView({
     };
   };
 
-  const handleDownloadPdf = (format: "clinical-summary" | "soap-note") => {
-    generateClinicalNotePdf({ note: buildCurrentNote(), format });
+  const handleDownloadPdf = (format: ClinicalNotePdfFormat, avsOverride?: string) => {
+    const record = generateClinicalNotePdf({ note: buildCurrentNote(), format, avsContent: avsOverride });
+    setPdfExportHistory(prev => {
+      const next = [record, ...prev].slice(0, 8);
+      localStorage.setItem("pdf_export_history", JSON.stringify(next));
+      return next;
+    });
     setShowPdfFormatDialog(false);
     toast({
       title: "PDF downloaded",
-      description: format === "soap-note" ? "The SOAP note PDF has been exported." : "The clinical note summary PDF has been exported.",
+      description: `${record.templateLabel} has been exported.`,
     });
   };
 
@@ -434,6 +446,10 @@ ${formData.notes}`
                 <Button variant="outline" onClick={() => setShowAVSDialog(false)}>
                   Close
                 </Button>
+                <Button variant="outline" onClick={() => handleDownloadPdf("after-visit-summary", avsContent)}>
+                  <FileDown className="w-4 h-4 mr-2" />
+                  Download PDF
+                </Button>
                 <Button variant="medical" onClick={printAVS}>
                   <Printer className="w-4 h-4 mr-2" />
                   Print Summary
@@ -445,24 +461,48 @@ ${formData.notes}`
       </Dialog>
 
       <Dialog open={showPdfFormatDialog} onOpenChange={setShowPdfFormatDialog}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Choose PDF format</DialogTitle>
           </DialogHeader>
-          <div className="grid gap-3">
-            <Button variant="outline" className="h-auto justify-start p-4" onClick={() => handleDownloadPdf("clinical-summary")}>
-              <div className="text-left">
-                <div className="font-medium">Clinical Note Summary</div>
-                <div className="text-sm text-muted-foreground">Patient, complaint, full note, and metadata.</div>
-              </div>
-            </Button>
-            <Button variant="outline" className="h-auto justify-start p-4" onClick={() => handleDownloadPdf("soap-note")}>
-              <div className="text-left">
-                <div className="font-medium">SOAP Note</div>
-                <div className="text-sm text-muted-foreground">Formats Subjective, Objective, Assessment, and Plan sections.</div>
-              </div>
-            </Button>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {CLINICAL_PDF_TEMPLATES.map((template) => (
+              <Button
+                key={template.id}
+                variant="outline"
+                className="h-auto justify-start p-4 whitespace-normal"
+                onClick={() => handleDownloadPdf(template.id)}
+              >
+                <div className="text-left space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium">{template.label}</span>
+                    <span className="text-[10px] uppercase tracking-wide text-muted-foreground border border-border rounded px-1.5 py-0.5">
+                      {template.audience}
+                    </span>
+                  </div>
+                  <div className="text-sm text-muted-foreground leading-relaxed">{template.description}</div>
+                </div>
+              </Button>
+            ))}
           </div>
+          {pdfExportHistory.length > 0 && (
+            <div className="space-y-2 border-t border-border pt-4">
+              <h3 className="text-sm font-medium text-foreground">Recent exports</h3>
+              <div className="grid gap-2">
+                {pdfExportHistory.slice(0, 4).map((item) => (
+                  <div key={item.id} className="flex items-center justify-between gap-3 rounded-lg border border-border p-3 text-sm">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-foreground">{item.patientName} · {item.templateLabel}</p>
+                      <p className="truncate text-xs text-muted-foreground">{item.fileName}</p>
+                    </div>
+                    <span className="text-xs text-muted-foreground whitespace-nowrap">
+                      {new Date(item.exportedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 
