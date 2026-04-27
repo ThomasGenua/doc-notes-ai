@@ -107,6 +107,7 @@ const IncidentReportingView = lazy(() => import("@/components/medical/IncidentRe
 const PaymentPlanView = lazy(() => import("@/components/medical/PaymentPlanView").then(m => ({ default: m.PaymentPlanView })));
 const RecallManagementView = lazy(() => import("@/components/medical/RecallManagementView").then(m => ({ default: m.RecallManagementView })));
 const AuditAnalyticsView = lazy(() => import("@/components/medical/AuditAnalyticsView").then(m => ({ default: m.AuditAnalyticsView })));
+const ComplianceReviewQueueView = lazy(() => import("@/components/medical/ComplianceReviewQueueView").then(m => ({ default: m.ComplianceReviewQueueView })));
 const MedicationTimelineView = lazy(() => import("@/components/medical/MedicationTimelineView").then(m => ({ default: m.MedicationTimelineView })));
 const DiseaseFlowsheetsView = lazy(() => import("@/components/medical/DiseaseFlowsheetsView").then(m => ({ default: m.DiseaseFlowsheetsView })));
 const AutoAVSView = lazy(() => import("@/components/medical/AutoAVSView").then(m => ({ default: m.AutoAVSView })));
@@ -712,6 +713,7 @@ export default function Index() {
           {currentView === "payment-plans" && <PaymentPlanView />}
           {currentView === "recall-management" && <RecallManagementView />}
           {currentView === "audit-analytics" && <AuditAnalyticsView />}
+          {currentView === "compliance-review" && <ComplianceReviewQueueView />}
           {currentView === "medication-timeline" && <MedicationTimelineView />}
           {currentView === "disease-flowsheets" && <DiseaseFlowsheetsView />}
           {currentView === "auto-avs" && <AutoAVSView />}

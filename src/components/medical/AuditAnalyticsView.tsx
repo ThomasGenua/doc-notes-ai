@@ -5,8 +5,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { BarChart3, Activity, FileText, Clock, Download, CheckCircle2, AlertCircle } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } from "recharts";
-import { format, subDays, getHours } from "date-fns";
+import { differenceInHours, format, isAfter, subDays, getHours } from "date-fns";
 import { getAuditExportDetails } from "@/utils/auditExportUtils";
+import { useAuditReviews } from "@/hooks/useAuditReviews";
 
 const PIE_COLORS = ["hsl(var(--primary))", "hsl(var(--chart-2))", "hsl(var(--chart-3))", "hsl(var(--chart-4))", "hsl(var(--chart-5))"];
 
@@ -14,7 +15,7 @@ export function AuditAnalyticsView() {
   const { user } = useAuth();
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [reviewedIds, setReviewedIds] = useState<string[]>([]);
+  const { reviewsByLogId } = useAuditReviews(logs.map(log => log.id));
 
   useEffect(() => {
     if (!user) return;
@@ -26,14 +27,6 @@ export function AuditAnalyticsView() {
     };
     fetch();
   }, [user]);
-
-  useEffect(() => {
-    try {
-      setReviewedIds(JSON.parse(localStorage.getItem("audit_reviewed_ids") || "[]"));
-    } catch {
-      setReviewedIds([]);
-    }
-  }, []);
 
   const normalizedLogs = logs.map(log => ({
     id: log.id,
@@ -48,9 +41,18 @@ export function AuditAnalyticsView() {
   }));
 
   const exportLogs = normalizedLogs.filter(log => log.action === "export");
-  const reviewedCount = normalizedLogs.filter(log => reviewedIds.includes(log.id)).length;
-  const exportReviewedCount = exportLogs.filter(log => reviewedIds.includes(log.id)).length;
+  const reviewRecords = Object.values(reviewsByLogId);
+  const reviewedCount = reviewRecords.filter(review => review.status === "reviewed").length;
+  const flaggedCount = reviewRecords.filter(review => review.status === "flagged" || review.status === "needs_follow_up").length;
+  const reviewedThisWeek = reviewRecords.filter(review => isAfter(review.reviewedAt, subDays(new Date(), 7))).length;
+  const exportReviewedCount = exportLogs.filter(log => Boolean(reviewsByLogId[log.id])).length;
   const exportNeedsReview = Math.max(exportLogs.length - exportReviewedCount, 0);
+  const averageReviewHours = reviewRecords.length
+    ? Math.round(reviewRecords.reduce((sum, review) => {
+      const log = normalizedLogs.find(item => item.id === review.auditLogId);
+      return sum + (log ? Math.max(differenceInHours(review.reviewedAt, log.createdAt), 0) : 0);
+    }, 0) / reviewRecords.length)
+    : 0;
 
   const actionCounts = logs.reduce((a, l) => { a[l.action] = (a[l.action] || 0) + 1; return a; }, {} as Record<string, number>);
   const actionData = Object.entries(actionCounts).map(([name, value]) => ({ name, value }));
@@ -97,6 +99,12 @@ export function AuditAnalyticsView() {
   }, {} as Record<string, number>);
   const sourceData = Object.entries(sourceCounts).map(([name, value]) => ({ name, value }));
 
+  const reviewStatusData = [
+    { name: "Reviewed", value: reviewedCount },
+    { name: "Flagged", value: flaggedCount },
+    { name: "Pending", value: Math.max(normalizedLogs.length - reviewRecords.length, 0) },
+  ].filter(item => item.value > 0);
+
   const userCounts = exportLogs.reduce((a, log) => {
     const key = log.physicianId?.substring(0, 8) || "Unknown";
     a[key] = (a[key] || 0) + 1;
@@ -116,15 +124,16 @@ export function AuditAnalyticsView() {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-foreground">{logs.length}</p><p className="text-xs text-muted-foreground">Total Events</p></CardContent></Card>
         <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-foreground">{exportLogs.length}</p><p className="text-xs text-muted-foreground">PDF Exports</p></CardContent></Card>
-        <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-foreground">{reviewedCount}</p><p className="text-xs text-muted-foreground">Reviewed</p></CardContent></Card>
-        <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-foreground">{exportNeedsReview}</p><p className="text-xs text-muted-foreground">Exports Need Review</p></CardContent></Card>
+        <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-foreground">{exportNeedsReview}</p><p className="text-xs text-muted-foreground">Pending Export Reviews</p></CardContent></Card>
+        <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-foreground">{flaggedCount}</p><p className="text-xs text-muted-foreground">Flagged Reviews</p></CardContent></Card>
       </div>
 
       <Card>
         <CardHeader><CardTitle className="text-sm flex items-center gap-2"><CheckCircle2 className="w-4 h-4" />Review Status</CardTitle></CardHeader>
-        <CardContent className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div className="rounded-lg border border-border p-4"><p className="text-sm text-muted-foreground">Events reviewed this session</p><p className="mt-1 text-2xl font-semibold text-foreground">{reviewedCount}</p></div>
+          <CardContent className="grid grid-cols-1 gap-4 md:grid-cols-4">
+          <div className="rounded-lg border border-border p-4"><p className="text-sm text-muted-foreground">Persistent reviewed events</p><p className="mt-1 text-2xl font-semibold text-foreground">{reviewedCount}</p></div>
           <div className="rounded-lg border border-border p-4"><p className="text-sm text-muted-foreground">Export events needing review</p><p className="mt-1 text-2xl font-semibold text-foreground">{exportNeedsReview}</p></div>
+          <div className="rounded-lg border border-border p-4"><p className="text-sm text-muted-foreground">Reviewed this week</p><p className="mt-1 text-2xl font-semibold text-foreground">{reviewedThisWeek}</p><p className="mt-1 text-xs text-muted-foreground">Avg. {averageReviewHours}h to review</p></div>
           <div className="rounded-lg border border-border p-4">
             <p className="text-sm text-muted-foreground">Most active export users</p>
             <div className="mt-2 space-y-1">
@@ -185,18 +194,18 @@ export function AuditAnalyticsView() {
         </Card>
 
         <Card>
-          <CardHeader><CardTitle className="text-sm flex items-center gap-2"><AlertCircle className="w-4 h-4" />Exports by Source</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-sm flex items-center gap-2"><AlertCircle className="w-4 h-4" />Review Status</CardTitle></CardHeader>
           <CardContent>
-            {sourceData.length > 0 ? (
+            {reviewStatusData.length > 0 ? (
               <ResponsiveContainer width="100%" height={220}>
                 <PieChart>
-                  <Pie data={sourceData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={70} label={({ name, value }) => `${name} (${value})`}>
-                    {sourceData.map((_, i) => <Cell key={i} fill={PIE_COLORS[(i + 1) % PIE_COLORS.length]} />)}
+                  <Pie data={reviewStatusData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={70} label={({ name, value }) => `${name} (${value})`}>
+                    {reviewStatusData.map((_, i) => <Cell key={i} fill={PIE_COLORS[(i + 1) % PIE_COLORS.length]} />)}
                   </Pie>
                   <Tooltip />
                 </PieChart>
               </ResponsiveContainer>
-            ) : <p className="text-center text-muted-foreground py-8">No export data</p>}
+            ) : <p className="text-center text-muted-foreground py-8">No review data</p>}
           </CardContent>
         </Card>
 
