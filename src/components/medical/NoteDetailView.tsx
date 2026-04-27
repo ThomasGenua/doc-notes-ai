@@ -8,6 +8,7 @@ import { PatientNote, NoteTemplate } from "@/types/medical";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { printContent } from "@/utils/printUtils";
 import { CLINICAL_PDF_TEMPLATES, ClinicalNotePdfFormat, PdfExportRecord, generateClinicalNotePdf } from "@/utils/pdfGenerator";
@@ -78,6 +79,7 @@ export function NoteDetailView({
   isNew = false,
 }: NoteDetailViewProps) {
   const { user } = useAuth();
+  const { logAction } = useAuditLog();
   const { toast } = useToast();
   const [templates, setTemplates] = useState<NoteTemplate[]>([]);
   const [showTaskDialog, setShowTaskDialog] = useState(false);
@@ -145,8 +147,23 @@ export function NoteDetailView({
     };
   };
 
-  const handleDownloadPdf = (format: ClinicalNotePdfFormat, avsOverride?: string) => {
-    const record = generateClinicalNotePdf({ note: buildCurrentNote(), format, avsContent: avsOverride });
+  const handleDownloadPdf = async (format: ClinicalNotePdfFormat, avsOverride?: string) => {
+    const currentNote = buildCurrentNote();
+    const record = generateClinicalNotePdf({ note: currentNote, format, avsContent: avsOverride });
+    await logAction({
+      action: "export",
+      tableName: "patient_notes",
+      recordId: currentNote.id,
+      patientId: currentNote.patientId,
+      patientName: currentNote.patientName,
+      newValues: {
+        template: record.template,
+        templateLabel: record.templateLabel,
+        fileName: record.fileName,
+        exportedAt: record.exportedAt,
+        source: avsOverride ? "note-detail-avs" : "note-detail",
+      },
+    });
     setPdfExportHistory(prev => {
       const next = [record, ...prev].slice(0, 8);
       localStorage.setItem("pdf_export_history", JSON.stringify(next));

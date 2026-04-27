@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useAuditLog } from "@/hooks/useAuditLog";
 import { toast } from "sonner";
 import { FileDown, Printer } from "lucide-react";
 import { format } from "date-fns";
@@ -18,6 +19,7 @@ type DocType = "notes" | "prescriptions" | "lab_results" | "referrals";
 
 export function BatchPrintView() {
   const { user } = useAuth();
+  const { logAction } = useAuditLog();
   const [docType, setDocType] = useState<DocType>("notes");
   const [pdfTemplate, setPdfTemplate] = useState<ClinicalNotePdfFormat>("clinical-summary");
   const [dateFrom, setDateFrom] = useState("");
@@ -77,12 +79,12 @@ export function BatchPrintView() {
     else setSelected(new Set(documents.map(d => d.id)));
   };
 
-  const handleExportPdfs = () => {
+  const handleExportPdfs = async () => {
     const selectedDocs = documents.filter(d => selected.has(d.id));
     if (selectedDocs.length === 0) { toast.error("No documents selected"); return; }
     if (docType !== "notes") { toast.error("PDF template export is currently available for notes."); return; }
 
-    selectedDocs.forEach(doc => {
+    for (const doc of selectedDocs) {
       const note: PatientNote = {
         id: doc.id,
         patientName: doc.patient_name || "Unnamed Patient",
@@ -94,8 +96,22 @@ export function BatchPrintView() {
         createdAt: new Date(doc.created_at || Date.now()),
         updatedAt: new Date(doc.updated_at || doc.created_at || Date.now()),
       };
-      generateClinicalNotePdf({ note, format: pdfTemplate });
-    });
+      const record = generateClinicalNotePdf({ note, format: pdfTemplate });
+      await logAction({
+        action: "export",
+        tableName: "patient_notes",
+        recordId: note.id,
+        patientId: note.patientId,
+        patientName: note.patientName,
+        newValues: {
+          template: record.template,
+          templateLabel: record.templateLabel,
+          fileName: record.fileName,
+          exportedAt: record.exportedAt,
+          source: "batch-print",
+        },
+      });
+    }
 
     toast.success(`Exported ${selectedDocs.length} PDF document(s)`);
   };

@@ -6,6 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useAuditLog } from "@/hooks/useAuditLog";
 import { toast } from "sonner";
 import { FileDown, FileText, Printer, CheckCircle } from "lucide-react";
 import { format } from "date-fns";
@@ -14,6 +15,7 @@ import { PatientNote } from "@/types/medical";
 
 export function AutoAVSView() {
   const { user } = useAuth();
+  const { logAction } = useAuditLog();
   const [notes, setNotes] = useState<any[]>([]);
   const [selectedNoteId, setSelectedNoteId] = useState("");
   const [avsContent, setAvsContent] = useState("");
@@ -109,10 +111,24 @@ export function AutoAVSView() {
     };
   };
 
-  const handleDownloadPdf = () => {
+  const handleDownloadPdf = async () => {
     const pdfNote = buildNoteForPdf();
     if (!pdfNote || !avsContent) return;
-    generateClinicalNotePdf({ note: pdfNote, format: "after-visit-summary", avsContent });
+    const record = generateClinicalNotePdf({ note: pdfNote, format: "after-visit-summary", avsContent });
+    await logAction({
+      action: "export",
+      tableName: "patient_notes",
+      recordId: pdfNote.id,
+      patientId: pdfNote.patientId,
+      patientName: pdfNote.patientName,
+      newValues: {
+        template: record.template,
+        templateLabel: record.templateLabel,
+        fileName: record.fileName,
+        exportedAt: record.exportedAt,
+        source: "auto-avs",
+      },
+    });
     toast.success("AVS PDF downloaded");
   };
 
