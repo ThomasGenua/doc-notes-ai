@@ -170,6 +170,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "medication-timeline" as ViewType, label: "Med Timeline", icon: Pill },
     { id: "disease-flowsheets" as ViewType, label: "Disease Flowsheets", icon: Activity },
     { id: "auto-avs" as ViewType, label: "Auto AVS", icon: FileText },
+    { id: "pdf-templates" as ViewType, label: "PDF Templates", icon: BookOpen },
     { id: "population-health" as ViewType, label: "Population Health", icon: Users },
     { id: "demographics-analytics" as ViewType, label: "Demographics", icon: BarChart3 },
     { id: "credentialing" as ViewType, label: "Credentialing", icon: Shield },

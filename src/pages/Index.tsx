@@ -110,6 +110,7 @@ const AuditAnalyticsView = lazy(() => import("@/components/medical/AuditAnalytic
 const MedicationTimelineView = lazy(() => import("@/components/medical/MedicationTimelineView").then(m => ({ default: m.MedicationTimelineView })));
 const DiseaseFlowsheetsView = lazy(() => import("@/components/medical/DiseaseFlowsheetsView").then(m => ({ default: m.DiseaseFlowsheetsView })));
 const AutoAVSView = lazy(() => import("@/components/medical/AutoAVSView").then(m => ({ default: m.AutoAVSView })));
+const PdfTemplateLibraryView = lazy(() => import("@/components/medical/PdfTemplateLibraryView").then(m => ({ default: m.PdfTemplateLibraryView })));
 const PopulationHealthView = lazy(() => import("@/components/medical/PopulationHealthView").then(m => ({ default: m.PopulationHealthView })));
 const DemographicsAnalyticsView = lazy(() => import("@/components/medical/DemographicsAnalyticsView").then(m => ({ default: m.DemographicsAnalyticsView })));
 const CredentialingTrackerView = lazy(() => import("@/components/medical/CredentialingTrackerView").then(m => ({ default: m.CredentialingTrackerView })));
@@ -714,6 +715,7 @@ export default function Index() {
           {currentView === "medication-timeline" && <MedicationTimelineView />}
           {currentView === "disease-flowsheets" && <DiseaseFlowsheetsView />}
           {currentView === "auto-avs" && <AutoAVSView />}
+          {currentView === "pdf-templates" && <PdfTemplateLibraryView />}
           {currentView === "population-health" && <PopulationHealthView />}
           {currentView === "demographics-analytics" && <DemographicsAnalyticsView />}
           {currentView === "credentialing" && <CredentialingTrackerView />}
