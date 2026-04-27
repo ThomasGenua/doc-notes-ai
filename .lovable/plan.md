@@ -1,47 +1,62 @@
-Recommended next build-out: Compliance Audit Reports
+Recommended next build-out: Persistent Compliance Review Center
 
-Since you just added PDF export audit logging, the most valuable next step is to make those logs usable for compliance reviews, internal audits, and download/export requests.
+The audit reporting layer is now useful, but the “reviewed” state is local-only. The highest-value next step is to make audit review a real compliance workflow backed by Lovable Cloud, so review status persists across sessions and can be used for internal compliance sign-off.
 
-1. Upgrade Audit Log filtering
-- Add date range filters: today, 7 days, 30 days, custom range.
-- Add action filter improvements, with quick access to PDF exports.
-- Add patient/name search and template/filename search for export events.
-- Add a “PDF Exports Only” shortcut view.
+1. Add persistent audit review tracking
+- Create a dedicated backend table for audit review records.
+- Store:
+  - audit log id
+  - reviewer user id
+  - review status: reviewed, flagged, needs follow-up
+  - reviewer note
+  - reviewed timestamp
+- Keep review data separate from the original immutable audit events.
 
-2. Add compliance-ready export reports
-- Add CSV export for filtered audit results.
-- Add printable/PDF audit summary for a selected date range.
-- Include the key compliance fields:
-  - user / physician id
-  - action
-  - patient name/id
-  - record id
-  - template used
-  - exported filename
-  - source workflow
-  - timestamp
+2. Upgrade Audit Log row actions
+- Replace local-only “Mark reviewed” with persistent review actions.
+- Add row-level controls:
+  - Mark reviewed
+  - Flag for follow-up
+  - Add reviewer note
+  - Clear review status, if allowed
+- Show persistent badges on each event: Reviewed, Flagged, Needs Follow-up.
 
-3. Add reviewer workflow
-- Add a lightweight “Review status” section to Audit Analytics:
-  - total events reviewed
-  - export events needing review
-  - most active export users/templates
-- Add UI badges for export log rows: template, source, and file.
-- Add a “mark reviewed locally” option for audit sessions if persistent reviewer sign-off is not required yet.
+3. Add a Compliance Review Queue
+- Add a focused queue for events that need attention:
+  - unreviewed PDF exports
+  - delete events
+  - high-volume activity
+  - flagged rows
+- Include quick filters for “PDF exports needing review,” “flagged,” and “reviewed this week.”
 
-4. Improve Audit Analytics for the new export logs
-- Add PDF export count cards.
-- Add top templates chart.
-- Add exports by day chart.
-- Add exports by source chart: note detail, auto AVS, batch print.
+4. Improve Audit Analytics with review metrics
+- Replace local review counts with persistent counts.
+- Add cards for:
+  - events pending review
+  - flagged events
+  - reviewed this week
+  - average time to review
+- Add charts for review volume over time and flagged events by action/source.
+
+5. Security and access rules
+- Keep audit logs readable only to authorized users.
+- Allow users with audit/compliance permissions to create review records.
+- Do not modify or delete immutable audit log events.
 
 Technical details
 
-- Reuse the existing `audit_logs` table and `useAuditLog` metadata already implemented.
-- No new database table is needed for the first version.
+- Add a new Lovable Cloud table, for example `audit_log_reviews`:
+  - `id`
+  - `audit_log_id`
+  - `reviewer_id`
+  - `status`
+  - `note`
+  - `created_at`
+  - `updated_at`
+- Add row-level access rules so only authorized authenticated users can read/write review records for audit logs they can access.
 - Update:
   - `src/components/medical/AuditLogView.tsx`
   - `src/components/medical/AuditAnalyticsView.tsx`
-  - optionally add `src/utils/auditExportUtils.ts` for CSV/report generation helpers.
-- Keep backend access protected by the existing user-based audit log query.
-- Keep export reporting client-side for now, using only rows the authenticated user can already read.
+  - optionally add `src/components/medical/ComplianceReviewQueueView.tsx`
+  - optionally add a small hook such as `src/hooks/useAuditReviews.tsx`
+- Keep the original audit records immutable and use the new review table only for compliance workflow state.
