@@ -80,12 +80,8 @@ export function ComplianceReviewQueueView() {
   const renderLog = (log: AuditLogRow) => {
     const review = reviewsByLogId[log.id];
     const details = getAuditExportDetails({
-      id: log.id,
       action: log.action,
-      tableName: log.table_name,
-      physicianId: log.physician_id,
       newValues: log.new_values || undefined,
-      createdAt: new Date(log.created_at),
     });
 
     return (
