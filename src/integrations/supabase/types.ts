@@ -195,6 +195,39 @@ export type Database = {
           },
         ]
       }
+      audit_log_reviews: {
+        Row: {
+          audit_log_id: string
+          created_at: string
+          id: string
+          note: string | null
+          reviewed_at: string
+          reviewer_id: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          audit_log_id: string
+          created_at?: string
+          id?: string
+          note?: string | null
+          reviewed_at?: string
+          reviewer_id: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          audit_log_id?: string
+          created_at?: string
+          id?: string
+          note?: string | null
+          reviewed_at?: string
+          reviewer_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       audit_logs: {
         Row: {
           action: string
