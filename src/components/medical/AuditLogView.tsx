@@ -123,6 +123,16 @@ export function AuditLogView() {
     return table.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
   };
 
+  const getExportDetails = (log: AuditLog) => {
+    if (log.action !== 'export') return null;
+    const values = log.newValues || {};
+    return {
+      templateLabel: typeof values.templateLabel === 'string' ? values.templateLabel : undefined,
+      fileName: typeof values.fileName === 'string' ? values.fileName : undefined,
+      source: typeof values.source === 'string' ? values.source.replace(/-/g, ' ') : undefined,
+    };
+  };
+
   const filteredLogs = logs.filter(log => {
     if (!search) return true;
     const searchLower = search.toLowerCase();
@@ -203,6 +213,7 @@ export function AuditLogView() {
               {filteredLogs.map((log) => {
                 const ActionIcon = getActionIcon(log.action);
                 const TableIcon = getTableIcon(log.tableName);
+                const exportDetails = getExportDetails(log);
                 return (
                   <div 
                     key={log.id} 
@@ -223,6 +234,13 @@ export function AuditLogView() {
                         <p className="text-sm text-muted-foreground">
                           Patient: {log.patientName}
                         </p>
+                      )}
+                      {exportDetails && (
+                        <div className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+                          {exportDetails.templateLabel && <p>Template: {exportDetails.templateLabel}</p>}
+                          {exportDetails.fileName && <p className="truncate">File: {exportDetails.fileName}</p>}
+                          {exportDetails.source && <p className="capitalize">Source: {exportDetails.source}</p>}
+                        </div>
                       )}
                     </div>
                     <div className="text-right">
