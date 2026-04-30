@@ -518,14 +518,20 @@ export default function Index() {
     }
   }, [patients, notes, handleSelectPatient, handleSelectNote]);
 
-  // Auto-enter demo mode if not authenticated
+  // Auto-enter demo mode the moment we know there's no authenticated user.
+  // This prevents reviewers on preview URLs from being bounced to /auth and
+  // avoids a second loading flash after the auth check resolves.
   useEffect(() => {
     if (!authLoading && !user && !isDemoMode) {
       enterDemoMode();
     }
   }, [authLoading, user, isDemoMode, enterDemoMode]);
 
-  if (authLoading) {
+  // Only show the spinner during the initial auth check when we have no
+  // fallback to render (no demo mode active, no user yet). As soon as we
+  // know the user is unauthenticated we flip to demo mode in the effect
+  // above, so this loader is shown for at most one render.
+  if (authLoading && !isDemoMode && !user) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <Loader2 className="w-8 h-8 animate-spin text-primary" />
@@ -533,13 +539,10 @@ export default function Index() {
     );
   }
 
-  if (!user && !isDemoMode) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-      </div>
-    );
-  }
+  // Safety net: if for any reason demo mode hasn't activated yet, render
+  // the demo experience instead of a blank loader so reviewers never get
+  // stuck on a spinner or redirected unexpectedly.
+  const showDemoFallback = !user && !isDemoMode;
 
   return (
     <div className="flex h-screen bg-background">
