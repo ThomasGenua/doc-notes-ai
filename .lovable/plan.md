@@ -1,66 +1,31 @@
-# What to build next
+# Switch root route off Demo Mode → require Lovable Cloud auth
 
-The product is broad. The biggest gains now come from **depth, polish, and trust** rather than new modules. Pick one track — I recommend Track A first.
+Right now visiting `/` auto-flips visitors into demo mode (mock data, nothing saved). You want the app to require a real Lovable Cloud account at the root, while keeping a way to preview without signing up.
 
----
+## Behavior after this change
 
-## Track A — Compliance & Audit polish (finish what we started)
-The review queue is live but thin. Make it production-credible.
+- `/` → if signed in, load the real app with their Lovable Cloud data. If not signed in, redirect to `/auth`.
+- `/auth` → unchanged (Email + Password, Google, Magic Link).
+- Demo mode → no longer auto-triggers. Available only as an explicit "Try the demo" button on `/auth` and `/landing` for people who want to look around.
+- The yellow "Demo Mode — data is not saved" banner only appears when a user explicitly enters demo mode.
 
-1. **Reviewer notes dialog** on each audit row (currently quick-action only) with multi-line note + status history.
-2. **Review history timeline** per audit event — who reviewed, when, status changes.
-3. **Bulk actions** in the queue: select multiple → mark reviewed / flagged.
-4. **Saved filters & scheduled compliance digest** (weekly summary email of pending reviews via edge function).
-5. **CSV export** of the review queue for external auditors.
-6. **Realtime updates** on `audit_log_reviews` so multiple compliance staff stay in sync.
+## Changes
 
----
+1. **`src/hooks/useDemoMode.tsx`** — remove the auto-opt-in. Initial state defaults to `false`. Clear any legacy `demo_mode` localStorage flag from prior visits so returning users get the real auth flow.
 
-## Track B — Trust & Reliability
-Things reviewers/buyers look for.
+2. **`src/pages/Index.tsx`**
+   - Remove the `useEffect` that calls `enterDemoMode()` for unauthenticated visitors.
+   - After `authLoading` resolves, if there is no `user` and no explicit demo mode → `<Navigate to="/auth" replace />`.
+   - Drop the `showDemoFallback` safety net (no longer needed).
 
-1. **Global error boundary + friendly fallback** (currently runtime errors blank-screen sub-views).
-2. **Empty-state illustrations** across data-light views (tasks, referrals, recall).
-3. **Loading skeletons** instead of spinners in dense tables (Audit Log, Claims, Patients).
-4. **Toast → inline confirmation** for destructive actions (delete patient, void claim).
-5. **Session timeout warning modal** (the hook exists; surface a 60s warning).
-6. **"Last synced" indicators** on realtime views.
+3. **`src/pages/Auth.tsx`** — keep/add a small "Continue in demo mode" link that calls `enterDemoMode()` then routes to `/app`, so the demo is still reachable but opt-in only.
 
----
+4. **`src/pages/Landing.tsx`** — change the "Try Demo" CTA (if it currently relies on auto-demo) to explicitly call `enterDemoMode()` before navigating to `/app`.
 
-## Track C — Clinical depth
-Make the EHR feel less like a demo.
+## Notes
 
-1. **Encounter timeline view** per patient — SOAP notes, orders, results, meds, messages on one chronological rail.
-2. **Problem list with ICD-10 linkage** driving CDS alerts and assessment auto-fill.
-3. **Order Sets → one-click apply** to active encounter (today they exist as templates only).
-4. **Lab result trending charts** (sparklines on the patient header for key analytes: A1c, BP, eGFR).
-5. **Care gap dashboard** (patients overdue for A1c, mammogram, colonoscopy by age/condition).
+- All your existing tables, RLS, and edge functions already work with authenticated users — no migration needed.
+- Anyone currently signed in keeps their session; only the unauthenticated auto-demo path is removed.
+- If you'd rather kill demo mode entirely (no opt-in either), say the word and I'll strip the provider and routes too.
 
----
-
-## Track D — Workflow speed
-Direct time-savings for clinicians.
-
-1. **Command palette (⌘K)** — jump to patient, action, or view; wire to existing keyboard-shortcut hook.
-2. **Inline patient search** in the top bar (currently requires opening Patients view).
-3. **"Resume where you left off"** — restore last open patient + tab on login.
-4. **Quick-note dictation widget** pinned to the sidebar, available from any view.
-5. **Batch refill approval** screen for pending eRx refills.
-
----
-
-## Track E — Demo & marketing polish
-The first-impression layer.
-
-1. **Demo onboarding tour** (3–5 step coachmarks on first visit) — highlights AI Agent, voice notes, CDS.
-2. **Seed richer demo data** (more patients, varied conditions, realistic claims pipeline) so every view looks alive.
-3. **"Switch role" in demo** — toggle between Physician / Nurse / Billing / Admin to showcase RBAC.
-4. **Landing page case-study cards** + screenshot carousel pulling from real screens.
-
----
-
-## Recommendation
-Start with **Track A (1–3) + Track B (1, 2, 3)** in one pass — it makes the whole app feel finished and is ~1 build cycle. Then pick Track C or D based on which audience matters more (clinical buyers → C, individual physicians → D).
-
-Tell me which track (or specific items) to implement and I'll build it.
+Approve and I'll apply the edits.

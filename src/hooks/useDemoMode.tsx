@@ -11,21 +11,13 @@ const DemoModeContext = createContext<DemoModeContextType | undefined>(undefined
 export function DemoModeProvider({ children }: { children: ReactNode }) {
   const [isDemoMode, setIsDemoMode] = useState(() => {
     if (typeof window === 'undefined') return false;
-    if (localStorage.getItem('demo_mode') === 'true') return true;
-    // If there's no persisted Supabase session, opt the visitor into demo
-    // mode immediately so previews never flash a redirect to /auth.
+    // App now requires Lovable Cloud auth at root. Demo mode is opt-in only.
+    // Honor an existing explicit demo session, but never auto-enable it.
     try {
-      const hasSupabaseSession = Object.keys(localStorage).some(
-        (k) => k.startsWith('sb-') && k.endsWith('-auth-token')
-      );
-      if (!hasSupabaseSession) {
-        localStorage.setItem('demo_mode', 'true');
-        return true;
-      }
+      return localStorage.getItem('demo_mode') === 'true';
     } catch {
-      // ignore storage access errors (private mode, etc.)
+      return false;
     }
-    return false;
   });
 
   const enterDemoMode = () => {
