@@ -130,7 +130,7 @@ function ViewLoader() {
 
 export default function Index() {
   const { user, loading: authLoading } = useAuth();
-  const { isDemoMode, exitDemoMode, enterDemoMode } = useDemoMode();
+  const { isDemoMode, exitDemoMode } = useDemoMode();
   const { logAction } = useAuditLog();
   const { messages, isLoading, error, sendMessage, clearMessages } = useMedicalChat();
   const { showWarning, remainingSeconds, extendSession, logout } = useSessionTimeout({
