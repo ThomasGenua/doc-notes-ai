@@ -436,6 +436,37 @@ export function PatientProblemsView({ patientId, patientName }: PatientProblemsV
                 </Select>
               </div>
             </div>
+            <div className="space-y-2 rounded-lg border border-dashed border-border p-3">
+              <Label className="flex items-center gap-2 text-xs">
+                <Sparkles className="w-3.5 h-3.5 text-primary" />Look up ICD-10 by description
+              </Label>
+              <div className="flex gap-2">
+                <Input
+                  value={dialogIcdQuery}
+                  onChange={(e) => setDialogIcdQuery(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), runDialogIcdSearch())}
+                  placeholder="e.g., hypertension with CKD"
+                />
+                <Button type="button" variant="outline" onClick={runDialogIcdSearch} disabled={dialogIcdLoading || !dialogIcdQuery.trim()}>
+                  {dialogIcdLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+                </Button>
+              </div>
+              {dialogIcdResults.length > 0 && (
+                <div className="max-h-40 overflow-auto space-y-1">
+                  {dialogIcdResults.map(r => (
+                    <button
+                      key={r.code}
+                      type="button"
+                      onClick={() => setFormData(prev => ({ ...prev, icdCode: r.code, problemName: prev.problemName || r.description }))}
+                      className="w-full text-left px-2 py-1.5 rounded hover:bg-muted text-xs flex items-start gap-2"
+                    >
+                      <Badge variant="outline" className="font-mono shrink-0">{r.code}</Badge>
+                      <span className="text-foreground">{r.description}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Onset Date</Label>
