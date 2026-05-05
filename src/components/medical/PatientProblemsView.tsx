@@ -12,7 +12,9 @@ import {
   Edit2,
   Trash2,
   Save,
-  X
+  Sparkles,
+  Loader2,
+  Search,
 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
@@ -54,11 +56,24 @@ interface PatientProblemsViewProps {
   patientName: string;
 }
 
+interface IcdSuggestion {
+  code: string;
+  description: string;
+  category?: string;
+}
+
 export function PatientProblemsView({ patientId, patientName }: PatientProblemsViewProps) {
   const { user } = useAuth();
   const [problems, setProblems] = useState<PatientProblem[]>([]);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingProblem, setEditingProblem] = useState<PatientProblem | null>(null);
+  const [suggestQuery, setSuggestQuery] = useState('');
+  const [suggestions, setSuggestions] = useState<IcdSuggestion[]>([]);
+  const [suggestLoading, setSuggestLoading] = useState(false);
+  const [addingCode, setAddingCode] = useState<string | null>(null);
+  const [dialogIcdQuery, setDialogIcdQuery] = useState('');
+  const [dialogIcdResults, setDialogIcdResults] = useState<IcdSuggestion[]>([]);
+  const [dialogIcdLoading, setDialogIcdLoading] = useState(false);
   const [formData, setFormData] = useState({
     problemName: '',
     icdCode: '',
@@ -186,6 +201,64 @@ export function PatientProblemsView({ patientId, patientName }: PatientProblemsV
     }
   };
 
+  const lookupIcd = async (query: string): Promise<IcdSuggestion[]> => {
+    const { data, error } = await supabase.functions.invoke('icd-lookup', {
+      body: { query, type: 'icd10' },
+    });
+    if (error) throw error;
+    return (data?.results || []) as IcdSuggestion[];
+  };
+
+  const runSuggestions = async () => {
+    if (!suggestQuery.trim()) return;
+    setSuggestLoading(true);
+    try {
+      setSuggestions(await lookupIcd(suggestQuery.trim()));
+    } catch (e) {
+      toast.error('Could not fetch ICD-10 suggestions');
+    } finally {
+      setSuggestLoading(false);
+    }
+  };
+
+  const runDialogIcdSearch = async () => {
+    if (!dialogIcdQuery.trim()) return;
+    setDialogIcdLoading(true);
+    try {
+      setDialogIcdResults(await lookupIcd(dialogIcdQuery.trim()));
+    } catch (e) {
+      toast.error('Could not fetch ICD-10 codes');
+    } finally {
+      setDialogIcdLoading(false);
+    }
+  };
+
+  const addFromSuggestion = async (s: IcdSuggestion) => {
+    if (!user) return;
+    if (problems.some(p => p.icdCode === s.code && p.status === 'active')) {
+      toast.info('Already on the active problem list');
+      return;
+    }
+    setAddingCode(s.code);
+    const { error } = await supabase.from('patient_problems').insert({
+      physician_id: user.id,
+      patient_id: patientId,
+      patient_name: patientName,
+      problem_name: s.description,
+      icd_code: s.code,
+      onset_date: new Date().toISOString().split('T')[0],
+      status: 'active',
+      severity: 'moderate',
+    });
+    setAddingCode(null);
+    if (error) {
+      toast.error('Could not add problem');
+    } else {
+      toast.success(`${s.code} added`);
+      fetchProblems();
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -195,6 +268,67 @@ export function PatientProblemsView({ patientId, patientName }: PatientProblemsV
           Add Problem
         </Button>
       </div>
+
+      {/* AI ICD-10 Suggestions */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-primary" />
+            ICD-10 Suggestions
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex gap-2">
+            <Input
+              value={suggestQuery}
+              onChange={(e) => setSuggestQuery(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && runSuggestions()}
+              placeholder="Describe the condition (e.g., 'poorly controlled type 2 diabetes with neuropathy')"
+            />
+            <Button onClick={runSuggestions} disabled={suggestLoading || !suggestQuery.trim()}>
+              {suggestLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+              <span className="ml-2 hidden sm:inline">Suggest</span>
+            </Button>
+          </div>
+          {suggestions.length > 0 && (
+            <div className="space-y-2">
+              {suggestions.map((s) => {
+                const alreadyAdded = problems.some(p => p.icdCode === s.code && p.status === 'active');
+                return (
+                  <div key={s.code} className="flex items-start justify-between gap-3 p-3 rounded-lg border border-border hover:bg-muted/40 transition-colors">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Badge variant="outline" className="text-xs font-mono">{s.code}</Badge>
+                        {s.category && <Badge variant="secondary" className="text-xs">{s.category}</Badge>}
+                      </div>
+                      <p className="text-sm text-foreground mt-1">{s.description}</p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant={alreadyAdded ? 'ghost' : 'default'}
+                      disabled={alreadyAdded || addingCode === s.code}
+                      onClick={() => addFromSuggestion(s)}
+                    >
+                      {addingCode === s.code ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : alreadyAdded ? (
+                        <><CheckCircle className="w-3.5 h-3.5 mr-1" />Added</>
+                      ) : (
+                        <><Plus className="w-3.5 h-3.5 mr-1" />Add</>
+                      )}
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {!suggestLoading && suggestions.length === 0 && (
+            <p className="text-xs text-muted-foreground">
+              Type a clinical phrase and click Suggest to get one-click ICD-10 codes for this patient's problem list.
+            </p>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Active Problems */}
       <Card>
@@ -301,6 +435,37 @@ export function PatientProblemsView({ patientId, patientName }: PatientProblemsV
                   </SelectContent>
                 </Select>
               </div>
+            </div>
+            <div className="space-y-2 rounded-lg border border-dashed border-border p-3">
+              <Label className="flex items-center gap-2 text-xs">
+                <Sparkles className="w-3.5 h-3.5 text-primary" />Look up ICD-10 by description
+              </Label>
+              <div className="flex gap-2">
+                <Input
+                  value={dialogIcdQuery}
+                  onChange={(e) => setDialogIcdQuery(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), runDialogIcdSearch())}
+                  placeholder="e.g., hypertension with CKD"
+                />
+                <Button type="button" variant="outline" onClick={runDialogIcdSearch} disabled={dialogIcdLoading || !dialogIcdQuery.trim()}>
+                  {dialogIcdLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+                </Button>
+              </div>
+              {dialogIcdResults.length > 0 && (
+                <div className="max-h-40 overflow-auto space-y-1">
+                  {dialogIcdResults.map(r => (
+                    <button
+                      key={r.code}
+                      type="button"
+                      onClick={() => setFormData(prev => ({ ...prev, icdCode: r.code, problemName: prev.problemName || r.description }))}
+                      className="w-full text-left px-2 py-1.5 rounded hover:bg-muted text-xs flex items-start gap-2"
+                    >
+                      <Badge variant="outline" className="font-mono shrink-0">{r.code}</Badge>
+                      <span className="text-foreground">{r.description}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
