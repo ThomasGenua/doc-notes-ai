@@ -3,9 +3,12 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { EmptyState } from "@/components/EmptyState";
+import { TableSkeleton } from "@/components/TableSkeleton";
 import { 
   History, 
   Search, 
@@ -60,6 +63,7 @@ export function AuditLogView() {
   const [reviewDialogLogId, setReviewDialogLogId] = useState<string | null>(null);
   const [reviewStatus, setReviewStatus] = useState<AuditReviewStatus>("reviewed");
   const [reviewNote, setReviewNote] = useState("");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const { reviewsByLogId, saveReview, clearReview } = useAuditReviews(logs.map(log => log.id));
 
   useEffect(() => {
@@ -201,6 +205,26 @@ export function AuditLogView() {
   const clearReviewStatus = async (logId: string) => {
     const { error } = await clearReview(logId);
     toast({ title: error ? "Review not cleared" : "Review cleared", description: error ? error.message : "The review workflow state was removed." });
+  };
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.size === filteredLogs.length) setSelectedIds(new Set());
+    else setSelectedIds(new Set(filteredLogs.map(l => l.id)));
+  };
+
+  const bulkApply = async (status: AuditReviewStatus) => {
+    if (selectedIds.size === 0) return;
+    await Promise.all(Array.from(selectedIds).map(id => saveReview(id, status)));
+    toast({ title: "Bulk review applied", description: `${selectedIds.size} events marked as ${status.replace(/_/g, " ")}.` });
+    setSelectedIds(new Set());
   };
 
   const showPdfExportsOnly = () => {
