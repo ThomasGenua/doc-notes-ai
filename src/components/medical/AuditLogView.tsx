@@ -304,23 +304,50 @@ export function AuditLogView() {
           </div>
         </CardHeader>
         <CardContent>
-          {loading ? (
-            <div className="text-center py-8 text-muted-foreground">Loading audit logs...</div>
-          ) : filteredLogs.length === 0 ? (
-            <div className="text-center py-8 text-muted-foreground">
-              <History className="w-12 h-12 mx-auto mb-3 opacity-50" />
-              <p>No audit logs found</p>
+          {selectedIds.size > 0 && (
+            <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
+              <span className="font-medium text-foreground">{selectedIds.size} selected</span>
+              <div className="flex flex-wrap gap-2 ml-auto">
+                <Button size="sm" variant="outline" onClick={() => bulkApply("reviewed")}><CheckCircle2 className="w-4 h-4 mr-1" />Mark reviewed</Button>
+                <Button size="sm" variant="outline" onClick={() => bulkApply("flagged")}><AlertTriangle className="w-4 h-4 mr-1" />Flag</Button>
+                <Button size="sm" variant="outline" onClick={() => bulkApply("needs_follow_up")}><Clock className="w-4 h-4 mr-1" />Follow-up</Button>
+                <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>Clear</Button>
+              </div>
             </div>
+          )}
+          {loading ? (
+            <TableSkeleton rows={6} />
+          ) : filteredLogs.length === 0 ? (
+            <EmptyState
+              icon={History}
+              title="No audit events match your filters"
+              description="Try widening the date range, clearing filters, or removing the search query."
+            />
           ) : (
             <div className="space-y-2">
+              <div className="flex items-center gap-2 px-2 pb-1 text-xs text-muted-foreground">
+                <Checkbox
+                  checked={selectedIds.size > 0 && selectedIds.size === filteredLogs.length}
+                  onCheckedChange={toggleSelectAll}
+                  aria-label="Select all visible events"
+                />
+                <span>Select all visible</span>
+              </div>
               {filteredLogs.map((log) => {
                 const ActionIcon = getActionIcon(log.action);
                 const TableIcon = getTableIcon(log.tableName);
                 const exportDetails = getAuditExportDetails(log);
                 const review = reviewsByLogId[log.id];
                 const isReviewed = review?.status === "reviewed";
+                const isSelected = selectedIds.has(log.id);
                 return (
-                  <div key={log.id} className="flex flex-col gap-3 p-4 rounded-lg border border-border hover:bg-muted/50 transition-colors md:flex-row md:items-center">
+                  <div key={log.id} className={`flex flex-col gap-3 p-4 rounded-lg border transition-colors md:flex-row md:items-center ${isSelected ? "border-primary bg-primary/5" : "border-border hover:bg-muted/50"}`}>
+                    <Checkbox
+                      checked={isSelected}
+                      onCheckedChange={() => toggleSelect(log.id)}
+                      aria-label="Select event"
+                      className="mt-1 md:mt-0"
+                    />
                     <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${getActionColor(log.action)}`}>
                       <ActionIcon className="w-5 h-5" />
                     </div>
