@@ -12,7 +12,9 @@ import {
   Edit2,
   Trash2,
   Save,
-  X
+  Sparkles,
+  Loader2,
+  Search,
 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
@@ -54,11 +56,24 @@ interface PatientProblemsViewProps {
   patientName: string;
 }
 
+interface IcdSuggestion {
+  code: string;
+  description: string;
+  category?: string;
+}
+
 export function PatientProblemsView({ patientId, patientName }: PatientProblemsViewProps) {
   const { user } = useAuth();
   const [problems, setProblems] = useState<PatientProblem[]>([]);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingProblem, setEditingProblem] = useState<PatientProblem | null>(null);
+  const [suggestQuery, setSuggestQuery] = useState('');
+  const [suggestions, setSuggestions] = useState<IcdSuggestion[]>([]);
+  const [suggestLoading, setSuggestLoading] = useState(false);
+  const [addingCode, setAddingCode] = useState<string | null>(null);
+  const [dialogIcdQuery, setDialogIcdQuery] = useState('');
+  const [dialogIcdResults, setDialogIcdResults] = useState<IcdSuggestion[]>([]);
+  const [dialogIcdLoading, setDialogIcdLoading] = useState(false);
   const [formData, setFormData] = useState({
     problemName: '',
     icdCode: '',
