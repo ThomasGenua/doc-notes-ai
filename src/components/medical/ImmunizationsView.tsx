@@ -170,16 +170,18 @@ export function ImmunizationsView({ onNewImmunization, onSelectImmunization }: I
       {/* Immunization List */}
       <div className="flex-1 overflow-y-auto space-y-2">
         {loading ? (
-          <div className="text-center py-12 text-muted-foreground">Loading immunizations...</div>
+          <TableSkeleton rows={5} />
         ) : filteredImmunizations.length === 0 ? (
-          <div className="text-center py-12">
-            <Syringe className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
-            <p className="text-muted-foreground mb-4">No immunizations found</p>
-            <Button variant="outline" onClick={onNewImmunization}>
-              <Plus className="w-4 h-4 mr-2" />
-              Add first immunization
-            </Button>
-          </div>
+          <EmptyState
+            icon={Syringe}
+            title="No immunizations"
+            description="Track patient vaccines, lot numbers, and next-dose due dates here."
+            action={
+              <Button variant="outline" onClick={onNewImmunization}>
+                <Plus className="w-4 h-4 mr-2" /> Add immunization
+              </Button>
+            }
+          />
         ) : (
           filteredImmunizations.map((imm) => {
             const isNextDoseOverdue = imm.nextDoseDue && isPast(imm.nextDoseDue);
