@@ -365,16 +365,18 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
       {/* Document List */}
       <div className="flex-1 overflow-y-auto space-y-2">
         {loading ? (
-          <div className="text-center py-12 text-muted-foreground">Loading documents...</div>
+          <TableSkeleton rows={5} />
         ) : filteredDocuments.length === 0 ? (
-          <div className="text-center py-12">
-            <FolderOpen className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
-            <p className="text-muted-foreground mb-4">No documents found</p>
-            <Button variant="outline" onClick={() => setUploadModalOpen(true)}>
-              <Upload className="w-4 h-4 mr-2" />
-              Upload your first document
-            </Button>
-          </div>
+          <EmptyState
+            icon={FolderOpen}
+            title="No documents"
+            description="Upload lab reports, imaging, referrals, consents, or insurance docs."
+            action={
+              <Button variant="outline" onClick={() => setUploadModalOpen(true)}>
+                <Upload className="w-4 h-4 mr-2" /> Upload document
+              </Button>
+            }
+          />
         ) : (
           filteredDocuments.map((doc) => (
             <Card key={doc.id} className="p-4">
