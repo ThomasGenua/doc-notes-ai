@@ -12,6 +12,8 @@ import { useAuditLog } from "@/hooks/useAuditLog";
 import { Task } from "@/types/medical";
 import { format, isPast, isToday } from "date-fns";
 import { toast } from "sonner";
+import { TableSkeleton } from "@/components/TableSkeleton";
+import { EmptyState } from "@/components/EmptyState";
 
 interface TasksViewProps {
   onNewTask: () => void;
