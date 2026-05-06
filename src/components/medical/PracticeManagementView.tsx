@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { Building2, Plus, Users, UserPlus, Crown, Shield, User, Trash2, Settings } from 'lucide-react';
 import { format } from 'date-fns';
+import { TableSkeleton } from "@/components/TableSkeleton";
 
 interface Practice {
   id: string;
@@ -295,7 +296,7 @@ export default function PracticeManagementView() {
       </div>
 
       {loading ? (
-        <div className="text-center py-8 text-muted-foreground">Loading...</div>
+        <TableSkeleton rows={4} />
       ) : practices.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center">

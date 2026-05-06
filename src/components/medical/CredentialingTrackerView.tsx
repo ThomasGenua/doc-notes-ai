@@ -13,6 +13,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { Shield, Plus, AlertTriangle } from "lucide-react";
 import { format, differenceInDays } from "date-fns";
+import { TableSkeleton } from "@/components/TableSkeleton";
 
 const CREDENTIAL_TYPES = [
   { value: "medical_license", label: "Medical License" },
@@ -131,7 +132,7 @@ export function CredentialingTrackerView() {
       <Card>
         <CardHeader><CardTitle>All Credentials</CardTitle></CardHeader>
         <CardContent>
-          {loading ? <p className="text-muted-foreground">Loading...</p> : credentials.length === 0 ? (
+          {loading ? <TableSkeleton rows={4} /> : credentials.length === 0 ? (
             <p className="text-muted-foreground">No credentials tracked yet.</p>
           ) : (
             <div className="overflow-x-auto"><Table>

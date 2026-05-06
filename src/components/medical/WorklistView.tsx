@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { TableSkeleton } from "@/components/TableSkeleton";
 import { 
   Inbox, 
   FileText, 
@@ -275,9 +276,7 @@ export function WorklistView({ onNavigate }: WorklistViewProps) {
 
         <TabsContent value={activeTab} className="mt-4">
           {loading ? (
-            <div className="text-center py-8 text-muted-foreground">
-              Loading...
-            </div>
+            <div className="text-center py-8 text-muted-foreground"><TableSkeleton rows={3} /></div>
           ) : filteredItems.length === 0 ? (
             <Card>
               <CardContent className="flex flex-col items-center justify-center py-12">

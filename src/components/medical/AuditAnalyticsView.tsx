@@ -8,6 +8,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import { differenceInHours, format, isAfter, subDays, getHours } from "date-fns";
 import { getAuditExportDetails } from "@/utils/auditExportUtils";
 import { useAuditReviews } from "@/hooks/useAuditReviews";
+import { TableSkeleton } from "@/components/TableSkeleton";
 
 const PIE_COLORS = ["hsl(var(--primary))", "hsl(var(--chart-2))", "hsl(var(--chart-3))", "hsl(var(--chart-4))", "hsl(var(--chart-5))"];
 
@@ -112,7 +113,7 @@ export function AuditAnalyticsView() {
   }, {} as Record<string, number>);
   const topExportUsers = Object.entries(userCounts).sort((a, b) => b[1] - a[1]).slice(0, 5);
 
-  if (loading) return <div className="flex-1 flex items-center justify-center text-muted-foreground">Loading analytics...</div>;
+  if (loading) return <TableSkeleton rows={4} />;
 
   return (
     <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">

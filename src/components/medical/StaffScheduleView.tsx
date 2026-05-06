@@ -12,6 +12,7 @@ import { Calendar, Clock, Plus, Save, User, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
+import { TableSkeleton } from "@/components/TableSkeleton";
 
 interface ScheduleBlock {
   id: string;
@@ -174,7 +175,7 @@ export function StaffScheduleView() {
             </CardHeader>
             <CardContent>
               {loading ? (
-                <div className="text-sm text-muted-foreground">Loading...</div>
+                <TableSkeleton rows={4} />
               ) : getScheduleForDay(index).length === 0 ? (
                 <div className="text-sm text-muted-foreground py-4 text-center">
                   No hours set

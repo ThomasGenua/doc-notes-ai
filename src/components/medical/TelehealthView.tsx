@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { TableSkeleton } from "@/components/TableSkeleton";
 import { 
   Video, 
   Phone, 
@@ -301,7 +302,7 @@ export function TelehealthView() {
         </CardHeader>
         <CardContent>
           {loading ? (
-            <p className="text-muted-foreground text-center py-8">Loading...</p>
+            <TableSkeleton rows={4} />
           ) : todayAppointments.length === 0 ? (
             <p className="text-muted-foreground text-center py-8">
               No telehealth sessions scheduled for today

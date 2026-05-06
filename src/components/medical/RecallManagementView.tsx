@@ -12,6 +12,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { Phone, Plus, Search, Calendar, Clock, CheckCircle } from "lucide-react";
 import { format, differenceInDays } from "date-fns";
+import { TableSkeleton } from "@/components/TableSkeleton";
 
 const RECALL_TYPES = ["annual_visit", "follow_up", "screening", "chronic_care", "immunization", "lab_recheck"];
 
@@ -146,7 +147,7 @@ export function RecallManagementView() {
       </div>
 
       <div className="space-y-3">
-        {loading ? <p className="text-center text-muted-foreground py-8">Loading...</p> :
+        {loading ? <TableSkeleton rows={4} /> :
          filtered.length === 0 ? <p className="text-center text-muted-foreground py-8">No recall entries</p> :
          filtered.map(r => {
           const daysOverdue = differenceInDays(new Date(), new Date(r.due_date));
