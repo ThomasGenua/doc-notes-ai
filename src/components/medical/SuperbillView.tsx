@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { TableSkeleton } from "@/components/TableSkeleton";
 import {
   Select,
   SelectContent,
@@ -484,7 +485,7 @@ export function SuperbillView({ patients }: SuperbillViewProps) {
       </div>
 
       {loading ? (
-        <div className="text-center py-8 text-muted-foreground">Loading...</div>
+        <TableSkeleton rows={4} />
       ) : superbills.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12">

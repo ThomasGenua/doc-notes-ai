@@ -12,6 +12,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { Plus, Search, FileSignature, Calendar, Clock, ArrowRight } from "lucide-react";
 import { format } from "date-fns";
+import { TableSkeleton } from "@/components/TableSkeleton";
 
 interface Referral {
   id: string;
@@ -154,7 +155,7 @@ export function ReferralTrackingView() {
       <div className="relative"><Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" /><Input className="pl-10" placeholder="Search referrals..." value={search} onChange={e => setSearch(e.target.value)} /></div>
 
       <div className="space-y-3">
-        {loading ? <p className="text-muted-foreground text-center py-8">Loading...</p> :
+        {loading ? <TableSkeleton rows={4} /> :
          filtered.length === 0 ? <p className="text-muted-foreground text-center py-8">No referrals found</p> :
          filtered.map(r => (
           <Card key={r.id}>

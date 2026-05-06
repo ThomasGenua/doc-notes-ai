@@ -9,6 +9,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditReviews, AuditReviewStatus } from "@/hooks/useAuditReviews";
 import { getAuditExportDetails } from "@/utils/auditExportUtils";
+import { TableSkeleton } from "@/components/TableSkeleton";
 
 interface AuditLogRow {
   id: string;
@@ -109,7 +110,7 @@ export function ComplianceReviewQueueView() {
     );
   };
 
-  if (loading) return <div className="flex-1 flex items-center justify-center text-muted-foreground">Loading review queue...</div>;
+  if (loading) return <TableSkeleton rows={4} />;
 
   return (
     <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">

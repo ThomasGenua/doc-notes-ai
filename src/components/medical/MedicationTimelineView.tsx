@@ -8,6 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Clock, Pill, AlertTriangle, Search } from "lucide-react";
 import { format, differenceInDays, max, min, addDays, isAfter, isBefore } from "date-fns";
+import { TableSkeleton } from "@/components/TableSkeleton";
 
 const MED_COLORS = [
   "bg-blue-400", "bg-green-400", "bg-purple-400", "bg-orange-400",
@@ -104,7 +105,7 @@ export function MedicationTimelineView() {
     return Math.max(0, Math.min(100, (days / totalDays) * 100));
   };
 
-  if (loading) return <div className="flex-1 flex items-center justify-center text-muted-foreground">Loading...</div>;
+  if (loading) return <TableSkeleton rows={4} />;
 
   return (
     <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">

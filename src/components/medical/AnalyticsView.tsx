@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { TableSkeleton } from "@/components/TableSkeleton";
 import { 
   BarChart3, 
   Users, 
@@ -197,7 +198,7 @@ export function AnalyticsView() {
     return (
       <div className="flex-1 overflow-auto p-6">
         <div className="flex items-center justify-center h-64">
-          <div className="animate-pulse text-muted-foreground">Loading analytics...</div>
+          <TableSkeleton rows={4} />
         </div>
       </div>
     );

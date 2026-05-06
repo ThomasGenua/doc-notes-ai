@@ -11,6 +11,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { Building2, Plus, MapPin, Phone } from "lucide-react";
+import { TableSkeleton } from "@/components/TableSkeleton";
 
 export function MultiLocationView() {
   const { user } = useAuth();
@@ -87,7 +88,7 @@ export function MultiLocationView() {
         </Dialog>
       </div>
 
-      {loading ? <p className="text-muted-foreground">Loading...</p> : locations.length === 0 ? (
+      {loading ? <TableSkeleton rows={4} /> : locations.length === 0 ? (
         <Card><CardContent className="pt-6"><p className="text-muted-foreground">No locations configured. Add your first practice location.</p></CardContent></Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

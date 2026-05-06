@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { TableSkeleton } from "@/components/TableSkeleton";
 import { 
   BarChart3, 
   FileText, 
@@ -239,7 +240,7 @@ export function ReportsView() {
           </CardHeader>
           <CardContent>
             {loading ? (
-              <p className="text-center py-8 text-muted-foreground">Loading...</p>
+              <TableSkeleton rows={4} />
             ) : reportData.monthlyAppointments.length === 0 ? (
               <p className="text-center py-8 text-muted-foreground">No data available</p>
             ) : (
@@ -266,7 +267,7 @@ export function ReportsView() {
           </CardHeader>
           <CardContent>
             {loading ? (
-              <p className="text-center py-8 text-muted-foreground">Loading...</p>
+              <TableSkeleton rows={4} />
             ) : reportData.appointmentsByType.length === 0 ? (
               <p className="text-center py-8 text-muted-foreground">No data available</p>
             ) : (
@@ -317,7 +318,7 @@ export function ReportsView() {
         </CardHeader>
         <CardContent>
           {loading ? (
-            <p className="text-center py-8 text-muted-foreground">Loading...</p>
+            <TableSkeleton rows={4} />
           ) : reportData.topDiagnoses.length === 0 ? (
             <p className="text-center py-8 text-muted-foreground">No diagnosis data available</p>
           ) : (

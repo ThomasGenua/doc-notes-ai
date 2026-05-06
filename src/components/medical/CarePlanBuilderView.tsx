@@ -14,6 +14,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { Heart, Plus, Target, Pill, Calendar, Trash2 } from "lucide-react";
 import { format } from "date-fns";
+import { TableSkeleton } from "@/components/TableSkeleton";
 
 interface Goal { text: string; target_date: string; progress: number; }
 interface Intervention { type: string; detail: string; }
@@ -174,7 +175,7 @@ export function CarePlanBuilderView() {
         </div>
       </div>
 
-      {loading ? <p className="text-center text-muted-foreground py-8">Loading...</p> :
+      {loading ? <TableSkeleton rows={4} /> :
        filtered.length === 0 ? <Card><CardContent className="p-12 text-center"><Heart className="w-12 h-12 mx-auto text-muted-foreground mb-4" /><p className="text-muted-foreground">No care plans found</p></CardContent></Card> :
        filtered.map(plan => (
         <Card key={plan.id}>

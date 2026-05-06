@@ -13,6 +13,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { Plus, Activity, TrendingUp } from "lucide-react";
 import { format } from "date-fns";
+import { TableSkeleton } from "@/components/TableSkeleton";
 
 const CONDITION_METRICS: Record<string, { key: string; label: string; unit: string; min?: number; max?: number }[]> = {
   diabetes: [
@@ -185,7 +186,7 @@ export function DiseaseFlowsheetsView() {
         <CardHeader><CardTitle className="flex items-center gap-2"><TrendingUp className="w-5 h-5" /> {conditionType.charAt(0).toUpperCase() + conditionType.slice(1)} Flowsheet</CardTitle></CardHeader>
         <CardContent>
           {loading ? (
-            <p className="text-muted-foreground">Loading...</p>
+            <TableSkeleton rows={4} />
           ) : filteredEntries.length === 0 ? (
             <p className="text-muted-foreground">No entries yet. Add your first flowsheet entry.</p>
           ) : (

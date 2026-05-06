@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Users, AlertTriangle, Activity, TrendingUp } from "lucide-react";
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
+import { TableSkeleton } from "@/components/TableSkeleton";
 
 const RISK_COLORS = ["hsl(var(--chart-1))", "hsl(var(--chart-2))", "hsl(var(--chart-3))", "hsl(var(--chart-4))"];
 
@@ -72,7 +73,7 @@ export function PopulationHealthView() {
         <p className="text-muted-foreground">Panel-level risk distribution and care gap analytics</p>
       </div>
 
-      {loading ? <p className="text-muted-foreground">Loading...</p> : (
+      {loading ? <TableSkeleton rows={4} /> : (
         <>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
             <Card><CardContent className="pt-4 md:pt-6 text-center"><p className="text-2xl md:text-3xl font-bold text-primary">{stats.total}</p><p className="text-xs md:text-sm text-muted-foreground">Total Patients</p></CardContent></Card>

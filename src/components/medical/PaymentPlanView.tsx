@@ -12,6 +12,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { DollarSign, Plus, Calendar, CreditCard } from "lucide-react";
 import { format, addMonths } from "date-fns";
+import { TableSkeleton } from "@/components/TableSkeleton";
 
 export function PaymentPlanView() {
   const { user } = useAuth();
@@ -105,7 +106,7 @@ export function PaymentPlanView() {
         <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-foreground">{overdueCount}</p><p className="text-sm text-muted-foreground">Overdue</p></CardContent></Card>
       </div>
 
-      {loading ? <p className="text-center text-muted-foreground py-8">Loading...</p> :
+      {loading ? <TableSkeleton rows={4} /> :
        plans.length === 0 ? <Card><CardContent className="p-12 text-center"><DollarSign className="w-12 h-12 mx-auto text-muted-foreground mb-4" /><p className="text-muted-foreground">No payment plans</p></CardContent></Card> :
        plans.map(plan => {
         const pct = plan.num_installments > 0 ? ((plan.installments_paid || 0) / plan.num_installments) * 100 : 0;

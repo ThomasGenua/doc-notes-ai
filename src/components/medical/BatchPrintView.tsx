@@ -14,6 +14,7 @@ import { FileDown, Printer } from "lucide-react";
 import { format } from "date-fns";
 import { generateClinicalNotePdf, ClinicalNotePdfFormat, CLINICAL_PDF_TEMPLATES } from "@/utils/pdfGenerator";
 import { PatientNote } from "@/types/medical";
+import { TableSkeleton } from "@/components/TableSkeleton";
 
 type DocType = "notes" | "prescriptions" | "lab_results" | "referrals";
 
@@ -210,7 +211,7 @@ export function BatchPrintView() {
           </div>
         </CardHeader>
         <CardContent>
-          {loading ? <p className="text-muted-foreground">Loading...</p> : documents.length === 0 ? (
+          {loading ? <TableSkeleton rows={4} /> : documents.length === 0 ? (
             <p className="text-muted-foreground">No documents found.</p>
           ) : (
             <div className="overflow-x-auto"><Table>
