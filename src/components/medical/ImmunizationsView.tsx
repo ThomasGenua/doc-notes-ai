@@ -11,6 +11,8 @@ import { Immunization } from "@/types/medical";
 import { format, isPast, addDays } from "date-fns";
 import { toast } from "sonner";
 import { generateImmunizationRecordPdf } from "@/utils/pdfGenerator";
+import { TableSkeleton } from "@/components/TableSkeleton";
+import { EmptyState } from "@/components/EmptyState";
 
 interface ImmunizationsViewProps {
   onNewImmunization: () => void;
