@@ -13,6 +13,8 @@ import { useToast } from '@/hooks/use-toast';
 import { format, addDays, isBefore } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { toast as sonnerToast } from 'sonner';
+import { TableSkeleton } from '@/components/TableSkeleton';
+import { EmptyState } from '@/components/EmptyState';
 
 interface PrescriptionsListViewProps {
   onNewPrescription: () => void;
