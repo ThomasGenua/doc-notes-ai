@@ -22,6 +22,8 @@ import { PatientDocument, Patient } from "@/types/medical";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { TableSkeleton } from "@/components/TableSkeleton";
+import { EmptyState } from "@/components/EmptyState";
 
 interface DocumentsViewProps {
   patients: Patient[];
