@@ -23,6 +23,8 @@ import { exportPatientsToCSV } from '@/utils/exportUtils';
 import { toast } from 'sonner';
 import { PatientImportDialog } from './PatientImportDialog';
 import { PatientMergeDialog } from './PatientMergeDialog';
+import { TableSkeleton } from '@/components/TableSkeleton';
+import { EmptyState } from '@/components/EmptyState';
 
 interface PatientsListViewProps {
   onSelectPatient: (patient: Patient) => void;
