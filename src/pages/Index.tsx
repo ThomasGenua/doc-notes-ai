@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, lazy, Suspense } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
@@ -130,7 +130,7 @@ function ViewLoader() {
 
 export default function Index() {
   const { user, loading: authLoading } = useAuth();
-  const { isDemoMode, exitDemoMode, enterDemoMode } = useDemoMode();
+  const { isDemoMode, exitDemoMode } = useDemoMode();
   const { logAction } = useAuditLog();
   const { messages, isLoading, error, sendMessage, clearMessages } = useMedicalChat();
   const { showWarning, remainingSeconds, extendSession, logout } = useSessionTimeout({
@@ -518,20 +518,8 @@ export default function Index() {
     }
   }, [patients, notes, handleSelectPatient, handleSelectNote]);
 
-  // Auto-enter demo mode the moment we know there's no authenticated user.
-  // This prevents reviewers on preview URLs from being bounced to /auth and
-  // avoids a second loading flash after the auth check resolves.
-  useEffect(() => {
-    if (!authLoading && !user && !isDemoMode) {
-      enterDemoMode();
-    }
-  }, [authLoading, user, isDemoMode, enterDemoMode]);
-
-  // Only show the spinner during the initial auth check when we have no
-  // fallback to render (no demo mode active, no user yet). As soon as we
-  // know the user is unauthenticated we flip to demo mode in the effect
-  // above, so this loader is shown for at most one render.
-  if (authLoading && !isDemoMode && !user) {
+  // Require a Lovable Cloud session at the root route. Demo mode is opt-in only.
+  if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <Loader2 className="w-8 h-8 animate-spin text-primary" />
@@ -539,10 +527,9 @@ export default function Index() {
     );
   }
 
-  // Safety net: if for any reason demo mode hasn't activated yet, render
-  // the demo experience instead of a blank loader so reviewers never get
-  // stuck on a spinner or redirected unexpectedly.
-  const showDemoFallback = !user && !isDemoMode;
+  if (!user && !isDemoMode) {
+    return <Navigate to="/auth" replace />;
+  }
 
   return (
     <div className="flex h-screen bg-background">
