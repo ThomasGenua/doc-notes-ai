@@ -19,6 +19,8 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { format, subDays } from "date-fns";
+import { TableSkeleton } from "@/components/TableSkeleton";
+import { EmptyState } from "@/components/EmptyState";
 
 interface Claim {
   id: string;
@@ -230,15 +232,13 @@ export function ClaimsTrackingView() {
       <Card>
         <CardContent className="p-0">
           {loading ? (
-            <p className="text-muted-foreground text-center py-8">Loading claims...</p>
+            <div className="p-4"><TableSkeleton rows={5} /></div>
           ) : filteredClaims.length === 0 ? (
-            <div className="text-center py-12">
-              <Receipt className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
-              <p className="text-muted-foreground">No claims found</p>
-              <p className="text-sm text-muted-foreground mt-1">
-                Claims are generated from submitted superbills
-              </p>
-            </div>
+            <EmptyState
+              icon={Receipt}
+              title="No claims found"
+              description="Claims are generated from submitted superbills. Submit a superbill to populate this list."
+            />
           ) : (
             <ScrollArea className="h-[500px]">
               <div className="divide-y divide-border">

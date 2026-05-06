@@ -9,6 +9,7 @@ import { Activity, Search, Users, TrendingUp, AlertCircle, FileDown } from 'luci
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
 import { format } from 'date-fns';
+import { TableSkeleton } from "@/components/TableSkeleton";
 
 interface PatientWithCondition {
   id: string;
@@ -291,7 +292,7 @@ export function ChronicDiseaseRegistryView() {
       <Card>
         <CardContent className="p-0">
           {loading ? (
-            <div className="text-center py-8 text-muted-foreground">Loading registry data...</div>
+            <TableSkeleton rows={5} />
           ) : filteredPatients.length === 0 ? (
             <div className="text-center py-8">
               <Activity className="w-12 h-12 mx-auto text-muted-foreground mb-4" />

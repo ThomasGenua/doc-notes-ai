@@ -12,6 +12,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
 import { format } from 'date-fns';
 import { useToast } from '@/hooks/use-toast';
+import { TableSkeleton } from "@/components/TableSkeleton";
 
 interface PriorAuth {
   id: string;
@@ -313,7 +314,7 @@ Generate a professional prior authorization letter that includes medical necessi
 
       {/* List */}
       {loading ? (
-        <div className="text-center py-8 text-muted-foreground">Loading prior authorizations...</div>
+        <TableSkeleton rows={5} />
       ) : filteredAuths.length === 0 ? (
         <Card>
           <CardContent className="py-8 text-center">

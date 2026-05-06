@@ -13,6 +13,8 @@ import { useToast } from '@/hooks/use-toast';
 import { format, addDays, isBefore } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { toast as sonnerToast } from 'sonner';
+import { TableSkeleton } from '@/components/TableSkeleton';
+import { EmptyState } from '@/components/EmptyState';
 
 interface PrescriptionsListViewProps {
   onNewPrescription: () => void;
@@ -262,20 +264,20 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
       {/* Prescriptions List */}
       <div className="flex-1 overflow-y-auto p-6 scrollbar-thin">
         {loading ? (
-          <div className="flex items-center justify-center h-full">
-            <div className="text-muted-foreground">Loading prescriptions...</div>
-          </div>
+          <TableSkeleton rows={5} />
         ) : filteredPrescriptions.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full text-center">
-            <div className="w-16 h-16 rounded-2xl bg-accent flex items-center justify-center mb-4">
-              <Pill className="w-8 h-8 text-muted-foreground" />
-            </div>
-            <p className="text-muted-foreground">
-              {prescriptions.length === 0
-                ? 'No prescriptions yet. Create your first prescription.'
-                : 'No prescriptions match your search.'}
-            </p>
-          </div>
+          <EmptyState
+            icon={Pill}
+            title={prescriptions.length === 0 ? 'No prescriptions yet' : 'No matches'}
+            description={prescriptions.length === 0
+              ? 'Create your first prescription to start tracking medications.'
+              : 'Try a different search or status filter.'}
+            action={prescriptions.length === 0 ? (
+              <Button variant="medical" size="sm" onClick={onNewPrescription}>
+                <Plus className="w-4 h-4 mr-2" /> New Prescription
+              </Button>
+            ) : undefined}
+          />
         ) : (
           <div className="space-y-3">
             {/* Select All */}

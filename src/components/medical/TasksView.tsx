@@ -12,6 +12,8 @@ import { useAuditLog } from "@/hooks/useAuditLog";
 import { Task } from "@/types/medical";
 import { format, isPast, isToday } from "date-fns";
 import { toast } from "sonner";
+import { TableSkeleton } from "@/components/TableSkeleton";
+import { EmptyState } from "@/components/EmptyState";
 
 interface TasksViewProps {
   onNewTask: () => void;
@@ -264,15 +266,18 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
         )}
         
         {loading ? (
-          <div className="text-center py-12 text-muted-foreground">Loading tasks...</div>
+          <TableSkeleton rows={5} />
         ) : filteredTasks.length === 0 ? (
-          <div className="text-center py-12">
-            <p className="text-muted-foreground mb-4">No tasks found</p>
-            <Button variant="outline" onClick={onNewTask}>
-              <Plus className="w-4 h-4 mr-2" />
-              Create your first task
-            </Button>
-          </div>
+          <EmptyState
+            icon={CheckCircle2}
+            title="No tasks"
+            description="You're all caught up. Create a task to track follow-ups, callbacks, or refills."
+            action={
+              <Button variant="outline" onClick={onNewTask}>
+                <Plus className="w-4 h-4 mr-2" /> Create task
+              </Button>
+            }
+          />
         ) : (
           filteredTasks.map((task) => {
             const isOverdue = task.dueDate && isPast(task.dueDate) && !isToday(task.dueDate) && 
