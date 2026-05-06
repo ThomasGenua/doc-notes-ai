@@ -366,20 +366,20 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
       {/* Patient List */}
       <div className="flex-1 overflow-y-auto p-6 scrollbar-thin">
         {loading ? (
-          <div className="flex items-center justify-center h-full">
-            <div className="text-muted-foreground">Loading patients...</div>
-          </div>
+          <TableSkeleton rows={6} />
         ) : filteredPatients.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full text-center">
-            <div className="w-16 h-16 rounded-2xl bg-accent flex items-center justify-center mb-4">
-              <User className="w-8 h-8 text-muted-foreground" />
-            </div>
-            <p className="text-muted-foreground">
-              {patients.length === 0
-                ? 'No patients yet. Add your first patient.'
-                : 'No patients match your search.'}
-            </p>
-          </div>
+          <EmptyState
+            icon={User}
+            title={patients.length === 0 ? 'No patients yet' : 'No matches'}
+            description={patients.length === 0
+              ? 'Add your first patient to start building your panel.'
+              : 'Try a different search or clear filters.'}
+            action={patients.length === 0 ? (
+              <Button variant="medical" onClick={onNewPatient}>
+                <Plus className="w-4 h-4 mr-2" /> Add Patient
+              </Button>
+            ) : undefined}
+          />
         ) : (
           <div className="space-y-3">
             {/* Select All */}
