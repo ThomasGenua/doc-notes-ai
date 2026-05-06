@@ -11,6 +11,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { format } from 'date-fns';
+import { TableSkeleton } from "@/components/TableSkeleton";
 
 interface Patient {
   id: string;
@@ -198,7 +199,7 @@ export function MedicationReconciliationView() {
           </CardHeader>
           <CardContent>
             {loading ? (
-              <p className="text-muted-foreground">Loading patients...</p>
+              <TableSkeleton rows={5} />
             ) : (
               <div className="space-y-2">
                 {patients.map(patient => (

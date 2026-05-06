@@ -16,6 +16,7 @@ import { Patient } from "@/types/medical";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { TableSkeleton } from "@/components/TableSkeleton";
 
 interface WaitlistEntry {
   id: string;
@@ -197,7 +198,7 @@ export function WaitlistView({ patients, onScheduleFromWaitlist }: WaitlistViewP
       {/* Waitlist */}
       <div className="flex-1 overflow-y-auto space-y-3">
         {loading ? (
-          <div className="text-center py-12 text-muted-foreground">Loading waitlist...</div>
+          <TableSkeleton rows={5} />
         ) : filteredEntries.length === 0 ? (
           <Card className="p-12 text-center">
             <Clock className="w-12 h-12 mx-auto text-muted-foreground mb-4" />

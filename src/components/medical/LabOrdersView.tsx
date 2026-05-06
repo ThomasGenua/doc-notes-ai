@@ -8,6 +8,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { TableSkeleton } from "@/components/TableSkeleton";
 import { 
   FlaskConical, 
   Plus, 
@@ -465,7 +466,7 @@ export function LabOrdersView() {
       <Card>
         <CardContent className="p-0">
           {loading ? (
-            <p className="text-muted-foreground text-center py-8">Loading orders...</p>
+            <TableSkeleton rows={5} />
           ) : filteredOrders.length === 0 ? (
             <div className="text-center py-12">
               <FlaskConical className="w-12 h-12 text-muted-foreground mx-auto mb-4" />

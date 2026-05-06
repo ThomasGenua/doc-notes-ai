@@ -12,6 +12,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { NoteTemplate } from "@/types/medical";
 import { toast } from "sonner";
+import { TableSkeleton } from "@/components/TableSkeleton";
 
 const templateTypes = [
   { value: 'general', label: 'General' },
@@ -169,7 +170,7 @@ export function TemplateManagementView() {
       {/* Templates Grid */}
       <div className="flex-1 overflow-y-auto">
         {loading ? (
-          <div className="text-center py-12 text-muted-foreground">Loading templates...</div>
+          <TableSkeleton rows={5} />
         ) : templates.length === 0 ? (
           <Card className="p-12 text-center">
             <FileText className="w-12 h-12 mx-auto text-muted-foreground mb-4" />

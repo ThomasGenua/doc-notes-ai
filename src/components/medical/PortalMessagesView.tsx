@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { MessageSquare, Send, Plus, ArrowLeft, User, Clock } from 'lucide-react';
 import { format } from 'date-fns';
+import { TableSkeleton } from "@/components/TableSkeleton";
 
 interface Patient {
   id: string;
@@ -197,7 +198,7 @@ export default function PortalMessagesView() {
   if (loading) {
     return (
       <div className="p-6">
-        <div className="text-center py-8 text-muted-foreground">Loading messages...</div>
+        <TableSkeleton rows={5} />
       </div>
     );
   }
