@@ -265,28 +265,28 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
     <div className="flex flex-col h-full animate-fade-in">
       {/* Header */}
       <div className="p-6 border-b border-border">
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
           <h1 className="text-xl font-semibold text-foreground">Patient Database</h1>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {selectedIds.size > 0 && (
-              <Button variant="destructive" onClick={() => setShowDeleteDialog(true)}>
+              <Button variant="destructive" size="sm" onClick={() => setShowDeleteDialog(true)}>
                 <Trash2 className="w-4 h-4 mr-2" />
                 Delete ({selectedIds.size})
               </Button>
             )}
-            <Button variant="outline" onClick={() => setShowMergeDialog(true)}>
+            <Button variant="outline" size="sm" onClick={() => setShowMergeDialog(true)}>
               <Merge className="w-4 h-4 mr-2" />
               Merge
             </Button>
-            <Button variant="outline" onClick={() => setShowImportDialog(true)}>
+            <Button variant="outline" size="sm" onClick={() => setShowImportDialog(true)}>
               <Upload className="w-4 h-4 mr-2" />
               Import
             </Button>
-            <Button variant="outline" onClick={handleExport}>
+            <Button variant="outline" size="sm" onClick={handleExport}>
               <Download className="w-4 h-4 mr-2" />
               {selectedIds.size > 0 ? `Export (${selectedIds.size})` : 'Export'}
             </Button>
-            <Button variant="medical" onClick={onNewPatient}>
+            <Button variant="medical" size="sm" onClick={onNewPatient}>
               <Plus className="w-4 h-4" />
               Add Patient
             </Button>
