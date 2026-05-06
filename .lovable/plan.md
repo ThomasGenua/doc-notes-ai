@@ -1,31 +1,58 @@
-# Switch root route off Demo Mode → require Lovable Cloud auth
 
-Right now visiting `/` auto-flips visitors into demo mode (mock data, nothing saved). You want the app to require a real Lovable Cloud account at the root, while keeping a way to preview without signing up.
+# What to build next
 
-## Behavior after this change
+You said "all four" — so here's a sequenced roadmap, biggest-impact-first. Pick a phase and I'll implement it. Each phase is 1 message of work.
 
-- `/` → if signed in, load the real app with their Lovable Cloud data. If not signed in, redirect to `/auth`.
-- `/auth` → unchanged (Email + Password, Google, Magic Link).
-- Demo mode → no longer auto-triggers. Available only as an explicit "Try the demo" button on `/auth` and `/landing` for people who want to look around.
-- The yellow "Demo Mode — data is not saved" banner only appears when a user explicitly enters demo mode.
+## Phase 1 — Polish & reliability (foundation, ~1 pass)
 
-## Changes
+Tightens what's already there so the rest looks pro.
 
-1. **`src/hooks/useDemoMode.tsx`** — remove the auto-opt-in. Initial state defaults to `false`. Clear any legacy `demo_mode` localStorage flag from prior visits so returning users get the real auth flow.
+- Loading skeletons + empty states on every dashboard view (you have the components, only ~3 views use them)
+- Global error toasts on every Supabase call (standardize via a `safeQuery` helper)
+- Mobile pass: data-dense tables → card layout under `md:` (problems, prescriptions, claims, labs)
+- Command palette (`⌘K`) — jump to any patient, view, or action
+- Global search (patients, notes, meds) in the top bar
+- Session timeout banner with "stay signed in" countdown
 
-2. **`src/pages/Index.tsx`**
-   - Remove the `useEffect` that calls `enterDemoMode()` for unauthenticated visitors.
-   - After `authLoading` resolves, if there is no `user` and no explicit demo mode → `<Navigate to="/auth" replace />`.
-   - Drop the `showDemoFallback` safety net (no longer needed).
+## Phase 2 — AI-native workflows (biggest "wow")
 
-3. **`src/pages/Auth.tsx`** — keep/add a small "Continue in demo mode" link that calls `enterDemoMode()` then routes to `/app`, so the demo is still reachable but opt-in only.
+- **Ambient scribe**: live mic in encounter → streaming transcript → auto-SOAP + ICD/CPT suggestions on stop. Reuses `voice-to-note` + `ai-coding-suggestions`.
+- **AI inbox triage**: classify portal messages (clinical / admin / refill / billing), suggest reply, route to task. New edge function + new column on `portal_messages`.
+- **AI pre-charting**: on opening a scheduled appointment, generate a one-paragraph "what to know" brief from prior notes, labs, meds, problems.
+- **Auto-draft patient replies**: button in portal messages that drafts a reply in your voice; you edit + send.
 
-4. **`src/pages/Landing.tsx`** — change the "Try Demo" CTA (if it currently relies on auto-demo) to explicitly call `enterDemoMode()` before navigating to `/app`.
+## Phase 3 — Revenue cycle depth
 
-## Notes
+- **Real-time eligibility at scheduling**: call `verify-eligibility` when an appointment is booked; show coverage + copay inline.
+- **Claim scrubber rules engine**: configurable rules table (missing modifier, dx-cpt mismatch, NPI check) run before submission; block + suggest fix.
+- **Denial worklist + AI appeal letters**: ERA denials surface as tasks; one-click generates an appeal letter PDF.
+- **Patient payment plans + autopay** (simulated; real Stripe later): schedule installments, auto-charge stub, statement integration.
 
-- All your existing tables, RLS, and edge functions already work with authenticated users — no migration needed.
-- Anyone currently signed in keeps their session; only the unauthenticated auto-demo path is removed.
-- If you'd rather kill demo mode entirely (no opt-in either), say the word and I'll strip the provider and routes too.
+## Phase 4 — Patient engagement
 
-Approve and I'll apply the edits.
+- **Two-way SMS** via edge function (Twilio secret) — appt confirms, recall, ad-hoc.
+- **Automated recall campaigns** — rules ("annual physical 11mo since last visit") → batched outreach.
+- **Pre-visit questionnaires** — patient fills on portal, answers auto-populate HPI/ROS in the SOAP note.
+- **Reviews/reputation** — post-visit survey → if 5★ prompt Google review, if low route to practice manager.
+
+## Phase 5 — Specialty + multi-provider depth
+
+- Specialty packs (cardiology / peds / behavioral health / derm): tailored templates, order sets, quality measures.
+- Provider productivity dashboard: RVU, panel size, cycle time, no-show rate per provider.
+- Staff role workflows: front-desk check-in queue, biller worklist, MA rooming flow.
+
+## Phase 6 — Compliance hardening
+
+- Access reviews (quarterly prompt for admins to re-attest user roles)
+- Break-the-glass audit: emergency access logged + reviewed
+- Encryption-at-rest documentation page, BAA-ready settings checklist
+- Failed-login lockout + IP allowlist option per practice
+- Audit log immutability (append-only via trigger)
+
+---
+
+## Recommendation
+
+Do **Phase 1** first (1 pass — makes the whole app feel solid), then **Phase 2** (the demo-winning AI features). Phases 3–6 after that, in any order.
+
+Reply with a phase number (or "1 then 2") and I'll build it.
