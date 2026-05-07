@@ -210,7 +210,7 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated }: VoiceNot
           <div className="flex items-center gap-3">
             <Button
               variant="medical"
-              onClick={handleGenerateNote}
+              onClick={() => handleGenerateNote()}
               disabled={!transcript.trim() || isGenerating}
               className="gap-2"
             >
