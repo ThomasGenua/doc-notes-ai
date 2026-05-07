@@ -10,6 +10,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { format, differenceInDays } from "date-fns";
+import { TableSkeleton } from "@/components/TableSkeleton";
 import { 
   Clock, 
   DollarSign, 
@@ -215,8 +216,8 @@ export function ARAgingReportView() {
 
   if (isLoading) {
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
+      <div className="flex-1 p-6">
+        <TableSkeleton rows={6} />
       </div>
     );
   }
@@ -386,7 +387,31 @@ export function ARAgingReportView() {
                 </div>
               ) : (
                 <ScrollArea className="h-[400px]">
-                  <Table>
+                  {/* Mobile cards */}
+                  <div className="space-y-2 md:hidden">
+                    {filteredClaims.map(claim => (
+                      <div key={claim.id} className="p-3 border border-border rounded-lg bg-card">
+                        <div className="flex items-start justify-between gap-2 mb-2">
+                          <div className="min-w-0">
+                            <p className="font-medium truncate">{claim.patientName}</p>
+                            <p className="text-xs font-mono text-muted-foreground">{claim.claimNumber}</p>
+                          </div>
+                          {getBucketBadge(claim.agingBucket)}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
+                          <span>Service: {format(new Date(claim.serviceDate), 'MMM d, yyyy')}</span>
+                          <span>Days: {claim.daysOutstanding}</span>
+                          <span className="col-span-2 truncate">Payer: {claim.payerName}</span>
+                        </div>
+                        <div className="flex justify-between items-baseline mt-2 pt-2 border-t border-border">
+                          <span className="text-xs text-muted-foreground">Balance</span>
+                          <span className="font-bold">${claim.balance.toLocaleString()}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  {/* Desktop table */}
+                  <Table className="hidden md:table">
                     <TableHeader>
                       <TableRow>
                         <TableHead>Claim #</TableHead>
