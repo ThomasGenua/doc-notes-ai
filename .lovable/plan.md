@@ -1,35 +1,46 @@
+# What to build next
 
-# What's left to build
+Phase 1 (skeletons, empty states, mobile cards on the worst tables, ⌘K, session timeout) is essentially done. Here's where to go from here, ranked by impact.
 
-Phase 1 skeletons + empty states are done across ~40 dashboard views. Here's what I'd tackle next, ordered by impact.
+## Recommended: B (AI-native workflows)
 
-## Option A — Finish Phase 1 polish (1 pass)
+This is the demo-winning work. None of it exists in the app today and each item makes the product feel categorically different from a normal EHR.
 
-Closes out the foundation so the app feels production-grade.
+1. **Ambient scribe in the encounter view**
+   - Live mic toggle → streaming transcript panel → on stop, auto-generate SOAP + ICD/CPT suggestions.
+   - Reuses existing `voice-to-note` and `ai-coding-suggestions` edge functions; adds a streaming UI shell.
+2. **AI inbox triage for portal messages**
+   - New edge function classifies each inbound message (clinical / refill / billing / admin), assigns urgency, drafts a suggested reply.
+   - Adds `category`, `urgency`, `suggested_reply` columns to `portal_messages`; surfaces a "Triage inbox" button + per-row badges.
+3. **AI pre-charting brief**
+   - On opening a scheduled appointment, generate a one-paragraph "what to know" pulled from prior notes, labs, meds, problems, and recent messages.
+   - New `pre-chart-brief` edge function; cached per appointment.
+4. **Auto-draft patient replies**
+   - Button in portal message thread that drafts a reply in the clinician's voice; clinician edits + sends.
 
-1. **Mobile card layouts** for data-dense tables that still render as horizontal-scroll grids on phones:
-   - Problems list, Prescriptions, Claims tracking, Lab results, Tasks, Appointments
-   - Pattern: detect `useIsMobile()` → render stacked `<Card>` per row instead of `<Table>`
-2. **Wire `safeQuery` into top 10 Supabase call sites** so failures show consistent toasts (Patients, Notes, Prescriptions, Labs, Appointments, Tasks, Claims, Documents, Messages, Vitals).
-3. **Command palette (⌘K)** — `GlobalSearch` + `useKeyboardShortcuts` already exist; mount globally in `Index.tsx`, wire jump-to-view + jump-to-patient.
-4. **Session timeout banner** — `useSessionTimeout` exists; surface a "stay signed in" countdown 2 min before expiry.
+## Alternative: C (revenue cycle depth)
 
-## Option B — Jump to Phase 2 (AI-native workflows, biggest demo win)
+Higher value for a billing-focused buyer, less flashy in a demo.
 
-1. **Ambient scribe** — live mic in encounter view → streaming transcript → auto-SOAP + ICD/CPT on stop. Reuses `voice-to-note` + `ai-coding-suggestions` edge functions.
-2. **AI inbox triage** — new edge function classifies portal messages (clinical / admin / refill / billing), suggests reply, routes to a task. Adds `category`, `suggested_reply`, `urgency` columns to `portal_messages`.
-3. **AI pre-charting brief** — on opening a scheduled appointment, generate a one-paragraph "what to know" from prior notes, labs, meds, problems.
-4. **Auto-draft patient replies** — button in portal messages that drafts in your voice; you edit + send.
+1. **Real-time eligibility at scheduling** — call `verify-eligibility` on booking, show coverage + copay inline.
+2. **Claim scrubber rules engine** — configurable rules table, runs pre-submission, blocks + suggests fix.
+3. **Denial worklist + AI appeal letters** — ERA denials become tasks, one-click PDF appeal.
+4. **Patient payment plans + autopay stub.**
 
-## Option C — Phase 3 revenue cycle depth
+## Alternative: A (final polish)
 
-1. Real-time eligibility at scheduling (call `verify-eligibility` on booking; show coverage + copay inline).
-2. Claim scrubber rules engine (configurable rules table, run pre-submission, block + suggest fix).
-3. Denial worklist + AI appeal letters (ERA denials → tasks → one-click PDF appeal).
-4. Patient payment plans + autopay stub.
+Smallest, finishes the foundation.
 
-## Recommendation
+1. Mobile card layouts on the remaining table-heavy views (FeeSchedule, PatientStatements, PaymentPosting, ERAImport, BatchEligibility).
+2. Wire `safeQuery` into the top 10 Supabase call sites for consistent error toasts.
 
-**A then B.** Option A is ~1 pass and removes the last rough edges. Option B is the demo-winning work — ambient scribe alone makes the app feel categorically different from any other EHR.
+## Technical notes
 
-Reply with **A**, **B**, **C**, or **A then B** and I'll start.
+- All new AI features go through `ai.gateway.lovable.dev` with `google/gemini-2.5-flash` (already the project default).
+- Ambient scribe uses MediaRecorder + chunked streaming to a new `voice-stream` function (or extends `voice-to-note` with a streaming mode).
+- Portal triage requires a migration adding 3 columns to `portal_messages` and a backfill job for existing rows.
+- Pre-charting brief needs read access to notes/labs/meds/problems for the appointment's patient — already covered by current RLS for the assigned clinician.
+
+## Pick one
+
+Reply **B**, **C**, **A**, or a custom combo (e.g. "B1 + B2 only") and I'll start.

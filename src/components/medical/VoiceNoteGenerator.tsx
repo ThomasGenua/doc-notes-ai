@@ -1,9 +1,11 @@
-import { useState, useEffect } from "react";
-import { Mic, MicOff, Wand2, FileText, AlertCircle, Copy, Check, Loader2 } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { Mic, MicOff, Wand2, FileText, AlertCircle, Copy, Check, Loader2, Sparkles, Radio } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { supabase } from "@/integrations/supabase/client";
@@ -27,6 +29,10 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated }: VoiceNot
   const [generatedNote, setGeneratedNote] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [ambientMode, setAmbientMode] = useState(false);
+  const [codes, setCodes] = useState<{ icd10: any[]; cpt: any[] } | null>(null);
+  const [isCoding, setIsCoding] = useState(false);
+  const wasListeningRef = useRef(false);
 
   const {
     isListening,
@@ -45,8 +51,9 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated }: VoiceNot
     }
   }, [liveTranscript, clearTranscript]);
 
-  const handleGenerateNote = async () => {
-    if (!transcript.trim()) {
+  const handleGenerateNote = async (textOverride?: string) => {
+    const text = (textOverride ?? transcript).trim();
+    if (!text) {
       toast({
         title: "No transcript",
         description: "Please record or enter a transcript first.",
@@ -58,7 +65,7 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated }: VoiceNot
     setIsGenerating(true);
     try {
       const { data, error } = await supabase.functions.invoke('voice-to-note', {
-        body: { transcript: transcript.trim(), patientContext },
+        body: { transcript: text, patientContext },
       });
 
       if (error) throw error;
@@ -70,6 +77,20 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated }: VoiceNot
           title: "SOAP Note Generated",
           description: "AI has converted your transcript to a structured note.",
         });
+        // Auto-fetch coding suggestions in ambient mode
+        if (ambientMode) {
+          setIsCoding(true);
+          try {
+            const { data: cd } = await supabase.functions.invoke('ai-coding-suggestions', {
+              body: { noteText: data.soapNote },
+            });
+            if (cd?.icd10 || cd?.cpt) setCodes({ icd10: cd.icd10 ?? [], cpt: cd.cpt ?? [] });
+          } catch (e) {
+            console.error('coding error', e);
+          } finally {
+            setIsCoding(false);
+          }
+        }
       }
     } catch (error) {
       console.error('Error generating note:', error);
@@ -82,6 +103,16 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated }: VoiceNot
       setIsGenerating(false);
     }
   };
+
+  // Ambient mode: when recording stops, auto-generate
+  useEffect(() => {
+    if (wasListeningRef.current && !isListening && ambientMode && transcript.trim()) {
+      handleGenerateNote(transcript);
+    }
+    wasListeningRef.current = isListening;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isListening, ambientMode]);
+
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(generatedNote);
@@ -126,6 +157,20 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated }: VoiceNot
               {patientContext.age && ` (${patientContext.age}y)`}
             </div>
           )}
+
+          {/* Ambient Mode Toggle */}
+          <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-primary/5 p-3">
+            <div className="flex items-start gap-3">
+              <Radio className={`w-5 h-5 mt-0.5 ${ambientMode ? "text-primary" : "text-muted-foreground"}`} />
+              <div>
+                <Label className="text-sm font-medium cursor-pointer">Ambient scribe mode</Label>
+                <p className="text-xs text-muted-foreground">
+                  When you stop recording, auto-generate the SOAP note and ICD/CPT codes.
+                </p>
+              </div>
+            </div>
+            <Switch checked={ambientMode} onCheckedChange={setAmbientMode} />
+          </div>
 
           {/* Recording Controls */}
           <div className="flex items-center gap-3">
@@ -179,7 +224,7 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated }: VoiceNot
           <div className="flex items-center gap-3">
             <Button
               variant="medical"
-              onClick={handleGenerateNote}
+              onClick={() => handleGenerateNote()}
               disabled={!transcript.trim() || isGenerating}
               className="gap-2"
             >
@@ -227,6 +272,53 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated }: VoiceNot
                 {generatedNote}
               </pre>
             </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {(isCoding || codes) && (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Sparkles className="w-4 h-4 text-primary" />
+              AI coding suggestions
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {isCoding && (
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Analyzing for ICD-10 and CPT codes…
+              </div>
+            )}
+            {codes && (
+              <>
+                <div>
+                  <div className="text-xs font-medium text-muted-foreground mb-2">ICD-10</div>
+                  <div className="flex flex-wrap gap-2">
+                    {codes.icd10.length === 0 ? (
+                      <span className="text-sm text-muted-foreground">None suggested.</span>
+                    ) : codes.icd10.map((c: any, i: number) => (
+                      <Badge key={i} variant="secondary" className="font-mono">
+                        {c.code} — {c.description}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs font-medium text-muted-foreground mb-2">CPT</div>
+                  <div className="flex flex-wrap gap-2">
+                    {codes.cpt.length === 0 ? (
+                      <span className="text-sm text-muted-foreground">None suggested.</span>
+                    ) : codes.cpt.map((c: any, i: number) => (
+                      <Badge key={i} variant="outline" className="font-mono">
+                        {c.code} — {c.description}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
           </CardContent>
         </Card>
       )}

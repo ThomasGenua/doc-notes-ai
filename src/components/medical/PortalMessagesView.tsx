@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
-import { MessageSquare, Send, Plus, ArrowLeft, User, Clock } from 'lucide-react';
+import { MessageSquare, Send, Plus, ArrowLeft, User, Clock, Sparkles, Wand2, Loader2 } from 'lucide-react';
 import { format } from 'date-fns';
 import { TableSkeleton } from "@/components/TableSkeleton";
 
@@ -31,7 +31,25 @@ interface PortalMessage {
   is_read: boolean;
   read_at?: string;
   created_at: string;
+  category?: string | null;
+  urgency?: string | null;
+  suggested_reply?: string | null;
+  triaged_at?: string | null;
 }
+
+const URGENCY_STYLES: Record<string, string> = {
+  urgent: "bg-destructive text-destructive-foreground",
+  high: "bg-orange-500 text-white",
+  normal: "bg-blue-500 text-white",
+  low: "bg-muted text-muted-foreground",
+};
+
+const CATEGORY_LABELS: Record<string, string> = {
+  clinical: "Clinical",
+  refill: "Refill",
+  billing: "Billing",
+  admin: "Admin",
+};
 
 export default function PortalMessagesView() {
   const { user } = useAuth();
@@ -46,7 +64,41 @@ export default function PortalMessagesView() {
   const [newContent, setNewContent] = useState('');
   const [replyContent, setReplyContent] = useState('');
   const [sending, setSending] = useState(false);
+  const [triaging, setTriaging] = useState(false);
+  const [drafting, setDrafting] = useState(false);
   const { toast } = useToast();
+
+  const triageInbox = async () => {
+    setTriaging(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('triage-message', { body: {} });
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+      toast({ title: 'Inbox triaged', description: `${data.processed} message(s) classified.` });
+      await fetchMessages();
+    } catch (e) {
+      toast({ title: 'Triage failed', description: e instanceof Error ? e.message : 'Unknown', variant: 'destructive' });
+    } finally {
+      setTriaging(false);
+    }
+  };
+
+  const draftReply = async () => {
+    if (!selectedMessage) return;
+    setDrafting(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('draft-message-reply', {
+        body: { subject: selectedMessage.subject, content: selectedMessage.content },
+      });
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+      setReplyContent(data.draft);
+    } catch (e) {
+      toast({ title: 'Draft failed', description: e instanceof Error ? e.message : 'Unknown', variant: 'destructive' });
+    } finally {
+      setDrafting(false);
+    }
+  };
 
   useEffect(() => {
     if (user) {
@@ -228,13 +280,46 @@ export default function PortalMessagesView() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
+            {(selectedMessage.category || selectedMessage.urgency) && (
+              <div className="flex items-center gap-2 flex-wrap">
+                {selectedMessage.urgency && (
+                  <Badge className={URGENCY_STYLES[selectedMessage.urgency] ?? ""}>
+                    {selectedMessage.urgency.toUpperCase()}
+                  </Badge>
+                )}
+                {selectedMessage.category && (
+                  <Badge variant="outline">{CATEGORY_LABELS[selectedMessage.category] ?? selectedMessage.category}</Badge>
+                )}
+              </div>
+            )}
             <div className="bg-muted/50 rounded-lg p-4 whitespace-pre-wrap">
               {selectedMessage.content}
             </div>
 
+            {selectedMessage.suggested_reply && selectedMessage.sender_type === 'patient' && (
+              <div className="rounded-lg border border-primary/30 bg-primary/5 p-4 space-y-2">
+                <div className="flex items-center gap-2 text-sm font-medium">
+                  <Sparkles className="h-4 w-4 text-primary" />
+                  AI suggested reply
+                </div>
+                <p className="text-sm whitespace-pre-wrap">{selectedMessage.suggested_reply}</p>
+                <Button size="sm" variant="outline" onClick={() => setReplyContent(selectedMessage.suggested_reply ?? '')}>
+                  Use this draft
+                </Button>
+              </div>
+            )}
+
             {/* Reply section */}
             <div className="space-y-4 border-t pt-4">
-              <Label>Reply</Label>
+              <div className="flex items-center justify-between">
+                <Label>Reply</Label>
+                {selectedMessage.sender_type === 'patient' && (
+                  <Button size="sm" variant="ghost" onClick={draftReply} disabled={drafting}>
+                    {drafting ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Wand2 className="h-4 w-4 mr-2" />}
+                    Draft with AI
+                  </Button>
+                )}
+              </div>
               <Textarea
                 placeholder="Type your reply..."
                 value={replyContent}
@@ -265,13 +350,18 @@ export default function PortalMessagesView() {
           </h1>
           <p className="text-muted-foreground">Secure messaging with patients via the portal</p>
         </div>
-        <Dialog open={isComposing} onOpenChange={setIsComposing}>
-          <DialogTrigger asChild>
-            <Button>
-              <Plus className="h-4 w-4 mr-2" />
-              New Message
-            </Button>
-          </DialogTrigger>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={triageInbox} disabled={triaging}>
+            {triaging ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Sparkles className="h-4 w-4 mr-2" />}
+            Triage inbox
+          </Button>
+          <Dialog open={isComposing} onOpenChange={setIsComposing}>
+            <DialogTrigger asChild>
+              <Button>
+                <Plus className="h-4 w-4 mr-2" />
+                New Message
+              </Button>
+            </DialogTrigger>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>New Message</DialogTitle>
@@ -326,7 +416,8 @@ export default function PortalMessagesView() {
               </div>
             </div>
           </DialogContent>
-        </Dialog>
+          </Dialog>
+        </div>
       </div>
 
       {messages.length === 0 ? (
@@ -366,6 +457,16 @@ export default function PortalMessagesView() {
                         </span>
                         {!message.is_read && message.sender_type === 'patient' && (
                           <Badge variant="default" className="text-xs">New</Badge>
+                        )}
+                        {message.urgency && (
+                          <Badge className={`text-xs ${URGENCY_STYLES[message.urgency] ?? ""}`}>
+                            {message.urgency}
+                          </Badge>
+                        )}
+                        {message.category && (
+                          <Badge variant="outline" className="text-xs">
+                            {CATEGORY_LABELS[message.category] ?? message.category}
+                          </Badge>
                         )}
                       </div>
                       <div className={`font-medium ${!message.is_read && message.sender_type === 'patient' ? 'text-primary' : ''}`}>

@@ -17,7 +17,8 @@ import {
   ChevronRight,
   Repeat,
   Download,
-  UserCheck
+  UserCheck,
+  Sparkles
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -27,6 +28,7 @@ import { Appointment } from "@/types/medical";
 import { cn } from "@/lib/utils";
 import { exportAppointmentsToICS } from "@/utils/exportUtils";
 import { CheckInDialog } from "./CheckInDialog";
+import { PreChartBriefDialog } from "./PreChartBriefDialog";
 import { toast } from "sonner";
 
 interface AppointmentsListViewProps {
@@ -42,6 +44,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
   const [selectedDate, setSelectedDate] = useState<Date | null>(new Date());
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [checkInAppointment, setCheckInAppointment] = useState<Appointment | null>(null);
+  const [briefAppointment, setBriefAppointment] = useState<Appointment | null>(null);
 
   useEffect(() => {
     if (user) {
@@ -379,6 +382,18 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
                         </div>
                       </div>
                       <div className="flex gap-2">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setBriefAppointment(appointment);
+                          }}
+                          title="AI pre-charting brief"
+                        >
+                          <Sparkles className="w-3 h-3 mr-1" />
+                          Brief
+                        </Button>
                         {appointment.status === 'scheduled' && (
                           <>
                             <Button 
@@ -434,6 +449,14 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
           patientName={checkInAppointment.patientName}
           appointmentTime={checkInAppointment.scheduledAt}
           onConfirm={handleCheckIn}
+        />
+      )}
+      {briefAppointment && (
+        <PreChartBriefDialog
+          open={!!briefAppointment}
+          onOpenChange={(open) => !open && setBriefAppointment(null)}
+          appointmentId={briefAppointment.id}
+          patientName={briefAppointment.patientName}
         />
       )}
     </div>

@@ -14,6 +14,36 @@ export type Database = {
   }
   public: {
     Tables: {
+      appointment_briefs: {
+        Row: {
+          appointment_id: string
+          brief: string
+          created_at: string
+          generated_at: string
+          id: string
+          patient_id: string
+          physician_id: string
+        }
+        Insert: {
+          appointment_id: string
+          brief: string
+          created_at?: string
+          generated_at?: string
+          id?: string
+          patient_id: string
+          physician_id: string
+        }
+        Update: {
+          appointment_id?: string
+          brief?: string
+          created_at?: string
+          generated_at?: string
+          id?: string
+          patient_id?: string
+          physician_id?: string
+        }
+        Relationships: []
+      }
       appointment_reminders: {
         Row: {
           appointment_id: string | null
@@ -2209,6 +2239,7 @@ export type Database = {
       }
       portal_messages: {
         Row: {
+          category: string | null
           content: string
           created_at: string
           id: string
@@ -2218,8 +2249,12 @@ export type Database = {
           read_at: string | null
           sender_type: string
           subject: string
+          suggested_reply: string | null
+          triaged_at: string | null
+          urgency: string | null
         }
         Insert: {
+          category?: string | null
           content: string
           created_at?: string
           id?: string
@@ -2229,8 +2264,12 @@ export type Database = {
           read_at?: string | null
           sender_type: string
           subject: string
+          suggested_reply?: string | null
+          triaged_at?: string | null
+          urgency?: string | null
         }
         Update: {
+          category?: string | null
           content?: string
           created_at?: string
           id?: string
@@ -2240,6 +2279,9 @@ export type Database = {
           read_at?: string | null
           sender_type?: string
           subject?: string
+          suggested_reply?: string | null
+          triaged_at?: string | null
+          urgency?: string | null
         }
         Relationships: [
           {
