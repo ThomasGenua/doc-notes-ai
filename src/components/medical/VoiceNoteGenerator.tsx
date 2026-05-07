@@ -1,9 +1,11 @@
-import { useState, useEffect } from "react";
-import { Mic, MicOff, Wand2, FileText, AlertCircle, Copy, Check, Loader2 } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { Mic, MicOff, Wand2, FileText, AlertCircle, Copy, Check, Loader2, Sparkles, Radio } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { supabase } from "@/integrations/supabase/client";
@@ -27,6 +29,10 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated }: VoiceNot
   const [generatedNote, setGeneratedNote] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [ambientMode, setAmbientMode] = useState(false);
+  const [codes, setCodes] = useState<{ icd10: any[]; cpt: any[] } | null>(null);
+  const [isCoding, setIsCoding] = useState(false);
+  const wasListeningRef = useRef(false);
 
   const {
     isListening,
@@ -45,8 +51,9 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated }: VoiceNot
     }
   }, [liveTranscript, clearTranscript]);
 
-  const handleGenerateNote = async () => {
-    if (!transcript.trim()) {
+  const handleGenerateNote = async (textOverride?: string) => {
+    const text = (textOverride ?? transcript).trim();
+    if (!text) {
       toast({
         title: "No transcript",
         description: "Please record or enter a transcript first.",
