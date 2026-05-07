@@ -280,13 +280,46 @@ export default function PortalMessagesView() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
+            {(selectedMessage.category || selectedMessage.urgency) && (
+              <div className="flex items-center gap-2 flex-wrap">
+                {selectedMessage.urgency && (
+                  <Badge className={URGENCY_STYLES[selectedMessage.urgency] ?? ""}>
+                    {selectedMessage.urgency.toUpperCase()}
+                  </Badge>
+                )}
+                {selectedMessage.category && (
+                  <Badge variant="outline">{CATEGORY_LABELS[selectedMessage.category] ?? selectedMessage.category}</Badge>
+                )}
+              </div>
+            )}
             <div className="bg-muted/50 rounded-lg p-4 whitespace-pre-wrap">
               {selectedMessage.content}
             </div>
 
+            {selectedMessage.suggested_reply && selectedMessage.sender_type === 'patient' && (
+              <div className="rounded-lg border border-primary/30 bg-primary/5 p-4 space-y-2">
+                <div className="flex items-center gap-2 text-sm font-medium">
+                  <Sparkles className="h-4 w-4 text-primary" />
+                  AI suggested reply
+                </div>
+                <p className="text-sm whitespace-pre-wrap">{selectedMessage.suggested_reply}</p>
+                <Button size="sm" variant="outline" onClick={() => setReplyContent(selectedMessage.suggested_reply ?? '')}>
+                  Use this draft
+                </Button>
+              </div>
+            )}
+
             {/* Reply section */}
             <div className="space-y-4 border-t pt-4">
-              <Label>Reply</Label>
+              <div className="flex items-center justify-between">
+                <Label>Reply</Label>
+                {selectedMessage.sender_type === 'patient' && (
+                  <Button size="sm" variant="ghost" onClick={draftReply} disabled={drafting}>
+                    {drafting ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Wand2 className="h-4 w-4 mr-2" />}
+                    Draft with AI
+                  </Button>
+                )}
+              </div>
               <Textarea
                 placeholder="Type your reply..."
                 value={replyContent}
@@ -317,13 +350,18 @@ export default function PortalMessagesView() {
           </h1>
           <p className="text-muted-foreground">Secure messaging with patients via the portal</p>
         </div>
-        <Dialog open={isComposing} onOpenChange={setIsComposing}>
-          <DialogTrigger asChild>
-            <Button>
-              <Plus className="h-4 w-4 mr-2" />
-              New Message
-            </Button>
-          </DialogTrigger>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={triageInbox} disabled={triaging}>
+            {triaging ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Sparkles className="h-4 w-4 mr-2" />}
+            Triage inbox
+          </Button>
+          <Dialog open={isComposing} onOpenChange={setIsComposing}>
+            <DialogTrigger asChild>
+              <Button>
+                <Plus className="h-4 w-4 mr-2" />
+                New Message
+              </Button>
+            </DialogTrigger>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>New Message</DialogTitle>
