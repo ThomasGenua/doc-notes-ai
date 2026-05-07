@@ -451,6 +451,14 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
           onConfirm={handleCheckIn}
         />
       )}
+      {briefAppointment && (
+        <PreChartBriefDialog
+          open={!!briefAppointment}
+          onOpenChange={(open) => !open && setBriefAppointment(null)}
+          appointmentId={briefAppointment.id}
+          patientName={briefAppointment.patientName}
+        />
+      )}
     </div>
   );
 }
