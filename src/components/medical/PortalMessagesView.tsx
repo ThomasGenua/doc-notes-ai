@@ -64,7 +64,41 @@ export default function PortalMessagesView() {
   const [newContent, setNewContent] = useState('');
   const [replyContent, setReplyContent] = useState('');
   const [sending, setSending] = useState(false);
+  const [triaging, setTriaging] = useState(false);
+  const [drafting, setDrafting] = useState(false);
   const { toast } = useToast();
+
+  const triageInbox = async () => {
+    setTriaging(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('triage-message', { body: {} });
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+      toast({ title: 'Inbox triaged', description: `${data.processed} message(s) classified.` });
+      await fetchMessages();
+    } catch (e) {
+      toast({ title: 'Triage failed', description: e instanceof Error ? e.message : 'Unknown', variant: 'destructive' });
+    } finally {
+      setTriaging(false);
+    }
+  };
+
+  const draftReply = async () => {
+    if (!selectedMessage) return;
+    setDrafting(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('draft-message-reply', {
+        body: { subject: selectedMessage.subject, content: selectedMessage.content },
+      });
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+      setReplyContent(data.draft);
+    } catch (e) {
+      toast({ title: 'Draft failed', description: e instanceof Error ? e.message : 'Unknown', variant: 'destructive' });
+    } finally {
+      setDrafting(false);
+    }
+  };
 
   useEffect(() => {
     if (user) {
