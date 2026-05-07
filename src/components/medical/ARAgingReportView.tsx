@@ -215,8 +215,8 @@ export function ARAgingReportView() {
 
   if (isLoading) {
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
+      <div className="flex-1 p-6">
+        <TableSkeleton rows={6} />
       </div>
     );
   }
