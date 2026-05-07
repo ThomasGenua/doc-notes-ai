@@ -158,6 +158,20 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated }: VoiceNot
             </div>
           )}
 
+          {/* Ambient Mode Toggle */}
+          <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-primary/5 p-3">
+            <div className="flex items-start gap-3">
+              <Radio className={`w-5 h-5 mt-0.5 ${ambientMode ? "text-primary" : "text-muted-foreground"}`} />
+              <div>
+                <Label className="text-sm font-medium cursor-pointer">Ambient scribe mode</Label>
+                <p className="text-xs text-muted-foreground">
+                  When you stop recording, auto-generate the SOAP note and ICD/CPT codes.
+                </p>
+              </div>
+            </div>
+            <Switch checked={ambientMode} onCheckedChange={setAmbientMode} />
+          </div>
+
           {/* Recording Controls */}
           <div className="flex items-center gap-3">
             <Button
