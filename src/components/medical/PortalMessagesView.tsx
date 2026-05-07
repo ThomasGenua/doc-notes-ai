@@ -416,7 +416,8 @@ export default function PortalMessagesView() {
               </div>
             </div>
           </DialogContent>
-        </Dialog>
+          </Dialog>
+        </div>
       </div>
 
       {messages.length === 0 ? (
