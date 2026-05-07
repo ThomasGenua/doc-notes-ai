@@ -275,6 +275,53 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated }: VoiceNot
           </CardContent>
         </Card>
       )}
+
+      {(isCoding || codes) && (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Sparkles className="w-4 h-4 text-primary" />
+              AI coding suggestions
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {isCoding && (
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Analyzing for ICD-10 and CPT codes…
+              </div>
+            )}
+            {codes && (
+              <>
+                <div>
+                  <div className="text-xs font-medium text-muted-foreground mb-2">ICD-10</div>
+                  <div className="flex flex-wrap gap-2">
+                    {codes.icd10.length === 0 ? (
+                      <span className="text-sm text-muted-foreground">None suggested.</span>
+                    ) : codes.icd10.map((c: any, i: number) => (
+                      <Badge key={i} variant="secondary" className="font-mono">
+                        {c.code} — {c.description}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs font-medium text-muted-foreground mb-2">CPT</div>
+                  <div className="flex flex-wrap gap-2">
+                    {codes.cpt.length === 0 ? (
+                      <span className="text-sm text-muted-foreground">None suggested.</span>
+                    ) : codes.cpt.map((c: any, i: number) => (
+                      <Badge key={i} variant="outline" className="font-mono">
+                        {c.code} — {c.description}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }
