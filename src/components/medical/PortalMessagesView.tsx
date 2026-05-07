@@ -458,6 +458,16 @@ export default function PortalMessagesView() {
                         {!message.is_read && message.sender_type === 'patient' && (
                           <Badge variant="default" className="text-xs">New</Badge>
                         )}
+                        {message.urgency && (
+                          <Badge className={`text-xs ${URGENCY_STYLES[message.urgency] ?? ""}`}>
+                            {message.urgency}
+                          </Badge>
+                        )}
+                        {message.category && (
+                          <Badge variant="outline" className="text-xs">
+                            {CATEGORY_LABELS[message.category] ?? message.category}
+                          </Badge>
+                        )}
                       </div>
                       <div className={`font-medium ${!message.is_read && message.sender_type === 'patient' ? 'text-primary' : ''}`}>
                         {message.subject}
