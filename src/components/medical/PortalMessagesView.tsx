@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
-import { MessageSquare, Send, Plus, ArrowLeft, User, Clock } from 'lucide-react';
+import { MessageSquare, Send, Plus, ArrowLeft, User, Clock, Sparkles, Wand2, Loader2 } from 'lucide-react';
 import { format } from 'date-fns';
 import { TableSkeleton } from "@/components/TableSkeleton";
 
@@ -31,7 +31,25 @@ interface PortalMessage {
   is_read: boolean;
   read_at?: string;
   created_at: string;
+  category?: string | null;
+  urgency?: string | null;
+  suggested_reply?: string | null;
+  triaged_at?: string | null;
 }
+
+const URGENCY_STYLES: Record<string, string> = {
+  urgent: "bg-destructive text-destructive-foreground",
+  high: "bg-orange-500 text-white",
+  normal: "bg-blue-500 text-white",
+  low: "bg-muted text-muted-foreground",
+};
+
+const CATEGORY_LABELS: Record<string, string> = {
+  clinical: "Clinical",
+  refill: "Refill",
+  billing: "Billing",
+  admin: "Admin",
+};
 
 export default function PortalMessagesView() {
   const { user } = useAuth();
