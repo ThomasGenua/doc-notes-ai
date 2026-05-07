@@ -197,10 +197,8 @@ export default function PortalMessagesView() {
     setSending(false);
   };
 
-  const handleReply = async () => {
-    if (!replyContent.trim() || !selectedMessage) return;
-
-    setSending(true);
+  const sendReply = async (content: string, source: 'manual' | 'ai-draft' = 'manual') => {
+    if (!content.trim() || !selectedMessage) return false;
 
     const { error } = await supabase
       .from('portal_messages')
@@ -208,26 +206,51 @@ export default function PortalMessagesView() {
         patient_id: selectedMessage.patient_id,
         physician_id: user!.id,
         sender_type: 'physician',
-        subject: `Re: ${selectedMessage.subject}`,
-        content: replyContent,
+        subject: selectedMessage.subject.startsWith('Re:') ? selectedMessage.subject : `Re: ${selectedMessage.subject}`,
+        content,
         is_read: false,
       });
 
     if (error) {
-      toast({
-        title: "Error",
-        description: "Failed to send reply",
-        variant: "destructive",
-      });
-    } else {
-      toast({
-        title: "Reply sent",
-        description: "Your reply has been sent",
-      });
+      toast({ title: "Error", description: "Failed to send reply", variant: "destructive" });
+      return false;
+    }
+
+    // Clear suggested_reply once an AI-drafted reply has been sent so it isn't re-offered
+    if (source === 'ai-draft' && selectedMessage.suggested_reply) {
+      await supabase
+        .from('portal_messages')
+        .update({ suggested_reply: null })
+        .eq('id', selectedMessage.id);
+    }
+
+    toast({
+      title: "Reply sent",
+      description: source === 'ai-draft' ? "AI-drafted reply sent to patient" : "Your reply has been sent",
+    });
+    return true;
+  };
+
+  const handleReply = async () => {
+    if (!replyContent.trim() || !selectedMessage) return;
+    setSending(true);
+    const ok = await sendReply(replyContent, 'manual');
+    if (ok) {
       setReplyContent('');
       fetchMessages();
     }
+    setSending(false);
+  };
 
+  const handleSendAiDraft = async () => {
+    if (!selectedMessage?.suggested_reply) return;
+    setSending(true);
+    const ok = await sendReply(selectedMessage.suggested_reply, 'ai-draft');
+    if (ok) {
+      setReplyContent('');
+      setSelectedMessage({ ...selectedMessage, suggested_reply: null });
+      fetchMessages();
+    }
     setSending(false);
   };
 
