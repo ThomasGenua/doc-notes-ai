@@ -56,22 +56,21 @@ serve(async (req) => {
     }
 
     const patientId = appt.patient_id;
-    const [patient, problems, meds, allergies, labs, vitals, notes] = await Promise.all([
-      admin.from("patients").select("first_name, last_name, date_of_birth, gender").eq("id", patientId).maybeSingle(),
-      admin.from("problems").select("description, status").eq("patient_id", patientId).limit(20),
-      admin.from("prescriptions").select("medication_name, dosage, frequency").eq("patient_id", patientId).limit(20),
-      admin.from("allergies").select("allergen, reaction, severity").eq("patient_id", patientId).limit(20),
-      admin.from("lab_results").select("test_name, value, unit, abnormal_flag, result_date").eq("patient_id", patientId).order("result_date", { ascending: false }).limit(10),
+    const [patient, problems, meds, labs, vitals, notes] = await Promise.all([
+      admin.from("patients").select("first_name, last_name, date_of_birth, gender, allergies, medical_history, current_medications").eq("id", patientId).maybeSingle(),
+      admin.from("patient_problems").select("problem_name, icd_code, status, severity").eq("patient_id", patientId).limit(20),
+      admin.from("prescriptions").select("medication_name, dosage, frequency, status").eq("patient_id", patientId).limit(20),
+      admin.from("lab_results").select("test_name, value, unit, is_abnormal, test_date").eq("patient_id", patientId).order("test_date", { ascending: false }).limit(10),
       admin.from("vitals").select("blood_pressure_systolic, blood_pressure_diastolic, heart_rate, weight, recorded_at").eq("patient_id", patientId).order("recorded_at", { ascending: false }).limit(3),
-      admin.from("clinical_notes").select("subjective, assessment, plan, created_at").eq("patient_id", patientId).order("created_at", { ascending: false }).limit(2),
+      admin.from("patient_notes").select("chief_complaint, diagnosis, treatment_plan, created_at").eq("patient_id", patientId).order("created_at", { ascending: false }).limit(2),
     ]);
 
     const ctx = {
       patient: patient.data,
-      reason: appt.reason,
+      appointment_type: appt.appointment_type,
+      appointment_notes: appt.notes,
       problems: problems.data ?? [],
       medications: meds.data ?? [],
-      allergies: allergies.data ?? [],
       recent_labs: labs.data ?? [],
       recent_vitals: vitals.data ?? [],
       recent_notes: notes.data ?? [],
@@ -84,7 +83,7 @@ serve(async (req) => {
         model: "google/gemini-2.5-flash",
         messages: [
           { role: "system", content: SYSTEM },
-          { role: "user", content: `Appointment reason: ${appt.reason || "Not specified"}\n\nChart:\n${JSON.stringify(ctx, null, 2)}` },
+          { role: "user", content: `Appointment: ${appt.appointment_type || "visit"}${appt.notes ? ` — ${appt.notes}` : ""}\n\nChart:\n${JSON.stringify(ctx, null, 2)}` },
         ],
       }),
     });
