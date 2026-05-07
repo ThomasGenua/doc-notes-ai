@@ -326,9 +326,15 @@ export default function PortalMessagesView() {
                   AI suggested reply
                 </div>
                 <p className="text-sm whitespace-pre-wrap">{selectedMessage.suggested_reply}</p>
-                <Button size="sm" variant="outline" onClick={() => setReplyContent(selectedMessage.suggested_reply ?? '')}>
-                  Use this draft
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" onClick={() => setReplyContent(selectedMessage.suggested_reply ?? '')}>
+                    Use this draft
+                  </Button>
+                  <Button size="sm" onClick={handleSendAiDraft} disabled={sending}>
+                    <Send className="h-4 w-4 mr-2" />
+                    {sending ? 'Sending...' : 'Send reply'}
+                  </Button>
+                </div>
               </div>
             )}
 
