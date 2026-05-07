@@ -1,58 +1,35 @@
 
-# What to build next
+# What's left to build
 
-You said "all four" — so here's a sequenced roadmap, biggest-impact-first. Pick a phase and I'll implement it. Each phase is 1 message of work.
+Phase 1 skeletons + empty states are done across ~40 dashboard views. Here's what I'd tackle next, ordered by impact.
 
-## Phase 1 — Polish & reliability (foundation, ~1 pass)
+## Option A — Finish Phase 1 polish (1 pass)
 
-Tightens what's already there so the rest looks pro.
+Closes out the foundation so the app feels production-grade.
 
-- Loading skeletons + empty states on every dashboard view (you have the components, only ~3 views use them)
-- Global error toasts on every Supabase call (standardize via a `safeQuery` helper)
-- Mobile pass: data-dense tables → card layout under `md:` (problems, prescriptions, claims, labs)
-- Command palette (`⌘K`) — jump to any patient, view, or action
-- Global search (patients, notes, meds) in the top bar
-- Session timeout banner with "stay signed in" countdown
+1. **Mobile card layouts** for data-dense tables that still render as horizontal-scroll grids on phones:
+   - Problems list, Prescriptions, Claims tracking, Lab results, Tasks, Appointments
+   - Pattern: detect `useIsMobile()` → render stacked `<Card>` per row instead of `<Table>`
+2. **Wire `safeQuery` into top 10 Supabase call sites** so failures show consistent toasts (Patients, Notes, Prescriptions, Labs, Appointments, Tasks, Claims, Documents, Messages, Vitals).
+3. **Command palette (⌘K)** — `GlobalSearch` + `useKeyboardShortcuts` already exist; mount globally in `Index.tsx`, wire jump-to-view + jump-to-patient.
+4. **Session timeout banner** — `useSessionTimeout` exists; surface a "stay signed in" countdown 2 min before expiry.
 
-## Phase 2 — AI-native workflows (biggest "wow")
+## Option B — Jump to Phase 2 (AI-native workflows, biggest demo win)
 
-- **Ambient scribe**: live mic in encounter → streaming transcript → auto-SOAP + ICD/CPT suggestions on stop. Reuses `voice-to-note` + `ai-coding-suggestions`.
-- **AI inbox triage**: classify portal messages (clinical / admin / refill / billing), suggest reply, route to task. New edge function + new column on `portal_messages`.
-- **AI pre-charting**: on opening a scheduled appointment, generate a one-paragraph "what to know" brief from prior notes, labs, meds, problems.
-- **Auto-draft patient replies**: button in portal messages that drafts a reply in your voice; you edit + send.
+1. **Ambient scribe** — live mic in encounter view → streaming transcript → auto-SOAP + ICD/CPT on stop. Reuses `voice-to-note` + `ai-coding-suggestions` edge functions.
+2. **AI inbox triage** — new edge function classifies portal messages (clinical / admin / refill / billing), suggests reply, routes to a task. Adds `category`, `suggested_reply`, `urgency` columns to `portal_messages`.
+3. **AI pre-charting brief** — on opening a scheduled appointment, generate a one-paragraph "what to know" from prior notes, labs, meds, problems.
+4. **Auto-draft patient replies** — button in portal messages that drafts in your voice; you edit + send.
 
-## Phase 3 — Revenue cycle depth
+## Option C — Phase 3 revenue cycle depth
 
-- **Real-time eligibility at scheduling**: call `verify-eligibility` when an appointment is booked; show coverage + copay inline.
-- **Claim scrubber rules engine**: configurable rules table (missing modifier, dx-cpt mismatch, NPI check) run before submission; block + suggest fix.
-- **Denial worklist + AI appeal letters**: ERA denials surface as tasks; one-click generates an appeal letter PDF.
-- **Patient payment plans + autopay** (simulated; real Stripe later): schedule installments, auto-charge stub, statement integration.
-
-## Phase 4 — Patient engagement
-
-- **Two-way SMS** via edge function (Twilio secret) — appt confirms, recall, ad-hoc.
-- **Automated recall campaigns** — rules ("annual physical 11mo since last visit") → batched outreach.
-- **Pre-visit questionnaires** — patient fills on portal, answers auto-populate HPI/ROS in the SOAP note.
-- **Reviews/reputation** — post-visit survey → if 5★ prompt Google review, if low route to practice manager.
-
-## Phase 5 — Specialty + multi-provider depth
-
-- Specialty packs (cardiology / peds / behavioral health / derm): tailored templates, order sets, quality measures.
-- Provider productivity dashboard: RVU, panel size, cycle time, no-show rate per provider.
-- Staff role workflows: front-desk check-in queue, biller worklist, MA rooming flow.
-
-## Phase 6 — Compliance hardening
-
-- Access reviews (quarterly prompt for admins to re-attest user roles)
-- Break-the-glass audit: emergency access logged + reviewed
-- Encryption-at-rest documentation page, BAA-ready settings checklist
-- Failed-login lockout + IP allowlist option per practice
-- Audit log immutability (append-only via trigger)
-
----
+1. Real-time eligibility at scheduling (call `verify-eligibility` on booking; show coverage + copay inline).
+2. Claim scrubber rules engine (configurable rules table, run pre-submission, block + suggest fix).
+3. Denial worklist + AI appeal letters (ERA denials → tasks → one-click PDF appeal).
+4. Patient payment plans + autopay stub.
 
 ## Recommendation
 
-Do **Phase 1** first (1 pass — makes the whole app feel solid), then **Phase 2** (the demo-winning AI features). Phases 3–6 after that, in any order.
+**A then B.** Option A is ~1 pass and removes the last rough edges. Option B is the demo-winning work — ambient scribe alone makes the app feel categorically different from any other EHR.
 
-Reply with a phase number (or "1 then 2") and I'll build it.
+Reply with **A**, **B**, **C**, or **A then B** and I'll start.
