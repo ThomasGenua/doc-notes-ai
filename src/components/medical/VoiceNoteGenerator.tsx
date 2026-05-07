@@ -65,7 +65,7 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated }: VoiceNot
     setIsGenerating(true);
     try {
       const { data, error } = await supabase.functions.invoke('voice-to-note', {
-        body: { transcript: transcript.trim(), patientContext },
+        body: { transcript: text, patientContext },
       });
 
       if (error) throw error;
@@ -77,6 +77,20 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated }: VoiceNot
           title: "SOAP Note Generated",
           description: "AI has converted your transcript to a structured note.",
         });
+        // Auto-fetch coding suggestions in ambient mode
+        if (ambientMode) {
+          setIsCoding(true);
+          try {
+            const { data: cd } = await supabase.functions.invoke('ai-coding-suggestions', {
+              body: { noteText: data.soapNote },
+            });
+            if (cd?.icd10 || cd?.cpt) setCodes({ icd10: cd.icd10 ?? [], cpt: cd.cpt ?? [] });
+          } catch (e) {
+            console.error('coding error', e);
+          } finally {
+            setIsCoding(false);
+          }
+        }
       }
     } catch (error) {
       console.error('Error generating note:', error);
@@ -89,6 +103,16 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated }: VoiceNot
       setIsGenerating(false);
     }
   };
+
+  // Ambient mode: when recording stops, auto-generate
+  useEffect(() => {
+    if (wasListeningRef.current && !isListening && ambientMode && transcript.trim()) {
+      handleGenerateNote(transcript);
+    }
+    wasListeningRef.current = isListening;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isListening, ambientMode]);
+
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(generatedNote);
