@@ -248,22 +248,22 @@ export function ClaimsTrackingView() {
                   return (
                     <div 
                       key={claim.id}
-                      className="flex items-center justify-between p-4 hover:bg-accent/50 transition-colors"
+                      className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 p-4 hover:bg-accent/50 transition-colors"
                     >
-                      <div className="flex items-center gap-4">
-                        <div className={`w-2 h-12 rounded-full ${colorClass.split(' ')[0]}`} />
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <p className="font-medium">{claim.patientName}</p>
+                      <div className="flex items-center gap-4 min-w-0">
+                        <div className={`w-2 h-12 rounded-full flex-shrink-0 ${colorClass.split(' ')[0]}`} />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-medium truncate">{claim.patientName}</p>
                             <Badge variant="outline">{claim.claimNumber}</Badge>
                           </div>
-                          <p className="text-sm text-muted-foreground">
+                          <p className="text-sm text-muted-foreground truncate">
                             Service: {format(claim.serviceDate, 'MMM d, yyyy')} • {claim.payerName}
                           </p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-6">
-                        <div className="text-right">
+                      <div className="flex flex-wrap items-center gap-3 md:gap-6 md:flex-shrink-0">
+                        <div className="md:text-right">
                           <p className="font-medium">${claim.totalCharges.toLocaleString()}</p>
                           {claim.paidAmount && (
                             <p className="text-sm text-green-500">
