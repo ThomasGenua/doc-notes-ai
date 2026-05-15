@@ -45,9 +45,12 @@ export function useDemoMode() {
   return context;
 }
 
-// Demo user object for unauthenticated exploration
+// Demo user object for unauthenticated exploration.
+// Uses the nil UUID so Supabase queries with `.eq('physician_id', user.id)`
+// are valid and simply return zero rows (clean empty state) instead of throwing.
+export const DEMO_USER_ID = '00000000-0000-0000-0000-000000000000';
 export const DEMO_USER = {
-  id: 'demo-user-id',
+  id: DEMO_USER_ID,
   email: 'demo@medflow.com',
   user_metadata: {
     full_name: 'Demo Physician',
