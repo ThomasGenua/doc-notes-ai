@@ -1,6 +1,12 @@
 import { useState, useEffect, createContext, useContext, ReactNode } from 'react';
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
+import { DEMO_USER } from '@/hooks/useDemoMode';
+
+const isDemoModeActive = () => {
+  if (typeof window === 'undefined') return false;
+  try { return localStorage.getItem('demo_mode') === 'true'; } catch { return false; }
+};
 
 export type Country = 'US' | 'CA';
 
@@ -88,6 +94,12 @@ export function useAuth() {
   const context = useContext(AuthContext);
   if (context === undefined) {
     throw new Error('useAuth must be used within an AuthProvider');
+  }
+  // In demo mode, surface a synthetic user so views that gate fetches on
+  // `if (user)` proceed and render empty states instead of looping skeletons.
+  // Real Supabase queries return zero rows for the nil UUID, which is harmless.
+  if (!context.user && isDemoModeActive()) {
+    return { ...context, user: DEMO_USER as unknown as User };
   }
   return context;
 }
