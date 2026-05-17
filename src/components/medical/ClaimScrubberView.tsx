@@ -18,6 +18,9 @@ interface ClaimWithIssues {
   claim_number: string | null;
   issues: string[];
   passed: boolean;
+  raw?: any;
+  aiFix?: { rootCause: string; correctiveAction: string; riskLevel?: string; suggestedFields?: Record<string, string> };
+  aiLoading?: boolean;
 }
 
 export function ClaimScrubberView() {
@@ -25,6 +28,31 @@ export function ClaimScrubberView() {
   const [claims, setClaims] = useState<ClaimWithIssues[]>([]);
   const [loading, setLoading] = useState(false);
   const [scrubbed, setScrubbed] = useState(false);
+
+  const requestAiFix = async (claimId: string) => {
+    setClaims(prev => prev.map(c => c.id === claimId ? { ...c, aiLoading: true } : c));
+    const target = claims.find(c => c.id === claimId);
+    if (!target) return;
+    try {
+      const { data, error } = await supabase.functions.invoke('analyze-denial', {
+        body: {
+          mode: 'scrub',
+          issues: target.issues,
+          claim: target.raw ?? {
+            patient_name: target.patient_name,
+            service_date: target.service_date,
+            total_billed: target.total_billed,
+            payer_name: target.payer_name,
+          },
+        },
+      });
+      if (error) throw error;
+      setClaims(prev => prev.map(c => c.id === claimId ? { ...c, aiFix: data, aiLoading: false } : c));
+    } catch (e: any) {
+      toast.error(e?.message || 'AI fix failed');
+      setClaims(prev => prev.map(c => c.id === claimId ? { ...c, aiLoading: false } : c));
+    }
+  };
 
   const scrubClaims = async () => {
     if (!user) return;
