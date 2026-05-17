@@ -236,7 +236,44 @@ export function DenialAnalyticsView() {
   const handleStartAppeal = (claim: DeniedClaim) => {
     setSelectedClaim(claim);
     setAppealNotes(claim.appealNotes || '');
+    setAiRootCause('');
     setAppealDialogOpen(true);
+  };
+
+  const handleDraftWithAI = async () => {
+    if (!selectedClaim) return;
+    setIsDrafting(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('analyze-denial', {
+        body: {
+          mode: 'appeal',
+          denialReason: selectedClaim.denialReason,
+          denialCode: selectedClaim.denialCode,
+          payerName: selectedClaim.payerName,
+          claim: {
+            claimNumber: selectedClaim.claimNumber,
+            patientName: selectedClaim.patientName,
+            serviceDate: selectedClaim.serviceDate,
+            totalBilled: selectedClaim.totalBilled,
+          },
+        },
+      });
+      if (error) throw error;
+      if (data?.appealLetter) {
+        const attachments = Array.isArray(data.suggestedAttachments) && data.suggestedAttachments.length
+          ? `\n\nSuggested attachments:\n- ${data.suggestedAttachments.join('\n- ')}`
+          : '';
+        setAppealNotes(data.appealLetter + attachments);
+        setAiRootCause(data.rootCause || '');
+        toast({ title: 'Appeal drafted', description: 'AI-generated letter populated below.' });
+      } else {
+        throw new Error('No draft returned');
+      }
+    } catch (e: any) {
+      toast({ title: 'Draft failed', description: e?.message || 'Try again', variant: 'destructive' });
+    } finally {
+      setIsDrafting(false);
+    }
   };
 
   const handleSaveAppeal = async () => {
