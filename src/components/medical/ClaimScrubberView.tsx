@@ -193,6 +193,32 @@ export function ClaimScrubberView() {
                           <span className="text-muted-foreground">{issue}</span>
                         </div>
                       ))}
+                      <div className="pt-2">
+                        {!claim.aiFix ? (
+                          <Button size="sm" variant="outline" onClick={() => requestAiFix(claim.id)} disabled={claim.aiLoading} className="gap-1.5 h-7">
+                            {claim.aiLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-primary" />}
+                            Suggest fix with AI
+                          </Button>
+                        ) : (
+                          <div className="rounded-md border border-primary/20 bg-primary/5 p-3 text-sm space-y-2">
+                            <div className="flex items-center gap-1.5 font-medium">
+                              <Sparkles className="w-3.5 h-3.5 text-primary" /> AI recommendation
+                              {claim.aiFix.riskLevel && (
+                                <Badge variant="outline" className="ml-auto text-xs">{claim.aiFix.riskLevel} risk</Badge>
+                              )}
+                            </div>
+                            <p><span className="font-medium">Root cause:</span> <span className="text-muted-foreground">{claim.aiFix.rootCause}</span></p>
+                            <p><span className="font-medium">Action:</span> <span className="text-muted-foreground">{claim.aiFix.correctiveAction}</span></p>
+                            {claim.aiFix.suggestedFields && Object.keys(claim.aiFix.suggestedFields).length > 0 && (
+                              <div className="text-xs text-muted-foreground">
+                                {Object.entries(claim.aiFix.suggestedFields).map(([k, v]) => (
+                                  <div key={k}><span className="font-mono">{k}</span>: {v}</div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
