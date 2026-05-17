@@ -24,7 +24,8 @@ import {
   FileText,
   Gavel,
   BarChart3,
-  PieChart
+  PieChart,
+  Sparkles
 } from "lucide-react";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart as RechartsPie, Pie, Cell, BarChart, Bar, Legend } from "recharts";
 
