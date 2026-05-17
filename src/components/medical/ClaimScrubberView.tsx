@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
-import { Shield, CheckCircle, XCircle, AlertTriangle, Play, Loader2 } from "lucide-react";
+import { Shield, CheckCircle, XCircle, AlertTriangle, Play, Loader2, Sparkles } from "lucide-react";
 import { format } from "date-fns";
 
 interface ClaimWithIssues {
