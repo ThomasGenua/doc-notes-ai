@@ -80,6 +80,8 @@ export function DenialAnalyticsView() {
   const [selectedClaim, setSelectedClaim] = useState<DeniedClaim | null>(null);
   const [appealNotes, setAppealNotes] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [isDrafting, setIsDrafting] = useState(false);
+  const [aiRootCause, setAiRootCause] = useState<string>('');
 
   useEffect(() => {
     if (user) {
