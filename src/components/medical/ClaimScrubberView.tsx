@@ -127,7 +127,7 @@ export function ClaimScrubberView() {
         id: claim.id, patient_name: claim.patient_name, service_date: claim.service_date,
         total_billed: claim.total_billed, status: claim.status,
         payer_name: claim.payer_name, claim_number: claim.claim_number,
-        issues, passed: issues.length === 0,
+        issues, passed: issues.length === 0, raw: claim,
       };
     });
 
