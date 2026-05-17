@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
-import { Shield, CheckCircle, XCircle, AlertTriangle, Play, Loader2 } from "lucide-react";
+import { Shield, CheckCircle, XCircle, AlertTriangle, Play, Loader2, Sparkles } from "lucide-react";
 import { format } from "date-fns";
 
 interface ClaimWithIssues {
@@ -18,6 +18,9 @@ interface ClaimWithIssues {
   claim_number: string | null;
   issues: string[];
   passed: boolean;
+  raw?: any;
+  aiFix?: { rootCause: string; correctiveAction: string; riskLevel?: string; suggestedFields?: Record<string, string> };
+  aiLoading?: boolean;
 }
 
 export function ClaimScrubberView() {
@@ -25,6 +28,31 @@ export function ClaimScrubberView() {
   const [claims, setClaims] = useState<ClaimWithIssues[]>([]);
   const [loading, setLoading] = useState(false);
   const [scrubbed, setScrubbed] = useState(false);
+
+  const requestAiFix = async (claimId: string) => {
+    setClaims(prev => prev.map(c => c.id === claimId ? { ...c, aiLoading: true } : c));
+    const target = claims.find(c => c.id === claimId);
+    if (!target) return;
+    try {
+      const { data, error } = await supabase.functions.invoke('analyze-denial', {
+        body: {
+          mode: 'scrub',
+          issues: target.issues,
+          claim: target.raw ?? {
+            patient_name: target.patient_name,
+            service_date: target.service_date,
+            total_billed: target.total_billed,
+            payer_name: target.payer_name,
+          },
+        },
+      });
+      if (error) throw error;
+      setClaims(prev => prev.map(c => c.id === claimId ? { ...c, aiFix: data, aiLoading: false } : c));
+    } catch (e: any) {
+      toast.error(e?.message || 'AI fix failed');
+      setClaims(prev => prev.map(c => c.id === claimId ? { ...c, aiLoading: false } : c));
+    }
+  };
 
   const scrubClaims = async () => {
     if (!user) return;
@@ -99,7 +127,7 @@ export function ClaimScrubberView() {
         id: claim.id, patient_name: claim.patient_name, service_date: claim.service_date,
         total_billed: claim.total_billed, status: claim.status,
         payer_name: claim.payer_name, claim_number: claim.claim_number,
-        issues, passed: issues.length === 0,
+        issues, passed: issues.length === 0, raw: claim,
       };
     });
 
@@ -165,6 +193,32 @@ export function ClaimScrubberView() {
                           <span className="text-muted-foreground">{issue}</span>
                         </div>
                       ))}
+                      <div className="pt-2">
+                        {!claim.aiFix ? (
+                          <Button size="sm" variant="outline" onClick={() => requestAiFix(claim.id)} disabled={claim.aiLoading} className="gap-1.5 h-7">
+                            {claim.aiLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-primary" />}
+                            Suggest fix with AI
+                          </Button>
+                        ) : (
+                          <div className="rounded-md border border-primary/20 bg-primary/5 p-3 text-sm space-y-2">
+                            <div className="flex items-center gap-1.5 font-medium">
+                              <Sparkles className="w-3.5 h-3.5 text-primary" /> AI recommendation
+                              {claim.aiFix.riskLevel && (
+                                <Badge variant="outline" className="ml-auto text-xs">{claim.aiFix.riskLevel} risk</Badge>
+                              )}
+                            </div>
+                            <p><span className="font-medium">Root cause:</span> <span className="text-muted-foreground">{claim.aiFix.rootCause}</span></p>
+                            <p><span className="font-medium">Action:</span> <span className="text-muted-foreground">{claim.aiFix.correctiveAction}</span></p>
+                            {claim.aiFix.suggestedFields && Object.keys(claim.aiFix.suggestedFields).length > 0 && (
+                              <div className="text-xs text-muted-foreground">
+                                {Object.entries(claim.aiFix.suggestedFields).map(([k, v]) => (
+                                  <div key={k}><span className="font-mono">{k}</span>: {v}</div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>

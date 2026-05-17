@@ -24,7 +24,8 @@ import {
   FileText,
   Gavel,
   BarChart3,
-  PieChart
+  PieChart,
+  Sparkles
 } from "lucide-react";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart as RechartsPie, Pie, Cell, BarChart, Bar, Legend } from "recharts";
 
@@ -79,6 +80,8 @@ export function DenialAnalyticsView() {
   const [selectedClaim, setSelectedClaim] = useState<DeniedClaim | null>(null);
   const [appealNotes, setAppealNotes] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [isDrafting, setIsDrafting] = useState(false);
+  const [aiRootCause, setAiRootCause] = useState<string>('');
 
   useEffect(() => {
     if (user) {
@@ -233,7 +236,44 @@ export function DenialAnalyticsView() {
   const handleStartAppeal = (claim: DeniedClaim) => {
     setSelectedClaim(claim);
     setAppealNotes(claim.appealNotes || '');
+    setAiRootCause('');
     setAppealDialogOpen(true);
+  };
+
+  const handleDraftWithAI = async () => {
+    if (!selectedClaim) return;
+    setIsDrafting(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('analyze-denial', {
+        body: {
+          mode: 'appeal',
+          denialReason: selectedClaim.denialReason,
+          denialCode: selectedClaim.denialCode,
+          payerName: selectedClaim.payerName,
+          claim: {
+            claimNumber: selectedClaim.claimNumber,
+            patientName: selectedClaim.patientName,
+            serviceDate: selectedClaim.serviceDate,
+            totalBilled: selectedClaim.totalBilled,
+          },
+        },
+      });
+      if (error) throw error;
+      if (data?.appealLetter) {
+        const attachments = Array.isArray(data.suggestedAttachments) && data.suggestedAttachments.length
+          ? `\n\nSuggested attachments:\n- ${data.suggestedAttachments.join('\n- ')}`
+          : '';
+        setAppealNotes(data.appealLetter + attachments);
+        setAiRootCause(data.rootCause || '');
+        toast({ title: 'Appeal drafted', description: 'AI-generated letter populated below.' });
+      } else {
+        throw new Error('No draft returned');
+      }
+    } catch (e: any) {
+      toast({ title: 'Draft failed', description: e?.message || 'Try again', variant: 'destructive' });
+    } finally {
+      setIsDrafting(false);
+    }
   };
 
   const handleSaveAppeal = async () => {
@@ -520,13 +560,27 @@ export function DenialAnalyticsView() {
               <p className="text-sm text-muted-foreground">Patient: {selectedClaim?.patientName}</p>
               <p className="text-sm text-muted-foreground">Denial Reason: {selectedClaim?.denialReason}</p>
             </div>
+            {aiRootCause && (
+              <div className="rounded-md border border-primary/20 bg-primary/5 p-3 text-sm">
+                <div className="font-medium flex items-center gap-1.5 mb-1">
+                  <Sparkles className="w-3.5 h-3.5 text-primary" /> AI root cause
+                </div>
+                <p className="text-muted-foreground">{aiRootCause}</p>
+              </div>
+            )}
             <div className="space-y-2">
-              <Label>Appeal Notes</Label>
+              <div className="flex items-center justify-between">
+                <Label>Appeal Notes</Label>
+                <Button variant="ghost" size="sm" onClick={handleDraftWithAI} disabled={isDrafting} className="gap-1.5 h-7">
+                  {isDrafting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                  Draft with AI
+                </Button>
+              </div>
               <Textarea
                 value={appealNotes}
                 onChange={e => setAppealNotes(e.target.value)}
                 placeholder="Enter appeal justification and any corrections made..."
-                rows={4}
+                rows={8}
               />
             </div>
           </div>
