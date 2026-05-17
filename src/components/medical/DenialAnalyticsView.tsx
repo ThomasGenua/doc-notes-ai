@@ -560,13 +560,27 @@ export function DenialAnalyticsView() {
               <p className="text-sm text-muted-foreground">Patient: {selectedClaim?.patientName}</p>
               <p className="text-sm text-muted-foreground">Denial Reason: {selectedClaim?.denialReason}</p>
             </div>
+            {aiRootCause && (
+              <div className="rounded-md border border-primary/20 bg-primary/5 p-3 text-sm">
+                <div className="font-medium flex items-center gap-1.5 mb-1">
+                  <Sparkles className="w-3.5 h-3.5 text-primary" /> AI root cause
+                </div>
+                <p className="text-muted-foreground">{aiRootCause}</p>
+              </div>
+            )}
             <div className="space-y-2">
-              <Label>Appeal Notes</Label>
+              <div className="flex items-center justify-between">
+                <Label>Appeal Notes</Label>
+                <Button variant="ghost" size="sm" onClick={handleDraftWithAI} disabled={isDrafting} className="gap-1.5 h-7">
+                  {isDrafting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                  Draft with AI
+                </Button>
+              </div>
               <Textarea
                 value={appealNotes}
                 onChange={e => setAppealNotes(e.target.value)}
                 placeholder="Enter appeal justification and any corrections made..."
-                rows={4}
+                rows={8}
               />
             </div>
           </div>
