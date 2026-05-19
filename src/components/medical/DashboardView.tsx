@@ -64,6 +64,8 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
   const [recentActivity, setRecentActivity] = useState<RecentActivity[]>([]);
   const [upcomingAppointments, setUpcomingAppointments] = useState<any[]>([]);
   const [pendingTasks, setPendingTasks] = useState<Task[]>([]);
+  const [briefApptId, setBriefApptId] = useState<string | null>(null);
+  const [briefPatientName, setBriefPatientName] = useState<string>("");
 
   useEffect(() => {
     if (isDemoMode) {
