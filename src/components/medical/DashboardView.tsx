@@ -14,7 +14,9 @@ import {
   AlertCircle,
   CheckSquare,
   AlertTriangle
+  Sparkles,
 } from "lucide-react";
+import { PreChartBriefDialog } from "./PreChartBriefDialog";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
