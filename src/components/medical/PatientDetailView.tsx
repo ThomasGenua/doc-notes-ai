@@ -240,6 +240,26 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
 
   const alertCount = criticalCount + warningCount;
 
+  // Look for an upcoming appointment so we can offer the pre-chart brief in the header
+  const [upcomingApptId, setUpcomingApptId] = useState<string | null>(null);
+  const [briefOpen, setBriefOpen] = useState(false);
+  useEffect(() => {
+    if (!patient || !user) { setUpcomingApptId(null); return; }
+    (async () => {
+      const { data } = await supabase
+        .from('appointments')
+        .select('id')
+        .eq('patient_id', patient.id)
+        .eq('physician_id', user.id)
+        .gte('scheduled_at', new Date().toISOString())
+        .lte('scheduled_at', new Date(Date.now() + 1000 * 60 * 60 * 48).toISOString())
+        .order('scheduled_at', { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      setUpcomingApptId(data?.id ?? null);
+    })();
+  }, [patient, user]);
+
   return (
     <div className="flex flex-col h-full animate-fade-in">
       {/* Header */}
