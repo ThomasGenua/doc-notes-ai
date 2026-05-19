@@ -498,6 +498,14 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
           </Tabs>
         </div>
       </div>
+      {upcomingApptId && (
+        <PreChartBriefDialog
+          open={briefOpen}
+          onOpenChange={setBriefOpen}
+          appointmentId={upcomingApptId}
+          patientName={patient ? `${patient.firstName} ${patient.lastName}` : undefined}
+        />
+      )}
     </div>
   );
 }
