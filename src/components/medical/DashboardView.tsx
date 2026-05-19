@@ -13,8 +13,10 @@ import {
   Activity,
   AlertCircle,
   CheckSquare,
-  AlertTriangle
+  AlertTriangle,
+  Sparkles,
 } from "lucide-react";
+import { PreChartBriefDialog } from "./PreChartBriefDialog";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
@@ -62,6 +64,8 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
   const [recentActivity, setRecentActivity] = useState<RecentActivity[]>([]);
   const [upcomingAppointments, setUpcomingAppointments] = useState<any[]>([]);
   const [pendingTasks, setPendingTasks] = useState<Task[]>([]);
+  const [briefApptId, setBriefApptId] = useState<string | null>(null);
+  const [briefPatientName, setBriefPatientName] = useState<string>("");
 
   useEffect(() => {
     if (isDemoMode) {
@@ -446,6 +450,19 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
                         {format(new Date(appt.scheduled_at), 'MMM d, h:mm a')}
                       </p>
                     </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 px-2 text-primary hover:text-primary"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setBriefApptId(appt.id);
+                        setBriefPatientName(appt.patient_name);
+                      }}
+                    >
+                      <Sparkles className="w-4 h-4 mr-1" />
+                      Brief
+                    </Button>
                     <span className="text-xs px-2 py-1 rounded-full bg-accent text-accent-foreground capitalize">
                       {appt.appointment_type.replace('-', ' ')}
                     </span>
@@ -455,6 +472,15 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
             )}
           </CardContent>
         </Card>
+
+        {briefApptId && (
+          <PreChartBriefDialog
+            open={!!briefApptId}
+            onOpenChange={(o) => !o && setBriefApptId(null)}
+            appointmentId={briefApptId}
+            patientName={briefPatientName}
+          />
+        )}
 
         {/* Recent Activity */}
         <Card>

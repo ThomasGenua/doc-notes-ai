@@ -107,6 +107,19 @@ export default function PortalMessagesView() {
     }
   }, [user]);
 
+  // Auto-triage any untriaged inbound messages once per session
+  const [autoTriaged, setAutoTriaged] = useState(false);
+  useEffect(() => {
+    if (autoTriaged || triaging || loading) return;
+    const untriaged = messages.filter(
+      (m) => m.sender_type === 'patient' && !m.triaged_at
+    );
+    if (untriaged.length > 0) {
+      setAutoTriaged(true);
+      triageInbox();
+    }
+  }, [messages, loading, triaging, autoTriaged]);
+
   const fetchMessages = async () => {
     setLoading(true);
     const { data, error } = await supabase
