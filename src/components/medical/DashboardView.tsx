@@ -13,7 +13,7 @@ import {
   Activity,
   AlertCircle,
   CheckSquare,
-  AlertTriangle
+  AlertTriangle,
   Sparkles,
 } from "lucide-react";
 import { PreChartBriefDialog } from "./PreChartBriefDialog";
