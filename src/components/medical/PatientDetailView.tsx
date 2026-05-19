@@ -276,6 +276,12 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
         <div className="flex items-center gap-2">
           {!isNew && patient && (
             <>
+              {upcomingApptId && (
+                <Button variant="outline" onClick={() => setBriefOpen(true)} className="text-primary border-primary/40">
+                  <Sparkles className="w-4 h-4 mr-2" />
+                  Pre-chart brief
+                </Button>
+              )}
               <Button variant="outline" onClick={handleExportPdf}>
                 <FileDown className="w-4 h-4 mr-2" />
                 Export PDF
