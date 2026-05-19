@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { ArrowLeft, Save, Trash2, User, AlertTriangle, Pill, History, Clock, FileDown, Bell, Brain, MessageSquare, CreditCard } from 'lucide-react';
+import { ArrowLeft, Save, Trash2, User, AlertTriangle, Pill, History, Clock, FileDown, Bell, Brain, MessageSquare, CreditCard, Sparkles } from 'lucide-react';
+import { PreChartBriefDialog } from './PreChartBriefDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -240,6 +241,26 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
 
   const alertCount = criticalCount + warningCount;
 
+  // Look for an upcoming appointment so we can offer the pre-chart brief in the header
+  const [upcomingApptId, setUpcomingApptId] = useState<string | null>(null);
+  const [briefOpen, setBriefOpen] = useState(false);
+  useEffect(() => {
+    if (!patient || !user) { setUpcomingApptId(null); return; }
+    (async () => {
+      const { data } = await supabase
+        .from('appointments')
+        .select('id')
+        .eq('patient_id', patient.id)
+        .eq('physician_id', user.id)
+        .gte('scheduled_at', new Date().toISOString())
+        .lte('scheduled_at', new Date(Date.now() + 1000 * 60 * 60 * 48).toISOString())
+        .order('scheduled_at', { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      setUpcomingApptId(data?.id ?? null);
+    })();
+  }, [patient, user]);
+
   return (
     <div className="flex flex-col h-full animate-fade-in">
       {/* Header */}
@@ -255,6 +276,12 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
         <div className="flex items-center gap-2">
           {!isNew && patient && (
             <>
+              {upcomingApptId && (
+                <Button variant="outline" onClick={() => setBriefOpen(true)} className="text-primary border-primary/40">
+                  <Sparkles className="w-4 h-4 mr-2" />
+                  Pre-chart brief
+                </Button>
+              )}
               <Button variant="outline" onClick={handleExportPdf}>
                 <FileDown className="w-4 h-4 mr-2" />
                 Export PDF
@@ -471,6 +498,14 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
           </Tabs>
         </div>
       </div>
+      {upcomingApptId && (
+        <PreChartBriefDialog
+          open={briefOpen}
+          onOpenChange={setBriefOpen}
+          appointmentId={upcomingApptId}
+          patientName={patient ? `${patient.firstName} ${patient.lastName}` : undefined}
+        />
+      )}
     </div>
   );
 }
