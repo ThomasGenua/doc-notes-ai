@@ -168,6 +168,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "payment-plans" as ViewType, label: "Payment Plans", icon: DollarSign },
     { id: "recall-management" as ViewType, label: "Recall System", icon: Bell },
     { id: "audit-analytics" as ViewType, label: "Audit Analytics", icon: BarChart3 },
+    { id: "ai-observability" as ViewType, label: "AI Observability", icon: Sparkles },
     { id: "compliance-review" as ViewType, label: "Review Queue", icon: ShieldCheck },
     { id: "medication-timeline" as ViewType, label: "Med Timeline", icon: Pill },
     { id: "disease-flowsheets" as ViewType, label: "Disease Flowsheets", icon: Activity },
