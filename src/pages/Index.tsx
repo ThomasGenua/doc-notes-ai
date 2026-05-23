@@ -716,6 +716,7 @@ export default function Index() {
           {currentView === "batch-print" && <BatchPrintView />}
           {currentView === "hl7-lab-interface" && <HL7LabInterfaceView />}
           {currentView === "ccda-import" && <CCDAImportView />}
+          {currentView === "ai-observability" && <AIObservabilityView />}
         </Suspense>
       </main>
       <Suspense fallback={null}>
