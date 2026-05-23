@@ -123,6 +123,7 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
 
       if (data?.soapNote) {
         setGeneratedNote(data.soapNote);
+        setAttachedId(null);
         onNoteGenerated?.(data.soapNote);
         toast({
           title: "SOAP Note Generated",
