@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Mic, MicOff, Wand2, FileText, AlertCircle, Copy, Check, Loader2, Sparkles, Radio } from "lucide-react";
+import { Mic, MicOff, Wand2, FileText, AlertCircle, Copy, Check, Loader2, Sparkles, Radio, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -9,8 +9,10 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
 
 interface PatientContext {
+  id?: string;
   name?: string;
   age?: number;
   allergies?: string[];
@@ -21,10 +23,12 @@ interface PatientContext {
 interface VoiceNoteGeneratorProps {
   patientContext?: PatientContext;
   onNoteGenerated?: (note: string) => void;
+  onAttached?: (noteId: string) => void;
 }
 
-export function VoiceNoteGenerator({ patientContext, onNoteGenerated }: VoiceNoteGeneratorProps) {
+export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached }: VoiceNoteGeneratorProps) {
   const { toast } = useToast();
+  const { user } = useAuth();
   const [transcript, setTranscript] = useState("");
   const [generatedNote, setGeneratedNote] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
@@ -32,7 +36,54 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated }: VoiceNot
   const [ambientMode, setAmbientMode] = useState(false);
   const [codes, setCodes] = useState<{ icd10: any[]; cpt: any[] } | null>(null);
   const [isCoding, setIsCoding] = useState(false);
+  const [isAttaching, setIsAttaching] = useState(false);
+  const [attachedId, setAttachedId] = useState<string | null>(null);
   const wasListeningRef = useRef(false);
+
+  // Parse SOAP sections out of the generated note
+  const parseSoap = (note: string) => {
+    const section = (key: string) => {
+      const re = new RegExp(`${key}:\\s*([\\s\\S]*?)(?=\\n(?:SUBJECTIVE|OBJECTIVE|ASSESSMENT|PLAN):|$)`, "i");
+      return note.match(re)?.[1]?.trim() ?? "";
+    };
+    return {
+      subjective: section("SUBJECTIVE"),
+      assessment: section("ASSESSMENT"),
+      plan: section("PLAN"),
+    };
+  };
+
+  const handleAttach = async () => {
+    if (!user || !generatedNote) return;
+    setIsAttaching(true);
+    try {
+      const { subjective, assessment, plan } = parseSoap(generatedNote);
+      const icdSummary = codes?.icd10?.length
+        ? `\n\nICD-10: ${codes.icd10.map((c: any) => `${c.code} ${c.description}`).join("; ")}`
+        : "";
+      const cptSummary = codes?.cpt?.length
+        ? `\nCPT: ${codes.cpt.map((c: any) => `${c.code} ${c.description}`).join("; ")}`
+        : "";
+      const { data, error } = await supabase.from("patient_notes").insert({
+        physician_id: user.id,
+        patient_id: patientContext?.id ?? null,
+        patient_name: patientContext?.name ?? "Voice encounter",
+        chief_complaint: subjective.split("\n")[0]?.slice(0, 200) ?? null,
+        notes: generatedNote,
+        diagnosis: (assessment + icdSummary + cptSummary).trim() || null,
+        treatment_plan: plan || null,
+      }).select("id").single();
+      if (error) throw error;
+      setAttachedId(data.id);
+      onAttached?.(data.id);
+      toast({ title: "Attached to encounter", description: "SOAP note saved with codes." });
+    } catch (e) {
+      console.error("attach error", e);
+      toast({ title: "Could not attach", description: e instanceof Error ? e.message : "Try again.", variant: "destructive" });
+    } finally {
+      setIsAttaching(false);
+    }
+  };
 
   const {
     isListening,
@@ -72,6 +123,7 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated }: VoiceNot
 
       if (data?.soapNote) {
         setGeneratedNote(data.soapNote);
+        setAttachedId(null);
         onNoteGenerated?.(data.soapNote);
         toast({
           title: "SOAP Note Generated",
@@ -124,6 +176,8 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated }: VoiceNot
   const handleClear = () => {
     setTranscript("");
     setGeneratedNote("");
+    setCodes(null);
+    setAttachedId(null);
   };
 
   if (!isSupported) {
@@ -251,19 +305,37 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated }: VoiceNot
                 <FileText className="w-5 h-5" />
                 Generated SOAP Note
               </CardTitle>
-              <Button variant="outline" size="sm" onClick={handleCopy}>
-                {copied ? (
-                  <>
-                    <Check className="w-4 h-4 mr-1" />
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-4 h-4 mr-1" />
-                    Copy
-                  </>
-                )}
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="medical"
+                  size="sm"
+                  onClick={handleAttach}
+                  disabled={isAttaching || !!attachedId || !user}
+                  className="gap-1"
+                >
+                  {isAttaching ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : attachedId ? (
+                    <Check className="w-4 h-4" />
+                  ) : (
+                    <Save className="w-4 h-4" />
+                  )}
+                  {attachedId ? "Attached" : "Attach to encounter"}
+                </Button>
+                <Button variant="outline" size="sm" onClick={handleCopy}>
+                  {copied ? (
+                    <>
+                      <Check className="w-4 h-4 mr-1" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-4 h-4 mr-1" />
+                      Copy
+                    </>
+                  )}
+                </Button>
+              </div>
             </div>
           </CardHeader>
           <CardContent>
