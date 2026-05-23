@@ -119,6 +119,7 @@ const MultiLocationView = lazy(() => import("@/components/medical/MultiLocationV
 const BatchPrintView = lazy(() => import("@/components/medical/BatchPrintView").then(m => ({ default: m.BatchPrintView })));
 const HL7LabInterfaceView = lazy(() => import("@/components/medical/HL7LabInterfaceView").then(m => ({ default: m.HL7LabInterfaceView })));
 const CCDAImportView = lazy(() => import("@/components/medical/CCDAImportView").then(m => ({ default: m.CCDAImportView })));
+const AIObservabilityView = lazy(() => import("@/components/medical/AIObservabilityView").then(m => ({ default: m.AIObservabilityView })));
 
 function ViewLoader() {
   return (
