@@ -176,6 +176,8 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
   const handleClear = () => {
     setTranscript("");
     setGeneratedNote("");
+    setCodes(null);
+    setAttachedId(null);
   };
 
   if (!isSupported) {
