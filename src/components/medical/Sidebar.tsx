@@ -48,6 +48,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Share2,
+  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ViewType } from "@/types/medical";
