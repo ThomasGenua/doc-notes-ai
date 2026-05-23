@@ -8,10 +8,10 @@ Most major tracks are done. Here are the remaining high-value gaps grouped by ef
 3. **Ambient scribe → encounter** — after SOAP generated, one-click "Attach to encounter + auto-code" that chains `ai-coding-suggestions` and writes ICD/CPT to the encounter row.
 4. **Care-gap → recall closure loop** — when a recall appointment is completed, auto-resolve the matching `care_gaps` row.
 
-### B. Observability & trust
-5. **Edge function smoke tests** — curl each of the 9 AI functions with real payloads as the preview user, log pass/fail. Right now logs show zero invocations.
-6. **AI usage dashboard** — small admin view: tokens/calls per function per day, error rate, p95 latency. Reads from edge function logs.
-7. **Audit trail for AI outputs** — every AI-generated artifact (SOAP, triage, brief, denial analysis) gets an `ai_outputs` row with model, prompt hash, output, accepted/rejected so we can prove provenance.
+### B. Observability & trust ✅ DONE
+5. ~~Edge function smoke tests~~ — built into AI Observability view (one-click "Run all").
+6. ~~AI usage dashboard~~ — per-function calls/error rate/avg latency/tokens.
+7. ~~Audit trail for AI outputs~~ — `ai_outputs` table records every generation with provenance.
 
 ### C. Net-new features (larger)
 8. **Order Sets v2** — link order sets to CDS rules so an "Acute pharyngitis" order set auto-fires when that ICD is added to the problem list.

@@ -302,4 +302,5 @@ export type ViewType =
   | 'batch-print'
   | 'hl7-lab-interface'
   | 'ccda-import'
-  | 'pdf-templates';
+  | 'pdf-templates'
+  | 'ai-observability';
