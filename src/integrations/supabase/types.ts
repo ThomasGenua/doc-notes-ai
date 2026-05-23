@@ -14,6 +14,66 @@ export type Database = {
   }
   public: {
     Tables: {
+      ai_outputs: {
+        Row: {
+          accepted: boolean | null
+          completion_tokens: number | null
+          created_at: string
+          error_message: string | null
+          function_name: string
+          id: string
+          input_hash: string | null
+          input_summary: string | null
+          latency_ms: number | null
+          model: string | null
+          output: Json | null
+          patient_id: string | null
+          prompt_tokens: number | null
+          reviewed_at: string | null
+          status: string
+          total_tokens: number | null
+          user_id: string
+        }
+        Insert: {
+          accepted?: boolean | null
+          completion_tokens?: number | null
+          created_at?: string
+          error_message?: string | null
+          function_name: string
+          id?: string
+          input_hash?: string | null
+          input_summary?: string | null
+          latency_ms?: number | null
+          model?: string | null
+          output?: Json | null
+          patient_id?: string | null
+          prompt_tokens?: number | null
+          reviewed_at?: string | null
+          status?: string
+          total_tokens?: number | null
+          user_id: string
+        }
+        Update: {
+          accepted?: boolean | null
+          completion_tokens?: number | null
+          created_at?: string
+          error_message?: string | null
+          function_name?: string
+          id?: string
+          input_hash?: string | null
+          input_summary?: string | null
+          latency_ms?: number | null
+          model?: string | null
+          output?: Json | null
+          patient_id?: string | null
+          prompt_tokens?: number | null
+          reviewed_at?: string | null
+          status?: string
+          total_tokens?: number | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       appointment_briefs: {
         Row: {
           appointment_id: string
