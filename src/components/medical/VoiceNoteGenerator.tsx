@@ -302,19 +302,37 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
                 <FileText className="w-5 h-5" />
                 Generated SOAP Note
               </CardTitle>
-              <Button variant="outline" size="sm" onClick={handleCopy}>
-                {copied ? (
-                  <>
-                    <Check className="w-4 h-4 mr-1" />
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-4 h-4 mr-1" />
-                    Copy
-                  </>
-                )}
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="medical"
+                  size="sm"
+                  onClick={handleAttach}
+                  disabled={isAttaching || !!attachedId || !user}
+                  className="gap-1"
+                >
+                  {isAttaching ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : attachedId ? (
+                    <Check className="w-4 h-4" />
+                  ) : (
+                    <Save className="w-4 h-4" />
+                  )}
+                  {attachedId ? "Attached" : "Attach to encounter"}
+                </Button>
+                <Button variant="outline" size="sm" onClick={handleCopy}>
+                  {copied ? (
+                    <>
+                      <Check className="w-4 h-4 mr-1" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-4 h-4 mr-1" />
+                      Copy
+                    </>
+                  )}
+                </Button>
+              </div>
             </div>
           </CardHeader>
           <CardContent>
