@@ -213,8 +213,11 @@ export function PatientProblemsView({ patientId, patientName }: PatientProblemsV
       await supabase.from('patient_problems').update(problemData).eq('id', editingProblem.id);
       toast.success('Problem updated');
     } else {
-      await supabase.from('patient_problems').insert(problemData);
+      const { data: inserted } = await supabase.from('patient_problems').insert(problemData).select().single();
       toast.success('Problem added');
+      if (inserted && problemData.status === 'active') {
+        checkAutoFire({ id: inserted.id, problem_name: problemData.problem_name, icd_code: problemData.icd_code });
+      }
     }
 
     setIsDialogOpen(false);
