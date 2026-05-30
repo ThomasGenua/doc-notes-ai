@@ -1609,8 +1609,51 @@ export type Database = {
         }
         Relationships: []
       }
+      order_set_fires: {
+        Row: {
+          applied_items: Json
+          created_at: string
+          id: string
+          order_set_id: string
+          patient_id: string | null
+          patient_name: string
+          physician_id: string
+          problem_id: string | null
+          resolved_at: string | null
+          status: string
+          trigger_reason: string | null
+        }
+        Insert: {
+          applied_items?: Json
+          created_at?: string
+          id?: string
+          order_set_id: string
+          patient_id?: string | null
+          patient_name: string
+          physician_id: string
+          problem_id?: string | null
+          resolved_at?: string | null
+          status?: string
+          trigger_reason?: string | null
+        }
+        Update: {
+          applied_items?: Json
+          created_at?: string
+          id?: string
+          order_set_id?: string
+          patient_id?: string | null
+          patient_name?: string
+          physician_id?: string
+          problem_id?: string | null
+          resolved_at?: string | null
+          status?: string
+          trigger_reason?: string | null
+        }
+        Relationships: []
+      }
       order_sets: {
         Row: {
+          auto_fire: boolean
           created_at: string
           description: string | null
           diagnosis: string | null
@@ -1620,9 +1663,12 @@ export type Database = {
           name: string
           orders: Json
           physician_id: string
+          trigger_icd_codes: string[]
+          trigger_keywords: string[]
           updated_at: string
         }
         Insert: {
+          auto_fire?: boolean
           created_at?: string
           description?: string | null
           diagnosis?: string | null
@@ -1632,9 +1678,12 @@ export type Database = {
           name: string
           orders?: Json
           physician_id: string
+          trigger_icd_codes?: string[]
+          trigger_keywords?: string[]
           updated_at?: string
         }
         Update: {
+          auto_fire?: boolean
           created_at?: string
           description?: string | null
           diagnosis?: string | null
@@ -1644,6 +1693,8 @@ export type Database = {
           name?: string
           orders?: Json
           physician_id?: string
+          trigger_icd_codes?: string[]
+          trigger_keywords?: string[]
           updated_at?: string
         }
         Relationships: []

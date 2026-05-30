@@ -35,6 +35,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import { OrderSetFireDialog, type MatchedOrderSet } from './OrderSetFireDialog';
 
 interface PatientProblem {
   id: string;
@@ -83,6 +84,52 @@ export function PatientProblemsView({ patientId, patientName }: PatientProblemsV
     severity: 'moderate' as 'mild' | 'moderate' | 'severe',
     notes: '',
   });
+  const [fireMatches, setFireMatches] = useState<MatchedOrderSet[]>([]);
+  const [fireTrigger, setFireTrigger] = useState<{ problemId?: string; reason: string } | null>(null);
+
+  const checkAutoFire = async (problem: { id?: string; problem_name: string; icd_code: string | null }) => {
+    if (!user) return;
+    const { data: sets } = await supabase
+      .from('order_sets')
+      .select('id, name, icd_code, diagnosis, orders, auto_fire, trigger_icd_codes, trigger_keywords')
+      .eq('physician_id', user.id)
+      .eq('auto_fire', true);
+    if (!sets || sets.length === 0) return;
+
+    const lcName = problem.problem_name.toLowerCase();
+    const matches = sets.filter((s: any) => {
+      if (problem.icd_code && s.icd_code === problem.icd_code) return true;
+      if (problem.icd_code && Array.isArray(s.trigger_icd_codes) && s.trigger_icd_codes.includes(problem.icd_code)) return true;
+      if (Array.isArray(s.trigger_keywords) && s.trigger_keywords.some((kw: string) => kw && lcName.includes(kw.toLowerCase()))) return true;
+      return false;
+    });
+    if (matches.length === 0) return;
+
+    // Filter out sets fired in last 30 days for this patient
+    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const { data: recent } = await supabase
+      .from('order_set_fires')
+      .select('order_set_id')
+      .eq('physician_id', user.id)
+      .eq('patient_id', patientId)
+      .in('order_set_id', matches.map((m: any) => m.id))
+      .gte('created_at', since);
+    const fired = new Set((recent || []).map((r: any) => r.order_set_id));
+    const fresh = matches.filter((m: any) => !fired.has(m.id));
+    if (fresh.length === 0) return;
+
+    setFireMatches(fresh.map((m: any) => ({
+      id: m.id,
+      name: m.name,
+      icd_code: m.icd_code,
+      diagnosis: m.diagnosis,
+      orders: (m.orders as any) || [],
+    })));
+    setFireTrigger({
+      problemId: problem.id,
+      reason: `${problem.problem_name}${problem.icd_code ? ` (${problem.icd_code})` : ''}`,
+    });
+  };
 
   useEffect(() => {
     if (user && patientId) fetchProblems();
@@ -166,8 +213,11 @@ export function PatientProblemsView({ patientId, patientName }: PatientProblemsV
       await supabase.from('patient_problems').update(problemData).eq('id', editingProblem.id);
       toast.success('Problem updated');
     } else {
-      await supabase.from('patient_problems').insert(problemData);
+      const { data: inserted } = await supabase.from('patient_problems').insert(problemData).select().single();
       toast.success('Problem added');
+      if (inserted && problemData.status === 'active') {
+        checkAutoFire({ id: inserted.id, problem_name: problemData.problem_name, icd_code: problemData.icd_code });
+      }
     }
 
     setIsDialogOpen(false);
@@ -240,7 +290,7 @@ export function PatientProblemsView({ patientId, patientName }: PatientProblemsV
       return;
     }
     setAddingCode(s.code);
-    const { error } = await supabase.from('patient_problems').insert({
+    const { data: inserted, error } = await supabase.from('patient_problems').insert({
       physician_id: user.id,
       patient_id: patientId,
       patient_name: patientName,
@@ -249,12 +299,13 @@ export function PatientProblemsView({ patientId, patientName }: PatientProblemsV
       onset_date: new Date().toISOString().split('T')[0],
       status: 'active',
       severity: 'moderate',
-    });
+    }).select().single();
     setAddingCode(null);
     if (error) {
       toast.error('Could not add problem');
     } else {
       toast.success(`${s.code} added`);
+      if (inserted) checkAutoFire({ id: inserted.id, problem_name: s.description, icd_code: s.code });
       fetchProblems();
     }
   };
@@ -504,6 +555,18 @@ export function PatientProblemsView({ patientId, patientName }: PatientProblemsV
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {fireTrigger && fireMatches.length > 0 && (
+        <OrderSetFireDialog
+          open={true}
+          onOpenChange={(o) => { if (!o) { setFireTrigger(null); setFireMatches([]); } }}
+          matches={fireMatches}
+          patientId={patientId}
+          patientName={patientName}
+          problemId={fireTrigger.problemId}
+          triggerReason={fireTrigger.reason}
+        />
+      )}
     </div>
   );
 }

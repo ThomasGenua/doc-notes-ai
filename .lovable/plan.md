@@ -1,32 +1,55 @@
-## What's left to polish / build
+# Order Sets v2 — Auto-fire on Problem List
 
-Most major tracks are done. Here are the remaining high-value gaps grouped by effort.
+When a clinician adds a problem to a patient's problem list, automatically surface matching order sets as a one-click apply dialog.
 
-### A. Wire-up gaps (small, high ROI)
-1. **Auto-triage trigger server-side** — current triage runs in browser on inbox load. Move to a DB trigger on `portal_messages` INSERT calling `triage-message` so messages are triaged even when no one has the inbox open.
-2. **Pre-chart brief cron** — auto-generate briefs 30 min before appointment (scheduled edge function) instead of on-demand only.
-3. **Ambient scribe → encounter** — after SOAP generated, one-click "Attach to encounter + auto-code" that chains `ai-coding-suggestions` and writes ICD/CPT to the encounter row.
-4. **Care-gap → recall closure loop** — when a recall appointment is completed, auto-resolve the matching `care_gaps` row.
+## Database (migration)
 
-### B. Observability & trust ✅ DONE
-5. ~~Edge function smoke tests~~ — built into AI Observability view (one-click "Run all").
-6. ~~AI usage dashboard~~ — per-function calls/error rate/avg latency/tokens.
-7. ~~Audit trail for AI outputs~~ — `ai_outputs` table records every generation with provenance.
+Extend `order_sets`:
+- `auto_fire boolean default false`
+- `trigger_icd_codes text[] default '{}'` (multi-code triggers beyond `icd_code`)
+- `trigger_keywords text[] default '{}'` (case-insensitive substring match on problem name)
+- GIN index on `trigger_icd_codes`
 
-### C. Net-new features (larger)
-8. **Order Sets v2** — link order sets to CDS rules so an "Acute pharyngitis" order set auto-fires when that ICD is added to the problem list.
-9. **Patient-facing AI summary** — after-visit summary in plain language (6th-grade reading level) auto-attached to the portal.
-10. **Referral loop closure** — track outbound referrals → expected consult note → auto-flag if no note received in N days.
-11. **Quality measure auto-calc** — nightly job recomputes MIPS measure compliance from clinical data instead of manual entry.
+New `order_set_fires` table:
+- `id, physician_id, patient_id, patient_name, order_set_id, problem_id (nullable), trigger_reason text`
+- `status text` — `suggested | applied | dismissed`
+- `applied_items jsonb` (which items the user chose to apply)
+- `created_at, resolved_at`
+- RLS: physician owns rows (`auth.uid() = physician_id`)
+- Grants: `authenticated` CRUD, `service_role` ALL
 
-### D. UX polish
-12. **Global command palette** (⌘K) — jump to patient, run action, open view.
-13. **Mobile inbox + tasks** — current dense tables are tight on 390px; convert to card layout under sm breakpoint.
-14. **Empty-state CTAs** everywhere — many views still show blank cards with no "create first X" button.
+## Frontend
 
-### Recommended next batch
-If you want one round, do **A1 + A2 + A3** (auto-triage trigger, brief cron, attach-to-encounter). That closes the automation loop the Phase 2 work started and makes the AI features run without manual clicks.
+**`OrderSetsView.tsx`** — edit dialog gains:
+- Switch: "Auto-fire when matching diagnosis added to problem list"
+- Tag input: additional trigger ICD codes (comma-separated → array)
+- Tag input: trigger keywords (matches problem name contains)
+- List row: bolt icon badge when `auto_fire = true`
 
-If you want a bigger round, add **B5 + B7** so we have proof the functions work and an audit trail.
+**`PatientProblemsView.tsx`** — after a successful problem insert:
+1. Query `order_sets` for current physician where `auto_fire = true` AND any of:
+   - `icd_code = newProblem.icd_code`
+   - `newProblem.icd_code = ANY(trigger_icd_codes)`
+   - any `trigger_keywords` element is contained in `lower(problem_name)`
+2. Filter out sets already fired for this `(patient_id, order_set_id)` within last 30 days
+3. If matches exist, open `<OrderSetFireDialog>`
 
-Reply with a letter group (A / B / C / D) or specific numbers (e.g. "A1, A3, B7") and I'll build.
+**New `OrderSetFireDialog.tsx`**:
+- Header: "Suggested Order Sets for {problem_name}"
+- For each matched set: checklist of all items pre-checked, grouped by type (lab/medication/referral/task)
+- "Apply selected" → insert into `lab_orders`, `prescriptions`, `tasks` as appropriate (referrals become tasks of type `referral`) + insert `order_set_fires` row with `status = applied`, `applied_items`
+- "Dismiss" → insert `order_set_fires` row with `status = dismissed`
+- Toast on apply summarizing counts
+
+## Out of scope
+- Editing the order set item structure itself
+- Auto-firing from encounter/assessment ICDs (only problem list)
+- Per-patient suppression preferences
+- Sidebar nav changes (Order Sets entry already exists)
+
+## Files
+- New migration (schema + grants + RLS)
+- Edit `src/components/medical/OrderSetsView.tsx`
+- Edit `src/components/medical/PatientProblemsView.tsx`
+- New `src/components/medical/OrderSetFireDialog.tsx`
+- `types.ts` regenerates from migration

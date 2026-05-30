@@ -9,7 +9,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Plus, Trash2, Search, ClipboardList, Play, Edit, Copy, Loader2 } from 'lucide-react';
+import { Switch } from '@/components/ui/switch';
+import { Plus, Trash2, Search, ClipboardList, Play, Edit, Copy, Loader2, Zap } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
@@ -31,6 +32,9 @@ interface OrderSet {
   icd_code: string | null;
   orders: OrderItem[];
   is_active: boolean;
+  auto_fire?: boolean;
+  trigger_icd_codes?: string[];
+  trigger_keywords?: string[];
   created_at: string;
 }
 
@@ -101,6 +105,9 @@ export function OrderSetsView() {
   const [formDiagnosis, setFormDiagnosis] = useState('');
   const [formIcdCode, setFormIcdCode] = useState('');
   const [formOrders, setFormOrders] = useState<OrderItem[]>([]);
+  const [formAutoFire, setFormAutoFire] = useState(false);
+  const [formTriggerIcd, setFormTriggerIcd] = useState('');
+  const [formTriggerKeywords, setFormTriggerKeywords] = useState('');
 
   // New order item
   const [newOrderType, setNewOrderType] = useState<OrderItem['type']>('lab');
@@ -135,6 +142,9 @@ export function OrderSetsView() {
     setFormDiagnosis(template?.diagnosis || '');
     setFormIcdCode(template?.icd_code || '');
     setFormOrders(template?.orders || []);
+    setFormAutoFire(template?.auto_fire || false);
+    setFormTriggerIcd((template?.trigger_icd_codes || []).join(', '));
+    setFormTriggerKeywords((template?.trigger_keywords || []).join(', '));
     setShowDialog(true);
   };
 
@@ -145,6 +155,9 @@ export function OrderSetsView() {
     setFormDiagnosis(set.diagnosis || '');
     setFormIcdCode(set.icd_code || '');
     setFormOrders(set.orders);
+    setFormAutoFire(set.auto_fire || false);
+    setFormTriggerIcd((set.trigger_icd_codes || []).join(', '));
+    setFormTriggerKeywords((set.trigger_keywords || []).join(', '));
     setShowDialog(true);
   };
 
@@ -161,6 +174,7 @@ export function OrderSetsView() {
 
   const saveOrderSet = async () => {
     if (!user || !formName.trim()) return;
+    const splitTags = (s: string) => s.split(',').map(t => t.trim()).filter(Boolean);
     const payload = {
       physician_id: user.id,
       name: formName.trim(),
@@ -169,6 +183,9 @@ export function OrderSetsView() {
       icd_code: formIcdCode || null,
       orders: formOrders as any,
       is_active: true,
+      auto_fire: formAutoFire,
+      trigger_icd_codes: splitTags(formTriggerIcd),
+      trigger_keywords: splitTags(formTriggerKeywords),
     };
 
     if (editingSet) {
@@ -273,9 +290,14 @@ export function OrderSetsView() {
                 <CardContent className="py-4">
                   <div className="flex items-start justify-between">
                     <div className="flex-1">
-                      <div className="flex items-center gap-2 mb-1">
+                      <div className="flex items-center gap-2 mb-1 flex-wrap">
                         <h3 className="font-semibold text-foreground">{set.name}</h3>
                         {set.icd_code && <Badge variant="outline" className="text-xs">{set.icd_code}</Badge>}
+                        {set.auto_fire && (
+                          <Badge className="text-xs bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30">
+                            <Zap className="h-3 w-3 mr-1" /> Auto-fire
+                          </Badge>
+                        )}
                       </div>
                       {set.description && <p className="text-sm text-muted-foreground mb-2">{set.description}</p>}
                       <div className="flex flex-wrap gap-1">
@@ -326,6 +348,43 @@ export function OrderSetsView() {
                 <Label>Description</Label>
                 <Textarea value={formDescription} onChange={e => setFormDescription(e.target.value)} placeholder="Describe the order set..." />
               </div>
+
+              {/* Auto-fire */}
+              <div className="rounded-lg border border-border p-3 space-y-3 bg-muted/30">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <Label className="flex items-center gap-2 text-sm">
+                      <Zap className="h-4 w-4 text-amber-500" />
+                      Auto-fire when matching diagnosis added
+                    </Label>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Suggest this order set when a matching problem is added to the patient's problem list.
+                    </p>
+                  </div>
+                  <Switch checked={formAutoFire} onCheckedChange={setFormAutoFire} />
+                </div>
+                {formAutoFire && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-border">
+                    <div>
+                      <Label className="text-xs">Additional trigger ICD codes</Label>
+                      <Input
+                        value={formTriggerIcd}
+                        onChange={e => setFormTriggerIcd(e.target.value)}
+                        placeholder="E11.8, E11.65 (comma-separated)"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-xs">Trigger keywords (problem name contains)</Label>
+                      <Input
+                        value={formTriggerKeywords}
+                        onChange={e => setFormTriggerKeywords(e.target.value)}
+                        placeholder="diabetes, hyperglycemia"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
 
               {/* Order Items */}
               <div>
