@@ -174,6 +174,7 @@ export function OrderSetsView() {
 
   const saveOrderSet = async () => {
     if (!user || !formName.trim()) return;
+    const splitTags = (s: string) => s.split(',').map(t => t.trim()).filter(Boolean);
     const payload = {
       physician_id: user.id,
       name: formName.trim(),
@@ -182,6 +183,9 @@ export function OrderSetsView() {
       icd_code: formIcdCode || null,
       orders: formOrders as any,
       is_active: true,
+      auto_fire: formAutoFire,
+      trigger_icd_codes: splitTags(formTriggerIcd),
+      trigger_keywords: splitTags(formTriggerKeywords),
     };
 
     if (editingSet) {
