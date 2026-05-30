@@ -290,9 +290,14 @@ export function OrderSetsView() {
                 <CardContent className="py-4">
                   <div className="flex items-start justify-between">
                     <div className="flex-1">
-                      <div className="flex items-center gap-2 mb-1">
+                      <div className="flex items-center gap-2 mb-1 flex-wrap">
                         <h3 className="font-semibold text-foreground">{set.name}</h3>
                         {set.icd_code && <Badge variant="outline" className="text-xs">{set.icd_code}</Badge>}
+                        {set.auto_fire && (
+                          <Badge className="text-xs bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30">
+                            <Zap className="h-3 w-3 mr-1" /> Auto-fire
+                          </Badge>
+                        )}
                       </div>
                       {set.description && <p className="text-sm text-muted-foreground mb-2">{set.description}</p>}
                       <div className="flex flex-wrap gap-1">
