@@ -84,6 +84,52 @@ export function PatientProblemsView({ patientId, patientName }: PatientProblemsV
     severity: 'moderate' as 'mild' | 'moderate' | 'severe',
     notes: '',
   });
+  const [fireMatches, setFireMatches] = useState<MatchedOrderSet[]>([]);
+  const [fireTrigger, setFireTrigger] = useState<{ problemId?: string; reason: string } | null>(null);
+
+  const checkAutoFire = async (problem: { id?: string; problem_name: string; icd_code: string | null }) => {
+    if (!user) return;
+    const { data: sets } = await supabase
+      .from('order_sets')
+      .select('id, name, icd_code, diagnosis, orders, auto_fire, trigger_icd_codes, trigger_keywords')
+      .eq('physician_id', user.id)
+      .eq('auto_fire', true);
+    if (!sets || sets.length === 0) return;
+
+    const lcName = problem.problem_name.toLowerCase();
+    const matches = sets.filter((s: any) => {
+      if (problem.icd_code && s.icd_code === problem.icd_code) return true;
+      if (problem.icd_code && Array.isArray(s.trigger_icd_codes) && s.trigger_icd_codes.includes(problem.icd_code)) return true;
+      if (Array.isArray(s.trigger_keywords) && s.trigger_keywords.some((kw: string) => kw && lcName.includes(kw.toLowerCase()))) return true;
+      return false;
+    });
+    if (matches.length === 0) return;
+
+    // Filter out sets fired in last 30 days for this patient
+    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const { data: recent } = await supabase
+      .from('order_set_fires')
+      .select('order_set_id')
+      .eq('physician_id', user.id)
+      .eq('patient_id', patientId)
+      .in('order_set_id', matches.map((m: any) => m.id))
+      .gte('created_at', since);
+    const fired = new Set((recent || []).map((r: any) => r.order_set_id));
+    const fresh = matches.filter((m: any) => !fired.has(m.id));
+    if (fresh.length === 0) return;
+
+    setFireMatches(fresh.map((m: any) => ({
+      id: m.id,
+      name: m.name,
+      icd_code: m.icd_code,
+      diagnosis: m.diagnosis,
+      orders: (m.orders as any) || [],
+    })));
+    setFireTrigger({
+      problemId: problem.id,
+      reason: `${problem.problem_name}${problem.icd_code ? ` (${problem.icd_code})` : ''}`,
+    });
+  };
 
   useEffect(() => {
     if (user && patientId) fetchProblems();
