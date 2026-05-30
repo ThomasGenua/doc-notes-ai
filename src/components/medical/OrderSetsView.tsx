@@ -349,6 +349,43 @@ export function OrderSetsView() {
                 <Textarea value={formDescription} onChange={e => setFormDescription(e.target.value)} placeholder="Describe the order set..." />
               </div>
 
+              {/* Auto-fire */}
+              <div className="rounded-lg border border-border p-3 space-y-3 bg-muted/30">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <Label className="flex items-center gap-2 text-sm">
+                      <Zap className="h-4 w-4 text-amber-500" />
+                      Auto-fire when matching diagnosis added
+                    </Label>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Suggest this order set when a matching problem is added to the patient's problem list.
+                    </p>
+                  </div>
+                  <Switch checked={formAutoFire} onCheckedChange={setFormAutoFire} />
+                </div>
+                {formAutoFire && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-border">
+                    <div>
+                      <Label className="text-xs">Additional trigger ICD codes</Label>
+                      <Input
+                        value={formTriggerIcd}
+                        onChange={e => setFormTriggerIcd(e.target.value)}
+                        placeholder="E11.8, E11.65 (comma-separated)"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-xs">Trigger keywords (problem name contains)</Label>
+                      <Input
+                        value={formTriggerKeywords}
+                        onChange={e => setFormTriggerKeywords(e.target.value)}
+                        placeholder="diabetes, hyperglycemia"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+
               {/* Order Items */}
               <div>
                 <Label>Orders ({formOrders.length})</Label>
