@@ -142,6 +142,9 @@ export function OrderSetsView() {
     setFormDiagnosis(template?.diagnosis || '');
     setFormIcdCode(template?.icd_code || '');
     setFormOrders(template?.orders || []);
+    setFormAutoFire(template?.auto_fire || false);
+    setFormTriggerIcd((template?.trigger_icd_codes || []).join(', '));
+    setFormTriggerKeywords((template?.trigger_keywords || []).join(', '));
     setShowDialog(true);
   };
 
@@ -152,6 +155,9 @@ export function OrderSetsView() {
     setFormDiagnosis(set.diagnosis || '');
     setFormIcdCode(set.icd_code || '');
     setFormOrders(set.orders);
+    setFormAutoFire(set.auto_fire || false);
+    setFormTriggerIcd((set.trigger_icd_codes || []).join(', '));
+    setFormTriggerKeywords((set.trigger_keywords || []).join(', '));
     setShowDialog(true);
   };
 
