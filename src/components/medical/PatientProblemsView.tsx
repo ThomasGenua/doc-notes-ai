@@ -290,7 +290,7 @@ export function PatientProblemsView({ patientId, patientName }: PatientProblemsV
       return;
     }
     setAddingCode(s.code);
-    const { error } = await supabase.from('patient_problems').insert({
+    const { data: inserted, error } = await supabase.from('patient_problems').insert({
       physician_id: user.id,
       patient_id: patientId,
       patient_name: patientName,
@@ -299,12 +299,13 @@ export function PatientProblemsView({ patientId, patientName }: PatientProblemsV
       onset_date: new Date().toISOString().split('T')[0],
       status: 'active',
       severity: 'moderate',
-    });
+    }).select().single();
     setAddingCode(null);
     if (error) {
       toast.error('Could not add problem');
     } else {
       toast.success(`${s.code} added`);
+      if (inserted) checkAutoFire({ id: inserted.id, problem_name: s.description, icd_code: s.code });
       fetchProblems();
     }
   };
