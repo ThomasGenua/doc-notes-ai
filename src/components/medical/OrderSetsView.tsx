@@ -105,6 +105,9 @@ export function OrderSetsView() {
   const [formDiagnosis, setFormDiagnosis] = useState('');
   const [formIcdCode, setFormIcdCode] = useState('');
   const [formOrders, setFormOrders] = useState<OrderItem[]>([]);
+  const [formAutoFire, setFormAutoFire] = useState(false);
+  const [formTriggerIcd, setFormTriggerIcd] = useState('');
+  const [formTriggerKeywords, setFormTriggerKeywords] = useState('');
 
   // New order item
   const [newOrderType, setNewOrderType] = useState<OrderItem['type']>('lab');
