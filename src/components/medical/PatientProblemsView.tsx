@@ -35,6 +35,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import { OrderSetFireDialog, type MatchedOrderSet } from './OrderSetFireDialog';
 
 interface PatientProblem {
   id: string;
