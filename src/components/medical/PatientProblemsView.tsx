@@ -555,6 +555,18 @@ export function PatientProblemsView({ patientId, patientName }: PatientProblemsV
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {fireTrigger && fireMatches.length > 0 && (
+        <OrderSetFireDialog
+          open={true}
+          onOpenChange={(o) => { if (!o) { setFireTrigger(null); setFireMatches([]); } }}
+          matches={fireMatches}
+          patientId={patientId}
+          patientName={patientName}
+          problemId={fireTrigger.problemId}
+          triggerReason={fireTrigger.reason}
+        />
+      )}
     </div>
   );
 }
