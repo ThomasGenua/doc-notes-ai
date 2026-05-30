@@ -32,9 +32,9 @@ interface OrderSet {
   icd_code: string | null;
   orders: OrderItem[];
   is_active: boolean;
-  auto_fire: boolean;
-  trigger_icd_codes: string[];
-  trigger_keywords: string[];
+  auto_fire?: boolean;
+  trigger_icd_codes?: string[];
+  trigger_keywords?: string[];
   created_at: string;
 }
 
