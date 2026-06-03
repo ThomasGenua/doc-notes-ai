@@ -497,6 +497,54 @@ export type Database = {
         }
         Relationships: []
       }
+      cds_rule_fires: {
+        Row: {
+          created_at: string
+          dismissed_at: string | null
+          dismissed_by: string | null
+          dismissed_reason: string | null
+          encounter_id: string | null
+          fired_at: string
+          id: string
+          patient_id: string | null
+          physician_id: string
+          rule_id: string
+          rule_title: string | null
+          severity: string | null
+          status: string
+        }
+        Insert: {
+          created_at?: string
+          dismissed_at?: string | null
+          dismissed_by?: string | null
+          dismissed_reason?: string | null
+          encounter_id?: string | null
+          fired_at?: string
+          id?: string
+          patient_id?: string | null
+          physician_id: string
+          rule_id: string
+          rule_title?: string | null
+          severity?: string | null
+          status?: string
+        }
+        Update: {
+          created_at?: string
+          dismissed_at?: string | null
+          dismissed_by?: string | null
+          dismissed_reason?: string | null
+          encounter_id?: string | null
+          fired_at?: string
+          id?: string
+          patient_id?: string | null
+          physician_id?: string
+          rule_id?: string
+          rule_title?: string | null
+          severity?: string | null
+          status?: string
+        }
+        Relationships: []
+      }
       chat_conversations: {
         Row: {
           created_at: string
@@ -1558,6 +1606,42 @@ export type Database = {
           updated_at?: string
           use_count?: number | null
           warnings?: string[] | null
+        }
+        Relationships: []
+      }
+      medication_reconciliations: {
+        Row: {
+          created_at: string
+          encounter_id: string | null
+          id: string
+          notes: string | null
+          patient_id: string
+          physician_id: string
+          reconciled_at: string
+          reconciled_by: string
+          snapshot: Json
+        }
+        Insert: {
+          created_at?: string
+          encounter_id?: string | null
+          id?: string
+          notes?: string | null
+          patient_id: string
+          physician_id: string
+          reconciled_at?: string
+          reconciled_by: string
+          snapshot?: Json
+        }
+        Update: {
+          created_at?: string
+          encounter_id?: string | null
+          id?: string
+          notes?: string | null
+          patient_id?: string
+          physician_id?: string
+          reconciled_at?: string
+          reconciled_by?: string
+          snapshot?: Json
         }
         Relationships: []
       }
