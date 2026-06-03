@@ -184,6 +184,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "ccda-import" as ViewType, label: "CCD Import", icon: Share2 },
     { id: "security-settings" as ViewType, label: "Security", icon: Shield },
     { id: "audit-log" as ViewType, label: "Audit Log", icon: FileText },
+    { id: "break-glass" as ViewType, label: "Break-Glass Log", icon: Shield },
   ];
 
   const filteredMainNavItems = mainNavItems.filter(item => canAccessView(item.id));
