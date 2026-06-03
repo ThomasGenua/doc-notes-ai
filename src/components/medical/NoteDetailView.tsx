@@ -80,7 +80,9 @@ export function NoteDetailView({
   onSave,
   onDelete,
   isNew = false,
+  onNavigate,
 }: NoteDetailViewProps) {
+
   const { user } = useAuth();
   const { logAction } = useAuditLog();
   const { toast } = useToast();
