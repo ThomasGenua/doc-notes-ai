@@ -150,9 +150,8 @@ export function MedicationReconciliationView() {
   };
 
   const saveReconciliation = async () => {
-    if (!selectedPatient) return;
+    if (!selectedPatient || !user) return;
 
-    // Update patient's current_medications based on reconciliation
     const finalMeds = reconciliation
       .filter(item => item.action === 'continue' || item.action === 'add')
       .map(item => item.medication);
@@ -162,9 +161,16 @@ export function MedicationReconciliationView() {
       .update({ current_medications: finalMeds })
       .eq('id', selectedPatient.id);
 
+    await supabase.from('medication_reconciliations').insert({
+      physician_id: user.id,
+      patient_id: selectedPatient.id,
+      reconciled_by: user.id,
+      snapshot: reconciliation as any,
+    });
+
     toast({
       title: 'Reconciliation Saved',
-      description: 'Medication list has been updated.',
+      description: 'Medication list updated and snapshot recorded for MIPS.',
     });
   };
 
