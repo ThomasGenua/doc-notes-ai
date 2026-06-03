@@ -241,6 +241,7 @@ export function AuditLogView() {
             Audit Log
           </h1>
           <p className="text-muted-foreground">Track record access, edits, and PDF export activity</p>
+          <div className="mt-2"><AuditIntegrityBadge /></div>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={showPdfExportsOnly}><Download className="w-4 h-4 mr-2" />PDF Exports Only</Button>
