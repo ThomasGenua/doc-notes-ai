@@ -621,6 +621,7 @@ export default function Index() {
           {currentView === "immunization-form" && <ImmunizationFormView immunization={selectedImmunization} patients={patients} onBack={handleBackFromImmunization} isNew={isNewImmunization} />}
           {currentView === "analytics" && <AnalyticsView />}
           {currentView === "audit-log" && <AuditLogView />}
+          {currentView === "break-glass" && <BreakGlassAccessView />}
           {currentView === "templates" && <TemplateManagementView />}
           {currentView === "waitlist" && <WaitlistView patients={patients} onScheduleFromWaitlist={handleScheduleFromWaitlist} />}
           {currentView === "portal-messages" && <PortalMessagesView />}
