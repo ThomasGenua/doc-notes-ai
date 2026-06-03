@@ -84,6 +84,7 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   waitlist: ["view_appointments"],
   "security-settings": ["admin_settings"],
   "audit-log": ["view_audit_log"],
+  "break-glass": ["view_audit_log"],
   settings: [],
   "growth-charts": ["view_vitals"],
   "check-in-kiosk": ["view_appointments"],
