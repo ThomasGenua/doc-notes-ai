@@ -40,7 +40,9 @@ interface NoteDetailViewProps {
   onSave: (note: PatientNote) => void;
   onDelete?: (noteId: string) => void;
   isNew?: boolean;
+  onNavigate?: (view: ViewType) => void;
 }
+
 
 const DEFAULT_TEMPLATES: Omit<NoteTemplate, 'id' | 'createdAt' | 'updatedAt'>[] = [
   {
