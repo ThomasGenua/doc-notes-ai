@@ -587,7 +587,7 @@ export default function Index() {
             <NotesListView notes={notes} onSelectNote={handleSelectNote} />
           )}
           {currentView === "note-detail" && (
-            <NoteDetailView note={selectedNote} onBack={handleBackFromNote} onSave={handleSaveNote} onDelete={handleDeleteNote} isNew={isNewNote} />
+            <NoteDetailView note={selectedNote} onBack={handleBackFromNote} onSave={handleSaveNote} onDelete={handleDeleteNote} isNew={isNewNote} onNavigate={setCurrentView} />
           )}
           {currentView === "patients" && (
             <PatientsListView onSelectPatient={handleSelectPatient} onNewPatient={handleNewPatient} />

@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { PatientNote, NoteTemplate } from "@/types/medical";
+import { PatientNote, NoteTemplate, ViewType } from "@/types/medical";
+import { MedReconciliationBanner } from "./MedReconciliationBanner";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -39,7 +40,9 @@ interface NoteDetailViewProps {
   onSave: (note: PatientNote) => void;
   onDelete?: (noteId: string) => void;
   isNew?: boolean;
+  onNavigate?: (view: ViewType) => void;
 }
+
 
 const DEFAULT_TEMPLATES: Omit<NoteTemplate, 'id' | 'createdAt' | 'updatedAt'>[] = [
   {
@@ -77,7 +80,9 @@ export function NoteDetailView({
   onSave,
   onDelete,
   isNew = false,
+  onNavigate,
 }: NoteDetailViewProps) {
+
   const { user } = useAuth();
   const { logAction } = useAuditLog();
   const { toast } = useToast();
@@ -536,6 +541,8 @@ ${formData.notes}`
             </div>
 
             <div className="space-y-4">
+              <MedReconciliationBanner patientId={note?.patientId} onNavigate={onNavigate} />
+
               <div className="space-y-2">
                 <Label htmlFor="patientName">Patient Name</Label>
                 <Input
