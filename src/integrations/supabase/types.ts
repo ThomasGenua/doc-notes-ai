@@ -328,7 +328,9 @@ export type Database = {
           patient_id: string | null
           patient_name: string | null
           physician_id: string
+          prev_hash: string | null
           record_id: string | null
+          row_hash: string | null
           table_name: string
         }
         Insert: {
@@ -340,7 +342,9 @@ export type Database = {
           patient_id?: string | null
           patient_name?: string | null
           physician_id: string
+          prev_hash?: string | null
           record_id?: string | null
+          row_hash?: string | null
           table_name: string
         }
         Update: {
@@ -352,8 +356,37 @@ export type Database = {
           patient_id?: string | null
           patient_name?: string | null
           physician_id?: string
+          prev_hash?: string | null
           record_id?: string | null
+          row_hash?: string | null
           table_name?: string
+        }
+        Relationships: []
+      }
+      break_glass_access: {
+        Row: {
+          created_at: string
+          expires_at: string
+          id: string
+          patient_id: string
+          physician_id: string
+          reason: string
+        }
+        Insert: {
+          created_at?: string
+          expires_at?: string
+          id?: string
+          patient_id: string
+          physician_id: string
+          reason: string
+        }
+        Update: {
+          created_at?: string
+          expires_at?: string
+          id?: string
+          patient_id?: string
+          physician_id?: string
+          reason?: string
         }
         Relationships: []
       }
@@ -3318,7 +3351,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      has_break_glass: {
+        Args: { _patient_id: string; _physician_id: string }
+        Returns: boolean
+      }
     }
     Enums: {
       [_ in never]: never
