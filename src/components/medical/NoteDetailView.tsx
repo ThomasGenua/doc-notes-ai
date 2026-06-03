@@ -541,6 +541,8 @@ ${formData.notes}`
             </div>
 
             <div className="space-y-4">
+              <MedReconciliationBanner patientId={note?.patientId} onNavigate={onNavigate} />
+
               <div className="space-y-2">
                 <Label htmlFor="patientName">Patient Name</Label>
                 <Input
