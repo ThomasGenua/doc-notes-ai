@@ -303,4 +303,5 @@ export type ViewType =
   | 'hl7-lab-interface'
   | 'ccda-import'
   | 'pdf-templates'
-  | 'ai-observability';
+  | 'ai-observability'
+  | 'break-glass';

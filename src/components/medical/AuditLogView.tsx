@@ -33,6 +33,7 @@ import { useToast } from "@/hooks/use-toast";
 import { AuditReviewStatus, useAuditReviews } from "@/hooks/useAuditReviews";
 import { format, startOfDay, subDays } from "date-fns";
 import { exportAuditLogsToCSV, getAuditExportDetails, printAuditSummary } from "@/utils/auditExportUtils";
+import { AuditIntegrityBadge } from "./AuditIntegrityBadge";
 
 interface AuditLog {
   id: string;
@@ -241,6 +242,7 @@ export function AuditLogView() {
             Audit Log
           </h1>
           <p className="text-muted-foreground">Track record access, edits, and PDF export activity</p>
+          <div className="mt-2"><AuditIntegrityBadge /></div>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={showPdfExportsOnly}><Download className="w-4 h-4 mr-2" />PDF Exports Only</Button>
