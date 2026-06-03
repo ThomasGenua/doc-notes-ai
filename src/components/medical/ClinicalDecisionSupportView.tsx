@@ -150,8 +150,43 @@ export function ClinicalDecisionSupportView() {
       });
     }
 
+    try {
+      const rows = newAlerts
+        .filter(a => a.severity !== 'info')
+        .map(a => ({
+          physician_id: user!.id,
+          patient_id: selectedPatientId,
+          rule_id: a.id,
+          rule_title: a.title,
+          severity: a.severity,
+          status: 'fired',
+        }));
+      if (rows.length) await supabase.from('cds_rule_fires').insert(rows);
+    } catch { /* non-blocking */ }
+
     setAlerts(newAlerts);
     setLoading(false);
+  };
+
+  const dismissAlert = async (alert: CDSAlert, reason: string) => {
+    if (!user || !selectedPatientId) return;
+    try {
+      await supabase.from('cds_rule_fires').insert({
+        physician_id: user.id,
+        patient_id: selectedPatientId,
+        rule_id: alert.id,
+        rule_title: alert.title,
+        severity: alert.severity,
+        status: 'dismissed',
+        dismissed_reason: reason,
+        dismissed_by: user.id,
+        dismissed_at: new Date().toISOString(),
+      });
+      setAlerts(prev => prev.filter(a => a.id !== alert.id));
+      toast.success(`Dismissed: ${reason}`);
+    } catch {
+      toast.error('Failed to dismiss alert');
+    }
   };
 
   const runDrugInteractionCheck = async () => {
