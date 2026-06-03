@@ -341,6 +341,15 @@ export function ClinicalDecisionSupportView() {
                           {alert.recommendation && (
                             <p className="text-sm text-primary mt-1">💡 {alert.recommendation}</p>
                           )}
+                          {alert.severity !== 'info' && (
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              {['Not clinically relevant', 'Patient declined', 'Already addressed', 'Other'].map(reason => (
+                                <Button key={reason} variant="outline" size="sm" onClick={() => dismissAlert(alert, reason)}>
+                                  Dismiss: {reason}
+                                </Button>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
                     </CardContent>
