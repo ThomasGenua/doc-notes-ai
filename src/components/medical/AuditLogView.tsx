@@ -33,6 +33,7 @@ import { useToast } from "@/hooks/use-toast";
 import { AuditReviewStatus, useAuditReviews } from "@/hooks/useAuditReviews";
 import { format, startOfDay, subDays } from "date-fns";
 import { exportAuditLogsToCSV, getAuditExportDetails, printAuditSummary } from "@/utils/auditExportUtils";
+import { AuditIntegrityBadge } from "./AuditIntegrityBadge";
 
 interface AuditLog {
   id: string;
