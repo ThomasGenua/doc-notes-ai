@@ -7,12 +7,13 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Share2, Download, Eye, FileJson, FileText, Loader2 } from 'lucide-react';
+import { Share2, Download, Eye, FileJson, FileText, Loader2, ShieldCheck } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 import { exportPatientToFHIR, downloadFHIRBundle, generateCCDA, downloadCCDA } from '@/utils/fhirExport';
-import { Patient, Prescription, Problem, LabResult, Vitals, Immunization } from '@/types/medical';
+import { compareRoundTrip, type RoundTripReport } from '@/utils/ccdaRoundTrip';
+import { Patient, Prescription, PatientNote, Problem, LabResult, Vitals, Immunization } from '@/types/medical';
 
 export function FHIRExportView() {
   const { user } = useAuth();
