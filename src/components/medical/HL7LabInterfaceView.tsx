@@ -19,16 +19,36 @@ export function HL7LabInterfaceView() {
   const [importing, setImporting] = useState(false);
   const [importHistory, setImportHistory] = useState<{ patient: string; tests: number; date: string }[]>([]);
 
-  const handleParse = () => {
+  const handleParse = async () => {
+    const validation = validateHL7(rawMessage);
+    const ackText = buildAck(validation);
+    setAck({ result: validation, text: ackText });
+    if (user) {
+      await supabase.from("hl7_message_log").insert({
+        physician_id: user.id,
+        message_id: validation.messageId || null,
+        message_type: validation.messageType || null,
+        sending_facility: validation.sendingFacility || null,
+        ack_code: validation.ackCode,
+        ack_message: validation.issues.map(i => i.message).join("; ") || null,
+        raw_excerpt: rawMessage.substring(0, 500),
+      });
+    }
     const result = parseHL7(rawMessage);
-    if (!result) { toast.error("Failed to parse HL7 message"); return; }
+    if (!result || validation.ackCode === "AR") {
+      toast.error("HL7 message rejected — see ACK details");
+      setParsed(null);
+      return;
+    }
     setParsed(result);
-    toast.success("Message parsed successfully");
+    if (validation.ackCode === "AE") toast.warning("Parsed with errors — review ACK");
+    else toast.success("Message parsed and ACK^AA generated");
   };
 
   const handleLoadSample = () => {
     setRawMessage(SAMPLE_HL7);
     setParsed(null);
+    setAck(null);
   };
 
   const handleImport = async () => {
