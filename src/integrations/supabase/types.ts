@@ -1158,6 +1158,134 @@ export type Database = {
           },
         ]
       }
+      fhir_subscription_deliveries: {
+        Row: {
+          delivered_at: string
+          error_message: string | null
+          http_status: number | null
+          id: string
+          payload_summary: string | null
+          physician_id: string
+          resource_id: string | null
+          resource_type: string
+          status: string
+          subscription_id: string
+        }
+        Insert: {
+          delivered_at?: string
+          error_message?: string | null
+          http_status?: number | null
+          id?: string
+          payload_summary?: string | null
+          physician_id: string
+          resource_id?: string | null
+          resource_type: string
+          status: string
+          subscription_id: string
+        }
+        Update: {
+          delivered_at?: string
+          error_message?: string | null
+          http_status?: number | null
+          id?: string
+          payload_summary?: string | null
+          physician_id?: string
+          resource_id?: string | null
+          resource_type?: string
+          status?: string
+          subscription_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fhir_subscription_deliveries_subscription_id_fkey"
+            columns: ["subscription_id"]
+            isOneToOne: false
+            referencedRelation: "fhir_subscriptions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      fhir_subscriptions: {
+        Row: {
+          created_at: string
+          criteria: string | null
+          endpoint_url: string
+          fire_count: number
+          id: string
+          last_fired_at: string | null
+          name: string
+          physician_id: string
+          resource_type: string
+          secret_token: string | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          criteria?: string | null
+          endpoint_url: string
+          fire_count?: number
+          id?: string
+          last_fired_at?: string | null
+          name: string
+          physician_id: string
+          resource_type: string
+          secret_token?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          criteria?: string | null
+          endpoint_url?: string
+          fire_count?: number
+          id?: string
+          last_fired_at?: string | null
+          name?: string
+          physician_id?: string
+          resource_type?: string
+          secret_token?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      hl7_message_log: {
+        Row: {
+          ack_code: string
+          ack_message: string | null
+          id: string
+          message_id: string | null
+          message_type: string | null
+          physician_id: string
+          raw_excerpt: string | null
+          received_at: string
+          sending_facility: string | null
+        }
+        Insert: {
+          ack_code: string
+          ack_message?: string | null
+          id?: string
+          message_id?: string | null
+          message_type?: string | null
+          physician_id: string
+          raw_excerpt?: string | null
+          received_at?: string
+          sending_facility?: string | null
+        }
+        Update: {
+          ack_code?: string
+          ack_message?: string | null
+          id?: string
+          message_id?: string | null
+          message_type?: string | null
+          physician_id?: string
+          raw_excerpt?: string | null
+          received_at?: string
+          sending_facility?: string | null
+        }
+        Relationships: []
+      }
       immunizations: {
         Row: {
           administered_date: string

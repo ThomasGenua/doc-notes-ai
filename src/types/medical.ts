@@ -305,4 +305,5 @@ export type ViewType =
   | 'pdf-templates'
   | 'ai-observability'
   | 'break-glass'
-  | 'denial-workqueue';
+  | 'denial-workqueue'
+  | 'fhir-subscriptions';

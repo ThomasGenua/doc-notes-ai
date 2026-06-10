@@ -7,11 +7,12 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Share2, Download, Eye, FileJson, FileText, Loader2 } from 'lucide-react';
+import { Share2, Download, Eye, FileJson, FileText, Loader2, ShieldCheck } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 import { exportPatientToFHIR, downloadFHIRBundle, generateCCDA, downloadCCDA } from '@/utils/fhirExport';
+import { compareRoundTrip, type RoundTripReport } from '@/utils/ccdaRoundTrip';
 import { Patient, Prescription, Problem, LabResult, Vitals, Immunization } from '@/types/medical';
 
 export function FHIRExportView() {
@@ -21,6 +22,8 @@ export function FHIRExportView() {
   const [loading, setLoading] = useState(false);
   const [preview, setPreview] = useState('');
   const [previewFormat, setPreviewFormat] = useState<'fhir' | 'ccda'>('fhir');
+  const [roundTrip, setRoundTrip] = useState<RoundTripReport | null>(null);
+
 
   // Data section toggles
   const [sections, setSections] = useState({
@@ -177,6 +180,37 @@ export function FHIRExportView() {
     setLoading(false);
   };
 
+  const handleRoundTrip = async () => {
+    if (!selectedPatientId) { toast.error('Select a patient'); return; }
+    setLoading(true);
+    setRoundTrip(null);
+    try {
+      const patientRaw = patients.find(p => p.id === selectedPatientId);
+      if (!patientRaw) throw new Error('Patient not found');
+      const patient = mapPatient(patientRaw);
+      const data = await fetchPatientData();
+      if (!data) throw new Error('Failed to fetch data');
+      const xml = generateCCDA(patient, data.prescriptions, data.problems, data.labs, data.immunizations);
+      const report = compareRoundTrip({
+        patient: {
+          firstName: patient.firstName, lastName: patient.lastName,
+          dob: patient.dateOfBirth ? patient.dateOfBirth.toISOString().substring(0, 10) : '',
+          gender: patient.gender,
+        },
+        problems: data.problems.map(p => ({ name: p.problemName, code: p.icdCode })),
+        medications: data.prescriptions.map(m => ({ name: m.medicationName })),
+        allergies: (patient.allergies || []).map(a => ({ substance: a })),
+        immunizations: data.immunizations.map(i => ({ vaccine: i.vaccineName })),
+        labResults: data.labs.map(l => ({ testName: l.testName, value: l.value?.toString(), unit: l.unit })),
+      }, xml);
+      setRoundTrip(report);
+      toast.success(`Round-trip fidelity: ${report.fidelityScore}%`);
+    } catch (err) {
+      toast.error('Round-trip validation failed');
+    }
+    setLoading(false);
+  };
+
   const selectedPatient = patients.find(p => p.id === selectedPatientId);
 
   return (
@@ -251,8 +285,43 @@ export function FHIRExportView() {
                     Download C-CDA XML
                   </Button>
                 </div>
+                <div className="border-t pt-2 mt-2">
+                  <Button className="w-full justify-start" variant="secondary" onClick={handleRoundTrip} disabled={!selectedPatientId || loading}>
+                    <ShieldCheck className="h-4 w-4 mr-2" /> Validate C-CDA Round-Trip
+                  </Button>
+                </div>
               </CardContent>
             </Card>
+
+            {roundTrip && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-lg flex items-center justify-between">
+                    Round-Trip Report
+                    <Badge variant={roundTrip.fidelityScore >= 90 ? 'default' : roundTrip.fidelityScore >= 70 ? 'secondary' : 'destructive'}>
+                      {roundTrip.fidelityScore}%
+                    </Badge>
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    {roundTrip.matches} match · {roundTrip.mismatches} mismatch · {roundTrip.missing} missing
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-1 max-h-64 overflow-auto text-xs">
+                    {roundTrip.diffs.filter(d => d.status !== 'match').map((d, i) => (
+                      <div key={i} className="border-l-2 border-destructive pl-2">
+                        <div className="font-mono text-foreground">{d.field}</div>
+                        <div className="text-muted-foreground">expected: {d.expected || '—'}</div>
+                        <div className="text-destructive">actual: {d.actual || '(missing)'}</div>
+                      </div>
+                    ))}
+                    {roundTrip.diffs.every(d => d.status === 'match') && (
+                      <p className="text-muted-foreground">All checked fields round-tripped successfully.</p>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
           </div>
 
           {/* Preview */}

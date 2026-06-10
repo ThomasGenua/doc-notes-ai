@@ -183,6 +183,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "batch-print" as ViewType, label: "Batch Print", icon: FileText },
     { id: "hl7-lab-interface" as ViewType, label: "HL7 Lab Feed", icon: FlaskConical },
     { id: "ccda-import" as ViewType, label: "CCD Import", icon: Share2 },
+    { id: "fhir-subscriptions" as ViewType, label: "FHIR Subscriptions", icon: Share2 },
     { id: "security-settings" as ViewType, label: "Security", icon: Shield },
     { id: "audit-log" as ViewType, label: "Audit Log", icon: FileText },
     { id: "break-glass" as ViewType, label: "Break-Glass Log", icon: Shield },

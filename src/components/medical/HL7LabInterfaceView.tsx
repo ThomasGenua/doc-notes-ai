@@ -7,26 +7,48 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
-import { FlaskConical, FileText, Upload, CheckCircle } from "lucide-react";
+import { FlaskConical, FileText, Upload, CheckCircle, Copy } from "lucide-react";
 import { parseHL7, SAMPLE_HL7, type HL7Message } from "@/utils/hl7Parser";
+import { validateHL7, buildAck, type HL7ValidationResult } from "@/utils/hl7Ack";
 
 export function HL7LabInterfaceView() {
   const { user } = useAuth();
   const [rawMessage, setRawMessage] = useState("");
   const [parsed, setParsed] = useState<HL7Message | null>(null);
+  const [ack, setAck] = useState<{ result: HL7ValidationResult; text: string } | null>(null);
   const [importing, setImporting] = useState(false);
   const [importHistory, setImportHistory] = useState<{ patient: string; tests: number; date: string }[]>([]);
 
-  const handleParse = () => {
+  const handleParse = async () => {
+    const validation = validateHL7(rawMessage);
+    const ackText = buildAck(validation);
+    setAck({ result: validation, text: ackText });
+    if (user) {
+      await supabase.from("hl7_message_log").insert({
+        physician_id: user.id,
+        message_id: validation.messageId || null,
+        message_type: validation.messageType || null,
+        sending_facility: validation.sendingFacility || null,
+        ack_code: validation.ackCode,
+        ack_message: validation.issues.map(i => i.message).join("; ") || null,
+        raw_excerpt: rawMessage.substring(0, 500),
+      });
+    }
     const result = parseHL7(rawMessage);
-    if (!result) { toast.error("Failed to parse HL7 message"); return; }
+    if (!result || validation.ackCode === "AR") {
+      toast.error("HL7 message rejected — see ACK details");
+      setParsed(null);
+      return;
+    }
     setParsed(result);
-    toast.success("Message parsed successfully");
+    if (validation.ackCode === "AE") toast.warning("Parsed with errors — review ACK");
+    else toast.success("Message parsed and ACK^AA generated");
   };
 
   const handleLoadSample = () => {
     setRawMessage(SAMPLE_HL7);
     setParsed(null);
+    setAck(null);
   };
 
   const handleImport = async () => {
@@ -83,6 +105,36 @@ export function HL7LabInterfaceView() {
         </Card>
 
         <div className="space-y-6">
+          {ack && (
+            <Card>
+              <CardHeader>
+                <div className="flex items-center justify-between">
+                  <CardTitle className="flex items-center gap-2">
+                    HL7 ACK
+                    <Badge variant={ack.result.ackCode === "AA" ? "default" : ack.result.ackCode === "AE" ? "secondary" : "destructive"}>
+                      {ack.result.ackCode}
+                    </Badge>
+                  </CardTitle>
+                  <Button variant="ghost" size="sm" onClick={() => { navigator.clipboard.writeText(ack.text); toast.success("ACK copied"); }}>
+                    <Copy className="w-3 h-3 mr-1" />Copy
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {ack.result.issues.length > 0 && (
+                  <ul className="text-xs space-y-1">
+                    {ack.result.issues.map((iss, i) => (
+                      <li key={i} className={iss.severity === "error" ? "text-destructive" : "text-muted-foreground"}>
+                        [{iss.severity}] {iss.segment}{iss.field ? `-${iss.field}` : ""}: {iss.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <pre className="text-xs bg-muted p-2 rounded font-mono overflow-x-auto whitespace-pre-wrap">{ack.text}</pre>
+              </CardContent>
+            </Card>
+          )}
+
           {parsed && (
             <Card>
               <CardHeader><CardTitle>Parsed Results</CardTitle></CardHeader>
