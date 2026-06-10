@@ -215,6 +215,12 @@ export function BillingDashboardView() {
         </Card>
       </div>
 
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+        <ClaimScrubTrendCard />
+      </div>
+
+
+
       <Tabs defaultValue="revenue" className="flex-1">
         <TabsList>
           <TabsTrigger value="revenue">Revenue Trend</TabsTrigger>
