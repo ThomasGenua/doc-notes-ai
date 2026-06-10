@@ -7,13 +7,15 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
-import { FlaskConical, FileText, Upload, CheckCircle } from "lucide-react";
+import { FlaskConical, FileText, Upload, CheckCircle, Copy } from "lucide-react";
 import { parseHL7, SAMPLE_HL7, type HL7Message } from "@/utils/hl7Parser";
+import { validateHL7, buildAck, type HL7ValidationResult } from "@/utils/hl7Ack";
 
 export function HL7LabInterfaceView() {
   const { user } = useAuth();
   const [rawMessage, setRawMessage] = useState("");
   const [parsed, setParsed] = useState<HL7Message | null>(null);
+  const [ack, setAck] = useState<{ result: HL7ValidationResult; text: string } | null>(null);
   const [importing, setImporting] = useState(false);
   const [importHistory, setImportHistory] = useState<{ patient: string; tests: number; date: string }[]>([]);
 
