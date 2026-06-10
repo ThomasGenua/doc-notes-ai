@@ -22,6 +22,8 @@ export function FHIRExportView() {
   const [loading, setLoading] = useState(false);
   const [preview, setPreview] = useState('');
   const [previewFormat, setPreviewFormat] = useState<'fhir' | 'ccda'>('fhir');
+  const [roundTrip, setRoundTrip] = useState<RoundTripReport | null>(null);
+
 
   // Data section toggles
   const [sections, setSections] = useState({
