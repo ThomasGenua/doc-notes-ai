@@ -26,6 +26,7 @@ import {
   Link2Off
 } from "lucide-react";
 import { parseERA835, generateSampleERA835, ERA835Payment, ERA835Claim } from "@/utils/era835Parser";
+import { classifyAdjustments, CARC_MAP } from "@/utils/carcCodes";
 
 interface MatchedClaim extends ERA835Claim {
   matchedClaimId?: string;
@@ -147,9 +148,34 @@ export function ERAImportView() {
 
     try {
       let posted = 0;
+      let patientBillsCreated = 0;
+
+      // Record the batch first
+      const { data: batchRow } = await supabase
+        .from('era_batches')
+        .insert({
+          physician_id: user.id,
+          file_name: fileName,
+          payer_name: parsedData.payerName,
+          trace_number: parsedData.traceNumber,
+          payment_date: parsedData.paymentDate || new Date().toISOString().split('T')[0],
+          payment_amount: parsedData.paymentAmount,
+          claims_total: matchedClaims.length,
+          claims_matched: matchedOnly.length,
+          raw_summary: { check: parsedData.checkEftNumber, payee: parsedData.payeeName },
+        })
+        .select('id')
+        .single();
+
+      // Fetch patient_ids for matched claims so we can auto-bill responsibility
+      const matchedClaimIds = matchedOnly.map(c => c.matchedClaimId!);
+      const { data: claimsForPatients } = await supabase
+        .from('claims')
+        .select('id, patient_id')
+        .in('id', matchedClaimIds);
+      const patientByClaim = new Map(claimsForPatients?.map(c => [c.id, c.patient_id]) || []);
 
       for (const claim of matchedOnly) {
-        // Insert payment record
         const { error: paymentError } = await supabase
           .from('claim_payments')
           .insert({
@@ -167,19 +193,22 @@ export function ERAImportView() {
           continue;
         }
 
-        // Update claim status and totals
+        // Classify denial/adjustments via CARC map
+        const classification = classifyAdjustments(claim.adjustments);
         const newStatus = claim.status === 'denied' ? 'denied' : claim.paidAmount > 0 ? 'paid' : 'pending';
-        
-        const eraDataJson = JSON.stringify({
+
+        const eraDataJson = {
           traceNumber: parsedData.traceNumber,
           paymentDate: parsedData.paymentDate,
+          batchId: batchRow?.id,
+          classification,
           adjustments: claim.adjustments.map(a => ({
             groupCode: a.groupCode,
             reasonCode: a.reasonCode,
             amount: a.amount,
-            description: a.description || null,
+            description: a.description || CARC_MAP[a.reasonCode]?.description || null,
           })),
-        });
+        };
 
         await supabase
           .from('claims')
@@ -187,20 +216,39 @@ export function ERAImportView() {
             status: newStatus,
             total_paid: claim.paidAmount,
             patient_responsibility: claim.patientResponsibility,
-            era_data: JSON.parse(eraDataJson),
-            denial_reason: claim.denialReason,
+            era_data: eraDataJson,
+            denial_reason: claim.denialReason || classification.description,
+            denial_code: classification.primaryCode,
+            suggested_action: classification.action,
           })
           .eq('id', claim.matchedClaimId!);
+
+        // Auto-create patient bill for outstanding responsibility
+        const patientId = patientByClaim.get(claim.matchedClaimId!);
+        if (patientId && claim.patientResponsibility > 0) {
+          const { error: billErr } = await supabase.from('patient_payments').insert({
+            physician_id: user.id,
+            patient_id: patientId,
+            amount: claim.patientResponsibility,
+            payment_type: 'patient_responsibility',
+            payment_date: parsedData.paymentDate || new Date().toISOString().split('T')[0],
+            notes: `Auto-billed from ERA ${parsedData.traceNumber} (${parsedData.payerName})`,
+          });
+          if (!billErr) patientBillsCreated++;
+        }
 
         posted++;
       }
 
+      if (batchRow?.id) {
+        await supabase.from('era_batches').update({ claims_posted: posted }).eq('id', batchRow.id);
+      }
+
       toast({
         title: "Payments Posted",
-        description: `Successfully posted ${posted} of ${matchedOnly.length} payments`,
+        description: `Posted ${posted}/${matchedOnly.length} payments · Created ${patientBillsCreated} patient bill(s)`,
       });
 
-      // Reset state
       setParsedData(null);
       setMatchedClaims([]);
       setFileName('');

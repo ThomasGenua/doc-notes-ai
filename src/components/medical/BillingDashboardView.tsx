@@ -29,6 +29,7 @@ import {
   LineChart,
   Line,
 } from "recharts";
+import { ClaimScrubTrendCard } from "./ClaimScrubTrendCard";
 
 interface BillingStats {
   totalRevenue: number;

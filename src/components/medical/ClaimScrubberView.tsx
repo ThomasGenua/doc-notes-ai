@@ -70,8 +70,10 @@ export function ClaimScrubberView() {
     }
 
     const patientIds = [...new Set(claimsData.filter(c => c.patient_id).map(c => c.patient_id!))];
-    const { data: insuranceData } = await supabase.from("patient_insurance").select("*")
-      .eq("physician_id", user.id).in("patient_id", patientIds);
+    const [{ data: insuranceData }, { data: patientsData }] = await Promise.all([
+      supabase.from("patient_insurance").select("*").eq("physician_id", user.id).in("patient_id", patientIds),
+      supabase.from("patients").select("id, gender, date_of_birth").eq("physician_id", user.id).in("id", patientIds),
+    ]);
 
     const insuranceMap = new Map<string, any[]>();
     insuranceData?.forEach(ins => {
@@ -79,18 +81,41 @@ export function ClaimScrubberView() {
       list.push(ins);
       insuranceMap.set(ins.patient_id, list);
     });
+    const patientMap = new Map(patientsData?.map(p => [p.id, p]) || []);
 
+    // ---------- Validation helpers ----------
+    const isValidNpi = (npi: string): boolean => {
+      if (!/^\d{10}$/.test(npi)) return false;
+      // Luhn check with NPI prefix '80840'
+      const digits = ("80840" + npi).split("").map(Number);
+      let sum = 0;
+      for (let i = digits.length - 1, alt = true; i >= 0; i--, alt = !alt) {
+        let d = digits[i];
+        if (alt) { d *= 2; if (d > 9) d -= 9; }
+        sum += d;
+      }
+      return sum % 10 === 0;
+    };
+    const INPATIENT_POS = ["21", "51", "61"];
+    const OFFICE_ONLY_CPT = /^9921[1-5]$/;
+    const J_CODE = /^J\d{4}$/;
+    const BILATERAL_ELIGIBLE = new Set(["29827", "27447", "27130", "19318"]); // sample list
+    const PEDIATRIC_CPT = new Set(["99381", "99382", "99391", "99392"]);
+    const ageYears = (dob?: string) => dob ? Math.floor((Date.now() - new Date(dob).getTime()) / (365.25 * 86400000)) : null;
+
+    const scrubAt = new Date().toISOString();
     const results: ClaimWithIssues[] = claimsData.map(claim => {
       const issues: string[] = [];
+      const claimData = (claim.claim_data || {}) as any;
+      const patient = claim.patient_id ? patientMap.get(claim.patient_id) : null;
+      const age = ageYears(patient?.date_of_birth);
 
-      // Check for missing patient info
+      // Core required fields
       if (!claim.patient_id) issues.push("Missing patient ID linkage");
       if (!claim.payer_name && !claim.insurance_id) issues.push("Missing payer/insurance information");
-
-      // Check for missing billing amount
       if (!claim.total_billed || claim.total_billed <= 0) issues.push("Invalid or missing billed amount");
 
-      // Check insurance
+      // Insurance
       if (claim.patient_id) {
         const patientIns = insuranceMap.get(claim.patient_id);
         if (!patientIns || patientIns.length === 0) issues.push("Patient has no insurance on file");
@@ -101,22 +126,62 @@ export function ClaimScrubberView() {
         }
       }
 
-      // Check for missing claim data
-      const claimData = claim.claim_data as any;
-      if (claimData) {
-        if (!claimData.diagnosis_codes || claimData.diagnosis_codes.length === 0) issues.push("Missing diagnosis codes (ICD-10)");
-        if (!claimData.service_lines || claimData.service_lines.length === 0) issues.push("Missing service lines (CPT codes)");
-        if (claimData.service_lines) {
-          claimData.service_lines.forEach((line: any, idx: number) => {
-            if (!line.cpt_code) issues.push(`Service line ${idx + 1}: Missing CPT code`);
-            if (!line.place_of_service) issues.push(`Service line ${idx + 1}: Missing place of service`);
-          });
-        }
-      } else {
-        issues.push("No claim detail data attached");
+      // Rendering NPI
+      const renderingNpi = claimData.rendering_npi || claimData.provider_npi;
+      if (renderingNpi && !isValidNpi(String(renderingNpi))) {
+        issues.push(`Invalid rendering NPI format/checksum: ${renderingNpi}`);
       }
 
-      // Check for duplicate
+      // Timely filing warning
+      const ageDays = (Date.now() - new Date(claim.service_date).getTime()) / 86400000;
+      if (ageDays > 90) issues.push(`Timely filing risk — service is ${Math.floor(ageDays)} days old`);
+
+      // Diagnosis & service lines
+      const dxList: string[] = claimData.diagnosis_codes || [];
+      if (!dxList || dxList.length === 0) issues.push("Missing diagnosis codes (ICD-10)");
+      if (!claimData.service_lines || claimData.service_lines.length === 0) {
+        issues.push("Missing service lines (CPT codes)");
+      } else {
+        claimData.service_lines.forEach((line: any, idx: number) => {
+          const label = `Service line ${idx + 1}`;
+          if (!line.cpt_code) issues.push(`${label}: Missing CPT code`);
+          if (!line.place_of_service) issues.push(`${label}: Missing place of service`);
+
+          // DX pointers
+          const ptrs = line.dx_pointers || line.diagnosis_pointers;
+          if (dxList.length > 0 && (!ptrs || ptrs.length === 0)) {
+            issues.push(`${label}: No diagnosis pointer linked`);
+          }
+
+          // J-code requires NDC
+          if (line.cpt_code && J_CODE.test(line.cpt_code) && !line.ndc) {
+            issues.push(`${label}: J-code ${line.cpt_code} requires NDC`);
+          }
+
+          // POS vs CPT
+          if (line.cpt_code && OFFICE_ONLY_CPT.test(line.cpt_code) && INPATIENT_POS.includes(String(line.place_of_service))) {
+            issues.push(`${label}: Office E/M code ${line.cpt_code} invalid with inpatient POS ${line.place_of_service}`);
+          }
+
+          // Modifier 50 sanity
+          const mods: string[] = line.modifiers || [];
+          if (mods.includes("50") && line.cpt_code && !BILATERAL_ELIGIBLE.has(line.cpt_code)) {
+            issues.push(`${label}: Modifier 50 (bilateral) not typical for ${line.cpt_code}`);
+          }
+          // X{EPSU} ↔ 59 conflict
+          const xMods = mods.filter(m => ["XE", "XS", "XP", "XU"].includes(m));
+          if (mods.includes("59") && xMods.length > 0) {
+            issues.push(`${label}: Modifier 59 conflicts with ${xMods.join(",")} — use one or the other`);
+          }
+
+          // Pediatric CPT vs age
+          if (line.cpt_code && PEDIATRIC_CPT.has(line.cpt_code) && age != null && age >= 18) {
+            issues.push(`${label}: Pediatric CPT ${line.cpt_code} on adult patient (age ${age})`);
+          }
+        });
+      }
+
+      // Duplicate detection
       const duplicates = claimsData.filter(c =>
         c.id !== claim.id && c.patient_id === claim.patient_id &&
         c.service_date === claim.service_date && c.total_billed === claim.total_billed
@@ -134,6 +199,22 @@ export function ClaimScrubberView() {
     setClaims(results);
     setScrubbed(true);
     setLoading(false);
+
+    // Persist results + update claim flags
+    const scrubRows = results.map(r => ({
+      physician_id: user.id,
+      claim_id: r.id,
+      passed: r.passed,
+      severity: r.passed ? "info" : "error",
+      issues: r.issues,
+      scrubbed_at: scrubAt,
+    }));
+    if (scrubRows.length > 0) {
+      await supabase.from("claim_scrub_results").insert(scrubRows);
+      await Promise.all(results.map(r =>
+        supabase.from("claims").update({ scrub_passed: r.passed }).eq("id", r.id)
+      ));
+    }
 
     const passCount = results.filter(r => r.passed).length;
     toast.success(`Scrub complete: ${passCount}/${results.length} claims passed`);
