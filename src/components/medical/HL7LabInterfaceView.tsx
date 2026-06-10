@@ -105,6 +105,36 @@ export function HL7LabInterfaceView() {
         </Card>
 
         <div className="space-y-6">
+          {ack && (
+            <Card>
+              <CardHeader>
+                <div className="flex items-center justify-between">
+                  <CardTitle className="flex items-center gap-2">
+                    HL7 ACK
+                    <Badge variant={ack.result.ackCode === "AA" ? "default" : ack.result.ackCode === "AE" ? "secondary" : "destructive"}>
+                      {ack.result.ackCode}
+                    </Badge>
+                  </CardTitle>
+                  <Button variant="ghost" size="sm" onClick={() => { navigator.clipboard.writeText(ack.text); toast.success("ACK copied"); }}>
+                    <Copy className="w-3 h-3 mr-1" />Copy
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {ack.result.issues.length > 0 && (
+                  <ul className="text-xs space-y-1">
+                    {ack.result.issues.map((iss, i) => (
+                      <li key={i} className={iss.severity === "error" ? "text-destructive" : "text-muted-foreground"}>
+                        [{iss.severity}] {iss.segment}{iss.field ? `-${iss.field}` : ""}: {iss.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <pre className="text-xs bg-muted p-2 rounded font-mono overflow-x-auto whitespace-pre-wrap">{ack.text}</pre>
+              </CardContent>
+            </Card>
+          )}
+
           {parsed && (
             <Card>
               <CardHeader><CardTitle>Parsed Results</CardTitle></CardHeader>
