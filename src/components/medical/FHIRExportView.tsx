@@ -13,7 +13,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 import { exportPatientToFHIR, downloadFHIRBundle, generateCCDA, downloadCCDA } from '@/utils/fhirExport';
 import { compareRoundTrip, type RoundTripReport } from '@/utils/ccdaRoundTrip';
-import { Patient, Prescription, PatientNote, Problem, LabResult, Vitals, Immunization } from '@/types/medical';
+import { Patient, Prescription, Problem, LabResult, Vitals, Immunization } from '@/types/medical';
 
 export function FHIRExportView() {
   const { user } = useAuth();
