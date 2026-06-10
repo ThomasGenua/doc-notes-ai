@@ -304,4 +304,5 @@ export type ViewType =
   | 'ccda-import'
   | 'pdf-templates'
   | 'ai-observability'
-  | 'break-glass';
+  | 'break-glass'
+  | 'denial-workqueue';

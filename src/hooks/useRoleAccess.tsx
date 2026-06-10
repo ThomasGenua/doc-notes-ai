@@ -85,6 +85,7 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "security-settings": ["admin_settings"],
   "audit-log": ["view_audit_log"],
   "break-glass": ["view_audit_log"],
+  "denial-workqueue": ["manage_billing"],
   settings: [],
   "growth-charts": ["view_vitals"],
   "check-in-kiosk": ["view_appointments"],

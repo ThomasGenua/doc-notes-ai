@@ -29,6 +29,7 @@ import {
   LineChart,
   Line,
 } from "recharts";
+import { ClaimScrubTrendCard } from "./ClaimScrubTrendCard";
 
 interface BillingStats {
   totalRevenue: number;
@@ -213,6 +214,12 @@ export function BillingDashboardView() {
           </CardContent>
         </Card>
       </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+        <ClaimScrubTrendCard />
+      </div>
+
+
 
       <Tabs defaultValue="revenue" className="flex-1">
         <TabsList>

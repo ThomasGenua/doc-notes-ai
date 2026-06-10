@@ -45,6 +45,7 @@ const ImmunizationFormView = lazy(() => import("@/components/medical/Immunizatio
 const AnalyticsView = lazy(() => import("@/components/medical/AnalyticsView").then(m => ({ default: m.AnalyticsView })));
 const AuditLogView = lazy(() => import("@/components/medical/AuditLogView").then(m => ({ default: m.AuditLogView })));
 const BreakGlassAccessView = lazy(() => import("@/components/medical/BreakGlassAccessView").then(m => ({ default: m.BreakGlassAccessView })));
+const DenialWorkqueueView = lazy(() => import("@/components/medical/DenialWorkqueueView").then(m => ({ default: m.DenialWorkqueueView })));
 const TemplateManagementView = lazy(() => import("@/components/medical/TemplateManagementView").then(m => ({ default: m.TemplateManagementView })));
 const WaitlistView = lazy(() => import("@/components/medical/WaitlistView").then(m => ({ default: m.WaitlistView })));
 const PortalMessagesView = lazy(() => import("@/components/medical/PortalMessagesView"));
@@ -700,6 +701,7 @@ export default function Index() {
           {currentView === "fhir-export" && <FHIRExportView />}
           {currentView === "referral-tracking" && <ReferralTrackingView />}
           {currentView === "claim-scrubber" && <ClaimScrubberView />}
+          {currentView === "denial-workqueue" && <DenialWorkqueueView />}
           {currentView === "care-plans" && <CarePlanBuilderView />}
           {currentView === "mips-dashboard" && <MIPSDashboardView />}
           {currentView === "incident-reports" && <IncidentReportingView />}

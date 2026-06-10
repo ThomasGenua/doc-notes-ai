@@ -163,6 +163,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "fhir-export" as ViewType, label: "FHIR Export", icon: Share2 },
     { id: "referral-tracking" as ViewType, label: "Referral Tracking", icon: FileSignature },
     { id: "claim-scrubber" as ViewType, label: "Claim Scrubber", icon: Shield },
+    { id: "denial-workqueue" as ViewType, label: "Denial Workqueue", icon: AlertTriangle },
     { id: "care-plans" as ViewType, label: "Care Plans", icon: Activity },
     { id: "mips-dashboard" as ViewType, label: "MIPS Dashboard", icon: BarChart3 },
     { id: "incident-reports" as ViewType, label: "Incident Reports", icon: AlertTriangle },
