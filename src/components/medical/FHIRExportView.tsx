@@ -180,6 +180,37 @@ export function FHIRExportView() {
     setLoading(false);
   };
 
+  const handleRoundTrip = async () => {
+    if (!selectedPatientId) { toast.error('Select a patient'); return; }
+    setLoading(true);
+    setRoundTrip(null);
+    try {
+      const patientRaw = patients.find(p => p.id === selectedPatientId);
+      if (!patientRaw) throw new Error('Patient not found');
+      const patient = mapPatient(patientRaw);
+      const data = await fetchPatientData();
+      if (!data) throw new Error('Failed to fetch data');
+      const xml = generateCCDA(patient, data.prescriptions, data.problems, data.labs, data.immunizations);
+      const report = compareRoundTrip({
+        patient: {
+          firstName: patient.firstName, lastName: patient.lastName,
+          dob: patient.dateOfBirth ? patient.dateOfBirth.toISOString().substring(0, 10) : '',
+          gender: patient.gender,
+        },
+        problems: data.problems.map(p => ({ name: p.problemName, code: p.icdCode })),
+        medications: data.prescriptions.map(m => ({ name: m.medicationName })),
+        allergies: (patient.allergies || []).map(a => ({ substance: a })),
+        immunizations: data.immunizations.map(i => ({ vaccine: i.vaccineName })),
+        labResults: data.labs.map(l => ({ testName: l.testName, value: l.value?.toString(), unit: l.unit })),
+      }, xml);
+      setRoundTrip(report);
+      toast.success(`Round-trip fidelity: ${report.fidelityScore}%`);
+    } catch (err) {
+      toast.error('Round-trip validation failed');
+    }
+    setLoading(false);
+  };
+
   const selectedPatient = patients.find(p => p.id === selectedPatientId);
 
   return (
