@@ -651,6 +651,39 @@ export type Database = {
           },
         ]
       }
+      claim_scrub_results: {
+        Row: {
+          claim_id: string
+          created_at: string
+          id: string
+          issues: Json
+          passed: boolean
+          physician_id: string
+          scrubbed_at: string
+          severity: string
+        }
+        Insert: {
+          claim_id: string
+          created_at?: string
+          id?: string
+          issues?: Json
+          passed: boolean
+          physician_id: string
+          scrubbed_at?: string
+          severity?: string
+        }
+        Update: {
+          claim_id?: string
+          created_at?: string
+          id?: string
+          issues?: Json
+          passed?: boolean
+          physician_id?: string
+          scrubbed_at?: string
+          severity?: string
+        }
+        Relationships: []
+      }
       claims: {
         Row: {
           appeal_notes: string | null
@@ -669,9 +702,11 @@ export type Database = {
           patient_responsibility: number | null
           payer_name: string | null
           physician_id: string
+          scrub_passed: boolean | null
           service_date: string
           status: string
           submitted_at: string | null
+          suggested_action: string | null
           superbill_id: string | null
           total_allowed: number | null
           total_billed: number
@@ -695,9 +730,11 @@ export type Database = {
           patient_responsibility?: number | null
           payer_name?: string | null
           physician_id: string
+          scrub_passed?: boolean | null
           service_date: string
           status?: string
           submitted_at?: string | null
+          suggested_action?: string | null
           superbill_id?: string | null
           total_allowed?: number | null
           total_billed?: number
@@ -721,9 +758,11 @@ export type Database = {
           patient_responsibility?: number | null
           payer_name?: string | null
           physician_id?: string
+          scrub_passed?: boolean | null
           service_date?: string
           status?: string
           submitted_at?: string | null
+          suggested_action?: string | null
           superbill_id?: string | null
           total_allowed?: number | null
           total_billed?: number
@@ -1024,6 +1063,51 @@ export type Database = {
           physician_id?: string
           recorded_date?: string
           updated_at?: string
+        }
+        Relationships: []
+      }
+      era_batches: {
+        Row: {
+          claims_matched: number
+          claims_posted: number
+          claims_total: number
+          created_at: string
+          file_name: string | null
+          id: string
+          payer_name: string | null
+          payment_amount: number
+          payment_date: string | null
+          physician_id: string
+          raw_summary: Json | null
+          trace_number: string | null
+        }
+        Insert: {
+          claims_matched?: number
+          claims_posted?: number
+          claims_total?: number
+          created_at?: string
+          file_name?: string | null
+          id?: string
+          payer_name?: string | null
+          payment_amount?: number
+          payment_date?: string | null
+          physician_id: string
+          raw_summary?: Json | null
+          trace_number?: string | null
+        }
+        Update: {
+          claims_matched?: number
+          claims_posted?: number
+          claims_total?: number
+          created_at?: string
+          file_name?: string | null
+          id?: string
+          payer_name?: string | null
+          payment_amount?: number
+          payment_date?: string | null
+          physician_id?: string
+          raw_summary?: Json | null
+          trace_number?: string | null
         }
         Relationships: []
       }
