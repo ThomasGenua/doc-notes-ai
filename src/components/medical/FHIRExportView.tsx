@@ -285,8 +285,43 @@ export function FHIRExportView() {
                     Download C-CDA XML
                   </Button>
                 </div>
+                <div className="border-t pt-2 mt-2">
+                  <Button className="w-full justify-start" variant="secondary" onClick={handleRoundTrip} disabled={!selectedPatientId || loading}>
+                    <ShieldCheck className="h-4 w-4 mr-2" /> Validate C-CDA Round-Trip
+                  </Button>
+                </div>
               </CardContent>
             </Card>
+
+            {roundTrip && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-lg flex items-center justify-between">
+                    Round-Trip Report
+                    <Badge variant={roundTrip.fidelityScore >= 90 ? 'default' : roundTrip.fidelityScore >= 70 ? 'secondary' : 'destructive'}>
+                      {roundTrip.fidelityScore}%
+                    </Badge>
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    {roundTrip.matches} match · {roundTrip.mismatches} mismatch · {roundTrip.missing} missing
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-1 max-h-64 overflow-auto text-xs">
+                    {roundTrip.diffs.filter(d => d.status !== 'match').map((d, i) => (
+                      <div key={i} className="border-l-2 border-destructive pl-2">
+                        <div className="font-mono text-foreground">{d.field}</div>
+                        <div className="text-muted-foreground">expected: {d.expected || '—'}</div>
+                        <div className="text-destructive">actual: {d.actual || '(missing)'}</div>
+                      </div>
+                    ))}
+                    {roundTrip.diffs.every(d => d.status === 'match') && (
+                      <p className="text-muted-foreground">All checked fields round-tripped successfully.</p>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
           </div>
 
           {/* Preview */}
