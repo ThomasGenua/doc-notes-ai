@@ -15,6 +15,7 @@ import { printContent } from "@/utils/printUtils";
 import { CLINICAL_PDF_TEMPLATES, ClinicalNotePdfFormat, PdfExportRecord, generateClinicalNotePdf } from "@/utils/pdfGenerator";
 import { NoteToTaskDialog } from "./NoteToTaskDialog";
 import { TreatmentSuggestionsWidget } from "./TreatmentSuggestionsWidget";
+import { NotePresenceIndicator } from "./NotePresenceIndicator";
 import { AICodingSuggestionsWidget } from "./AICodingSuggestionsWidget";
 import {
   DropdownMenu,
@@ -376,6 +377,9 @@ ${formData.notes}`
           <h1 className="text-xl font-semibold text-foreground">
             {isNew ? "New Patient Note" : "Edit Note"}
           </h1>
+          {note?.id && !isNew && (
+            <NotePresenceIndicator noteId={note.id} isEditing={true} />
+          )}
         </div>
         <div className="flex items-center gap-2">
           <DropdownMenu>
