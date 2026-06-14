@@ -307,4 +307,6 @@ export type ViewType =
   | 'break-glass'
   | 'denial-workqueue'
   | 'fhir-subscriptions'
-  | 'client-observability';
+  | 'client-observability'
+  | 'letter-templates'
+  | 'ocr-chart-import';
