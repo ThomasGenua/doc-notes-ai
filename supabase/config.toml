@@ -41,3 +41,6 @@ verify_jwt = false
 
 [functions.clinical-decision-support]
 verify_jwt = false
+
+[functions.ocr-chart-import]
+verify_jwt = false

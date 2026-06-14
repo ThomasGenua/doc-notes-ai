@@ -116,6 +116,8 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "ccda-import": ["view_patients"],
   "fhir-subscriptions": ["view_reports"],
   "client-observability": ["view_reports"],
+  "letter-templates": ["view_patients"],
+  "ocr-chart-import": ["view_patients"],
 };
 
 export function useRoleAccess(): RoleAccess {

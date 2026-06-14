@@ -13,6 +13,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import { PharmacySearch, PharmacyDisplay, Pharmacy } from './PharmacySearch';
 import { PatientSafetyPanel } from './PatientSafetyPanel';
+import { DrugInteractionScanPanel } from './DrugInteractionScanPanel';
 import type { SafetyFinding } from '@/utils/doseSafety';
 
 interface PrescriptionFormViewProps {
@@ -407,6 +408,12 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
             dosage={formData.dosage}
             frequency={formData.frequency}
             onFindingsChange={setSafetyFindings}
+          />
+
+          {/* AI-powered drug-drug interaction scan against patient's current med list */}
+          <DrugInteractionScanPanel
+            existingMedications={selectedPatient?.currentMedications ?? []}
+            proposedMedication={formData.medicationName}
           />
 
           {criticalFindings.length > 0 && (

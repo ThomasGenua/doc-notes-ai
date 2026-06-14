@@ -124,6 +124,8 @@ const CCDAImportView = lazy(() => import("@/components/medical/CCDAImportView").
 const FHIRSubscriptionsView = lazy(() => import("@/components/medical/FHIRSubscriptionsView").then(m => ({ default: m.FHIRSubscriptionsView })));
 const AIObservabilityView = lazy(() => import("@/components/medical/AIObservabilityView").then(m => ({ default: m.AIObservabilityView })));
 const ClientObservabilityView = lazy(() => import("@/components/medical/ClientObservabilityView").then(m => ({ default: m.ClientObservabilityView })));
+const LetterTemplatesView = lazy(() => import("@/components/medical/LetterTemplatesView").then(m => ({ default: m.LetterTemplatesView })));
+const OCRChartImportView = lazy(() => import("@/components/medical/OCRChartImportView").then(m => ({ default: m.OCRChartImportView })));
 
 function ViewLoader() {
   return (
@@ -725,6 +727,8 @@ export default function Index() {
           {currentView === "fhir-subscriptions" && <FHIRSubscriptionsView />}
           {currentView === "ai-observability" && <AIObservabilityView />}
           {currentView === "client-observability" && <ClientObservabilityView />}
+          {currentView === "letter-templates" && <LetterTemplatesView />}
+          {currentView === "ocr-chart-import" && <OCRChartImportView />}
         </Suspense>
       </main>
       <Suspense fallback={null}>
