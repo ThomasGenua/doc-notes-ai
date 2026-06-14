@@ -12,6 +12,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import { PharmacySearch, PharmacyDisplay, Pharmacy } from './PharmacySearch';
+import { PatientSafetyPanel } from './PatientSafetyPanel';
+import type { SafetyFinding } from '@/utils/doseSafety';
 
 interface PrescriptionFormViewProps {
   onBack: () => void;
@@ -73,6 +75,11 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
   const [selectedPatientAllergies, setSelectedPatientAllergies] = useState<string[]>([]);
   const [selectedPharmacy, setSelectedPharmacy] = useState<Pharmacy | null>(null);
   const [showPharmacySearch, setShowPharmacySearch] = useState(false);
+  const [safetyFindings, setSafetyFindings] = useState<SafetyFinding[]>([]);
+  const [safetyAck, setSafetyAck] = useState(false);
+  const selectedPatient = patients.find(p => p.id === formData.patientId) || null;
+  const criticalFindings = safetyFindings.filter(f => f.severity === 'critical');
+
 
   // Check for drug-allergy interactions
   const checkDrugAllergyInteraction = (medication: string, allergies: string[]): string | null => {
@@ -169,6 +176,16 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
       return;
     }
 
+    // Require acknowledgment for any critical safety findings
+    if (criticalFindings.length > 0 && !safetyAck) {
+      toast({
+        title: 'Safety Acknowledgment Required',
+        description: `${criticalFindings.length} critical safety alert(s) must be acknowledged.`,
+        variant: 'destructive',
+      });
+      return;
+    }
+
     const prescriptionData = {
       physician_id: user.id,
       patient_id: formData.patientId || null,
@@ -212,6 +229,25 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
         description: `${formData.medicationName} prescribed despite allergy. Physician acknowledged risk.`,
       });
     }
+
+    // Log each safety finding to cds_rule_fires (override audit trail)
+    if (safetyFindings.length > 0 && formData.patientId) {
+      const fires = safetyFindings.map(f => ({
+        physician_id: user.id,
+        patient_id: formData.patientId,
+        rule_id: f.ruleId,
+        rule_title: f.title,
+        severity: f.severity,
+        status: f.severity === 'critical' ? 'overridden' : 'fired',
+        dismissed_reason: f.severity === 'critical'
+          ? `Prescriber acknowledged ${f.category} risk for ${formData.medicationName}`
+          : null,
+        dismissed_by: f.severity === 'critical' ? user.id : null,
+        dismissed_at: f.severity === 'critical' ? new Date().toISOString() : null,
+      }));
+      await supabase.from('cds_rule_fires').insert(fires);
+    }
+
 
     toast({ title: 'Prescription Created', description: `${formData.medicationName} prescribed for ${formData.patientName}.` });
     onBack();
@@ -364,7 +400,30 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
             </div>
           </div>
 
+          {/* Patient Safety Checks (dose, age, pregnancy, renal, duplicate therapy) */}
+          <PatientSafetyPanel
+            patient={selectedPatient}
+            medicationName={formData.medicationName}
+            dosage={formData.dosage}
+            frequency={formData.frequency}
+            onFindingsChange={setSafetyFindings}
+          />
+
+          {criticalFindings.length > 0 && (
+            <div className="bg-destructive/10 border border-destructive rounded-xl p-4 flex items-center gap-3">
+              <Checkbox
+                id="safety-ack"
+                checked={safetyAck}
+                onCheckedChange={(c) => setSafetyAck(c as boolean)}
+              />
+              <label htmlFor="safety-ack" className="text-sm text-foreground cursor-pointer">
+                I acknowledge {criticalFindings.length} critical safety alert{criticalFindings.length === 1 ? '' : 's'} and wish to proceed.
+              </label>
+            </div>
+          )}
+
           {/* Allergy Warning */}
+
           {allergyWarning && (
             <div className="bg-destructive border border-destructive rounded-xl p-6 space-y-3">
               <div className="flex items-center gap-3">
