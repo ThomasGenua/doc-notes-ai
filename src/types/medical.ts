@@ -306,4 +306,5 @@ export type ViewType =
   | 'ai-observability'
   | 'break-glass'
   | 'denial-workqueue'
-  | 'fhir-subscriptions';
+  | 'fhir-subscriptions'
+  | 'client-observability';

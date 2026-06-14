@@ -123,6 +123,7 @@ const HL7LabInterfaceView = lazy(() => import("@/components/medical/HL7LabInterf
 const CCDAImportView = lazy(() => import("@/components/medical/CCDAImportView").then(m => ({ default: m.CCDAImportView })));
 const FHIRSubscriptionsView = lazy(() => import("@/components/medical/FHIRSubscriptionsView").then(m => ({ default: m.FHIRSubscriptionsView })));
 const AIObservabilityView = lazy(() => import("@/components/medical/AIObservabilityView").then(m => ({ default: m.AIObservabilityView })));
+const ClientObservabilityView = lazy(() => import("@/components/medical/ClientObservabilityView").then(m => ({ default: m.ClientObservabilityView })));
 
 function ViewLoader() {
   return (
@@ -723,6 +724,7 @@ export default function Index() {
           {currentView === "ccda-import" && <CCDAImportView />}
           {currentView === "fhir-subscriptions" && <FHIRSubscriptionsView />}
           {currentView === "ai-observability" && <AIObservabilityView />}
+          {currentView === "client-observability" && <ClientObservabilityView />}
         </Suspense>
       </main>
       <Suspense fallback={null}>

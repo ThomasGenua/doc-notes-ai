@@ -115,6 +115,7 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "hl7-lab-interface": ["view_labs"],
   "ccda-import": ["view_patients"],
   "fhir-subscriptions": ["view_reports"],
+  "client-observability": ["view_reports"],
 };
 
 export function useRoleAccess(): RoleAccess {
