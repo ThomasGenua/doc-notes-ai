@@ -1,0 +1,109 @@
+import { useEffect, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
+import { Badge } from "@/components/ui/badge";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { Users, AlertTriangle } from "lucide-react";
+
+interface PresenceState {
+  user_id: string;
+  email?: string;
+  editing: boolean;
+  online_at: string;
+}
+
+interface Props {
+  noteId: string;
+  isEditing?: boolean;
+}
+
+/**
+ * Live presence indicator for a SOAP note. Uses Supabase Realtime presence
+ * to show which other clinicians have the same note open and warns if
+ * another user is actively editing concurrently.
+ */
+export function NotePresenceIndicator({ noteId, isEditing = false }: Props) {
+  const { user } = useAuth();
+  const [others, setOthers] = useState<PresenceState[]>([]);
+
+  useEffect(() => {
+    if (!user || !noteId) return;
+    const channel = supabase.channel(`note:${noteId}`, {
+      config: { presence: { key: user.id } },
+    });
+
+    channel
+      .on("presence", { event: "sync" }, () => {
+        const state = channel.presenceState<PresenceState>();
+        const all = Object.values(state).flat() as PresenceState[];
+        setOthers(all.filter((p) => p.user_id !== user.id));
+      })
+      .subscribe(async (status) => {
+        if (status === "SUBSCRIBED") {
+          await channel.track({
+            user_id: user.id,
+            email: user.email,
+            editing: isEditing,
+            online_at: new Date().toISOString(),
+          });
+        }
+      });
+
+    return () => {
+      channel.unsubscribe();
+    };
+  }, [noteId, user, isEditing]);
+
+  // Update editing flag when it changes
+  useEffect(() => {
+    if (!user || !noteId) return;
+    const ch = supabase.getChannels().find((c) => c.topic === `realtime:note:${noteId}`);
+    ch?.track({
+      user_id: user.id,
+      email: user.email,
+      editing: isEditing,
+      online_at: new Date().toISOString(),
+    });
+  }, [isEditing, noteId, user]);
+
+  if (others.length === 0) return null;
+  const editors = others.filter((o) => o.editing);
+
+  return (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Badge
+            variant={editors.length > 0 ? "destructive" : "secondary"}
+            className="gap-1"
+          >
+            {editors.length > 0 ? (
+              <AlertTriangle className="w-3 h-3" />
+            ) : (
+              <Users className="w-3 h-3" />
+            )}
+            {others.length} viewing
+            {editors.length > 0 ? ` · ${editors.length} editing` : ""}
+          </Badge>
+        </TooltipTrigger>
+        <TooltipContent>
+          <div className="text-xs space-y-1">
+            {others.map((o) => (
+              <div key={o.user_id}>
+                {o.email || o.user_id.slice(0, 8)}
+                {o.editing && (
+                  <span className="ml-1 text-destructive">(editing)</span>
+                )}
+              </div>
+            ))}
+          </div>
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
