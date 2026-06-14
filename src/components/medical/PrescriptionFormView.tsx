@@ -12,6 +12,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import { PharmacySearch, PharmacyDisplay, Pharmacy } from './PharmacySearch';
+import { PatientSafetyPanel } from './PatientSafetyPanel';
+import type { SafetyFinding } from '@/utils/doseSafety';
 
 interface PrescriptionFormViewProps {
   onBack: () => void;
@@ -73,6 +75,11 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
   const [selectedPatientAllergies, setSelectedPatientAllergies] = useState<string[]>([]);
   const [selectedPharmacy, setSelectedPharmacy] = useState<Pharmacy | null>(null);
   const [showPharmacySearch, setShowPharmacySearch] = useState(false);
+  const [safetyFindings, setSafetyFindings] = useState<SafetyFinding[]>([]);
+  const [safetyAck, setSafetyAck] = useState(false);
+  const selectedPatient = patients.find(p => p.id === formData.patientId) || null;
+  const criticalFindings = safetyFindings.filter(f => f.severity === 'critical');
+
 
   // Check for drug-allergy interactions
   const checkDrugAllergyInteraction = (medication: string, allergies: string[]): string | null => {
