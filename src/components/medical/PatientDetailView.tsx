@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { ArrowLeft, Save, Trash2, User, AlertTriangle, Pill, History, Clock, FileDown, Bell, Brain, MessageSquare, CreditCard, Sparkles } from 'lucide-react';
+import { ArrowLeft, Save, Trash2, User, AlertTriangle, Pill, History, Clock, FileDown, Bell, Brain, MessageSquare, CreditCard, Sparkles, Archive } from 'lucide-react';
+import { buildPatientAccessBundle, downloadAccessBundle } from '@/utils/patientAccessExport';
 import { PreChartBriefDialog } from './PreChartBriefDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -285,6 +286,28 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
               <Button variant="outline" onClick={handleExportPdf}>
                 <FileDown className="w-4 h-4 mr-2" />
                 Export PDF
+              </Button>
+              <Button
+                variant="outline"
+                onClick={async () => {
+                  if (!patient) return;
+                  toast({ title: 'Preparing export…', description: 'Compiling full clinical record.' });
+                  const bundle = await buildPatientAccessBundle(patient.id);
+                  downloadAccessBundle(bundle);
+                  await logAction({
+                    action: 'export',
+                    tableName: 'patients',
+                    recordId: patient.id,
+                    patientId: patient.id,
+                    patientName: `${patient.firstName} ${patient.lastName}`,
+                    newValues: { export_type: 'right_of_access_bundle' },
+                  });
+                  toast({ title: 'Record exported', description: 'JSON + Markdown bundle downloaded.' });
+                }}
+                title="HIPAA §164.524 / GDPR Art. 15 right-of-access bundle"
+              >
+                <Archive className="w-4 h-4 mr-2" />
+                Export Full Record
               </Button>
               <Button variant="ghost" size="icon" onClick={handleDelete} className="text-destructive hover:text-destructive">
                 <Trash2 className="w-5 h-5" />
