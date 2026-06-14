@@ -176,6 +176,16 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
       return;
     }
 
+    // Require acknowledgment for any critical safety findings
+    if (criticalFindings.length > 0 && !safetyAck) {
+      toast({
+        title: 'Safety Acknowledgment Required',
+        description: `${criticalFindings.length} critical safety alert(s) must be acknowledged.`,
+        variant: 'destructive',
+      });
+      return;
+    }
+
     const prescriptionData = {
       physician_id: user.id,
       patient_id: formData.patientId || null,
