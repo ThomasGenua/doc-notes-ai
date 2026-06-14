@@ -400,7 +400,30 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
             </div>
           </div>
 
+          {/* Patient Safety Checks (dose, age, pregnancy, renal, duplicate therapy) */}
+          <PatientSafetyPanel
+            patient={selectedPatient}
+            medicationName={formData.medicationName}
+            dosage={formData.dosage}
+            frequency={formData.frequency}
+            onFindingsChange={setSafetyFindings}
+          />
+
+          {criticalFindings.length > 0 && (
+            <div className="bg-destructive/10 border border-destructive rounded-xl p-4 flex items-center gap-3">
+              <Checkbox
+                id="safety-ack"
+                checked={safetyAck}
+                onCheckedChange={(c) => setSafetyAck(c as boolean)}
+              />
+              <label htmlFor="safety-ack" className="text-sm text-foreground cursor-pointer">
+                I acknowledge {criticalFindings.length} critical safety alert{criticalFindings.length === 1 ? '' : 's'} and wish to proceed.
+              </label>
+            </div>
+          )}
+
           {/* Allergy Warning */}
+
           {allergyWarning && (
             <div className="bg-destructive border border-destructive rounded-xl p-6 space-y-3">
               <div className="flex items-center gap-3">
