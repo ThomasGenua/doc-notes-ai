@@ -230,6 +230,25 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
       });
     }
 
+    // Log each safety finding to cds_rule_fires (override audit trail)
+    if (safetyFindings.length > 0 && formData.patientId) {
+      const fires = safetyFindings.map(f => ({
+        physician_id: user.id,
+        patient_id: formData.patientId,
+        rule_id: f.ruleId,
+        rule_title: f.title,
+        severity: f.severity,
+        status: f.severity === 'critical' ? 'overridden' : 'fired',
+        dismissed_reason: f.severity === 'critical'
+          ? `Prescriber acknowledged ${f.category} risk for ${formData.medicationName}`
+          : null,
+        dismissed_by: f.severity === 'critical' ? user.id : null,
+        dismissed_at: f.severity === 'critical' ? new Date().toISOString() : null,
+      }));
+      await supabase.from('cds_rule_fires').insert(fires);
+    }
+
+
     toast({ title: 'Prescription Created', description: `${formData.medicationName} prescribed for ${formData.patientName}.` });
     onBack();
   };
