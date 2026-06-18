@@ -741,6 +741,10 @@ export default function Index() {
           {currentView === "proms" && <PROMsView />}
           {currentView === "no-show-risk" && <NoShowRiskView />}
           {currentView === "clinical-trials" && <ClinicalTrialMatchView />}
+          {currentView === "care-gap-outreach" && <CareGapOutreachView />}
+          {currentView === "education-assignments" && <EducationAssignmentsView />}
+          {currentView === "vaccine-lots" && <VaccineLotTrackerView />}
+          {currentView === "direct-messaging" && <DirectMessagingInboxView />}
         </Suspense>
       </main>
       <Suspense fallback={null}>
