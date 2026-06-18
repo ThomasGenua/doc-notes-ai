@@ -126,6 +126,10 @@ const AIObservabilityView = lazy(() => import("@/components/medical/AIObservabil
 const ClientObservabilityView = lazy(() => import("@/components/medical/ClientObservabilityView").then(m => ({ default: m.ClientObservabilityView })));
 const LetterTemplatesView = lazy(() => import("@/components/medical/LetterTemplatesView").then(m => ({ default: m.LetterTemplatesView })));
 const OCRChartImportView = lazy(() => import("@/components/medical/OCRChartImportView").then(m => ({ default: m.OCRChartImportView })));
+const VideoVisitRoomView = lazy(() => import("@/components/medical/VideoVisitRoomView").then(m => ({ default: m.VideoVisitRoomView })));
+const PROMsView = lazy(() => import("@/components/medical/PROMsView").then(m => ({ default: m.PROMsView })));
+const NoShowRiskView = lazy(() => import("@/components/medical/NoShowRiskView").then(m => ({ default: m.NoShowRiskView })));
+const ClinicalTrialMatchView = lazy(() => import("@/components/medical/ClinicalTrialMatchView").then(m => ({ default: m.ClinicalTrialMatchView })));
 
 function ViewLoader() {
   return (
@@ -729,6 +733,10 @@ export default function Index() {
           {currentView === "client-observability" && <ClientObservabilityView />}
           {currentView === "letter-templates" && <LetterTemplatesView />}
           {currentView === "ocr-chart-import" && <OCRChartImportView />}
+          {currentView === "video-visit-room" && <VideoVisitRoomView />}
+          {currentView === "proms" && <PROMsView />}
+          {currentView === "no-show-risk" && <NoShowRiskView />}
+          {currentView === "clinical-trials" && <ClinicalTrialMatchView />}
         </Suspense>
       </main>
       <Suspense fallback={null}>

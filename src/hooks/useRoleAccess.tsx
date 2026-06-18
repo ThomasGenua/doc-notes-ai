@@ -118,6 +118,10 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "client-observability": ["view_reports"],
   "letter-templates": ["view_patients"],
   "ocr-chart-import": ["view_patients"],
+  "video-visit-room": ["view_telehealth"],
+  "proms": ["view_patients"],
+  "no-show-risk": ["view_appointments"],
+  "clinical-trials": ["view_patients"],
 };
 
 export function useRoleAccess(): RoleAccess {
