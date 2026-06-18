@@ -309,4 +309,8 @@ export type ViewType =
   | 'fhir-subscriptions'
   | 'client-observability'
   | 'letter-templates'
-  | 'ocr-chart-import';
+  | 'ocr-chart-import'
+  | 'video-visit-room'
+  | 'proms'
+  | 'no-show-risk'
+  | 'clinical-trials';
