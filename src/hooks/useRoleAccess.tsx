@@ -122,6 +122,10 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "proms": ["view_patients"],
   "no-show-risk": ["view_appointments"],
   "clinical-trials": ["view_patients"],
+  "care-gap-outreach": ["view_patients"],
+  "education-assignments": ["view_patients"],
+  "vaccine-lots": ["view_patients"],
+  "direct-messaging": ["view_patients"],
 };
 
 export function useRoleAccess(): RoleAccess {

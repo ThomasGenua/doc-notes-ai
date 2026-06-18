@@ -313,4 +313,8 @@ export type ViewType =
   | 'video-visit-room'
   | 'proms'
   | 'no-show-risk'
-  | 'clinical-trials';
+  | 'clinical-trials'
+  | 'care-gap-outreach'
+  | 'education-assignments'
+  | 'vaccine-lots'
+  | 'direct-messaging';
