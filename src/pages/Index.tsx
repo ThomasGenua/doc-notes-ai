@@ -130,6 +130,10 @@ const VideoVisitRoomView = lazy(() => import("@/components/medical/VideoVisitRoo
 const PROMsView = lazy(() => import("@/components/medical/PROMsView").then(m => ({ default: m.PROMsView })));
 const NoShowRiskView = lazy(() => import("@/components/medical/NoShowRiskView").then(m => ({ default: m.NoShowRiskView })));
 const ClinicalTrialMatchView = lazy(() => import("@/components/medical/ClinicalTrialMatchView").then(m => ({ default: m.ClinicalTrialMatchView })));
+const CareGapOutreachView = lazy(() => import("@/components/medical/CareGapOutreachView").then(m => ({ default: m.CareGapOutreachView })));
+const EducationAssignmentsView = lazy(() => import("@/components/medical/EducationAssignmentsView").then(m => ({ default: m.EducationAssignmentsView })));
+const VaccineLotTrackerView = lazy(() => import("@/components/medical/VaccineLotTrackerView").then(m => ({ default: m.VaccineLotTrackerView })));
+const DirectMessagingInboxView = lazy(() => import("@/components/medical/DirectMessagingInboxView").then(m => ({ default: m.DirectMessagingInboxView })));
 
 function ViewLoader() {
   return (
