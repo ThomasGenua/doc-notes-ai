@@ -134,6 +134,10 @@ const CareGapOutreachView = lazy(() => import("@/components/medical/CareGapOutre
 const EducationAssignmentsView = lazy(() => import("@/components/medical/EducationAssignmentsView").then(m => ({ default: m.EducationAssignmentsView })));
 const VaccineLotTrackerView = lazy(() => import("@/components/medical/VaccineLotTrackerView").then(m => ({ default: m.VaccineLotTrackerView })));
 const DirectMessagingInboxView = lazy(() => import("@/components/medical/DirectMessagingInboxView").then(m => ({ default: m.DirectMessagingInboxView })));
+const DeviceIntegrationsView = lazy(() => import("@/components/medical/DeviceIntegrationsView").then(m => ({ default: m.DeviceIntegrationsView })));
+const PharmacogenomicsView = lazy(() => import("@/components/medical/PharmacogenomicsView").then(m => ({ default: m.PharmacogenomicsView })));
+const RevenueDashboardView = lazy(() => import("@/components/medical/RevenueDashboardView").then(m => ({ default: m.RevenueDashboardView })));
+const PatientKioskView = lazy(() => import("@/components/medical/PatientKioskView").then(m => ({ default: m.PatientKioskView })));
 
 function ViewLoader() {
   return (
@@ -745,6 +749,10 @@ export default function Index() {
           {currentView === "education-assignments" && <EducationAssignmentsView />}
           {currentView === "vaccine-lots" && <VaccineLotTrackerView />}
           {currentView === "direct-messaging" && <DirectMessagingInboxView />}
+          {currentView === "device-integrations" && <DeviceIntegrationsView />}
+          {currentView === "pharmacogenomics" && <PharmacogenomicsView />}
+          {currentView === "revenue-dashboard" && <RevenueDashboardView />}
+          {currentView === "patient-kiosk" && <PatientKioskView />}
         </Suspense>
       </main>
       <Suspense fallback={null}>

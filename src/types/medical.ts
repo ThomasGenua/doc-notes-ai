@@ -317,4 +317,8 @@ export type ViewType =
   | 'care-gap-outreach'
   | 'education-assignments'
   | 'vaccine-lots'
-  | 'direct-messaging';
+  | 'direct-messaging'
+  | 'device-integrations'
+  | 'pharmacogenomics'
+  | 'revenue-dashboard'
+  | 'patient-kiosk';
