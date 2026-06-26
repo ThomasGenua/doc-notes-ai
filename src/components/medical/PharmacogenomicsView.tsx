@@ -8,31 +8,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { Dna, AlertTriangle, CheckCircle, Upload, Plus } from "lucide-react";
 import { toast } from "sonner";
+import {
+  PGX_RULES as RULES,
+  PGX_STORAGE_KEY as STORAGE,
+  loadPgxPanels,
+  savePgxPanels,
+  type Gene,
+  type Phenotype,
+  type PGxResult,
+  type PGxPanel,
+} from "@/utils/pgxRules";
 
-type Gene = "CYP2D6" | "CYP2C19" | "CYP2C9" | "VKORC1" | "TPMT" | "DPYD" | "SLCO1B1" | "HLA-B*5701";
-type Phenotype = "Poor Metabolizer" | "Intermediate Metabolizer" | "Normal Metabolizer" | "Rapid Metabolizer" | "Ultrarapid Metabolizer" | "Positive" | "Negative";
-
-interface PGxResult { gene: Gene; diplotype: string; phenotype: Phenotype; }
-interface PGxPanel { id: string; patientName: string; lab: string; reportedAt: string; results: PGxResult[]; notes?: string; }
-
-// CPIC-aligned gene-drug interaction rules (simplified)
-const RULES: Array<{ gene: Gene; drug: string; phenotype: Phenotype; severity: "high" | "moderate" | "low"; recommendation: string }> = [
-  { gene: "CYP2D6", drug: "codeine", phenotype: "Poor Metabolizer", severity: "high", recommendation: "Avoid codeine — inadequate analgesia. Use morphine or non-opioid alternative." },
-  { gene: "CYP2D6", drug: "codeine", phenotype: "Ultrarapid Metabolizer", severity: "high", recommendation: "Avoid codeine — risk of severe toxicity from rapid morphine conversion." },
-  { gene: "CYP2D6", drug: "tramadol", phenotype: "Ultrarapid Metabolizer", severity: "high", recommendation: "Avoid tramadol; use non-tramadol analgesic." },
-  { gene: "CYP2C19", drug: "clopidogrel", phenotype: "Poor Metabolizer", severity: "high", recommendation: "Avoid clopidogrel — use prasugrel or ticagrelor." },
-  { gene: "CYP2C19", drug: "clopidogrel", phenotype: "Intermediate Metabolizer", severity: "moderate", recommendation: "Consider prasugrel or ticagrelor if no contraindication." },
-  { gene: "CYP2C19", drug: "citalopram", phenotype: "Poor Metabolizer", severity: "moderate", recommendation: "Reduce citalopram dose by 50% or select alternative SSRI." },
-  { gene: "CYP2C19", drug: "escitalopram", phenotype: "Poor Metabolizer", severity: "moderate", recommendation: "Reduce escitalopram dose by 50%." },
-  { gene: "CYP2C9", drug: "warfarin", phenotype: "Poor Metabolizer", severity: "high", recommendation: "Reduce warfarin starting dose; use CYP2C9/VKORC1 dosing algorithm." },
-  { gene: "VKORC1", drug: "warfarin", phenotype: "Intermediate Metabolizer", severity: "moderate", recommendation: "Use genotype-guided warfarin dosing algorithm." },
-  { gene: "TPMT", drug: "azathioprine", phenotype: "Poor Metabolizer", severity: "high", recommendation: "Avoid azathioprine — severe myelosuppression risk. Use alternative immunosuppressant." },
-  { gene: "DPYD", drug: "fluorouracil", phenotype: "Poor Metabolizer", severity: "high", recommendation: "Avoid fluorouracil/capecitabine — fatal toxicity risk." },
-  { gene: "SLCO1B1", drug: "simvastatin", phenotype: "Poor Metabolizer", severity: "moderate", recommendation: "Avoid simvastatin >20mg; consider rosuvastatin or pravastatin." },
-  { gene: "HLA-B*5701", drug: "abacavir", phenotype: "Positive", severity: "high", recommendation: "Avoid abacavir — risk of fatal hypersensitivity reaction." },
-];
-
-const STORAGE = "ehr_pgx_panels_v1";
 
 export function PharmacogenomicsView() {
   const [panels, setPanels] = useState<PGxPanel[]>([]);
