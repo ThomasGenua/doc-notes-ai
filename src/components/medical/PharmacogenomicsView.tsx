@@ -29,28 +29,27 @@ export function PharmacogenomicsView() {
   const [resultDraft, setResultDraft] = useState<PGxResult>({ gene: "CYP2D6", diplotype: "*1/*4", phenotype: "Intermediate Metabolizer" });
 
   useEffect(() => {
-    try {
-      const v = localStorage.getItem(STORAGE);
-      if (v) setPanels(JSON.parse(v));
-      else {
-        const seed: PGxPanel[] = [
-          { id: "pgx1", patientName: "Emily Johnson", lab: "OneOme RightMed", reportedAt: new Date(Date.now() - 30 * 86400e3).toISOString(), results: [
-            { gene: "CYP2D6", diplotype: "*1/*4", phenotype: "Intermediate Metabolizer" },
-            { gene: "CYP2C19", diplotype: "*2/*2", phenotype: "Poor Metabolizer" },
-            { gene: "SLCO1B1", diplotype: "*1/*5", phenotype: "Intermediate Metabolizer" },
-          ], notes: "Counseled on clopidogrel alternatives." },
-          { id: "pgx2", patientName: "Michael Chen", lab: "Genomind", reportedAt: new Date(Date.now() - 90 * 86400e3).toISOString(), results: [
-            { gene: "CYP2D6", diplotype: "*1xN/*1", phenotype: "Ultrarapid Metabolizer" },
-            { gene: "HLA-B*5701", diplotype: "Negative", phenotype: "Negative" },
-          ] },
-        ];
-        setPanels(seed);
-        localStorage.setItem(STORAGE, JSON.stringify(seed));
-      }
-    } catch {}
+    const existing = loadPgxPanels();
+    if (existing.length > 0) {
+      setPanels(existing);
+      return;
+    }
+    const seed: PGxPanel[] = [
+      { id: "pgx1", patientName: "Emily Johnson", lab: "OneOme RightMed", reportedAt: new Date(Date.now() - 30 * 86400e3).toISOString(), results: [
+        { gene: "CYP2D6", diplotype: "*1/*4", phenotype: "Intermediate Metabolizer" },
+        { gene: "CYP2C19", diplotype: "*2/*2", phenotype: "Poor Metabolizer" },
+        { gene: "SLCO1B1", diplotype: "*1/*5", phenotype: "Intermediate Metabolizer" },
+      ], notes: "Counseled on clopidogrel alternatives." },
+      { id: "pgx2", patientName: "Michael Chen", lab: "Genomind", reportedAt: new Date(Date.now() - 90 * 86400e3).toISOString(), results: [
+        { gene: "CYP2D6", diplotype: "*1xN/*1", phenotype: "Ultrarapid Metabolizer" },
+        { gene: "HLA-B*5701", diplotype: "Negative", phenotype: "Negative" },
+      ] },
+    ];
+    setPanels(seed);
+    savePgxPanels(seed);
   }, []);
 
-  const persist = (next: PGxPanel[]) => { setPanels(next); localStorage.setItem(STORAGE, JSON.stringify(next)); };
+  const persist = (next: PGxPanel[]) => { setPanels(next); savePgxPanels(next); };
 
   const addResult = () => setForm(f => ({ ...f, results: [...f.results, resultDraft] }));
   const submit = () => {
