@@ -80,8 +80,11 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
   const [showPharmacySearch, setShowPharmacySearch] = useState(false);
   const [safetyFindings, setSafetyFindings] = useState<SafetyFinding[]>([]);
   const [safetyAck, setSafetyAck] = useState(false);
+  const [pgxFlags, setPgxFlags] = useState<PGxRule[]>([]);
+  const [pgxAck, setPgxAck] = useState(false);
   const selectedPatient = patients.find(p => p.id === formData.patientId) || null;
   const criticalFindings = safetyFindings.filter(f => f.severity === 'critical');
+  const highPgxFlags = pgxFlags.filter(f => f.severity === 'high');
 
 
   // Check for drug-allergy interactions
