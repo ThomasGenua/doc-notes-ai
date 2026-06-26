@@ -432,6 +432,28 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
             proposedMedication={formData.medicationName}
           />
 
+          {/* Pharmacogenomics decision support: matches patient's PGx panel
+              against the prescribed medication and surfaces CPIC recommendations. */}
+          <PgxAlertPanel
+            patient={selectedPatient}
+            medicationName={formData.medicationName}
+            onFlagsChange={setPgxFlags}
+          />
+
+          {highPgxFlags.length > 0 && (
+            <div className="bg-destructive/10 border border-destructive rounded-xl p-4 flex items-center gap-3">
+              <Checkbox
+                id="pgx-ack"
+                checked={pgxAck}
+                onCheckedChange={(c) => setPgxAck(c as boolean)}
+              />
+              <label htmlFor="pgx-ack" className="text-sm text-foreground cursor-pointer">
+                I acknowledge {highPgxFlags.length} high-severity pharmacogenomic alert{highPgxFlags.length === 1 ? '' : 's'} and wish to proceed.
+              </label>
+            </div>
+          )}
+
+
           {criticalFindings.length > 0 && (
             <div className="bg-destructive/10 border border-destructive rounded-xl p-4 flex items-center gap-3">
               <Checkbox
