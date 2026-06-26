@@ -192,6 +192,17 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
       return;
     }
 
+    // Require acknowledgment for high-severity pharmacogenomic flags
+    if (highPgxFlags.length > 0 && !pgxAck) {
+      toast({
+        title: 'PGx Acknowledgment Required',
+        description: `${highPgxFlags.length} high-severity pharmacogenomic alert(s) must be acknowledged.`,
+        variant: 'destructive',
+      });
+      return;
+    }
+
+
     const prescriptionData = {
       physician_id: user.id,
       patient_id: formData.patientId || null,
