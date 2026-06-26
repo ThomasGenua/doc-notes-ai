@@ -14,7 +14,9 @@ import { useAuditLog } from '@/hooks/useAuditLog';
 import { PharmacySearch, PharmacyDisplay, Pharmacy } from './PharmacySearch';
 import { PatientSafetyPanel } from './PatientSafetyPanel';
 import { DrugInteractionScanPanel } from './DrugInteractionScanPanel';
+import { PgxAlertPanel } from './PgxAlertPanel';
 import type { SafetyFinding } from '@/utils/doseSafety';
+import type { PGxRule } from '@/utils/pgxRules';
 
 interface PrescriptionFormViewProps {
   onBack: () => void;
