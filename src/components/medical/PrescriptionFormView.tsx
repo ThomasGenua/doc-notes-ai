@@ -14,7 +14,9 @@ import { useAuditLog } from '@/hooks/useAuditLog';
 import { PharmacySearch, PharmacyDisplay, Pharmacy } from './PharmacySearch';
 import { PatientSafetyPanel } from './PatientSafetyPanel';
 import { DrugInteractionScanPanel } from './DrugInteractionScanPanel';
+import { PgxAlertPanel } from './PgxAlertPanel';
 import type { SafetyFinding } from '@/utils/doseSafety';
+import type { PGxRule } from '@/utils/pgxRules';
 
 interface PrescriptionFormViewProps {
   onBack: () => void;
@@ -78,8 +80,11 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
   const [showPharmacySearch, setShowPharmacySearch] = useState(false);
   const [safetyFindings, setSafetyFindings] = useState<SafetyFinding[]>([]);
   const [safetyAck, setSafetyAck] = useState(false);
+  const [pgxFlags, setPgxFlags] = useState<PGxRule[]>([]);
+  const [pgxAck, setPgxAck] = useState(false);
   const selectedPatient = patients.find(p => p.id === formData.patientId) || null;
   const criticalFindings = safetyFindings.filter(f => f.severity === 'critical');
+  const highPgxFlags = pgxFlags.filter(f => f.severity === 'high');
 
 
   // Check for drug-allergy interactions
@@ -186,6 +191,17 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
       });
       return;
     }
+
+    // Require acknowledgment for high-severity pharmacogenomic flags
+    if (highPgxFlags.length > 0 && !pgxAck) {
+      toast({
+        title: 'PGx Acknowledgment Required',
+        description: `${highPgxFlags.length} high-severity pharmacogenomic alert(s) must be acknowledged.`,
+        variant: 'destructive',
+      });
+      return;
+    }
+
 
     const prescriptionData = {
       physician_id: user.id,
@@ -415,6 +431,28 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
             existingMedications={selectedPatient?.currentMedications ?? []}
             proposedMedication={formData.medicationName}
           />
+
+          {/* Pharmacogenomics decision support: matches patient's PGx panel
+              against the prescribed medication and surfaces CPIC recommendations. */}
+          <PgxAlertPanel
+            patient={selectedPatient}
+            medicationName={formData.medicationName}
+            onFlagsChange={setPgxFlags}
+          />
+
+          {highPgxFlags.length > 0 && (
+            <div className="bg-destructive/10 border border-destructive rounded-xl p-4 flex items-center gap-3">
+              <Checkbox
+                id="pgx-ack"
+                checked={pgxAck}
+                onCheckedChange={(c) => setPgxAck(c as boolean)}
+              />
+              <label htmlFor="pgx-ack" className="text-sm text-foreground cursor-pointer">
+                I acknowledge {highPgxFlags.length} high-severity pharmacogenomic alert{highPgxFlags.length === 1 ? '' : 's'} and wish to proceed.
+              </label>
+            </div>
+          )}
+
 
           {criticalFindings.length > 0 && (
             <div className="bg-destructive/10 border border-destructive rounded-xl p-4 flex items-center gap-3">
