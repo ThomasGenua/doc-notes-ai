@@ -10,7 +10,6 @@ import { Dna, AlertTriangle, CheckCircle, Upload, Plus } from "lucide-react";
 import { toast } from "sonner";
 import {
   PGX_RULES as RULES,
-  PGX_STORAGE_KEY as STORAGE,
   loadPgxPanels,
   savePgxPanels,
   type Gene,
