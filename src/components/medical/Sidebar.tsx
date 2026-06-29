@@ -198,6 +198,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "direct-messaging" as ViewType, label: "Direct Messaging", icon: Inbox },
     { id: "device-integrations" as ViewType, label: "Devices & Wearables", icon: Activity },
     { id: "pharmacogenomics" as ViewType, label: "Pharmacogenomics", icon: Brain },
+    { id: "behavioral-health" as ViewType, label: "Behavioral Health", icon: Brain },
     { id: "revenue-dashboard" as ViewType, label: "Revenue Dashboard", icon: DollarSign },
     { id: "patient-kiosk" as ViewType, label: "Patient Kiosk", icon: Monitor },
     { id: "sdoh-screenings" as ViewType, label: "SDOH Screenings", icon: ClipboardList },
