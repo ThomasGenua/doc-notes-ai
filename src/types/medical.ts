@@ -384,4 +384,7 @@ export type ViewType =
   | 'patient-kiosk'
   | 'sdoh-screenings'
   | 'sdoh-resources'
-  | 'sdoh-referrals';
+  | 'sdoh-referrals'
+  | 'behavioral-health'
+  | 'bhm-caseload'
+  | 'psych-consults';
