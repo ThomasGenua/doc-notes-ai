@@ -387,4 +387,5 @@ export type ViewType =
   | 'sdoh-referrals'
   | 'behavioral-health'
   | 'bhm-caseload'
-  | 'psych-consults';
+  | 'psych-consults'
+  | 'rpm-dashboard';
