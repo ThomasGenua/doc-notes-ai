@@ -136,6 +136,7 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "behavioral-health": ["view_patients"],
   "bhm-caseload": ["view_patients"],
   "psych-consults": ["view_patients"],
+  "rpm-dashboard": ["view_patients"],
 };
 
 export function useRoleAccess(): RoleAccess {
