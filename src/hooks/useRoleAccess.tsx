@@ -133,6 +133,9 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "sdoh-screenings": ["view_patients"],
   "sdoh-resources": ["view_patients"],
   "sdoh-referrals": ["view_patients"],
+  "behavioral-health": ["view_patients"],
+  "bhm-caseload": ["view_patients"],
+  "psych-consults": ["view_patients"],
 };
 
 export function useRoleAccess(): RoleAccess {
