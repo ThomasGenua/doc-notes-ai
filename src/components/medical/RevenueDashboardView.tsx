@@ -139,14 +139,14 @@ export function RevenueDashboardView() {
   if (!kpis) return <div className="flex-1 flex items-center justify-center text-muted-foreground">Loading revenue data…</div>;
 
   return (
-    <div className="flex-1 overflow-auto p-6 space-y-6">
-      <div className="flex items-start justify-between">
+    <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">
+      <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2"><DollarSign className="w-6 h-6 text-primary" /> Revenue Dashboard</h1>
           <p className="text-muted-foreground text-sm">Practice-wide financial KPIs, A/R aging, collections trends, and denial analytics.</p>
         </div>
         <Select value={period} onValueChange={(v: any) => setPeriod(v)}>
-          <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="w-full md:w-40"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="30">Last 30 days</SelectItem>
             <SelectItem value="90">Last 90 days</SelectItem>
@@ -155,6 +155,7 @@ export function RevenueDashboardView() {
           </SelectContent>
         </Select>
       </div>
+
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <KpiCard label="Total A/R" value={fmt(kpis.totalAR)} icon={<DollarSign className="w-4 h-4" />} />
