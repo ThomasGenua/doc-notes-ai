@@ -3548,6 +3548,185 @@ export type Database = {
         }
         Relationships: []
       }
+      rpm_alerts: {
+        Row: {
+          acknowledged_at: string | null
+          alert_type: string
+          created_at: string | null
+          enrollment_id: string
+          id: string
+          message: string
+          patient_id: string
+          resolved_at: string | null
+          severity: string
+          status: string
+          triggered_at: string | null
+        }
+        Insert: {
+          acknowledged_at?: string | null
+          alert_type: string
+          created_at?: string | null
+          enrollment_id: string
+          id?: string
+          message: string
+          patient_id: string
+          resolved_at?: string | null
+          severity?: string
+          status?: string
+          triggered_at?: string | null
+        }
+        Update: {
+          acknowledged_at?: string | null
+          alert_type?: string
+          created_at?: string | null
+          enrollment_id?: string
+          id?: string
+          message?: string
+          patient_id?: string
+          resolved_at?: string | null
+          severity?: string
+          status?: string
+          triggered_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rpm_alerts_enrollment_id_fkey"
+            columns: ["enrollment_id"]
+            isOneToOne: false
+            referencedRelation: "rpm_enrollments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rpm_alerts_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      rpm_enrollments: {
+        Row: {
+          billing_code: string | null
+          created_at: string | null
+          device_name: string | null
+          device_type: string
+          enrollment_date: string | null
+          expected_duration_days: number | null
+          id: string
+          notes: string | null
+          patient_id: string
+          physician_id: string | null
+          status: string
+          target_readings_per_day: number | null
+          updated_at: string | null
+        }
+        Insert: {
+          billing_code?: string | null
+          created_at?: string | null
+          device_name?: string | null
+          device_type: string
+          enrollment_date?: string | null
+          expected_duration_days?: number | null
+          id?: string
+          notes?: string | null
+          patient_id: string
+          physician_id?: string | null
+          status?: string
+          target_readings_per_day?: number | null
+          updated_at?: string | null
+        }
+        Update: {
+          billing_code?: string | null
+          created_at?: string | null
+          device_name?: string | null
+          device_type?: string
+          enrollment_date?: string | null
+          expected_duration_days?: number | null
+          id?: string
+          notes?: string | null
+          patient_id?: string
+          physician_id?: string | null
+          status?: string
+          target_readings_per_day?: number | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rpm_enrollments_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      rpm_readings: {
+        Row: {
+          blood_glucose: number | null
+          created_at: string | null
+          diastolic: number | null
+          enrollment_id: string
+          heart_rate: number | null
+          id: string
+          is_manual_entry: boolean | null
+          notes: string | null
+          oxygen_saturation: number | null
+          patient_id: string
+          recorded_at: string | null
+          systolic: number | null
+          temperature: number | null
+          weight: number | null
+        }
+        Insert: {
+          blood_glucose?: number | null
+          created_at?: string | null
+          diastolic?: number | null
+          enrollment_id: string
+          heart_rate?: number | null
+          id?: string
+          is_manual_entry?: boolean | null
+          notes?: string | null
+          oxygen_saturation?: number | null
+          patient_id: string
+          recorded_at?: string | null
+          systolic?: number | null
+          temperature?: number | null
+          weight?: number | null
+        }
+        Update: {
+          blood_glucose?: number | null
+          created_at?: string | null
+          diastolic?: number | null
+          enrollment_id?: string
+          heart_rate?: number | null
+          id?: string
+          is_manual_entry?: boolean | null
+          notes?: string | null
+          oxygen_saturation?: number | null
+          patient_id?: string
+          recorded_at?: string | null
+          systolic?: number | null
+          temperature?: number | null
+          weight?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rpm_readings_enrollment_id_fkey"
+            columns: ["enrollment_id"]
+            isOneToOne: false
+            referencedRelation: "rpm_enrollments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rpm_readings_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       sdoh_factors: {
         Row: {
           created_at: string | null
