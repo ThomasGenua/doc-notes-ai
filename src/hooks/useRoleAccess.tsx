@@ -130,6 +130,9 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "pharmacogenomics": ["view_prescriptions"],
   "revenue-dashboard": ["manage_billing"],
   "patient-kiosk": ["view_appointments"],
+  "sdoh-screenings": ["view_patients"],
+  "sdoh-resources": ["view_patients"],
+  "sdoh-referrals": ["view_patients"],
 };
 
 export function useRoleAccess(): RoleAccess {

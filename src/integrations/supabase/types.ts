@@ -363,6 +363,115 @@ export type Database = {
         }
         Relationships: []
       }
+      behavioral_screenings: {
+        Row: {
+          completed_at: string | null
+          completed_by: string | null
+          created_at: string | null
+          id: string
+          notes: string | null
+          patient_id: string
+          physician_id: string | null
+          responses: Json
+          screening_type: string
+          severity: string
+          status: string
+          total_score: number
+        }
+        Insert: {
+          completed_at?: string | null
+          completed_by?: string | null
+          created_at?: string | null
+          id?: string
+          notes?: string | null
+          patient_id: string
+          physician_id?: string | null
+          responses?: Json
+          screening_type: string
+          severity?: string
+          status?: string
+          total_score: number
+        }
+        Update: {
+          completed_at?: string | null
+          completed_by?: string | null
+          created_at?: string | null
+          id?: string
+          notes?: string | null
+          patient_id?: string
+          physician_id?: string | null
+          responses?: Json
+          screening_type?: string
+          severity?: string
+          status?: string
+          total_score?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "behavioral_screenings_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bhm_caseload: {
+        Row: {
+          care_manager_id: string | null
+          created_at: string | null
+          enrollment_date: string | null
+          id: string
+          last_contact_date: string | null
+          next_contact_due: string | null
+          patient_id: string
+          physician_id: string | null
+          primary_condition: string
+          psychiatric_consult_needed: boolean | null
+          status: string
+          total_contact_minutes: number | null
+          updated_at: string | null
+        }
+        Insert: {
+          care_manager_id?: string | null
+          created_at?: string | null
+          enrollment_date?: string | null
+          id?: string
+          last_contact_date?: string | null
+          next_contact_due?: string | null
+          patient_id: string
+          physician_id?: string | null
+          primary_condition: string
+          psychiatric_consult_needed?: boolean | null
+          status?: string
+          total_contact_minutes?: number | null
+          updated_at?: string | null
+        }
+        Update: {
+          care_manager_id?: string | null
+          created_at?: string | null
+          enrollment_date?: string | null
+          id?: string
+          last_contact_date?: string | null
+          next_contact_due?: string | null
+          patient_id?: string
+          physician_id?: string | null
+          primary_condition?: string
+          psychiatric_consult_needed?: boolean | null
+          status?: string
+          total_contact_minutes?: number | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bhm_caseload_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       break_glass_access: {
         Row: {
           created_at: string
@@ -825,6 +934,60 @@ export type Database = {
           physician_id?: string
           severity?: string
           title?: string
+        }
+        Relationships: []
+      }
+      community_resources: {
+        Row: {
+          address: string | null
+          category: string
+          city: string | null
+          created_at: string | null
+          description: string | null
+          eligibility_criteria: string | null
+          email: string | null
+          id: string
+          is_active: boolean | null
+          name: string
+          phone: string | null
+          state: string | null
+          updated_at: string | null
+          website: string | null
+          zip_code: string | null
+        }
+        Insert: {
+          address?: string | null
+          category: string
+          city?: string | null
+          created_at?: string | null
+          description?: string | null
+          eligibility_criteria?: string | null
+          email?: string | null
+          id?: string
+          is_active?: boolean | null
+          name: string
+          phone?: string | null
+          state?: string | null
+          updated_at?: string | null
+          website?: string | null
+          zip_code?: string | null
+        }
+        Update: {
+          address?: string | null
+          category?: string
+          city?: string | null
+          created_at?: string | null
+          description?: string | null
+          eligibility_criteria?: string | null
+          email?: string | null
+          id?: string
+          is_active?: boolean | null
+          name?: string
+          phone?: string | null
+          state?: string | null
+          updated_at?: string | null
+          website?: string | null
+          zip_code?: string | null
         }
         Relationships: []
       }
@@ -3196,6 +3359,66 @@ export type Database = {
         }
         Relationships: []
       }
+      psych_consult_reviews: {
+        Row: {
+          caseload_id: string | null
+          consultant_id: string | null
+          created_at: string | null
+          follow_up_plan: string | null
+          id: string
+          medication_adjustment: string | null
+          patient_id: string
+          physician_id: string | null
+          recommendation: string | null
+          review_date: string | null
+          status: string
+          updated_at: string | null
+        }
+        Insert: {
+          caseload_id?: string | null
+          consultant_id?: string | null
+          created_at?: string | null
+          follow_up_plan?: string | null
+          id?: string
+          medication_adjustment?: string | null
+          patient_id: string
+          physician_id?: string | null
+          recommendation?: string | null
+          review_date?: string | null
+          status?: string
+          updated_at?: string | null
+        }
+        Update: {
+          caseload_id?: string | null
+          consultant_id?: string | null
+          created_at?: string | null
+          follow_up_plan?: string | null
+          id?: string
+          medication_adjustment?: string | null
+          patient_id?: string
+          physician_id?: string | null
+          recommendation?: string | null
+          review_date?: string | null
+          status?: string
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "psych_consult_reviews_caseload_id_fkey"
+            columns: ["caseload_id"]
+            isOneToOne: false
+            referencedRelation: "bhm_caseload"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "psych_consult_reviews_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       recall_list: {
         Row: {
           attempts: number | null
@@ -3324,6 +3547,163 @@ export type Database = {
           role?: string
         }
         Relationships: []
+      }
+      sdoh_factors: {
+        Row: {
+          created_at: string | null
+          description: string | null
+          factor_type: string
+          first_identified_at: string | null
+          id: string
+          patient_id: string
+          resolved_at: string | null
+          severity: string
+          status: string
+          updated_at: string | null
+          z_code: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          description?: string | null
+          factor_type: string
+          first_identified_at?: string | null
+          id?: string
+          patient_id: string
+          resolved_at?: string | null
+          severity?: string
+          status?: string
+          updated_at?: string | null
+          z_code?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          description?: string | null
+          factor_type?: string
+          first_identified_at?: string | null
+          id?: string
+          patient_id?: string
+          resolved_at?: string | null
+          severity?: string
+          status?: string
+          updated_at?: string | null
+          z_code?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sdoh_factors_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sdoh_referrals: {
+        Row: {
+          contact_date: string | null
+          created_at: string | null
+          factor_type: string
+          id: string
+          notes: string | null
+          outcome: string | null
+          patient_id: string
+          referred_by: string | null
+          resource_id: string | null
+          status: string
+          updated_at: string | null
+        }
+        Insert: {
+          contact_date?: string | null
+          created_at?: string | null
+          factor_type: string
+          id?: string
+          notes?: string | null
+          outcome?: string | null
+          patient_id: string
+          referred_by?: string | null
+          resource_id?: string | null
+          status?: string
+          updated_at?: string | null
+        }
+        Update: {
+          contact_date?: string | null
+          created_at?: string | null
+          factor_type?: string
+          id?: string
+          notes?: string | null
+          outcome?: string | null
+          patient_id?: string
+          referred_by?: string | null
+          resource_id?: string | null
+          status?: string
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sdoh_referrals_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sdoh_referrals_resource_id_fkey"
+            columns: ["resource_id"]
+            isOneToOne: false
+            referencedRelation: "community_resources"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sdoh_screenings: {
+        Row: {
+          completed_at: string | null
+          completed_by: string | null
+          created_at: string | null
+          id: string
+          notes: string | null
+          patient_id: string
+          physician_id: string | null
+          responses: Json
+          risk_level: string | null
+          screening_type: string
+          total_score: number | null
+        }
+        Insert: {
+          completed_at?: string | null
+          completed_by?: string | null
+          created_at?: string | null
+          id?: string
+          notes?: string | null
+          patient_id: string
+          physician_id?: string | null
+          responses?: Json
+          risk_level?: string | null
+          screening_type?: string
+          total_score?: number | null
+        }
+        Update: {
+          completed_at?: string | null
+          completed_by?: string | null
+          created_at?: string | null
+          id?: string
+          notes?: string | null
+          patient_id?: string
+          physician_id?: string | null
+          responses?: Json
+          risk_level?: string | null
+          screening_type?: string
+          total_score?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sdoh_screenings_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       staff_schedules: {
         Row: {

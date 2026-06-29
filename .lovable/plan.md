@@ -1,95 +1,38 @@
+Your EHR already covers nearly every outpatient clinical, billing, and operational need. The biggest remaining gaps are in value-based care integrations that payers and CMS now require. Here are three high-impact modules to add next:
 
-# Plan: 9 high-value upgrades
+### 1. Behavioral Health — Collaborative Care Model (CoCM)
+Primary care is the de facto mental health system, but most EHRs treat behavioral health as an afterthought. Build a first-class CoCM module:
 
-Large scope — will ship in 4 batches so each batch is reviewable. After each batch I'll pause for "go" before starting the next.
+- **Screening tools**: PHQ-9 (depression), GAD-7 (anxiety), AUDIT-C (substance use), embedded in encounters and the patient portal.
+- **BH Care Manager workqueue**: Caseload list with severity flags, last contact date, and next-follow-up due. Track time spent for billing.
+- **Psychiatric Consultant caseload review**: Dashboard for off-site psychiatrists to review cases flagged as "not improving" (PHQ-9 not dropping by 50%).
+- **Treatment-to-target tracking**: Visual trend of scores per patient with remission/response milestones.
+- **Billing**: Capture CoCM codes (99492–99494, 99495/99496 for TCM handoffs).
 
----
+### 2. Social Determinants of Health (SDOH) Screening & Resource Referrals
+CMS and commercial payers now require SDOH data collection and intervention tracking.
 
-## Batch A — Security & Compliance (#1–#3)
+- **Screening questionnaire**: PRAPARE-style (food insecurity, housing, transportation, utilities, safety) in patient portal + kiosk.
+- **SDOH panel in chart**: Persistent flags (e.g., "Food insecure — referred to food bank 2026-06-15") next to allergies.
+- **Community resource directory**: Searchable, zip-code-based list of food banks, housing assistance, transport services, with "send referral" action that logs to the chart.
+- **Care gap integration**: Auto-generate care gaps when unmet SDOH needs are identified (e.g., "Patient lacks transportation — offer telehealth").
+- **Billing**: Z-code documentation support (Z55–Z65) and closure tracking.
 
-**1. Realtime channel authorization**
-- Migration adds RLS on `realtime.messages` scoping subscriptions by `auth.uid()` matching the `physician_id` encoded in the topic (e.g. `physician:{uuid}:appointments`).
-- Update existing realtime subscribers (`appointments`, `tasks`, `clinical_alerts`, `lab_orders`) to subscribe to their physician-scoped topic.
-- Note: `realtime` schema is normally write-locked; if the migration is rejected, I'll output the exact SQL and dashboard steps for you to paste.
+### 3. Remote Patient Monitoring (RPM) Clinical Workflow
+You already have device integrations and a chronic disease registry. Turn that data into a billable, clinical workflow.
 
-**2. Audit log integrity (append-only)**
-- Trigger on `audit_logs` blocking `UPDATE`/`DELETE` from any role except `service_role`.
-- Drop existing UPDATE/DELETE RLS policies if present.
-- Add `audit_log_hash` column + trigger storing a SHA-256 of the prior row's hash + new row (tamper-evident chain).
-- New `AuditIntegrityBadge` on Audit view showing "chain verified" / broken.
+- **RPM ordering/enrollment**: Order a device (BP cuff, glucose meter, pulse ox) from the chart; patient portal shows setup instructions.
+- **Daily vital review dashboard**: Care team sees all enrolled patients with latest readings, out-of-range alerts, and adherence flags ("No reading in 3 days").
+- **Alert rules**: Configurable thresholds (e.g., BP >160/100 → flag for nurse callback) with escalation to provider.
+- **Time logging**: Care coordinators log RPM monitoring time for 99453–99458 billing.
+- **Integration**: Feeds readings directly into the existing Vitals section and Device Integrations view.
 
-**3. Break-glass access**
-- New table `break_glass_access(physician_id, patient_id, reason, expires_at, created_at)`.
-- Helper function `has_break_glass(physician_id, patient_id)` checked in patient-scoped RLS policies as an OR clause.
-- New `BreakGlassDialog` triggered when a physician opens a patient outside their panel: requires typed reason, 4-hour expiry, writes an `audit_logs` row tagged `BREAK_GLASS`.
-- Admin view: list of recent break-glass events for review.
+### Suggested order of implementation
+1. SDOH (fastest to build, high payer visibility, leverages existing form builder and care gaps).
+2. Behavioral Health CoCM (highest clinical impact for primary care, reuses patient portal and worklist patterns).
+3. RPM workflow (builds on existing device/chronic disease infrastructure, highest per-patient revenue impact).
 
----
-
-## Batch B — Clinical Safety (#4–#5)
-
-**4. CDS firing log + suppression**
-- New table `cds_rule_fires(rule_id, patient_id, encounter_id, fired_at, status, dismissed_reason, dismissed_by)`.
-- Update `clinical-decision-support` edge function to write fires and skip rules already dismissed for this encounter or globally suppressed for 30 days for this patient.
-- `CDSAlertCard` gains "Dismiss with reason" (reasons: not clinically relevant / patient declined / already addressed / other).
-- New `CDSOverrideReport` view for QA — fires vs. dismissals by rule.
-
-**5. Medication reconciliation gate**
-- New `medication_reconciliations(patient_id, encounter_id, reconciled_by, reconciled_at, snapshot jsonb)`.
-- When opening a new SOAP note, if no reconciliation exists for the patient in the last 7 days, show `MedReconciliationDialog` listing active meds with confirm/edit/discontinue actions before the note unlocks.
-- Reconciliation snapshot stored for MIPS reporting.
-
----
-
-## Batch C — Revenue / RCM (#6–#7)
-
-**6. Claim scrubbing pre-submit**
-- New util `src/utils/claimScrubber.ts` with rules: required fields, valid CPT format, ICD-10 format, modifier compatibility, NCCI bundling (built-in table for top ~200 pairs), payer-specific rules from existing `payers` table.
-- New `claim_scrub_results(claim_id, severity, rule_code, message, resolved)` table.
-- `ClaimsView` gets a "Scrub" action and a red/yellow/green badge per claim; cannot submit 837P until all errors resolved (warnings allowed with override + audit).
-
-**7. ERA auto-posting + exception queue**
-- Extend `era835Parser.ts` to match claim payments by claim# + service date + amount.
-- New `era_exceptions(era_id, claim_id, reason, status, resolved_by, resolved_at)` for unmatched/short-paid lines.
-- Auto-post matched payments into `claim_payments`; route the rest to a new `ERAExceptionsView`.
-- "Auto-write off small balances" toggle (configurable threshold in practice settings).
-
----
-
-## Batch D — Workflow (#8–#9)
-
-**8. Inbox-zero dashboard**
-- New `/app` default landing view `InboxZeroDashboard.tsx` with grouped queues (counts + click-through):
-  - Results to review (`lab_results` where `reviewed_at IS NULL`)
-  - Refill requests (`prescriptions` status = `refill_requested`)
-  - Portal messages (unread to `physician_id`)
-  - Open tasks (`tasks` due today / overdue)
-  - Prior auths pending
-  - Recall list overdue
-- Single React Query hook per queue, polling every 30s + realtime invalidation.
-- Sidebar gets an "Inbox" item at the top with total count badge.
-
-**9. Offline-tolerant SOAP note editor**
-- IndexedDB-backed draft store via a small wrapper around `idb-keyval` (one entry per `note_id`).
-- `useDraftPersistence(noteId)` hook auto-saves every 5s and on blur.
-- On reopen: if local draft is newer than server `updated_at`, show conflict dialog (Keep local / Keep server / Side-by-side merge).
-- "Saved locally — will sync when online" indicator; auto-flush queue on `online` event.
-
----
-
-## Technical details (skim)
-- All new tables get `physician_id` + RLS scoped to `auth.uid()` + `GRANT SELECT, INSERT, UPDATE, DELETE ... TO authenticated` + service_role.
-- All new views lazy-loaded via `React.lazy` + `<Suspense>` per the architecture rule.
-- New edge functions: none required; existing `clinical-decision-support` extended in Batch B.
-- Schema migrations: ~7 (one per major feature) so they're easy to revert individually.
-- Memory updates after each batch.
-
-## Out of scope (call out if you want them later)
-- e-prescribing integration with real Surescripts
-- HL7 v2 realtime ADT feed
-- True hash-chain Merkle proof (we ship simple chained hash, not Merkle tree)
-- Native mobile offline (the IndexedDB approach is web-only)
-
----
-
-**Proposed batch order:** A → B → C → D. I'll stop after each batch for your go/no-go. Reply with **"go"** to start Batch A.
+### Technical notes
+- Reuse existing `Card`, `Table`, `Tabs`, and worklist patterns from the provider UI.
+- Add new `ViewType` values for each module and lazy-load routes in `Index.tsx` per project convention.
+- Patient portal tabs should be extended for self-reported_projected behavioral health screenings and RPM device setup status.
