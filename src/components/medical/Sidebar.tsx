@@ -49,6 +49,7 @@ import {
   ShieldCheck,
   Share2,
   Sparkles,
+  MapPin,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ViewType } from "@/types/medical";
@@ -197,8 +198,13 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "direct-messaging" as ViewType, label: "Direct Messaging", icon: Inbox },
     { id: "device-integrations" as ViewType, label: "Devices & Wearables", icon: Activity },
     { id: "pharmacogenomics" as ViewType, label: "Pharmacogenomics", icon: Brain },
+    { id: "behavioral-health" as ViewType, label: "Behavioral Health", icon: Brain },
+    { id: "rpm-dashboard" as ViewType, label: "RPM Dashboard", icon: Activity },
     { id: "revenue-dashboard" as ViewType, label: "Revenue Dashboard", icon: DollarSign },
     { id: "patient-kiosk" as ViewType, label: "Patient Kiosk", icon: Monitor },
+    { id: "sdoh-screenings" as ViewType, label: "SDOH Screenings", icon: ClipboardList },
+    { id: "sdoh-resources" as ViewType, label: "Community Resources", icon: MapPin },
+    { id: "sdoh-referrals" as ViewType, label: "SDOH Referrals", icon: Share2 },
     { id: "security-settings" as ViewType, label: "Security", icon: Shield },
     { id: "audit-log" as ViewType, label: "Audit Log", icon: FileText },
     { id: "break-glass" as ViewType, label: "Break-Glass Log", icon: Shield },

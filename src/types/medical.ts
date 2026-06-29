@@ -202,6 +202,66 @@ export interface Problem {
   updatedAt: Date;
 }
 
+export interface SdohScreening {
+  id: string;
+  patientId: string;
+  physicianId?: string;
+  screeningType: string;
+  responses: Record<string, string | number | boolean>;
+  totalScore?: number;
+  riskLevel?: 'low' | 'moderate' | 'high';
+  completedAt: Date;
+  completedBy: 'patient' | 'staff' | 'provider';
+  notes?: string;
+  createdAt: Date;
+}
+
+export interface SdohFactor {
+  id: string;
+  patientId: string;
+  factorType: string;
+  severity: 'mild' | 'moderate' | 'severe';
+  status: 'active' | 'resolved' | 'monitored';
+  description?: string;
+  zCode?: string;
+  firstIdentifiedAt: Date;
+  resolvedAt?: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface CommunityResource {
+  id: string;
+  name: string;
+  category: string;
+  description?: string;
+  address?: string;
+  city?: string;
+  state?: string;
+  zipCode?: string;
+  phone?: string;
+  website?: string;
+  email?: string;
+  eligibilityCriteria?: string;
+  isActive: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface SdohReferral {
+  id: string;
+  patientId: string;
+  resourceId?: string;
+  factorType: string;
+  status: 'pending' | 'contacted' | 'enrolled' | 'declined' | 'closed';
+  referredBy?: string;
+  notes?: string;
+  contactDate?: Date;
+  outcome?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export type ViewType =
   | 'dashboard' 
   | 'chat' 
@@ -321,4 +381,11 @@ export type ViewType =
   | 'device-integrations'
   | 'pharmacogenomics'
   | 'revenue-dashboard'
-  | 'patient-kiosk';
+  | 'patient-kiosk'
+  | 'sdoh-screenings'
+  | 'sdoh-resources'
+  | 'sdoh-referrals'
+  | 'behavioral-health'
+  | 'bhm-caseload'
+  | 'psych-consults'
+  | 'rpm-dashboard';
