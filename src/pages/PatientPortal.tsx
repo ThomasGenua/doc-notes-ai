@@ -8,7 +8,8 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
-import { Heart, Calendar, FileText, MessageSquare, Pill, TestTube, LogOut, ClipboardList, User, CalendarPlus, DollarSign, Star } from 'lucide-react';
+import { Heart, Calendar, FileText, MessageSquare, Pill, TestTube, LogOut, ClipboardList, User, CalendarPlus, DollarSign, Star, Brain } from 'lucide-react';
+import PatientScreenings from '@/components/portal/PatientScreenings';
 import PatientPortalDashboard from '@/components/portal/PatientPortalDashboard';
 import PatientPortalMessages from '@/components/portal/PatientPortalMessages';
 import PatientPortalAppointments from '@/components/portal/PatientPortalAppointments';
@@ -230,7 +231,7 @@ export default function PatientPortal() {
       {/* Main Content */}
       <main className="container mx-auto px-4 py-6">
         <Tabs defaultValue="dashboard" className="space-y-6">
-          <TabsList className="grid w-full grid-cols-10 lg:w-auto lg:inline-grid">
+          <TabsList className="grid w-full grid-cols-11 lg:w-auto lg:inline-grid">
             <TabsTrigger value="dashboard" className="gap-2">
               <FileText className="w-4 h-4" />
               <span className="hidden sm:inline">Dashboard</span>
@@ -266,6 +267,10 @@ export default function PatientPortal() {
             <TabsTrigger value="messages" className="gap-2">
               <MessageSquare className="w-4 h-4" />
               <span className="hidden sm:inline">Messages</span>
+            </TabsTrigger>
+            <TabsTrigger value="screenings" className="gap-2">
+              <Brain className="w-4 h-4" />
+              <span className="hidden sm:inline">Screenings</span>
             </TabsTrigger>
             <TabsTrigger value="feedback" className="gap-2">
               <Star className="w-4 h-4" />
@@ -307,6 +312,10 @@ export default function PatientPortal() {
 
           <TabsContent value="messages">
             <PatientPortalMessages patientId={patientData?.id} />
+          </TabsContent>
+
+          <TabsContent value="screenings">
+            <PatientScreenings patientId={patientData?.id} />
           </TabsContent>
 
           <TabsContent value="feedback">
