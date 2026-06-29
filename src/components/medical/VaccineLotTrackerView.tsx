@@ -149,10 +149,10 @@ export function VaccineLotTrackerView() {
                 const days = daysUntil(l.expiryDate);
                 const expired = days < 0;
                 return (
-                  <div key={l.id} className="flex items-center gap-3 p-3 border rounded-md">
-                    <div className="flex-1">
-                      <div className="font-medium text-sm">{l.vaccine}</div>
-                      <div className="text-xs text-muted-foreground">
+                  <div key={l.id} className="flex flex-wrap items-center gap-3 p-3 border rounded-md">
+                    <div className="flex-1 min-w-0 basis-full sm:basis-auto">
+                      <div className="font-medium text-sm truncate">{l.vaccine}</div>
+                      <div className="text-xs text-muted-foreground truncate">
                         {l.manufacturer} · Lot {l.lotNumber} · Exp {l.expiryDate}
                         {" "}
                         <span className={expired ? "text-destructive font-medium" : days <= 60 ? "text-amber-500" : ""}>
@@ -163,13 +163,16 @@ export function VaccineLotTrackerView() {
                     <Badge variant={l.quantityOnHand <= 3 ? "destructive" : "secondary"}>
                       {l.quantityOnHand}/{l.initialQuantity}
                     </Badge>
-                    <Button size="icon" variant="outline" onClick={() => adjust(l.id, -1)} disabled={l.quantityOnHand === 0}>
-                      <Minus className="w-3 h-3" />
-                    </Button>
-                    <Button size="icon" variant="outline" onClick={() => adjust(l.id, 1)}>
-                      <Plus className="w-3 h-3" />
-                    </Button>
+                    <div className="flex gap-2 ml-auto">
+                      <Button size="icon" variant="outline" onClick={() => adjust(l.id, -1)} disabled={l.quantityOnHand === 0}>
+                        <Minus className="w-3 h-3" />
+                      </Button>
+                      <Button size="icon" variant="outline" onClick={() => adjust(l.id, 1)}>
+                        <Plus className="w-3 h-3" />
+                      </Button>
+                    </div>
                   </div>
+
                 );
               })}
             </div>
