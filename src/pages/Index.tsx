@@ -760,6 +760,7 @@ export default function Index() {
           {currentView === "sdoh-screenings" && <SdohScreeningView />}
           {currentView === "sdoh-resources" && <CommunityResourcesView />}
           {currentView === "behavioral-health" && <BehavioralHealthView />}
+          {currentView === "rpm-dashboard" && <RpmDashboardView />}
         </Suspense>
       </main>
       <Suspense fallback={null}>
