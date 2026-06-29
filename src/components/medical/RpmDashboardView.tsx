@@ -1,0 +1,289 @@
+import { useState, useEffect } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
+import { useToast } from "@/hooks/use-toast";
+import { Activity, Plus, Loader2, AlertTriangle, CheckCircle, Clock, TrendingUp, User, Heart } from "lucide-react";
+import { format } from "date-fns";
+
+interface EnrollmentRow {
+  id: string;
+  patient_id: string;
+  patient_name?: string;
+  device_type: string;
+  device_name: string | null;
+  status: string;
+  enrollment_date: string;
+  target_readings_per_day: number;
+  billing_code: string | null;
+}
+
+interface ReadingRow {
+  id: string;
+  patient_id: string;
+  patient_name?: string;
+  recorded_at: string;
+  systolic: number | null;
+  diastolic: number | null;
+  heart_rate: number | null;
+  blood_glucose: number | null;
+  oxygen_saturation: number | null;
+  weight: number | null;
+  temperature: number | null;
+}
+
+interface AlertRow {
+  id: string;
+  patient_id: string;
+  patient_name?: string;
+  alert_type: string;
+  severity: string;
+  status: string;
+  message: string;
+  triggered_at: string;
+}
+
+const DEVICE_LABELS: Record<string, string> = {
+  bp_cuff: "Blood Pressure Cuff",
+  glucose_meter: "Glucose Meter",
+  pulse_oximeter: "Pulse Oximeter",
+  scale: "Digital Scale",
+  thermometer: "Thermometer",
+};
+
+export function RpmDashboardView() {
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const [enrollments, setEnrollments] = useState<EnrollmentRow[]>([]);
+  const [readings, setReadings] = useState<ReadingRow[]>([]);
+  const [alerts, setAlerts] = useState<AlertRow[]>([]);
+  const [patients, setPatients] = useState<{ id: string; first_name: string; last_name: string }[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [selectedPatientId, setSelectedPatientId] = useState("");
+  const [deviceType, setDeviceType] = useState("bp_cuff");
+
+  useEffect(() => {
+    if (user) fetchData();
+  }, [user]);
+
+  const fetchData = async () => {
+    if (!user) return;
+    setLoading(true);
+    const [{ data: pats }, { data: enr }, { data: rdg }, { data: alr }] = await Promise.all([
+      supabase.from("patients").select("id, first_name, last_name").eq("physician_id", user.id),
+      supabase.from("rpm_enrollments").select("*, patients(first_name, last_name)").eq("physician_id", user.id).order("enrollment_date", { ascending: false }),
+      supabase.from("rpm_readings").select("*, patients(first_name, last_name)").order("recorded_at", { ascending: false }).limit(50),
+      supabase.from("rpm_alerts").select("*, patients(first_name, last_name)").eq("status", "open").order("triggered_at", { ascending: false }),
+    ]);
+
+    setPatients(pats || []);
+    setEnrollments((enr || []).map((e: any) => ({ ...e, patient_name: e.patients ? `${e.patients.first_name} ${e.patients.last_name}` : undefined })));
+    setReadings((rdg || []).map((r: any) => ({ ...r, patient_name: r.patients ? `${r.patients.first_name} ${r.patients.last_name}` : undefined })));
+    setAlerts((alr || []).map((a: any) => ({ ...a, patient_name: a.patients ? `${a.patients.first_name} ${a.patients.last_name}` : undefined })));
+    setLoading(false);
+  };
+
+  const handleEnroll = async () => {
+    if (!user || !selectedPatientId) return;
+    setSaving(true);
+    const { error } = await supabase.from("rpm_enrollments").insert({
+      patient_id: selectedPatientId,
+      physician_id: user.id,
+      device_type: deviceType,
+      status: "pending_setup",
+    } as any);
+    if (error) {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    } else {
+      toast({ title: "Patient enrolled in RPM" });
+      setDialogOpen(false);
+      setSelectedPatientId("");
+      fetchData();
+    }
+    setSaving(false);
+  };
+
+  const getDeviceIcon = (type: string) => {
+    switch (type) {
+      case "bp_cuff": return Heart;
+      case "glucose_meter": return Activity;
+      case "pulse_oximeter": return Activity;
+      default: return Activity;
+    }
+  };
+
+  return (
+    <div className="flex-1 flex flex-col overflow-hidden">
+      <div className="border-b bg-card px-4 py-3 md:px-6 md:py-4 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <Activity className="w-5 h-5 text-primary" />
+          <h1 className="text-lg font-semibold">Remote Patient Monitoring</h1>
+        </div>
+        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+          <DialogTrigger asChild>
+            <Button size="sm">
+              <Plus className="w-4 h-4 mr-2" />
+              Enroll Patient
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Enroll Patient in RPM</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <Label>Patient</Label>
+                <Select value={selectedPatientId} onValueChange={setSelectedPatientId}>
+                  <SelectTrigger><SelectValue placeholder="Select patient" /></SelectTrigger>
+                  <SelectContent>
+                    {patients.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>{p.first_name} {p.last_name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Device Type</Label>
+                <Select value={deviceType} onValueChange={setDeviceType}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(DEVICE_LABELS).map(([key, label]) => (
+                      <SelectItem key={key} value={key}>{label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button onClick={handleEnroll} disabled={!selectedPatientId || saving} className="w-full">
+                {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
+                Enroll
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      <div className="flex-1 overflow-auto p-4 md:p-6">
+        <Tabs defaultValue="enrollments">
+          <TabsList>
+            <TabsTrigger value="enrollments" className="gap-2">
+              <Activity className="w-4 h-4" />
+              Enrollments ({enrollments.length})
+            </TabsTrigger>
+            <TabsTrigger value="readings" className="gap-2">
+              <TrendingUp className="w-4 h-4" />
+              Recent Readings
+            </TabsTrigger>
+            <TabsTrigger value="alerts" className="gap-2">
+              <AlertTriangle className="w-4 h-4" />
+              Alerts ({alerts.length})
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="enrollments" className="mt-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {loading ? (
+                <div className="col-span-full flex items-center justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-primary" /></div>
+              ) : enrollments.length === 0 ? (
+                <div className="col-span-full text-center py-12 text-muted-foreground">No RPM enrollments.</div>
+              ) : (
+                enrollments.map((e) => {
+                  const Icon = getDeviceIcon(e.device_type);
+                  return (
+                    <Card key={e.id}>
+                      <CardHeader className="pb-2">
+                        <div className="flex items-center justify-between">
+                          <CardTitle className="text-base flex items-center gap-2">
+                            <User className="w-4 h-4 text-muted-foreground" />
+                            <span className="truncate">{e.patient_name || "Unknown"}</span>
+                          </CardTitle>
+                          <Badge variant={e.status === "active" ? "default" : "outline"}>{e.status.replace("_", " ")}</Badge>
+                        </div>
+                      </CardHeader>
+                      <CardContent className="space-y-2 text-sm">
+                        <div className="flex items-center gap-2">
+                          <Icon className="w-4 h-4 text-muted-foreground" />
+                          <span>{DEVICE_LABELS[e.device_type] || e.device_type}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Clock className="w-4 h-4 text-muted-foreground" />
+                          <span>Enrolled {format(new Date(e.enrollment_date), "MMM d, yyyy")}</span>
+                        </div>
+                        {e.billing_code && <p className="text-xs text-muted-foreground">Billing: {e.billing_code}</p>}
+                      </CardContent>
+                    </Card>
+                  );
+                })
+              )}
+            </div>
+          </TabsContent>
+
+          <TabsContent value="readings" className="mt-4">
+            <div className="space-y-3">
+              {readings.length === 0 ? (
+                <div className="text-center py-12 text-muted-foreground">No readings yet.</div>
+              ) : (
+                readings.map((r) => (
+                  <Card key={r.id}>
+                    <CardContent className="py-3 px-4 flex flex-col md:flex-row md:items-center gap-2 md:gap-4">
+                      <div className="flex items-center gap-2 flex-1">
+                        <User className="w-4 h-4 text-muted-foreground" />
+                        <span className="font-medium">{r.patient_name || "Unknown"}</span>
+                      </div>
+                      <div className="flex items-center gap-4 text-sm flex-1">
+                        {r.systolic && r.diastolic && (
+                          <span className="flex items-center gap-1">
+                            <Heart className="w-3.5 h-3.5 text-muted-foreground" />
+                            {r.systolic}/{r.diastolic}
+                          </span>
+                        )}
+                        {r.heart_rate && <span>HR {r.heart_rate}</span>}
+                        {r.blood_glucose && <span>Glucose {r.blood_glucose}</span>}
+                        {r.oxygen_saturation && <span>SpO₂ {r.oxygen_saturation}%</span>}
+                        {r.weight && <span>Wt {r.weight}</span>}
+                        {r.temperature && <span>Temp {r.temperature}°F</span>}
+                      </div>
+                      <span className="text-xs text-muted-foreground md:ml-auto">
+                        {format(new Date(r.recorded_at), "MMM d, h:mm a")}
+                      </span>
+                    </CardContent>
+                  </Card>
+                ))
+              )}
+            </div>
+          </TabsContent>
+
+          <TabsContent value="alerts" className="mt-4">
+            <div className="space-y-3">
+              {alerts.length === 0 ? (
+                <div className="text-center py-12 text-muted-foreground">No open alerts.</div>
+              ) : (
+                alerts.map((a) => (
+                  <Card key={a.id}>
+                    <CardContent className="py-3 px-4 flex flex-col md:flex-row md:items-center gap-2">
+                      <div className="flex items-center gap-2 flex-1">
+                        <AlertTriangle className={`w-4 h-4 ${a.severity === "high" ? "text-destructive" : "text-warning"}`} />
+                        <span className="font-medium text-sm">{a.patient_name || "Unknown"}</span>
+                      </div>
+                      <span className="text-sm flex-1">{a.message}</span>
+                      <Badge variant={a.severity === "high" ? "destructive" : a.severity === "medium" ? "default" : "secondary"}>{a.severity}</Badge>
+                      <span className="text-xs text-muted-foreground md:ml-auto">{format(new Date(a.triggered_at), "MMM d, h:mm a")}</span>
+                    </CardContent>
+                  </Card>
+                ))
+              )}
+            </div>
+          </TabsContent>
+        </Tabs>
+      </div>
+    </div>
+  );
+}
