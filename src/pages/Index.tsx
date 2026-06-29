@@ -141,6 +141,7 @@ const PatientKioskView = lazy(() => import("@/components/medical/PatientKioskVie
 const SdohScreeningView = lazy(() => import("@/components/medical/SdohScreeningView").then(m => ({ default: m.SdohScreeningView })));
 const CommunityResourcesView = lazy(() => import("@/components/medical/CommunityResourcesView").then(m => ({ default: m.CommunityResourcesView })));
 const BehavioralHealthView = lazy(() => import("@/components/medical/BehavioralHealthView").then(m => ({ default: m.BehavioralHealthView })));
+const RpmDashboardView = lazy(() => import("@/components/medical/RpmDashboardView").then(m => ({ default: m.RpmDashboardView })));
 
 function ViewLoader() {
   return (
