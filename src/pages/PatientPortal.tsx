@@ -268,6 +268,10 @@ export default function PatientPortal() {
               <MessageSquare className="w-4 h-4" />
               <span className="hidden sm:inline">Messages</span>
             </TabsTrigger>
+            <TabsTrigger value="screenings" className="gap-2">
+              <Brain className="w-4 h-4" />
+              <span className="hidden sm:inline">Screenings</span>
+            </TabsTrigger>
             <TabsTrigger value="feedback" className="gap-2">
               <Star className="w-4 h-4" />
               <span className="hidden sm:inline">Feedback</span>
