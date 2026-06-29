@@ -314,6 +314,10 @@ export default function PatientPortal() {
             <PatientPortalMessages patientId={patientData?.id} />
           </TabsContent>
 
+          <TabsContent value="screenings">
+            <PatientScreenings patientId={patientData?.id} />
+          </TabsContent>
+
           <TabsContent value="feedback">
             <PatientSatisfactionSurvey patientId={patientData?.id} practiceId={patientData?.physician_id || ''} />
           </TabsContent>
