@@ -327,19 +327,20 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
           <CardHeader>
             <CardTitle className="text-lg">Quick Actions</CardTitle>
           </CardHeader>
-          <CardContent className="grid grid-cols-2 gap-2">
+          <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {quickActions.map((action) => (
               <Button
                 key={action.label}
                 variant="outline"
-                className="justify-start"
+                className="justify-start min-w-0"
                 onClick={action.onClick}
               >
-                <action.icon className="w-4 h-4 mr-2" />
-                {action.label}
+                <action.icon className="w-4 h-4 mr-2 shrink-0" />
+                <span className="truncate">{action.label}</span>
               </Button>
             ))}
           </CardContent>
+
         </Card>
 
         {/* Pending Tasks */}
