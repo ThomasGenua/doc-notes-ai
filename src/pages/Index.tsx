@@ -758,6 +758,7 @@ export default function Index() {
           {currentView === "patient-kiosk" && <PatientKioskView />}
           {currentView === "sdoh-screenings" && <SdohScreeningView />}
           {currentView === "sdoh-resources" && <CommunityResourcesView />}
+          {currentView === "behavioral-health" && <BehavioralHealthView />}
         </Suspense>
       </main>
       <Suspense fallback={null}>
