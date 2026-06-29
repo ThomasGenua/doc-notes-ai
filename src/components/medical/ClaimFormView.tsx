@@ -341,52 +341,102 @@ export function ClaimFormView({ patients }: ClaimFormViewProps) {
             </Button>
           </div>
         ) : (
-          <Card>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Patient</TableHead>
-                  <TableHead>Payer</TableHead>
-                  <TableHead>Service Date</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Billed</TableHead>
-                  <TableHead className="text-right">Paid</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredClaims.map((claim) => (
-                  <TableRow key={claim.id}>
-                    <TableCell className="font-medium">{claim.patientName}</TableCell>
-                    <TableCell>{claim.payerName || '-'}</TableCell>
-                    <TableCell>{format(claim.serviceDate, 'MM/dd/yyyy')}</TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-2">
+          <div className="space-y-4">
+            {/* Mobile card stack */}
+            <div className="md:hidden space-y-3">
+              {filteredClaims.map((claim) => (
+                <Card key={claim.id}>
+                  <CardContent className="p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <p className="font-semibold truncate">{claim.patientName}</p>
+                      <div className="flex items-center gap-1.5">
                         {getStatusIcon(claim.status)}
                         <Badge variant="outline" className={getStatusColor(claim.status)}>
                           {claim.status.charAt(0).toUpperCase() + claim.status.slice(1)}
                         </Badge>
                       </div>
-                    </TableCell>
-                    <TableCell className="text-right">${claim.totalBilled.toFixed(2)}</TableCell>
-                    <TableCell className="text-right">
-                      {claim.totalPaid !== undefined ? `$${claim.totalPaid.toFixed(2)}` : '-'}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <Button variant="ghost" size="icon" onClick={() => openEditDialog(claim)}>
-                          <Edit className="w-4 h-4" />
-                        </Button>
-                        <Button variant="ghost" size="icon" onClick={() => handleDelete(claim.id)} className="text-destructive hover:text-destructive">
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-y-2 gap-x-4 text-sm">
+                      <div>
+                        <span className="text-muted-foreground block text-xs">Payer</span>
+                        <span className="truncate block">{claim.payerName || '-'}</span>
                       </div>
-                    </TableCell>
+                      <div>
+                        <span className="text-muted-foreground block text-xs">Service Date</span>
+                        <span>{format(claim.serviceDate, 'MM/dd/yyyy')}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-xs">Billed</span>
+                        <span className="font-medium">${claim.totalBilled.toFixed(2)}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-xs">Paid</span>
+                        <span className="font-medium">
+                          {claim.totalPaid !== undefined ? `$${claim.totalPaid.toFixed(2)}` : '-'}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+                      <Button variant="ghost" size="sm" onClick={() => openEditDialog(claim)}>
+                        <Edit className="w-4 h-4 mr-1" /> Edit
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => handleDelete(claim.id)} className="text-destructive hover:text-destructive">
+                        <Trash2 className="w-4 h-4 mr-1" /> Delete
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+
+            {/* Desktop table */}
+            <Card className="hidden md:block">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Patient</TableHead>
+                    <TableHead>Payer</TableHead>
+                    <TableHead>Service Date</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Billed</TableHead>
+                    <TableHead className="text-right">Paid</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Card>
+                </TableHeader>
+                <TableBody>
+                  {filteredClaims.map((claim) => (
+                    <TableRow key={claim.id}>
+                      <TableCell className="font-medium">{claim.patientName}</TableCell>
+                      <TableCell>{claim.payerName || '-'}</TableCell>
+                      <TableCell>{format(claim.serviceDate, 'MM/dd/yyyy')}</TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-2">
+                          {getStatusIcon(claim.status)}
+                          <Badge variant="outline" className={getStatusColor(claim.status)}>
+                            {claim.status.charAt(0).toUpperCase() + claim.status.slice(1)}
+                          </Badge>
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-right">${claim.totalBilled.toFixed(2)}</TableCell>
+                      <TableCell className="text-right">
+                        {claim.totalPaid !== undefined ? `$${claim.totalPaid.toFixed(2)}` : '-'}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex items-center justify-end gap-1">
+                          <Button variant="ghost" size="icon" onClick={() => openEditDialog(claim)}>
+                            <Edit className="w-4 h-4" />
+                          </Button>
+                          <Button variant="ghost" size="icon" onClick={() => handleDelete(claim.id)} className="text-destructive hover:text-destructive">
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </Card>
+          </div>
         )}
       </div>
 
