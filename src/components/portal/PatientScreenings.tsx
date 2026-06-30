@@ -8,8 +8,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
-import { ClipboardList, Heart, Brain, Loader2, CheckCircle2 } from "lucide-react";
+import { ClipboardList, Heart, Brain, Loader2, CheckCircle2, FileDown } from "lucide-react";
 import { format } from "date-fns";
+import { generateScreeningPdf } from "@/utils/screeningPdf";
 
 interface Props {
   patientId: string;
