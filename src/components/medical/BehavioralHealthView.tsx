@@ -12,8 +12,9 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
-import { Brain, Search, Plus, Loader2, User, TrendingDown, CheckCircle, Clock, AlertTriangle, Phone, Stethoscope } from "lucide-react";
+import { Brain, Search, Plus, Loader2, User, TrendingDown, CheckCircle, Clock, AlertTriangle, Phone, Stethoscope, FileDown } from "lucide-react";
 import { format, differenceInDays } from "date-fns";
+import { generateScreeningPdf } from "@/utils/screeningPdf";
 
 interface ScreeningRow {
   id: string;
@@ -274,6 +275,31 @@ export function BehavioralHealthView() {
                         <span>Score: <strong>{s.total_score}</strong></span>
                         <Badge variant={s.status === "active" ? "default" : "outline"}>{s.status}</Badge>
                       </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="w-full mt-3"
+                        onClick={() => {
+                          const questions = s.screening_type === "phq9" ? PHQ9_QUESTIONS : s.screening_type === "gad7" ? GAD7_QUESTIONS : undefined;
+                          generateScreeningPdf({
+                            patientName: s.patient_name,
+                            current: {
+                              kind: s.screening_type.toUpperCase(),
+                              score: s.total_score,
+                              level: s.severity,
+                              date: s.completed_at,
+                              responses: (s as any).responses ?? null,
+                              notes: (s as any).notes ?? null,
+                            },
+                            questions,
+                            history: screenings
+                              .filter((x) => x.patient_id === s.patient_id && x.screening_type === s.screening_type && x.id !== s.id)
+                              .map((x) => ({ kind: x.screening_type.toUpperCase(), score: x.total_score, level: x.severity, date: x.completed_at })),
+                          });
+                        }}
+                      >
+                        <FileDown className="w-4 h-4 mr-1" /> PDF summary
+                      </Button>
                     </CardContent>
                   </Card>
                 ))

@@ -8,8 +8,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
-import { ClipboardList, Heart, Brain, Loader2, CheckCircle2 } from "lucide-react";
+import { ClipboardList, Heart, Brain, Loader2, CheckCircle2, FileDown } from "lucide-react";
 import { format } from "date-fns";
+import { generateScreeningPdf } from "@/utils/screeningPdf";
 
 interface Props {
   patientId: string;
@@ -331,9 +332,23 @@ export default function PatientScreenings({ patientId }: Props) {
                         <div className="text-xs text-muted-foreground">{format(new Date(h.date), "PPp")}</div>
                       </div>
                     </div>
-                    <div className="text-right">
-                      {h.score !== null && <div className="text-sm font-semibold">Score: {h.score}</div>}
-                      {h.level && <Badge variant="secondary" className="mt-1 capitalize">{h.level}</Badge>}
+                    <div className="flex items-center gap-3">
+                      <div className="text-right">
+                        {h.score !== null && <div className="text-sm font-semibold">Score: {h.score}</div>}
+                        {h.level && <Badge variant="secondary" className="mt-1 capitalize">{h.level}</Badge>}
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          generateScreeningPdf({
+                            current: h,
+                            history: history.filter((x) => x.kind === h.kind && x !== h),
+                          })
+                        }
+                      >
+                        <FileDown className="w-4 h-4 mr-1" /> PDF
+                      </Button>
                     </div>
                   </div>
                 ))}
