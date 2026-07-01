@@ -12,7 +12,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
-import { ClipboardList, Search, Plus, Loader2, AlertTriangle, CheckCircle, Clock, User, Home, Utensils, Bus, Zap, ShieldCheck, FileText } from "lucide-react";
+import { generateCombinedScreeningPdf } from "@/utils/screeningPdf";
+import { ClipboardList, Search, Plus, Loader2, AlertTriangle, CheckCircle, Clock, User, Home, Utensils, Bus, Zap, ShieldCheck, FileText, FileDown } from "lucide-react";
 import { format } from "date-fns";
 
 interface SdohScreeningRow {
