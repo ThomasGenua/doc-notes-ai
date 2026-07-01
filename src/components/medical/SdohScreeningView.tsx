@@ -182,6 +182,10 @@ export function SdohScreeningView() {
           <ClipboardList className="w-5 h-5 text-primary" />
           <h1 className="text-lg font-semibold">Social Determinants of Health</h1>
         </div>
+        <div className="flex items-center gap-2">
+        <Button size="sm" variant="outline" onClick={handleCombinedPdf}>
+          <FileDown className="w-4 h-4 mr-2" /> Combined PDF
+        </Button>
         <Dialog open={newScreeningOpen} onOpenChange={setNewScreeningOpen}>
           <DialogTrigger asChild>
             <Button size="sm">
