@@ -171,13 +171,17 @@ export function BehavioralHealthView() {
           <Brain className="w-5 h-5 text-primary" />
           <h1 className="text-lg font-semibold">Behavioral Health</h1>
         </div>
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogTrigger asChild>
-            <Button size="sm">
-              <Plus className="w-4 h-4 mr-2" />
-              New Screening
-            </Button>
-          </DialogTrigger>
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="outline" onClick={() => handleCombinedPdf()}>
+            <FileDown className="w-4 h-4 mr-2" /> Combined PDF
+          </Button>
+          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+            <DialogTrigger asChild>
+              <Button size="sm">
+                <Plus className="w-4 h-4 mr-2" />
+                New Screening
+              </Button>
+            </DialogTrigger>
           <DialogContent className="max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
             <DialogHeader>
               <DialogTitle>Behavioral Health Screening</DialogTitle>
