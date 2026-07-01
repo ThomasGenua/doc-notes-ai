@@ -14,7 +14,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { Brain, Search, Plus, Loader2, User, TrendingDown, CheckCircle, Clock, AlertTriangle, Phone, Stethoscope, FileDown } from "lucide-react";
 import { format, differenceInDays } from "date-fns";
-import { generateScreeningPdf } from "@/utils/screeningPdf";
+import { generateScreeningPdf, generateCombinedScreeningPdf } from "@/utils/screeningPdf";
 
 interface ScreeningRow {
   id: string;
