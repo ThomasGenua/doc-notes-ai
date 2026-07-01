@@ -12,7 +12,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
-import { ClipboardList, Search, Plus, Loader2, AlertTriangle, CheckCircle, Clock, User, Home, Utensils, Bus, Zap, ShieldCheck, FileText } from "lucide-react";
+import { generateCombinedScreeningPdf } from "@/utils/screeningPdf";
+import { ClipboardList, Search, Plus, Loader2, AlertTriangle, CheckCircle, Clock, User, Home, Utensils, Bus, Zap, ShieldCheck, FileText, FileDown } from "lucide-react";
 import { format } from "date-fns";
 
 interface SdohScreeningRow {
@@ -134,6 +135,36 @@ export function SdohScreeningView() {
     setSaving(false);
   };
 
+  const handleCombinedPdf = async () => {
+    if (!user) return;
+    const [{ data: sdoh }, { data: bh }] = await Promise.all([
+      supabase.from("sdoh_screenings").select("*, patients(first_name, last_name)").eq("physician_id", user.id).order("completed_at", { ascending: false }).limit(25),
+      supabase.from("behavioral_screenings").select("*, patients(first_name, last_name)").eq("physician_id", user.id).order("completed_at", { ascending: false }).limit(25),
+    ]);
+    const records = [
+      ...((sdoh as any[]) || []).map((s) => ({
+        kind: `SDOH (PRAPARE) — ${s.patients ? s.patients.first_name + " " + s.patients.last_name : "Patient"}`,
+        score: s.total_score ?? null,
+        level: s.risk_level ?? null,
+        date: s.completed_at,
+        responses: s.responses as any,
+        notes: s.notes,
+      })),
+      ...((bh as any[]) || []).map((s) => ({
+        kind: `${(s.screening_type || "").toUpperCase()} — ${s.patients ? s.patients.first_name + " " + s.patients.last_name : "Patient"}`,
+        score: s.total_score ?? null,
+        level: s.severity ?? null,
+        date: s.completed_at,
+        responses: s.responses as any,
+      })),
+    ].sort((a, b) => (a.date < b.date ? 1 : -1));
+    if (records.length === 0) {
+      toast({ title: "No recent screenings" });
+      return;
+    }
+    generateCombinedScreeningPdf({ title: "Recent Screenings Pack (SDOH + BH)", records });
+  };
+
   const getRiskBadge = (level: string | null) => {
     if (level === "high") return <Badge variant="destructive">High Risk</Badge>;
     if (level === "moderate") return <Badge variant="default">Moderate Risk</Badge>;
@@ -151,6 +182,10 @@ export function SdohScreeningView() {
           <ClipboardList className="w-5 h-5 text-primary" />
           <h1 className="text-lg font-semibold">Social Determinants of Health</h1>
         </div>
+        <div className="flex items-center gap-2">
+        <Button size="sm" variant="outline" onClick={handleCombinedPdf}>
+          <FileDown className="w-4 h-4 mr-2" /> Combined PDF
+        </Button>
         <Dialog open={newScreeningOpen} onOpenChange={setNewScreeningOpen}>
           <DialogTrigger asChild>
             <Button size="sm">
@@ -216,6 +251,7 @@ export function SdohScreeningView() {
             </div>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
 
       <div className="flex-1 overflow-auto p-4 md:p-6">

@@ -14,7 +14,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { Brain, Search, Plus, Loader2, User, TrendingDown, CheckCircle, Clock, AlertTriangle, Phone, Stethoscope, FileDown } from "lucide-react";
 import { format, differenceInDays } from "date-fns";
-import { generateScreeningPdf } from "@/utils/screeningPdf";
+import { generateScreeningPdf, generateCombinedScreeningPdf } from "@/utils/screeningPdf";
 
 interface ScreeningRow {
   id: string;
@@ -158,6 +158,52 @@ export function BehavioralHealthView() {
     setSaving(false);
   };
 
+  const handleCombinedPdf = async () => {
+    if (!user) {
+      toast({ title: "Not signed in", variant: "destructive" });
+      return;
+    }
+    const [{ data: bh }, { data: sdoh }] = await Promise.all([
+      supabase
+        .from("behavioral_screenings")
+        .select("*, patients(first_name, last_name)")
+        .eq("physician_id", user.id)
+        .order("completed_at", { ascending: false })
+        .limit(25),
+      supabase
+        .from("sdoh_screenings")
+        .select("*, patients(first_name, last_name)")
+        .eq("physician_id", user.id)
+        .order("completed_at", { ascending: false })
+        .limit(25),
+    ]);
+    const records = [
+      ...((bh as any[]) || []).map((s) => ({
+        kind: `${(s.screening_type || "").toUpperCase()} — ${s.patients ? s.patients.first_name + " " + s.patients.last_name : "Patient"}`,
+        score: s.total_score ?? null,
+        level: s.severity ?? null,
+        date: s.completed_at,
+        responses: s.responses as any,
+      })),
+      ...((sdoh as any[]) || []).map((s) => ({
+        kind: `SDOH (PRAPARE) — ${s.patients ? s.patients.first_name + " " + s.patients.last_name : "Patient"}`,
+        score: s.total_score ?? null,
+        level: s.risk_level ?? null,
+        date: s.completed_at,
+        responses: s.responses as any,
+        notes: s.notes,
+      })),
+    ].sort((a, b) => (a.date < b.date ? 1 : -1));
+    if (records.length === 0) {
+      toast({ title: "No recent screenings" });
+      return;
+    }
+    generateCombinedScreeningPdf({
+      title: "Recent Screenings Pack (BH + SDOH)",
+      records,
+    });
+  };
+
   const filtered = screenings.filter((s) =>
     (s.patient_name || "").toLowerCase().includes(search.toLowerCase())
   );
@@ -171,13 +217,17 @@ export function BehavioralHealthView() {
           <Brain className="w-5 h-5 text-primary" />
           <h1 className="text-lg font-semibold">Behavioral Health</h1>
         </div>
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogTrigger asChild>
-            <Button size="sm">
-              <Plus className="w-4 h-4 mr-2" />
-              New Screening
-            </Button>
-          </DialogTrigger>
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="outline" onClick={() => handleCombinedPdf()}>
+            <FileDown className="w-4 h-4 mr-2" /> Combined PDF
+          </Button>
+          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+            <DialogTrigger asChild>
+              <Button size="sm">
+                <Plus className="w-4 h-4 mr-2" />
+                New Screening
+              </Button>
+            </DialogTrigger>
           <DialogContent className="max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
             <DialogHeader>
               <DialogTitle>Behavioral Health Screening</DialogTitle>
@@ -232,6 +282,7 @@ export function BehavioralHealthView() {
             </div>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
 
       <div className="flex-1 overflow-auto p-4 md:p-6">
