@@ -312,9 +312,24 @@ export default function PatientScreenings({ patientId }: Props) {
 
       <TabsContent value="history">
         <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Past screenings</CardTitle>
-            <CardDescription>Results you've submitted from the portal or in clinic.</CardDescription>
+          <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
+            <div>
+              <CardTitle className="text-base">Past screenings</CardTitle>
+              <CardDescription>Results you've submitted from the portal or in clinic.</CardDescription>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={history.length === 0}
+              onClick={() =>
+                generateCombinedScreeningPdf({
+                  title: "My Screening Pack",
+                  records: history.slice(0, 20),
+                })
+              }
+            >
+              <FileDown className="w-4 h-4 mr-1" /> Combined PDF
+            </Button>
           </CardHeader>
           <CardContent>
             {loading ? (
