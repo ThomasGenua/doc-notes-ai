@@ -10,7 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { ClipboardList, Heart, Brain, Loader2, CheckCircle2, FileDown } from "lucide-react";
 import { format } from "date-fns";
-import { generateScreeningPdf } from "@/utils/screeningPdf";
+import { generateScreeningPdf, generateCombinedScreeningPdf } from "@/utils/screeningPdf";
 
 interface Props {
   patientId: string;
