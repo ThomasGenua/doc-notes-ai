@@ -136,13 +136,13 @@ export function SdohScreeningView() {
     setSaving(false);
   };
 
-  const handleCombinedPdf = async () => {
-    if (!user) return;
+  const loadCombinedRecords = async (): Promise<ScreeningPdfRecord[]> => {
+    if (!user) return [];
     const [{ data: sdoh }, { data: bh }] = await Promise.all([
-      supabase.from("sdoh_screenings").select("*, patients(first_name, last_name)").eq("physician_id", user.id).order("completed_at", { ascending: false }).limit(25),
-      supabase.from("behavioral_screenings").select("*, patients(first_name, last_name)").eq("physician_id", user.id).order("completed_at", { ascending: false }).limit(25),
+      supabase.from("sdoh_screenings").select("*, patients(first_name, last_name)").eq("physician_id", user.id).order("completed_at", { ascending: false }).limit(200),
+      supabase.from("behavioral_screenings").select("*, patients(first_name, last_name)").eq("physician_id", user.id).order("completed_at", { ascending: false }).limit(200),
     ]);
-    const records = [
+    return [
       ...((sdoh as any[]) || []).map((s) => ({
         kind: `SDOH (PRAPARE) — ${s.patients ? s.patients.first_name + " " + s.patients.last_name : "Patient"}`,
         score: s.total_score ?? null,
@@ -158,13 +158,9 @@ export function SdohScreeningView() {
         date: s.completed_at,
         responses: s.responses as any,
       })),
-    ].sort((a, b) => (a.date < b.date ? 1 : -1));
-    if (records.length === 0) {
-      toast({ title: "No recent screenings" });
-      return;
-    }
-    generateCombinedScreeningPdf({ title: "Recent Screenings Pack (SDOH + BH)", records });
+    ];
   };
+
 
   const getRiskBadge = (level: string | null) => {
     if (level === "high") return <Badge variant="destructive">High Risk</Badge>;
