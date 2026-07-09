@@ -159,26 +159,23 @@ export function BehavioralHealthView() {
     setSaving(false);
   };
 
-  const handleCombinedPdf = async () => {
-    if (!user) {
-      toast({ title: "Not signed in", variant: "destructive" });
-      return;
-    }
+  const loadCombinedRecords = async (): Promise<ScreeningPdfRecord[]> => {
+    if (!user) return [];
     const [{ data: bh }, { data: sdoh }] = await Promise.all([
       supabase
         .from("behavioral_screenings")
         .select("*, patients(first_name, last_name)")
         .eq("physician_id", user.id)
         .order("completed_at", { ascending: false })
-        .limit(25),
+        .limit(200),
       supabase
         .from("sdoh_screenings")
         .select("*, patients(first_name, last_name)")
         .eq("physician_id", user.id)
         .order("completed_at", { ascending: false })
-        .limit(25),
+        .limit(200),
     ]);
-    const records = [
+    return [
       ...((bh as any[]) || []).map((s) => ({
         kind: `${(s.screening_type || "").toUpperCase()} — ${s.patients ? s.patients.first_name + " " + s.patients.last_name : "Patient"}`,
         score: s.total_score ?? null,
@@ -194,16 +191,9 @@ export function BehavioralHealthView() {
         responses: s.responses as any,
         notes: s.notes,
       })),
-    ].sort((a, b) => (a.date < b.date ? 1 : -1));
-    if (records.length === 0) {
-      toast({ title: "No recent screenings" });
-      return;
-    }
-    generateCombinedScreeningPdf({
-      title: "Recent Screenings Pack (BH + SDOH)",
-      records,
-    });
+    ];
   };
+
 
   const filtered = screenings.filter((s) =>
     (s.patient_name || "").toLowerCase().includes(search.toLowerCase())
