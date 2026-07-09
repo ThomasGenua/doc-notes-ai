@@ -10,7 +10,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { ClipboardList, Heart, Brain, Loader2, CheckCircle2, FileDown } from "lucide-react";
 import { format } from "date-fns";
-import { generateScreeningPdf, generateCombinedScreeningPdf } from "@/utils/screeningPdf";
+import { generateScreeningPdf } from "@/utils/screeningPdf";
+import CombinedPdfFilterButton from "@/components/medical/CombinedPdfFilterButton";
 
 interface Props {
   patientId: string;
@@ -317,19 +318,12 @@ export default function PatientScreenings({ patientId }: Props) {
               <CardTitle className="text-base">Past screenings</CardTitle>
               <CardDescription>Results you've submitted from the portal or in clinic.</CardDescription>
             </div>
-            <Button
-              size="sm"
-              variant="outline"
+            <CombinedPdfFilterButton
+              title="My Screening Pack"
               disabled={history.length === 0}
-              onClick={() =>
-                generateCombinedScreeningPdf({
-                  title: "My Screening Pack",
-                  records: history.slice(0, 20),
-                })
-              }
-            >
-              <FileDown className="w-4 h-4 mr-1" /> Combined PDF
-            </Button>
+              loadRecords={() => history}
+            />
+
           </CardHeader>
           <CardContent>
             {loading ? (
