@@ -180,9 +180,11 @@ export function SdohScreeningView() {
           <h1 className="text-lg font-semibold">Social Determinants of Health</h1>
         </div>
         <div className="flex items-center gap-2">
-        <Button size="sm" variant="outline" onClick={handleCombinedPdf}>
-          <FileDown className="w-4 h-4 mr-2" /> Combined PDF
-        </Button>
+        <CombinedPdfFilterButton
+          title="Recent Screenings Pack (SDOH + BH)"
+          loadRecords={loadCombinedRecords}
+        />
+
         <Dialog open={newScreeningOpen} onOpenChange={setNewScreeningOpen}>
           <DialogTrigger asChild>
             <Button size="sm">
