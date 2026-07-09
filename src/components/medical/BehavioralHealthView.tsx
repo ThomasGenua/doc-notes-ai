@@ -209,9 +209,11 @@ export function BehavioralHealthView() {
           <h1 className="text-lg font-semibold">Behavioral Health</h1>
         </div>
         <div className="flex items-center gap-2">
-          <Button size="sm" variant="outline" onClick={() => handleCombinedPdf()}>
-            <FileDown className="w-4 h-4 mr-2" /> Combined PDF
-          </Button>
+          <CombinedPdfFilterButton
+            title="Recent Screenings Pack (BH + SDOH)"
+            loadRecords={loadCombinedRecords}
+          />
+
           <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
             <DialogTrigger asChild>
               <Button size="sm">
