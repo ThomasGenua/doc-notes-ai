@@ -16,6 +16,9 @@ import { Brain, Search, Plus, Loader2, User, TrendingDown, CheckCircle, Clock, A
 import { format, differenceInDays } from "date-fns";
 import { generateScreeningPdf, type ScreeningPdfRecord } from "@/utils/screeningPdf";
 import CombinedPdfFilterButton from "./CombinedPdfFilterButton";
+import { ScreeningTrendChart } from "./ScreeningTrendChart";
+import { differenceInWeeks } from "date-fns";
+
 
 interface ScreeningRow {
   id: string;
@@ -285,11 +288,16 @@ export function BehavioralHealthView() {
               <ClipboardListIcon />
               Screenings
             </TabsTrigger>
+            <TabsTrigger value="trends" className="gap-2">
+              <TrendingDown className="w-4 h-4" />
+              Trends
+            </TabsTrigger>
             <TabsTrigger value="caseload" className="gap-2">
               <Phone className="w-4 h-4" />
               Caseload ({caseload.length})
             </TabsTrigger>
           </TabsList>
+
 
           <TabsContent value="screenings" className="mt-4 space-y-4">
             <div className="relative">
@@ -351,6 +359,32 @@ export function BehavioralHealthView() {
             </div>
           </TabsContent>
 
+          <TabsContent value="trends" className="mt-4">
+            <TrendsPanel
+              screenings={screenings}
+              onFlagConsult={async (patientId) => {
+                if (!user) return;
+                const case_ = caseload.find((c) => c.patient_id === patientId);
+                await supabase.from("psych_consult_reviews").insert({
+                  patient_id: patientId,
+                  physician_id: user.id,
+                  caseload_id: case_?.id,
+                  status: "pending",
+                  recommendation: "Auto-flagged: screening score not improving after 10+ weeks",
+                } as any);
+                if (case_) {
+                  await supabase.from("bhm_caseload")
+                    .update({ psychiatric_consult_needed: true })
+                    .eq("id", case_.id);
+                }
+                toast({ title: "Sent to psychiatric consult queue" });
+                fetchData();
+              }}
+            />
+          </TabsContent>
+
+
+
           <TabsContent value="caseload" className="mt-4">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {caseload.length === 0 ? (
@@ -394,6 +428,88 @@ export function BehavioralHealthView() {
     </div>
   );
 }
+
+interface TrendsPanelProps {
+  screenings: ScreeningRow[];
+  onFlagConsult: (patientId: string) => void;
+}
+
+function TrendsPanel({ screenings, onFlagConsult }: TrendsPanelProps) {
+  // Group by patient, then by instrument
+  const byPatient = new Map<string, { name: string; series: Map<string, ScreeningRow[]> }>();
+  for (const s of screenings) {
+    const key = s.patient_id;
+    if (!byPatient.has(key)) byPatient.set(key, { name: s.patient_name || "Unknown", series: new Map() });
+    const entry = byPatient.get(key)!;
+    const arr = entry.series.get(s.screening_type) || [];
+    arr.push(s);
+    entry.series.set(s.screening_type, arr);
+  }
+
+  const groups = Array.from(byPatient.entries())
+    .map(([patient_id, v]) => ({ patient_id, ...v }))
+    .filter((g) => Array.from(g.series.values()).some((arr) => arr.length >= 2));
+
+  if (groups.length === 0) {
+    return (
+      <div className="text-center py-12 text-muted-foreground text-sm">
+        Trends appear here once a patient has two or more screenings of the same instrument.
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {groups.map((g) => {
+        // find "not improving" flag across any instrument
+        const notImproving = Array.from(g.series.values()).some((arr) => {
+          const sorted = [...arr].sort((a, b) => +new Date(a.completed_at) - +new Date(b.completed_at));
+          if (sorted.length < 2) return false;
+          const baseline = sorted[0];
+          const current = sorted[sorted.length - 1];
+          const weeks = differenceInWeeks(new Date(current.completed_at), new Date(baseline.completed_at));
+          return weeks >= 10 && current.total_score > baseline.total_score * 0.5;
+        });
+
+        return (
+          <Card key={g.patient_id}>
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-base flex items-center gap-2 min-w-0">
+                  <User className="w-4 h-4 text-muted-foreground shrink-0" />
+                  <span className="truncate">{g.name}</span>
+                </CardTitle>
+                {notImproving && (
+                  <Button size="sm" variant="destructive" onClick={() => onFlagConsult(g.patient_id)}>
+                    <Stethoscope className="w-3.5 h-3.5 mr-1" /> Send to psych consult
+                  </Button>
+                )}
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {Array.from(g.series.entries())
+                .filter(([, arr]) => arr.length >= 2)
+                .map(([instrument, arr]) => {
+                  const sorted = [...arr].sort(
+                    (a, b) => +new Date(a.completed_at) - +new Date(b.completed_at)
+                  );
+                  return (
+                    <ScreeningTrendChart
+                      key={instrument}
+                      instrument={instrument}
+                      points={sorted.map((s) => ({ date: s.completed_at, score: s.total_score }))}
+                    />
+                  );
+                })}
+            </CardContent>
+          </Card>
+        );
+      })}
+    </div>
+  );
+}
+
+
 
 function ClipboardListIcon() {
   return (
