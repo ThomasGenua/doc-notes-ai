@@ -24,7 +24,11 @@ interface EnrollmentRow {
   enrollment_date: string;
   target_readings_per_day: number;
   billing_code: string | null;
+  total_care_minutes: number;
+  latest_reading?: ReadingRow;
+  open_alert_count?: number;
 }
+
 
 interface ReadingRow {
   id: string;
