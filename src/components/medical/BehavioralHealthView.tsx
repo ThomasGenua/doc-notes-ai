@@ -429,6 +429,88 @@ export function BehavioralHealthView() {
   );
 }
 
+interface TrendsPanelProps {
+  screenings: ScreeningRow[];
+  onFlagConsult: (patientId: string) => void;
+}
+
+function TrendsPanel({ screenings, onFlagConsult }: TrendsPanelProps) {
+  // Group by patient, then by instrument
+  const byPatient = new Map<string, { name: string; series: Map<string, ScreeningRow[]> }>();
+  for (const s of screenings) {
+    const key = s.patient_id;
+    if (!byPatient.has(key)) byPatient.set(key, { name: s.patient_name || "Unknown", series: new Map() });
+    const entry = byPatient.get(key)!;
+    const arr = entry.series.get(s.screening_type) || [];
+    arr.push(s);
+    entry.series.set(s.screening_type, arr);
+  }
+
+  const groups = Array.from(byPatient.entries())
+    .map(([patient_id, v]) => ({ patient_id, ...v }))
+    .filter((g) => Array.from(g.series.values()).some((arr) => arr.length >= 2));
+
+  if (groups.length === 0) {
+    return (
+      <div className="text-center py-12 text-muted-foreground text-sm">
+        Trends appear here once a patient has two or more screenings of the same instrument.
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {groups.map((g) => {
+        // find "not improving" flag across any instrument
+        const notImproving = Array.from(g.series.values()).some((arr) => {
+          const sorted = [...arr].sort((a, b) => +new Date(a.completed_at) - +new Date(b.completed_at));
+          if (sorted.length < 2) return false;
+          const baseline = sorted[0];
+          const current = sorted[sorted.length - 1];
+          const weeks = differenceInWeeks(new Date(current.completed_at), new Date(baseline.completed_at));
+          return weeks >= 10 && current.total_score > baseline.total_score * 0.5;
+        });
+
+        return (
+          <Card key={g.patient_id}>
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-base flex items-center gap-2 min-w-0">
+                  <User className="w-4 h-4 text-muted-foreground shrink-0" />
+                  <span className="truncate">{g.name}</span>
+                </CardTitle>
+                {notImproving && (
+                  <Button size="sm" variant="destructive" onClick={() => onFlagConsult(g.patient_id)}>
+                    <Stethoscope className="w-3.5 h-3.5 mr-1" /> Send to psych consult
+                  </Button>
+                )}
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {Array.from(g.series.entries())
+                .filter(([, arr]) => arr.length >= 2)
+                .map(([instrument, arr]) => {
+                  const sorted = [...arr].sort(
+                    (a, b) => +new Date(a.completed_at) - +new Date(b.completed_at)
+                  );
+                  return (
+                    <ScreeningTrendChart
+                      key={instrument}
+                      instrument={instrument}
+                      points={sorted.map((s) => ({ date: s.completed_at, score: s.total_score }))}
+                    />
+                  );
+                })}
+            </CardContent>
+          </Card>
+        );
+      })}
+    </div>
+  );
+}
+
+
+
 function ClipboardListIcon() {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>
