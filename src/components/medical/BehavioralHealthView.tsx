@@ -16,6 +16,9 @@ import { Brain, Search, Plus, Loader2, User, TrendingDown, CheckCircle, Clock, A
 import { format, differenceInDays } from "date-fns";
 import { generateScreeningPdf, type ScreeningPdfRecord } from "@/utils/screeningPdf";
 import CombinedPdfFilterButton from "./CombinedPdfFilterButton";
+import { ScreeningTrendChart } from "./ScreeningTrendChart";
+import { differenceInWeeks } from "date-fns";
+
 
 interface ScreeningRow {
   id: string;
