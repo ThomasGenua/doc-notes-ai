@@ -3619,6 +3619,7 @@ export type Database = {
           physician_id: string | null
           status: string
           target_readings_per_day: number | null
+          total_care_minutes: number
           updated_at: string | null
         }
         Insert: {
@@ -3634,6 +3635,7 @@ export type Database = {
           physician_id?: string | null
           status?: string
           target_readings_per_day?: number | null
+          total_care_minutes?: number
           updated_at?: string | null
         }
         Update: {
@@ -3649,6 +3651,7 @@ export type Database = {
           physician_id?: string | null
           status?: string
           target_readings_per_day?: number | null
+          total_care_minutes?: number
           updated_at?: string | null
         }
         Relationships: [
