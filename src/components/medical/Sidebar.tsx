@@ -199,6 +199,8 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "device-integrations" as ViewType, label: "Devices & Wearables", icon: Activity },
     { id: "pharmacogenomics" as ViewType, label: "Pharmacogenomics", icon: Brain },
     { id: "behavioral-health" as ViewType, label: "Behavioral Health", icon: Brain },
+    { id: "bhm-caseload" as ViewType, label: "BH Care Manager Workqueue", icon: Users },
+    { id: "psych-consults" as ViewType, label: "Psychiatric Consults", icon: Brain },
     { id: "rpm-dashboard" as ViewType, label: "RPM Dashboard", icon: Activity },
     { id: "revenue-dashboard" as ViewType, label: "Revenue Dashboard", icon: DollarSign },
     { id: "patient-kiosk" as ViewType, label: "Patient Kiosk", icon: Monitor },
