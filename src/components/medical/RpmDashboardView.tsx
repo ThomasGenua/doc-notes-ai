@@ -75,6 +75,7 @@ export function RpmDashboardView() {
   const [saving, setSaving] = useState(false);
   const [selectedPatientId, setSelectedPatientId] = useState("");
   const [deviceType, setDeviceType] = useState("bp_cuff");
+  const [filter, setFilter] = useState<"all" | "alerts" | "non_adherent">("all");
 
   useEffect(() => {
     if (user) fetchData();
@@ -86,16 +87,39 @@ export function RpmDashboardView() {
     const [{ data: pats }, { data: enr }, { data: rdg }, { data: alr }] = await Promise.all([
       supabase.from("patients").select("id, first_name, last_name").eq("physician_id", user.id),
       supabase.from("rpm_enrollments").select("*, patients(first_name, last_name)").eq("physician_id", user.id).order("enrollment_date", { ascending: false }),
-      supabase.from("rpm_readings").select("*, patients(first_name, last_name)").order("recorded_at", { ascending: false }).limit(50),
+      supabase.from("rpm_readings").select("*, patients(first_name, last_name)").order("recorded_at", { ascending: false }).limit(200),
       supabase.from("rpm_alerts").select("*, patients(first_name, last_name)").eq("status", "open").order("triggered_at", { ascending: false }),
     ]);
 
     setPatients(pats || []);
-    setEnrollments((enr || []).map((e: any) => ({ ...e, patient_name: e.patients ? `${e.patients.first_name} ${e.patients.last_name}` : undefined })));
-    setReadings((rdg || []).map((r: any) => ({ ...r, patient_name: r.patients ? `${r.patients.first_name} ${r.patients.last_name}` : undefined })));
-    setAlerts((alr || []).map((a: any) => ({ ...a, patient_name: a.patients ? `${a.patients.first_name} ${a.patients.last_name}` : undefined })));
+    const readingsMapped: ReadingRow[] = (rdg || []).map((r: any) => ({ ...r, patient_name: r.patients ? `${r.patients.first_name} ${r.patients.last_name}` : undefined }));
+    const alertsMapped: AlertRow[] = (alr || []).map((a: any) => ({ ...a, patient_name: a.patients ? `${a.patients.first_name} ${a.patients.last_name}` : undefined }));
+
+    // roll up latest reading + open-alert counts per enrollment
+    const latestByEnrollment = new Map<string, ReadingRow>();
+    for (const r of readingsMapped) {
+      if (!latestByEnrollment.has((r as any).enrollment_id)) {
+        latestByEnrollment.set((r as any).enrollment_id, r);
+      }
+    }
+    const alertCountByEnrollment = new Map<string, number>();
+    for (const a of alertsMapped) {
+      const k = (a as any).enrollment_id;
+      alertCountByEnrollment.set(k, (alertCountByEnrollment.get(k) || 0) + 1);
+    }
+
+    setEnrollments((enr || []).map((e: any) => ({
+      ...e,
+      patient_name: e.patients ? `${e.patients.first_name} ${e.patients.last_name}` : undefined,
+      total_care_minutes: e.total_care_minutes ?? 0,
+      latest_reading: latestByEnrollment.get(e.id),
+      open_alert_count: alertCountByEnrollment.get(e.id) || 0,
+    })));
+    setReadings(readingsMapped.slice(0, 50));
+    setAlerts(alertsMapped);
     setLoading(false);
   };
+
 
   const handleEnroll = async () => {
     if (!user || !selectedPatientId) return;
