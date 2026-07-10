@@ -313,17 +313,18 @@ export default function PatientScreenings({ patientId }: Props) {
 
       <TabsContent value="history">
         <Card>
-          <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
-            <div>
+          <CardHeader className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 sm:gap-4 space-y-0">
+            <div className="min-w-0">
               <CardTitle className="text-base">Past screenings</CardTitle>
               <CardDescription>Results you've submitted from the portal or in clinic.</CardDescription>
             </div>
-            <CombinedPdfFilterButton
-              title="My Screening Pack"
-              disabled={history.length === 0}
-              loadRecords={() => history}
-            />
-
+            <div className="sm:shrink-0">
+              <CombinedPdfFilterButton
+                title="My Screening Pack"
+                disabled={history.length === 0}
+                loadRecords={() => history}
+              />
+            </div>
           </CardHeader>
           <CardContent>
             {loading ? (
@@ -333,16 +334,16 @@ export default function PatientScreenings({ patientId }: Props) {
             ) : (
               <div className="space-y-2">
                 {history.map((h, i) => (
-                  <div key={i} className="flex items-center justify-between border rounded-md p-3">
-                    <div className="flex items-center gap-3">
-                      <CheckCircle2 className="w-4 h-4 text-primary" />
-                      <div>
-                        <div className="font-medium text-sm">{h.kind}</div>
+                  <div key={i} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border rounded-md p-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
+                      <div className="min-w-0">
+                        <div className="font-medium text-sm truncate">{h.kind}</div>
                         <div className="text-xs text-muted-foreground">{format(new Date(h.date), "PPp")}</div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <div className="text-right">
+                    <div className="flex items-center justify-between sm:justify-end gap-3 sm:shrink-0">
+                      <div className="text-left sm:text-right">
                         {h.score !== null && <div className="text-sm font-semibold">Score: {h.score}</div>}
                         {h.level && <Badge variant="secondary" className="mt-1 capitalize">{h.level}</Badge>}
                       </div>

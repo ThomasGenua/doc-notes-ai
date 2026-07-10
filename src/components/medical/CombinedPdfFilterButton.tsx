@@ -87,7 +87,7 @@ export default function CombinedPdfFilterButton({
           {busy ? (status === "loading" ? "Loading…" : "Building PDF…") : buttonLabel}
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-80 space-y-3" align="end">
+      <PopoverContent className="w-[min(20rem,calc(100vw-2rem))] space-y-3" align="end" collisionPadding={12}>
         <div>
           <h4 className="text-sm font-semibold">Combined PDF filters</h4>
           <p className="text-xs text-muted-foreground">
