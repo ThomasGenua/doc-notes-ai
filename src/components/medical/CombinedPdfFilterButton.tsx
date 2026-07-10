@@ -33,10 +33,13 @@ export default function CombinedPdfFilterButton({
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [limit, setLimit] = useState<string>("20");
-  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<"idle" | "loading" | "rendering" | "error">("idle");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const busy = status === "loading" || status === "rendering";
 
   const generate = async () => {
-    setBusy(true);
+    setStatus("loading");
+    setErrorMsg(null);
     try {
       const all = await loadRecords();
       let filtered = [...all];
@@ -45,7 +48,6 @@ export default function CombinedPdfFilterButton({
         filtered = filtered.filter((r) => +new Date(r.date) >= f);
       }
       if (to) {
-        // include full end day
         const t = new Date(to).getTime() + 24 * 60 * 60 * 1000 - 1;
         filtered = filtered.filter((r) => +new Date(r.date) <= t);
       }
@@ -54,23 +56,35 @@ export default function CombinedPdfFilterButton({
       if (!isNaN(n) && n > 0) filtered = filtered.slice(0, n);
 
       if (filtered.length === 0) {
+        setStatus("idle");
         toast({ title: "No screenings match your filters" });
         return;
       }
+      setStatus("rendering");
+      // Yield so the spinner paints before the sync jsPDF work blocks the thread.
+      await new Promise((r) => setTimeout(r, 30));
       generateCombinedScreeningPdf({ title, records: filtered });
+      setStatus("idle");
+      toast({ title: "PDF ready", description: `${filtered.length} screening${filtered.length === 1 ? "" : "s"} downloaded.` });
       setOpen(false);
     } catch (e: any) {
-      toast({ title: "Could not generate PDF", description: e.message, variant: "destructive" });
-    } finally {
-      setBusy(false);
+      const msg = e?.message || "Unexpected error while generating the PDF.";
+      setErrorMsg(msg);
+      setStatus("error");
+      toast({ title: "Could not generate PDF", description: msg, variant: "destructive" });
     }
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={(v) => { if (!busy) setOpen(v); }}>
       <PopoverTrigger asChild>
-        <Button size={buttonSize} variant={buttonVariant} disabled={disabled}>
-          <FileDown className="w-4 h-4 mr-2" /> {buttonLabel}
+        <Button size={buttonSize} variant={buttonVariant} disabled={disabled || busy}>
+          {busy ? (
+            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+          ) : (
+            <FileDown className="w-4 h-4 mr-2" />
+          )}
+          {busy ? (status === "loading" ? "Loading…" : "Building PDF…") : buttonLabel}
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-80 space-y-3" align="end">
@@ -83,11 +97,11 @@ export default function CombinedPdfFilterButton({
         <div className="grid grid-cols-2 gap-2">
           <div className="space-y-1">
             <Label htmlFor="pdf-from" className="text-xs">From</Label>
-            <Input id="pdf-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+            <Input id="pdf-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} disabled={busy} />
           </div>
           <div className="space-y-1">
             <Label htmlFor="pdf-to" className="text-xs">To</Label>
-            <Input id="pdf-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+            <Input id="pdf-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} disabled={busy} />
           </div>
         </div>
         <div className="space-y-1">
@@ -98,15 +112,41 @@ export default function CombinedPdfFilterButton({
             min={0}
             value={limit}
             onChange={(e) => setLimit(e.target.value)}
+            disabled={busy}
           />
         </div>
+
+        {status === "loading" && (
+          <div className="flex items-center gap-2 rounded-md border border-border bg-muted/40 p-2 text-xs text-muted-foreground">
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            Loading screenings…
+          </div>
+        )}
+        {status === "rendering" && (
+          <div className="flex items-center gap-2 rounded-md border border-border bg-muted/40 p-2 text-xs text-muted-foreground">
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            Building PDF, this can take a moment…
+          </div>
+        )}
+        {status === "error" && errorMsg && (
+          <div className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
+            <div className="font-medium">PDF generation failed</div>
+            <div className="opacity-90 break-words">{errorMsg}</div>
+          </div>
+        )}
+
         <div className="flex justify-end gap-2 pt-1">
-          <Button size="sm" variant="ghost" onClick={() => { setFrom(""); setTo(""); setLimit("20"); }}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => { setFrom(""); setTo(""); setLimit("20"); setErrorMsg(null); setStatus("idle"); }}
+            disabled={busy}
+          >
             Reset
           </Button>
           <Button size="sm" onClick={generate} disabled={busy}>
             {busy && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-            Generate
+            {status === "error" ? "Retry" : busy ? (status === "loading" ? "Loading…" : "Building…") : "Generate"}
           </Button>
         </div>
       </PopoverContent>
