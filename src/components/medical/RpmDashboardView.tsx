@@ -11,7 +11,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { Activity, Plus, Loader2, AlertTriangle, CheckCircle, Clock, TrendingUp, User, Heart } from "lucide-react";
-import { format } from "date-fns";
+import { format, differenceInDays } from "date-fns";
+import { TimeLogger } from "./TimeLogger";
 
 interface EnrollmentRow {
   id: string;
