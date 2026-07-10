@@ -288,11 +288,16 @@ export function BehavioralHealthView() {
               <ClipboardListIcon />
               Screenings
             </TabsTrigger>
+            <TabsTrigger value="trends" className="gap-2">
+              <TrendingDown className="w-4 h-4" />
+              Trends
+            </TabsTrigger>
             <TabsTrigger value="caseload" className="gap-2">
               <Phone className="w-4 h-4" />
               Caseload ({caseload.length})
             </TabsTrigger>
           </TabsList>
+
 
           <TabsContent value="screenings" className="mt-4 space-y-4">
             <div className="relative">
