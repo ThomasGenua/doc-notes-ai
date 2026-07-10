@@ -368,3 +368,15 @@ export function RpmDashboardView() {
     </div>
   );
 }
+
+function formatReading(r: ReadingRow): string {
+  const parts: string[] = [];
+  if (r.systolic && r.diastolic) parts.push(`BP ${r.systolic}/${r.diastolic}`);
+  if (r.heart_rate) parts.push(`HR ${r.heart_rate}`);
+  if (r.blood_glucose) parts.push(`Glc ${r.blood_glucose}`);
+  if (r.oxygen_saturation) parts.push(`SpO₂ ${r.oxygen_saturation}%`);
+  if (r.weight) parts.push(`Wt ${r.weight}`);
+  if (r.temperature) parts.push(`T ${r.temperature}°`);
+  return parts.join(", ") || "—";
+}
+
