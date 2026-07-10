@@ -359,6 +359,32 @@ export function BehavioralHealthView() {
             </div>
           </TabsContent>
 
+          <TabsContent value="trends" className="mt-4">
+            <TrendsPanel
+              screenings={screenings}
+              onFlagConsult={async (patientId) => {
+                if (!user) return;
+                const case_ = caseload.find((c) => c.patient_id === patientId);
+                await supabase.from("psych_consult_reviews").insert({
+                  patient_id: patientId,
+                  physician_id: user.id,
+                  caseload_id: case_?.id,
+                  status: "pending",
+                  recommendation: "Auto-flagged: screening score not improving after 10+ weeks",
+                } as any);
+                if (case_) {
+                  await supabase.from("bhm_caseload")
+                    .update({ psychiatric_consult_needed: true })
+                    .eq("id", case_.id);
+                }
+                toast({ title: "Sent to psychiatric consult queue" });
+                fetchData();
+              }}
+            />
+          </TabsContent>
+
+
+
           <TabsContent value="caseload" className="mt-4">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {caseload.length === 0 ? (
