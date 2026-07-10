@@ -217,42 +217,94 @@ export function RpmDashboardView() {
             </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="enrollments" className="mt-4">
+          <TabsContent value="enrollments" className="mt-4 space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant={filter === "all" ? "default" : "outline"} onClick={() => setFilter("all")}>All ({enrollments.length})</Button>
+              <Button size="sm" variant={filter === "alerts" ? "default" : "outline"} onClick={() => setFilter("alerts")}>
+                With alerts ({enrollments.filter((e) => (e.open_alert_count || 0) > 0).length})
+              </Button>
+              <Button size="sm" variant={filter === "non_adherent" ? "default" : "outline"} onClick={() => setFilter("non_adherent")}>
+                Non-adherent ({enrollments.filter((e) => !e.latest_reading || differenceInDays(new Date(), new Date(e.latest_reading.recorded_at)) >= 3).length})
+              </Button>
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {loading ? (
                 <div className="col-span-full flex items-center justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-primary" /></div>
               ) : enrollments.length === 0 ? (
                 <div className="col-span-full text-center py-12 text-muted-foreground">No RPM enrollments.</div>
               ) : (
-                enrollments.map((e) => {
-                  const Icon = getDeviceIcon(e.device_type);
-                  return (
-                    <Card key={e.id}>
-                      <CardHeader className="pb-2">
-                        <div className="flex items-center justify-between">
-                          <CardTitle className="text-base flex items-center gap-2">
-                            <User className="w-4 h-4 text-muted-foreground" />
-                            <span className="truncate">{e.patient_name || "Unknown"}</span>
-                          </CardTitle>
-                          <Badge variant={e.status === "active" ? "default" : "outline"}>{e.status.replace("_", " ")}</Badge>
-                        </div>
-                      </CardHeader>
-                      <CardContent className="space-y-2 text-sm">
-                        <div className="flex items-center gap-2">
-                          <Icon className="w-4 h-4 text-muted-foreground" />
-                          <span>{DEVICE_LABELS[e.device_type] || e.device_type}</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Clock className="w-4 h-4 text-muted-foreground" />
-                          <span>Enrolled {format(new Date(e.enrollment_date), "MMM d, yyyy")}</span>
-                        </div>
-                        {e.billing_code && <p className="text-xs text-muted-foreground">Billing: {e.billing_code}</p>}
-                      </CardContent>
-                    </Card>
-                  );
-                })
+                enrollments
+                  .filter((e) => {
+                    if (filter === "alerts") return (e.open_alert_count || 0) > 0;
+                    if (filter === "non_adherent") {
+                      const days = e.latest_reading ? differenceInDays(new Date(), new Date(e.latest_reading.recorded_at)) : 999;
+                      return days >= 3;
+                    }
+                    return true;
+                  })
+                  .map((e) => {
+                    const Icon = getDeviceIcon(e.device_type);
+                    const lr = e.latest_reading;
+                    const daysSince = lr ? differenceInDays(new Date(), new Date(lr.recorded_at)) : null;
+                    const adherenceBad = daysSince === null || daysSince >= 3;
+                    return (
+                      <Card key={e.id} className={e.open_alert_count ? "border-destructive/40" : ""}>
+                        <CardHeader className="pb-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <CardTitle className="text-base flex items-center gap-2 min-w-0">
+                              <User className="w-4 h-4 text-muted-foreground shrink-0" />
+                              <span className="truncate">{e.patient_name || "Unknown"}</span>
+                            </CardTitle>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {(e.open_alert_count || 0) > 0 && (
+                                <Badge variant="destructive" className="gap-1">
+                                  <AlertTriangle className="w-3 h-3" />{e.open_alert_count}
+                                </Badge>
+                              )}
+                              <Badge variant={e.status === "active" ? "default" : "outline"}>{e.status.replace("_", " ")}</Badge>
+                            </div>
+                          </div>
+                        </CardHeader>
+                        <CardContent className="space-y-2 text-sm">
+                          <div className="flex items-center gap-2">
+                            <Icon className="w-4 h-4 text-muted-foreground" />
+                            <span>{DEVICE_LABELS[e.device_type] || e.device_type}</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <TrendingUp className={`w-4 h-4 ${adherenceBad ? "text-destructive" : "text-muted-foreground"}`} />
+                            {lr ? (
+                              <span>
+                                Last reading {formatReading(lr)} · {daysSince === 0 ? "today" : `${daysSince}d ago`}
+                              </span>
+                            ) : (
+                              <span className="text-destructive">No readings yet</span>
+                            )}
+                          </div>
+                          {adherenceBad && lr && (
+                            <p className="text-xs text-destructive">Adherence flag: no reading in {daysSince}+ days</p>
+                          )}
+                          <div className="flex items-center justify-between pt-2 border-t">
+                            <span className="text-xs text-muted-foreground">
+                              {e.total_care_minutes} min this month
+                              {e.total_care_minutes >= 20 && " · 99457 met"}
+                              {e.total_care_minutes >= 40 && " + 99458"}
+                            </span>
+                            <TimeLogger
+                              table="rpm_enrollments"
+                              rowId={e.id}
+                              minutesColumn="total_care_minutes"
+                              currentMinutes={e.total_care_minutes}
+                              onSaved={fetchData}
+                              compact
+                            />
+                          </div>
+                        </CardContent>
+                      </Card>
+                    );
+                  })
               )}
             </div>
+
           </TabsContent>
 
           <TabsContent value="readings" className="mt-4">
