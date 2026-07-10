@@ -313,17 +313,18 @@ export default function PatientScreenings({ patientId }: Props) {
 
       <TabsContent value="history">
         <Card>
-          <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
-            <div>
+          <CardHeader className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 sm:gap-4 space-y-0">
+            <div className="min-w-0">
               <CardTitle className="text-base">Past screenings</CardTitle>
               <CardDescription>Results you've submitted from the portal or in clinic.</CardDescription>
             </div>
-            <CombinedPdfFilterButton
-              title="My Screening Pack"
-              disabled={history.length === 0}
-              loadRecords={() => history}
-            />
-
+            <div className="sm:shrink-0">
+              <CombinedPdfFilterButton
+                title="My Screening Pack"
+                disabled={history.length === 0}
+                loadRecords={() => history}
+              />
+            </div>
           </CardHeader>
           <CardContent>
             {loading ? (
