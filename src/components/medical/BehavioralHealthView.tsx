@@ -12,12 +12,13 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
-import { Brain, Search, Plus, Loader2, User, TrendingDown, CheckCircle, Clock, AlertTriangle, Phone, Stethoscope, FileDown } from "lucide-react";
+import { Brain, Search, Plus, Loader2, User, TrendingDown, CheckCircle, Clock, AlertTriangle, Phone, Stethoscope, FileDown, FileSpreadsheet } from "lucide-react";
 import { format, differenceInDays } from "date-fns";
 import { generateScreeningPdf, type ScreeningPdfRecord } from "@/utils/screeningPdf";
 import CombinedPdfFilterButton from "./CombinedPdfFilterButton";
 import { ScreeningTrendChart } from "./ScreeningTrendChart";
 import { differenceInWeeks } from "date-fns";
+import { exportTrendsCsv, exportTrendsPdf } from "@/utils/summaryExports";
 
 
 interface ScreeningRow {
@@ -359,7 +360,25 @@ export function BehavioralHealthView() {
             </div>
           </TabsContent>
 
-          <TabsContent value="trends" className="mt-4">
+          <TabsContent value="trends" className="mt-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => exportTrendsCsv(screenings)}
+                disabled={screenings.length === 0}
+              >
+                <FileSpreadsheet className="w-4 h-4 mr-1" /> Export CSV
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => exportTrendsPdf(screenings)}
+                disabled={screenings.length === 0}
+              >
+                <FileDown className="w-4 h-4 mr-1" /> Export PDF
+              </Button>
+            </div>
             <TrendsPanel
               screenings={screenings}
               onFlagConsult={async (patientId) => {

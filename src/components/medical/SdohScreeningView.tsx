@@ -14,8 +14,9 @@ import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { type ScreeningPdfRecord } from "@/utils/screeningPdf";
 import CombinedPdfFilterButton from "./CombinedPdfFilterButton";
-import { ClipboardList, Search, Plus, Loader2, AlertTriangle, CheckCircle, Clock, User, Home, Utensils, Bus, Zap, ShieldCheck, FileText, FileDown } from "lucide-react";
+import { ClipboardList, Search, Plus, Loader2, AlertTriangle, CheckCircle, Clock, User, Home, Utensils, Bus, Zap, ShieldCheck, FileText, FileDown, FileSpreadsheet } from "lucide-react";
 import { format } from "date-fns";
+import { exportSdohGapsCsv, exportSdohGapsPdf } from "@/utils/summaryExports";
 
 interface SdohScreeningRow {
   id: string;
@@ -315,7 +316,25 @@ export function SdohScreeningView() {
             </div>
           </TabsContent>
 
-          <TabsContent value="factors" className="mt-4">
+          <TabsContent value="factors" className="mt-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => exportSdohGapsCsv(factors)}
+                disabled={factors.length === 0}
+              >
+                <FileSpreadsheet className="w-4 h-4 mr-1" /> Export CSV
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => exportSdohGapsPdf(factors)}
+                disabled={factors.length === 0}
+              >
+                <FileDown className="w-4 h-4 mr-1" /> Export PDF
+              </Button>
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {factors.length === 0 ? (
                 <div className="col-span-full text-center py-12 text-muted-foreground">
