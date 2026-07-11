@@ -12,12 +12,13 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
-import { Brain, Search, Plus, Loader2, User, TrendingDown, CheckCircle, Clock, AlertTriangle, Phone, Stethoscope, FileDown } from "lucide-react";
+import { Brain, Search, Plus, Loader2, User, TrendingDown, CheckCircle, Clock, AlertTriangle, Phone, Stethoscope, FileDown, FileSpreadsheet } from "lucide-react";
 import { format, differenceInDays } from "date-fns";
 import { generateScreeningPdf, type ScreeningPdfRecord } from "@/utils/screeningPdf";
 import CombinedPdfFilterButton from "./CombinedPdfFilterButton";
 import { ScreeningTrendChart } from "./ScreeningTrendChart";
 import { differenceInWeeks } from "date-fns";
+import { exportTrendsCsv, exportTrendsPdf } from "@/utils/summaryExports";
 
 
 interface ScreeningRow {
