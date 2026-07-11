@@ -14,8 +14,9 @@ import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { type ScreeningPdfRecord } from "@/utils/screeningPdf";
 import CombinedPdfFilterButton from "./CombinedPdfFilterButton";
-import { ClipboardList, Search, Plus, Loader2, AlertTriangle, CheckCircle, Clock, User, Home, Utensils, Bus, Zap, ShieldCheck, FileText, FileDown } from "lucide-react";
+import { ClipboardList, Search, Plus, Loader2, AlertTriangle, CheckCircle, Clock, User, Home, Utensils, Bus, Zap, ShieldCheck, FileText, FileDown, FileSpreadsheet } from "lucide-react";
 import { format } from "date-fns";
+import { exportSdohGapsCsv, exportSdohGapsPdf } from "@/utils/summaryExports";
 
 interface SdohScreeningRow {
   id: string;
