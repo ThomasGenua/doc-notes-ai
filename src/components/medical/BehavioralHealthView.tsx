@@ -360,7 +360,25 @@ export function BehavioralHealthView() {
             </div>
           </TabsContent>
 
-          <TabsContent value="trends" className="mt-4">
+          <TabsContent value="trends" className="mt-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => exportTrendsCsv(screenings)}
+                disabled={screenings.length === 0}
+              >
+                <FileSpreadsheet className="w-4 h-4 mr-1" /> Export CSV
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => exportTrendsPdf(screenings)}
+                disabled={screenings.length === 0}
+              >
+                <FileDown className="w-4 h-4 mr-1" /> Export PDF
+              </Button>
+            </div>
             <TrendsPanel
               screenings={screenings}
               onFlagConsult={async (patientId) => {
