@@ -30,6 +30,7 @@ export function PsychConsultsView() {
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useState<Record<string, { rec: string; med: string; plan: string }>>({});
+  const [templateFor, setTemplateFor] = useState<Row | null>(null);
 
   useEffect(() => {
     if (user) fetchData();
