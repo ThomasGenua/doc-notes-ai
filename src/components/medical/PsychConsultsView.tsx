@@ -6,8 +6,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
-import { Stethoscope, User, Loader2, CheckCircle } from "lucide-react";
+import { Stethoscope, User, Loader2, CheckCircle, FileText } from "lucide-react";
 import { format } from "date-fns";
+import { BehavioralNoteTemplatePicker } from "./BehavioralNoteTemplatePicker";
 
 interface Row {
   id: string;
