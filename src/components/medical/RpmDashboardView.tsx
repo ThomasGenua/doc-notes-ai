@@ -202,16 +202,19 @@ export function RpmDashboardView() {
 
       <div className="flex-1 overflow-auto p-4 md:p-6">
         <Tabs defaultValue="enrollments">
-          <TabsList>
-            <TabsTrigger value="enrollments" className="gap-2">
+          <TabsList className="flex flex-wrap h-auto">
+            <TabsTrigger value="enrollments" className="gap-1.5">
               <Activity className="w-4 h-4" />
-              Enrollments ({enrollments.length})
+              <span className="hidden sm:inline">Enrollments</span>
+              <span className="sm:hidden">Enroll</span>
+              <span>({enrollments.length})</span>
             </TabsTrigger>
-            <TabsTrigger value="readings" className="gap-2">
+            <TabsTrigger value="readings" className="gap-1.5">
               <TrendingUp className="w-4 h-4" />
-              Recent Readings
+              <span className="hidden sm:inline">Recent Readings</span>
+              <span className="sm:hidden">Readings</span>
             </TabsTrigger>
-            <TabsTrigger value="alerts" className="gap-2">
+            <TabsTrigger value="alerts" className="gap-1.5">
               <AlertTriangle className="w-4 h-4" />
               Alerts ({alerts.length})
             </TabsTrigger>
