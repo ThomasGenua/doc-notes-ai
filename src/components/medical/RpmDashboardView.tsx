@@ -152,10 +152,10 @@ export function RpmDashboardView() {
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
-      <div className="border-b bg-card px-4 py-3 md:px-6 md:py-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Activity className="w-5 h-5 text-primary" />
-          <h1 className="text-lg font-semibold">Remote Patient Monitoring</h1>
+      <div className="border-b bg-card px-4 py-3 md:px-6 md:py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div className="flex items-center gap-3 min-w-0">
+          <Activity className="w-5 h-5 text-primary shrink-0" />
+          <h1 className="text-lg font-semibold truncate">Remote Patient Monitoring</h1>
         </div>
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogTrigger asChild>
