@@ -124,6 +124,11 @@ export function PsychConsultsView() {
                             {r.recommendation}
                           </p>
                         )}
+                        <div className="flex justify-end">
+                          <Button size="sm" variant="outline" onClick={() => setTemplateFor(r)}>
+                            <FileText className="w-3.5 h-3.5 mr-1" /> Insert template
+                          </Button>
+                        </div>
                         <div className="space-y-2">
                           <Textarea
                             placeholder="Consultant recommendation..."
@@ -150,6 +155,7 @@ export function PsychConsultsView() {
                         <Button size="sm" onClick={() => complete(r)} className="w-full">
                           <CheckCircle className="w-4 h-4 mr-2" /> Complete review
                         </Button>
+
                       </CardContent>
                     </Card>
                   ))}
