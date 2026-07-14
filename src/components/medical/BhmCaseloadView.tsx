@@ -37,6 +37,7 @@ export function BhmCaseloadView() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "overdue" | "consult">("all");
   const [sort, setSort] = useState<SortKey>("next_due");
+  const [noteFor, setNoteFor] = useState<CaseloadRow | null>(null);
 
   useEffect(() => {
     if (user) fetchData();
