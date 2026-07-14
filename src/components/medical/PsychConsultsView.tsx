@@ -6,8 +6,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
-import { Stethoscope, User, Loader2, CheckCircle } from "lucide-react";
+import { Stethoscope, User, Loader2, CheckCircle, FileText } from "lucide-react";
 import { format } from "date-fns";
+import { BehavioralNoteTemplatePicker } from "./BehavioralNoteTemplatePicker";
 
 interface Row {
   id: string;
@@ -29,6 +30,7 @@ export function PsychConsultsView() {
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useState<Record<string, { rec: string; med: string; plan: string }>>({});
+  const [templateFor, setTemplateFor] = useState<Row | null>(null);
 
   useEffect(() => {
     if (user) fetchData();
@@ -122,6 +124,11 @@ export function PsychConsultsView() {
                             {r.recommendation}
                           </p>
                         )}
+                        <div className="flex justify-end">
+                          <Button size="sm" variant="outline" onClick={() => setTemplateFor(r)}>
+                            <FileText className="w-3.5 h-3.5 mr-1" /> Insert template
+                          </Button>
+                        </div>
                         <div className="space-y-2">
                           <Textarea
                             placeholder="Consultant recommendation..."
@@ -148,6 +155,7 @@ export function PsychConsultsView() {
                         <Button size="sm" onClick={() => complete(r)} className="w-full">
                           <CheckCircle className="w-4 h-4 mr-2" /> Complete review
                         </Button>
+
                       </CardContent>
                     </Card>
                   ))}
@@ -176,6 +184,18 @@ export function PsychConsultsView() {
           </>
         )}
       </div>
+
+      <BehavioralNoteTemplatePicker
+        open={!!templateFor}
+        onOpenChange={(o) => !o && setTemplateFor(null)}
+        patientId={templateFor?.patient_id}
+        patientName={templateFor?.patient_name}
+        defaultCategory="psych-consult"
+        onApplyConsultDraft={(fields) => {
+          if (!templateFor) return;
+          setDraft((p) => ({ ...p, [templateFor.id]: fields }));
+        }}
+      />
     </div>
   );
 }

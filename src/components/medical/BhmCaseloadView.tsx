@@ -6,9 +6,10 @@ import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
-import { Users, Search, Clock, AlertTriangle, Stethoscope, User, Loader2, Phone, TrendingDown } from "lucide-react";
+import { Users, Search, Clock, AlertTriangle, Stethoscope, User, Loader2, Phone, TrendingDown, FileText } from "lucide-react";
 import { format, differenceInDays, differenceInWeeks } from "date-fns";
 import { TimeLogger } from "./TimeLogger";
+import { BehavioralNoteTemplatePicker } from "./BehavioralNoteTemplatePicker";
 
 interface CaseloadRow {
   id: string;
@@ -36,6 +37,7 @@ export function BhmCaseloadView() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "overdue" | "consult">("all");
   const [sort, setSort] = useState<SortKey>("next_due");
+  const [noteFor, setNoteFor] = useState<CaseloadRow | null>(null);
 
   useEffect(() => {
     if (user) fetchData();
@@ -260,6 +262,9 @@ export function BhmCaseloadView() {
                         <Button size="sm" variant="outline" onClick={() => scheduleFollowUp(r, 14)}>
                           +14d
                         </Button>
+                        <Button size="sm" variant="outline" onClick={() => setNoteFor(r)}>
+                          <FileText className="w-3.5 h-3.5 mr-1" /> Note
+                        </Button>
                         {!r.psychiatric_consult_needed && (
                           <Button size="sm" variant="destructive" onClick={() => escalate(r)}>
                             <Stethoscope className="w-3.5 h-3.5 mr-1" /> Escalate
@@ -274,6 +279,15 @@ export function BhmCaseloadView() {
           </div>
         )}
       </div>
+
+      <BehavioralNoteTemplatePicker
+        open={!!noteFor}
+        onOpenChange={(o) => !o && setNoteFor(null)}
+        patientId={noteFor?.patient_id}
+        patientName={noteFor?.patient_name}
+        defaultCategory="bh"
+        onSaved={fetchData}
+      />
     </div>
   );
 }
