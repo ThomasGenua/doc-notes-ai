@@ -262,6 +262,9 @@ export function BhmCaseloadView() {
                         <Button size="sm" variant="outline" onClick={() => scheduleFollowUp(r, 14)}>
                           +14d
                         </Button>
+                        <Button size="sm" variant="outline" onClick={() => setNoteFor(r)}>
+                          <FileText className="w-3.5 h-3.5 mr-1" /> Note
+                        </Button>
                         {!r.psychiatric_consult_needed && (
                           <Button size="sm" variant="destructive" onClick={() => escalate(r)}>
                             <Stethoscope className="w-3.5 h-3.5 mr-1" /> Escalate
@@ -276,6 +279,15 @@ export function BhmCaseloadView() {
           </div>
         )}
       </div>
+
+      <BehavioralNoteTemplatePicker
+        open={!!noteFor}
+        onOpenChange={(o) => !o && setNoteFor(null)}
+        patientId={noteFor?.patient_id}
+        patientName={noteFor?.patient_name}
+        defaultCategory="bh"
+        onSaved={fetchData}
+      />
     </div>
   );
 }
