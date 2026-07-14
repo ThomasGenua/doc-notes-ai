@@ -152,10 +152,10 @@ export function RpmDashboardView() {
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
-      <div className="border-b bg-card px-4 py-3 md:px-6 md:py-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Activity className="w-5 h-5 text-primary" />
-          <h1 className="text-lg font-semibold">Remote Patient Monitoring</h1>
+      <div className="border-b bg-card px-4 py-3 md:px-6 md:py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div className="flex items-center gap-3 min-w-0">
+          <Activity className="w-5 h-5 text-primary shrink-0" />
+          <h1 className="text-lg font-semibold truncate">Remote Patient Monitoring</h1>
         </div>
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogTrigger asChild>
@@ -202,16 +202,19 @@ export function RpmDashboardView() {
 
       <div className="flex-1 overflow-auto p-4 md:p-6">
         <Tabs defaultValue="enrollments">
-          <TabsList>
-            <TabsTrigger value="enrollments" className="gap-2">
+          <TabsList className="flex flex-wrap h-auto">
+            <TabsTrigger value="enrollments" className="gap-1.5">
               <Activity className="w-4 h-4" />
-              Enrollments ({enrollments.length})
+              <span className="hidden sm:inline">Enrollments</span>
+              <span className="sm:hidden">Enroll</span>
+              <span>({enrollments.length})</span>
             </TabsTrigger>
-            <TabsTrigger value="readings" className="gap-2">
+            <TabsTrigger value="readings" className="gap-1.5">
               <TrendingUp className="w-4 h-4" />
-              Recent Readings
+              <span className="hidden sm:inline">Recent Readings</span>
+              <span className="sm:hidden">Readings</span>
             </TabsTrigger>
-            <TabsTrigger value="alerts" className="gap-2">
+            <TabsTrigger value="alerts" className="gap-1.5">
               <AlertTriangle className="w-4 h-4" />
               Alerts ({alerts.length})
             </TabsTrigger>
