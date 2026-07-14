@@ -6,9 +6,10 @@ import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
-import { Users, Search, Clock, AlertTriangle, Stethoscope, User, Loader2, Phone, TrendingDown } from "lucide-react";
+import { Users, Search, Clock, AlertTriangle, Stethoscope, User, Loader2, Phone, TrendingDown, FileText } from "lucide-react";
 import { format, differenceInDays, differenceInWeeks } from "date-fns";
 import { TimeLogger } from "./TimeLogger";
+import { BehavioralNoteTemplatePicker } from "./BehavioralNoteTemplatePicker";
 
 interface CaseloadRow {
   id: string;
