@@ -184,6 +184,18 @@ export function PsychConsultsView() {
           </>
         )}
       </div>
+
+      <BehavioralNoteTemplatePicker
+        open={!!templateFor}
+        onOpenChange={(o) => !o && setTemplateFor(null)}
+        patientId={templateFor?.patient_id}
+        patientName={templateFor?.patient_name}
+        defaultCategory="psych-consult"
+        onApplyConsultDraft={(fields) => {
+          if (!templateFor) return;
+          setDraft((p) => ({ ...p, [templateFor.id]: fields }));
+        }}
+      />
     </div>
   );
 }
