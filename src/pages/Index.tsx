@@ -144,6 +144,7 @@ const BehavioralHealthView = lazy(() => import("@/components/medical/BehavioralH
 const RpmDashboardView = lazy(() => import("@/components/medical/RpmDashboardView").then(m => ({ default: m.RpmDashboardView })));
 const BhmCaseloadView = lazy(() => import("@/components/medical/BhmCaseloadView").then(m => ({ default: m.BhmCaseloadView })));
 const PsychConsultsView = lazy(() => import("@/components/medical/PsychConsultsView").then(m => ({ default: m.PsychConsultsView })));
+const EvidenceView = lazy(() => import("@/components/medical/EvidenceView").then(m => ({ default: m.EvidenceView })));
 
 function ViewLoader() {
   return (
@@ -765,6 +766,7 @@ export default function Index() {
           {currentView === "rpm-dashboard" && <RpmDashboardView />}
           {currentView === "bhm-caseload" && <BhmCaseloadView />}
           {currentView === "psych-consults" && <PsychConsultsView />}
+          {currentView === "evidence" && <EvidenceView />}
         </Suspense>
       </main>
       <Suspense fallback={null}>

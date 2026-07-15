@@ -95,6 +95,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "worklist" as ViewType, label: "Smart Inbox", icon: Inbox },
     { id: "notifications" as ViewType, label: "Notifications", icon: Bell },
     { id: "chat" as ViewType, label: "AI Assistant", icon: MessageSquare },
+    { id: "evidence" as ViewType, label: "Evidence", icon: BookOpen },
     { id: "appointments" as ViewType, label: "Appointments", icon: Calendar },
     { id: "daily-schedule" as ViewType, label: "Daily Schedule", icon: ClipboardList },
     { id: "telehealth" as ViewType, label: "Telehealth", icon: Video },
