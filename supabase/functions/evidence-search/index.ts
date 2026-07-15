@@ -26,19 +26,48 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
-    const { question, patientContext } = await req.json();
+    const { question, patientContext, filters } = await req.json();
     if (!question || typeof question !== "string") {
       return new Response(JSON.stringify({ error: "question required" }), {
         status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
+    const SOURCE_INSTR: Record<string, string> = {
+      guideline: "Restrict citations to major clinical practice guidelines (USPSTF, ACC/AHA, ADA, KDIGO, IDSA, GOLD, GINA, NICE, ESC, etc.). Do NOT cite individual trials unless directly referenced by the guideline.",
+      trial: "Restrict citations to primary clinical trials (RCTs, landmark trials). Do NOT cite guidelines or narrative reviews.",
+      "meta-analysis": "Restrict citations to systematic reviews and meta-analyses (Cochrane, JAMA/NEJM meta-analyses).",
+      review: "Restrict citations to peer-reviewed narrative or scoping reviews.",
+    };
+    const STUDY_INSTR: Record<string, string> = {
+      rct: "Prioritize randomized controlled trials.",
+      cohort: "Prioritize prospective/retrospective cohort studies.",
+      "case-control": "Prioritize case-control studies.",
+      "cross-sectional": "Prioritize cross-sectional studies.",
+      "systematic-review": "Prioritize systematic reviews.",
+      "meta-analysis": "Prioritize meta-analyses.",
+    };
+
+    const filterLines: string[] = [];
+    if (filters?.sourceType && filters.sourceType !== "any" && SOURCE_INSTR[filters.sourceType]) {
+      filterLines.push(`SOURCE FILTER: ${SOURCE_INSTR[filters.sourceType]}`);
+    }
+    if (filters?.studyType && filters.studyType !== "any" && STUDY_INSTR[filters.studyType]) {
+      filterLines.push(`STUDY DESIGN FILTER: ${STUDY_INSTR[filters.studyType]}`);
+    }
+    if (filters?.yearFrom || filters?.yearTo) {
+      const from = filters.yearFrom ?? 1950;
+      const to = filters.yearTo ?? new Date().getFullYear();
+      filterLines.push(`YEAR RANGE FILTER: Only cite sources published between ${from} and ${to}. Exclude anything outside this range even if landmark; if the best evidence is outside this window, say so explicitly in the answer.`);
+    }
+    const filterBlock = filterLines.length ? `\n\nUSER FILTERS (MUST honor):\n${filterLines.join("\n")}` : "";
+
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY not configured");
 
-    const userMsg = patientContext
+    const userMsg = (patientContext
       ? `Patient context:\n${patientContext}\n\nClinical question: ${question}`
-      : `Clinical question: ${question}`;
+      : `Clinical question: ${question}`) + filterBlock;
 
     const resp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
