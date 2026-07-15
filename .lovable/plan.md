@@ -1,58 +1,47 @@
+# OpenEvidence-Style Features to Add
 
-# Next Build: 4 High-Value Clinical Modules
+OpenEvidence (openevidence.com) is the free clinician-facing tool that answers medical questions with citations from peer-reviewed literature (NEJM, JAMA, Cochrane, guidelines). Clinicians love it for: point-of-care lookup, inline citations, patient-context-aware answers, and landmark-trial summaries.
 
-All four leverage tables that already exist in the backend (`behavioral_screenings`, `sdoh_screenings`, `sdoh_factors`, `care_gaps`, `rpm_enrollments`, `rpm_readings`, `rpm_alerts`, `bhm_caseload`, `psych_consult_reviews`). This is primarily UI + wiring work — no new schema for phases 1, 3, 4; a small trigger for phase 2.
+Your app already has `medical-chat` (general Gemini chat), `clinical-decision-support`, `differential-diagnosis`, and `treatment-suggestions` — all use Lovable AI but **none cite primary literature**. That's the gap.
 
-Suggested build order matches ROI and dependency chain.
+## Proposed Build: "Evidence" module
 
----
+A dedicated evidence-lookup surface, plus citation upgrades to the existing AI features.
 
-## Phase 1 — CoCM Treatment-to-Target Trends
-**View:** `behavioral-health` patient detail
+### 1. Evidence Q&A view (new sidebar entry `evidence`)
+- Ask any clinical question ("First-line treatment for HFpEF in CKD stage 4?")
+- Answer synthesized with **numbered inline citations** [1][2][3]
+- Citation panel on the right with: title, journal, year, authors, PMID, DOI link to PubMed
+- "Apply to current patient" — re-runs the query with the open patient's problems/meds/labs as context
+- Follow-up questions maintain thread (reuses `chat_conversations` / `chat_messages`)
+- Copy-to-note button → drops answer + citations into `patient_notes`
 
-- Line chart per instrument (PHQ-9, GAD-7, AUDIT-C) from `behavioral_screenings.total_score` over time
-- Milestone markers:
-  - **Response** — 50% score reduction from baseline (baseline = first score in current episode)
-  - **Remission** — PHQ-9 <5, GAD-7 <5
-  - **Not improving** — 10+ weeks since baseline with <50% drop → auto-flag for psych consult
-- Summary strip: current score, delta vs baseline, weeks in treatment, status badge
-- "Send to psych consult" button writes to `psych_consult_reviews`
+### 2. Landmark trials & guidelines quick-lookup
+- Search box that resolves trial acronyms (DAPA-HF, PARADIGM-HF, EMPEROR) and guideline names (KDIGO 2024, GOLD 2025)
+- Returns: population, intervention, primary endpoint, NNT, key exclusions, citation
 
-## Phase 2 — SDOH → Auto Care Gaps + Z-Codes
-**View:** `sdoh-screenings` submission + backend trigger
+### 3. Citation upgrade for existing AI features
+- `differential-diagnosis`, `treatment-suggestions`, `clinical-decision-support` currently return prose. Add a `citations[]` array to each response and render a "Sources" footer.
 
-- Database trigger on `sdoh_screenings` insert: for each positive domain (food, housing, transport, utilities, safety), upsert a row in `care_gaps` with the matching Z-code (Z59.41 housing, Z59.4 food, Z59.82 transport, etc.) and link to the screening
-- Also upsert `sdoh_factors` row (active) so the chart flag persists
-- UI: SDOH submission page shows the generated gaps + Z-codes inline with a "Stage for next encounter" action that pins them to the superbill draft
-- Care-gap list gets a "SDOH" filter chip
-
-## Phase 3 — RPM Daily Review Dashboard
-**View:** new `rpm-dashboard` (already in `ViewType`)
-
-- Table of all `rpm_enrollments` with: latest reading, out-of-range badge (from `rpm_alerts`), adherence flag ("No reading in N days" from `rpm_readings.recorded_at`), device type
-- Filters: alert severity, device type, adherence status
-- Row click → patient RPM detail with trend chart and alert history
-- **Time logging widget**: start/stop timer per patient, accumulates monthly minutes toward 99457 (20 min) / 99458 (each addl 20). Stored on `rpm_enrollments` as `monthly_minutes` (already present per column count) or new column if missing — will verify at build time
-- Bulk "Mark reviewed" action
-
-## Phase 4 — BH Care Manager Workqueue
-**View:** existing `bhm-caseload`
-
-- Caseload table from `bhm_caseload` joined to latest `behavioral_screenings`: patient, severity (from last score), last contact, next follow-up due, weeks in treatment, minutes logged this month
-- Color-coded due badges (overdue red, due-this-week amber)
-- Row actions: log contact (+ minute timer for 99492/99493/99494 billing tiers), schedule follow-up, escalate to psych consult
-- Sort/filter by severity, overdue, unassigned
-
----
+### 4. Patient-context "Evidence for this patient" button
+- On patient chart, one-click: "What does the latest evidence say for this patient's active problems + current meds?" — runs Evidence Q&A pre-loaded with the chart context.
 
 ## Technical Notes
 
-- All views lazy-loaded in `src/pages/Index.tsx` per project convention
-- Charts: reuse Recharts (already in project via disease flowsheets)
-- Time-logging: single reusable `<TimeLogger>` component used by RPM + BHM (persists to enrollment/caseload row)
-- Card-stack mobile layouts throughout (per Core memory rule)
-- Only one migration required (Phase 2 trigger); Phases 1/3/4 are pure UI + queries
+- **New edge function** `evidence-search`: Gemini 2.5 Pro with grounded search enabled (Lovable AI Gateway supports Google grounding for citations with real URLs) — returns `{ answer, citations: [{title, source, year, url, snippet}] }`.
+- **New table** `evidence_queries` (id, user_id, patient_id nullable, question, answer, citations jsonb, created_at) + RLS + GRANTs, so users can revisit prior lookups.
+- Reuse existing `chat_conversations` schema for threaded follow-ups; add `kind='evidence'` discriminator.
+- **New view** `src/components/medical/EvidenceView.tsx` lazy-loaded in `Index.tsx`, added to `Sidebar.tsx` (icon: BookOpen).
+- **Citation component** `src/components/medical/CitationList.tsx` reused across Evidence, DDx, CDS, Treatment views.
+- Update `differential-diagnosis`, `clinical-decision-support`, `treatment-suggestions` prompts to require a `citations` array; update client renderers.
+- Mobile: card-stack citation list, collapsible per Core memory rule.
 
-## Scope Confirmation
+## Scope Question
 
-Build all four in order, or would you like to ship Phase 1 first and reassess? Reply "all four" or name a starting phase.
+Two paths — pick one:
+
+**A. Full module (recommended)** — Evidence view + landmark lookup + citation upgrades to the 3 existing AI features + patient-context button. ~1 new table, 1 new edge function, 1 new view, 1 shared component, 3 edge-function prompt updates.
+
+**B. MVP only** — Just the Evidence Q&A view with citations. No landmark lookup, no upgrades to existing features. Fastest to ship.
+
+Reply "A" or "B" (or name specific pieces to include/skip).
