@@ -388,4 +388,5 @@ export type ViewType =
   | 'behavioral-health'
   | 'bhm-caseload'
   | 'psych-consults'
-  | 'rpm-dashboard';
+  | 'rpm-dashboard'
+  | 'evidence';

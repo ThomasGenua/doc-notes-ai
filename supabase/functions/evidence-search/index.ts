@@ -1,0 +1,86 @@
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+
+const SYSTEM_PROMPT = `You are an evidence-based clinical literature assistant for licensed physicians. Answer clinical questions with concise, guideline-anchored synthesis.
+
+REQUIREMENTS:
+- Cite primary literature and major guidelines: NEJM, JAMA, Lancet, BMJ, Annals, Cochrane, USPSTF, ACC/AHA, ADA, KDIGO, IDSA, GOLD, GINA, etc.
+- Use numbered inline citations like [1], [2] in the answer text.
+- Only cite sources you are confident exist (real trials, real guidelines, real landmark papers). Prefer PubMed/PMID or DOI URLs. Do NOT fabricate PMIDs, DOIs, or URLs.
+- If uncertain about a specific citation, say so and cite the guideline body instead of inventing a paper.
+- Keep the answer under 400 words. Use markdown headings and bullet points.
+
+Return ONLY a JSON object matching this schema (no markdown fence, no prose outside JSON):
+{
+  "answer": "markdown answer with inline [1][2] citations",
+  "citations": [
+    { "n": 1, "title": "...", "source": "Journal or Guideline body, Year", "url": "https://pubmed.ncbi.nlm.nih.gov/... or https://doi.org/..." }
+  ]
+}`;
+
+serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+
+  try {
+    const { question, patientContext } = await req.json();
+    if (!question || typeof question !== "string") {
+      return new Response(JSON.stringify({ error: "question required" }), {
+        status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
+    if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY not configured");
+
+    const userMsg = patientContext
+      ? `Patient context:\n${patientContext}\n\nClinical question: ${question}`
+      : `Clinical question: ${question}`;
+
+    const resp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${LOVABLE_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "google/gemini-2.5-pro",
+        messages: [
+          { role: "system", content: SYSTEM_PROMPT },
+          { role: "user", content: userMsg },
+        ],
+        response_format: { type: "json_object" },
+      }),
+    });
+
+    if (!resp.ok) {
+      const t = await resp.text();
+      console.error("gateway error", resp.status, t);
+      if (resp.status === 429) return new Response(JSON.stringify({ error: "Rate limit exceeded" }), { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      if (resp.status === 402) return new Response(JSON.stringify({ error: "AI credits exhausted" }), { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      throw new Error("AI gateway error");
+    }
+
+    const data = await resp.json();
+    const raw = data.choices?.[0]?.message?.content ?? "{}";
+    let parsed: { answer: string; citations: Array<{ n: number; title: string; source: string; url?: string }> };
+    try {
+      const cleaned = raw.replace(/^```json\s*|\s*```$/g, "").trim();
+      parsed = JSON.parse(cleaned);
+    } catch {
+      parsed = { answer: raw, citations: [] };
+    }
+
+    return new Response(JSON.stringify(parsed), {
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  } catch (e) {
+    console.error("evidence-search error", e);
+    return new Response(JSON.stringify({ error: e instanceof Error ? e.message : "Unknown" }), {
+      status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+});
