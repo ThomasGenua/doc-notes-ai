@@ -779,7 +779,14 @@ export default function Index() {
           {currentView === "rpm-dashboard" && <RpmDashboardView />}
           {currentView === "bhm-caseload" && <BhmCaseloadView />}
           {currentView === "psych-consults" && <PsychConsultsView />}
-          {currentView === "evidence" && <EvidenceView />}
+          {currentView === "evidence" && (
+            <EvidenceView
+              initialPatientId={evidenceContext?.patientId ?? null}
+              initialPatientLabel={evidenceContext?.patientLabel ?? null}
+              initialQuestion={evidenceContext?.question ?? null}
+              onClearInitial={() => setEvidenceContext(null)}
+            />
+          )}
         </Suspense>
       </main>
       <Suspense fallback={null}>
