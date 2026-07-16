@@ -27,9 +27,10 @@ interface PatientDetailViewProps {
   patient: Patient | null;
   onBack: () => void;
   isNew?: boolean;
+  onOpenEvidence?: (patientId: string, patientLabel: string, question: string) => void;
 }
 
-export function PatientDetailView({ patient, onBack, isNew = false }: PatientDetailViewProps) {
+export function PatientDetailView({ patient, onBack, isNew = false, onOpenEvidence }: PatientDetailViewProps) {
   const { user } = useAuth();
   const { toast } = useToast();
   const { logAction } = useAuditLog();
