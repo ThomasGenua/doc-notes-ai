@@ -431,6 +431,7 @@ export function ClinicalDecisionSupportView() {
                 {guidelineRecommendations && (
                   <div className="p-4 rounded-lg bg-muted/50 whitespace-pre-wrap text-sm text-foreground">
                     {guidelineRecommendations}
+                    <CitationList citations={guidelineCitations} />
                   </div>
                 )}
               </CardContent>
