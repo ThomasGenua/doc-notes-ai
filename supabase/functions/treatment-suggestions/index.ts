@@ -99,6 +99,7 @@ Last Visit: ${patient.lastVisit || 'Unknown'}
           { role: "system", content: TREATMENT_SUGGESTION_PROMPT },
           { role: "user", content: `Based on this patient's clinical information, provide treatment recommendations:\n\n${patientContext}` },
         ],
+        response_format: { type: "json_object" },
       }),
     });
 
@@ -126,11 +127,21 @@ Last Visit: ${patient.lastVisit || 'Unknown'}
     }
 
     const data = await response.json();
-    const suggestions = data.choices?.[0]?.message?.content || "";
+    const raw = data.choices?.[0]?.message?.content || "";
+    let suggestions = raw;
+    let citations: Array<{ n?: number; title: string; source?: string; url?: string }> = [];
+    try {
+      const cleaned = raw.replace(/^```json\s*|\s*```$/g, "").trim();
+      const parsed = JSON.parse(cleaned);
+      if (typeof parsed.suggestions === "string") suggestions = parsed.suggestions;
+      if (Array.isArray(parsed.citations)) citations = parsed.citations;
+    } catch {
+      // keep raw text
+    }
 
     console.log("Successfully generated treatment suggestions");
 
-    return new Response(JSON.stringify({ suggestions }), {
+    return new Response(JSON.stringify({ suggestions, citations }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (error) {
