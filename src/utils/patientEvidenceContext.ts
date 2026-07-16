@@ -13,7 +13,7 @@ export async function buildPatientEvidenceContext(patientId: string): Promise<st
       .maybeSingle(),
     supabase
       .from("patient_problems")
-      .select("problem_name, status, icd10_code")
+      .select("problem_name, status, icd_code")
       .eq("patient_id", patientId)
       .eq("status", "active")
       .limit(20),
