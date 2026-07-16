@@ -11,6 +11,7 @@ import { ShieldAlert, AlertTriangle, AlertCircle, Info, Search, Loader2, Pill, F
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
+import { CitationList, type Citation } from './CitationList';
 
 interface CDSAlert {
   id: string;
@@ -29,6 +30,7 @@ export function ClinicalDecisionSupportView() {
   const [loading, setLoading] = useState(false);
   const [guidelineLoading, setGuidelineLoading] = useState(false);
   const [guidelineRecommendations, setGuidelineRecommendations] = useState('');
+  const [guidelineCitations, setGuidelineCitations] = useState<Citation[]>([]);
 
   // Drug interaction check
   const [drug1, setDrug1] = useState('');
@@ -232,6 +234,7 @@ export function ClinicalDecisionSupportView() {
       });
       if (error) throw error;
       setGuidelineRecommendations(data?.recommendations || 'No recommendations generated.');
+      setGuidelineCitations(Array.isArray(data?.citations) ? data.citations : []);
     } catch (err) {
       toast.error('Failed to get guideline recommendations');
     }
@@ -428,6 +431,7 @@ export function ClinicalDecisionSupportView() {
                 {guidelineRecommendations && (
                   <div className="p-4 rounded-lg bg-muted/50 whitespace-pre-wrap text-sm text-foreground">
                     {guidelineRecommendations}
+                    <CitationList citations={guidelineCitations} />
                   </div>
                 )}
               </CardContent>

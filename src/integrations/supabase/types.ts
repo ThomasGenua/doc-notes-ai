@@ -1274,6 +1274,47 @@ export type Database = {
         }
         Relationships: []
       }
+      evidence_queries: {
+        Row: {
+          answer: string
+          citations: Json
+          created_at: string
+          filters: Json
+          id: string
+          patient_id: string | null
+          question: string
+          user_id: string
+        }
+        Insert: {
+          answer: string
+          citations?: Json
+          created_at?: string
+          filters?: Json
+          id?: string
+          patient_id?: string | null
+          question: string
+          user_id: string
+        }
+        Update: {
+          answer?: string
+          citations?: Json
+          created_at?: string
+          filters?: Json
+          id?: string
+          patient_id?: string | null
+          question?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "evidence_queries_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       fee_schedules: {
         Row: {
           contracted_rate: number

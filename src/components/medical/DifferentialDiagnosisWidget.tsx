@@ -8,6 +8,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
+import { CitationList, type Citation } from './CitationList';
 
 interface Diagnosis {
   name: string;
@@ -31,6 +32,7 @@ export function DifferentialDiagnosisWidget({ patientContext }: DifferentialDiag
   const [symptoms, setSymptoms] = useState('');
   const [loading, setLoading] = useState(false);
   const [differentials, setDifferentials] = useState<Diagnosis[]>([]);
+  const [citations, setCitations] = useState<Citation[]>([]);
   const [expandedDx, setExpandedDx] = useState<string | null>(null);
 
   const generateDifferential = async () => {
@@ -41,6 +43,7 @@ export function DifferentialDiagnosisWidget({ patientContext }: DifferentialDiag
 
     setLoading(true);
     setDifferentials([]);
+    setCitations([]);
 
     try {
       const contextInfo = patientContext ? `
@@ -62,6 +65,7 @@ Patient Demographics:
 
       if (data?.differentials) {
         setDifferentials(data.differentials);
+        if (Array.isArray(data.citations)) setCitations(data.citations);
       } else {
         throw new Error('Invalid response from AI');
       }
@@ -199,6 +203,7 @@ Example: 45yo male with 3 days of sharp chest pain worse with deep breathing, lo
                 </div>
               </Collapsible>
             ))}
+            <CitationList citations={citations} />
           </div>
         )}
       </CardContent>

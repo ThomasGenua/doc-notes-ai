@@ -1,47 +1,56 @@
-# OpenEvidence-Style Features to Add
+# Evidence module — Phase 2
 
-OpenEvidence (openevidence.com) is the free clinician-facing tool that answers medical questions with citations from peer-reviewed literature (NEJM, JAMA, Cochrane, guidelines). Clinicians love it for: point-of-care lookup, inline citations, patient-context-aware answers, and landmark-trial summaries.
+Implement all four selected enhancements.
 
-Your app already has `medical-chat` (general Gemini chat), `clinical-decision-support`, `differential-diagnosis`, and `treatment-suggestions` — all use Lovable AI but **none cite primary literature**. That's the gap.
+## 1. Save & revisit history
 
-## Proposed Build: "Evidence" module
+**New table** `evidence_queries` (migration):
+- `id uuid pk`, `user_id uuid not null` (auth.uid), `patient_id uuid null` (patients.id, on delete set null), `question text`, `answer text`, `citations jsonb`, `filters jsonb`, `created_at timestamptz default now()`
+- GRANTs: `SELECT, INSERT, DELETE` to `authenticated`; `ALL` to `service_role`
+- RLS: owner-only (`user_id = auth.uid()`) for select/insert/delete
 
-A dedicated evidence-lookup surface, plus citation upgrades to the existing AI features.
+**Client changes** (`EvidenceView.tsx`):
+- On successful search, insert row via supabase client
+- New "History" drawer (Sheet) button in header — lists prior queries with question, timestamp, patient chip
+- Click a history row → reload into results pane
+- Per-row delete
 
-### 1. Evidence Q&A view (new sidebar entry `evidence`)
-- Ask any clinical question ("First-line treatment for HFpEF in CKD stage 4?")
-- Answer synthesized with **numbered inline citations** [1][2][3]
-- Citation panel on the right with: title, journal, year, authors, PMID, DOI link to PubMed
-- "Apply to current patient" — re-runs the query with the open patient's problems/meds/labs as context
-- Follow-up questions maintain thread (reuses `chat_conversations` / `chat_messages`)
-- Copy-to-note button → drops answer + citations into `patient_notes`
+## 2. Patient-context "Evidence for this patient" button
 
-### 2. Landmark trials & guidelines quick-lookup
-- Search box that resolves trial acronyms (DAPA-HF, PARADIGM-HF, EMPEROR) and guideline names (KDIGO 2024, GOLD 2025)
-- Returns: population, intervention, primary endpoint, NNT, key exclusions, citation
+- Extend `EvidenceView` to accept optional `patientId` prop
+- New helper `buildPatientContext(patientId)` — fetches active `patient_problems`, active `prescriptions`, last 5 `lab_results`, allergies from `patients`; formats as compact text block
+- When `patientId` present: show a patient chip in the search card, pass `patientContext` to the edge function (already supported)
+- Add "Evidence for this patient" button on `PatientChartView` (or the current patient detail view) that routes to Evidence with `patientId` state and auto-runs a default query: "What does the latest evidence say for this patient's active problems and current medications?"
 
-### 3. Citation upgrade for existing AI features
-- `differential-diagnosis`, `treatment-suggestions`, `clinical-decision-support` currently return prose. Add a `citations[]` array to each response and render a "Sources" footer.
+## 3. Citation upgrade for DDx / CDS / Treatment
 
-### 4. Patient-context "Evidence for this patient" button
-- On patient chart, one-click: "What does the latest evidence say for this patient's active problems + current meds?" — runs Evidence Q&A pre-loaded with the chart context.
+- Update three edge function prompts (`differential-diagnosis`, `clinical-decision-support`, `treatment-suggestions`) to require JSON output with a `citations: [{n, title, source, url}]` array alongside existing fields
+- Update client renderers in the corresponding medical views to render `<CitationList citations={...} />` in a "Sources" footer
+- Keep existing UI intact; citations render only when present (backward-safe)
 
-## Technical Notes
+## 4. Copy-to-note integration
 
-- **New edge function** `evidence-search`: Gemini 2.5 Pro with grounded search enabled (Lovable AI Gateway supports Google grounding for citations with real URLs) — returns `{ answer, citations: [{title, source, year, url, snippet}] }`.
-- **New table** `evidence_queries` (id, user_id, patient_id nullable, question, answer, citations jsonb, created_at) + RLS + GRANTs, so users can revisit prior lookups.
-- Reuse existing `chat_conversations` schema for threaded follow-ups; add `kind='evidence'` discriminator.
-- **New view** `src/components/medical/EvidenceView.tsx` lazy-loaded in `Index.tsx`, added to `Sidebar.tsx` (icon: BookOpen).
-- **Citation component** `src/components/medical/CitationList.tsx` reused across Evidence, DDx, CDS, Treatment views.
-- Update `differential-diagnosis`, `clinical-decision-support`, `treatment-suggestions` prompts to require a `citations` array; update client renderers.
-- Mobile: card-stack citation list, collapsible per Core memory rule.
+- New "Save to patient note" button on each Evidence result card (visible only when a patient is selected)
+- Inserts into `patient_notes` with `note_type='evidence'`, `content` = question + answer + formatted sources, `physician_id = auth.uid()`, `patient_id`
+- Toast confirms; provides a link to open the note
 
-## Scope Question
+## Technical notes
 
-Two paths — pick one:
+- Reuse existing `CitationList` component
+- No new dependencies
+- Filters JSON stored alongside history so re-runs restore the search context
+- All new UI follows existing mobile card-stack pattern
 
-**A. Full module (recommended)** — Evidence view + landmark lookup + citation upgrades to the 3 existing AI features + patient-context button. ~1 new table, 1 new edge function, 1 new view, 1 shared component, 3 edge-function prompt updates.
+## Files
 
-**B. MVP only** — Just the Evidence Q&A view with citations. No landmark lookup, no upgrades to existing features. Fastest to ship.
+**Created**
+- `supabase/migrations/<ts>_evidence_queries.sql`
 
-Reply "A" or "B" (or name specific pieces to include/skip).
+**Modified**
+- `src/components/medical/EvidenceView.tsx` (history drawer, patient context, save-to-note)
+- `src/pages/Index.tsx` (accept patient context navigation to Evidence)
+- Patient chart view (add "Evidence for this patient" button — will identify the exact file during build)
+- `supabase/functions/differential-diagnosis/index.ts`
+- `supabase/functions/clinical-decision-support/index.ts`
+- `supabase/functions/treatment-suggestions/index.ts`
+- Corresponding client views that render those three functions' results (identified during build)

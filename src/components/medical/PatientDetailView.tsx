@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { ArrowLeft, Save, Trash2, User, AlertTriangle, Pill, History, Clock, FileDown, Bell, Brain, MessageSquare, CreditCard, Sparkles, Archive } from 'lucide-react';
+import { ArrowLeft, Save, Trash2, User, AlertTriangle, Pill, History, Clock, FileDown, Bell, Brain, MessageSquare, CreditCard, Sparkles, Archive, BookOpen } from 'lucide-react';
 import { buildPatientAccessBundle, downloadAccessBundle } from '@/utils/patientAccessExport';
 import { PreChartBriefDialog } from './PreChartBriefDialog';
 import { Button } from '@/components/ui/button';
@@ -27,9 +27,10 @@ interface PatientDetailViewProps {
   patient: Patient | null;
   onBack: () => void;
   isNew?: boolean;
+  onOpenEvidence?: (patientId: string, patientLabel: string, question: string) => void;
 }
 
-export function PatientDetailView({ patient, onBack, isNew = false }: PatientDetailViewProps) {
+export function PatientDetailView({ patient, onBack, isNew = false, onOpenEvidence }: PatientDetailViewProps) {
   const { user } = useAuth();
   const { toast } = useToast();
   const { logAction } = useAuditLog();
@@ -281,6 +282,21 @@ export function PatientDetailView({ patient, onBack, isNew = false }: PatientDet
                 <Button variant="outline" onClick={() => setBriefOpen(true)} className="text-primary border-primary/40">
                   <Sparkles className="w-4 h-4 mr-2" />
                   Pre-chart brief
+                </Button>
+              )}
+              {onOpenEvidence && (
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    onOpenEvidence(
+                      patient.id,
+                      `${patient.firstName} ${patient.lastName}`,
+                      "What does the latest evidence say for this patient's active problems and current medications? Highlight guideline-directed therapies, monitoring gaps, and any drug-condition or drug-drug considerations.",
+                    )
+                  }
+                >
+                  <BookOpen className="w-4 h-4 mr-2" />
+                  Evidence for this patient
                 </Button>
               )}
               <Button variant="outline" onClick={handleExportPdf}>

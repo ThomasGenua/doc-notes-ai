@@ -178,6 +178,11 @@ export default function Index() {
   const [isNewTask, setIsNewTask] = useState(false);
   const [isNewImmunization, setIsNewImmunization] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [evidenceContext, setEvidenceContext] = useState<{
+    patientId: string | null;
+    patientLabel: string | null;
+    question: string | null;
+  } | null>(null);
 
   // Effective user for demo mode
   const effectiveUser = isDemoMode ? DEMO_USER : user;
@@ -617,7 +622,15 @@ export default function Index() {
             <PatientsListView onSelectPatient={handleSelectPatient} onNewPatient={handleNewPatient} />
           )}
           {currentView === "patient-detail" && (
-            <PatientDetailView patient={selectedPatient} onBack={handleBackFromPatient} isNew={isNewPatient} />
+            <PatientDetailView
+              patient={selectedPatient}
+              onBack={handleBackFromPatient}
+              isNew={isNewPatient}
+              onOpenEvidence={(pid, plabel, q) => {
+                setEvidenceContext({ patientId: pid, patientLabel: plabel, question: q });
+                setCurrentView("evidence");
+              }}
+            />
           )}
           {currentView === "prescriptions" && (
             <PrescriptionsListView onNewPrescription={handleNewPrescription} />
@@ -766,7 +779,14 @@ export default function Index() {
           {currentView === "rpm-dashboard" && <RpmDashboardView />}
           {currentView === "bhm-caseload" && <BhmCaseloadView />}
           {currentView === "psych-consults" && <PsychConsultsView />}
-          {currentView === "evidence" && <EvidenceView />}
+          {currentView === "evidence" && (
+            <EvidenceView
+              initialPatientId={evidenceContext?.patientId ?? null}
+              initialPatientLabel={evidenceContext?.patientLabel ?? null}
+              initialQuestion={evidenceContext?.question ?? null}
+              onClearInitial={() => setEvidenceContext(null)}
+            />
+          )}
         </Suspense>
       </main>
       <Suspense fallback={null}>

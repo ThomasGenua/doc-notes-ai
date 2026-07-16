@@ -29,14 +29,11 @@ serve(async (req) => {
 
 IMPORTANT: You are assisting licensed physicians, not providing direct patient care. Your suggestions support clinical decision-making.
 
-For each differential diagnosis, provide:
-1. The diagnosis name
-2. Probability assessment (high/moderate/low)
-3. Clinical reasoning explaining why this diagnosis fits
-4. Red flags that would increase concern for this diagnosis
-5. Suggested diagnostic workup
+For each differential diagnosis, provide: name, probability (high/moderate/low), clinical reasoning, red flags, suggested workup.
 
-Format your response as a JSON object with this structure:
+Also produce a "citations" array grounding the differential in real primary literature or major guidelines (NEJM, JAMA, Lancet, Cochrane, USPSTF, ACC/AHA, ADA, IDSA, etc.). Only cite sources you are confident exist — prefer PubMed/PMID or DOI URLs; do NOT fabricate PMIDs, DOIs, or URLs. If uncertain, cite the guideline body rather than inventing a paper.
+
+Return ONLY a JSON object matching this schema (no markdown fence):
 {
   "differentials": [
     {
@@ -46,6 +43,9 @@ Format your response as a JSON object with this structure:
       "redFlags": ["Red flag 1", "Red flag 2"],
       "suggestedWorkup": ["Test 1", "Test 2", "Referral"]
     }
+  ],
+  "citations": [
+    { "n": 1, "title": "...", "source": "Journal or Guideline body, Year", "url": "https://pubmed.ncbi.nlm.nih.gov/... or https://doi.org/..." }
   ]
 }
 
@@ -107,12 +107,14 @@ Generate a ranked differential diagnosis with reasoning, red flags, and suggeste
 
     // Parse the JSON from the response
     let differentials;
+    let citations: Array<{ n?: number; title: string; source?: string; url?: string }> = [];
     try {
       // Try to extract JSON from markdown code blocks if present
       const jsonMatch = content.match(/```(?:json)?\s*([\s\S]*?)```/);
       const jsonStr = jsonMatch ? jsonMatch[1] : content;
       const parsed = JSON.parse(jsonStr.trim());
       differentials = parsed.differentials || parsed;
+      if (Array.isArray(parsed.citations)) citations = parsed.citations;
     } catch (parseError) {
       console.error('JSON parse error:', parseError);
       console.log('Raw content:', content);
@@ -132,7 +134,7 @@ Generate a ranked differential diagnosis with reasoning, red flags, and suggeste
     console.log('Successfully generated differential diagnosis');
 
     return new Response(
-      JSON.stringify({ differentials }),
+      JSON.stringify({ differentials, citations }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
 
