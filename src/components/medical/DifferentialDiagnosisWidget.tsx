@@ -43,6 +43,7 @@ export function DifferentialDiagnosisWidget({ patientContext }: DifferentialDiag
 
     setLoading(true);
     setDifferentials([]);
+    setCitations([]);
 
     try {
       const contextInfo = patientContext ? `
