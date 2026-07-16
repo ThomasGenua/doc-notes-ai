@@ -29,14 +29,11 @@ serve(async (req) => {
 
 IMPORTANT: You are assisting licensed physicians, not providing direct patient care. Your suggestions support clinical decision-making.
 
-For each differential diagnosis, provide:
-1. The diagnosis name
-2. Probability assessment (high/moderate/low)
-3. Clinical reasoning explaining why this diagnosis fits
-4. Red flags that would increase concern for this diagnosis
-5. Suggested diagnostic workup
+For each differential diagnosis, provide: name, probability (high/moderate/low), clinical reasoning, red flags, suggested workup.
 
-Format your response as a JSON object with this structure:
+Also produce a "citations" array grounding the differential in real primary literature or major guidelines (NEJM, JAMA, Lancet, Cochrane, USPSTF, ACC/AHA, ADA, IDSA, etc.). Only cite sources you are confident exist — prefer PubMed/PMID or DOI URLs; do NOT fabricate PMIDs, DOIs, or URLs. If uncertain, cite the guideline body rather than inventing a paper.
+
+Return ONLY a JSON object matching this schema (no markdown fence):
 {
   "differentials": [
     {
@@ -46,6 +43,9 @@ Format your response as a JSON object with this structure:
       "redFlags": ["Red flag 1", "Red flag 2"],
       "suggestedWorkup": ["Test 1", "Test 2", "Referral"]
     }
+  ],
+  "citations": [
+    { "n": 1, "title": "...", "source": "Journal or Guideline body, Year", "url": "https://pubmed.ncbi.nlm.nih.gov/... or https://doi.org/..." }
   ]
 }
 
