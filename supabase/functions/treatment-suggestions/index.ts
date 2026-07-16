@@ -26,7 +26,17 @@ Important:
 - Note any allergies that may affect recommendations
 - Adjust for patient demographics (age, comorbidities)
 - Flag urgent/critical recommendations
-- Provide alternatives when applicable`;
+- Provide alternatives when applicable
+
+Return ONLY a JSON object (no markdown fence):
+{
+  "suggestions": "markdown-formatted treatment recommendations with inline [1][2] citations",
+  "citations": [
+    { "n": 1, "title": "...", "source": "Guideline body or Journal, Year", "url": "https://..." }
+  ]
+}
+
+Only cite sources you are confident exist (real guidelines or landmark trials). Do NOT fabricate PMIDs, DOIs, or URLs.`;
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {
