@@ -1,24 +1,16 @@
 import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Loader2, Lightbulb, Pill, AlertCircle, ExternalLink } from "lucide-react";
+import { Loader2, Lightbulb, AlertCircle } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
+import { CitationList, type Citation } from "./CitationList";
 
 interface TreatmentSuggestionsWidgetProps {
   diagnosis: string;
   patientName: string;
   allergies?: string[];
   currentMedications?: string[];
-}
-
-interface TreatmentSuggestion {
-  treatment: string;
-  description: string;
-  medications?: { name: string; dosage: string; frequency: string }[];
-  considerations?: string[];
-  guidelines?: string;
 }
 
 export function TreatmentSuggestionsWidget({
@@ -29,7 +21,8 @@ export function TreatmentSuggestionsWidget({
 }: TreatmentSuggestionsWidgetProps) {
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
-  const [suggestions, setSuggestions] = useState<TreatmentSuggestion[]>([]);
+  const [suggestions, setSuggestions] = useState<string>("");
+  const [citations, setCitations] = useState<Citation[]>([]);
   const [hasGenerated, setHasGenerated] = useState(false);
 
   const generateSuggestions = async () => {
@@ -44,47 +37,28 @@ export function TreatmentSuggestionsWidget({
 
     setLoading(true);
     setHasGenerated(true);
+    setSuggestions("");
+    setCitations([]);
 
     try {
       const { data, error } = await supabase.functions.invoke("treatment-suggestions", {
         body: {
-          diagnosis,
-          patientName,
-          allergies,
-          currentMedications,
+          patient: {
+            name: patientName,
+            problems: [diagnosis],
+            allergies,
+            medications: currentMedications,
+          },
         },
       });
 
       if (error) throw error;
 
-      // Parse the response
-      if (data?.suggestions) {
+      if (typeof data?.suggestions === "string") {
         setSuggestions(data.suggestions);
-      } else if (typeof data === "string") {
-        // Handle SSE response
-        const lines = data.split("\n");
-        let content = "";
-        for (const line of lines) {
-          if (line.startsWith("data: ") && line !== "data: [DONE]") {
-            try {
-              const json = JSON.parse(line.slice(6));
-              content += json.choices?.[0]?.delta?.content || "";
-            } catch {}
-          }
-        }
-        
-        // Try to parse JSON from content
-        try {
-          const parsed = JSON.parse(content);
-          setSuggestions(parsed.suggestions || []);
-        } catch {
-          // Create a simple suggestion from text
-          setSuggestions([{
-            treatment: "AI Generated Recommendations",
-            description: content,
-            considerations: allergies.length > 0 ? [`Patient has known allergies: ${allergies.join(", ")}`] : undefined,
-          }]);
-        }
+      }
+      if (Array.isArray(data?.citations)) {
+        setCitations(data.citations);
       }
     } catch (error) {
       console.error("Treatment suggestions error:", error);
@@ -97,6 +71,7 @@ export function TreatmentSuggestionsWidget({
       setLoading(false);
     }
   };
+
 
   return (
     <Card>
