@@ -622,7 +622,15 @@ export default function Index() {
             <PatientsListView onSelectPatient={handleSelectPatient} onNewPatient={handleNewPatient} />
           )}
           {currentView === "patient-detail" && (
-            <PatientDetailView patient={selectedPatient} onBack={handleBackFromPatient} isNew={isNewPatient} />
+            <PatientDetailView
+              patient={selectedPatient}
+              onBack={handleBackFromPatient}
+              isNew={isNewPatient}
+              onOpenEvidence={(pid, plabel, q) => {
+                setEvidenceContext({ patientId: pid, patientLabel: plabel, question: q });
+                setCurrentView("evidence");
+              }}
+            />
           )}
           {currentView === "prescriptions" && (
             <PrescriptionsListView onNewPrescription={handleNewPrescription} />
