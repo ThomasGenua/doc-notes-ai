@@ -118,75 +118,23 @@ export function TreatmentSuggestionsWidget({
           </div>
         )}
 
-        {!loading && suggestions.length > 0 && (
+        {!loading && suggestions && (
           <div className="space-y-4">
-            {suggestions.map((suggestion, index) => (
-              <div
-                key={index}
-                className="p-4 bg-muted/50 rounded-lg border border-border space-y-3"
-              >
-                <div className="flex items-start justify-between">
-                  <h4 className="font-medium text-foreground">{suggestion.treatment}</h4>
-                  {suggestion.guidelines && (
-                    <Button variant="ghost" size="sm" asChild>
-                      <a
-                        href={suggestion.guidelines}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        <ExternalLink className="w-3 h-3 mr-1" />
-                        Guidelines
-                      </a>
-                    </Button>
-                  )}
-                </div>
-
-                <p className="text-sm text-muted-foreground">{suggestion.description}</p>
-
-                {suggestion.medications && suggestion.medications.length > 0 && (
-                  <div className="space-y-2">
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                      Medications
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {suggestion.medications.map((med, medIndex) => (
-                        <Badge
-                          key={medIndex}
-                          variant="secondary"
-                          className="flex items-center gap-1"
-                        >
-                          <Pill className="w-3 h-3" />
-                          {med.name} {med.dosage} {med.frequency}
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {suggestion.considerations && suggestion.considerations.length > 0 && (
-                  <div className="space-y-2">
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                      Considerations
-                    </p>
-                    <ul className="space-y-1">
-                      {suggestion.considerations.map((consideration, cIndex) => (
-                        <li
-                          key={cIndex}
-                          className="text-sm text-amber-600 dark:text-amber-400 flex items-start gap-2"
-                        >
-                          <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                          {consideration}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
+            <div className="p-4 bg-muted/50 rounded-lg border border-border">
+              <div className="whitespace-pre-wrap text-sm text-foreground">
+                {suggestions}
               </div>
-            ))}
+              {allergies.length > 0 && (
+                <div className="mt-3 pt-3 border-t border-border flex items-start gap-2 text-xs text-amber-600 dark:text-amber-400">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                  <span>Patient has known allergies: {allergies.join(", ")}</span>
+                </div>
+              )}
+              <CitationList citations={citations} />
+            </div>
 
-            <p className="text-xs text-muted-foreground text-center pt-2">
-              These are AI-generated suggestions. Always use clinical judgment and
-              refer to current guidelines.
+            <p className="text-xs text-muted-foreground text-center">
+              AI-generated suggestions. Always use clinical judgment and refer to current guidelines.
             </p>
           </div>
         )}
