@@ -30,6 +30,7 @@ export function ClinicalDecisionSupportView() {
   const [loading, setLoading] = useState(false);
   const [guidelineLoading, setGuidelineLoading] = useState(false);
   const [guidelineRecommendations, setGuidelineRecommendations] = useState('');
+  const [guidelineCitations, setGuidelineCitations] = useState<Citation[]>([]);
 
   // Drug interaction check
   const [drug1, setDrug1] = useState('');
