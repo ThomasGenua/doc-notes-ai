@@ -1,5 +1,8 @@
-import { useState } from "react";
-import { BookOpen, Search, Loader2, Sparkles, Copy, Check, Filter, X } from "lucide-react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import {
+  BookOpen, Search, Loader2, Sparkles, Copy, Check, Filter, X,
+  History as HistoryIcon, User as UserIcon, Trash2, FileText,
+} from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -8,25 +11,21 @@ import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import {
+  Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger,
+} from "@/components/ui/sheet";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { CitationList, type Citation } from "./CitationList";
+import { buildPatientEvidenceContext } from "@/utils/patientEvidenceContext";
 
 type SourceType = "any" | "guideline" | "trial" | "meta-analysis" | "review";
 type StudyType =
-  | "any"
-  | "rct"
-  | "cohort"
-  | "case-control"
-  | "cross-sectional"
-  | "systematic-review"
-  | "meta-analysis";
+  | "any" | "rct" | "cohort" | "case-control"
+  | "cross-sectional" | "systematic-review" | "meta-analysis";
 
 interface EvidenceFilters {
   sourceType: SourceType;
@@ -40,6 +39,26 @@ interface EvidenceResult {
   answer: string;
   citations: Citation[];
   filters: EvidenceFilters;
+  patientId?: string | null;
+  patientLabel?: string | null;
+  savedId?: string;
+}
+
+interface HistoryRow {
+  id: string;
+  question: string;
+  answer: string;
+  citations: Citation[];
+  filters: EvidenceFilters;
+  patient_id: string | null;
+  created_at: string;
+}
+
+interface EvidenceViewProps {
+  initialPatientId?: string | null;
+  initialPatientLabel?: string | null;
+  initialQuestion?: string | null;
+  onClearInitial?: () => void;
 }
 
 const CURRENT_YEAR = new Date().getFullYear();
@@ -98,44 +117,129 @@ function summarizeFilters(f: EvidenceFilters): string[] {
   return chips;
 }
 
-export function EvidenceView() {
+export function EvidenceView({
+  initialPatientId = null,
+  initialPatientLabel = null,
+  initialQuestion = null,
+  onClearInitial,
+}: EvidenceViewProps = {}) {
+  const { user } = useAuth();
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState<EvidenceResult[]>([]);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+  const [savedIdx, setSavedIdx] = useState<number | null>(null);
   const [filters, setFilters] = useState<EvidenceFilters>(DEFAULT_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [patientId, setPatientId] = useState<string | null>(initialPatientId);
+  const [patientLabel, setPatientLabel] = useState<string | null>(initialPatientLabel);
+  const [history, setHistory] = useState<HistoryRow[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const { toast } = useToast();
+  const autoRanRef = useRef(false);
 
-  const runQuery = async (q: string) => {
-    if (!q.trim() || loading) return;
-    setLoading(true);
-    try {
-      const { data, error } = await supabase.functions.invoke("evidence-search", {
-        body: { question: q, filters },
-      });
-      if (error) throw error;
-      if (data?.error) throw new Error(data.error);
-      setResults((prev) => [
-        {
-          question: q,
-          answer: data.answer ?? "",
-          citations: data.citations ?? [],
-          filters: { ...filters },
-        },
-        ...prev,
-      ]);
-      setQuestion("");
-    } catch (e) {
-      toast({
-        title: "Evidence lookup failed",
-        description: e instanceof Error ? e.message : "Please try again",
-        variant: "destructive",
-      });
-    } finally {
-      setLoading(false);
+  const loadHistory = useCallback(async () => {
+    if (!user) return;
+    const { data } = await supabase
+      .from("evidence_queries")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(50);
+    if (data) {
+      setHistory(
+        data.map((r) => ({
+          id: r.id,
+          question: r.question,
+          answer: r.answer,
+          citations: (r.citations as unknown as Citation[]) ?? [],
+          filters: (r.filters as unknown as EvidenceFilters) ?? DEFAULT_FILTERS,
+          patient_id: r.patient_id,
+          created_at: r.created_at,
+        })),
+      );
     }
-  };
+  }, [user]);
+
+  useEffect(() => {
+    loadHistory();
+  }, [loadHistory]);
+
+  const runQuery = useCallback(
+    async (q: string, opts?: { pid?: string | null; plabel?: string | null }) => {
+      const activePid = opts?.pid !== undefined ? opts.pid : patientId;
+      const activePlabel = opts?.plabel !== undefined ? opts.plabel : patientLabel;
+      if (!q.trim() || loading) return;
+      setLoading(true);
+      try {
+        let patientContext: string | undefined;
+        if (activePid) {
+          try {
+            patientContext = await buildPatientEvidenceContext(activePid);
+          } catch (e) {
+            console.error("patient context build failed", e);
+          }
+        }
+        const { data, error } = await supabase.functions.invoke("evidence-search", {
+          body: { question: q, filters, patientContext },
+        });
+        if (error) throw error;
+        if (data?.error) throw new Error(data.error);
+        const answer = data.answer ?? "";
+        const citations = (data.citations ?? []) as Citation[];
+
+        let savedId: string | undefined;
+        if (user) {
+          const { data: inserted } = await supabase
+            .from("evidence_queries")
+            .insert({
+              user_id: user.id,
+              patient_id: activePid,
+              question: q,
+              answer,
+              citations: citations as unknown as any,
+              filters: filters as unknown as any,
+            })
+            .select("id")
+            .maybeSingle();
+          savedId = inserted?.id;
+        }
+
+        setResults((prev) => [
+          {
+            question: q,
+            answer,
+            citations,
+            filters: { ...filters },
+            patientId: activePid,
+            patientLabel: activePlabel,
+            savedId,
+          },
+          ...prev,
+        ]);
+        setQuestion("");
+        loadHistory();
+      } catch (e) {
+        toast({
+          title: "Evidence lookup failed",
+          description: e instanceof Error ? e.message : "Please try again",
+          variant: "destructive",
+        });
+      } finally {
+        setLoading(false);
+      }
+    },
+    [filters, loading, patientId, patientLabel, user, loadHistory, toast],
+  );
+
+  // Auto-run on initial patient + question
+  useEffect(() => {
+    if (autoRanRef.current) return;
+    if (initialQuestion && user) {
+      autoRanRef.current = true;
+      runQuery(initialQuestion, { pid: initialPatientId, plabel: initialPatientLabel });
+      onClearInitial?.();
+    }
+  }, [initialQuestion, initialPatientId, initialPatientLabel, user, runQuery, onClearInitial]);
 
   const copyResult = async (r: EvidenceResult, idx: number) => {
     const cites = r.citations
@@ -147,6 +251,49 @@ export function EvidenceView() {
     toast({ title: "Copied to clipboard" });
   };
 
+  const saveToNote = async (r: EvidenceResult, idx: number) => {
+    if (!user || !r.patientId) return;
+    const cites = r.citations
+      .map((c, i) => `[${c.n ?? i + 1}] ${c.title}${c.source ? ` — ${c.source}` : ""}${c.url ? ` (${c.url})` : ""}`)
+      .join("\n");
+    const body = `Q: ${r.question}\n\n${r.answer}${cites ? `\n\nSources:\n${cites}` : ""}`;
+    const { error } = await supabase.from("patient_notes").insert({
+      physician_id: user.id,
+      patient_id: r.patientId,
+      patient_name: r.patientLabel ?? "Patient",
+      chief_complaint: "Evidence lookup",
+      notes: body,
+    });
+    if (error) {
+      toast({ title: "Save failed", description: error.message, variant: "destructive" });
+      return;
+    }
+    setSavedIdx(idx);
+    setTimeout(() => setSavedIdx(null), 1800);
+    toast({ title: "Saved to patient notes" });
+  };
+
+  const openFromHistory = (h: HistoryRow) => {
+    setResults((prev) => [
+      {
+        question: h.question,
+        answer: h.answer,
+        citations: h.citations,
+        filters: h.filters,
+        patientId: h.patient_id,
+        patientLabel: null,
+        savedId: h.id,
+      },
+      ...prev,
+    ]);
+    setHistoryOpen(false);
+  };
+
+  const deleteHistory = async (id: string) => {
+    await supabase.from("evidence_queries").delete().eq("id", id);
+    setHistory((prev) => prev.filter((h) => h.id !== id));
+  };
+
   const activeCount =
     (filters.sourceType !== "any" ? 1 : 0) +
     (filters.studyType !== "any" ? 1 : 0) +
@@ -155,19 +302,90 @@ export function EvidenceView() {
   return (
     <div className="flex-1 overflow-y-auto p-4 md:p-6">
       <div className="max-w-4xl mx-auto space-y-6">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
-            <BookOpen className="w-5 h-5 text-primary" />
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
+              <BookOpen className="w-5 h-5 text-primary" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-xl md:text-2xl font-semibold text-foreground">Evidence</h1>
+              <p className="text-sm text-muted-foreground">
+                Ask any clinical question — get a synthesized, citation-backed answer.
+              </p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <h1 className="text-xl md:text-2xl font-semibold text-foreground">Evidence</h1>
-            <p className="text-sm text-muted-foreground">
-              Ask any clinical question — get a synthesized, citation-backed answer.
-            </p>
-          </div>
+          <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
+            <SheetTrigger asChild>
+              <Button variant="outline" size="sm" className="shrink-0">
+                <HistoryIcon className="w-4 h-4" />
+                <span className="hidden sm:inline">History</span>
+                {history.length > 0 && (
+                  <Badge variant="secondary" className="ml-1 h-5 px-1.5">{history.length}</Badge>
+                )}
+              </Button>
+            </SheetTrigger>
+            <SheetContent className="w-full sm:max-w-md overflow-y-auto">
+              <SheetHeader>
+                <SheetTitle>Search history</SheetTitle>
+              </SheetHeader>
+              <div className="mt-4 space-y-2">
+                {history.length === 0 && (
+                  <p className="text-sm text-muted-foreground">No saved lookups yet.</p>
+                )}
+                {history.map((h) => (
+                  <div
+                    key={h.id}
+                    className="border border-border rounded-lg p-3 hover:bg-accent/40 transition-colors"
+                  >
+                    <button
+                      onClick={() => openFromHistory(h)}
+                      className="text-left w-full text-sm text-foreground line-clamp-2"
+                    >
+                      {h.question}
+                    </button>
+                    <div className="flex items-center justify-between mt-2">
+                      <span className="text-[10px] text-muted-foreground">
+                        {new Date(h.created_at).toLocaleString()}
+                        {h.patient_id ? " · patient" : ""}
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 px-2 text-muted-foreground hover:text-destructive"
+                        onClick={() => deleteHistory(h.id)}
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </SheetContent>
+          </Sheet>
         </div>
 
         <Card className="p-4 space-y-3">
+          {patientId && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <Badge variant="secondary" className="gap-1">
+                <UserIcon className="w-3 h-3" />
+                {patientLabel ?? "Patient context"}
+              </Badge>
+              <span className="text-xs text-muted-foreground">
+                Chart context will be included in the search.
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-6 px-2 text-xs"
+                onClick={() => { setPatientId(null); setPatientLabel(null); }}
+              >
+                <X className="w-3 h-3" />
+                Clear
+              </Button>
+            </div>
+          )}
+
           <Textarea
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
@@ -339,19 +557,36 @@ export function EvidenceView() {
                 <p className="font-medium text-foreground text-sm md:text-base break-words">
                   {r.question}
                 </p>
-                {filtersActive(r.filters) && (
-                  <div className="flex flex-wrap gap-1 mt-1.5">
-                    {summarizeFilters(r.filters).map((chip) => (
+                <div className="flex flex-wrap gap-1 mt-1.5">
+                  {r.patientId && (
+                    <Badge variant="secondary" className="text-[10px] py-0 h-4 gap-1">
+                      <UserIcon className="w-2.5 h-2.5" />
+                      {r.patientLabel ?? "Patient"}
+                    </Badge>
+                  )}
+                  {filtersActive(r.filters) &&
+                    summarizeFilters(r.filters).map((chip) => (
                       <Badge key={chip} variant="outline" className="text-[10px] py-0 h-4">
                         {chip}
                       </Badge>
                     ))}
-                  </div>
-                )}
+                </div>
               </div>
-              <Button variant="ghost" size="sm" onClick={() => copyResult(r, idx)} className="shrink-0">
-                {copiedIdx === idx ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-              </Button>
+              <div className="flex items-center gap-1 shrink-0">
+                {r.patientId && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => saveToNote(r, idx)}
+                    title="Save to patient notes"
+                  >
+                    {savedIdx === idx ? <Check className="w-4 h-4" /> : <FileText className="w-4 h-4" />}
+                  </Button>
+                )}
+                <Button variant="ghost" size="sm" onClick={() => copyResult(r, idx)}>
+                  {copiedIdx === idx ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                </Button>
+              </div>
             </div>
             <div className="prose prose-sm dark:prose-invert max-w-none prose-headings:text-foreground prose-p:text-foreground prose-li:text-foreground prose-strong:text-foreground">
               <ReactMarkdown>{r.answer}</ReactMarkdown>
