@@ -65,6 +65,7 @@ Patient Demographics:
 
       if (data?.differentials) {
         setDifferentials(data.differentials);
+        if (Array.isArray(data.citations)) setCitations(data.citations);
       } else {
         throw new Error('Invalid response from AI');
       }
