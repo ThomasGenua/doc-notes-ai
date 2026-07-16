@@ -51,7 +51,7 @@ export async function buildPatientEvidenceContext(patientId: string): Promise<st
     lines.push(
       "Active problems: " +
         problems
-          .map((x) => `${x.problem_name}${x.icd10_code ? ` (${x.icd10_code})` : ""}`)
+          .map((x) => `${x.problem_name}${x.icd_code ? ` (${x.icd_code})` : ""}`)
           .join("; "),
     );
   }
