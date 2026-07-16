@@ -178,6 +178,11 @@ export default function Index() {
   const [isNewTask, setIsNewTask] = useState(false);
   const [isNewImmunization, setIsNewImmunization] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [evidenceContext, setEvidenceContext] = useState<{
+    patientId: string | null;
+    patientLabel: string | null;
+    question: string | null;
+  } | null>(null);
 
   // Effective user for demo mode
   const effectiveUser = isDemoMode ? DEMO_USER : user;
