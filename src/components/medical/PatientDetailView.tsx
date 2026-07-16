@@ -284,6 +284,21 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
                   Pre-chart brief
                 </Button>
               )}
+              {onOpenEvidence && (
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    onOpenEvidence(
+                      patient.id,
+                      `${patient.firstName} ${patient.lastName}`,
+                      "What does the latest evidence say for this patient's active problems and current medications? Highlight guideline-directed therapies, monitoring gaps, and any drug-condition or drug-drug considerations.",
+                    )
+                  }
+                >
+                  <BookOpen className="w-4 h-4 mr-2" />
+                  Evidence for this patient
+                </Button>
+              )}
               <Button variant="outline" onClick={handleExportPdf}>
                 <FileDown className="w-4 h-4 mr-2" />
                 Export PDF
