@@ -32,6 +32,7 @@ export function DifferentialDiagnosisWidget({ patientContext }: DifferentialDiag
   const [symptoms, setSymptoms] = useState('');
   const [loading, setLoading] = useState(false);
   const [differentials, setDifferentials] = useState<Diagnosis[]>([]);
+  const [citations, setCitations] = useState<Citation[]>([]);
   const [expandedDx, setExpandedDx] = useState<string | null>(null);
 
   const generateDifferential = async () => {
