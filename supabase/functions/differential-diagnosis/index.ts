@@ -107,12 +107,14 @@ Generate a ranked differential diagnosis with reasoning, red flags, and suggeste
 
     // Parse the JSON from the response
     let differentials;
+    let citations: Array<{ n?: number; title: string; source?: string; url?: string }> = [];
     try {
       // Try to extract JSON from markdown code blocks if present
       const jsonMatch = content.match(/```(?:json)?\s*([\s\S]*?)```/);
       const jsonStr = jsonMatch ? jsonMatch[1] : content;
       const parsed = JSON.parse(jsonStr.trim());
       differentials = parsed.differentials || parsed;
+      if (Array.isArray(parsed.citations)) citations = parsed.citations;
     } catch (parseError) {
       console.error('JSON parse error:', parseError);
       console.log('Raw content:', content);
@@ -132,7 +134,7 @@ Generate a ranked differential diagnosis with reasoning, red flags, and suggeste
     console.log('Successfully generated differential diagnosis');
 
     return new Response(
-      JSON.stringify({ differentials }),
+      JSON.stringify({ differentials, citations }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
 
