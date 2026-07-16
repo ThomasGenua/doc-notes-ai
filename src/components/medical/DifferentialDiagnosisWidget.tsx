@@ -203,6 +203,7 @@ Example: 45yo male with 3 days of sharp chest pain worse with deep breathing, lo
                 </div>
               </Collapsible>
             ))}
+            <CitationList citations={citations} />
           </div>
         )}
       </CardContent>
