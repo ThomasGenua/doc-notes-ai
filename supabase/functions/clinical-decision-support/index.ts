@@ -22,11 +22,19 @@ Be concise, practical, and cite relevant clinical guidelines (e.g., ADA, AHA, US
 
 Format your response as a clear list of actionable recommendations grouped by category:
 - Screening & Prevention
-- Medication Management  
+- Medication Management
 - Monitoring & Follow-up
 - Patient Education
 
-Keep recommendations specific and actionable.`;
+Use inline numbered citations like [1][2] where a recommendation maps to a specific guideline or trial. Only cite sources you are confident exist (real guidelines or landmark papers). Do NOT fabricate PMIDs, DOIs, or URLs.
+
+Return ONLY a JSON object (no markdown fence):
+{
+  "recommendations": "markdown-formatted recommendations with inline [1][2] citations",
+  "citations": [
+    { "n": 1, "title": "...", "source": "Guideline body or Journal, Year", "url": "https://..." }
+  ]
+}`;
 
     const userMessage = `Patient Context:
 Name: ${patientContext.name || 'Unknown'}
@@ -51,6 +59,7 @@ Please provide clinical guideline-based recommendations for this patient.`;
             { role: "system", content: systemPrompt },
             { role: "user", content: userMessage },
           ],
+          response_format: { type: "json_object" },
         }),
       }
     );
@@ -74,11 +83,20 @@ Please provide clinical guideline-based recommendations for this patient.`;
     }
 
     const data = await response.json();
-    const recommendations =
-      data.choices?.[0]?.message?.content || "No recommendations generated.";
+    const raw = data.choices?.[0]?.message?.content || "";
+    let recommendations = raw || "No recommendations generated.";
+    let citations: Array<{ n?: number; title: string; source?: string; url?: string }> = [];
+    try {
+      const cleaned = raw.replace(/^```json\s*|\s*```$/g, "").trim();
+      const parsed = JSON.parse(cleaned);
+      if (typeof parsed.recommendations === "string") recommendations = parsed.recommendations;
+      if (Array.isArray(parsed.citations)) citations = parsed.citations;
+    } catch {
+      // fall back to raw text
+    }
 
     return new Response(
-      JSON.stringify({ recommendations }),
+      JSON.stringify({ recommendations, citations }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (e) {
