@@ -12,7 +12,7 @@ serve(async (req) => {
   }
 
   try {
-    const { patientContext } = await req.json();
+    const { patientContext, extraContext } = await req.json();
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY is not configured");
 
@@ -43,7 +43,7 @@ Current Medications: ${(patientContext.medications || []).join(', ') || 'None do
 Active Problems: ${(patientContext.problems || []).join(', ') || 'None documented'}
 Recent Labs: ${(patientContext.recentLabs || []).map((l: any) => `${l.name}: ${l.value} ${l.unit || ''}`).join(', ') || 'None available'}
 
-Please provide clinical guideline-based recommendations for this patient.`;
+Please provide clinical guideline-based recommendations for this patient.${extraContext ? `\n\n---\nAdditional context from clinician:\n${extraContext}` : ''}`;
 
     const response = await fetch(
       "https://ai.gateway.lovable.dev/v1/chat/completions",

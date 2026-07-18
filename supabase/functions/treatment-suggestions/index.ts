@@ -44,7 +44,7 @@ serve(async (req) => {
   }
 
   try {
-    const { patient } = await req.json();
+    const { patient, extraContext } = await req.json();
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
 
     if (!LOVABLE_API_KEY) {
@@ -97,7 +97,7 @@ Last Visit: ${patient.lastVisit || 'Unknown'}
         model: "google/gemini-2.5-flash",
         messages: [
           { role: "system", content: TREATMENT_SUGGESTION_PROMPT },
-          { role: "user", content: `Based on this patient's clinical information, provide treatment recommendations:\n\n${patientContext}` },
+          { role: "user", content: `Based on this patient's clinical information, provide treatment recommendations:\n\n${patientContext}${extraContext ? `\n\n---\nAdditional context from clinician:\n${extraContext}` : ''}` },
         ],
         response_format: { type: "json_object" },
       }),

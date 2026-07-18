@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import {
   BookOpen, Search, Loader2, Sparkles, Copy, Check, Filter, X,
   History as HistoryIcon, User as UserIcon, Trash2, FileText,
+  Scissors, Stethoscope, Pill,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { CitationList, type Citation } from "./CitationList";
 import { buildPatientEvidenceContext } from "@/utils/patientEvidenceContext";
+import { setEvidenceSnippet, type SnippetTarget } from "@/utils/evidenceSnippetBus";
 
 type SourceType = "any" | "guideline" | "trial" | "meta-analysis" | "review";
 type StudyType =
@@ -59,6 +61,7 @@ interface EvidenceViewProps {
   initialPatientLabel?: string | null;
   initialQuestion?: string | null;
   onClearInitial?: () => void;
+  onNavigate?: (view: "clinical-decision-support" | "patients") => void;
 }
 
 const CURRENT_YEAR = new Date().getFullYear();
@@ -122,6 +125,7 @@ export function EvidenceView({
   initialPatientLabel = null,
   initialQuestion = null,
   onClearInitial,
+  onNavigate,
 }: EvidenceViewProps = {}) {
   const { user } = useAuth();
   const [question, setQuestion] = useState("");
@@ -251,17 +255,27 @@ export function EvidenceView({
     toast({ title: "Copied to clipboard" });
   };
 
+  const getSelectedText = (): string => {
+    const sel = window.getSelection?.();
+    const text = sel?.toString().trim() ?? "";
+    return text;
+  };
+
   const saveToNote = async (r: EvidenceResult, idx: number) => {
     if (!user || !r.patientId) return;
+    const selection = getSelectedText();
     const cites = r.citations
       .map((c, i) => `[${c.n ?? i + 1}] ${c.title}${c.source ? ` — ${c.source}` : ""}${c.url ? ` (${c.url})` : ""}`)
       .join("\n");
-    const body = `Q: ${r.question}\n\n${r.answer}${cites ? `\n\nSources:\n${cites}` : ""}`;
+    const excerpt = selection
+      ? `Selected excerpt:\n"${selection}"\n\n(From: ${r.question})`
+      : `Q: ${r.question}\n\n${r.answer}`;
+    const body = `${excerpt}${cites ? `\n\nSources:\n${cites}` : ""}`;
     const { error } = await supabase.from("patient_notes").insert({
       physician_id: user.id,
       patient_id: r.patientId,
       patient_name: r.patientLabel ?? "Patient",
-      chief_complaint: "Evidence lookup",
+      chief_complaint: selection ? "Evidence snippet" : "Evidence lookup",
       notes: body,
     });
     if (error) {
@@ -270,8 +284,42 @@ export function EvidenceView({
     }
     setSavedIdx(idx);
     setTimeout(() => setSavedIdx(null), 1800);
-    toast({ title: "Saved to patient notes" });
+    toast({
+      title: selection ? "Snippet saved to patient notes" : "Saved to patient notes",
+    });
   };
+
+  const sendToTool = (r: EvidenceResult, target: SnippetTarget) => {
+    const selection = getSelectedText();
+    const text = selection || r.answer;
+    if (!text.trim()) {
+      toast({ title: "Nothing to send", variant: "destructive" });
+      return;
+    }
+    setEvidenceSnippet(target, {
+      text,
+      question: r.question,
+      sourceLabel: r.patientLabel
+        ? `Evidence — ${r.patientLabel}`
+        : "Evidence lookup",
+      savedAt: Date.now(),
+    });
+    const label =
+      target === "cds" ? "Clinical Decision Support" : "Treatment Suggestions";
+    toast({
+      title: `Snippet sent to ${label}`,
+      description: selection
+        ? "Your highlighted text will be used as extra context."
+        : "The full answer will be used as extra context.",
+    });
+    if (target === "cds") {
+      onNavigate?.("clinical-decision-support");
+    } else {
+      // Treatment suggestions widget lives inside patient detail.
+      onNavigate?.("patients");
+    }
+  };
+
 
   const openFromHistory = (h: HistoryRow) => {
     setResults((prev) => [
@@ -592,6 +640,43 @@ export function EvidenceView({
               <ReactMarkdown>{r.answer}</ReactMarkdown>
             </div>
             <CitationList citations={r.citations} />
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
+              <span className="text-[11px] text-muted-foreground mr-1 flex items-center gap-1">
+                <Scissors className="w-3 h-3" />
+                Highlight text above, then:
+              </span>
+              {r.patientId && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() => saveToNote(r, idx)}
+                >
+                  <FileText className="w-3 h-3" />
+                  Insert into note
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs"
+                onClick={() => sendToTool(r, "cds")}
+                title="Use snippet as extra context in Clinical Decision Support"
+              >
+                <Stethoscope className="w-3 h-3" />
+                Use as CDS context
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs"
+                onClick={() => sendToTool(r, "treatment")}
+                title="Use snippet as extra context in Treatment Suggestions"
+              >
+                <Pill className="w-3 h-3" />
+                Use as Treatment context
+              </Button>
+            </div>
           </Card>
         ))}
       </div>
