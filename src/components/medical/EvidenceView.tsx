@@ -61,6 +61,7 @@ interface EvidenceViewProps {
   initialPatientLabel?: string | null;
   initialQuestion?: string | null;
   onClearInitial?: () => void;
+  onNavigate?: (view: "clinical-decision-support" | "patients") => void;
 }
 
 const CURRENT_YEAR = new Date().getFullYear();
