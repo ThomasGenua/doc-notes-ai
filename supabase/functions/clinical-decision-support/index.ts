@@ -43,7 +43,7 @@ Current Medications: ${(patientContext.medications || []).join(', ') || 'None do
 Active Problems: ${(patientContext.problems || []).join(', ') || 'None documented'}
 Recent Labs: ${(patientContext.recentLabs || []).map((l: any) => `${l.name}: ${l.value} ${l.unit || ''}`).join(', ') || 'None available'}
 
-Please provide clinical guideline-based recommendations for this patient.`;
+Please provide clinical guideline-based recommendations for this patient.${extraContext ? `\n\n---\nAdditional context from clinician:\n${extraContext}` : ''}`;
 
     const response = await fetch(
       "https://ai.gateway.lovable.dev/v1/chat/completions",
