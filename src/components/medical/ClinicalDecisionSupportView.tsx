@@ -246,6 +246,7 @@ export function ClinicalDecisionSupportView() {
             allergies: selectedPatient.allergies || [],
             medications: selectedPatient.current_medications || [],
           },
+          extraContext: evidenceSnippet ? formatSnippetForPrompt(evidenceSnippet) : undefined,
         },
       });
       if (error) throw error;
