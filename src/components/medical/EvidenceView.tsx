@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import {
   BookOpen, Search, Loader2, Sparkles, Copy, Check, Filter, X,
   History as HistoryIcon, User as UserIcon, Trash2, FileText,
+  Scissors, Stethoscope, Pill,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { Button } from "@/components/ui/button";
