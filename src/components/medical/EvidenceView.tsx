@@ -125,6 +125,7 @@ export function EvidenceView({
   initialPatientLabel = null,
   initialQuestion = null,
   onClearInitial,
+  onNavigate,
 }: EvidenceViewProps = {}) {
   const { user } = useAuth();
   const [question, setQuestion] = useState("");
