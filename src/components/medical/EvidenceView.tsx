@@ -255,17 +255,27 @@ export function EvidenceView({
     toast({ title: "Copied to clipboard" });
   };
 
+  const getSelectedText = (): string => {
+    const sel = window.getSelection?.();
+    const text = sel?.toString().trim() ?? "";
+    return text;
+  };
+
   const saveToNote = async (r: EvidenceResult, idx: number) => {
     if (!user || !r.patientId) return;
+    const selection = getSelectedText();
     const cites = r.citations
       .map((c, i) => `[${c.n ?? i + 1}] ${c.title}${c.source ? ` — ${c.source}` : ""}${c.url ? ` (${c.url})` : ""}`)
       .join("\n");
-    const body = `Q: ${r.question}\n\n${r.answer}${cites ? `\n\nSources:\n${cites}` : ""}`;
+    const excerpt = selection
+      ? `Selected excerpt:\n"${selection}"\n\n(From: ${r.question})`
+      : `Q: ${r.question}\n\n${r.answer}`;
+    const body = `${excerpt}${cites ? `\n\nSources:\n${cites}` : ""}`;
     const { error } = await supabase.from("patient_notes").insert({
       physician_id: user.id,
       patient_id: r.patientId,
       patient_name: r.patientLabel ?? "Patient",
-      chief_complaint: "Evidence lookup",
+      chief_complaint: selection ? "Evidence snippet" : "Evidence lookup",
       notes: body,
     });
     if (error) {
@@ -274,8 +284,42 @@ export function EvidenceView({
     }
     setSavedIdx(idx);
     setTimeout(() => setSavedIdx(null), 1800);
-    toast({ title: "Saved to patient notes" });
+    toast({
+      title: selection ? "Snippet saved to patient notes" : "Saved to patient notes",
+    });
   };
+
+  const sendToTool = (r: EvidenceResult, target: SnippetTarget) => {
+    const selection = getSelectedText();
+    const text = selection || r.answer;
+    if (!text.trim()) {
+      toast({ title: "Nothing to send", variant: "destructive" });
+      return;
+    }
+    setEvidenceSnippet(target, {
+      text,
+      question: r.question,
+      sourceLabel: r.patientLabel
+        ? `Evidence — ${r.patientLabel}`
+        : "Evidence lookup",
+      savedAt: Date.now(),
+    });
+    const label =
+      target === "cds" ? "Clinical Decision Support" : "Treatment Suggestions";
+    toast({
+      title: `Snippet sent to ${label}`,
+      description: selection
+        ? "Your highlighted text will be used as extra context."
+        : "The full answer will be used as extra context.",
+    });
+    if (target === "cds") {
+      onNavigate?.("clinical-decision-support");
+    } else {
+      // Treatment suggestions widget lives inside patient detail.
+      onNavigate?.("patients");
+    }
+  };
+
 
   const openFromHistory = (h: HistoryRow) => {
     setResults((prev) => [
