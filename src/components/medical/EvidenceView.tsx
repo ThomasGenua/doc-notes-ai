@@ -22,6 +22,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { CitationList, type Citation } from "./CitationList";
 import { buildPatientEvidenceContext } from "@/utils/patientEvidenceContext";
+import { setEvidenceSnippet, type SnippetTarget } from "@/utils/evidenceSnippetBus";
 
 type SourceType = "any" | "guideline" | "trial" | "meta-analysis" | "review";
 type StudyType =
