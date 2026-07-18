@@ -113,7 +113,20 @@ export function TreatmentSuggestionsWidget({
           </Button>
         </CardTitle>
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-3">
+        {evidenceSnippet && (
+          <div className="p-3 rounded-lg border border-primary/30 bg-primary/5 text-xs space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium flex items-center gap-1 text-primary">
+                <BookOpen className="w-3 h-3" /> Evidence snippet attached
+              </span>
+              <Button variant="ghost" size="sm" className="h-6 px-2" onClick={() => clearEvidenceSnippet("treatment")}>
+                <X className="w-3 h-3" />
+              </Button>
+            </div>
+            <p className="text-muted-foreground line-clamp-3 whitespace-pre-wrap">{evidenceSnippet.text}</p>
+          </div>
+        )}
         {!hasGenerated && !loading && (
           <div className="text-center py-6 text-muted-foreground">
             <Lightbulb className="w-8 h-8 mx-auto mb-2 opacity-50" />
