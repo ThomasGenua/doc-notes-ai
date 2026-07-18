@@ -425,6 +425,19 @@ export function ClinicalDecisionSupportView() {
                 <CardDescription>Get evidence-based recommendations for the selected patient</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
+                {evidenceSnippet && (
+                  <div className="p-3 rounded-lg border border-primary/30 bg-primary/5 text-xs space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium flex items-center gap-1 text-primary">
+                        <BookOpen className="w-3 h-3" /> Evidence snippet attached
+                      </span>
+                      <Button variant="ghost" size="sm" className="h-6 px-2" onClick={() => clearEvidenceSnippet('cds')}>
+                        <X className="w-3 h-3" />
+                      </Button>
+                    </div>
+                    <p className="text-muted-foreground line-clamp-3 whitespace-pre-wrap">{evidenceSnippet.text}</p>
+                  </div>
+                )}
                 <div className="flex gap-4 items-end">
                   <div className="flex-1">
                     <Label>Select Patient</Label>
