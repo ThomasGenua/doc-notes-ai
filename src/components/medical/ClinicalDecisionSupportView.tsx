@@ -43,9 +43,18 @@ export function ClinicalDecisionSupportView() {
   const [drug1, setDrug1] = useState('');
   const [drug2, setDrug2] = useState('');
 
+  const [evidenceSnippet, setEvidenceSnippetState] = useState<EvidenceSnippet | null>(
+    () => getEvidenceSnippet('cds'),
+  );
+
   useEffect(() => {
     if (user) fetchPatients();
   }, [user]);
+
+  useEffect(() => {
+    return onEvidenceSnippetChange('cds', setEvidenceSnippetState);
+  }, []);
+
 
   const fetchPatients = async () => {
     if (!user) return;
