@@ -61,6 +61,7 @@ export function TreatmentSuggestionsWidget({
             allergies,
             medications: currentMedications,
           },
+          extraContext: evidenceSnippet ? formatSnippetForPrompt(evidenceSnippet) : undefined,
         },
       });
 
