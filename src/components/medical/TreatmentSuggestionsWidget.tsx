@@ -31,6 +31,11 @@ export function TreatmentSuggestionsWidget({
   const [suggestions, setSuggestions] = useState<string>("");
   const [citations, setCitations] = useState<Citation[]>([]);
   const [hasGenerated, setHasGenerated] = useState(false);
+  const [evidenceSnippet, setEvidenceSnippetState] = useState<EvidenceSnippet | null>(
+    () => getEvidenceSnippet("treatment"),
+  );
+
+  useEffect(() => onEvidenceSnippetChange("treatment", setEvidenceSnippetState), []);
 
   const generateSuggestions = async () => {
     if (!diagnosis.trim()) {
