@@ -785,6 +785,7 @@ export default function Index() {
               initialPatientLabel={evidenceContext?.patientLabel ?? null}
               initialQuestion={evidenceContext?.question ?? null}
               onClearInitial={() => setEvidenceContext(null)}
+              onNavigate={(view) => setCurrentView(view)}
             />
           )}
         </Suspense>
