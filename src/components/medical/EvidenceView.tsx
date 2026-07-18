@@ -640,6 +640,43 @@ export function EvidenceView({
               <ReactMarkdown>{r.answer}</ReactMarkdown>
             </div>
             <CitationList citations={r.citations} />
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
+              <span className="text-[11px] text-muted-foreground mr-1 flex items-center gap-1">
+                <Scissors className="w-3 h-3" />
+                Highlight text above, then:
+              </span>
+              {r.patientId && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() => saveToNote(r, idx)}
+                >
+                  <FileText className="w-3 h-3" />
+                  Insert into note
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs"
+                onClick={() => sendToTool(r, "cds")}
+                title="Use snippet as extra context in Clinical Decision Support"
+              >
+                <Stethoscope className="w-3 h-3" />
+                Use as CDS context
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs"
+                onClick={() => sendToTool(r, "treatment")}
+                title="Use snippet as extra context in Treatment Suggestions"
+              >
+                <Pill className="w-3 h-3" />
+                Use as Treatment context
+              </Button>
+            </div>
           </Card>
         ))}
       </div>
