@@ -7,11 +7,18 @@ import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ShieldAlert, AlertTriangle, AlertCircle, Info, Search, Loader2, Pill, FlaskConical, Brain } from 'lucide-react';
+import { ShieldAlert, AlertTriangle, AlertCircle, Info, Search, Loader2, Pill, FlaskConical, Brain, BookOpen, X } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 import { CitationList, type Citation } from './CitationList';
+import {
+  clearEvidenceSnippet,
+  formatSnippetForPrompt,
+  getEvidenceSnippet,
+  onEvidenceSnippetChange,
+  type EvidenceSnippet,
+} from '@/utils/evidenceSnippetBus';
 
 interface CDSAlert {
   id: string;
