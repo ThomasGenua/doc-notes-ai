@@ -1,10 +1,17 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Loader2, Lightbulb, AlertCircle } from "lucide-react";
+import { Loader2, Lightbulb, AlertCircle, BookOpen, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { CitationList, type Citation } from "./CitationList";
+import {
+  clearEvidenceSnippet,
+  formatSnippetForPrompt,
+  getEvidenceSnippet,
+  onEvidenceSnippetChange,
+  type EvidenceSnippet,
+} from "@/utils/evidenceSnippetBus";
 
 interface TreatmentSuggestionsWidgetProps {
   diagnosis: string;
