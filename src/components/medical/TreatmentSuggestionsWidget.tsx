@@ -159,6 +159,12 @@ export function TreatmentSuggestionsWidget({
                 </div>
               )}
               <CitationList citations={citations} />
+              {usedSnippet?.citations && usedSnippet.citations.length > 0 && (
+                <CitationList
+                  citations={usedSnippet.citations}
+                  title={`From attached Evidence snippet${usedSnippet.question ? ` — "${usedSnippet.question}"` : ""}`}
+                />
+              )}
             </div>
 
             <p className="text-xs text-muted-foreground text-center">
