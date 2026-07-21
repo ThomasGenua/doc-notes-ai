@@ -464,6 +464,12 @@ export function ClinicalDecisionSupportView() {
                   <div className="p-4 rounded-lg bg-muted/50 whitespace-pre-wrap text-sm text-foreground">
                     {guidelineRecommendations}
                     <CitationList citations={guidelineCitations} />
+                    {usedSnippet?.citations && usedSnippet.citations.length > 0 && (
+                      <CitationList
+                        citations={usedSnippet.citations}
+                        title={`From attached Evidence snippet${usedSnippet.question ? ` — "${usedSnippet.question}"` : ''}`}
+                      />
+                    )}
                   </div>
                 )}
               </CardContent>
