@@ -282,33 +282,85 @@ export function EvidenceView({
     return text;
   };
 
-  const saveToNote = async (r: EvidenceResult, idx: number) => {
+  const openReview = (
+    r: EvidenceResult,
+    idx: number,
+    templateId: EvidenceTemplateId,
+  ) => {
     if (!user || !r.patientId) return;
+    const tmpl = EVIDENCE_TEMPLATES.find((t) => t.id === templateId);
+    if (!tmpl) return;
     const selection = getSelectedText();
-    const cites = r.citations
-      .map((c, i) => `[${c.n ?? i + 1}] ${c.title}${c.source ? ` — ${c.source}` : ""}${c.url ? ` (${c.url})` : ""}`)
-      .join("\n");
-    const excerpt = selection
-      ? `Selected excerpt:\n"${selection}"\n\n(From: ${r.question})`
-      : `Q: ${r.question}\n\n${r.answer}`;
-    const body = `${excerpt}${cites ? `\n\nSources:\n${cites}` : ""}`;
+    const body = tmpl.format({
+      question: r.question,
+      answer: r.answer,
+      selection,
+      citations: r.citations,
+    });
+    setReviewResultIdx(idx);
+    setReviewTemplateId(templateId);
+    setReviewSelection(selection);
+    setReviewBody(body);
+    setReviewChiefComplaint(
+      templateId === "study-year-finding" && !selection
+        ? "Evidence lookup"
+        : `Evidence — ${tmpl.label}`,
+    );
+    setReviewDirty(false);
+    setReviewOpen(true);
+  };
+
+  const changeReviewTemplate = (templateId: EvidenceTemplateId) => {
+    setReviewTemplateId(templateId);
+    if (reviewDirty) return; // don't clobber user edits
+    if (reviewResultIdx === null) return;
+    const r = results[reviewResultIdx];
+    const tmpl = EVIDENCE_TEMPLATES.find((t) => t.id === templateId);
+    if (!r || !tmpl) return;
+    setReviewBody(
+      tmpl.format({
+        question: r.question,
+        answer: r.answer,
+        selection: reviewSelection,
+        citations: r.citations,
+      }),
+    );
+    setReviewChiefComplaint(`Evidence — ${tmpl.label}`);
+  };
+
+  const confirmInsertReviewed = async () => {
+    if (reviewResultIdx === null) return;
+    const r = results[reviewResultIdx];
+    if (!user || !r?.patientId) return;
+    if (!reviewBody.trim()) {
+      toast({ title: "Note is empty", variant: "destructive" });
+      return;
+    }
+    setReviewSaving(true);
     const { error } = await supabase.from("patient_notes").insert({
       physician_id: user.id,
       patient_id: r.patientId,
       patient_name: r.patientLabel ?? "Patient",
-      chief_complaint: selection ? "Evidence snippet" : "Evidence lookup",
-      notes: body,
+      chief_complaint: reviewChiefComplaint || "Evidence lookup",
+      notes: reviewBody,
     });
+    setReviewSaving(false);
     if (error) {
       toast({ title: "Save failed", description: error.message, variant: "destructive" });
       return;
     }
-    setSavedIdx(idx);
+    setSavedIdx(reviewResultIdx);
     setTimeout(() => setSavedIdx(null), 1800);
-    toast({
-      title: selection ? "Snippet saved to patient notes" : "Saved to patient notes",
-    });
+    setReviewOpen(false);
+    toast({ title: "Inserted into patient notes" });
   };
+
+  const saveToNote = (r: EvidenceResult, idx: number) => {
+    // Legacy entry point — now opens the review modal with the default template.
+    const selection = getSelectedText();
+    openReview(r, idx, selection ? "bottom-line" : "study-year-finding");
+  };
+
 
   const sendToTool = (r: EvidenceResult, target: SnippetTarget) => {
     const selection = getSelectedText();
