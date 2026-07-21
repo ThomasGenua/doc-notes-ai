@@ -836,6 +836,97 @@ export function EvidenceView({
           </Card>
         ))}
       </div>
+
+      <Dialog open={reviewOpen} onOpenChange={setReviewOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Review snippet before inserting</DialogTitle>
+            <DialogDescription>
+              Edit the wording, formatting, or template. Nothing is saved to
+              the patient chart until you confirm.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs">Template</Label>
+                <Select
+                  value={reviewTemplateId}
+                  onValueChange={(v) => changeReviewTemplate(v as EvidenceTemplateId)}
+                >
+                  <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {EVIDENCE_TEMPLATES.map((t) => (
+                      <SelectItem key={t.id} value={t.id}>{t.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {reviewDirty && (
+                  <p className="text-[10px] text-muted-foreground mt-1">
+                    Edits preserved. Switching template won't overwrite them.
+                  </p>
+                )}
+              </div>
+              <div>
+                <Label className="text-xs">Chief complaint / note title</Label>
+                <Input
+                  value={reviewChiefComplaint}
+                  onChange={(e) => setReviewChiefComplaint(e.target.value)}
+                  className="h-9"
+                />
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between">
+                <Label className="text-xs">Note body</Label>
+                <span className="text-[10px] text-muted-foreground">
+                  {reviewBody.length} chars
+                  {reviewSelection ? " · from highlighted excerpt" : ""}
+                </span>
+              </div>
+              <Textarea
+                value={reviewBody}
+                onChange={(e) => { setReviewBody(e.target.value); setReviewDirty(true); }}
+                className="min-h-[280px] font-mono text-xs"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                if (reviewResultIdx === null) return;
+                const r = results[reviewResultIdx];
+                const tmpl = EVIDENCE_TEMPLATES.find((t) => t.id === reviewTemplateId);
+                if (!r || !tmpl) return;
+                setReviewBody(
+                  tmpl.format({
+                    question: r.question,
+                    answer: r.answer,
+                    selection: reviewSelection,
+                    citations: r.citations,
+                  }),
+                );
+                setReviewDirty(false);
+              }}
+            >
+              Reset from template
+            </Button>
+            <Button variant="outline" onClick={() => setReviewOpen(false)} disabled={reviewSaving}>
+              Cancel
+            </Button>
+            <Button onClick={confirmInsertReviewed} disabled={reviewSaving || !reviewBody.trim()}>
+              {reviewSaving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <FileText className="w-4 h-4 mr-2" />}
+              Insert into note
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
+
