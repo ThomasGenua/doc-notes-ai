@@ -296,12 +296,19 @@ export function EvidenceView({
       toast({ title: "Nothing to send", variant: "destructive" });
       return;
     }
+    const citedNums = new Set<number>();
+    for (const m of text.matchAll(/\[(\d+)\]/g)) citedNums.add(Number(m[1]));
+    const filteredCitations =
+      selection && citedNums.size > 0
+        ? r.citations.filter((c, i) => citedNums.has(c.n ?? i + 1))
+        : r.citations;
     setEvidenceSnippet(target, {
       text,
       question: r.question,
       sourceLabel: r.patientLabel
         ? `Evidence — ${r.patientLabel}`
         : "Evidence lookup",
+      citations: filteredCitations,
       savedAt: Date.now(),
     });
     const label =
