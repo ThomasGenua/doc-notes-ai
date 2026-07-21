@@ -335,8 +335,56 @@ export function EvidenceView({
     }
   };
 
+  const copyTemplated = async (r: EvidenceResult, idx: number, templateId: EvidenceTemplateId) => {
+    const tmpl = EVIDENCE_TEMPLATES.find((t) => t.id === templateId);
+    if (!tmpl) return;
+    const selection = getSelectedText();
+    const text = tmpl.format({
+      question: r.question,
+      answer: r.answer,
+      selection,
+      citations: r.citations,
+    });
+    await navigator.clipboard.writeText(text);
+    setCopiedTemplateIdx(idx);
+    setTimeout(() => setCopiedTemplateIdx(null), 1500);
+    toast({
+      title: `Copied — ${tmpl.label}`,
+      description: selection ? "Used your highlighted excerpt." : "Used full answer.",
+    });
+  };
 
-  const openFromHistory = (h: HistoryRow) => {
+  const insertTemplatedIntoNote = async (
+    r: EvidenceResult,
+    idx: number,
+    templateId: EvidenceTemplateId,
+  ) => {
+    if (!user || !r.patientId) return;
+    const tmpl = EVIDENCE_TEMPLATES.find((t) => t.id === templateId);
+    if (!tmpl) return;
+    const selection = getSelectedText();
+    const body = tmpl.format({
+      question: r.question,
+      answer: r.answer,
+      selection,
+      citations: r.citations,
+    });
+    const { error } = await supabase.from("patient_notes").insert({
+      physician_id: user.id,
+      patient_id: r.patientId,
+      patient_name: r.patientLabel ?? "Patient",
+      chief_complaint: `Evidence — ${tmpl.label}`,
+      notes: body,
+    });
+    if (error) {
+      toast({ title: "Save failed", description: error.message, variant: "destructive" });
+      return;
+    }
+    setSavedIdx(idx);
+    setTimeout(() => setSavedIdx(null), 1800);
+    toast({ title: `Inserted "${tmpl.label}" into patient notes` });
+  };
+
     setResults((prev) => [
       {
         question: h.question,
