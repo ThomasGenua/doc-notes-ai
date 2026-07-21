@@ -34,6 +34,7 @@ export function TreatmentSuggestionsWidget({
   const [evidenceSnippet, setEvidenceSnippetState] = useState<EvidenceSnippet | null>(
     () => getEvidenceSnippet("treatment"),
   );
+  const [usedSnippet, setUsedSnippet] = useState<EvidenceSnippet | null>(null);
 
   useEffect(() => onEvidenceSnippetChange("treatment", setEvidenceSnippetState), []);
 
