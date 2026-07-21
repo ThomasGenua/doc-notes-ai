@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import {
   BookOpen, Search, Loader2, Sparkles, Copy, Check, Filter, X,
   History as HistoryIcon, User as UserIcon, Trash2, FileText,
-  Scissors, Stethoscope, Pill,
+  Scissors, Stethoscope, Pill, ClipboardList, ChevronDown,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { Button } from "@/components/ui/button";
@@ -17,12 +17,18 @@ import {
 import {
   Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger,
 } from "@/components/ui/sheet";
+import {
+  DropdownMenu, DropdownMenuTrigger, DropdownMenuContent,
+  DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { CitationList, type Citation } from "./CitationList";
 import { buildPatientEvidenceContext } from "@/utils/patientEvidenceContext";
 import { setEvidenceSnippet, type SnippetTarget } from "@/utils/evidenceSnippetBus";
+import { EVIDENCE_TEMPLATES, type EvidenceTemplateId } from "@/utils/evidenceTemplates";
+
 
 type SourceType = "any" | "guideline" | "trial" | "meta-analysis" | "review";
 type StudyType =
@@ -132,7 +138,9 @@ export function EvidenceView({
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState<EvidenceResult[]>([]);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+  const [copiedTemplateIdx, setCopiedTemplateIdx] = useState<number | null>(null);
   const [savedIdx, setSavedIdx] = useState<number | null>(null);
+
   const [filters, setFilters] = useState<EvidenceFilters>(DEFAULT_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [patientId, setPatientId] = useState<string | null>(initialPatientId);
@@ -327,9 +335,59 @@ export function EvidenceView({
     }
   };
 
+  const copyTemplated = async (r: EvidenceResult, idx: number, templateId: EvidenceTemplateId) => {
+    const tmpl = EVIDENCE_TEMPLATES.find((t) => t.id === templateId);
+    if (!tmpl) return;
+    const selection = getSelectedText();
+    const text = tmpl.format({
+      question: r.question,
+      answer: r.answer,
+      selection,
+      citations: r.citations,
+    });
+    await navigator.clipboard.writeText(text);
+    setCopiedTemplateIdx(idx);
+    setTimeout(() => setCopiedTemplateIdx(null), 1500);
+    toast({
+      title: `Copied — ${tmpl.label}`,
+      description: selection ? "Used your highlighted excerpt." : "Used full answer.",
+    });
+  };
+
+  const insertTemplatedIntoNote = async (
+    r: EvidenceResult,
+    idx: number,
+    templateId: EvidenceTemplateId,
+  ) => {
+    if (!user || !r.patientId) return;
+    const tmpl = EVIDENCE_TEMPLATES.find((t) => t.id === templateId);
+    if (!tmpl) return;
+    const selection = getSelectedText();
+    const body = tmpl.format({
+      question: r.question,
+      answer: r.answer,
+      selection,
+      citations: r.citations,
+    });
+    const { error } = await supabase.from("patient_notes").insert({
+      physician_id: user.id,
+      patient_id: r.patientId,
+      patient_name: r.patientLabel ?? "Patient",
+      chief_complaint: `Evidence — ${tmpl.label}`,
+      notes: body,
+    });
+    if (error) {
+      toast({ title: "Save failed", description: error.message, variant: "destructive" });
+      return;
+    }
+    setSavedIdx(idx);
+    setTimeout(() => setSavedIdx(null), 1800);
+    toast({ title: `Inserted "${tmpl.label}" into patient notes` });
+  };
 
   const openFromHistory = (h: HistoryRow) => {
     setResults((prev) => [
+
       {
         question: h.question,
         answer: h.answer,
@@ -663,6 +721,54 @@ export function EvidenceView({
                   Insert into note
                 </Button>
               )}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="sm" className="h-7 text-xs">
+                    {copiedTemplateIdx === idx ? (
+                      <Check className="w-3 h-3" />
+                    ) : (
+                      <ClipboardList className="w-3 h-3" />
+                    )}
+                    Copy as template
+                    <ChevronDown className="w-3 h-3 ml-0.5 opacity-70" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-64">
+                  <DropdownMenuLabel className="text-xs">
+                    Copy to clipboard
+                  </DropdownMenuLabel>
+                  {EVIDENCE_TEMPLATES.map((t) => (
+                    <DropdownMenuItem
+                      key={t.id}
+                      onClick={() => copyTemplated(r, idx, t.id)}
+                      className="flex-col items-start gap-0.5"
+                    >
+                      <span className="text-sm">{t.label}</span>
+                      <span className="text-[10px] text-muted-foreground">
+                        {t.description}
+                      </span>
+                    </DropdownMenuItem>
+                  ))}
+                  {r.patientId && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuLabel className="text-xs">
+                        Insert into patient notes
+                      </DropdownMenuLabel>
+                      {EVIDENCE_TEMPLATES.map((t) => (
+                        <DropdownMenuItem
+                          key={`note-${t.id}`}
+                          onClick={() => insertTemplatedIntoNote(r, idx, t.id)}
+                        >
+                          <FileText className="w-3 h-3 mr-2" />
+                          {t.label}
+                        </DropdownMenuItem>
+                      ))}
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+
               <Button
                 variant="outline"
                 size="sm"
