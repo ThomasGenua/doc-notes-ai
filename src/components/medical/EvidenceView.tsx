@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import {
   BookOpen, Search, Loader2, Sparkles, Copy, Check, Filter, X,
   History as HistoryIcon, User as UserIcon, Trash2, FileText,
-  Scissors, Stethoscope, Pill,
+  Scissors, Stethoscope, Pill, ClipboardList, ChevronDown,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { Button } from "@/components/ui/button";
@@ -17,12 +17,18 @@ import {
 import {
   Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger,
 } from "@/components/ui/sheet";
+import {
+  DropdownMenu, DropdownMenuTrigger, DropdownMenuContent,
+  DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { CitationList, type Citation } from "./CitationList";
 import { buildPatientEvidenceContext } from "@/utils/patientEvidenceContext";
 import { setEvidenceSnippet, type SnippetTarget } from "@/utils/evidenceSnippetBus";
+import { EVIDENCE_TEMPLATES, type EvidenceTemplateId } from "@/utils/evidenceTemplates";
+
 
 type SourceType = "any" | "guideline" | "trial" | "meta-analysis" | "review";
 type StudyType =
