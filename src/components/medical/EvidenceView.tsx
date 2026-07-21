@@ -721,6 +721,54 @@ export function EvidenceView({
                   Insert into note
                 </Button>
               )}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="sm" className="h-7 text-xs">
+                    {copiedTemplateIdx === idx ? (
+                      <Check className="w-3 h-3" />
+                    ) : (
+                      <ClipboardList className="w-3 h-3" />
+                    )}
+                    Copy as template
+                    <ChevronDown className="w-3 h-3 ml-0.5 opacity-70" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-64">
+                  <DropdownMenuLabel className="text-xs">
+                    Copy to clipboard
+                  </DropdownMenuLabel>
+                  {EVIDENCE_TEMPLATES.map((t) => (
+                    <DropdownMenuItem
+                      key={t.id}
+                      onClick={() => copyTemplated(r, idx, t.id)}
+                      className="flex-col items-start gap-0.5"
+                    >
+                      <span className="text-sm">{t.label}</span>
+                      <span className="text-[10px] text-muted-foreground">
+                        {t.description}
+                      </span>
+                    </DropdownMenuItem>
+                  ))}
+                  {r.patientId && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuLabel className="text-xs">
+                        Insert into patient notes
+                      </DropdownMenuLabel>
+                      {EVIDENCE_TEMPLATES.map((t) => (
+                        <DropdownMenuItem
+                          key={`note-${t.id}`}
+                          onClick={() => insertTemplatedIntoNote(r, idx, t.id)}
+                        >
+                          <FileText className="w-3 h-3 mr-2" />
+                          {t.label}
+                        </DropdownMenuItem>
+                      ))}
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+
               <Button
                 variant="outline"
                 size="sm"
