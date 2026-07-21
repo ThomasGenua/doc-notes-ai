@@ -70,5 +70,15 @@ export function formatSnippetForPrompt(s: EvidenceSnippet): string {
   if (s.question) parts.push(`Original question: ${s.question}`);
   if (s.sourceLabel) parts.push(`Source: ${s.sourceLabel}`);
   parts.push("Excerpt:", s.text);
+  if (s.citations && s.citations.length) {
+    parts.push(
+      "",
+      "Originating sources from the Evidence snippet (reuse these numbers/URLs in your citations when the recommendation derives from them):",
+      ...s.citations.map(
+        (c, i) =>
+          `[${c.n ?? i + 1}] ${c.title}${c.source ? ` — ${c.source}` : ""}${c.url ? ` (${c.url})` : ""}`,
+      ),
+    );
+  }
   return parts.join("\n");
 }
