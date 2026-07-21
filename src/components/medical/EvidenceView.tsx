@@ -18,6 +18,10 @@ import {
   Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger,
 } from "@/components/ui/sheet";
 import {
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
+} from "@/components/ui/dialog";
+
+import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent,
   DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
@@ -147,8 +151,17 @@ export function EvidenceView({
   const [patientLabel, setPatientLabel] = useState<string | null>(initialPatientLabel);
   const [history, setHistory] = useState<HistoryRow[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewResultIdx, setReviewResultIdx] = useState<number | null>(null);
+  const [reviewTemplateId, setReviewTemplateId] = useState<EvidenceTemplateId>("study-year-finding");
+  const [reviewChiefComplaint, setReviewChiefComplaint] = useState("Evidence lookup");
+  const [reviewBody, setReviewBody] = useState("");
+  const [reviewSelection, setReviewSelection] = useState<string>("");
+  const [reviewDirty, setReviewDirty] = useState(false);
+  const [reviewSaving, setReviewSaving] = useState(false);
   const { toast } = useToast();
   const autoRanRef = useRef(false);
+
 
   const loadHistory = useCallback(async () => {
     if (!user) return;
@@ -269,33 +282,85 @@ export function EvidenceView({
     return text;
   };
 
-  const saveToNote = async (r: EvidenceResult, idx: number) => {
+  const openReview = (
+    r: EvidenceResult,
+    idx: number,
+    templateId: EvidenceTemplateId,
+  ) => {
     if (!user || !r.patientId) return;
+    const tmpl = EVIDENCE_TEMPLATES.find((t) => t.id === templateId);
+    if (!tmpl) return;
     const selection = getSelectedText();
-    const cites = r.citations
-      .map((c, i) => `[${c.n ?? i + 1}] ${c.title}${c.source ? ` — ${c.source}` : ""}${c.url ? ` (${c.url})` : ""}`)
-      .join("\n");
-    const excerpt = selection
-      ? `Selected excerpt:\n"${selection}"\n\n(From: ${r.question})`
-      : `Q: ${r.question}\n\n${r.answer}`;
-    const body = `${excerpt}${cites ? `\n\nSources:\n${cites}` : ""}`;
+    const body = tmpl.format({
+      question: r.question,
+      answer: r.answer,
+      selection,
+      citations: r.citations,
+    });
+    setReviewResultIdx(idx);
+    setReviewTemplateId(templateId);
+    setReviewSelection(selection);
+    setReviewBody(body);
+    setReviewChiefComplaint(
+      templateId === "study-year-finding" && !selection
+        ? "Evidence lookup"
+        : `Evidence — ${tmpl.label}`,
+    );
+    setReviewDirty(false);
+    setReviewOpen(true);
+  };
+
+  const changeReviewTemplate = (templateId: EvidenceTemplateId) => {
+    setReviewTemplateId(templateId);
+    if (reviewDirty) return; // don't clobber user edits
+    if (reviewResultIdx === null) return;
+    const r = results[reviewResultIdx];
+    const tmpl = EVIDENCE_TEMPLATES.find((t) => t.id === templateId);
+    if (!r || !tmpl) return;
+    setReviewBody(
+      tmpl.format({
+        question: r.question,
+        answer: r.answer,
+        selection: reviewSelection,
+        citations: r.citations,
+      }),
+    );
+    setReviewChiefComplaint(`Evidence — ${tmpl.label}`);
+  };
+
+  const confirmInsertReviewed = async () => {
+    if (reviewResultIdx === null) return;
+    const r = results[reviewResultIdx];
+    if (!user || !r?.patientId) return;
+    if (!reviewBody.trim()) {
+      toast({ title: "Note is empty", variant: "destructive" });
+      return;
+    }
+    setReviewSaving(true);
     const { error } = await supabase.from("patient_notes").insert({
       physician_id: user.id,
       patient_id: r.patientId,
       patient_name: r.patientLabel ?? "Patient",
-      chief_complaint: selection ? "Evidence snippet" : "Evidence lookup",
-      notes: body,
+      chief_complaint: reviewChiefComplaint || "Evidence lookup",
+      notes: reviewBody,
     });
+    setReviewSaving(false);
     if (error) {
       toast({ title: "Save failed", description: error.message, variant: "destructive" });
       return;
     }
-    setSavedIdx(idx);
+    setSavedIdx(reviewResultIdx);
     setTimeout(() => setSavedIdx(null), 1800);
-    toast({
-      title: selection ? "Snippet saved to patient notes" : "Saved to patient notes",
-    });
+    setReviewOpen(false);
+    toast({ title: "Inserted into patient notes" });
   };
+
+  const saveToNote = (r: EvidenceResult, idx: number) => {
+    // Legacy entry point — now opens the review modal with the default template.
+    const selection = getSelectedText();
+    openReview(r, idx, selection ? "bottom-line" : "study-year-finding");
+  };
+
 
   const sendToTool = (r: EvidenceResult, target: SnippetTarget) => {
     const selection = getSelectedText();
@@ -354,36 +419,14 @@ export function EvidenceView({
     });
   };
 
-  const insertTemplatedIntoNote = async (
+  const insertTemplatedIntoNote = (
     r: EvidenceResult,
     idx: number,
     templateId: EvidenceTemplateId,
   ) => {
-    if (!user || !r.patientId) return;
-    const tmpl = EVIDENCE_TEMPLATES.find((t) => t.id === templateId);
-    if (!tmpl) return;
-    const selection = getSelectedText();
-    const body = tmpl.format({
-      question: r.question,
-      answer: r.answer,
-      selection,
-      citations: r.citations,
-    });
-    const { error } = await supabase.from("patient_notes").insert({
-      physician_id: user.id,
-      patient_id: r.patientId,
-      patient_name: r.patientLabel ?? "Patient",
-      chief_complaint: `Evidence — ${tmpl.label}`,
-      notes: body,
-    });
-    if (error) {
-      toast({ title: "Save failed", description: error.message, variant: "destructive" });
-      return;
-    }
-    setSavedIdx(idx);
-    setTimeout(() => setSavedIdx(null), 1800);
-    toast({ title: `Inserted "${tmpl.label}" into patient notes` });
+    openReview(r, idx, templateId);
   };
+
 
   const openFromHistory = (h: HistoryRow) => {
     setResults((prev) => [
@@ -793,6 +836,97 @@ export function EvidenceView({
           </Card>
         ))}
       </div>
+
+      <Dialog open={reviewOpen} onOpenChange={setReviewOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Review snippet before inserting</DialogTitle>
+            <DialogDescription>
+              Edit the wording, formatting, or template. Nothing is saved to
+              the patient chart until you confirm.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs">Template</Label>
+                <Select
+                  value={reviewTemplateId}
+                  onValueChange={(v) => changeReviewTemplate(v as EvidenceTemplateId)}
+                >
+                  <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {EVIDENCE_TEMPLATES.map((t) => (
+                      <SelectItem key={t.id} value={t.id}>{t.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {reviewDirty && (
+                  <p className="text-[10px] text-muted-foreground mt-1">
+                    Edits preserved. Switching template won't overwrite them.
+                  </p>
+                )}
+              </div>
+              <div>
+                <Label className="text-xs">Chief complaint / note title</Label>
+                <Input
+                  value={reviewChiefComplaint}
+                  onChange={(e) => setReviewChiefComplaint(e.target.value)}
+                  className="h-9"
+                />
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between">
+                <Label className="text-xs">Note body</Label>
+                <span className="text-[10px] text-muted-foreground">
+                  {reviewBody.length} chars
+                  {reviewSelection ? " · from highlighted excerpt" : ""}
+                </span>
+              </div>
+              <Textarea
+                value={reviewBody}
+                onChange={(e) => { setReviewBody(e.target.value); setReviewDirty(true); }}
+                className="min-h-[280px] font-mono text-xs"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                if (reviewResultIdx === null) return;
+                const r = results[reviewResultIdx];
+                const tmpl = EVIDENCE_TEMPLATES.find((t) => t.id === reviewTemplateId);
+                if (!r || !tmpl) return;
+                setReviewBody(
+                  tmpl.format({
+                    question: r.question,
+                    answer: r.answer,
+                    selection: reviewSelection,
+                    citations: r.citations,
+                  }),
+                );
+                setReviewDirty(false);
+              }}
+            >
+              Reset from template
+            </Button>
+            <Button variant="outline" onClick={() => setReviewOpen(false)} disabled={reviewSaving}>
+              Cancel
+            </Button>
+            <Button onClick={confirmInsertReviewed} disabled={reviewSaving || !reviewBody.trim()}>
+              {reviewSaving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <FileText className="w-4 h-4 mr-2" />}
+              Insert into note
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
+
