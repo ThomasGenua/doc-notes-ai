@@ -5,10 +5,18 @@
 
 export type SnippetTarget = "cds" | "treatment";
 
+export interface SnippetCitation {
+  n?: number;
+  title: string;
+  source?: string;
+  url?: string;
+}
+
 export interface EvidenceSnippet {
   text: string;
   question?: string;
   sourceLabel?: string;
+  citations?: SnippetCitation[];
   savedAt: number;
 }
 
