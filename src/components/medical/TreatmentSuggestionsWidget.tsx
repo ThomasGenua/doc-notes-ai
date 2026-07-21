@@ -34,6 +34,7 @@ export function TreatmentSuggestionsWidget({
   const [evidenceSnippet, setEvidenceSnippetState] = useState<EvidenceSnippet | null>(
     () => getEvidenceSnippet("treatment"),
   );
+  const [usedSnippet, setUsedSnippet] = useState<EvidenceSnippet | null>(null);
 
   useEffect(() => onEvidenceSnippetChange("treatment", setEvidenceSnippetState), []);
 
@@ -73,6 +74,7 @@ export function TreatmentSuggestionsWidget({
       if (Array.isArray(data?.citations)) {
         setCitations(data.citations);
       }
+      setUsedSnippet(evidenceSnippet);
     } catch (error) {
       console.error("Treatment suggestions error:", error);
       toast({
@@ -157,6 +159,12 @@ export function TreatmentSuggestionsWidget({
                 </div>
               )}
               <CitationList citations={citations} />
+              {usedSnippet?.citations && usedSnippet.citations.length > 0 && (
+                <CitationList
+                  citations={usedSnippet.citations}
+                  title={`From attached Evidence snippet${usedSnippet.question ? ` — "${usedSnippet.question}"` : ""}`}
+                />
+              )}
             </div>
 
             <p className="text-xs text-muted-foreground text-center">

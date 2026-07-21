@@ -38,6 +38,7 @@ export function ClinicalDecisionSupportView() {
   const [guidelineLoading, setGuidelineLoading] = useState(false);
   const [guidelineRecommendations, setGuidelineRecommendations] = useState('');
   const [guidelineCitations, setGuidelineCitations] = useState<Citation[]>([]);
+  const [usedSnippet, setUsedSnippet] = useState<EvidenceSnippet | null>(null);
 
   // Drug interaction check
   const [drug1, setDrug1] = useState('');
@@ -252,6 +253,7 @@ export function ClinicalDecisionSupportView() {
       if (error) throw error;
       setGuidelineRecommendations(data?.recommendations || 'No recommendations generated.');
       setGuidelineCitations(Array.isArray(data?.citations) ? data.citations : []);
+      setUsedSnippet(evidenceSnippet);
     } catch (err) {
       toast.error('Failed to get guideline recommendations');
     }
@@ -462,6 +464,12 @@ export function ClinicalDecisionSupportView() {
                   <div className="p-4 rounded-lg bg-muted/50 whitespace-pre-wrap text-sm text-foreground">
                     {guidelineRecommendations}
                     <CitationList citations={guidelineCitations} />
+                    {usedSnippet?.citations && usedSnippet.citations.length > 0 && (
+                      <CitationList
+                        citations={usedSnippet.citations}
+                        title={`From attached Evidence snippet${usedSnippet.question ? ` — "${usedSnippet.question}"` : ''}`}
+                      />
+                    )}
                   </div>
                 )}
               </CardContent>
