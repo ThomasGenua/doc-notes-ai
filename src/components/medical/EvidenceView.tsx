@@ -138,7 +138,9 @@ export function EvidenceView({
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState<EvidenceResult[]>([]);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+  const [copiedTemplateIdx, setCopiedTemplateIdx] = useState<number | null>(null);
   const [savedIdx, setSavedIdx] = useState<number | null>(null);
+
   const [filters, setFilters] = useState<EvidenceFilters>(DEFAULT_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [patientId, setPatientId] = useState<string | null>(initialPatientId);
