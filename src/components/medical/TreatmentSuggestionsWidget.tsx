@@ -74,6 +74,7 @@ export function TreatmentSuggestionsWidget({
       if (Array.isArray(data?.citations)) {
         setCitations(data.citations);
       }
+      setUsedSnippet(evidenceSnippet);
     } catch (error) {
       console.error("Treatment suggestions error:", error);
       toast({
