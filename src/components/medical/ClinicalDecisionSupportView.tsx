@@ -253,6 +253,7 @@ export function ClinicalDecisionSupportView() {
       if (error) throw error;
       setGuidelineRecommendations(data?.recommendations || 'No recommendations generated.');
       setGuidelineCitations(Array.isArray(data?.citations) ? data.citations : []);
+      setUsedSnippet(evidenceSnippet);
     } catch (err) {
       toast.error('Failed to get guideline recommendations');
     }
