@@ -151,8 +151,17 @@ export function EvidenceView({
   const [patientLabel, setPatientLabel] = useState<string | null>(initialPatientLabel);
   const [history, setHistory] = useState<HistoryRow[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewResultIdx, setReviewResultIdx] = useState<number | null>(null);
+  const [reviewTemplateId, setReviewTemplateId] = useState<EvidenceTemplateId>("study-year-finding");
+  const [reviewChiefComplaint, setReviewChiefComplaint] = useState("Evidence lookup");
+  const [reviewBody, setReviewBody] = useState("");
+  const [reviewSelection, setReviewSelection] = useState<string>("");
+  const [reviewDirty, setReviewDirty] = useState(false);
+  const [reviewSaving, setReviewSaving] = useState(false);
   const { toast } = useToast();
   const autoRanRef = useRef(false);
+
 
   const loadHistory = useCallback(async () => {
     if (!user) return;
