@@ -385,7 +385,9 @@ export function EvidenceView({
     toast({ title: `Inserted "${tmpl.label}" into patient notes` });
   };
 
+  const openFromHistory = (h: HistoryRow) => {
     setResults((prev) => [
+
       {
         question: h.question,
         answer: h.answer,
