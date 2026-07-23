@@ -1,10 +1,11 @@
 import { useState, useEffect } from "react";
-import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb } from "lucide-react";
+import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { PatientNote, NoteTemplate, ViewType } from "@/types/medical";
+import { Badge } from "@/components/ui/badge";
+import { NoteStatus, PatientNote, NoteTemplate, ViewType } from "@/types/medical";
 import { MedReconciliationBanner } from "./MedReconciliationBanner";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
@@ -106,7 +107,13 @@ export function NoteDetailView({
     patientName: "",
     chiefComplaint: "",
     notes: "",
+    transcript: "",
+    status: "draft" as NoteStatus,
+    rejectionReason: "",
   });
+  const [regenerating, setRegenerating] = useState(false);
+  const [showRejectDialog, setShowRejectDialog] = useState(false);
+  const [rejectDraft, setRejectDraft] = useState("");
 
   // Fetch patient data for treatment suggestions
   useEffect(() => {
@@ -314,15 +321,86 @@ ${formData.notes}`
         patientName: note.patientName,
         chiefComplaint: note.chiefComplaint,
         notes: note.notes,
+        transcript: note.transcript || "",
+        status: (note.status as NoteStatus) || "approved",
+        rejectionReason: note.rejectionReason || "",
       });
     } else {
       setFormData({
         patientName: "",
         chiefComplaint: "",
         notes: "",
+        transcript: "",
+        status: "draft",
+        rejectionReason: "",
       });
     }
   }, [note]);
+
+  const buildSaveNote = (overrides: Partial<PatientNote> = {}): PatientNote => {
+    const now = new Date();
+    return {
+      id: note?.id || crypto.randomUUID(),
+      patientId: note?.patientId,
+      patientName: formData.patientName.trim() || "Unnamed Patient",
+      chiefComplaint: formData.chiefComplaint.trim() || "Not specified",
+      notes: formData.notes.trim(),
+      diagnosis: note?.diagnosis,
+      treatmentPlan: note?.treatmentPlan,
+      followUpDate: note?.followUpDate,
+      createdAt: note?.createdAt || now,
+      updatedAt: now,
+      status: formData.status,
+      transcript: formData.transcript || undefined,
+      rejectionReason: formData.rejectionReason || undefined,
+      regeneratedAt: note?.regeneratedAt,
+      ...overrides,
+    };
+  };
+
+  const handleRegenerateSoap = async () => {
+    if (!formData.transcript.trim() || formData.transcript.trim().length < 10) {
+      toast({ title: "Transcript too short", description: "Add at least a few sentences of transcript first.", variant: "destructive" });
+      return;
+    }
+    setRegenerating(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('regenerate-soap-from-transcript', {
+        body: {
+          transcript: formData.transcript,
+          patientName: formData.patientName,
+          chiefComplaint: formData.chiefComplaint,
+        },
+      });
+      if (error) throw error;
+      const soap = (data as any)?.soap;
+      if (!soap) throw new Error('No SOAP note returned');
+      setFormData((prev) => ({ ...prev, notes: soap, status: "pending_review", rejectionReason: "" }));
+      toast({ title: "SOAP regenerated", description: "Review the generated note before approving." });
+    } catch (e: any) {
+      toast({ title: "Regeneration failed", description: e?.message || "Unknown error", variant: "destructive" });
+    } finally {
+      setRegenerating(false);
+    }
+  };
+
+  const handleApprove = () => {
+    setFormData((prev) => ({ ...prev, status: "approved", rejectionReason: "" }));
+    onSave(buildSaveNote({ status: "approved", rejectionReason: undefined }));
+    toast({ title: "Note approved", description: "Marked as approved and saved." });
+  };
+
+  const handleReject = () => {
+    if (!rejectDraft.trim()) {
+      toast({ title: "Reason required", description: "Add a short rejection reason.", variant: "destructive" });
+      return;
+    }
+    setFormData((prev) => ({ ...prev, status: "rejected", rejectionReason: rejectDraft.trim() }));
+    onSave(buildSaveNote({ status: "rejected", rejectionReason: rejectDraft.trim() }));
+    setShowRejectDialog(false);
+    toast({ title: "Note rejected", description: "Reason saved with the note." });
+  };
+
 
   const handleSave = () => {
     if (!formData.patientName.trim() || !formData.chiefComplaint.trim()) {
