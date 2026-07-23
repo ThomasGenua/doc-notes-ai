@@ -1,7 +1,8 @@
 import { FileText, Clock, ChevronRight, Search } from "lucide-react";
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
-import { PatientNote } from "@/types/medical";
+import { Badge } from "@/components/ui/badge";
+import { NoteStatus, PatientNote } from "@/types/medical";
 import { cn } from "@/lib/utils";
 
 interface NotesListViewProps {
@@ -9,20 +10,39 @@ interface NotesListViewProps {
   onSelectNote: (note: PatientNote) => void;
 }
 
+const STATUS_META: Record<NoteStatus, { label: string; className: string }> = {
+  draft: { label: "Draft", className: "bg-muted text-muted-foreground" },
+  pending_review: { label: "Pending review", className: "bg-amber-500/15 text-amber-600 dark:text-amber-400" },
+  approved: { label: "Approved", className: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" },
+  rejected: { label: "Rejected", className: "bg-destructive/15 text-destructive" },
+};
+
+const FILTERS: Array<{ id: "all" | NoteStatus; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "draft", label: "Draft" },
+  { id: "pending_review", label: "Pending" },
+  { id: "approved", label: "Approved" },
+  { id: "rejected", label: "Rejected" },
+];
+
 export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
   const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | NoteStatus>("all");
 
-  const filteredNotes = notes.filter(
-    (note) =>
-      note.patientName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      note.chiefComplaint.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const filteredNotes = notes.filter((note) => {
+    const status = note.status || "approved";
+    if (statusFilter !== "all" && status !== statusFilter) return false;
+    const q = searchQuery.toLowerCase();
+    return (
+      note.patientName.toLowerCase().includes(q) ||
+      note.chiefComplaint.toLowerCase().includes(q)
+    );
+  });
 
   return (
     <div className="flex flex-col h-full">
-      {/* Header */}
-      <div className="p-6 border-b border-border">
-        <h1 className="text-2xl font-semibold text-foreground mb-4">Patient Notes</h1>
+      <div className="p-6 border-b border-border space-y-4">
+        <h1 className="text-2xl font-semibold text-foreground">Patient Notes</h1>
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
@@ -32,9 +52,27 @@ export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
             className="pl-10"
           />
         </div>
+        <div className="flex flex-wrap gap-2">
+          {FILTERS.map((f) => {
+            const count = f.id === "all" ? notes.length : notes.filter((n) => (n.status || "approved") === f.id).length;
+            return (
+              <button
+                key={f.id}
+                onClick={() => setStatusFilter(f.id)}
+                className={cn(
+                  "px-3 py-1 rounded-full text-xs font-medium border transition-colors",
+                  statusFilter === f.id
+                    ? "bg-primary text-primary-foreground border-primary"
+                    : "bg-card border-border text-muted-foreground hover:text-foreground"
+                )}
+              >
+                {f.label} <span className="opacity-70">({count})</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Notes List */}
       <div className="flex-1 overflow-y-auto p-4 scrollbar-thin">
         {filteredNotes.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center animate-fade-in">
@@ -44,60 +82,69 @@ export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
             <p className="text-muted-foreground">
               {notes.length === 0
                 ? "No patient notes yet. Create your first note!"
-                : "No notes match your search."}
+                : "No notes match your filters."}
             </p>
           </div>
         ) : (
           <div className="space-y-3">
-            {filteredNotes.map((note, index) => (
-              <button
-                key={note.id}
-                onClick={() => onSelectNote(note)}
-                className={cn(
-                  "w-full text-left p-4 bg-card border border-border rounded-xl",
-                  "hover:border-primary/30 hover:shadow-elevated transition-all duration-200",
-                  "animate-fade-in"
-                )}
-                style={{ animationDelay: `${index * 50}ms` }}
-              >
-                <div className="flex items-start justify-between gap-4">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-3 mb-2">
-                      <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center flex-shrink-0">
-                        <span className="text-sm font-medium text-accent-foreground">
-                          {note.patientName
-                            .split(" ")
-                            .map((n) => n[0])
-                            .join("")
-                            .toUpperCase()
-                            .slice(0, 2)}
+            {filteredNotes.map((note, index) => {
+              const status = note.status || "approved";
+              const meta = STATUS_META[status];
+              return (
+                <button
+                  key={note.id}
+                  onClick={() => onSelectNote(note)}
+                  className={cn(
+                    "w-full text-left p-4 bg-card border border-border rounded-xl",
+                    "hover:border-primary/30 hover:shadow-elevated transition-all duration-200",
+                    "animate-fade-in"
+                  )}
+                  style={{ animationDelay: `${index * 50}ms` }}
+                >
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-3 mb-2">
+                        <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center flex-shrink-0">
+                          <span className="text-sm font-medium text-accent-foreground">
+                            {note.patientName
+                              .split(" ")
+                              .map((n) => n[0])
+                              .join("")
+                              .toUpperCase()
+                              .slice(0, 2)}
+                          </span>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h3 className="font-medium text-foreground truncate">{note.patientName}</h3>
+                            <Badge variant="outline" className={cn("text-[10px] font-medium border-0", meta.className)}>
+                              {meta.label}
+                            </Badge>
+                          </div>
+                          <p className="text-sm text-muted-foreground truncate">
+                            {note.chiefComplaint}
+                          </p>
+                        </div>
+                      </div>
+                      <p className="text-sm text-muted-foreground line-clamp-2 mb-3">
+                        {note.notes}
+                      </p>
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <Clock className="w-3 h-3" />
+                        <span>
+                          {note.updatedAt.toLocaleDateString()} at{" "}
+                          {note.updatedAt.toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
                         </span>
                       </div>
-                      <div>
-                        <h3 className="font-medium text-foreground">{note.patientName}</h3>
-                        <p className="text-sm text-muted-foreground truncate">
-                          {note.chiefComplaint}
-                        </p>
-                      </div>
                     </div>
-                    <p className="text-sm text-muted-foreground line-clamp-2 mb-3">
-                      {note.notes}
-                    </p>
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <Clock className="w-3 h-3" />
-                      <span>
-                        {note.updatedAt.toLocaleDateString()} at{" "}
-                        {note.updatedAt.toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </span>
-                    </div>
+                    <ChevronRight className="w-5 h-5 text-muted-foreground flex-shrink-0" />
                   </div>
-                  <ChevronRight className="w-5 h-5 text-muted-foreground flex-shrink-0" />
-                </div>
-              </button>
-            ))}
+                </button>
+              );
+            })}
           </div>
         )}
       </div>

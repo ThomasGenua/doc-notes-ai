@@ -25,6 +25,8 @@ export interface ChatConversation {
   updatedAt: Date;
 }
 
+export type NoteStatus = 'draft' | 'pending_review' | 'approved' | 'rejected';
+
 export interface PatientNote {
   id: string;
   patientId?: string;
@@ -36,6 +38,10 @@ export interface PatientNote {
   followUpDate?: Date;
   createdAt: Date;
   updatedAt: Date;
+  status?: NoteStatus;
+  transcript?: string;
+  rejectionReason?: string;
+  regeneratedAt?: Date;
 }
 
 export interface Patient {

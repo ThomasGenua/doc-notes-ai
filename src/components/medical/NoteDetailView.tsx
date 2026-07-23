@@ -1,10 +1,11 @@
 import { useState, useEffect } from "react";
-import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb } from "lucide-react";
+import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { PatientNote, NoteTemplate, ViewType } from "@/types/medical";
+import { Badge } from "@/components/ui/badge";
+import { NoteStatus, PatientNote, NoteTemplate, ViewType } from "@/types/medical";
 import { MedReconciliationBanner } from "./MedReconciliationBanner";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
@@ -106,7 +107,13 @@ export function NoteDetailView({
     patientName: "",
     chiefComplaint: "",
     notes: "",
+    transcript: "",
+    status: "draft" as NoteStatus,
+    rejectionReason: "",
   });
+  const [regenerating, setRegenerating] = useState(false);
+  const [showRejectDialog, setShowRejectDialog] = useState(false);
+  const [rejectDraft, setRejectDraft] = useState("");
 
   // Fetch patient data for treatment suggestions
   useEffect(() => {
@@ -314,15 +321,86 @@ ${formData.notes}`
         patientName: note.patientName,
         chiefComplaint: note.chiefComplaint,
         notes: note.notes,
+        transcript: note.transcript || "",
+        status: (note.status as NoteStatus) || "approved",
+        rejectionReason: note.rejectionReason || "",
       });
     } else {
       setFormData({
         patientName: "",
         chiefComplaint: "",
         notes: "",
+        transcript: "",
+        status: "draft",
+        rejectionReason: "",
       });
     }
   }, [note]);
+
+  const buildSaveNote = (overrides: Partial<PatientNote> = {}): PatientNote => {
+    const now = new Date();
+    return {
+      id: note?.id || crypto.randomUUID(),
+      patientId: note?.patientId,
+      patientName: formData.patientName.trim() || "Unnamed Patient",
+      chiefComplaint: formData.chiefComplaint.trim() || "Not specified",
+      notes: formData.notes.trim(),
+      diagnosis: note?.diagnosis,
+      treatmentPlan: note?.treatmentPlan,
+      followUpDate: note?.followUpDate,
+      createdAt: note?.createdAt || now,
+      updatedAt: now,
+      status: formData.status,
+      transcript: formData.transcript || undefined,
+      rejectionReason: formData.rejectionReason || undefined,
+      regeneratedAt: note?.regeneratedAt,
+      ...overrides,
+    };
+  };
+
+  const handleRegenerateSoap = async () => {
+    if (!formData.transcript.trim() || formData.transcript.trim().length < 10) {
+      toast({ title: "Transcript too short", description: "Add at least a few sentences of transcript first.", variant: "destructive" });
+      return;
+    }
+    setRegenerating(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('regenerate-soap-from-transcript', {
+        body: {
+          transcript: formData.transcript,
+          patientName: formData.patientName,
+          chiefComplaint: formData.chiefComplaint,
+        },
+      });
+      if (error) throw error;
+      const soap = (data as any)?.soap;
+      if (!soap) throw new Error('No SOAP note returned');
+      setFormData((prev) => ({ ...prev, notes: soap, status: "pending_review", rejectionReason: "" }));
+      toast({ title: "SOAP regenerated", description: "Review the generated note before approving." });
+    } catch (e: any) {
+      toast({ title: "Regeneration failed", description: e?.message || "Unknown error", variant: "destructive" });
+    } finally {
+      setRegenerating(false);
+    }
+  };
+
+  const handleApprove = () => {
+    setFormData((prev) => ({ ...prev, status: "approved", rejectionReason: "" }));
+    onSave(buildSaveNote({ status: "approved", rejectionReason: undefined }));
+    toast({ title: "Note approved", description: "Marked as approved and saved." });
+  };
+
+  const handleReject = () => {
+    if (!rejectDraft.trim()) {
+      toast({ title: "Reason required", description: "Add a short rejection reason.", variant: "destructive" });
+      return;
+    }
+    setFormData((prev) => ({ ...prev, status: "rejected", rejectionReason: rejectDraft.trim() }));
+    onSave(buildSaveNote({ status: "rejected", rejectionReason: rejectDraft.trim() }));
+    setShowRejectDialog(false);
+    toast({ title: "Note rejected", description: "Reason saved with the note." });
+  };
+
 
   const handleSave = () => {
     if (!formData.patientName.trim() || !formData.chiefComplaint.trim()) {
@@ -337,11 +415,19 @@ ${formData.notes}`
     const now = new Date();
     const savedNote: PatientNote = {
       id: note?.id || crypto.randomUUID(),
+      patientId: note?.patientId,
       patientName: formData.patientName.trim(),
       chiefComplaint: formData.chiefComplaint.trim(),
       notes: formData.notes.trim(),
+      diagnosis: note?.diagnosis,
+      treatmentPlan: note?.treatmentPlan,
+      followUpDate: note?.followUpDate,
       createdAt: note?.createdAt || now,
       updatedAt: now,
+      status: formData.status,
+      transcript: formData.transcript || undefined,
+      rejectionReason: formData.rejectionReason || undefined,
+      regeneratedAt: note?.regeneratedAt,
     };
 
     onSave(savedNote);
@@ -374,14 +460,32 @@ ${formData.notes}`
           <Button variant="ghost" size="icon" onClick={onBack}>
             <ArrowLeft className="w-5 h-5" />
           </Button>
-          <h1 className="text-xl font-semibold text-foreground">
-            {isNew ? "New Patient Note" : "Edit Note"}
-          </h1>
-          {note?.id && !isNew && (
-            <NotePresenceIndicator noteId={note.id} isEditing={true} />
-          )}
+          <div className="flex flex-col">
+            <h1 className="text-xl font-semibold text-foreground">
+              {isNew ? "New Patient Note" : "Edit Note"}
+            </h1>
+            <div className="flex items-center gap-2 mt-1">
+              <Badge
+                variant="outline"
+                className={
+                  formData.status === "approved"
+                    ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-0"
+                    : formData.status === "rejected"
+                    ? "bg-destructive/15 text-destructive border-0"
+                    : formData.status === "pending_review"
+                    ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-0"
+                    : "bg-muted text-muted-foreground border-0"
+                }
+              >
+                {formData.status === "pending_review" ? "Pending review" : formData.status.charAt(0).toUpperCase() + formData.status.slice(1)}
+              </Badge>
+              {note?.id && !isNew && (
+                <NotePresenceIndicator noteId={note.id} isEditing={true} />
+              )}
+            </div>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap justify-end">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline">
@@ -572,6 +676,90 @@ ${formData.notes}`
               </div>
             </div>
           </div>
+
+          {/* Transcript & Approval Card */}
+          <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center">
+                  <ClipboardList className="w-5 h-5 text-accent-foreground" />
+                </div>
+                <div>
+                  <h2 className="font-medium text-foreground">Visit Transcript</h2>
+                  <p className="text-xs text-muted-foreground">Edit the raw transcript, then regenerate the SOAP note.</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleRegenerateSoap}
+                  disabled={regenerating || !formData.transcript.trim()}
+                  className="gap-2"
+                >
+                  {regenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+                  Regenerate SOAP
+                </Button>
+              </div>
+            </div>
+            <Textarea
+              value={formData.transcript}
+              onChange={(e) => setFormData({ ...formData, transcript: e.target.value })}
+              placeholder="Paste or edit the visit transcript here..."
+              className="min-h-[180px] resize-y font-mono text-sm"
+            />
+            {formData.status === "rejected" && formData.rejectionReason && (
+              <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                <div className="font-medium mb-1">Rejected</div>
+                <div className="text-destructive/90">{formData.rejectionReason}</div>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Button variant="outline" size="sm" onClick={handleApprove} className="gap-2 border-emerald-500/40 text-emerald-600 hover:text-emerald-600 dark:text-emerald-400">
+                <CheckCircle2 className="w-4 h-4" />
+                Approve
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => { setRejectDraft(formData.rejectionReason || ""); setShowRejectDialog(true); }}
+                className="gap-2 border-destructive/40 text-destructive hover:text-destructive"
+              >
+                <XCircle className="w-4 h-4" />
+                Reject
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setFormData((p) => ({ ...p, status: "pending_review" }))}
+                className="gap-2"
+              >
+                Mark pending
+              </Button>
+            </div>
+          </div>
+
+          <Dialog open={showRejectDialog} onOpenChange={setShowRejectDialog}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Reject note</DialogTitle>
+              </DialogHeader>
+              <div className="space-y-3">
+                <Label htmlFor="reject-reason">Reason</Label>
+                <Textarea
+                  id="reject-reason"
+                  value={rejectDraft}
+                  onChange={(e) => setRejectDraft(e.target.value)}
+                  placeholder="e.g. Missing physical exam; regenerate after adding vitals."
+                  className="min-h-[100px]"
+                />
+                <div className="flex justify-end gap-2">
+                  <Button variant="ghost" onClick={() => setShowRejectDialog(false)}>Cancel</Button>
+                  <Button variant="destructive" onClick={handleReject}>Reject note</Button>
+                </div>
+              </div>
+            </DialogContent>
+          </Dialog>
 
           {/* Clinical Notes Card */}
           <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">

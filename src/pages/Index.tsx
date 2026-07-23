@@ -312,6 +312,10 @@ export default function Index() {
         followUpDate: n.follow_up_date ? new Date(n.follow_up_date) : undefined,
         createdAt: new Date(n.created_at),
         updatedAt: new Date(n.updated_at),
+        status: (n as any).status || 'approved',
+        transcript: (n as any).transcript || undefined,
+        rejectionReason: (n as any).rejection_reason || undefined,
+        regeneratedAt: (n as any).regenerated_at ? new Date((n as any).regenerated_at) : undefined,
       })));
     }
   };
@@ -364,13 +368,17 @@ export default function Index() {
 
   const handleSaveNote = useCallback(async (note: PatientNote) => {
     if (!user) return;
-    const noteData = {
+    const noteData: any = {
       physician_id: user.id,
       patient_name: note.patientName,
       chief_complaint: note.chiefComplaint,
       notes: note.notes,
       diagnosis: note.diagnosis || null,
       treatment_plan: note.treatmentPlan || null,
+      status: note.status || 'approved',
+      transcript: note.transcript || null,
+      rejection_reason: note.rejectionReason || null,
+      regenerated_at: note.regeneratedAt ? note.regeneratedAt.toISOString() : null,
     };
 
     if (isNewNote) {
