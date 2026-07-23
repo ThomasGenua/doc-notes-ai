@@ -2449,6 +2449,10 @@ export type Database = {
           patient_id: string | null
           patient_name: string
           physician_id: string
+          regenerated_at: string | null
+          rejection_reason: string | null
+          status: string
+          transcript: string | null
           treatment_plan: string | null
           updated_at: string
         }
@@ -2462,6 +2466,10 @@ export type Database = {
           patient_id?: string | null
           patient_name: string
           physician_id: string
+          regenerated_at?: string | null
+          rejection_reason?: string | null
+          status?: string
+          transcript?: string | null
           treatment_plan?: string | null
           updated_at?: string
         }
@@ -2475,6 +2483,10 @@ export type Database = {
           patient_id?: string | null
           patient_name?: string
           physician_id?: string
+          regenerated_at?: string | null
+          rejection_reason?: string | null
+          status?: string
+          transcript?: string | null
           treatment_plan?: string | null
           updated_at?: string
         }
@@ -3196,6 +3208,8 @@ export type Database = {
           created_at: string
           full_name: string | null
           id: string
+          identity_verified: boolean
+          identity_verified_at: string | null
           license_number: string | null
           specialty: string | null
           two_factor_enabled: boolean | null
@@ -3209,6 +3223,8 @@ export type Database = {
           created_at?: string
           full_name?: string | null
           id?: string
+          identity_verified?: boolean
+          identity_verified_at?: string | null
           license_number?: string | null
           specialty?: string | null
           two_factor_enabled?: boolean | null
@@ -3222,6 +3238,8 @@ export type Database = {
           created_at?: string
           full_name?: string | null
           id?: string
+          identity_verified?: boolean
+          identity_verified_at?: string | null
           license_number?: string | null
           specialty?: string | null
           two_factor_enabled?: boolean | null
