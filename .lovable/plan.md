@@ -1,56 +1,68 @@
-# Evidence module — Phase 2
 
-Implement all four selected enhancements.
+## Scope
 
-## 1. Save & revisit history
+You said "all" — but the three options aren't equal:
 
-**New table** `evidence_queries` (migration):
-- `id uuid pk`, `user_id uuid not null` (auth.uid), `patient_id uuid null` (patients.id, on delete set null), `question text`, `answer text`, `citations jsonb`, `filters jsonb`, `created_at timestamptz default now()`
-- GRANTs: `SELECT, INSERT, DELETE` to `authenticated`; `ALL` to `service_role`
-- RLS: owner-only (`user_id = auth.uid()`) for select/insert/delete
+- **Port features** into this app: doable and high value.
+- **Point this app at EpiScribe's Express/MySQL backend**: Lovable can't host that server, and it duplicates auth/DB we already have on Lovable Cloud. **Skipping** unless you tell me you're running it elsewhere and want a REST client wired up.
+- **Stash the zip as reference**: trivial, do alongside.
 
-**Client changes** (`EvidenceView.tsx`):
-- On successful search, insert row via supabase client
-- New "History" drawer (Sheet) button in header — lists prior queries with question, timestamp, patient chip
-- Click a history row → reload into results pane
-- Per-row delete
+So the plan below covers #1 in full and #3. If you want #2, say where the backend is hosted and I'll add a thin client layer.
 
-## 2. Patient-context "Evidence for this patient" button
+## What gets built
 
-- Extend `EvidenceView` to accept optional `patientId` prop
-- New helper `buildPatientContext(patientId)` — fetches active `patient_problems`, active `prescriptions`, last 5 `lab_results`, allergies from `patients`; formats as compact text block
-- When `patientId` present: show a patient chip in the search card, pass `patientContext` to the edge function (already supported)
-- Add "Evidence for this patient" button on `PatientChartView` (or the current patient detail view) that routes to Evidence with `patientId` state and auto-runs a default query: "What does the latest evidence say for this patient's active problems and current medications?"
+### 1. Transcript → Approve → Regenerate SOAP flow (highest value)
+The EpiScribe fix you flagged: a rejected/legacy note can be sent back to the transcript stage, edited, and re-run through AI to produce a fresh SOAP note.
 
-## 3. Citation upgrade for DDx / CDS / Treatment
+- New `note_status` on `patient_notes` (`draft | transcript_pending | soap_pending | approved | rejected`) plus `transcript` and `rejection_reason` columns.
+- Notes list gets a status badge and filter.
+- Note detail view gains two panes: **Transcript** (editable) and **SOAP** (editable). Rejected notes show a banner explaining both paths (edit SOAP + approve, or edit transcript + regenerate).
+- Buttons: *Edit transcript*, *Approve transcript & regenerate SOAP*, *Approve note*, *Reject with reason*.
+- Regenerate calls a new `regenerate-soap-from-transcript` edge function (Lovable AI, Gemini).
 
-- Update three edge function prompts (`differential-diagnosis`, `clinical-decision-support`, `treatment-suggestions`) to require JSON output with a `citations: [{n, title, source, url}]` array alongside existing fields
-- Update client renderers in the corresponding medical views to render `<CitationList citations={...} />` in a "Sources" footer
-- Keep existing UI intact; citations render only when present (backward-safe)
+### 2. Record-while-processing scribe hook
+Port `useScribeAudio` behavior into our existing `useVoiceDictation`: uploads/transcription run in the background so the mic can start a new recording immediately. Adds a small "processing queue" indicator.
 
-## 4. Copy-to-note integration
+### 3. Verification / consult-cap gate (adapted)
+EpiScribe gates unverified users at 5 recordings. We already have roles + audit. I'll add a lightweight `identity_verified` flag on `profiles` and a soft cap on voice-note creations for unverified providers, surfaced as a banner in Settings and a blocking toast on the 6th attempt. **No KYC vendor integration** (Dojah is Nigeria-specific and out of scope) — verification is a manual admin toggle for now.
 
-- New "Save to patient note" button on each Evidence result card (visible only when a patient is selected)
-- Inserts into `patient_notes` with `note_type='evidence'`, `content` = question + answer + formatted sources, `physician_id = auth.uid()`, `patient_id`
-- Toast confirms; provides a link to open the note
+### 4. Landing hero illustration
+Port the vector `hero-illustration.tsx` into `src/pages/Landing.tsx` as an optional visual. Purely presentational.
 
-## Technical notes
+### 5. Reference archive
+Copy the zip to `docs/reference/episcribe-latest-merge.zip` (excluding any `.git`) so you can browse it later.
 
-- Reuse existing `CitationList` component
-- No new dependencies
-- Filters JSON stored alongside history so re-runs restore the search context
-- All new UI follows existing mobile card-stack pattern
+## What is explicitly NOT ported
 
-## Files
+- Express routes, MySQL migrations, pm2, `migrate.js` — different stack.
+- TanStack Router, EpiScribe's `__root.tsx`, `router.tsx`, `dashboard.*` routes — we already have routing.
+- Dojah KYC (`kyc.js`) — geography/vendor mismatch.
+- EpiScribe's own login/signup screens — we have Supabase auth.
+- `dashboard-shell.tsx`, `dashboard.settings.tsx`, `dashboard.patients.tsx` — we have richer equivalents.
 
-**Created**
-- `supabase/migrations/<ts>_evidence_queries.sql`
+## Technical details
 
-**Modified**
-- `src/components/medical/EvidenceView.tsx` (history drawer, patient context, save-to-note)
-- `src/pages/Index.tsx` (accept patient context navigation to Evidence)
-- Patient chart view (add "Evidence for this patient" button — will identify the exact file during build)
-- `supabase/functions/differential-diagnosis/index.ts`
-- `supabase/functions/clinical-decision-support/index.ts`
-- `supabase/functions/treatment-suggestions/index.ts`
-- Corresponding client views that render those three functions' results (identified during build)
+**Schema migration** (`patient_notes`):
+```text
++ status         text not null default 'draft'
++ transcript     text
++ rejection_reason text
++ regenerated_at timestamptz
+```
+Backfill existing rows to `status='approved'`. RLS unchanged.
+
+**New edge function** `regenerate-soap-from-transcript`:
+- Input: `{ noteId, transcript, patientContext? }`
+- Calls Lovable AI (`google/gemini-2.5-flash`) with a SOAP system prompt
+- Writes SOAP back to `patient_notes`, sets `status='soap_pending'`, stamps `regenerated_at`
+- Returns the parsed SOAP for immediate UI display
+
+**Files touched**
+- New: `supabase/migrations/<ts>_note_transcript_flow.sql`, `supabase/functions/regenerate-soap-from-transcript/index.ts`, `src/components/medical/NoteTranscriptPanel.tsx`, `src/components/medical/RejectedNoteBanner.tsx`, `src/assets/HeroIllustration.tsx`.
+- Edit: `src/components/medical/NotesView.tsx` (status badge + filter), `src/components/medical/NoteDetailView.tsx` (dual-pane + actions), `src/hooks/useVoiceDictation.tsx` (background queue), `src/pages/Landing.tsx` (hero), `src/pages/Index.tsx` (verification banner), `src/types/medical.ts` (status enum).
+
+**Order of work**: schema + edge function → NoteDetail dual-pane + regenerate → NotesView badges → voice hook queue → verification gate → hero → stash zip.
+
+## Open question
+
+Verification: OK with a manual admin-toggle `identity_verified` and a soft cap on unverified voice notes, or do you want the cap removed entirely?
