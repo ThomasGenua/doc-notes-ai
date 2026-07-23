@@ -415,11 +415,19 @@ ${formData.notes}`
     const now = new Date();
     const savedNote: PatientNote = {
       id: note?.id || crypto.randomUUID(),
+      patientId: note?.patientId,
       patientName: formData.patientName.trim(),
       chiefComplaint: formData.chiefComplaint.trim(),
       notes: formData.notes.trim(),
+      diagnosis: note?.diagnosis,
+      treatmentPlan: note?.treatmentPlan,
+      followUpDate: note?.followUpDate,
       createdAt: note?.createdAt || now,
       updatedAt: now,
+      status: formData.status,
+      transcript: formData.transcript || undefined,
+      rejectionReason: formData.rejectionReason || undefined,
+      regeneratedAt: note?.regeneratedAt,
     };
 
     onSave(savedNote);
@@ -452,13 +460,30 @@ ${formData.notes}`
           <Button variant="ghost" size="icon" onClick={onBack}>
             <ArrowLeft className="w-5 h-5" />
           </Button>
-          <h1 className="text-xl font-semibold text-foreground">
-            {isNew ? "New Patient Note" : "Edit Note"}
-          </h1>
-          {note?.id && !isNew && (
-            <NotePresenceIndicator noteId={note.id} isEditing={true} />
-          )}
-        </div>
+          <div className="flex flex-col">
+            <h1 className="text-xl font-semibold text-foreground">
+              {isNew ? "New Patient Note" : "Edit Note"}
+            </h1>
+            <div className="flex items-center gap-2 mt-1">
+              <Badge
+                variant="outline"
+                className={
+                  formData.status === "approved"
+                    ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-0"
+                    : formData.status === "rejected"
+                    ? "bg-destructive/15 text-destructive border-0"
+                    : formData.status === "pending_review"
+                    ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-0"
+                    : "bg-muted text-muted-foreground border-0"
+                }
+              >
+                {formData.status === "pending_review" ? "Pending review" : formData.status.charAt(0).toUpperCase() + formData.status.slice(1)}
+              </Badge>
+              {note?.id && !isNew && (
+                <NotePresenceIndicator noteId={note.id} isEditing={true} />
+              )}
+            </div>
+          </div>
         <div className="flex items-center gap-2">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
