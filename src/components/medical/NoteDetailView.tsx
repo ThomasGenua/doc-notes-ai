@@ -677,6 +677,90 @@ ${formData.notes}`
             </div>
           </div>
 
+          {/* Transcript & Approval Card */}
+          <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center">
+                  <ClipboardList className="w-5 h-5 text-accent-foreground" />
+                </div>
+                <div>
+                  <h2 className="font-medium text-foreground">Visit Transcript</h2>
+                  <p className="text-xs text-muted-foreground">Edit the raw transcript, then regenerate the SOAP note.</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleRegenerateSoap}
+                  disabled={regenerating || !formData.transcript.trim()}
+                  className="gap-2"
+                >
+                  {regenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+                  Regenerate SOAP
+                </Button>
+              </div>
+            </div>
+            <Textarea
+              value={formData.transcript}
+              onChange={(e) => setFormData({ ...formData, transcript: e.target.value })}
+              placeholder="Paste or edit the visit transcript here..."
+              className="min-h-[180px] resize-y font-mono text-sm"
+            />
+            {formData.status === "rejected" && formData.rejectionReason && (
+              <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                <div className="font-medium mb-1">Rejected</div>
+                <div className="text-destructive/90">{formData.rejectionReason}</div>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Button variant="outline" size="sm" onClick={handleApprove} className="gap-2 border-emerald-500/40 text-emerald-600 hover:text-emerald-600 dark:text-emerald-400">
+                <CheckCircle2 className="w-4 h-4" />
+                Approve
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => { setRejectDraft(formData.rejectionReason || ""); setShowRejectDialog(true); }}
+                className="gap-2 border-destructive/40 text-destructive hover:text-destructive"
+              >
+                <XCircle className="w-4 h-4" />
+                Reject
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setFormData((p) => ({ ...p, status: "pending_review" }))}
+                className="gap-2"
+              >
+                Mark pending
+              </Button>
+            </div>
+          </div>
+
+          <Dialog open={showRejectDialog} onOpenChange={setShowRejectDialog}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Reject note</DialogTitle>
+              </DialogHeader>
+              <div className="space-y-3">
+                <Label htmlFor="reject-reason">Reason</Label>
+                <Textarea
+                  id="reject-reason"
+                  value={rejectDraft}
+                  onChange={(e) => setRejectDraft(e.target.value)}
+                  placeholder="e.g. Missing physical exam; regenerate after adding vitals."
+                  className="min-h-[100px]"
+                />
+                <div className="flex justify-end gap-2">
+                  <Button variant="ghost" onClick={() => setShowRejectDialog(false)}>Cancel</Button>
+                  <Button variant="destructive" onClick={handleReject}>Reject note</Button>
+                </div>
+              </div>
+            </DialogContent>
+          </Dialog>
+
           {/* Clinical Notes Card */}
           <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
             <div className="flex items-center justify-between mb-2">
