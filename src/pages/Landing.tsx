@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { HeroIllustration } from "@/assets/HeroIllustration";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -325,34 +326,11 @@ const Landing = () => {
             </div>
           </div>
 
-          {/* Hero Image/Dashboard Preview */}
+          {/* Hero Illustration */}
           <div className="mt-16 relative">
             <div className="absolute inset-0 bg-gradient-to-t from-background via-transparent to-transparent z-10 pointer-events-none" />
-            <div className="rounded-2xl border border-border bg-card shadow-2xl overflow-hidden">
-              <div className="bg-muted/50 px-4 py-3 border-b border-border flex items-center gap-2">
-                <div className="w-3 h-3 rounded-full bg-destructive/60" />
-                <div className="w-3 h-3 rounded-full bg-warning/60" />
-                <div className="w-3 h-3 rounded-full bg-success/60" />
-              </div>
-              <div className="p-6 bg-gradient-to-br from-card to-muted/20">
-                <div className="grid grid-cols-3 gap-4">
-                  <div className="col-span-1 space-y-4">
-                    <div className="h-8 bg-primary/20 rounded-lg" />
-                    <div className="h-24 bg-muted rounded-lg" />
-                    <div className="h-24 bg-muted rounded-lg" />
-                    <div className="h-24 bg-muted rounded-lg" />
-                  </div>
-                  <div className="col-span-2 space-y-4">
-                    <div className="h-8 bg-muted rounded-lg" />
-                    <div className="grid grid-cols-3 gap-4">
-                      <div className="h-20 bg-primary/10 rounded-lg" />
-                      <div className="h-20 bg-primary/10 rounded-lg" />
-                      <div className="h-20 bg-primary/10 rounded-lg" />
-                    </div>
-                    <div className="h-48 bg-muted rounded-lg" />
-                  </div>
-                </div>
-              </div>
+            <div className="rounded-2xl border border-border bg-card shadow-2xl overflow-hidden p-6 sm:p-10 flex items-center justify-center">
+              <HeroIllustration className="w-full max-w-3xl h-auto" />
             </div>
           </div>
         </div>
