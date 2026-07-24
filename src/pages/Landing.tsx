@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { HeroIllustration } from "@/assets/HeroIllustration";
+import { DemoTour } from "@/components/landing/DemoTour";
 import { Link, useNavigate } from "react-router-dom";
+
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
