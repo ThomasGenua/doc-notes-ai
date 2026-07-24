@@ -152,7 +152,7 @@ Deno.serve(async (req) => {
         const secret = generateTOTPSecret();
         
         // Create QR code data URL (otpauth URI)
-        const issuer = 'MedFlow';
+        const issuer = 'docnotes.ai';
         const accountName = user.email || user.id;
         const otpauthUrl = `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(accountName)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
         

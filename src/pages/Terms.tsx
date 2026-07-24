@@ -37,13 +37,13 @@ export default function Terms() {
           </CardHeader>
           <CardContent className="prose prose-sm dark:prose-invert max-w-none">
             <p>
-              Welcome to MedFlow ("Company", "we", "our", "us"). These Terms of Service ("Terms") govern your access to and use of the MedFlow platform, including our website, mobile applications, and related services (collectively, the "Service").
+              Welcome to docnotes.ai ("Company", "we", "our", "us"). These Terms of Service ("Terms") govern your access to and use of the docnotes.ai platform, including our website, mobile applications, and related services (collectively, the "Service").
             </p>
             <p>
               By accessing or using our Service, you agree to be bound by these Terms. If you disagree with any part of these Terms, you may not access the Service.
             </p>
             <p className="font-medium text-foreground">
-              MedFlow is designed for licensed healthcare professionals. By using this Service, you represent and warrant that you are a licensed healthcare provider authorized to practice in your jurisdiction.
+              docnotes.ai is designed for licensed healthcare professionals. By using this Service, you represent and warrant that you are a licensed healthcare provider authorized to practice in your jurisdiction.
             </p>
           </CardContent>
         </Card>
@@ -58,10 +58,10 @@ export default function Terms() {
           </CardHeader>
           <CardContent className="prose prose-sm dark:prose-invert max-w-none pt-4">
             <p>
-              MedFlow is committed to compliance with the Health Insurance Portability and Accountability Act of 1996 (HIPAA) and its implementing regulations. As a healthcare technology platform, we understand the critical importance of protecting patient health information.
+              docnotes.ai is committed to compliance with the Health Insurance Portability and Accountability Act of 1996 (HIPAA) and its implementing regulations. As a healthcare technology platform, we understand the critical importance of protecting patient health information.
             </p>
             <ul>
-              <li><strong>Business Associate Agreement (BAA):</strong> Healthcare providers using MedFlow for patient data must execute a Business Associate Agreement with us.</li>
+              <li><strong>Business Associate Agreement (BAA):</strong> Healthcare providers using docnotes.ai for patient data must execute a Business Associate Agreement with us.</li>
               <li><strong>Data Encryption:</strong> All Protected Health Information (PHI) is encrypted in transit and at rest using industry-standard encryption protocols.</li>
               <li><strong>Access Controls:</strong> We implement role-based access controls and audit logging for all PHI access.</li>
               <li><strong>Breach Notification:</strong> In the event of a security breach affecting PHI, we will notify affected parties in accordance with HIPAA requirements.</li>
@@ -81,7 +81,7 @@ export default function Terms() {
             </CardTitle>
           </CardHeader>
           <CardContent className="prose prose-sm dark:prose-invert max-w-none">
-            <p>As a user of MedFlow, you agree to:</p>
+            <p>As a user of docnotes.ai, you agree to:</p>
             <ul>
               <li><strong>Maintain Credentials:</strong> Keep your login credentials confidential and not share your account with others.</li>
               <li><strong>Accurate Information:</strong> Provide accurate, current, and complete information during registration and in all clinical documentation.</li>
@@ -91,7 +91,7 @@ export default function Terms() {
               <li><strong>Compliance:</strong> Comply with all applicable laws, regulations, and professional standards in your use of the Service.</li>
             </ul>
             <p>
-              You are solely responsible for the clinical decisions you make using information from the Service. MedFlow provides tools to assist healthcare professionals but does not replace professional medical judgment.
+              You are solely responsible for the clinical decisions you make using information from the Service. docnotes.ai provides tools to assist healthcare professionals but does not replace professional medical judgment.
             </p>
           </CardContent>
         </Card>
@@ -109,7 +109,7 @@ export default function Terms() {
               THE SERVICE IS PROVIDED "AS IS" AND "AS AVAILABLE" WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED.
             </p>
             <p>
-              To the maximum extent permitted by applicable law, MedFlow shall not be liable for:
+              To the maximum extent permitted by applicable law, docnotes.ai shall not be liable for:
             </p>
             <ul>
               <li>Any indirect, incidental, special, consequential, or punitive damages</li>
@@ -119,7 +119,7 @@ export default function Terms() {
               <li>Unauthorized access to or alteration of your data</li>
             </ul>
             <p>
-              <strong>Medical Disclaimer:</strong> MedFlow is a clinical workflow tool and does not provide medical advice. All clinical suggestions, drug information, and diagnostic tools are for informational purposes only. Healthcare providers must exercise independent clinical judgment in all patient care decisions.
+              <strong>Medical Disclaimer:</strong> docnotes.ai is a clinical workflow tool and does not provide medical advice. All clinical suggestions, drug information, and diagnostic tools are for informational purposes only. Healthcare providers must exercise independent clinical judgment in all patient care decisions.
             </p>
           </CardContent>
         </Card>
@@ -154,8 +154,8 @@ export default function Terms() {
         <div className="text-center text-sm text-muted-foreground space-y-2">
           <p>
             Questions about these Terms? Contact us at{' '}
-            <a href="mailto:legal@medflow.com" className="text-primary hover:underline">
-              legal@medflow.com
+            <a href="mailto:legal@docnotes.ai" className="text-primary hover:underline">
+              legal@docnotes.ai
             </a>
           </p>
           <p>

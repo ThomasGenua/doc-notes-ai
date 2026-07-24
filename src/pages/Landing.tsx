@@ -85,7 +85,7 @@ const Landing = () => {
       name: "Dr. Sarah Chen",
       role: "Family Medicine",
       image: "SC",
-      quote: "MedFlow reduced my documentation time by 60%. I finally have time for what matters - my patients.",
+      quote: "docnotes.ai reduced my documentation time by 60%. I finally have time for what matters - my patients.",
       rating: 5,
     },
     {
@@ -156,8 +156,8 @@ const Landing = () => {
       answer: "Most practices are up and running within 24-48 hours. Our onboarding team provides white-glove support to ensure a smooth transition, including data migration from your existing EHR system.",
     },
     {
-      question: "Is MedFlow HIPAA and GDPR compliant?",
-      answer: "Yes to both. MedFlow signs BAAs for HIPAA-covered US customers and Data Processing Agreements for GDPR in the EU. Data is encrypted with AES-256 at rest and TLS 1.3 in transit, access is enforced with Row Level Security and role-based permissions, and every PHI action is written to a hash-chained, tamper-evident audit log. We're SOC 2 Type II audited and never train AI models on your patient data.",
+      question: "Is docnotes.ai HIPAA and GDPR compliant?",
+      answer: "Yes to both. docnotes.ai signs BAAs for HIPAA-covered US customers and Data Processing Agreements for GDPR in the EU. Data is encrypted with AES-256 at rest and TLS 1.3 in transit, access is enforced with Row Level Security and role-based permissions, and every PHI action is written to a hash-chained, tamper-evident audit log. We're SOC 2 Type II audited and never train AI models on your patient data.",
     },
 
     {
@@ -173,8 +173,8 @@ const Landing = () => {
       answer: "Yes! We offer a 14-day free trial with full access to all Professional plan features. No credit card required to start. You can cancel anytime during the trial with no obligation.",
     },
     {
-      question: "Can I use MedFlow on mobile devices?",
-      answer: "MedFlow is fully responsive and works on any device. We also offer native iOS and Android apps for on-the-go access to patient records, scheduling, and secure messaging.",
+      question: "Can I use docnotes.ai on mobile devices?",
+      answer: "docnotes.ai is fully responsive and works on any device. We also offer native iOS and Android apps for on-the-go access to patient records, scheduling, and secure messaging.",
     },
   ];
 
@@ -188,7 +188,7 @@ const Landing = () => {
               <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-primary/60 flex items-center justify-center">
                 <Stethoscope className="w-6 h-6 text-primary-foreground" />
               </div>
-              <span className="text-xl font-bold text-foreground">MedFlow</span>
+              <span className="text-xl font-bold text-foreground">docnotes.ai</span>
             </div>
             <div className="hidden md:flex items-center gap-8">
               <a href="#features" className="text-muted-foreground hover:text-foreground transition-colors">Features</a>
@@ -468,7 +468,7 @@ const Landing = () => {
               Your patients' data, treated like it's ours
             </h2>
             <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
-              MedFlow is engineered from the ground up for regulated healthcare —
+              docnotes.ai is engineered from the ground up for regulated healthcare —
               HIPAA in the US, GDPR in the EU, and defense-in-depth everywhere.
             </p>
           </div>
@@ -555,7 +555,7 @@ const Landing = () => {
               Loved by Healthcare Professionals
             </h2>
             <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
-              Join thousands of providers who've transformed their practice with MedFlow.
+              Join thousands of providers who've transformed their practice with docnotes.ai.
             </p>
           </div>
           <div className="grid md:grid-cols-3 gap-8">
@@ -732,7 +732,7 @@ const Landing = () => {
                 <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-primary/60 flex items-center justify-center">
                   <Stethoscope className="w-6 h-6 text-primary-foreground" />
                 </div>
-                <span className="text-xl font-bold text-foreground">MedFlow</span>
+                <span className="text-xl font-bold text-foreground">docnotes.ai</span>
               </div>
               <p className="text-muted-foreground">
                 The modern EHR platform designed for the way you practice medicine.
@@ -768,7 +768,7 @@ const Landing = () => {
           </div>
           <div className="pt-8 border-t border-border flex flex-col md:flex-row items-center justify-between gap-4">
             <p className="text-muted-foreground text-sm">
-              © 2024 MedFlow. All rights reserved.
+              © 2024 docnotes.ai. All rights reserved.
             </p>
             <div className="flex items-center gap-4">
               <a href="#" className="text-muted-foreground hover:text-foreground transition-colors">
