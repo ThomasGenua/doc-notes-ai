@@ -3,7 +3,7 @@ import { DemoTour } from "@/components/landing/DemoTour";
 import { Link, useNavigate } from "react-router-dom";
 import { LanguageToggle } from "@/components/LanguageToggle";
 import { useLanguage } from "@/hooks/useLanguage";
-import logoUrl from "@/assets/docnotes-logo.png";
+import logoUrl from "@/assets/gptdoc-logo.png";
 import doctorTabletUrl from "@/assets/doctor-patient-tablet.png";
 import doctorConsultUrl from "@/assets/doctor-consult.png";
 
@@ -42,7 +42,7 @@ import { useDemoMode } from "@/hooks/useDemoMode";
 const Logo = ({ size = 40 }: { size?: number }) => (
   <img
     src={logoUrl}
-    alt="DocNotes logo"
+    alt="GPTDoc logo"
     width={size}
     height={size}
     className="rounded-xl"
@@ -71,7 +71,7 @@ const Landing = () => {
   ];
 
   const testimonials = [
-    { name: "Dr. Sarah Chen", role: language === "fr" ? "Médecine familiale" : "Family Medicine", image: "SC", quote: language === "fr" ? "DocNotes a réduit mon temps de documentation de 60 %. Enfin plus de temps pour mes patients." : "DocNotes reduced my documentation time by 60%. I finally have time for what matters - my patients.", rating: 5 },
+    { name: "Dr. Sarah Chen", role: language === "fr" ? "Médecine familiale" : "Family Medicine", image: "SC", quote: language === "fr" ? "GPTDoc a réduit mon temps de documentation de 60 %. Enfin plus de temps pour mes patients." : "GPTDoc reduced my documentation time by 60%. I finally have time for what matters - my patients.", rating: 5 },
     { name: "Dr. Michael Roberts", role: language === "fr" ? "Médecine interne" : "Internal Medicine", image: "MR", quote: language === "fr" ? "Les suggestions IA sont d'une précision remarquable. Comme avoir un brillant collègue à ses côtés." : "The AI suggestions are incredibly accurate. It's like having a brilliant colleague always by your side.", rating: 5 },
     { name: "Dr. Emily Thompson", role: language === "fr" ? "Pédiatrie" : "Pediatrics", image: "ET", quote: language === "fr" ? "Notre efficacité s'est améliorée de 40 % dès le premier mois." : "Our practice efficiency improved 40% in the first month. The patient portal alone is worth it.", rating: 5 },
   ];
@@ -94,20 +94,20 @@ const Landing = () => {
 
   const faqsEn = [
     { question: "How long does it take to get started?", answer: "Most practices are up and running within 24-48 hours. Our onboarding team provides white-glove support to ensure a smooth transition, including data migration from your existing EHR system." },
-    { question: "Is DocNotes HIPAA and GDPR compliant?", answer: "Yes to both. DocNotes signs BAAs for HIPAA-covered US customers and Data Processing Agreements for GDPR in the EU. Data is encrypted with AES-256 at rest and TLS 1.3 in transit, access is enforced with Row Level Security and role-based permissions, and every PHI action is written to a hash-chained, tamper-evident audit log." },
+    { question: "Is GPTDoc HIPAA and GDPR compliant?", answer: "Yes to both. GPTDoc signs BAAs for HIPAA-covered US customers and Data Processing Agreements for GDPR in the EU. Data is encrypted with AES-256 at rest and TLS 1.3 in transit, access is enforced with Row Level Security and role-based permissions, and every PHI action is written to a hash-chained, tamper-evident audit log." },
     { question: "Can I migrate data from my current EHR?", answer: "Yes. We support data migration from all major EHR systems including Epic, Cerner, Allscripts, and more. Our team handles the entire migration to ensure no data is lost." },
     { question: "What kind of support do you offer?", answer: "We offer email support on Free, priority support on Pro, and 24/7 dedicated support on Pro+." },
     { question: "Is there a free plan?", answer: "Yes. The Free tier lets you try core documentation and scheduling with a limited patient count. Upgrade to Pro or Pro+ anytime." },
-    { question: "Can I use DocNotes on mobile devices?", answer: "DocNotes is fully responsive and works on any device — phone, tablet, or desktop." },
+    { question: "Can I use GPTDoc on mobile devices?", answer: "GPTDoc is fully responsive and works on any device — phone, tablet, or desktop." },
   ];
 
   const faqsFr = [
     { question: "Combien de temps pour démarrer ?", answer: "La plupart des cabinets sont opérationnels en 24 à 48 heures. Notre équipe d'onboarding assure une transition fluide, migration des données comprise." },
-    { question: "DocNotes est-il conforme HIPAA et RGPD ?", answer: "Oui aux deux. Nous signons des BAA aux États-Unis et des accords de sous-traitance RGPD en Europe. Les données sont chiffrées en AES-256 au repos et TLS 1.3 en transit, avec RLS et journaux d'audit inviolables." },
+    { question: "GPTDoc est-il conforme HIPAA et RGPD ?", answer: "Oui aux deux. Nous signons des BAA aux États-Unis et des accords de sous-traitance RGPD en Europe. Les données sont chiffrées en AES-256 au repos et TLS 1.3 en transit, avec RLS et journaux d'audit inviolables." },
     { question: "Puis-je migrer depuis mon DME actuel ?", answer: "Oui — Epic, Cerner, Allscripts et bien d'autres. Notre équipe s'occupe de tout." },
     { question: "Quel support proposez-vous ?", answer: "Support par email en Gratuit, support prioritaire en Pro, support dédié 24/7 en Pro+." },
     { question: "Y a-t-il une offre gratuite ?", answer: "Oui, la formule Gratuite permet d'essayer la documentation et la planification avec un nombre limité de patients." },
-    { question: "DocNotes fonctionne-t-il sur mobile ?", answer: "Oui, entièrement responsive sur téléphone, tablette et ordinateur." },
+    { question: "GPTDoc fonctionne-t-il sur mobile ?", answer: "Oui, entièrement responsive sur téléphone, tablette et ordinateur." },
   ];
 
   const faqs = language === "fr" ? faqsFr : faqsEn;
@@ -159,7 +159,7 @@ const Landing = () => {
           <div className="flex items-center justify-between h-16">
             <Link to="/" className="flex items-center gap-2">
               <Logo size={36} />
-              <span className="text-xl font-bold text-foreground">DocNotes</span>
+              <span className="text-xl font-bold text-foreground">GPTDoc</span>
             </Link>
             <div className="hidden md:flex items-center gap-8">
               <a href="#features" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.features")}</a>
@@ -326,7 +326,7 @@ const Landing = () => {
             <div className="lg:col-span-2 flex justify-center">
               <img
                 src={doctorTabletUrl}
-                alt={language === "fr" ? "Médecin utilisant DocNotes sur tablette avec un patient" : "Doctor showing DocNotes on a tablet to a patient"}
+                alt={language === "fr" ? "Médecin utilisant GPTDoc sur tablette avec un patient" : "Doctor showing GPTDoc on a tablet to a patient"}
                 loading="lazy"
                 width={520}
                 height={520}
@@ -564,7 +564,7 @@ const Landing = () => {
             <div>
               <div className="flex items-center gap-2 mb-4">
                 <Logo size={36} />
-                <span className="text-xl font-bold text-foreground">DocNotes</span>
+                <span className="text-xl font-bold text-foreground">GPTDoc</span>
               </div>
               <p className="text-muted-foreground">{t("footer.tagline")}</p>
             </div>
@@ -595,7 +595,7 @@ const Landing = () => {
           </div>
           <div className="pt-8 border-t border-border flex flex-col md:flex-row items-center justify-between gap-4">
             <p className="text-muted-foreground text-sm">
-              © {new Date().getFullYear()} DocNotes. {t("footer.rights")}
+              © {new Date().getFullYear()} GPTDoc. {t("footer.rights")}
             </p>
             <LanguageToggle />
           </div>

@@ -19,7 +19,7 @@ const translations: Record<Language, Dict> = {
     "hero.title.1": "Less documentation,",
     "hero.title.2": "more patients",
     "hero.subtitle":
-      "DocNotes cuts doctor documentation time, keeps every patient organized in one place, and safely stores anonymized clinical data — HIPAA and GDPR compliant.",
+      "GPTDoc cuts doctor documentation time, keeps every patient organized in one place, and safely stores anonymized clinical data — HIPAA and GDPR compliant.",
     "hero.cta.trial": "Start Free Trial",
     "hero.cta.demo": "Try Live Demo",
     "hero.preview.note": "Interactive preview — click a step or press play. No signup required.",
@@ -37,14 +37,14 @@ const translations: Record<Language, Dict> = {
     "security.badge": "Safety & Compliance",
     "security.title": "Your patients' data, treated like it's ours",
     "security.subtitle":
-      "DocNotes is engineered from the ground up for regulated healthcare — HIPAA in the US, GDPR in the EU, and defense-in-depth everywhere.",
+      "GPTDoc is engineered from the ground up for regulated healthcare — HIPAA in the US, GDPR in the EU, and defense-in-depth everywhere.",
     "security.noai.title": "We don't train AI models on your patient data",
     "security.noai.body":
       "AI features run through zero-retention inference providers under BAA. Your PHI is never used to train foundation models, never shared with third parties, and never leaves your compliance perimeter without your explicit action.",
 
     "testimonials.title": "Loved by Healthcare Professionals",
     "testimonials.subtitle":
-      "Join thousands of providers who've transformed their practice with DocNotes.",
+      "Join thousands of providers who've transformed their practice with GPTDoc.",
 
     "pricing.title": "Simple, Transparent Pricing",
     "pricing.subtitle": "Start free, upgrade when you're ready. No hidden fees, no surprises.",
@@ -93,7 +93,7 @@ const translations: Record<Language, Dict> = {
     "hero.title.1": "Moins de paperasse,",
     "hero.title.2": "plus de patients",
     "hero.subtitle":
-      "DocNotes réduit le temps de documentation des médecins, organise chaque patient au même endroit et stocke en toute sécurité des données cliniques anonymisées — conforme HIPAA et RGPD.",
+      "GPTDoc réduit le temps de documentation des médecins, organise chaque patient au même endroit et stocke en toute sécurité des données cliniques anonymisées — conforme HIPAA et RGPD.",
     "hero.cta.trial": "Essai gratuit",
     "hero.cta.demo": "Démo interactive",
     "hero.preview.note": "Aperçu interactif — cliquez sur une étape ou lancez la lecture. Aucune inscription requise.",
@@ -111,14 +111,14 @@ const translations: Record<Language, Dict> = {
     "security.badge": "Sécurité et conformité",
     "security.title": "Les données de vos patients, traitées comme les nôtres",
     "security.subtitle":
-      "DocNotes est conçu pour le secteur médical réglementé — HIPAA aux États-Unis, RGPD en Europe, et défense en profondeur partout.",
+      "GPTDoc est conçu pour le secteur médical réglementé — HIPAA aux États-Unis, RGPD en Europe, et défense en profondeur partout.",
     "security.noai.title": "Nous n'entraînons pas de modèles d'IA sur vos données patient",
     "security.noai.body":
       "Les fonctions d'IA passent par des fournisseurs sans rétention sous BAA. Vos données de santé ne sont jamais utilisées pour entraîner des modèles ni partagées avec des tiers.",
 
     "testimonials.title": "Adopté par les professionnels de santé",
     "testimonials.subtitle":
-      "Rejoignez des milliers de professionnels qui ont transformé leur pratique avec DocNotes.",
+      "Rejoignez des milliers de professionnels qui ont transformé leur pratique avec GPTDoc.",
 
     "pricing.title": "Tarification simple et transparente",
     "pricing.subtitle": "Commencez gratuitement, évoluez à votre rythme. Aucun frais caché.",
@@ -166,14 +166,14 @@ const LanguageContext = createContext<LanguageContextValue | undefined>(undefine
 export const LanguageProvider = ({ children }: { children: ReactNode }) => {
   const [language, setLanguageState] = useState<Language>(() => {
     if (typeof window === "undefined") return "en";
-    const stored = window.localStorage.getItem("docnotes-lang");
+    const stored = window.localStorage.getItem("gptdoc-lang");
     if (stored === "en" || stored === "fr") return stored;
     return window.navigator.language?.toLowerCase().startsWith("fr") ? "fr" : "en";
   });
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      window.localStorage.setItem("docnotes-lang", language);
+      window.localStorage.setItem("gptdoc-lang", language);
       document.documentElement.lang = language;
     }
   }, [language]);
