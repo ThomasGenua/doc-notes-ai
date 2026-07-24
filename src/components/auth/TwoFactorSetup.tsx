@@ -108,12 +108,12 @@ export function TwoFactorSetup({ open, onOpenChange, onComplete }: TwoFactorSetu
   };
 
   const downloadBackupCodes = () => {
-    const text = `MedFlow 2FA Backup Codes\n${'='.repeat(30)}\n\nKeep these codes safe. Each code can only be used once.\n\n${backupCodes.join('\n')}\n\nGenerated: ${new Date().toISOString()}`;
+    const text = `docnotes.ai 2FA Backup Codes\n${'='.repeat(30)}\n\nKeep these codes safe. Each code can only be used once.\n\n${backupCodes.join('\n')}\n\nGenerated: ${new Date().toISOString()}`;
     const blob = new Blob([text], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'medflow-backup-codes.txt';
+    a.download = 'docnotes-backup-codes.txt';
     a.click();
     URL.revokeObjectURL(url);
     toast.success('Backup codes downloaded');

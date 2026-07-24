@@ -37,10 +37,10 @@ export default function Privacy() {
           </CardHeader>
           <CardContent className="prose prose-sm dark:prose-invert max-w-none">
             <p>
-              MedFlow ("we", "our", "us") is committed to protecting your privacy and the privacy of your patients. This Privacy Policy explains how we collect, use, disclose, and safeguard information when you use our healthcare platform.
+              docnotes.ai ("we", "our", "us") is committed to protecting your privacy and the privacy of your patients. This Privacy Policy explains how we collect, use, disclose, and safeguard information when you use our healthcare platform.
             </p>
             <p>
-              Please read this Privacy Policy carefully. By using MedFlow, you consent to the data practices described in this policy.
+              Please read this Privacy Policy carefully. By using docnotes.ai, you consent to the data practices described in this policy.
             </p>
           </CardContent>
         </Card>
@@ -63,7 +63,7 @@ export default function Privacy() {
             </ul>
 
             <h4>Protected Health Information (PHI)</h4>
-            <p>When you use MedFlow for patient care, you may enter:</p>
+            <p>When you use docnotes.ai for patient care, you may enter:</p>
             <ul>
               <li>Patient demographics and contact information</li>
               <li>Medical history, diagnoses, and treatment plans</li>
@@ -172,8 +172,8 @@ export default function Privacy() {
             </ul>
             <p>
               To exercise these rights, contact us at{' '}
-              <a href="mailto:privacy@medflow.com" className="text-primary hover:underline">
-                privacy@medflow.com
+              <a href="mailto:privacy@docnotes.ai" className="text-primary hover:underline">
+                privacy@docnotes.ai
               </a>
             </p>
           </CardContent>
@@ -189,7 +189,7 @@ export default function Privacy() {
           </CardHeader>
           <CardContent className="prose prose-sm dark:prose-invert max-w-none pt-4">
             <p>
-              As a healthcare technology platform, MedFlow operates in compliance with the HIPAA Privacy Rule. This includes:
+              As a healthcare technology platform, docnotes.ai operates in compliance with the HIPAA Privacy Rule. This includes:
             </p>
             <ul>
               <li>Minimum necessary access to PHI</li>
@@ -200,7 +200,7 @@ export default function Privacy() {
               <li>Employee training on privacy and security practices</li>
             </ul>
             <p>
-              Healthcare providers using MedFlow remain responsible for their own HIPAA compliance obligations, including obtaining appropriate patient authorizations.
+              Healthcare providers using docnotes.ai remain responsible for their own HIPAA compliance obligations, including obtaining appropriate patient authorizations.
             </p>
           </CardContent>
         </Card>
@@ -211,8 +211,8 @@ export default function Privacy() {
         <div className="text-center text-sm text-muted-foreground space-y-2">
           <p>
             Questions about privacy? Contact our Privacy Officer at{' '}
-            <a href="mailto:privacy@medflow.com" className="text-primary hover:underline">
-              privacy@medflow.com
+            <a href="mailto:privacy@docnotes.ai" className="text-primary hover:underline">
+              privacy@docnotes.ai
             </a>
           </p>
           <p>
