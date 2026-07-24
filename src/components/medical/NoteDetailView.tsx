@@ -703,6 +703,17 @@ ${formData.notes}`
                 </div>
               </div>
               <div className="flex items-center gap-2 flex-wrap">
+                {previousSoap !== null && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowDiffDialog(true)}
+                    className="gap-2"
+                  >
+                    <GitCompare className="w-4 h-4" />
+                    View diff
+                  </Button>
+                )}
                 <Button
                   variant="outline"
                   size="sm"
