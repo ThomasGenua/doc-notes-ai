@@ -5,7 +5,6 @@ import { LanguageToggle } from "@/components/LanguageToggle";
 import { useLanguage } from "@/hooks/useLanguage";
 import logoUrl from "@/assets/gptdoc-logo.png";
 import doctorTabletUrl from "@/assets/doctor-patient-tablet.png";
-import doctorConsultUrl from "@/assets/doctor-consult.png";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -65,9 +64,7 @@ const Landing = () => {
     { icon: FileText, title: language === "fr" ? "Notes cliniques intelligentes" : "Smart Clinical Notes", description: language === "fr" ? "Documentation IA qui s'écrit toute seule. Plus de temps pour vos patients." : "AI-powered documentation that writes itself. Spend more time with patients, less on paperwork." },
     { icon: Brain, title: language === "fr" ? "Diagnostic assisté par IA" : "AI Diagnostics", description: language === "fr" ? "Diagnostics différentiels, interactions médicamenteuses et suggestions de traitement." : "Get differential diagnoses, drug interactions, and treatment suggestions powered by medical AI." },
     { icon: Calendar, title: language === "fr" ? "Planning intelligent" : "Intelligent Scheduling", description: language === "fr" ? "Gestion de RDV avec rappels automatisés et liste d'attente optimisée." : "Smart appointment management with automated reminders and waitlist optimization." },
-    { icon: Shield, title: language === "fr" ? "Conforme HIPAA" : "HIPAA Compliant", description: language === "fr" ? "Sécurité de niveau entreprise avec journaux d'audit complets et RBAC." : "Enterprise-grade security with full audit trails and role-based access control." },
-    { icon: BarChart3, title: language === "fr" ? "Tableau de bord analytique" : "Analytics Dashboard", description: language === "fr" ? "Insights temps réel sur performance, résultats patients et revenus." : "Real-time insights into practice performance, patient outcomes, and revenue metrics." },
-    { icon: MessageSquare, title: language === "fr" ? "Portail patient" : "Patient Portal", description: language === "fr" ? "Messagerie sécurisée, résultats de labo et prise de RDV pour vos patients." : "Secure messaging, lab results, and appointment booking for your patients." },
+    { icon: ShieldCheck, title: language === "fr" ? "Sécurité & conformité" : "Safety & Compliance", description: language === "fr" ? "Conforme HIPAA et RGPD, chiffrement AES-256, RLS et journaux d'audit inviolables." : "HIPAA & GDPR compliant with AES-256 encryption, Row Level Security, and tamper-evident audit logs." },
   ];
 
   const testimonials = [
@@ -165,7 +162,6 @@ const Landing = () => {
               <a href="#features" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.features")}</a>
               <a href="#how-it-works" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.how")}</a>
               <a href="#pricing" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.pricing")}</a>
-              <a href="#security" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.security")}</a>
               <a href="#faq" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.faq")}</a>
             </div>
             <div className="hidden md:flex items-center gap-2">
@@ -200,7 +196,6 @@ const Landing = () => {
                 { href: "#features", label: t("nav.features") },
                 { href: "#how-it-works", label: t("nav.how") },
                 { href: "#pricing", label: t("nav.pricing") },
-                { href: "#security", label: t("nav.security") },
                 { href: "#faq", label: t("nav.faq") },
               ].map((l) => (
                 <a
@@ -376,68 +371,6 @@ const Landing = () => {
         </div>
       </section>
 
-      {/* Security & Compliance */}
-      <section id="security" className="py-20 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-7xl mx-auto">
-          <div className="grid lg:grid-cols-2 gap-12 items-center mb-12">
-            <div>
-              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 text-primary text-sm font-medium mb-4">
-                <ShieldCheck className="w-4 h-4" />
-                {t("security.badge")}
-              </div>
-              <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">{t("security.title")}</h2>
-              <p className="text-xl text-muted-foreground">{t("security.subtitle")}</p>
-            </div>
-            <div className="flex justify-center">
-              <img
-                src={doctorConsultUrl}
-                alt={language === "fr" ? "Médecin et patient consultant les données sur tablette" : "Doctor and patient reviewing data on a tablet"}
-                loading="lazy"
-                width={520}
-                height={520}
-                className="w-full max-w-md h-auto"
-              />
-            </div>
-          </div>
-
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6 mb-10">
-            {[
-              { icon: ShieldCheck, title: "HIPAA Compliant", body: "Signed BAAs, minimum-necessary access, break-glass logging, and an immutable, hash-chained audit trail on every PHI action." },
-              { icon: Shield, title: "GDPR Ready", body: "EU data residency options, Data Processing Agreements, plus one-click patient data export and right-to-erasure workflows." },
-              { icon: Lock, title: "Encryption everywhere", body: "AES-256 at rest, TLS 1.3 in transit, per-tenant key isolation, and field-level encryption for the most sensitive attributes." },
-              { icon: Users, title: "Role-based access", body: "Physician, nurse, front-desk, biller, and admin roles enforced at the database with Row Level Security — not just in the UI." },
-              { icon: FileText, title: "Full audit trail", body: "Every view, edit, export, and login is logged with actor, timestamp, and cryptographic chain — tamper-evident by design." },
-              { icon: Cloud, title: "Backups & resilience", body: "Point-in-time recovery, geo-redundant backups, and 99.9% uptime SLA. Disaster recovery tested quarterly." },
-            ].map((item, i) => (
-              <Card key={i} className="bg-card">
-                <CardContent className="p-6">
-                  <div className="w-11 h-11 rounded-xl bg-primary/10 flex items-center justify-center mb-4">
-                    <item.icon className="w-5 h-5 text-primary" />
-                  </div>
-                  <h3 className="font-semibold text-foreground mb-2">{item.title}</h3>
-                  <p className="text-sm text-muted-foreground leading-relaxed">{item.body}</p>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-
-          <div className="rounded-2xl border border-border bg-muted/20 p-6 sm:p-8">
-            <div className="grid md:grid-cols-2 gap-6 items-center">
-              <div>
-                <h3 className="text-xl font-semibold text-foreground mb-2">{t("security.noai.title")}</h3>
-                <p className="text-muted-foreground text-sm leading-relaxed">{t("security.noai.body")}</p>
-              </div>
-              <div className="flex flex-wrap gap-2 md:justify-end">
-                {["HIPAA", "GDPR", "SOC 2 Type II", "HITECH", "AES-256", "TLS 1.3", "Zero-retention AI"].map((tag) => (
-                  <span key={tag} className="px-3 py-1.5 rounded-full text-xs font-medium bg-background border border-border text-foreground">
-                    {tag}
-                  </span>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
 
       {/* Testimonials */}
       <section id="testimonials" className="py-20 px-4 sm:px-6 lg:px-8">
@@ -573,7 +506,6 @@ const Landing = () => {
               <ul className="space-y-2 text-muted-foreground">
                 <li><a href="#features" className="hover:text-foreground transition-colors">{t("nav.features")}</a></li>
                 <li><a href="#pricing" className="hover:text-foreground transition-colors">{t("nav.pricing")}</a></li>
-                <li><a href="#security" className="hover:text-foreground transition-colors">{t("nav.security")}</a></li>
               </ul>
             </div>
             <div>
@@ -588,8 +520,6 @@ const Landing = () => {
               <ul className="space-y-2 text-muted-foreground">
                 <li><Link to="/privacy" className="hover:text-foreground transition-colors">{t("footer.privacy")}</Link></li>
                 <li><Link to="/terms" className="hover:text-foreground transition-colors">{t("footer.terms")}</Link></li>
-                <li><a href="#security" className="hover:text-foreground transition-colors">{t("footer.hipaa")}</a></li>
-                <li><a href="#security" className="hover:text-foreground transition-colors">{t("footer.security")}</a></li>
               </ul>
             </div>
           </div>
