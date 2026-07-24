@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { HeroIllustration } from "@/assets/HeroIllustration";
+import { DemoTour } from "@/components/landing/DemoTour";
 import { Link, useNavigate } from "react-router-dom";
+
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -138,11 +139,12 @@ const Landing = () => {
   ];
 
   const trustBadges = [
-    { icon: ShieldCheck, label: "HIPAA Compliant", description: "Certified" },
-    { icon: Lock, label: "SOC 2 Type II", description: "Audited" },
-    { icon: Shield, label: "256-bit Encryption", description: "End-to-end" },
-    { icon: Cloud, label: "99.9% Uptime", description: "SLA Guaranteed" },
+    { icon: ShieldCheck, label: "HIPAA Compliant", description: "BAA available" },
+    { icon: Shield, label: "GDPR Ready", description: "EU data rights" },
+    { icon: Lock, label: "SOC 2 Type II", description: "Independently audited" },
+    { icon: Cloud, label: "AES-256 + TLS 1.3", description: "End-to-end encrypted" },
   ];
+
 
   const integrations = [
     "Epic", "Cerner", "Allscripts", "athenahealth", "eClinicalWorks", "NextGen"
@@ -154,9 +156,10 @@ const Landing = () => {
       answer: "Most practices are up and running within 24-48 hours. Our onboarding team provides white-glove support to ensure a smooth transition, including data migration from your existing EHR system.",
     },
     {
-      question: "Is MedFlow HIPAA compliant?",
-      answer: "Absolutely. MedFlow is fully HIPAA compliant and SOC 2 Type II certified. We use 256-bit encryption for all data at rest and in transit, and maintain comprehensive audit logs for all system access.",
+      question: "Is MedFlow HIPAA and GDPR compliant?",
+      answer: "Yes to both. MedFlow signs BAAs for HIPAA-covered US customers and Data Processing Agreements for GDPR in the EU. Data is encrypted with AES-256 at rest and TLS 1.3 in transit, access is enforced with Row Level Security and role-based permissions, and every PHI action is written to a hash-chained, tamper-evident audit log. We're SOC 2 Type II audited and never train AI models on your patient data.",
     },
+
     {
       question: "Can I migrate data from my current EHR?",
       answer: "Yes! We support data migration from all major EHR systems including Epic, Cerner, Allscripts, and more. Our team handles the entire migration process to ensure no data is lost.",
@@ -192,7 +195,9 @@ const Landing = () => {
               <a href="#how-it-works" className="text-muted-foreground hover:text-foreground transition-colors">How It Works</a>
               <a href="#testimonials" className="text-muted-foreground hover:text-foreground transition-colors">Testimonials</a>
               <a href="#pricing" className="text-muted-foreground hover:text-foreground transition-colors">Pricing</a>
+              <a href="#security" className="text-muted-foreground hover:text-foreground transition-colors">Security</a>
               <a href="#faq" className="text-muted-foreground hover:text-foreground transition-colors">FAQ</a>
+
             </div>
             <div className="hidden md:flex items-center gap-3">
               <Button variant="ghost" asChild>
@@ -326,15 +331,17 @@ const Landing = () => {
             </div>
           </div>
 
-          {/* Hero Illustration */}
-          <div className="mt-16 relative">
-            <div className="absolute inset-0 bg-gradient-to-t from-background via-transparent to-transparent z-10 pointer-events-none" />
-            <div className="rounded-2xl border border-border bg-card shadow-2xl overflow-hidden p-6 sm:p-10 flex items-center justify-center">
-              <HeroIllustration className="w-full max-w-3xl h-auto" />
-            </div>
+          {/* Live Demo Tour */}
+          <div className="mt-12 sm:mt-16 relative">
+            <div className="absolute -inset-4 bg-gradient-to-tr from-primary/10 via-transparent to-primary/10 blur-2xl -z-10" />
+            <DemoTour />
+            <p className="mt-4 text-center text-xs text-muted-foreground">
+              Interactive preview — click a step or press play. No signup required.
+            </p>
           </div>
         </div>
       </section>
+
 
       {/* Trust Badges Section */}
       <section className="py-12 px-4 sm:px-6 lg:px-8 border-y border-border bg-muted/20">
@@ -449,8 +456,99 @@ const Landing = () => {
         </div>
       </section>
 
+      {/* Security & Compliance Section */}
+      <section id="security" className="py-20 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto">
+          <div className="text-center mb-12">
+            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 text-primary text-sm font-medium mb-4">
+              <ShieldCheck className="w-4 h-4" />
+              Safety & Compliance
+            </div>
+            <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
+              Your patients' data, treated like it's ours
+            </h2>
+            <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
+              MedFlow is engineered from the ground up for regulated healthcare —
+              HIPAA in the US, GDPR in the EU, and defense-in-depth everywhere.
+            </p>
+          </div>
+
+          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6 mb-10">
+            {[
+              {
+                icon: ShieldCheck,
+                title: "HIPAA Compliant",
+                body: "Signed BAAs, minimum-necessary access, break-glass logging, and an immutable, hash-chained audit trail on every PHI action.",
+              },
+              {
+                icon: Shield,
+                title: "GDPR Ready",
+                body: "EU data residency options, Data Processing Agreements, plus one-click patient data export and right-to-erasure workflows.",
+              },
+              {
+                icon: Lock,
+                title: "Encryption everywhere",
+                body: "AES-256 at rest, TLS 1.3 in transit, per-tenant key isolation, and field-level encryption for the most sensitive attributes.",
+              },
+              {
+                icon: Users,
+                title: "Role-based access",
+                body: "Physician, nurse, front-desk, biller, and admin roles enforced at the database with Row Level Security — not just in the UI.",
+              },
+              {
+                icon: FileText,
+                title: "Full audit trail",
+                body: "Every view, edit, export, and login is logged with actor, timestamp, and cryptographic chain — tamper-evident by design.",
+              },
+              {
+                icon: Cloud,
+                title: "Backups & resilience",
+                body: "Point-in-time recovery, geo-redundant backups, and 99.9% uptime SLA. Disaster recovery tested quarterly.",
+              },
+            ].map((item, i) => (
+              <Card key={i} className="bg-card">
+                <CardContent className="p-6">
+                  <div className="w-11 h-11 rounded-xl bg-primary/10 flex items-center justify-center mb-4">
+                    <item.icon className="w-5 h-5 text-primary" />
+                  </div>
+                  <h3 className="font-semibold text-foreground mb-2">{item.title}</h3>
+                  <p className="text-sm text-muted-foreground leading-relaxed">{item.body}</p>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+
+          <div className="rounded-2xl border border-border bg-muted/20 p-6 sm:p-8">
+            <div className="grid md:grid-cols-2 gap-6 items-center">
+              <div>
+                <h3 className="text-xl font-semibold text-foreground mb-2">
+                  We don't train AI models on your patient data
+                </h3>
+                <p className="text-muted-foreground text-sm leading-relaxed">
+                  AI features run through zero-retention inference providers under
+                  BAA. Your PHI is never used to train foundation models, never
+                  shared with third parties, and never leaves your compliance
+                  perimeter without your explicit action.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 md:justify-end">
+                {["HIPAA", "GDPR", "SOC 2 Type II", "HITECH", "AES-256", "TLS 1.3", "Zero-retention AI"].map((t) => (
+                  <span
+                    key={t}
+                    className="px-3 py-1.5 rounded-full text-xs font-medium bg-background border border-border text-foreground"
+                  >
+                    {t}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Testimonials Section */}
       <section id="testimonials" className="py-20 px-4 sm:px-6 lg:px-8">
+
         <div className="max-w-7xl mx-auto">
           <div className="text-center mb-16">
             <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
