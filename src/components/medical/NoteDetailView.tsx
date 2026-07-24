@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList } from "lucide-react";
+import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare } from "lucide-react";
+import { SoapDiffDialog } from "./SoapDiffDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -114,6 +115,8 @@ export function NoteDetailView({
   const [regenerating, setRegenerating] = useState(false);
   const [showRejectDialog, setShowRejectDialog] = useState(false);
   const [rejectDraft, setRejectDraft] = useState("");
+  const [previousSoap, setPreviousSoap] = useState<string | null>(null);
+  const [showDiffDialog, setShowDiffDialog] = useState(false);
 
   // Fetch patient data for treatment suggestions
   useEffect(() => {
@@ -364,6 +367,7 @@ ${formData.notes}`
       return;
     }
     setRegenerating(true);
+    const priorSoap = formData.notes;
     try {
       const { data, error } = await supabase.functions.invoke('regenerate-soap-from-transcript', {
         body: {
@@ -375,13 +379,22 @@ ${formData.notes}`
       if (error) throw error;
       const soap = (data as any)?.soap;
       if (!soap) throw new Error('No SOAP note returned');
+      setPreviousSoap(priorSoap);
       setFormData((prev) => ({ ...prev, notes: soap, status: "pending_review", rejectionReason: "" }));
-      toast({ title: "SOAP regenerated", description: "Review the generated note before approving." });
+      setShowDiffDialog(true);
+      toast({ title: "SOAP regenerated", description: "Review the diff before approving." });
     } catch (e: any) {
       toast({ title: "Regeneration failed", description: e?.message || "Unknown error", variant: "destructive" });
     } finally {
       setRegenerating(false);
     }
+  };
+
+  const handleRevertSoap = () => {
+    if (previousSoap === null) return;
+    setFormData((prev) => ({ ...prev, notes: previousSoap }));
+    setShowDiffDialog(false);
+    toast({ title: "Reverted", description: "Restored the previous SOAP note." });
   };
 
   const handleApprove = () => {
@@ -690,6 +703,17 @@ ${formData.notes}`
                 </div>
               </div>
               <div className="flex items-center gap-2 flex-wrap">
+                {previousSoap !== null && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowDiffDialog(true)}
+                    className="gap-2"
+                  >
+                    <GitCompare className="w-4 h-4" />
+                    View diff
+                  </Button>
+                )}
                 <Button
                   variant="outline"
                   size="sm"
@@ -760,6 +784,16 @@ ${formData.notes}`
               </div>
             </DialogContent>
           </Dialog>
+
+          <SoapDiffDialog
+            open={showDiffDialog}
+            onOpenChange={setShowDiffDialog}
+            previous={previousSoap || ""}
+            next={formData.notes}
+            onKeepNew={() => setShowDiffDialog(false)}
+            onRevert={handleRevertSoap}
+          />
+
 
           {/* Clinical Notes Card */}
           <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
