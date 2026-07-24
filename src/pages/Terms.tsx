@@ -1,170 +1,122 @@
-import { Link } from 'react-router-dom';
-import { ArrowLeft, FileText, Shield, Scale, AlertTriangle, XCircle } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
+import { Link } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { ArrowLeft } from "lucide-react";
+import { useLanguage } from "@/hooks/useLanguage";
+import { LanguageToggle } from "@/components/LanguageToggle";
 
-export default function Terms() {
-  const lastUpdated = 'January 31, 2026';
+const Terms = () => {
+  const { language } = useLanguage();
+  const isFr = language === "fr";
 
   return (
     <div className="min-h-screen bg-background">
-      {/* Header */}
-      <div className="border-b border-border bg-card/50 sticky top-0 z-10 backdrop-blur-sm">
-        <div className="max-w-4xl mx-auto px-4 py-4 flex items-center gap-4">
-          <Link to="/auth">
-            <Button variant="ghost" size="sm">
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              Back
-            </Button>
-          </Link>
-          <div>
-            <h1 className="text-lg font-semibold text-foreground">Terms of Service</h1>
-            <p className="text-xs text-muted-foreground">Last updated: {lastUpdated}</p>
-          </div>
+      <nav className="border-b border-border bg-background/80 backdrop-blur">
+        <div className="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
+          <Button variant="ghost" size="sm" asChild>
+            <Link to="/"><ArrowLeft className="w-4 h-4 mr-2" />{isFr ? "Retour" : "Back"}</Link>
+          </Button>
+          <LanguageToggle />
         </div>
-      </div>
+      </nav>
 
-      {/* Content */}
-      <div className="max-w-4xl mx-auto px-4 py-8 space-y-8">
-        {/* Introduction */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <FileText className="w-5 h-5 text-primary" />
-              Agreement to Terms
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="prose prose-sm dark:prose-invert max-w-none">
-            <p>
-              Welcome to docnotes.ai ("Company", "we", "our", "us"). These Terms of Service ("Terms") govern your access to and use of the docnotes.ai platform, including our website, mobile applications, and related services (collectively, the "Service").
-            </p>
-            <p>
-              By accessing or using our Service, you agree to be bound by these Terms. If you disagree with any part of these Terms, you may not access the Service.
-            </p>
-            <p className="font-medium text-foreground">
-              docnotes.ai is designed for licensed healthcare professionals. By using this Service, you represent and warrant that you are a licensed healthcare provider authorized to practice in your jurisdiction.
-            </p>
-          </CardContent>
-        </Card>
+      <article className="max-w-3xl mx-auto px-4 py-12 prose prose-invert prose-headings:text-foreground prose-p:text-muted-foreground prose-li:text-muted-foreground prose-strong:text-foreground">
+        <h1>{isFr ? "Conditions d'utilisation" : "Terms of Service"}</h1>
+        <p className="text-sm text-muted-foreground">
+          {isFr ? "Dernière mise à jour :" : "Last updated:"} {new Date().toLocaleDateString(isFr ? "fr-FR" : "en-US", { year: "numeric", month: "long", day: "numeric" })}
+        </p>
 
-        {/* HIPAA Compliance */}
-        <Card className="border-primary/50">
-          <CardHeader className="bg-primary/5">
-            <CardTitle className="flex items-center gap-2 text-primary">
-              <Shield className="w-5 h-5" />
-              HIPAA Compliance Notice
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="prose prose-sm dark:prose-invert max-w-none pt-4">
-            <p>
-              docnotes.ai is committed to compliance with the Health Insurance Portability and Accountability Act of 1996 (HIPAA) and its implementing regulations. As a healthcare technology platform, we understand the critical importance of protecting patient health information.
-            </p>
+        {isFr ? (
+          <>
+            <p>Bienvenue sur DocNotes. En utilisant notre service, vous acceptez les présentes conditions. Veuillez les lire attentivement.</p>
+
+            <h2>1. Acceptation</h2>
+            <p>En créant un compte ou en utilisant DocNotes, vous acceptez d'être lié par ces conditions ainsi que par notre Politique de confidentialité.</p>
+
+            <h2>2. Description du service</h2>
+            <p>DocNotes est une plateforme SaaS de gestion de dossiers médicaux électroniques (DME) destinée aux professionnels de santé, incluant documentation clinique assistée par IA, planification, portail patient et outils de conformité.</p>
+
+            <h2>3. Comptes et responsabilité</h2>
             <ul>
-              <li><strong>Business Associate Agreement (BAA):</strong> Healthcare providers using docnotes.ai for patient data must execute a Business Associate Agreement with us.</li>
-              <li><strong>Data Encryption:</strong> All Protected Health Information (PHI) is encrypted in transit and at rest using industry-standard encryption protocols.</li>
-              <li><strong>Access Controls:</strong> We implement role-based access controls and audit logging for all PHI access.</li>
-              <li><strong>Breach Notification:</strong> In the event of a security breach affecting PHI, we will notify affected parties in accordance with HIPAA requirements.</li>
+              <li>Vous êtes responsable de la confidentialité de vos identifiants.</li>
+              <li>Vous devez être un professionnel de santé autorisé ou agir sous la supervision d'un professionnel autorisé.</li>
+              <li>Vous êtes responsable de l'exactitude des données saisies.</li>
             </ul>
-            <p>
-              You are responsible for using the Service in compliance with HIPAA and other applicable healthcare regulations in your jurisdiction.
-            </p>
-          </CardContent>
-        </Card>
 
-        {/* User Responsibilities */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Scale className="w-5 h-5 text-primary" />
-              User Responsibilities
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="prose prose-sm dark:prose-invert max-w-none">
-            <p>As a user of docnotes.ai, you agree to:</p>
+            <h2>4. Non-substitution au jugement médical</h2>
+            <p>DocNotes fournit des outils d'aide à la décision. Les suggestions IA (diagnostic différentiel, interactions, doses) sont informatives et <strong>ne remplacent pas</strong> le jugement clinique du médecin. Toute décision de traitement relève de la responsabilité du prescripteur.</p>
+
+            <h2>5. Facturation et remboursements</h2>
+            <p>Les abonnements sont facturés mensuellement. Vous pouvez annuler à tout moment. Aucun remboursement au prorata sauf mention légale.</p>
+
+            <h2>6. Utilisation acceptable</h2>
             <ul>
-              <li><strong>Maintain Credentials:</strong> Keep your login credentials confidential and not share your account with others.</li>
-              <li><strong>Accurate Information:</strong> Provide accurate, current, and complete information during registration and in all clinical documentation.</li>
-              <li><strong>Professional Use:</strong> Use the Service only for legitimate healthcare purposes within the scope of your professional license.</li>
-              <li><strong>Patient Consent:</strong> Obtain appropriate patient consent before entering their information into the system.</li>
-              <li><strong>Security:</strong> Report any suspected security breaches or unauthorized access immediately.</li>
-              <li><strong>Compliance:</strong> Comply with all applicable laws, regulations, and professional standards in your use of the Service.</li>
+              <li>Interdit : téléverser des données pour lesquelles vous n'avez pas de base légale ou de consentement.</li>
+              <li>Interdit : tenter de compromettre la sécurité, revendre le service, ou l'utiliser à des fins illicites.</li>
             </ul>
-            <p>
-              You are solely responsible for the clinical decisions you make using information from the Service. docnotes.ai provides tools to assist healthcare professionals but does not replace professional medical judgment.
-            </p>
-          </CardContent>
-        </Card>
 
-        {/* Limitation of Liability */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5 text-yellow-500" />
-              Limitation of Liability
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="prose prose-sm dark:prose-invert max-w-none">
-            <p className="font-medium">
-              THE SERVICE IS PROVIDED "AS IS" AND "AS AVAILABLE" WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED.
-            </p>
-            <p>
-              To the maximum extent permitted by applicable law, docnotes.ai shall not be liable for:
-            </p>
+            <h2>7. Propriété intellectuelle</h2>
+            <p>Vous conservez la propriété de vos données. DocNotes conserve tous les droits sur la plateforme, le code et les modèles.</p>
+
+            <h2>8. Résiliation</h2>
+            <p>Nous pouvons suspendre ou résilier votre compte en cas de violation matérielle de ces conditions. À la résiliation, vous pouvez exporter vos données pendant 30 jours.</p>
+
+            <h2>9. Limitation de responsabilité</h2>
+            <p>Dans la mesure permise par la loi, notre responsabilité est limitée aux montants payés au cours des 12 mois précédents.</p>
+
+            <h2>10. Loi applicable</h2>
+            <p>Ces conditions sont régies par les lois de l'État du Delaware, États-Unis, sans préjudice des droits impératifs des consommateurs européens.</p>
+
+            <h2>11. Contact</h2>
+            <p><strong>legal@docnotes.ai</strong></p>
+          </>
+        ) : (
+          <>
+            <p>Welcome to DocNotes. By using our service, you agree to these Terms. Please read them carefully.</p>
+
+            <h2>1. Acceptance</h2>
+            <p>By creating an account or using DocNotes, you agree to be bound by these Terms and our Privacy Policy.</p>
+
+            <h2>2. Service description</h2>
+            <p>DocNotes is a SaaS Electronic Health Record (EHR) platform for healthcare professionals, providing AI-assisted clinical documentation, scheduling, patient portal, and compliance tooling.</p>
+
+            <h2>3. Accounts and responsibility</h2>
             <ul>
-              <li>Any indirect, incidental, special, consequential, or punitive damages</li>
-              <li>Loss of profits, data, use, goodwill, or other intangible losses</li>
-              <li>Clinical outcomes resulting from use of the Service</li>
-              <li>Errors or omissions in any content or information provided through the Service</li>
-              <li>Unauthorized access to or alteration of your data</li>
+              <li>You are responsible for maintaining the confidentiality of your credentials.</li>
+              <li>You must be a licensed healthcare professional or operate under one's supervision.</li>
+              <li>You are responsible for the accuracy of the data you enter.</li>
             </ul>
-            <p>
-              <strong>Medical Disclaimer:</strong> docnotes.ai is a clinical workflow tool and does not provide medical advice. All clinical suggestions, drug information, and diagnostic tools are for informational purposes only. Healthcare providers must exercise independent clinical judgment in all patient care decisions.
-            </p>
-          </CardContent>
-        </Card>
 
-        {/* Termination */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <XCircle className="w-5 h-5 text-destructive" />
-              Termination
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="prose prose-sm dark:prose-invert max-w-none">
-            <p>
-              We may terminate or suspend your account and access to the Service immediately, without prior notice or liability, for any reason, including but not limited to:
-            </p>
+            <h2>4. No substitute for clinical judgment</h2>
+            <p>DocNotes provides decision-support tools. AI suggestions (differential diagnoses, drug interactions, dosing) are informational and <strong>do not replace</strong> the professional judgment of the physician. All treatment decisions remain the prescriber's responsibility.</p>
+
+            <h2>5. Billing and refunds</h2>
+            <p>Subscriptions are billed monthly. You may cancel at any time. No prorated refunds unless required by law.</p>
+
+            <h2>6. Acceptable use</h2>
             <ul>
-              <li>Breach of these Terms</li>
-              <li>Suspected fraudulent, abusive, or illegal activity</li>
-              <li>Request by law enforcement or government agencies</li>
-              <li>Discontinuation of the Service</li>
+              <li>Prohibited: uploading data for which you have no legal basis or consent.</li>
+              <li>Prohibited: attempting to compromise security, reselling the service, or unlawful use.</li>
             </ul>
-            <p>
-              Upon termination, your right to use the Service will cease immediately. You may request export of your data in accordance with our data retention policies and applicable law.
-            </p>
-          </CardContent>
-        </Card>
 
-        <Separator />
+            <h2>7. Intellectual property</h2>
+            <p>You retain ownership of your data. DocNotes retains all rights in the platform, code, and models.</p>
 
-        {/* Contact */}
-        <div className="text-center text-sm text-muted-foreground space-y-2">
-          <p>
-            Questions about these Terms? Contact us at{' '}
-            <a href="mailto:legal@docnotes.ai" className="text-primary hover:underline">
-              legal@docnotes.ai
-            </a>
-          </p>
-          <p>
-            <Link to="/privacy" className="text-primary hover:underline">
-              View Privacy Policy
-            </Link>
-          </p>
-        </div>
-      </div>
+            <h2>8. Termination</h2>
+            <p>We may suspend or terminate your account for material breach of these Terms. Upon termination, you may export your data for 30 days.</p>
+
+            <h2>9. Limitation of liability</h2>
+            <p>To the maximum extent permitted by law, our aggregate liability is limited to amounts paid in the preceding 12 months.</p>
+
+            <h2>10. Governing law</h2>
+            <p>These Terms are governed by the laws of the State of Delaware, USA, without prejudice to mandatory consumer rights in the EU.</p>
+
+            <h2>11. Contact</h2>
+            <p><strong>legal@docnotes.ai</strong></p>
+          </>
+        )}
+      </article>
     </div>
   );
-}
+};
+
+export default Terms;
