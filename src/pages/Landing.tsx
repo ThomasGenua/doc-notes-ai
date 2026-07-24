@@ -65,9 +65,7 @@ const Landing = () => {
     { icon: FileText, title: language === "fr" ? "Notes cliniques intelligentes" : "Smart Clinical Notes", description: language === "fr" ? "Documentation IA qui s'écrit toute seule. Plus de temps pour vos patients." : "AI-powered documentation that writes itself. Spend more time with patients, less on paperwork." },
     { icon: Brain, title: language === "fr" ? "Diagnostic assisté par IA" : "AI Diagnostics", description: language === "fr" ? "Diagnostics différentiels, interactions médicamenteuses et suggestions de traitement." : "Get differential diagnoses, drug interactions, and treatment suggestions powered by medical AI." },
     { icon: Calendar, title: language === "fr" ? "Planning intelligent" : "Intelligent Scheduling", description: language === "fr" ? "Gestion de RDV avec rappels automatisés et liste d'attente optimisée." : "Smart appointment management with automated reminders and waitlist optimization." },
-    { icon: Shield, title: language === "fr" ? "Conforme HIPAA" : "HIPAA Compliant", description: language === "fr" ? "Sécurité de niveau entreprise avec journaux d'audit complets et RBAC." : "Enterprise-grade security with full audit trails and role-based access control." },
-    { icon: BarChart3, title: language === "fr" ? "Tableau de bord analytique" : "Analytics Dashboard", description: language === "fr" ? "Insights temps réel sur performance, résultats patients et revenus." : "Real-time insights into practice performance, patient outcomes, and revenue metrics." },
-    { icon: MessageSquare, title: language === "fr" ? "Portail patient" : "Patient Portal", description: language === "fr" ? "Messagerie sécurisée, résultats de labo et prise de RDV pour vos patients." : "Secure messaging, lab results, and appointment booking for your patients." },
+    { icon: ShieldCheck, title: language === "fr" ? "Sécurité & conformité" : "Safety & Compliance", description: language === "fr" ? "Conforme HIPAA et RGPD, chiffrement AES-256, RLS et journaux d'audit inviolables." : "HIPAA & GDPR compliant with AES-256 encryption, Row Level Security, and tamper-evident audit logs." },
   ];
 
   const testimonials = [
