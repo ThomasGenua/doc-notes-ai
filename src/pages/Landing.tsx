@@ -305,12 +305,11 @@ const Landing = () => {
               Trusted by 10,000+ Healthcare Providers
             </div>
             <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold text-foreground leading-tight mb-6">
-              The Future of
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary to-primary/60"> Medical Practice </span>
-              Management
+              Less documentation,
+              <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary to-primary/60"> more patients </span>
             </h1>
             <p className="text-xl text-muted-foreground mb-8 max-w-2xl mx-auto">
-              AI-powered EHR that automates documentation, enhances diagnoses, and gives you back time for what matters most — your patients.
+              docnotes.ai cuts doctor documentation time, keeps every patient organized in one place, and safely stores anonymized clinical data — HIPAA and GDPR compliant.
             </p>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
               <Button size="lg" className="text-lg px-8 py-6 bg-primary hover:bg-primary/90" asChild>
