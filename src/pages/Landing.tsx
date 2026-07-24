@@ -5,7 +5,6 @@ import { LanguageToggle } from "@/components/LanguageToggle";
 import { useLanguage } from "@/hooks/useLanguage";
 import logoUrl from "@/assets/gptdoc-logo.png";
 import doctorTabletUrl from "@/assets/doctor-patient-tablet.png";
-import doctorConsultUrl from "@/assets/doctor-consult.png";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -163,7 +162,6 @@ const Landing = () => {
               <a href="#features" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.features")}</a>
               <a href="#how-it-works" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.how")}</a>
               <a href="#pricing" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.pricing")}</a>
-              <a href="#security" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.security")}</a>
               <a href="#faq" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.faq")}</a>
             </div>
             <div className="hidden md:flex items-center gap-2">
@@ -198,7 +196,6 @@ const Landing = () => {
                 { href: "#features", label: t("nav.features") },
                 { href: "#how-it-works", label: t("nav.how") },
                 { href: "#pricing", label: t("nav.pricing") },
-                { href: "#security", label: t("nav.security") },
                 { href: "#faq", label: t("nav.faq") },
               ].map((l) => (
                 <a
@@ -509,7 +506,6 @@ const Landing = () => {
               <ul className="space-y-2 text-muted-foreground">
                 <li><a href="#features" className="hover:text-foreground transition-colors">{t("nav.features")}</a></li>
                 <li><a href="#pricing" className="hover:text-foreground transition-colors">{t("nav.pricing")}</a></li>
-                <li><a href="#security" className="hover:text-foreground transition-colors">{t("nav.security")}</a></li>
               </ul>
             </div>
             <div>
@@ -524,8 +520,6 @@ const Landing = () => {
               <ul className="space-y-2 text-muted-foreground">
                 <li><Link to="/privacy" className="hover:text-foreground transition-colors">{t("footer.privacy")}</Link></li>
                 <li><Link to="/terms" className="hover:text-foreground transition-colors">{t("footer.terms")}</Link></li>
-                <li><a href="#security" className="hover:text-foreground transition-colors">{t("footer.hipaa")}</a></li>
-                <li><a href="#security" className="hover:text-foreground transition-colors">{t("footer.security")}</a></li>
               </ul>
             </div>
           </div>
