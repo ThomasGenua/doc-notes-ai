@@ -785,6 +785,16 @@ ${formData.notes}`
             </DialogContent>
           </Dialog>
 
+          <SoapDiffDialog
+            open={showDiffDialog}
+            onOpenChange={setShowDiffDialog}
+            previous={previousSoap || ""}
+            next={formData.notes}
+            onKeepNew={() => setShowDiffDialog(false)}
+            onRevert={handleRevertSoap}
+          />
+
+
           {/* Clinical Notes Card */}
           <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
             <div className="flex items-center justify-between mb-2">
