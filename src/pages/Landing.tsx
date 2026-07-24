@@ -139,11 +139,12 @@ const Landing = () => {
   ];
 
   const trustBadges = [
-    { icon: ShieldCheck, label: "HIPAA Compliant", description: "Certified" },
-    { icon: Lock, label: "SOC 2 Type II", description: "Audited" },
-    { icon: Shield, label: "256-bit Encryption", description: "End-to-end" },
-    { icon: Cloud, label: "99.9% Uptime", description: "SLA Guaranteed" },
+    { icon: ShieldCheck, label: "HIPAA Compliant", description: "BAA available" },
+    { icon: Shield, label: "GDPR Ready", description: "EU data rights" },
+    { icon: Lock, label: "SOC 2 Type II", description: "Independently audited" },
+    { icon: Cloud, label: "AES-256 + TLS 1.3", description: "End-to-end encrypted" },
   ];
+
 
   const integrations = [
     "Epic", "Cerner", "Allscripts", "athenahealth", "eClinicalWorks", "NextGen"
