@@ -367,6 +367,7 @@ ${formData.notes}`
       return;
     }
     setRegenerating(true);
+    const priorSoap = formData.notes;
     try {
       const { data, error } = await supabase.functions.invoke('regenerate-soap-from-transcript', {
         body: {
@@ -378,13 +379,22 @@ ${formData.notes}`
       if (error) throw error;
       const soap = (data as any)?.soap;
       if (!soap) throw new Error('No SOAP note returned');
+      setPreviousSoap(priorSoap);
       setFormData((prev) => ({ ...prev, notes: soap, status: "pending_review", rejectionReason: "" }));
-      toast({ title: "SOAP regenerated", description: "Review the generated note before approving." });
+      setShowDiffDialog(true);
+      toast({ title: "SOAP regenerated", description: "Review the diff before approving." });
     } catch (e: any) {
       toast({ title: "Regeneration failed", description: e?.message || "Unknown error", variant: "destructive" });
     } finally {
       setRegenerating(false);
     }
+  };
+
+  const handleRevertSoap = () => {
+    if (previousSoap === null) return;
+    setFormData((prev) => ({ ...prev, notes: previousSoap }));
+    setShowDiffDialog(false);
+    toast({ title: "Reverted", description: "Restored the previous SOAP note." });
   };
 
   const handleApprove = () => {
