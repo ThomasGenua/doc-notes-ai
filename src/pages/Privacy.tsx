@@ -1,227 +1,111 @@
-import { Link } from 'react-router-dom';
-import { ArrowLeft, Eye, Database, Share2, Clock, UserCheck, Shield, Lock } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
+import { Link } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { ArrowLeft } from "lucide-react";
+import { useLanguage } from "@/hooks/useLanguage";
+import { LanguageToggle } from "@/components/LanguageToggle";
 
-export default function Privacy() {
-  const lastUpdated = 'January 31, 2026';
+const Privacy = () => {
+  const { language } = useLanguage();
+  const isFr = language === "fr";
 
   return (
     <div className="min-h-screen bg-background">
-      {/* Header */}
-      <div className="border-b border-border bg-card/50 sticky top-0 z-10 backdrop-blur-sm">
-        <div className="max-w-4xl mx-auto px-4 py-4 flex items-center gap-4">
-          <Link to="/auth">
-            <Button variant="ghost" size="sm">
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              Back
-            </Button>
-          </Link>
-          <div>
-            <h1 className="text-lg font-semibold text-foreground">Privacy Policy</h1>
-            <p className="text-xs text-muted-foreground">Last updated: {lastUpdated}</p>
-          </div>
+      <nav className="border-b border-border bg-background/80 backdrop-blur">
+        <div className="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
+          <Button variant="ghost" size="sm" asChild>
+            <Link to="/"><ArrowLeft className="w-4 h-4 mr-2" />{isFr ? "Retour" : "Back"}</Link>
+          </Button>
+          <LanguageToggle />
         </div>
-      </div>
+      </nav>
 
-      {/* Content */}
-      <div className="max-w-4xl mx-auto px-4 py-8 space-y-8">
-        {/* Introduction */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Eye className="w-5 h-5 text-primary" />
-              Introduction
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="prose prose-sm dark:prose-invert max-w-none">
-            <p>
-              docnotes.ai ("we", "our", "us") is committed to protecting your privacy and the privacy of your patients. This Privacy Policy explains how we collect, use, disclose, and safeguard information when you use our healthcare platform.
-            </p>
-            <p>
-              Please read this Privacy Policy carefully. By using docnotes.ai, you consent to the data practices described in this policy.
-            </p>
-          </CardContent>
-        </Card>
+      <article className="max-w-3xl mx-auto px-4 py-12 prose prose-invert prose-headings:text-foreground prose-p:text-muted-foreground prose-li:text-muted-foreground prose-strong:text-foreground">
+        <h1>{isFr ? "Politique de confidentialité" : "Privacy Policy"}</h1>
+        <p className="text-sm text-muted-foreground">
+          {isFr ? "Dernière mise à jour :" : "Last updated:"} {new Date().toLocaleDateString(isFr ? "fr-FR" : "en-US", { year: "numeric", month: "long", day: "numeric" })}
+        </p>
 
-        {/* Data Collection */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Database className="w-5 h-5 text-primary" />
-              Information We Collect
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="prose prose-sm dark:prose-invert max-w-none">
-            <h4>Personal Information</h4>
-            <p>We collect information you provide directly to us, including:</p>
+        {isFr ? (
+          <>
+            <p>DocNotes ("nous", "notre") s'engage à protéger la confidentialité et la sécurité des informations de santé protégées (PHI) et des données personnelles que vous et vos patients nous confiez. Cette politique décrit comment nous collectons, utilisons, stockons et protégeons vos données.</p>
+
+            <h2>1. Données que nous collectons</h2>
             <ul>
-              <li><strong>Account Information:</strong> Name, email address, professional credentials, license number, and practice information</li>
-              <li><strong>Authentication Data:</strong> Password (encrypted), two-factor authentication tokens, and session information</li>
-              <li><strong>Profile Information:</strong> Specialty, practice location, and preferences</li>
+              <li><strong>Données de compte :</strong> nom, email, numéro NPI, spécialité, informations de facturation.</li>
+              <li><strong>Données cliniques (PHI) :</strong> dossiers patients, notes, transcriptions, résultats de laboratoire, prescriptions.</li>
+              <li><strong>Données d'utilisation :</strong> journaux d'accès, adresses IP, appareil et navigateur, à des fins de sécurité et d'audit.</li>
             </ul>
 
-            <h4>Protected Health Information (PHI)</h4>
-            <p>When you use docnotes.ai for patient care, you may enter:</p>
+            <h2>2. Comment nous utilisons vos données</h2>
             <ul>
-              <li>Patient demographics and contact information</li>
-              <li>Medical history, diagnoses, and treatment plans</li>
-              <li>Lab results, prescriptions, and clinical notes</li>
-              <li>Appointment and billing information</li>
+              <li>Fournir et améliorer le service DocNotes.</li>
+              <li>Assurer la sécurité, la détection des fraudes et la conformité réglementaire.</li>
+              <li>Fournir un support client.</li>
+            </ul>
+            <p>Nous <strong>n'entraînons jamais</strong> de modèles d'IA sur vos données patient. Les fonctions d'IA sont exécutées via des fournisseurs sans rétention, sous accord de traitement des données (BAA / DPA).</p>
+
+            <h2>3. Base légale (RGPD)</h2>
+            <p>Nous traitons les données personnelles sur les bases légales suivantes : exécution du contrat, obligations légales, intérêts légitimes (sécurité), et consentement lorsque requis.</p>
+
+            <h2>4. Conformité HIPAA</h2>
+            <p>Pour les clients américains couverts par HIPAA, DocNotes agit en tant qu'associé commercial (Business Associate) et signe un accord d'associé commercial (BAA). Toutes les PHI sont chiffrées au repos (AES-256) et en transit (TLS 1.3), avec RLS et journaux d'audit inviolables.</p>
+
+            <h2>5. Sous-traitants</h2>
+            <p>Nous utilisons des sous-traitants de confiance pour l'hébergement (Supabase / AWS), l'analyse et l'IA. Tous les sous-traitants sont liés par des accords de confidentialité et de traitement des données.</p>
+
+            <h2>6. Vos droits</h2>
+            <p>Vous disposez des droits d'accès, de rectification, d'effacement, de portabilité et d'opposition. Contactez privacy@docnotes.ai pour exercer ces droits.</p>
+
+            <h2>7. Conservation</h2>
+            <p>Les PHI sont conservées conformément aux exigences légales applicables (généralement 6 à 10 ans). Les données de compte sont supprimées 90 jours après la clôture du compte.</p>
+
+            <h2>8. Contact</h2>
+            <p>Pour toute question : <strong>privacy@docnotes.ai</strong></p>
+          </>
+        ) : (
+          <>
+            <p>DocNotes ("we", "our") is committed to protecting the privacy and security of the Protected Health Information (PHI) and personal data you and your patients entrust to us. This Policy explains what we collect, how we use it, how we store it, and how we protect it.</p>
+
+            <h2>1. Information we collect</h2>
+            <ul>
+              <li><strong>Account data:</strong> name, email, NPI number, specialty, billing information.</li>
+              <li><strong>Clinical data (PHI):</strong> patient records, notes, transcripts, lab results, prescriptions.</li>
+              <li><strong>Usage data:</strong> access logs, IP addresses, device and browser metadata for security and audit purposes.</li>
             </ul>
 
-            <h4>Automatically Collected Information</h4>
+            <h2>2. How we use your information</h2>
             <ul>
-              <li>Device and browser information</li>
-              <li>IP address and location data</li>
-              <li>Usage patterns and feature interactions</li>
-              <li>Audit logs for security and compliance</li>
+              <li>To provide and improve the DocNotes service.</li>
+              <li>To ensure security, fraud detection, and regulatory compliance.</li>
+              <li>To provide customer support.</li>
             </ul>
-          </CardContent>
-        </Card>
+            <p>We <strong>never</strong> train AI models on your patient data. AI features run through zero-retention providers operating under a Business Associate Agreement (BAA) or Data Processing Agreement (DPA).</p>
 
-        {/* How We Use Data */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Lock className="w-5 h-5 text-primary" />
-              How We Use Your Information
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="prose prose-sm dark:prose-invert max-w-none">
-            <p>We use the information we collect to:</p>
-            <ul>
-              <li><strong>Provide Services:</strong> Operate, maintain, and improve our healthcare platform</li>
-              <li><strong>Clinical Support:</strong> Enable patient management, documentation, and clinical decision support</li>
-              <li><strong>Security:</strong> Protect against unauthorized access and ensure data integrity</li>
-              <li><strong>Compliance:</strong> Meet legal, regulatory, and professional obligations</li>
-              <li><strong>Communication:</strong> Send service updates, security alerts, and support responses</li>
-              <li><strong>Analytics:</strong> Understand usage patterns to improve our services (using de-identified data only)</li>
-            </ul>
-            <p className="font-medium text-foreground">
-              We do not sell personal information or PHI. We do not use PHI for marketing purposes.
-            </p>
-          </CardContent>
-        </Card>
+            <h2>3. Legal basis (GDPR)</h2>
+            <p>We process personal data on the following legal bases: performance of contract, legal obligations, legitimate interests (security), and consent where required.</p>
 
-        {/* Data Sharing */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Share2 className="w-5 h-5 text-primary" />
-              Information Sharing
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="prose prose-sm dark:prose-invert max-w-none">
-            <p>We may share information in the following circumstances:</p>
-            <ul>
-              <li><strong>With Your Consent:</strong> When you explicitly authorize us to share information</li>
-              <li><strong>Service Providers:</strong> With vendors who help operate our platform (under strict confidentiality agreements)</li>
-              <li><strong>Legal Requirements:</strong> When required by law, court order, or government request</li>
-              <li><strong>Business Transfers:</strong> In connection with a merger, acquisition, or sale of assets</li>
-              <li><strong>Emergency Situations:</strong> To prevent imminent harm to individuals</li>
-            </ul>
-            <p>
-              All third-party service providers who may access PHI are bound by Business Associate Agreements (BAAs) and are required to maintain confidentiality.
-            </p>
-          </CardContent>
-        </Card>
+            <h2>4. HIPAA compliance</h2>
+            <p>For US customers covered by HIPAA, DocNotes acts as a Business Associate and signs a BAA. All PHI is encrypted at rest (AES-256) and in transit (TLS 1.3), with Row-Level Security and tamper-evident audit logs.</p>
 
-        {/* Data Retention */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Clock className="w-5 h-5 text-primary" />
-              Data Retention
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="prose prose-sm dark:prose-invert max-w-none">
-            <p>
-              We retain your information for as long as your account is active or as needed to provide services. Specific retention periods:
-            </p>
-            <ul>
-              <li><strong>Account Data:</strong> Retained while your account is active, deleted upon request (subject to legal holds)</li>
-              <li><strong>Medical Records:</strong> Retained according to applicable healthcare record retention laws (typically 7-10 years minimum)</li>
-              <li><strong>Audit Logs:</strong> Retained for 6 years for HIPAA compliance</li>
-              <li><strong>Backup Data:</strong> Retained for disaster recovery purposes with encryption</li>
-            </ul>
-            <p>
-              When data is no longer needed, it is securely deleted or de-identified in accordance with industry standards.
-            </p>
-          </CardContent>
-        </Card>
+            <h2>5. Subprocessors</h2>
+            <p>We use trusted subprocessors for hosting (Supabase / AWS), analytics, and AI inference. All subprocessors are bound by confidentiality and data-processing agreements.</p>
 
-        {/* User Rights */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <UserCheck className="w-5 h-5 text-primary" />
-              Your Rights
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="prose prose-sm dark:prose-invert max-w-none">
-            <p>You have the right to:</p>
-            <ul>
-              <li><strong>Access:</strong> Request a copy of your personal data</li>
-              <li><strong>Correction:</strong> Update or correct inaccurate information</li>
-              <li><strong>Deletion:</strong> Request deletion of your account and associated data (subject to legal retention requirements)</li>
-              <li><strong>Export:</strong> Receive your data in a portable format</li>
-              <li><strong>Restrict Processing:</strong> Limit how we use your data in certain circumstances</li>
-              <li><strong>Object:</strong> Opt out of certain data processing activities</li>
-            </ul>
-            <p>
-              To exercise these rights, contact us at{' '}
-              <a href="mailto:privacy@docnotes.ai" className="text-primary hover:underline">
-                privacy@docnotes.ai
-              </a>
-            </p>
-          </CardContent>
-        </Card>
+            <h2>6. Your rights</h2>
+            <p>You have the right to access, rectify, erase, port, and object to processing of your personal data. Contact privacy@docnotes.ai to exercise these rights.</p>
 
-        {/* HIPAA Privacy */}
-        <Card className="border-primary/50">
-          <CardHeader className="bg-primary/5">
-            <CardTitle className="flex items-center gap-2 text-primary">
-              <Shield className="w-5 h-5" />
-              HIPAA Privacy Notice
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="prose prose-sm dark:prose-invert max-w-none pt-4">
-            <p>
-              As a healthcare technology platform, docnotes.ai operates in compliance with the HIPAA Privacy Rule. This includes:
-            </p>
-            <ul>
-              <li>Minimum necessary access to PHI</li>
-              <li>Role-based access controls</li>
-              <li>Comprehensive audit logging</li>
-              <li>Encryption of all PHI in transit and at rest</li>
-              <li>Regular security assessments and penetration testing</li>
-              <li>Employee training on privacy and security practices</li>
-            </ul>
-            <p>
-              Healthcare providers using docnotes.ai remain responsible for their own HIPAA compliance obligations, including obtaining appropriate patient authorizations.
-            </p>
-          </CardContent>
-        </Card>
+            <h2>7. Data retention</h2>
+            <p>PHI is retained per applicable legal requirements (typically 6–10 years). Account data is deleted 90 days after account closure.</p>
 
-        <Separator />
+            <h2>8. International transfers</h2>
+            <p>EU customer data is stored in EU regions by default. Any international transfer relies on Standard Contractual Clauses.</p>
 
-        {/* Contact */}
-        <div className="text-center text-sm text-muted-foreground space-y-2">
-          <p>
-            Questions about privacy? Contact our Privacy Officer at{' '}
-            <a href="mailto:privacy@docnotes.ai" className="text-primary hover:underline">
-              privacy@docnotes.ai
-            </a>
-          </p>
-          <p>
-            <Link to="/terms" className="text-primary hover:underline">
-              View Terms of Service
-            </Link>
-          </p>
-        </div>
-      </div>
+            <h2>9. Contact</h2>
+            <p>Questions? Email <strong>privacy@docnotes.ai</strong>.</p>
+          </>
+        )}
+      </article>
     </div>
   );
-}
+};
+
+export default Privacy;
