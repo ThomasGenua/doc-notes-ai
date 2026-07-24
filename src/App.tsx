@@ -59,6 +59,7 @@ const App = () => (
           </CountryProvider>
         </DemoModeProvider>
       </AuthProvider>
+      </LanguageProvider>
     </ThemeProvider>
   </QueryClientProvider>
 );
