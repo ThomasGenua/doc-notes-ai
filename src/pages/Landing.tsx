@@ -156,9 +156,10 @@ const Landing = () => {
       answer: "Most practices are up and running within 24-48 hours. Our onboarding team provides white-glove support to ensure a smooth transition, including data migration from your existing EHR system.",
     },
     {
-      question: "Is MedFlow HIPAA compliant?",
-      answer: "Absolutely. MedFlow is fully HIPAA compliant and SOC 2 Type II certified. We use 256-bit encryption for all data at rest and in transit, and maintain comprehensive audit logs for all system access.",
+      question: "Is MedFlow HIPAA and GDPR compliant?",
+      answer: "Yes to both. MedFlow signs BAAs for HIPAA-covered US customers and Data Processing Agreements for GDPR in the EU. Data is encrypted with AES-256 at rest and TLS 1.3 in transit, access is enforced with Row Level Security and role-based permissions, and every PHI action is written to a hash-chained, tamper-evident audit log. We're SOC 2 Type II audited and never train AI models on your patient data.",
     },
+
     {
       question: "Can I migrate data from my current EHR?",
       answer: "Yes! We support data migration from all major EHR systems including Epic, Cerner, Allscripts, and more. Our team handles the entire migration process to ensure no data is lost.",
