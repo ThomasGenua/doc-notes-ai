@@ -328,15 +328,17 @@ const Landing = () => {
             </div>
           </div>
 
-          {/* Hero Illustration */}
-          <div className="mt-16 relative">
-            <div className="absolute inset-0 bg-gradient-to-t from-background via-transparent to-transparent z-10 pointer-events-none" />
-            <div className="rounded-2xl border border-border bg-card shadow-2xl overflow-hidden p-6 sm:p-10 flex items-center justify-center">
-              <HeroIllustration className="w-full max-w-3xl h-auto" />
-            </div>
+          {/* Live Demo Tour */}
+          <div className="mt-12 sm:mt-16 relative">
+            <div className="absolute -inset-4 bg-gradient-to-tr from-primary/10 via-transparent to-primary/10 blur-2xl -z-10" />
+            <DemoTour />
+            <p className="mt-4 text-center text-xs text-muted-foreground">
+              Interactive preview — click a step or press play. No signup required.
+            </p>
           </div>
         </div>
       </section>
+
 
       {/* Trust Badges Section */}
       <section className="py-12 px-4 sm:px-6 lg:px-8 border-y border-border bg-muted/20">
