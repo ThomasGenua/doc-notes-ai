@@ -210,7 +210,7 @@ export function DemoTour() {
           <span className="w-2.5 h-2.5 rounded-full bg-primary/70" />
         </div>
         <div className="text-[11px] text-muted-foreground font-mono truncate">
-          docnotes.ai / demo · live tour
+          gptdoc / demo · live tour
         </div>
         <button
           onClick={() => setPlaying((p) => !p)}

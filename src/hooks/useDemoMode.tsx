@@ -51,7 +51,7 @@ export function useDemoMode() {
 export const DEMO_USER_ID = '00000000-0000-0000-0000-000000000000';
 export const DEMO_USER = {
   id: DEMO_USER_ID,
-  email: 'demo@docnotes.ai',
+  email: 'demo@gptdoc',
   user_metadata: {
     full_name: 'Demo Physician',
   },

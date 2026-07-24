@@ -27,7 +27,7 @@ const Privacy = () => {
 
         {isFr ? (
           <>
-            <p>DocNotes ("nous", "notre") s'engage à protéger la confidentialité et la sécurité des informations de santé protégées (PHI) et des données personnelles que vous et vos patients nous confiez. Cette politique décrit comment nous collectons, utilisons, stockons et protégeons vos données.</p>
+            <p>GPTDoc ("nous", "notre") s'engage à protéger la confidentialité et la sécurité des informations de santé protégées (PHI) et des données personnelles que vous et vos patients nous confiez. Cette politique décrit comment nous collectons, utilisons, stockons et protégeons vos données.</p>
 
             <h2>1. Données que nous collectons</h2>
             <ul>
@@ -38,7 +38,7 @@ const Privacy = () => {
 
             <h2>2. Comment nous utilisons vos données</h2>
             <ul>
-              <li>Fournir et améliorer le service DocNotes.</li>
+              <li>Fournir et améliorer le service GPTDoc.</li>
               <li>Assurer la sécurité, la détection des fraudes et la conformité réglementaire.</li>
               <li>Fournir un support client.</li>
             </ul>
@@ -48,23 +48,23 @@ const Privacy = () => {
             <p>Nous traitons les données personnelles sur les bases légales suivantes : exécution du contrat, obligations légales, intérêts légitimes (sécurité), et consentement lorsque requis.</p>
 
             <h2>4. Conformité HIPAA</h2>
-            <p>Pour les clients américains couverts par HIPAA, DocNotes agit en tant qu'associé commercial (Business Associate) et signe un accord d'associé commercial (BAA). Toutes les PHI sont chiffrées au repos (AES-256) et en transit (TLS 1.3), avec RLS et journaux d'audit inviolables.</p>
+            <p>Pour les clients américains couverts par HIPAA, GPTDoc agit en tant qu'associé commercial (Business Associate) et signe un accord d'associé commercial (BAA). Toutes les PHI sont chiffrées au repos (AES-256) et en transit (TLS 1.3), avec RLS et journaux d'audit inviolables.</p>
 
             <h2>5. Sous-traitants</h2>
             <p>Nous utilisons des sous-traitants de confiance pour l'hébergement (Supabase / AWS), l'analyse et l'IA. Tous les sous-traitants sont liés par des accords de confidentialité et de traitement des données.</p>
 
             <h2>6. Vos droits</h2>
-            <p>Vous disposez des droits d'accès, de rectification, d'effacement, de portabilité et d'opposition. Contactez privacy@docnotes.ai pour exercer ces droits.</p>
+            <p>Vous disposez des droits d'accès, de rectification, d'effacement, de portabilité et d'opposition. Contactez privacy@gptdoc pour exercer ces droits.</p>
 
             <h2>7. Conservation</h2>
             <p>Les PHI sont conservées conformément aux exigences légales applicables (généralement 6 à 10 ans). Les données de compte sont supprimées 90 jours après la clôture du compte.</p>
 
             <h2>8. Contact</h2>
-            <p>Pour toute question : <strong>privacy@docnotes.ai</strong></p>
+            <p>Pour toute question : <strong>privacy@gptdoc</strong></p>
           </>
         ) : (
           <>
-            <p>DocNotes ("we", "our") is committed to protecting the privacy and security of the Protected Health Information (PHI) and personal data you and your patients entrust to us. This Policy explains what we collect, how we use it, how we store it, and how we protect it.</p>
+            <p>GPTDoc ("we", "our") is committed to protecting the privacy and security of the Protected Health Information (PHI) and personal data you and your patients entrust to us. This Policy explains what we collect, how we use it, how we store it, and how we protect it.</p>
 
             <h2>1. Information we collect</h2>
             <ul>
@@ -75,7 +75,7 @@ const Privacy = () => {
 
             <h2>2. How we use your information</h2>
             <ul>
-              <li>To provide and improve the DocNotes service.</li>
+              <li>To provide and improve the GPTDoc service.</li>
               <li>To ensure security, fraud detection, and regulatory compliance.</li>
               <li>To provide customer support.</li>
             </ul>
@@ -85,13 +85,13 @@ const Privacy = () => {
             <p>We process personal data on the following legal bases: performance of contract, legal obligations, legitimate interests (security), and consent where required.</p>
 
             <h2>4. HIPAA compliance</h2>
-            <p>For US customers covered by HIPAA, DocNotes acts as a Business Associate and signs a BAA. All PHI is encrypted at rest (AES-256) and in transit (TLS 1.3), with Row-Level Security and tamper-evident audit logs.</p>
+            <p>For US customers covered by HIPAA, GPTDoc acts as a Business Associate and signs a BAA. All PHI is encrypted at rest (AES-256) and in transit (TLS 1.3), with Row-Level Security and tamper-evident audit logs.</p>
 
             <h2>5. Subprocessors</h2>
             <p>We use trusted subprocessors for hosting (Supabase / AWS), analytics, and AI inference. All subprocessors are bound by confidentiality and data-processing agreements.</p>
 
             <h2>6. Your rights</h2>
-            <p>You have the right to access, rectify, erase, port, and object to processing of your personal data. Contact privacy@docnotes.ai to exercise these rights.</p>
+            <p>You have the right to access, rectify, erase, port, and object to processing of your personal data. Contact privacy@gptdoc to exercise these rights.</p>
 
             <h2>7. Data retention</h2>
             <p>PHI is retained per applicable legal requirements (typically 6–10 years). Account data is deleted 90 days after account closure.</p>
@@ -100,7 +100,7 @@ const Privacy = () => {
             <p>EU customer data is stored in EU regions by default. Any international transfer relies on Standard Contractual Clauses.</p>
 
             <h2>9. Contact</h2>
-            <p>Questions? Email <strong>privacy@docnotes.ai</strong>.</p>
+            <p>Questions? Email <strong>privacy@gptdoc</strong>.</p>
           </>
         )}
       </article>

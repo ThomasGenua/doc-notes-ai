@@ -454,7 +454,7 @@ export default function Auth() {
           <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
             <Stethoscope className="w-8 h-8 text-primary-foreground" />
           </div>
-          <h1 className="text-2xl font-bold text-foreground">docnotes.ai</h1>
+          <h1 className="text-2xl font-bold text-foreground">gptdoc</h1>
           <p className="text-muted-foreground mt-2">
             {mode === 'signup' ? 'Create your physician account' : 'Sign in to your account'}
           </p>

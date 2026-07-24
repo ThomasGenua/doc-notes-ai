@@ -27,13 +27,13 @@ const Terms = () => {
 
         {isFr ? (
           <>
-            <p>Bienvenue sur DocNotes. En utilisant notre service, vous acceptez les présentes conditions. Veuillez les lire attentivement.</p>
+            <p>Bienvenue sur GPTDoc. En utilisant notre service, vous acceptez les présentes conditions. Veuillez les lire attentivement.</p>
 
             <h2>1. Acceptation</h2>
-            <p>En créant un compte ou en utilisant DocNotes, vous acceptez d'être lié par ces conditions ainsi que par notre Politique de confidentialité.</p>
+            <p>En créant un compte ou en utilisant GPTDoc, vous acceptez d'être lié par ces conditions ainsi que par notre Politique de confidentialité.</p>
 
             <h2>2. Description du service</h2>
-            <p>DocNotes est une plateforme SaaS de gestion de dossiers médicaux électroniques (DME) destinée aux professionnels de santé, incluant documentation clinique assistée par IA, planification, portail patient et outils de conformité.</p>
+            <p>GPTDoc est une plateforme SaaS de gestion de dossiers médicaux électroniques (DME) destinée aux professionnels de santé, incluant documentation clinique assistée par IA, planification, portail patient et outils de conformité.</p>
 
             <h2>3. Comptes et responsabilité</h2>
             <ul>
@@ -43,7 +43,7 @@ const Terms = () => {
             </ul>
 
             <h2>4. Non-substitution au jugement médical</h2>
-            <p>DocNotes fournit des outils d'aide à la décision. Les suggestions IA (diagnostic différentiel, interactions, doses) sont informatives et <strong>ne remplacent pas</strong> le jugement clinique du médecin. Toute décision de traitement relève de la responsabilité du prescripteur.</p>
+            <p>GPTDoc fournit des outils d'aide à la décision. Les suggestions IA (diagnostic différentiel, interactions, doses) sont informatives et <strong>ne remplacent pas</strong> le jugement clinique du médecin. Toute décision de traitement relève de la responsabilité du prescripteur.</p>
 
             <h2>5. Facturation et remboursements</h2>
             <p>Les abonnements sont facturés mensuellement. Vous pouvez annuler à tout moment. Aucun remboursement au prorata sauf mention légale.</p>
@@ -55,7 +55,7 @@ const Terms = () => {
             </ul>
 
             <h2>7. Propriété intellectuelle</h2>
-            <p>Vous conservez la propriété de vos données. DocNotes conserve tous les droits sur la plateforme, le code et les modèles.</p>
+            <p>Vous conservez la propriété de vos données. GPTDoc conserve tous les droits sur la plateforme, le code et les modèles.</p>
 
             <h2>8. Résiliation</h2>
             <p>Nous pouvons suspendre ou résilier votre compte en cas de violation matérielle de ces conditions. À la résiliation, vous pouvez exporter vos données pendant 30 jours.</p>
@@ -67,17 +67,17 @@ const Terms = () => {
             <p>Ces conditions sont régies par les lois de l'État du Delaware, États-Unis, sans préjudice des droits impératifs des consommateurs européens.</p>
 
             <h2>11. Contact</h2>
-            <p><strong>legal@docnotes.ai</strong></p>
+            <p><strong>legal@gptdoc</strong></p>
           </>
         ) : (
           <>
-            <p>Welcome to DocNotes. By using our service, you agree to these Terms. Please read them carefully.</p>
+            <p>Welcome to GPTDoc. By using our service, you agree to these Terms. Please read them carefully.</p>
 
             <h2>1. Acceptance</h2>
-            <p>By creating an account or using DocNotes, you agree to be bound by these Terms and our Privacy Policy.</p>
+            <p>By creating an account or using GPTDoc, you agree to be bound by these Terms and our Privacy Policy.</p>
 
             <h2>2. Service description</h2>
-            <p>DocNotes is a SaaS Electronic Health Record (EHR) platform for healthcare professionals, providing AI-assisted clinical documentation, scheduling, patient portal, and compliance tooling.</p>
+            <p>GPTDoc is a SaaS Electronic Health Record (EHR) platform for healthcare professionals, providing AI-assisted clinical documentation, scheduling, patient portal, and compliance tooling.</p>
 
             <h2>3. Accounts and responsibility</h2>
             <ul>
@@ -87,7 +87,7 @@ const Terms = () => {
             </ul>
 
             <h2>4. No substitute for clinical judgment</h2>
-            <p>DocNotes provides decision-support tools. AI suggestions (differential diagnoses, drug interactions, dosing) are informational and <strong>do not replace</strong> the professional judgment of the physician. All treatment decisions remain the prescriber's responsibility.</p>
+            <p>GPTDoc provides decision-support tools. AI suggestions (differential diagnoses, drug interactions, dosing) are informational and <strong>do not replace</strong> the professional judgment of the physician. All treatment decisions remain the prescriber's responsibility.</p>
 
             <h2>5. Billing and refunds</h2>
             <p>Subscriptions are billed monthly. You may cancel at any time. No prorated refunds unless required by law.</p>
@@ -99,7 +99,7 @@ const Terms = () => {
             </ul>
 
             <h2>7. Intellectual property</h2>
-            <p>You retain ownership of your data. DocNotes retains all rights in the platform, code, and models.</p>
+            <p>You retain ownership of your data. GPTDoc retains all rights in the platform, code, and models.</p>
 
             <h2>8. Termination</h2>
             <p>We may suspend or terminate your account for material breach of these Terms. Upon termination, you may export your data for 30 days.</p>
@@ -111,7 +111,7 @@ const Terms = () => {
             <p>These Terms are governed by the laws of the State of Delaware, USA, without prejudice to mandatory consumer rights in the EU.</p>
 
             <h2>11. Contact</h2>
-            <p><strong>legal@docnotes.ai</strong></p>
+            <p><strong>legal@gptdoc</strong></p>
           </>
         )}
       </article>
