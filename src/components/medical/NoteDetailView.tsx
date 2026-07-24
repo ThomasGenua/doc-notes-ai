@@ -115,6 +115,8 @@ export function NoteDetailView({
   const [regenerating, setRegenerating] = useState(false);
   const [showRejectDialog, setShowRejectDialog] = useState(false);
   const [rejectDraft, setRejectDraft] = useState("");
+  const [previousSoap, setPreviousSoap] = useState<string | null>(null);
+  const [showDiffDialog, setShowDiffDialog] = useState(false);
 
   // Fetch patient data for treatment suggestions
   useEffect(() => {
