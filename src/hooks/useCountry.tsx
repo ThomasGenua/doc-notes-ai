@@ -107,14 +107,21 @@ export function CountryProvider({ children }: { children: ReactNode }) {
 }
 
 function CountryAuthSync({ setCountry }: { setCountry: (c: Country) => void }) {
-  const { user } = useAuth();
+  // Use try/catch so this component doesn't crash if rendered outside AuthProvider
+  // (e.g. during HMR or provider ordering changes).
+  let userId: string | undefined;
+  try {
+    userId = useAuth().user?.id;
+  } catch {
+    userId = undefined;
+  }
 
   useEffect(() => {
-    if (user) {
+    if (userId) {
       supabase
         .from('profiles')
         .select('country')
-        .eq('user_id', user.id)
+        .eq('user_id', userId)
         .single()
         .then(({ data }) => {
           if (data?.country && ['US', 'CA', 'EU'].includes(data.country)) {
@@ -122,7 +129,7 @@ function CountryAuthSync({ setCountry }: { setCountry: (c: Country) => void }) {
           }
         });
     }
-  }, [user?.id, setCountry]);
+  }, [userId, setCountry]);
 
   return null;
 }
