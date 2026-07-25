@@ -1,19 +1,26 @@
 import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
 import { TableSkeleton } from "@/components/TableSkeleton";
-import { 
-  BarChart3, 
-  Users, 
-  Calendar, 
-  FileText, 
+import {
+  BarChart3,
+  Users,
+  Calendar,
+  FileText,
   Pill,
   TrendingUp,
-  Activity
+  TrendingDown,
+  Activity,
+  Clock,
+  Timer,
+  Download,
+  FileDown,
+  Stethoscope,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { format, subDays, startOfDay, endOfDay } from "date-fns";
+import { format, subDays, startOfDay, endOfDay, startOfWeek, differenceInMinutes, eachDayOfInterval, eachWeekOfInterval, isSameDay, isSameWeek } from "date-fns";
 import {
   BarChart,
   Bar,
@@ -29,6 +36,12 @@ import {
   Line,
   Legend,
 } from "recharts";
+import { exportAnalyticsSnapshotCsv, exportAnalyticsSnapshotPdf, AnalyticsSnapshotRow } from "@/utils/summaryExports";
+
+interface DailyCount { date: string; count: number }
+interface ScreeningWeek { week: string; phq9: number; gad7: number; sdoh: number }
+interface GapWeek { week: string; open: number; closed: number }
+interface ClaimsFunnel { submitted: number; paid: number; denied: number; pending: number }
 
 interface AnalyticsData {
   totalPatients: number;
@@ -43,9 +56,21 @@ interface AnalyticsData {
   completionRate: number;
   avgAppointmentsPerDay: number;
   revenueEstimate: number;
+  notesThisWeek: number;
+  notesLastWeek: number;
+  timeSavedHours: number;
+  avgTurnaroundMin: number;
+  activePatients: number;
+  notesPerDay: DailyCount[];
+  screeningWeekly: ScreeningWeek[];
+  gapBurndown: GapWeek[];
+  claimsFunnel: ClaimsFunnel;
+  denialRate: number;
 }
 
 const COLORS = ['hsl(var(--primary))', 'hsl(var(--chart-2))', 'hsl(var(--chart-3))', 'hsl(var(--chart-4))', 'hsl(var(--chart-5))'];
+const MIN_SAVED_PER_APPROVED_NOTE = 8; // heuristic: minutes saved vs. manual documentation
+
 
 export function AnalyticsView() {
   const { user } = useAuth();
@@ -64,6 +89,16 @@ export function AnalyticsView() {
     completionRate: 0,
     avgAppointmentsPerDay: 0,
     revenueEstimate: 0,
+    notesThisWeek: 0,
+    notesLastWeek: 0,
+    timeSavedHours: 0,
+    avgTurnaroundMin: 0,
+    activePatients: 0,
+    notesPerDay: [],
+    screeningWeekly: [],
+    gapBurndown: [],
+    claimsFunnel: { submitted: 0, paid: 0, denied: 0, pending: 0 },
+    denialRate: 0,
   });
 
   useEffect(() => {
@@ -77,8 +112,13 @@ export function AnalyticsView() {
     setLoading(true);
 
     const days = parseInt(dateRange);
-    const startDate = startOfDay(subDays(new Date(), days)).toISOString();
-    const endDate = endOfDay(new Date()).toISOString();
+    const now = new Date();
+    const startDate = startOfDay(subDays(now, days)).toISOString();
+    const endDate = endOfDay(now).toISOString();
+    const thisWeekStart = startOfWeek(now, { weekStartsOn: 1 });
+    const lastWeekStart = subDays(thisWeekStart, 7);
+    const eightWeeksAgo = subDays(startOfWeek(now, { weekStartsOn: 1 }), 7 * 7);
+    const thirtyDaysAgo = subDays(now, 30);
 
     // Fetch totals
     const [patientsRes, appointmentsRes, notesRes, prescriptionsRes] = await Promise.all([
@@ -88,10 +128,10 @@ export function AnalyticsView() {
       supabase.from('prescriptions').select('*', { count: 'exact', head: true }).eq('physician_id', user.id).gte('created_at', startDate).lte('created_at', endDate),
     ]);
 
-    // Fetch appointments by type
+    // Appointments (types + status + active patients)
     const { data: appointments } = await supabase
       .from('appointments')
-      .select('appointment_type, status')
+      .select('appointment_type, status, patient_id, scheduled_at')
       .eq('physician_id', user.id)
       .gte('scheduled_at', startDate)
       .lte('scheduled_at', endDate);
@@ -104,28 +144,55 @@ export function AnalyticsView() {
       statusCounts[appt.status] = (statusCounts[appt.status] || 0) + 1;
     });
 
-    // Fetch diagnoses
-    const { data: notes } = await supabase
+    // Notes: diagnoses + per-day + week counts + turnaround + time saved
+    const { data: noteRows } = await supabase
       .from('patient_notes')
-      .select('diagnosis')
+      .select('diagnosis, created_at, updated_at, status, patient_id')
       .eq('physician_id', user.id)
-      .gte('created_at', startDate)
-      .lte('created_at', endDate)
-      .not('diagnosis', 'is', null);
+      .gte('created_at', subDays(now, 30).toISOString());
 
     const diagnosisCounts: Record<string, number> = {};
-    notes?.forEach(note => {
-      if (note.diagnosis) {
-        diagnosisCounts[note.diagnosis] = (diagnosisCounts[note.diagnosis] || 0) + 1;
+    const dailyMap: Record<string, number> = {};
+    let notesThisWeek = 0;
+    let notesLastWeek = 0;
+    let approvedCount = 0;
+    let turnaroundSum = 0;
+    let turnaroundN = 0;
+    const activePatientSet = new Set<string>();
+
+    noteRows?.forEach(n => {
+      const created = new Date(n.created_at);
+      if (n.diagnosis) diagnosisCounts[n.diagnosis] = (diagnosisCounts[n.diagnosis] || 0) + 1;
+      const key = format(created, 'MMM d');
+      dailyMap[key] = (dailyMap[key] || 0) + 1;
+      if (isSameWeek(created, now, { weekStartsOn: 1 })) notesThisWeek++;
+      else if (isSameWeek(created, lastWeekStart, { weekStartsOn: 1 })) notesLastWeek++;
+      if (n.status === 'approved') {
+        approvedCount++;
+        const mins = differenceInMinutes(new Date(n.updated_at), created);
+        if (mins >= 0 && mins < 60 * 24 * 30) { turnaroundSum += mins; turnaroundN++; }
       }
+      if (n.patient_id && created >= thirtyDaysAgo) activePatientSet.add(n.patient_id);
     });
 
-    // Fetch patients by month (last 6 months)
+    appointments?.forEach(a => {
+      if (a.patient_id && new Date(a.scheduled_at) >= thirtyDaysAgo) activePatientSet.add(a.patient_id);
+    });
+
+    const notesPerDay: DailyCount[] = eachDayOfInterval({ start: subDays(now, 29), end: now }).map(d => ({
+      date: format(d, 'MMM d'),
+      count: dailyMap[format(d, 'MMM d')] || 0,
+    }));
+
+    const timeSavedHours = (approvedCount * MIN_SAVED_PER_APPROVED_NOTE) / 60;
+    const avgTurnaroundMin = turnaroundN > 0 ? turnaroundSum / turnaroundN : 0;
+
+    // Patients by month
     const { data: patients } = await supabase
       .from('patients')
       .select('created_at')
       .eq('physician_id', user.id)
-      .gte('created_at', subDays(new Date(), 180).toISOString())
+      .gte('created_at', subDays(now, 180).toISOString())
       .order('created_at', { ascending: true });
 
     const monthCounts: Record<string, number> = {};
@@ -134,6 +201,48 @@ export function AnalyticsView() {
       monthCounts[month] = (monthCounts[month] || 0) + 1;
     });
 
+    // Screenings: last 8 weeks stacked
+    const [{ data: bhRows }, { data: sdohRows }] = await Promise.all([
+      supabase.from('behavioral_screenings').select('screening_type, completed_at').eq('physician_id', user.id).gte('completed_at', eightWeeksAgo.toISOString()),
+      supabase.from('sdoh_screenings').select('completed_at').eq('physician_id', user.id).gte('completed_at', eightWeeksAgo.toISOString()),
+    ]);
+    const weeks = eachWeekOfInterval({ start: eightWeeksAgo, end: now }, { weekStartsOn: 1 });
+    const screeningWeekly: ScreeningWeek[] = weeks.map(w => ({
+      week: format(w, 'MMM d'),
+      phq9: bhRows?.filter(r => r.screening_type === 'phq9' && isSameWeek(new Date(r.completed_at), w, { weekStartsOn: 1 })).length || 0,
+      gad7: bhRows?.filter(r => r.screening_type === 'gad7' && isSameWeek(new Date(r.completed_at), w, { weekStartsOn: 1 })).length || 0,
+      sdoh: sdohRows?.filter(r => isSameWeek(new Date(r.completed_at), w, { weekStartsOn: 1 })).length || 0,
+    }));
+
+    // Care gap burndown (last 8 weeks)
+    const { data: gapRows } = await supabase
+      .from('care_gaps')
+      .select('status, created_at, updated_at')
+      .eq('physician_id', user.id)
+      .gte('created_at', eightWeeksAgo.toISOString());
+    const gapBurndown: GapWeek[] = weeks.map(w => ({
+      week: format(w, 'MMM d'),
+      open: gapRows?.filter(g => g.status === 'open' && isSameWeek(new Date(g.created_at), w, { weekStartsOn: 1 })).length || 0,
+      closed: gapRows?.filter(g => g.status !== 'open' && isSameWeek(new Date(g.updated_at), w, { weekStartsOn: 1 })).length || 0,
+    }));
+
+    // Claims funnel (last 90d)
+    const claimsStart = subDays(now, 90).toISOString();
+    const { data: claimRows } = await supabase
+      .from('claims')
+      .select('status')
+      .eq('physician_id', user.id)
+      .gte('created_at', claimsStart);
+    const claimsFunnel: ClaimsFunnel = { submitted: 0, paid: 0, denied: 0, pending: 0 };
+    claimRows?.forEach(c => {
+      const s = (c.status || '').toLowerCase();
+      claimsFunnel.submitted++;
+      if (s === 'paid') claimsFunnel.paid++;
+      else if (s === 'denied' || s === 'rejected') claimsFunnel.denied++;
+      else claimsFunnel.pending++;
+    });
+    const denialRate = claimsFunnel.submitted > 0 ? (claimsFunnel.denied / claimsFunnel.submitted) * 100 : 0;
+
     // Calculate additional metrics
     const noShowCount = statusCounts['no-show'] || 0;
     const completedCount = statusCounts['completed'] || 0;
@@ -141,10 +250,7 @@ export function AnalyticsView() {
     const noShowRate = totalAppts > 0 ? (noShowCount / totalAppts) * 100 : 0;
     const completionRate = totalAppts > 0 ? (completedCount / totalAppts) * 100 : 0;
     const avgAppointmentsPerDay = days > 0 ? totalAppts / days : 0;
-    
-    // Estimate revenue (assuming $150 avg per appointment)
-    const avgRevenuePerAppt = 150;
-    const revenueEstimate = completedCount * avgRevenuePerAppt;
+    const revenueEstimate = completedCount * 150;
 
     setData({
       totalPatients: patientsRes.count || 0,
@@ -153,15 +259,22 @@ export function AnalyticsView() {
       totalPrescriptions: prescriptionsRes.count || 0,
       appointmentsByType: Object.entries(typeCounts).map(([name, value]) => ({ name, value })),
       patientsByMonth: Object.entries(monthCounts).map(([month, count]) => ({ month, count })),
-      diagnosisCounts: Object.entries(diagnosisCounts)
-        .map(([name, value]) => ({ name, value }))
-        .sort((a, b) => b.value - a.value)
-        .slice(0, 5),
+      diagnosisCounts: Object.entries(diagnosisCounts).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value).slice(0, 5),
       appointmentStatus: Object.entries(statusCounts).map(([name, value]) => ({ name, value })),
       noShowRate,
       completionRate,
       avgAppointmentsPerDay,
       revenueEstimate,
+      notesThisWeek,
+      notesLastWeek,
+      timeSavedHours,
+      avgTurnaroundMin,
+      activePatients: activePatientSet.size,
+      notesPerDay,
+      screeningWeekly,
+      gapBurndown,
+      claimsFunnel,
+      denialRate,
     });
 
     setLoading(false);
@@ -194,6 +307,33 @@ export function AnalyticsView() {
     }
   };
 
+  const wowDelta = data.notesLastWeek > 0
+    ? ((data.notesThisWeek - data.notesLastWeek) / data.notesLastWeek) * 100
+    : (data.notesThisWeek > 0 ? 100 : 0);
+
+  const buildSnapshot = (): AnalyticsSnapshotRow[] => [
+    { group: "Productivity", label: "Notes this week", value: data.notesThisWeek },
+    { group: "Productivity", label: "Notes last week", value: data.notesLastWeek },
+    { group: "Productivity", label: "WoW change", value: `${wowDelta >= 0 ? "+" : ""}${wowDelta.toFixed(1)}%` },
+    { group: "Productivity", label: "Est. time saved (hrs)", value: data.timeSavedHours.toFixed(1) },
+    { group: "Productivity", label: "Avg note turnaround (min)", value: data.avgTurnaroundMin.toFixed(0) },
+    { group: "Productivity", label: "Active patients (30d)", value: data.activePatients },
+    { group: "Volume", label: "Total patients", value: data.totalPatients },
+    { group: "Volume", label: `Appointments (${dateRange}d)`, value: data.totalAppointments },
+    { group: "Volume", label: `Notes (${dateRange}d)`, value: data.totalNotes },
+    { group: "Volume", label: `Prescriptions (${dateRange}d)`, value: data.totalPrescriptions },
+    { group: "Quality", label: "Completion rate", value: `${data.completionRate.toFixed(1)}%` },
+    { group: "Quality", label: "No-show rate", value: `${data.noShowRate.toFixed(1)}%` },
+    { group: "Claims (90d)", label: "Submitted", value: data.claimsFunnel.submitted },
+    { group: "Claims (90d)", label: "Paid", value: data.claimsFunnel.paid },
+    { group: "Claims (90d)", label: "Denied", value: data.claimsFunnel.denied },
+    { group: "Claims (90d)", label: "Pending", value: data.claimsFunnel.pending },
+    { group: "Claims (90d)", label: "Denial rate", value: `${data.denialRate.toFixed(1)}%` },
+  ];
+
+  const rangeLabel = `${dateRange}d`;
+
+
   if (loading) {
     return (
       <div className="flex-1 overflow-auto p-6">
@@ -206,7 +346,7 @@ export function AnalyticsView() {
 
   return (
     <div className="flex-1 overflow-auto p-6 space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
           <h1 className="text-2xl font-semibold text-foreground flex items-center gap-2">
             <BarChart3 className="w-6 h-6" />
@@ -214,18 +354,82 @@ export function AnalyticsView() {
           </h1>
           <p className="text-muted-foreground">Insights into your practice performance</p>
         </div>
-        <Select value={dateRange} onValueChange={setDateRange}>
-          <SelectTrigger className="w-[180px]">
-            <SelectValue placeholder="Date range" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="7">Last 7 days</SelectItem>
-            <SelectItem value="30">Last 30 days</SelectItem>
-            <SelectItem value="90">Last 90 days</SelectItem>
-            <SelectItem value="365">Last year</SelectItem>
-          </SelectContent>
-        </Select>
+        <div className="flex flex-wrap gap-2">
+          <Select value={dateRange} onValueChange={setDateRange}>
+            <SelectTrigger className="w-[160px]">
+              <SelectValue placeholder="Date range" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="7">Last 7 days</SelectItem>
+              <SelectItem value="30">Last 30 days</SelectItem>
+              <SelectItem value="90">Last 90 days</SelectItem>
+              <SelectItem value="365">Last year</SelectItem>
+            </SelectContent>
+          </Select>
+          <Button variant="outline" size="sm" onClick={() => exportAnalyticsSnapshotCsv(buildSnapshot(), rangeLabel)}>
+            <Download className="w-4 h-4 mr-2" />CSV
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => exportAnalyticsSnapshotPdf(buildSnapshot(), rangeLabel)}>
+            <FileDown className="w-4 h-4 mr-2" />PDF
+          </Button>
+        </div>
       </div>
+
+      {/* Productivity KPIs */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between">
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground">Notes this week</p>
+                <p className="text-2xl font-bold text-foreground mt-1">{data.notesThisWeek}</p>
+                <p className={`text-xs mt-1 flex items-center gap-1 ${wowDelta >= 0 ? "text-success" : "text-destructive"}`}>
+                  {wowDelta >= 0 ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
+                  {wowDelta >= 0 ? "+" : ""}{wowDelta.toFixed(0)}% WoW
+                </p>
+              </div>
+              <FileText className="w-6 h-6 text-primary shrink-0" />
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between">
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground">Est. time saved</p>
+                <p className="text-2xl font-bold text-foreground mt-1">{data.timeSavedHours.toFixed(1)}h</p>
+                <p className="text-xs text-muted-foreground mt-1">vs. manual docs</p>
+              </div>
+              <Timer className="w-6 h-6 text-success shrink-0" />
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between">
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground">Avg turnaround</p>
+                <p className="text-2xl font-bold text-foreground mt-1">{data.avgTurnaroundMin.toFixed(0)}<span className="text-sm font-normal text-muted-foreground ml-1">min</span></p>
+                <p className="text-xs text-muted-foreground mt-1">draft → approved</p>
+              </div>
+              <Clock className="w-6 h-6 text-info shrink-0" />
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between">
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground">Active patients (30d)</p>
+                <p className="text-2xl font-bold text-foreground mt-1">{data.activePatients}</p>
+                <p className="text-xs text-muted-foreground mt-1">seen or documented</p>
+              </div>
+              <Stethoscope className="w-6 h-6 text-warning shrink-0" />
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
 
       {/* Stats Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -419,6 +623,104 @@ export function AnalyticsView() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Notes per day (30d) */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><FileText className="w-5 h-5" />Notes per day (last 30 days)</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ResponsiveContainer width="100%" height={220}>
+            <BarChart data={data.notesPerDay}>
+              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+              <XAxis dataKey="date" stroke="hsl(var(--muted-foreground))" fontSize={10} interval={3} />
+              <YAxis stroke="hsl(var(--muted-foreground))" fontSize={12} allowDecimals={false} />
+              <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px' }} />
+              <Bar dataKey="count" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} name="Notes" />
+            </BarChart>
+          </ResponsiveContainer>
+        </CardContent>
+      </Card>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Screening completion */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><Activity className="w-5 h-5" />Screening completion (8 weeks)</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ResponsiveContainer width="100%" height={240}>
+              <BarChart data={data.screeningWeekly}>
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                <XAxis dataKey="week" stroke="hsl(var(--muted-foreground))" fontSize={11} />
+                <YAxis stroke="hsl(var(--muted-foreground))" fontSize={12} allowDecimals={false} />
+                <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px' }} />
+                <Legend />
+                <Bar dataKey="phq9" stackId="a" fill="hsl(var(--primary))" name="PHQ-9" />
+                <Bar dataKey="gad7" stackId="a" fill="hsl(var(--info))" name="GAD-7" />
+                <Bar dataKey="sdoh" stackId="a" fill="hsl(var(--warning))" name="SDOH" />
+              </BarChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+
+        {/* Care gap burndown */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><TrendingDown className="w-5 h-5" />Care gap burndown (8 weeks)</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ResponsiveContainer width="100%" height={240}>
+              <BarChart data={data.gapBurndown}>
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                <XAxis dataKey="week" stroke="hsl(var(--muted-foreground))" fontSize={11} />
+                <YAxis stroke="hsl(var(--muted-foreground))" fontSize={12} allowDecimals={false} />
+                <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px' }} />
+                <Legend />
+                <Bar dataKey="open" fill="hsl(var(--warning))" name="Opened" />
+                <Bar dataKey="closed" fill="hsl(var(--success))" name="Closed" />
+              </BarChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Claims funnel */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <BarChart3 className="w-5 h-5" />
+            Claims funnel (last 90 days)
+            <span className={`ml-auto text-sm font-normal ${data.denialRate > 10 ? "text-destructive" : "text-muted-foreground"}`}>
+              Denial rate: {data.denialRate.toFixed(1)}%
+            </span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {data.claimsFunnel.submitted === 0 ? (
+            <div className="flex items-center justify-center h-40 text-muted-foreground">No claims in the last 90 days</div>
+          ) : (
+            <ResponsiveContainer width="100%" height={220}>
+              <BarChart
+                layout="vertical"
+                data={[
+                  { name: "Submitted", value: data.claimsFunnel.submitted, fill: "hsl(var(--primary))" },
+                  { name: "Paid", value: data.claimsFunnel.paid, fill: "hsl(var(--success))" },
+                  { name: "Pending", value: data.claimsFunnel.pending, fill: "hsl(var(--warning))" },
+                  { name: "Denied", value: data.claimsFunnel.denied, fill: "hsl(var(--destructive))" },
+                ]}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                <XAxis type="number" stroke="hsl(var(--muted-foreground))" fontSize={12} allowDecimals={false} />
+                <YAxis type="category" dataKey="name" stroke="hsl(var(--muted-foreground))" fontSize={12} width={90} />
+                <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px' }} />
+                <Bar dataKey="value" radius={[0, 4, 4, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }
+
