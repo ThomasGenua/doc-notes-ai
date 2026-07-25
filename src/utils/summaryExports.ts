@@ -266,3 +266,42 @@ export function exportSdohGapsPdf(factors: SdohFactorExport[]) {
 
   doc.save(`sdoh-care-gaps-${format(new Date(), "yyyy-MM-dd")}.pdf`);
 }
+
+// ---------- Analytics Snapshot ----------
+export interface AnalyticsSnapshotRow {
+  label: string;
+  value: string | number;
+  group?: string;
+}
+
+export function exportAnalyticsSnapshotCsv(rows: AnalyticsSnapshotRow[], rangeLabel: string) {
+  const lines = [toCsvRow(["Group", "Metric", "Value"])];
+  for (const r of rows) lines.push(toCsvRow([r.group || "", r.label, r.value]));
+  const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+  downloadBlob(blob, `analytics-${rangeLabel}-${format(new Date(), "yyyy-MM-dd")}.csv`);
+}
+
+export function exportAnalyticsSnapshotPdf(rows: AnalyticsSnapshotRow[], rangeLabel: string) {
+  const doc = new jsPDF();
+  let y = 20;
+  const line = (text: string, size = 10, bold = false) => {
+    doc.setFontSize(size);
+    doc.setFont("helvetica", bold ? "bold" : "normal");
+    doc.text(text, 15, y);
+    y += size * 0.55 + 2;
+    if (y > 275) { doc.addPage(); y = 20; }
+  };
+  line("Practice Analytics Snapshot", 16, true);
+  line(`Range: ${rangeLabel} · Generated ${format(new Date(), "PPP p")}`, 9);
+  y += 3;
+  let currentGroup = "";
+  for (const r of rows) {
+    if (r.group && r.group !== currentGroup) {
+      y += 2;
+      line(r.group, 12, true);
+      currentGroup = r.group;
+    }
+    line(`• ${r.label}: ${r.value}`);
+  }
+  doc.save(`analytics-${rangeLabel}-${format(new Date(), "yyyy-MM-dd")}.pdf`);
+}
