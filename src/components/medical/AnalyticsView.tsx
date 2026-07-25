@@ -89,6 +89,16 @@ export function AnalyticsView() {
     completionRate: 0,
     avgAppointmentsPerDay: 0,
     revenueEstimate: 0,
+    notesThisWeek: 0,
+    notesLastWeek: 0,
+    timeSavedHours: 0,
+    avgTurnaroundMin: 0,
+    activePatients: 0,
+    notesPerDay: [],
+    screeningWeekly: [],
+    gapBurndown: [],
+    claimsFunnel: { submitted: 0, paid: 0, denied: 0, pending: 0 },
+    denialRate: 0,
   });
 
   useEffect(() => {
