@@ -307,6 +307,33 @@ export function AnalyticsView() {
     }
   };
 
+  const wowDelta = data.notesLastWeek > 0
+    ? ((data.notesThisWeek - data.notesLastWeek) / data.notesLastWeek) * 100
+    : (data.notesThisWeek > 0 ? 100 : 0);
+
+  const buildSnapshot = (): AnalyticsSnapshotRow[] => [
+    { group: "Productivity", label: "Notes this week", value: data.notesThisWeek },
+    { group: "Productivity", label: "Notes last week", value: data.notesLastWeek },
+    { group: "Productivity", label: "WoW change", value: `${wowDelta >= 0 ? "+" : ""}${wowDelta.toFixed(1)}%` },
+    { group: "Productivity", label: "Est. time saved (hrs)", value: data.timeSavedHours.toFixed(1) },
+    { group: "Productivity", label: "Avg note turnaround (min)", value: data.avgTurnaroundMin.toFixed(0) },
+    { group: "Productivity", label: "Active patients (30d)", value: data.activePatients },
+    { group: "Volume", label: "Total patients", value: data.totalPatients },
+    { group: "Volume", label: `Appointments (${dateRange}d)`, value: data.totalAppointments },
+    { group: "Volume", label: `Notes (${dateRange}d)`, value: data.totalNotes },
+    { group: "Volume", label: `Prescriptions (${dateRange}d)`, value: data.totalPrescriptions },
+    { group: "Quality", label: "Completion rate", value: `${data.completionRate.toFixed(1)}%` },
+    { group: "Quality", label: "No-show rate", value: `${data.noShowRate.toFixed(1)}%` },
+    { group: "Claims (90d)", label: "Submitted", value: data.claimsFunnel.submitted },
+    { group: "Claims (90d)", label: "Paid", value: data.claimsFunnel.paid },
+    { group: "Claims (90d)", label: "Denied", value: data.claimsFunnel.denied },
+    { group: "Claims (90d)", label: "Pending", value: data.claimsFunnel.pending },
+    { group: "Claims (90d)", label: "Denial rate", value: `${data.denialRate.toFixed(1)}%` },
+  ];
+
+  const rangeLabel = `${dateRange}d`;
+
+
   if (loading) {
     return (
       <div className="flex-1 overflow-auto p-6">
