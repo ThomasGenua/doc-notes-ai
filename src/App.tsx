@@ -30,7 +30,7 @@ const AppLoader = () => (
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
-    <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false}>
+    <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} storageKey="gptdoc-theme-v2">
       <LanguageProvider>
       <AuthProvider>
         <DemoModeProvider>
