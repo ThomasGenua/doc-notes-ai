@@ -117,16 +117,27 @@ export function AnalyticsView() {
 
     // Fetch totals
     const [patientsRes, appointmentsRes, notesRes, prescriptionsRes] = await Promise.all([
+    const days = parseInt(dateRange);
+    const now = new Date();
+    const startDate = startOfDay(subDays(now, days)).toISOString();
+    const endDate = endOfDay(now).toISOString();
+    const thisWeekStart = startOfWeek(now, { weekStartsOn: 1 });
+    const lastWeekStart = subDays(thisWeekStart, 7);
+    const eightWeeksAgo = subDays(startOfWeek(now, { weekStartsOn: 1 }), 7 * 7);
+    const thirtyDaysAgo = subDays(now, 30);
+
+    // Fetch totals
+    const [patientsRes, appointmentsRes, notesRes, prescriptionsRes] = await Promise.all([
       supabase.from('patients').select('*', { count: 'exact', head: true }).eq('physician_id', user.id),
       supabase.from('appointments').select('*', { count: 'exact', head: true }).eq('physician_id', user.id).gte('scheduled_at', startDate).lte('scheduled_at', endDate),
       supabase.from('patient_notes').select('*', { count: 'exact', head: true }).eq('physician_id', user.id).gte('created_at', startDate).lte('created_at', endDate),
       supabase.from('prescriptions').select('*', { count: 'exact', head: true }).eq('physician_id', user.id).gte('created_at', startDate).lte('created_at', endDate),
     ]);
 
-    // Fetch appointments by type
+    // Appointments (types + status + active patients)
     const { data: appointments } = await supabase
       .from('appointments')
-      .select('appointment_type, status')
+      .select('appointment_type, status, patient_id, scheduled_at')
       .eq('physician_id', user.id)
       .gte('scheduled_at', startDate)
       .lte('scheduled_at', endDate);
@@ -139,28 +150,55 @@ export function AnalyticsView() {
       statusCounts[appt.status] = (statusCounts[appt.status] || 0) + 1;
     });
 
-    // Fetch diagnoses
-    const { data: notes } = await supabase
+    // Notes: diagnoses + per-day + week counts + turnaround + time saved
+    const { data: noteRows } = await supabase
       .from('patient_notes')
-      .select('diagnosis')
+      .select('diagnosis, created_at, updated_at, status, patient_id')
       .eq('physician_id', user.id)
-      .gte('created_at', startDate)
-      .lte('created_at', endDate)
-      .not('diagnosis', 'is', null);
+      .gte('created_at', subDays(now, 30).toISOString());
 
     const diagnosisCounts: Record<string, number> = {};
-    notes?.forEach(note => {
-      if (note.diagnosis) {
-        diagnosisCounts[note.diagnosis] = (diagnosisCounts[note.diagnosis] || 0) + 1;
+    const dailyMap: Record<string, number> = {};
+    let notesThisWeek = 0;
+    let notesLastWeek = 0;
+    let approvedCount = 0;
+    let turnaroundSum = 0;
+    let turnaroundN = 0;
+    const activePatientSet = new Set<string>();
+
+    noteRows?.forEach(n => {
+      const created = new Date(n.created_at);
+      if (n.diagnosis) diagnosisCounts[n.diagnosis] = (diagnosisCounts[n.diagnosis] || 0) + 1;
+      const key = format(created, 'MMM d');
+      dailyMap[key] = (dailyMap[key] || 0) + 1;
+      if (isSameWeek(created, now, { weekStartsOn: 1 })) notesThisWeek++;
+      else if (isSameWeek(created, lastWeekStart, { weekStartsOn: 1 })) notesLastWeek++;
+      if (n.status === 'approved') {
+        approvedCount++;
+        const mins = differenceInMinutes(new Date(n.updated_at), created);
+        if (mins >= 0 && mins < 60 * 24 * 30) { turnaroundSum += mins; turnaroundN++; }
       }
+      if (n.patient_id && created >= thirtyDaysAgo) activePatientSet.add(n.patient_id);
     });
 
-    // Fetch patients by month (last 6 months)
+    appointments?.forEach(a => {
+      if (a.patient_id && new Date(a.scheduled_at) >= thirtyDaysAgo) activePatientSet.add(a.patient_id);
+    });
+
+    const notesPerDay: DailyCount[] = eachDayOfInterval({ start: subDays(now, 29), end: now }).map(d => ({
+      date: format(d, 'MMM d'),
+      count: dailyMap[format(d, 'MMM d')] || 0,
+    }));
+
+    const timeSavedHours = (approvedCount * MIN_SAVED_PER_APPROVED_NOTE) / 60;
+    const avgTurnaroundMin = turnaroundN > 0 ? turnaroundSum / turnaroundN : 0;
+
+    // Patients by month
     const { data: patients } = await supabase
       .from('patients')
       .select('created_at')
       .eq('physician_id', user.id)
-      .gte('created_at', subDays(new Date(), 180).toISOString())
+      .gte('created_at', subDays(now, 180).toISOString())
       .order('created_at', { ascending: true });
 
     const monthCounts: Record<string, number> = {};
@@ -169,6 +207,48 @@ export function AnalyticsView() {
       monthCounts[month] = (monthCounts[month] || 0) + 1;
     });
 
+    // Screenings: last 8 weeks stacked
+    const [{ data: bhRows }, { data: sdohRows }] = await Promise.all([
+      supabase.from('behavioral_screenings').select('screening_type, completed_at').eq('physician_id', user.id).gte('completed_at', eightWeeksAgo.toISOString()),
+      supabase.from('sdoh_screenings').select('completed_at').eq('physician_id', user.id).gte('completed_at', eightWeeksAgo.toISOString()),
+    ]);
+    const weeks = eachWeekOfInterval({ start: eightWeeksAgo, end: now }, { weekStartsOn: 1 });
+    const screeningWeekly: ScreeningWeek[] = weeks.map(w => ({
+      week: format(w, 'MMM d'),
+      phq9: bhRows?.filter(r => r.screening_type === 'phq9' && isSameWeek(new Date(r.completed_at), w, { weekStartsOn: 1 })).length || 0,
+      gad7: bhRows?.filter(r => r.screening_type === 'gad7' && isSameWeek(new Date(r.completed_at), w, { weekStartsOn: 1 })).length || 0,
+      sdoh: sdohRows?.filter(r => isSameWeek(new Date(r.completed_at), w, { weekStartsOn: 1 })).length || 0,
+    }));
+
+    // Care gap burndown (last 8 weeks)
+    const { data: gapRows } = await supabase
+      .from('care_gaps')
+      .select('status, created_at, updated_at')
+      .eq('physician_id', user.id)
+      .gte('created_at', eightWeeksAgo.toISOString());
+    const gapBurndown: GapWeek[] = weeks.map(w => ({
+      week: format(w, 'MMM d'),
+      open: gapRows?.filter(g => g.status === 'open' && isSameWeek(new Date(g.created_at), w, { weekStartsOn: 1 })).length || 0,
+      closed: gapRows?.filter(g => g.status !== 'open' && isSameWeek(new Date(g.updated_at), w, { weekStartsOn: 1 })).length || 0,
+    }));
+
+    // Claims funnel (last 90d)
+    const claimsStart = subDays(now, 90).toISOString();
+    const { data: claimRows } = await supabase
+      .from('claims')
+      .select('status')
+      .eq('physician_id', user.id)
+      .gte('created_at', claimsStart);
+    const claimsFunnel: ClaimsFunnel = { submitted: 0, paid: 0, denied: 0, pending: 0 };
+    claimRows?.forEach(c => {
+      const s = (c.status || '').toLowerCase();
+      claimsFunnel.submitted++;
+      if (s === 'paid') claimsFunnel.paid++;
+      else if (s === 'denied' || s === 'rejected') claimsFunnel.denied++;
+      else claimsFunnel.pending++;
+    });
+    const denialRate = claimsFunnel.submitted > 0 ? (claimsFunnel.denied / claimsFunnel.submitted) * 100 : 0;
+
     // Calculate additional metrics
     const noShowCount = statusCounts['no-show'] || 0;
     const completedCount = statusCounts['completed'] || 0;
@@ -176,10 +256,7 @@ export function AnalyticsView() {
     const noShowRate = totalAppts > 0 ? (noShowCount / totalAppts) * 100 : 0;
     const completionRate = totalAppts > 0 ? (completedCount / totalAppts) * 100 : 0;
     const avgAppointmentsPerDay = days > 0 ? totalAppts / days : 0;
-    
-    // Estimate revenue (assuming $150 avg per appointment)
-    const avgRevenuePerAppt = 150;
-    const revenueEstimate = completedCount * avgRevenuePerAppt;
+    const revenueEstimate = completedCount * 150;
 
     setData({
       totalPatients: patientsRes.count || 0,
@@ -188,15 +265,22 @@ export function AnalyticsView() {
       totalPrescriptions: prescriptionsRes.count || 0,
       appointmentsByType: Object.entries(typeCounts).map(([name, value]) => ({ name, value })),
       patientsByMonth: Object.entries(monthCounts).map(([month, count]) => ({ month, count })),
-      diagnosisCounts: Object.entries(diagnosisCounts)
-        .map(([name, value]) => ({ name, value }))
-        .sort((a, b) => b.value - a.value)
-        .slice(0, 5),
+      diagnosisCounts: Object.entries(diagnosisCounts).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value).slice(0, 5),
       appointmentStatus: Object.entries(statusCounts).map(([name, value]) => ({ name, value })),
       noShowRate,
       completionRate,
       avgAppointmentsPerDay,
       revenueEstimate,
+      notesThisWeek,
+      notesLastWeek,
+      timeSavedHours,
+      avgTurnaroundMin,
+      activePatients: activePatientSet.size,
+      notesPerDay,
+      screeningWeekly,
+      gapBurndown,
+      claimsFunnel,
+      denialRate,
     });
 
     setLoading(false);
