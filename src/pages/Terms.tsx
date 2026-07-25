@@ -19,7 +19,7 @@ const Terms = () => {
         </div>
       </nav>
 
-      <article className="max-w-3xl mx-auto px-4 py-12 prose prose-invert prose-headings:text-foreground prose-p:text-muted-foreground prose-li:text-muted-foreground prose-strong:text-foreground">
+      <article className="max-w-3xl mx-auto px-4 py-12 prose dark:prose-invert prose-headings:text-foreground prose-p:text-muted-foreground prose-li:text-muted-foreground prose-strong:text-foreground">
         <h1>{isFr ? "Conditions d'utilisation" : "Terms of Service"}</h1>
         <p className="text-sm text-muted-foreground">
           {isFr ? "Dernière mise à jour :" : "Last updated:"} {new Date().toLocaleDateString(isFr ? "fr-FR" : "en-US", { year: "numeric", month: "long", day: "numeric" })}
