@@ -263,15 +263,15 @@ export function ClinicalDecisionSupportView() {
   const severityIcon = (severity: string) => {
     switch (severity) {
       case 'critical': return <ShieldAlert className="h-5 w-5 text-destructive" />;
-      case 'warning': return <AlertTriangle className="h-5 w-5 text-yellow-500" />;
-      default: return <Info className="h-5 w-5 text-blue-500" />;
+      case 'warning': return <AlertTriangle className="h-5 w-5 text-warning" />;
+      default: return <Info className="h-5 w-5 text-info" />;
     }
   };
 
   const severityBadge = (severity: string) => {
     switch (severity) {
       case 'critical': return <Badge variant="destructive">Critical</Badge>;
-      case 'warning': return <Badge className="bg-yellow-500 text-white">Warning</Badge>;
+      case 'warning': return <Badge className="bg-warning text-primary-foreground">Warning</Badge>;
       default: return <Badge variant="secondary">Info</Badge>;
     }
   };

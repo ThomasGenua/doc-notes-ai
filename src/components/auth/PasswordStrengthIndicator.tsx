@@ -21,11 +21,11 @@ const requirements: Requirement[] = [
 ];
 
 function getStrengthLevel(score: number): { label: string; color: string; bgColor: string } {
-  if (score <= 1) return { label: 'Weak', color: 'text-red-500', bgColor: 'bg-red-500' };
-  if (score <= 2) return { label: 'Fair', color: 'text-orange-500', bgColor: 'bg-orange-500' };
-  if (score <= 3) return { label: 'Good', color: 'text-yellow-500', bgColor: 'bg-yellow-500' };
-  if (score <= 4) return { label: 'Strong', color: 'text-green-500', bgColor: 'bg-green-500' };
-  return { label: 'Very Strong', color: 'text-emerald-500', bgColor: 'bg-emerald-500' };
+  if (score <= 1) return { label: 'Weak', color: 'text-destructive', bgColor: 'bg-destructive' };
+  if (score <= 2) return { label: 'Fair', color: 'text-warning', bgColor: 'bg-warning' };
+  if (score <= 3) return { label: 'Good', color: 'text-warning', bgColor: 'bg-warning' };
+  if (score <= 4) return { label: 'Strong', color: 'text-success', bgColor: 'bg-success' };
+  return { label: 'Very Strong', color: 'text-success', bgColor: 'bg-success' };
 }
 
 export function PasswordStrengthIndicator({ password }: PasswordStrengthIndicatorProps) {
@@ -79,7 +79,7 @@ export function PasswordStrengthIndicator({ password }: PasswordStrengthIndicato
               key={req.label}
               className={cn(
                 "flex items-center gap-2 text-xs transition-colors",
-                isMet ? "text-green-600 dark:text-green-400" : "text-muted-foreground"
+                isMet ? "text-success dark:text-success" : "text-muted-foreground"
               )}
             >
               {isMet ? (

@@ -20,10 +20,10 @@ const SEVERITIES = ["low", "moderate", "high", "critical"];
 const STATUSES = ["reported", "under_review", "action_taken", "resolved"];
 
 const SEV_COLORS: Record<string, string> = {
-  low: "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400",
-  moderate: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400",
-  high: "bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400",
-  critical: "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400",
+  low: "bg-success text-success dark:bg-success/10 dark:text-success",
+  moderate: "bg-warning text-warning dark:bg-warning/10 dark:text-warning",
+  high: "bg-warning text-warning dark:bg-warning/10 dark:text-warning",
+  critical: "bg-destructive text-destructive dark:bg-destructive/10 dark:text-destructive",
 };
 
 const PIE_COLORS = ["hsl(var(--primary))", "hsl(var(--chart-2))", "hsl(var(--chart-3))", "hsl(var(--chart-4))", "hsl(var(--chart-5))", "#8884d8", "#82ca9d", "#ffc658"];

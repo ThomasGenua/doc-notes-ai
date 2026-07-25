@@ -234,9 +234,9 @@ export function NotificationCenter() {
 
   const getSeverityColor = (severity: string) => {
     switch (severity) {
-      case 'critical': return 'text-red-500 bg-red-500/10';
-      case 'warning': return 'text-yellow-500 bg-yellow-500/10';
-      default: return 'text-blue-500 bg-blue-500/10';
+      case 'critical': return 'text-destructive bg-destructive/10';
+      case 'warning': return 'text-warning bg-warning/10';
+      default: return 'text-info bg-info/10';
     }
   };
 
@@ -291,8 +291,8 @@ export function NotificationCenter() {
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-red-500/10 flex items-center justify-center">
-                <AlertTriangle className="w-5 h-5 text-red-500" />
+              <div className="w-10 h-10 rounded-lg bg-destructive/10 flex items-center justify-center">
+                <AlertTriangle className="w-5 h-5 text-destructive" />
               </div>
               <div>
                 <p className="text-2xl font-bold">{stats.critical}</p>
@@ -304,8 +304,8 @@ export function NotificationCenter() {
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-yellow-500/10 flex items-center justify-center">
-                <FlaskConical className="w-5 h-5 text-yellow-500" />
+              <div className="w-10 h-10 rounded-lg bg-warning/10 flex items-center justify-center">
+                <FlaskConical className="w-5 h-5 text-warning" />
               </div>
               <div>
                 <p className="text-2xl font-bold">{stats.labs}</p>
@@ -317,8 +317,8 @@ export function NotificationCenter() {
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-blue-500/10 flex items-center justify-center">
-                <Mail className="w-5 h-5 text-blue-500" />
+              <div className="w-10 h-10 rounded-lg bg-info/10 flex items-center justify-center">
+                <Mail className="w-5 h-5 text-info" />
               </div>
               <div>
                 <p className="text-2xl font-bold">{stats.messages}</p>
@@ -330,8 +330,8 @@ export function NotificationCenter() {
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-purple-500/10 flex items-center justify-center">
-                <CheckSquare className="w-5 h-5 text-purple-500" />
+              <div className="w-10 h-10 rounded-lg bg-info/10 flex items-center justify-center">
+                <CheckSquare className="w-5 h-5 text-info" />
               </div>
               <div>
                 <p className="text-2xl font-bold">{stats.tasks}</p>

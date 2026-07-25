@@ -616,8 +616,8 @@ export function EDIExportView({ patients }: EDIExportViewProps) {
                   key={idx}
                   className={`p-3 rounded-lg border ${
                     error.severity === 'error'
-                      ? 'bg-red-50 border-red-200 dark:bg-red-950/20 dark:border-red-800'
-                      : 'bg-yellow-50 border-yellow-200 dark:bg-yellow-950/20 dark:border-yellow-800'
+                      ? 'bg-destructive border-destructive dark:bg-destructive/10 dark:border-destructive'
+                      : 'bg-warning border-warning dark:bg-warning/10 dark:border-warning'
                   }`}
                 >
                   <div className="flex items-start gap-2">

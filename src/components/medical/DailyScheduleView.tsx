@@ -187,13 +187,13 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case 'confirmed': return 'bg-green-500';
-      case 'scheduled': return 'bg-blue-500';
+      case 'confirmed': return 'bg-success';
+      case 'scheduled': return 'bg-info';
       case 'completed': return 'bg-muted';
-      case 'checked-in': return 'bg-purple-500';
-      case 'in-room': return 'bg-amber-500';
+      case 'checked-in': return 'bg-info';
+      case 'in-room': return 'bg-warning';
       case 'with-provider': return 'bg-primary';
-      case 'checkout': return 'bg-emerald-500';
+      case 'checkout': return 'bg-success';
       case 'no-show': return 'bg-destructive';
       default: return 'bg-muted';
     }
@@ -322,8 +322,8 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-purple-500/10 flex items-center justify-center">
-                <UserCheck className="w-5 h-5 text-purple-500" />
+              <div className="w-10 h-10 rounded-lg bg-info/10 flex items-center justify-center">
+                <UserCheck className="w-5 h-5 text-info" />
               </div>
               <div>
                 <p className="text-2xl font-bold">{todayStats.checkedIn}</p>
@@ -335,8 +335,8 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-blue-500/10 flex items-center justify-center">
-                <Clock className="w-5 h-5 text-blue-500" />
+              <div className="w-10 h-10 rounded-lg bg-info/10 flex items-center justify-center">
+                <Clock className="w-5 h-5 text-info" />
               </div>
               <div>
                 <p className="text-2xl font-bold">{todayStats.upcoming}</p>
@@ -348,8 +348,8 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-green-500/10 flex items-center justify-center">
-                <Stethoscope className="w-5 h-5 text-green-500" />
+              <div className="w-10 h-10 rounded-lg bg-success/10 flex items-center justify-center">
+                <Stethoscope className="w-5 h-5 text-success" />
               </div>
               <div>
                 <p className="text-2xl font-bold">{todayStats.completed}</p>
@@ -389,10 +389,10 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
                           className={cn(
                             "p-3 rounded-lg transition-colors",
                             appointment.status === 'completed' ? 'bg-muted' :
-                            appointment.appointmentType === 'telehealth' ? 'bg-purple-100 dark:bg-purple-900' :
-                            appointment.appointmentType === 'urgent' ? 'bg-red-100 dark:bg-red-900' :
-                            appointment.appointmentType === 'new-patient' ? 'bg-green-100 dark:bg-green-900' :
-                            'bg-blue-100 dark:bg-blue-900'
+                            appointment.appointmentType === 'telehealth' ? 'bg-info/10' :
+                            appointment.appointmentType === 'urgent' ? 'bg-destructive/10' :
+                            appointment.appointmentType === 'new-patient' ? 'bg-success/10' :
+                            'bg-info/10'
                           )}
                         >
                           <div className="flex items-start justify-between">
@@ -407,7 +407,7 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
                               <Badge variant="outline" className="text-xs">
                                 {getTypeLabel(appointment.appointmentType)}
                               </Badge>
-                              <Badge className={cn("text-xs text-white", getStatusColor(appointment.status))}>
+                              <Badge className={cn("text-xs text-primary-foreground", getStatusColor(appointment.status))}>
                                 {getStatusLabel(appointment.status)}
                               </Badge>
                             </div>

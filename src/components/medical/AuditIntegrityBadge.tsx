@@ -53,7 +53,7 @@ export function AuditIntegrityBadge() {
   if (status === "ok") {
     return (
       <Button variant="ghost" size="sm" onClick={verify} className="h-7 px-2">
-        <Badge variant="default" className="bg-green-600 hover:bg-green-700">
+        <Badge variant="default" className="bg-success hover:bg-success">
           <ShieldCheck className="h-3 w-3 mr-1" /> Chain verified ({checkedCount})
         </Badge>
       </Button>

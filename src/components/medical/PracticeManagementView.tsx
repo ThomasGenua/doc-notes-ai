@@ -195,9 +195,9 @@ export default function PracticeManagementView() {
   const getRoleIcon = (role: string) => {
     switch (role) {
       case 'owner':
-        return <Crown className="h-4 w-4 text-yellow-500" />;
+        return <Crown className="h-4 w-4 text-warning" />;
       case 'admin':
-        return <Shield className="h-4 w-4 text-blue-500" />;
+        return <Shield className="h-4 w-4 text-info" />;
       default:
         return <User className="h-4 w-4 text-muted-foreground" />;
     }
@@ -206,9 +206,9 @@ export default function PracticeManagementView() {
   const getRoleBadge = (role: string) => {
     switch (role) {
       case 'owner':
-        return <Badge className="bg-yellow-500/10 text-yellow-600 border-yellow-500/20">Owner</Badge>;
+        return <Badge className="bg-warning/10 text-warning border-warning/30">Owner</Badge>;
       case 'admin':
-        return <Badge className="bg-blue-500/10 text-blue-600 border-blue-500/20">Admin</Badge>;
+        return <Badge className="bg-info/10 text-info border-info/30">Admin</Badge>;
       case 'provider':
         return <Badge variant="secondary">Provider</Badge>;
       case 'staff':

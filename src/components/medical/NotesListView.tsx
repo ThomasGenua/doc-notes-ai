@@ -12,8 +12,8 @@ interface NotesListViewProps {
 
 const STATUS_META: Record<NoteStatus, { label: string; className: string }> = {
   draft: { label: "Draft", className: "bg-muted text-muted-foreground" },
-  pending_review: { label: "Pending review", className: "bg-amber-500/15 text-amber-600 dark:text-amber-400" },
-  approved: { label: "Approved", className: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" },
+  pending_review: { label: "Pending review", className: "bg-warning/10 text-warning dark:text-warning" },
+  approved: { label: "Approved", className: "bg-success/10 text-success dark:text-success" },
   rejected: { label: "Rejected", className: "bg-destructive/15 text-destructive" },
 };
 

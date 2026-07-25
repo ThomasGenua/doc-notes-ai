@@ -92,11 +92,11 @@ export function ClaimsTrackingView() {
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case 'paid': return 'bg-green-500 text-green-500';
-      case 'denied': return 'bg-red-500 text-red-500';
-      case 'pending': return 'bg-yellow-500 text-yellow-500';
-      case 'appealed': return 'bg-orange-500 text-orange-500';
-      default: return 'bg-blue-500 text-blue-500';
+      case 'paid': return 'bg-success text-success';
+      case 'denied': return 'bg-destructive text-destructive';
+      case 'pending': return 'bg-warning text-warning';
+      case 'appealed': return 'bg-warning text-warning';
+      default: return 'bg-info text-info';
     }
   };
 
@@ -151,8 +151,8 @@ export function ClaimsTrackingView() {
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-yellow-500/10 flex items-center justify-center">
-                <Clock className="w-5 h-5 text-yellow-500" />
+              <div className="w-10 h-10 rounded-lg bg-warning/10 flex items-center justify-center">
+                <Clock className="w-5 h-5 text-warning" />
               </div>
               <div>
                 <p className="text-2xl font-bold">{stats.pending}</p>
@@ -164,8 +164,8 @@ export function ClaimsTrackingView() {
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-green-500/10 flex items-center justify-center">
-                <CheckCircle2 className="w-5 h-5 text-green-500" />
+              <div className="w-10 h-10 rounded-lg bg-success/10 flex items-center justify-center">
+                <CheckCircle2 className="w-5 h-5 text-success" />
               </div>
               <div>
                 <p className="text-2xl font-bold">{stats.paid}</p>
@@ -177,8 +177,8 @@ export function ClaimsTrackingView() {
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-blue-500/10 flex items-center justify-center">
-                <DollarSign className="w-5 h-5 text-blue-500" />
+              <div className="w-10 h-10 rounded-lg bg-info/10 flex items-center justify-center">
+                <DollarSign className="w-5 h-5 text-info" />
               </div>
               <div>
                 <p className="text-2xl font-bold">${stats.totalBilled.toLocaleString()}</p>
@@ -190,8 +190,8 @@ export function ClaimsTrackingView() {
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-green-500/10 flex items-center justify-center">
-                <TrendingUp className="w-5 h-5 text-green-500" />
+              <div className="w-10 h-10 rounded-lg bg-success/10 flex items-center justify-center">
+                <TrendingUp className="w-5 h-5 text-success" />
               </div>
               <div>
                 <p className="text-2xl font-bold">${stats.totalPaid.toLocaleString()}</p>
@@ -266,7 +266,7 @@ export function ClaimsTrackingView() {
                         <div className="md:text-right">
                           <p className="font-medium">${claim.totalCharges.toLocaleString()}</p>
                           {claim.paidAmount && (
-                            <p className="text-sm text-green-500">
+                            <p className="text-sm text-success">
                               Paid: ${claim.paidAmount.toLocaleString()}
                             </p>
                           )}

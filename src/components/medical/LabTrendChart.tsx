@@ -127,13 +127,13 @@ export function LabTrendChart({ labs, onClose }: LabTrendChartProps) {
               <div className="flex items-center gap-2 mb-4">
                 <span className="text-sm text-muted-foreground">Trend:</span>
                 {trend.direction === "up" && (
-                  <span className="flex items-center gap-1 text-amber-600">
+                  <span className="flex items-center gap-1 text-warning">
                     <TrendingUp className="w-4 h-4" />
                     +{trend.percentage}%
                   </span>
                 )}
                 {trend.direction === "down" && (
-                  <span className="flex items-center gap-1 text-blue-600">
+                  <span className="flex items-center gap-1 text-info">
                     <TrendingDown className="w-4 h-4" />
                     -{trend.percentage}%
                   </span>
@@ -177,7 +177,7 @@ export function LabTrendChart({ labs, onClose }: LabTrendChartProps) {
                     }}
                     labelStyle={{ color: 'hsl(var(--foreground))' }}
                     formatter={(value: number, name: string, props: any) => [
-                      <span className={props.payload.isAbnormal ? "text-red-600 font-bold" : ""}>
+                      <span className={props.payload.isAbnormal ? "text-destructive font-bold" : ""}>
                         {value}
                       </span>,
                       props.payload.patientName

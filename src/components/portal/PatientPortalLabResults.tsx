@@ -123,9 +123,9 @@ export default function PatientPortalLabResults({ patientId }: PatientPortalLabR
                         )}
                         {trend && (
                           <span className="text-muted-foreground">
-                            {trend === 'up' && <TrendingUp className="w-4 h-4 text-amber-500" />}
-                            {trend === 'down' && <TrendingDown className="w-4 h-4 text-blue-500" />}
-                            {trend === 'stable' && <Minus className="w-4 h-4 text-green-500" />}
+                            {trend === 'up' && <TrendingUp className="w-4 h-4 text-warning" />}
+                            {trend === 'down' && <TrendingDown className="w-4 h-4 text-info" />}
+                            {trend === 'stable' && <Minus className="w-4 h-4 text-success" />}
                           </span>
                         )}
                       </div>

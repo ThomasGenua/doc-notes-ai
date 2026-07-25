@@ -31,17 +31,17 @@ interface Referral {
 }
 
 const STATUS_COLORS: Record<string, string> = {
-  pending: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400",
-  sent: "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400",
-  scheduled: "bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400",
-  completed: "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400",
-  cancelled: "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400",
+  pending: "bg-warning text-warning dark:bg-warning/10 dark:text-warning",
+  sent: "bg-info text-info dark:bg-info/10 dark:text-info",
+  scheduled: "bg-info text-info dark:bg-info/20 dark:text-info",
+  completed: "bg-success text-success dark:bg-success/10 dark:text-success",
+  cancelled: "bg-destructive text-destructive dark:bg-destructive/10 dark:text-destructive",
 };
 
 const URGENCY_COLORS: Record<string, string> = {
   routine: "bg-muted text-muted-foreground",
-  urgent: "bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400",
-  stat: "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400",
+  urgent: "bg-warning text-warning dark:bg-warning/10 dark:text-warning",
+  stat: "bg-destructive text-destructive dark:bg-destructive/10 dark:text-destructive",
 };
 
 export function ReferralTrackingView() {

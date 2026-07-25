@@ -65,9 +65,9 @@ export function DrugInteractionView() {
       case 'major':
         return 'bg-destructive text-destructive-foreground';
       case 'moderate':
-        return 'bg-orange-500 text-white';
+        return 'bg-warning text-primary-foreground';
       case 'minor':
-        return 'bg-yellow-500 text-black';
+        return 'bg-warning text-foreground';
       default:
         return 'bg-muted text-muted-foreground';
     }
@@ -165,7 +165,7 @@ export function DrugInteractionView() {
               {result ? (
                 result.noInteractions ? (
                   <div className="flex flex-col items-center justify-center h-full text-center">
-                    <CheckCircle className="w-16 h-16 text-green-500 mb-4" />
+                    <CheckCircle className="w-16 h-16 text-success mb-4" />
                     <h3 className="text-lg font-semibold text-foreground mb-2">No Interactions Found</h3>
                     <p className="text-muted-foreground max-w-md">
                       No known interactions were found between the selected medications.

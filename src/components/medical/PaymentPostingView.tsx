@@ -177,10 +177,10 @@ export function PaymentPostingView() {
 
   const getPaymentTypeColor = (type: string) => {
     switch (type) {
-      case 'insurance': return 'bg-blue-500/10 text-blue-600 border-blue-500/20';
-      case 'patient': return 'bg-green-500/10 text-green-600 border-green-500/20';
-      case 'adjustment': return 'bg-yellow-500/10 text-yellow-600 border-yellow-500/20';
-      case 'write_off': return 'bg-red-500/10 text-red-600 border-red-500/20';
+      case 'insurance': return 'bg-info/10 text-info border-info/30';
+      case 'patient': return 'bg-success/10 text-success border-success/30';
+      case 'adjustment': return 'bg-warning/10 text-warning border-warning/30';
+      case 'write_off': return 'bg-destructive/10 text-destructive border-destructive/30';
       default: return 'bg-muted text-muted-foreground';
     }
   };
@@ -225,8 +225,8 @@ export function PaymentPostingView() {
         <Card>
           <CardContent className="pt-4">
             <div className="flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-blue-500" />
-              <div className="text-2xl font-bold text-blue-600">${stats.insurancePayments.toFixed(2)}</div>
+              <CreditCard className="w-4 h-4 text-info" />
+              <div className="text-2xl font-bold text-info">${stats.insurancePayments.toFixed(2)}</div>
             </div>
             <div className="text-sm text-muted-foreground">Insurance</div>
           </CardContent>
@@ -234,8 +234,8 @@ export function PaymentPostingView() {
         <Card>
           <CardContent className="pt-4">
             <div className="flex items-center gap-2">
-              <DollarSign className="w-4 h-4 text-green-500" />
-              <div className="text-2xl font-bold text-green-600">${stats.patientPayments.toFixed(2)}</div>
+              <DollarSign className="w-4 h-4 text-success" />
+              <div className="text-2xl font-bold text-success">${stats.patientPayments.toFixed(2)}</div>
             </div>
             <div className="text-sm text-muted-foreground">Patient</div>
           </CardContent>
@@ -243,8 +243,8 @@ export function PaymentPostingView() {
         <Card>
           <CardContent className="pt-4">
             <div className="flex items-center gap-2">
-              <TrendingUp className="w-4 h-4 text-yellow-500" />
-              <div className="text-2xl font-bold text-yellow-600">${stats.adjustments.toFixed(2)}</div>
+              <TrendingUp className="w-4 h-4 text-warning" />
+              <div className="text-2xl font-bold text-warning">${stats.adjustments.toFixed(2)}</div>
             </div>
             <div className="text-sm text-muted-foreground">Adjustments</div>
           </CardContent>

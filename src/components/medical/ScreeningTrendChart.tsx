@@ -67,9 +67,9 @@ export function ScreeningTrendChart({ instrument, points, height = 200 }: Props)
   const statusBadge = () => {
     switch (status) {
       case "remission":
-        return <Badge className="bg-emerald-600 hover:bg-emerald-600">Remission</Badge>;
+        return <Badge className="bg-success hover:bg-success">Remission</Badge>;
       case "response":
-        return <Badge className="bg-blue-600 hover:bg-blue-600">Response (≥50% drop)</Badge>;
+        return <Badge className="bg-info hover:bg-info">Response (≥50% drop)</Badge>;
       case "not-improving":
         return <Badge variant="destructive">Not improving — consider psych consult</Badge>;
       default:

@@ -363,7 +363,7 @@ export function DenialAnalyticsView() {
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5 text-yellow-500" />
+              <AlertTriangle className="w-5 h-5 text-warning" />
               <div>
                 <p className="text-2xl font-bold">{(stats?.denialRate || 0).toFixed(1)}%</p>
                 <p className="text-xs text-muted-foreground">Denial Rate</p>
@@ -385,7 +385,7 @@ export function DenialAnalyticsView() {
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-5 h-5 text-green-500" />
+              <CheckCircle2 className="w-5 h-5 text-success" />
               <div>
                 <p className="text-2xl font-bold">{(stats?.appealSuccessRate || 0).toFixed(0)}%</p>
                 <p className="text-xs text-muted-foreground">Appeal Success</p>
@@ -523,7 +523,7 @@ export function DenialAnalyticsView() {
                           </TableCell>
                           <TableCell>
                             {claim.status === 'appealed' ? (
-                              <Badge variant="outline" className="text-yellow-600">
+                              <Badge variant="outline" className="text-warning">
                                 <Gavel className="w-3 h-3 mr-1" /> Appealed
                               </Badge>
                             ) : (

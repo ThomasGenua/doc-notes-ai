@@ -230,8 +230,8 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
   const getPriorityColor = (priority: Task['priority']) => {
     switch (priority) {
       case 'urgent': return 'bg-destructive text-destructive-foreground';
-      case 'high': return 'bg-orange-500 text-white';
-      case 'medium': return 'bg-amber-500 text-white';
+      case 'high': return 'bg-warning text-primary-foreground';
+      case 'medium': return 'bg-warning text-primary-foreground';
       case 'low': return 'bg-muted text-muted-foreground';
     }
   };
@@ -249,24 +249,24 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
       title: "Total Patients",
       value: stats.totalPatients,
       icon: Users,
-      color: "text-blue-600",
-      bgColor: "bg-blue-100 dark:bg-blue-900/30",
+      color: "text-info",
+      bgColor: "bg-info/10",
       onClick: () => onNavigate('patients'),
     },
     {
       title: "Notes This Week",
       value: stats.pendingNotes,
       icon: FileText,
-      color: "text-amber-600",
-      bgColor: "bg-amber-100 dark:bg-amber-900/30",
+      color: "text-warning",
+      bgColor: "bg-warning/10",
       onClick: () => onNavigate('notes'),
     },
     {
       title: "Prescriptions (30d)",
       value: stats.recentPrescriptions,
       icon: Pill,
-      color: "text-purple-600",
-      bgColor: "bg-purple-100 dark:bg-purple-900/30",
+      color: "text-info",
+      bgColor: "bg-info/10",
       onClick: () => onNavigate('prescriptions'),
     },
   ];

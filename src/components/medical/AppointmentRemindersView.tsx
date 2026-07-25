@@ -132,10 +132,10 @@ export function AppointmentRemindersView() {
 
   const statusIcon = (status: string) => {
     switch (status) {
-      case "sent": return <CheckCircle className="w-4 h-4 text-green-500" />;
+      case "sent": return <CheckCircle className="w-4 h-4 text-success" />;
       case "failed": return <XCircle className="w-4 h-4 text-destructive" />;
       case "cancelled": return <XCircle className="w-4 h-4 text-muted-foreground" />;
-      default: return <Clock className="w-4 h-4 text-amber-500" />;
+      default: return <Clock className="w-4 h-4 text-warning" />;
     }
   };
 

@@ -69,7 +69,7 @@ export function CredentialingTrackerView() {
     if (!cred.expiration_date) return <Badge variant="secondary">No Expiry</Badge>;
     const days = differenceInDays(new Date(cred.expiration_date), new Date());
     if (days < 0) return <Badge variant="destructive">Expired</Badge>;
-    if (days <= (cred.reminder_days || 90)) return <Badge variant="outline" className="border-yellow-500 text-yellow-600">Expiring Soon</Badge>;
+    if (days <= (cred.reminder_days || 90)) return <Badge variant="outline" className="border-warning text-warning">Expiring Soon</Badge>;
     return <Badge variant="secondary">Active</Badge>;
   };
 
@@ -124,7 +124,7 @@ export function CredentialingTrackerView() {
           <CardContent className="pt-6">
             <div className="flex items-center gap-2 text-destructive mb-2"><AlertTriangle className="w-5 h-5" /> <span className="font-semibold">Attention Required</span></div>
             {expired.length > 0 && <p className="text-sm text-destructive">{expired.length} credential(s) expired</p>}
-            {expiringSoon.length > 0 && <p className="text-sm text-yellow-600">{expiringSoon.length} credential(s) expiring soon</p>}
+            {expiringSoon.length > 0 && <p className="text-sm text-warning">{expiringSoon.length} credential(s) expiring soon</p>}
           </CardContent>
         </Card>
       )}

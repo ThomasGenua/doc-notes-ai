@@ -79,11 +79,11 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment 
 
   const getTypeColor = (type: Appointment['appointmentType']) => {
     switch (type) {
-      case 'new-patient': return 'bg-blue-500';
-      case 'follow-up': return 'bg-green-500';
-      case 'urgent': return 'bg-red-500';
-      case 'telehealth': return 'bg-purple-500';
-      case 'annual-physical': return 'bg-amber-500';
+      case 'new-patient': return 'bg-info';
+      case 'follow-up': return 'bg-success';
+      case 'urgent': return 'bg-destructive';
+      case 'telehealth': return 'bg-info';
+      case 'annual-physical': return 'bg-warning';
       default: return 'bg-primary';
     }
   };
@@ -186,7 +186,7 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment 
                         <div 
                           key={i} 
                           className={cn(
-                            "text-xs px-1 py-0.5 rounded truncate text-white",
+                            "text-xs px-1 py-0.5 rounded truncate text-primary-foreground",
                             getTypeColor(appt.appointmentType)
                           )}
                         >
@@ -207,23 +207,23 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment 
             {/* Legend */}
             <div className="flex gap-4 mt-4 pt-4 border-t border-border flex-wrap">
               <div className="flex items-center gap-2">
-                <div className="w-3 h-3 rounded bg-blue-500" />
+                <div className="w-3 h-3 rounded bg-info" />
                 <span className="text-xs text-muted-foreground">New Patient</span>
               </div>
               <div className="flex items-center gap-2">
-                <div className="w-3 h-3 rounded bg-green-500" />
+                <div className="w-3 h-3 rounded bg-success" />
                 <span className="text-xs text-muted-foreground">Follow-up</span>
               </div>
               <div className="flex items-center gap-2">
-                <div className="w-3 h-3 rounded bg-red-500" />
+                <div className="w-3 h-3 rounded bg-destructive" />
                 <span className="text-xs text-muted-foreground">Urgent</span>
               </div>
               <div className="flex items-center gap-2">
-                <div className="w-3 h-3 rounded bg-purple-500" />
+                <div className="w-3 h-3 rounded bg-info" />
                 <span className="text-xs text-muted-foreground">Telehealth</span>
               </div>
               <div className="flex items-center gap-2">
-                <div className="w-3 h-3 rounded bg-amber-500" />
+                <div className="w-3 h-3 rounded bg-warning" />
                 <span className="text-xs text-muted-foreground">Physical</span>
               </div>
             </div>
@@ -251,7 +251,7 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment 
                       >
                         <div className="flex items-center gap-3">
                           <div className={cn(
-                            "w-10 h-10 rounded-lg flex items-center justify-center text-white",
+                            "w-10 h-10 rounded-lg flex items-center justify-center text-primary-foreground",
                             getTypeColor(appt.appointmentType)
                           )}>
                             <TypeIcon className="w-5 h-5" />
@@ -270,8 +270,8 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment 
                           variant="outline" 
                           className={cn(
                             "mt-2 capitalize",
-                            appt.status === 'confirmed' && "border-green-500 text-green-600",
-                            appt.status === 'cancelled' && "border-red-500 text-red-600"
+                            appt.status === 'confirmed' && "border-success text-success",
+                            appt.status === 'cancelled' && "border-destructive text-destructive"
                           )}
                         >
                           {appt.status}

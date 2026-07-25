@@ -112,7 +112,7 @@ export function PaymentPlanView() {
         const pct = plan.num_installments > 0 ? ((plan.installments_paid || 0) / plan.num_installments) * 100 : 0;
         const isOverdue = plan.next_payment_date && new Date(plan.next_payment_date) < new Date() && plan.status === "active";
         return (
-          <Card key={plan.id} className={isOverdue ? "border-red-200 dark:border-red-900" : ""}>
+          <Card key={plan.id} className={isOverdue ? "border-destructive dark:border-destructive" : ""}>
             <CardContent className="p-4 space-y-3">
               <div className="flex items-start justify-between">
                 <div>
@@ -121,7 +121,7 @@ export function PaymentPlanView() {
                 </div>
                 <div className="flex items-center gap-2">
                   <Badge variant={plan.status === "active" ? "default" : plan.status === "completed" ? "secondary" : "destructive"}>{plan.status}</Badge>
-                  {isOverdue && <Badge className="bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400">Overdue</Badge>}
+                  {isOverdue && <Badge className="bg-destructive text-destructive dark:bg-destructive/10 dark:text-destructive">Overdue</Badge>}
                 </div>
               </div>
               <div className="flex items-center justify-between text-sm">

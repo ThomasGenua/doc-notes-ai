@@ -104,17 +104,17 @@ export function VaccineLotTrackerView() {
       </div>
 
       {(expiringSoon.length > 0 || lowStock.length > 0) && (
-        <Card className="border-amber-500/40 bg-amber-500/5">
+        <Card className="border-warning/30 bg-warning/10">
           <CardContent className="pt-4 space-y-2">
             {expiringSoon.map((l) => (
               <div key={"e" + l.id} className="flex items-center gap-2 text-sm">
-                <AlertTriangle className="w-4 h-4 text-amber-500" />
+                <AlertTriangle className="w-4 h-4 text-warning" />
                 <span><strong>{l.vaccine}</strong> lot {l.lotNumber} expires in {daysUntil(l.expiryDate)}d</span>
               </div>
             ))}
             {lowStock.map((l) => (
               <div key={"l" + l.id} className="flex items-center gap-2 text-sm">
-                <AlertTriangle className="w-4 h-4 text-amber-500" />
+                <AlertTriangle className="w-4 h-4 text-warning" />
                 <span>Low stock: <strong>{l.vaccine}</strong> ({l.quantityOnHand} left)</span>
               </div>
             ))}
@@ -155,7 +155,7 @@ export function VaccineLotTrackerView() {
                       <div className="text-xs text-muted-foreground truncate">
                         {l.manufacturer} · Lot {l.lotNumber} · Exp {l.expiryDate}
                         {" "}
-                        <span className={expired ? "text-destructive font-medium" : days <= 60 ? "text-amber-500" : ""}>
+                        <span className={expired ? "text-destructive font-medium" : days <= 60 ? "text-warning" : ""}>
                           ({expired ? "EXPIRED" : `${days}d`})
                         </span>
                       </div>

@@ -191,8 +191,8 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
           </Card>
           <Card>
             <CardContent className="p-4 flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center">
-                <AlertTriangle className="w-5 h-5 text-amber-600" />
+              <div className="w-10 h-10 rounded-lg bg-warning/10 flex items-center justify-center">
+                <AlertTriangle className="w-5 h-5 text-warning" />
               </div>
               <div>
                 <p className="text-2xl font-bold text-foreground">{abnormalCount}</p>
@@ -202,8 +202,8 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
           </Card>
           <Card>
             <CardContent className="p-4 flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-green-100 dark:bg-green-900/30 flex items-center justify-center">
-                <TrendingUp className="w-5 h-5 text-green-600" />
+              <div className="w-10 h-10 rounded-lg bg-success/10 flex items-center justify-center">
+                <TrendingUp className="w-5 h-5 text-success" />
               </div>
               <div>
                 <p className="text-2xl font-bold text-foreground">{recentCount}</p>
@@ -282,13 +282,13 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
                             <div className={cn(
                               "w-10 h-10 rounded-lg flex items-center justify-center",
                               lab.isAbnormal 
-                                ? "bg-red-100 dark:bg-red-900/30" 
-                                : "bg-green-100 dark:bg-green-900/30"
+                                ? "bg-destructive/10" 
+                                : "bg-success/10"
                             )}>
                               {lab.isAbnormal ? (
-                                <AlertTriangle className="w-5 h-5 text-red-600" />
+                                <AlertTriangle className="w-5 h-5 text-destructive" />
                               ) : (
-                                <CheckCircle className="w-5 h-5 text-green-600" />
+                                <CheckCircle className="w-5 h-5 text-success" />
                               )}
                             </div>
                             <div className="flex-1 min-w-0">
@@ -308,7 +308,7 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
                             <div className="text-right">
                               <p className={cn(
                                 "text-xl font-bold",
-                                lab.isAbnormal ? "text-red-600" : "text-foreground"
+                                lab.isAbnormal ? "text-destructive" : "text-foreground"
                               )}>
                                 {lab.value} {lab.unit}
                               </p>

@@ -85,7 +85,7 @@ export function PrescriptionRenewalQueue({ onNavigate }: PrescriptionRenewalQueu
     <Card>
       <CardHeader className="flex flex-row items-center justify-between pb-2">
         <CardTitle className="text-lg flex items-center gap-2">
-          <RefreshCw className="w-5 h-5 text-amber-500" />
+          <RefreshCw className="w-5 h-5 text-warning" />
           Prescription Renewals
         </CardTitle>
         <Badge variant="secondary">{renewalItems.length}</Badge>
@@ -95,14 +95,14 @@ export function PrescriptionRenewalQueue({ onNavigate }: PrescriptionRenewalQueu
           {renewalItems.map((item) => (
             <div
               key={item.id}
-              className="flex items-center gap-3 p-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 cursor-pointer hover:bg-amber-100 dark:hover:bg-amber-900/30 transition-colors"
+              className="flex items-center gap-3 p-3 rounded-lg bg-warning dark:bg-warning/10 border border-warning dark:border-warning cursor-pointer hover:bg-warning dark:hover:bg-warning/10 transition-colors"
               onClick={() => onNavigate('prescriptions')}
             >
-              <div className="w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-900/50 flex items-center justify-center">
+              <div className="w-8 h-8 rounded-lg bg-warning/10 flex items-center justify-center">
                 {item.reason === 'no-refills' ? (
-                  <AlertCircle className="w-4 h-4 text-amber-600" />
+                  <AlertCircle className="w-4 h-4 text-warning" />
                 ) : (
-                  <Calendar className="w-4 h-4 text-amber-600" />
+                  <Calendar className="w-4 h-4 text-warning" />
                 )}
               </div>
               <div className="flex-1 min-w-0">
@@ -113,7 +113,7 @@ export function PrescriptionRenewalQueue({ onNavigate }: PrescriptionRenewalQueu
                   {item.patientName}
                 </p>
               </div>
-              <Badge variant="outline" className="text-amber-600 border-amber-300 text-xs">
+              <Badge variant="outline" className="text-warning border-warning text-xs">
                 {item.reason === 'no-refills' 
                   ? 'No refills' 
                   : item.expirationDate && `Exp ${format(item.expirationDate, 'MMM d')}`}

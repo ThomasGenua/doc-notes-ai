@@ -147,7 +147,7 @@ export function PatientKioskView() {
                   <p className="text-5xl font-bold text-primary">${data.copay}</p>
                 </div>
                 <div className="border rounded-lg p-4 space-y-3 bg-accent/20">
-                  <div className="flex items-center gap-2 text-sm"><Lock className="w-4 h-4 text-green-600" /> Secure encrypted payment</div>
+                  <div className="flex items-center gap-2 text-sm"><Lock className="w-4 h-4 text-success" /> Secure encrypted payment</div>
                   <div><Label>Card Number (last 4 only for demo)</Label><Input className="h-11" maxLength={4} value={data.cardLast4} onChange={e => setData({ ...data, cardLast4: e.target.value.replace(/\D/g, "") })} placeholder="1234" /></div>
                   <Button className="w-full" disabled={data.cardLast4.length !== 4} onClick={() => { toast.success("Payment authorized"); next(); }}>
                     <CreditCard className="w-4 h-4 mr-2" /> Pay ${data.copay}
@@ -159,7 +159,7 @@ export function PatientKioskView() {
 
             {step === "done" && (
               <div className="text-center space-y-6 py-12">
-                <div className="w-20 h-20 mx-auto rounded-full bg-green-500/20 flex items-center justify-center"><Check className="w-10 h-10 text-green-600" /></div>
+                <div className="w-20 h-20 mx-auto rounded-full bg-success/10 flex items-center justify-center"><Check className="w-10 h-10 text-success" /></div>
                 <h2 className="text-3xl font-bold">You're all set!</h2>
                 <p className="text-lg text-muted-foreground max-w-md mx-auto">Please take a seat. We'll call you in shortly.</p>
                 <p className="text-sm text-muted-foreground">Welcome, {data.firstName || data.lastName}.</p>

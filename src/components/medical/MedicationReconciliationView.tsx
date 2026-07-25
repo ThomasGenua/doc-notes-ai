@@ -177,11 +177,11 @@ export function MedicationReconciliationView() {
   const getStatusBadge = (status: ReconciliationItem['status']) => {
     switch (status) {
       case 'matched':
-        return <Badge variant="outline" className="bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"><CheckCircle className="w-3 h-3 mr-1" />Matched</Badge>;
+        return <Badge variant="outline" className="bg-success text-success dark:bg-success/10 dark:text-success"><CheckCircle className="w-3 h-3 mr-1" />Matched</Badge>;
       case 'discrepancy':
-        return <Badge variant="outline" className="bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"><AlertTriangle className="w-3 h-3 mr-1" />Discrepancy</Badge>;
+        return <Badge variant="outline" className="bg-warning text-warning dark:bg-warning/10 dark:text-warning"><AlertTriangle className="w-3 h-3 mr-1" />Discrepancy</Badge>;
       case 'new':
-        return <Badge variant="outline" className="bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400"><Plus className="w-3 h-3 mr-1" />New</Badge>;
+        return <Badge variant="outline" className="bg-info text-info dark:bg-info/10 dark:text-info"><Plus className="w-3 h-3 mr-1" />New</Badge>;
       default:
         return <Badge variant="outline">{status}</Badge>;
     }

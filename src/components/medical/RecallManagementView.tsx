@@ -128,7 +128,7 @@ export function RecallManagementView() {
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-foreground">{pendingCount}</p><p className="text-sm text-muted-foreground">Pending</p></CardContent></Card>
-        <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-red-600">{overdueCount}</p><p className="text-sm text-muted-foreground">Overdue</p></CardContent></Card>
+        <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-destructive">{overdueCount}</p><p className="text-sm text-muted-foreground">Overdue</p></CardContent></Card>
         <Card><CardContent className="p-4 text-center"><p className="text-2xl font-bold text-foreground">{recalls.filter(r => r.status === "scheduled").length}</p><p className="text-sm text-muted-foreground">Scheduled</p></CardContent></Card>
       </div>
 
@@ -153,7 +153,7 @@ export function RecallManagementView() {
           const daysOverdue = differenceInDays(new Date(), new Date(r.due_date));
           const isOverdue = daysOverdue > 0 && r.status === "pending";
           return (
-            <Card key={r.id} className={isOverdue ? "border-red-200 dark:border-red-900" : ""}>
+            <Card key={r.id} className={isOverdue ? "border-destructive dark:border-destructive" : ""}>
               <CardContent className="p-4">
                 <div className="flex items-center justify-between gap-4">
                   <div className="flex-1 space-y-1">
@@ -161,7 +161,7 @@ export function RecallManagementView() {
                       <span className="font-semibold text-foreground">{r.patient_name}</span>
                       <Badge variant="outline" className="text-xs capitalize">{r.recall_type.replace(/_/g, " ")}</Badge>
                       <Badge variant={r.status === "scheduled" ? "default" : "secondary"} className="text-xs">{r.status}</Badge>
-                      {isOverdue && <Badge className="bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400 text-xs">{daysOverdue}d overdue</Badge>}
+                      {isOverdue && <Badge className="bg-destructive text-destructive dark:bg-destructive/10 dark:text-destructive text-xs">{daysOverdue}d overdue</Badge>}
                     </div>
                     <div className="flex items-center gap-3 text-xs text-muted-foreground">
                       <span className="flex items-center gap-1"><Calendar className="w-3 h-3" />Due: {format(new Date(r.due_date), "MMM d, yyyy")}</span>

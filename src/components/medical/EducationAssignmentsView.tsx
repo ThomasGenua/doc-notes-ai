@@ -143,7 +143,7 @@ export function EducationAssignmentsView() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <CheckCircle2 className="w-4 h-4 text-emerald-500" /> Acknowledged ({ackd.length})
+            <CheckCircle2 className="w-4 h-4 text-success" /> Acknowledged ({ackd.length})
           </CardTitle>
         </CardHeader>
         <CardContent>

@@ -211,7 +211,7 @@ export function BhmCaseloadView() {
                           </Badge>
                         )}
                         {overdue && <Badge variant="destructive">Overdue</Badge>}
-                        {dueSoon && <Badge className="bg-amber-600 hover:bg-amber-600">Due this week</Badge>}
+                        {dueSoon && <Badge className="bg-warning hover:bg-warning">Due this week</Badge>}
                       </div>
                     </div>
                     <p className="text-xs text-muted-foreground capitalize">

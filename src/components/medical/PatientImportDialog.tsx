@@ -259,7 +259,7 @@ export function PatientImportDialog({ open, onOpenChange, onImportComplete }: Pa
           <div className="space-y-4">
             <div className="flex gap-4">
               <Badge variant="outline" className="flex items-center gap-1">
-                <CheckCircle2 className="w-3 h-3 text-green-500" />
+                <CheckCircle2 className="w-3 h-3 text-success" />
                 {preview.valid.length} valid
               </Badge>
               {preview.invalid.length > 0 && (
@@ -274,7 +274,7 @@ export function PatientImportDialog({ open, onOpenChange, onImportComplete }: Pa
               <div className="p-4 space-y-2">
                 {preview.valid.slice(0, 10).map((row, i) => (
                   <div key={i} className="flex items-center gap-2 p-2 bg-muted/50 rounded">
-                    <CheckCircle2 className="w-4 h-4 text-green-500 flex-shrink-0" />
+                    <CheckCircle2 className="w-4 h-4 text-success flex-shrink-0" />
                     <span>{row[mapping.firstName]} {row[mapping.lastName]}</span>
                     {row[mapping.email] && (
                       <span className="text-sm text-muted-foreground">({row[mapping.email]})</span>

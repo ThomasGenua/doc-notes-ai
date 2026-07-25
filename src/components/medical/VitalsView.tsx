@@ -150,37 +150,37 @@ export function VitalsView({ onNewVitals }: VitalsViewProps) {
                     <div className="grid grid-cols-3 gap-3 text-sm">
                       {vital.bloodPressureSystolic && (
                         <div className="flex items-center gap-2">
-                          <Activity className="w-4 h-4 text-red-500" />
+                          <Activity className="w-4 h-4 text-destructive" />
                           <span>{vital.bloodPressureSystolic}/{vital.bloodPressureDiastolic}</span>
                         </div>
                       )}
                       {vital.heartRate && (
                         <div className="flex items-center gap-2">
-                          <Heart className="w-4 h-4 text-pink-500" />
+                          <Heart className="w-4 h-4 text-info" />
                           <span>{vital.heartRate} bpm</span>
                         </div>
                       )}
                       {vital.temperature && (
                         <div className="flex items-center gap-2">
-                          <Thermometer className="w-4 h-4 text-orange-500" />
+                          <Thermometer className="w-4 h-4 text-warning" />
                           <span>{vital.temperature}°C</span>
                         </div>
                       )}
                       {vital.weight && (
                         <div className="flex items-center gap-2">
-                          <Weight className="w-4 h-4 text-blue-500" />
+                          <Weight className="w-4 h-4 text-info" />
                           <span>{vital.weight} kg</span>
                         </div>
                       )}
                       {vital.oxygenSaturation && (
                         <div className="flex items-center gap-2">
-                          <Droplets className="w-4 h-4 text-cyan-500" />
+                          <Droplets className="w-4 h-4 text-info" />
                           <span>{vital.oxygenSaturation}%</span>
                         </div>
                       )}
                       {vital.respiratoryRate && (
                         <div className="flex items-center gap-2">
-                          <Wind className="w-4 h-4 text-green-500" />
+                          <Wind className="w-4 h-4 text-success" />
                           <span>{vital.respiratoryRate}/min</span>
                         </div>
                       )}

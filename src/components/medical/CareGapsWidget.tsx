@@ -191,7 +191,7 @@ export function CareGapsWidget({ onNavigate, compact = false }: CareGapsWidgetPr
   const getPriorityColor = (priority: string) => {
     switch (priority) {
       case 'high': return 'bg-destructive text-destructive-foreground';
-      case 'medium': return 'bg-yellow-500 text-white';
+      case 'medium': return 'bg-warning text-primary-foreground';
       case 'low': return 'bg-muted text-muted-foreground';
       default: return 'bg-muted text-muted-foreground';
     }
@@ -206,7 +206,7 @@ export function CareGapsWidget({ onNavigate, compact = false }: CareGapsWidgetPr
         <CardHeader className="pb-2">
           <CardTitle className="text-sm font-medium flex items-center justify-between">
             <span className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-yellow-500" />
+              <AlertTriangle className="w-4 h-4 text-warning" />
               Care Gaps
             </span>
             <Badge variant="secondary">{careGaps.length}</Badge>
@@ -217,7 +217,7 @@ export function CareGapsWidget({ onNavigate, compact = false }: CareGapsWidgetPr
             <p className="text-sm text-muted-foreground">Loading...</p>
           ) : careGaps.length === 0 ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <CheckCircle className="w-4 h-4 text-green-500" />
+              <CheckCircle className="w-4 h-4 text-success" />
               No care gaps identified
             </div>
           ) : (
@@ -230,7 +230,7 @@ export function CareGapsWidget({ onNavigate, compact = false }: CareGapsWidgetPr
               )}
               {mediumPriorityCount > 0 && (
                 <div className="flex items-center gap-2 text-sm">
-                  <Badge className="bg-yellow-500 text-white">{mediumPriorityCount}</Badge>
+                  <Badge className="bg-warning text-primary-foreground">{mediumPriorityCount}</Badge>
                   <span>medium priority</span>
                 </div>
               )}
@@ -255,7 +255,7 @@ export function CareGapsWidget({ onNavigate, compact = false }: CareGapsWidgetPr
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-            <AlertTriangle className="w-6 h-6 text-yellow-500" />
+            <AlertTriangle className="w-6 h-6 text-warning" />
             Care Gaps
           </h1>
           <p className="text-muted-foreground mt-1">
@@ -284,8 +284,8 @@ export function CareGapsWidget({ onNavigate, compact = false }: CareGapsWidgetPr
         </Card>
         <Card>
           <CardContent className="flex items-center gap-4 p-4">
-            <div className="w-12 h-12 rounded-lg bg-yellow-500/10 flex items-center justify-center">
-              <Clock className="w-6 h-6 text-yellow-500" />
+            <div className="w-12 h-12 rounded-lg bg-warning/10 flex items-center justify-center">
+              <Clock className="w-6 h-6 text-warning" />
             </div>
             <div>
               <p className="text-2xl font-bold">{mediumPriorityCount}</p>
@@ -295,8 +295,8 @@ export function CareGapsWidget({ onNavigate, compact = false }: CareGapsWidgetPr
         </Card>
         <Card>
           <CardContent className="flex items-center gap-4 p-4">
-            <div className="w-12 h-12 rounded-lg bg-green-500/10 flex items-center justify-center">
-              <CheckCircle className="w-6 h-6 text-green-500" />
+            <div className="w-12 h-12 rounded-lg bg-success/10 flex items-center justify-center">
+              <CheckCircle className="w-6 h-6 text-success" />
             </div>
             <div>
               <p className="text-2xl font-bold">{careGaps.filter(g => g.priority === 'low').length}</p>
@@ -311,7 +311,7 @@ export function CareGapsWidget({ onNavigate, compact = false }: CareGapsWidgetPr
       ) : careGaps.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12">
-            <CheckCircle className="w-12 h-12 text-green-500 mb-4" />
+            <CheckCircle className="w-12 h-12 text-success mb-4" />
             <h3 className="font-semibold text-lg">No care gaps identified</h3>
             <p className="text-muted-foreground">All patients are up to date on preventive care</p>
           </CardContent>
@@ -329,14 +329,14 @@ export function CareGapsWidget({ onNavigate, compact = false }: CareGapsWidgetPr
                 >
                   <CardContent className="flex items-center gap-4 p-4">
                     <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${
-                      gap.gapType === 'immunization' ? 'bg-blue-100 dark:bg-blue-900' :
-                      gap.gapType === 'wellness' ? 'bg-purple-100 dark:bg-purple-900' :
-                      'bg-orange-100 dark:bg-orange-900'
+                      gap.gapType === 'immunization' ? 'bg-info/10' :
+                      gap.gapType === 'wellness' ? 'bg-info/10' :
+                      'bg-warning/10'
                     }`}>
                       <Icon className={`w-5 h-5 ${
-                        gap.gapType === 'immunization' ? 'text-blue-600' :
-                        gap.gapType === 'wellness' ? 'text-purple-600' :
-                        'text-orange-600'
+                        gap.gapType === 'immunization' ? 'text-info' :
+                        gap.gapType === 'wellness' ? 'text-info' :
+                        'text-warning'
                       }`} />
                     </div>
                     <div className="flex-1">

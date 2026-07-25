@@ -154,7 +154,7 @@ export default function PatientPortalAppointments({ patientId }: PatientPortalAp
       return <Badge variant="secondary">Past</Badge>;
     }
     if (isToday(appointmentDate)) {
-      return <Badge className="bg-green-500 hover:bg-green-600">Today</Badge>;
+      return <Badge className="bg-success hover:bg-success">Today</Badge>;
     }
     return <Badge variant="outline">Scheduled</Badge>;
   };

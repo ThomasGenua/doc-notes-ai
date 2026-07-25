@@ -157,9 +157,9 @@ export function WaitlistView({ patients, onScheduleFromWaitlist }: WaitlistViewP
 
   const getStatusBadge = (status: WaitlistEntry['status']) => {
     const colors: Record<string, string> = {
-      waiting: "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400",
-      notified: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400",
-      scheduled: "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400",
+      waiting: "bg-warning text-warning dark:bg-warning/10 dark:text-warning",
+      notified: "bg-info text-info dark:bg-info/10 dark:text-info",
+      scheduled: "bg-success text-success dark:bg-success/10 dark:text-success",
       cancelled: "bg-muted text-muted-foreground",
     };
     return <span className={cn("px-2 py-1 rounded-full text-xs font-medium", colors[status])}>{status}</span>;

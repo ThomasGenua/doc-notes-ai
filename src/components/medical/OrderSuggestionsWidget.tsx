@@ -165,7 +165,7 @@ export function OrderSuggestionsWidget({ diagnoses = [], patientAge, patientGend
   const getPriorityColor = (priority: string) => {
     switch (priority) {
       case 'stat': return 'bg-destructive text-destructive-foreground';
-      case 'urgent': return 'bg-amber-500 text-white';
+      case 'urgent': return 'bg-warning text-primary-foreground';
       case 'routine': return 'bg-muted text-muted-foreground';
       default: return 'bg-muted text-muted-foreground';
     }

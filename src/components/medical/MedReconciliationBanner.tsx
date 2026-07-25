@@ -38,16 +38,16 @@ export function MedReconciliationBanner({ patientId, onNavigate }: Props) {
   if (state === 'ok') {
     return (
       <div className="flex items-center gap-2 text-xs text-muted-foreground px-3 py-2 rounded-md bg-muted/40 border">
-        <CheckCircle className="h-3.5 w-3.5 text-green-600" />
+        <CheckCircle className="h-3.5 w-3.5 text-success" />
         Medications reconciled {lastDate ? new Date(lastDate).toLocaleDateString() : 'recently'}
       </div>
     );
   }
 
   return (
-    <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-md border border-amber-500/50 bg-amber-500/10">
+    <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-md border border-warning/30 bg-warning/10">
       <div className="flex items-center gap-2 text-sm">
-        <AlertTriangle className="h-4 w-4 text-amber-600" />
+        <AlertTriangle className="h-4 w-4 text-warning" />
         <span>No medication reconciliation in the last 7 days for this patient.</span>
       </div>
       <Button size="sm" variant="outline" onClick={() => onNavigate?.('med-reconciliation')}>

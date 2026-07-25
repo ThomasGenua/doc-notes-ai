@@ -56,7 +56,7 @@ export function SoapDiffDialog({ open, onOpenChange, previous, next, onKeepNew, 
           <DialogTitle className="flex items-center gap-3 flex-wrap">
             <span>SOAP diff</span>
             <span className="text-xs font-normal text-muted-foreground">
-              <span className="text-emerald-600 dark:text-emerald-400">+{added}</span>{" "}
+              <span className="text-success dark:text-success">+{added}</span>{" "}
               <span className="text-destructive">-{removed}</span> lines changed
             </span>
           </DialogTitle>
@@ -71,7 +71,7 @@ export function SoapDiffDialog({ open, onOpenChange, previous, next, onKeepNew, 
                 key={idx}
                 className={cn(
                   "flex gap-2 px-3 py-1 whitespace-pre-wrap break-words",
-                  op.type === "add" && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+                  op.type === "add" && "bg-success/10 text-success dark:text-success",
                   op.type === "del" && "bg-destructive/10 text-destructive line-through opacity-80",
                 )}
               >

@@ -54,7 +54,7 @@ export function PatientSatisfactionSurvey({
           >
             <Star
               className={`h-6 w-6 ${
-                star <= value ? 'fill-yellow-400 text-yellow-400' : 'text-muted-foreground'
+                star <= value ? 'fill-yellow-400 text-warning' : 'text-muted-foreground'
               }`}
             />
           </button>
@@ -105,7 +105,7 @@ export function PatientSatisfactionSurvey({
       <Card>
         <CardContent className="py-12">
           <div className="flex flex-col items-center text-center">
-            <CheckCircle className="h-16 w-16 text-green-500 mb-4" />
+            <CheckCircle className="h-16 w-16 text-success mb-4" />
             <h3 className="text-xl font-semibold mb-2">Thank You!</h3>
             <p className="text-muted-foreground">
               Your feedback helps us improve our services.
@@ -166,10 +166,10 @@ export function PatientSatisfactionSurvey({
                 className={`w-9 h-9 rounded-md border text-sm font-medium transition-colors ${
                   npsScore === score
                     ? score <= 6
-                      ? 'bg-red-500 text-white border-red-500'
+                      ? 'bg-destructive text-primary-foreground border-destructive'
                       : score <= 8
-                      ? 'bg-yellow-500 text-white border-yellow-500'
-                      : 'bg-green-500 text-white border-green-500'
+                      ? 'bg-warning text-primary-foreground border-warning'
+                      : 'bg-success text-primary-foreground border-success'
                     : 'hover:bg-muted'
                 }`}
               >
@@ -193,13 +193,13 @@ export function PatientSatisfactionSurvey({
             <div className="flex items-center space-x-2">
               <RadioGroupItem value="true" id="recommend-yes" />
               <Label htmlFor="recommend-yes" className="flex items-center gap-1 cursor-pointer">
-                <ThumbsUp className="h-4 w-4 text-green-500" /> Yes
+                <ThumbsUp className="h-4 w-4 text-success" /> Yes
               </Label>
             </div>
             <div className="flex items-center space-x-2">
               <RadioGroupItem value="false" id="recommend-no" />
               <Label htmlFor="recommend-no" className="flex items-center gap-1 cursor-pointer">
-                <ThumbsDown className="h-4 w-4 text-red-500" /> No
+                <ThumbsDown className="h-4 w-4 text-destructive" /> No
               </Label>
             </div>
           </RadioGroup>

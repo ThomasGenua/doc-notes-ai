@@ -177,14 +177,14 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
   };
 
   const getEventColor = (event: TimelineEvent) => {
-    if (event.isAbnormal) return 'bg-red-100 text-red-600 dark:bg-red-900/30';
+    if (event.isAbnormal) return 'bg-destructive text-destructive dark:bg-destructive/10';
     switch (event.type) {
-      case 'appointment': return 'bg-blue-100 text-blue-600 dark:bg-blue-900/30';
-      case 'note': return 'bg-amber-100 text-amber-600 dark:bg-amber-900/30';
-      case 'prescription': return 'bg-purple-100 text-purple-600 dark:bg-purple-900/30';
-      case 'lab': return 'bg-green-100 text-green-600 dark:bg-green-900/30';
-      case 'document': return 'bg-pink-100 text-pink-600 dark:bg-pink-900/30';
-      case 'immunization': return 'bg-teal-100 text-teal-600 dark:bg-teal-900/30';
+      case 'appointment': return 'bg-info text-info dark:bg-info/10';
+      case 'note': return 'bg-warning text-warning dark:bg-warning/10';
+      case 'prescription': return 'bg-info text-info dark:bg-info/20';
+      case 'lab': return 'bg-success text-success dark:bg-success/10';
+      case 'document': return 'bg-info text-info dark:bg-info/10';
+      case 'immunization': return 'bg-info text-info dark:bg-info/10';
       default: return 'bg-muted text-muted-foreground';
     }
   };
@@ -192,11 +192,11 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
   const getStatusBadge = (status?: string) => {
     if (!status) return null;
     const variants: Record<string, string> = {
-      scheduled: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30',
-      confirmed: 'bg-green-100 text-green-700 dark:bg-green-900/30',
+      scheduled: 'bg-info text-info dark:bg-info/10',
+      confirmed: 'bg-success text-success dark:bg-success/10',
       completed: 'bg-muted text-muted-foreground',
-      cancelled: 'bg-red-100 text-red-700 dark:bg-red-900/30',
-      'no-show': 'bg-amber-100 text-amber-700 dark:bg-amber-900/30',
+      cancelled: 'bg-destructive text-destructive dark:bg-destructive/10',
+      'no-show': 'bg-warning text-warning dark:bg-warning/10',
     };
     return (
       <span className={cn("text-xs px-2 py-0.5 rounded-full", variants[status] || variants.scheduled)}>

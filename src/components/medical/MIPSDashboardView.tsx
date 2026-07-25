@@ -62,7 +62,7 @@ export function MIPSDashboardView() {
               </div>
             </div>
             <p className="mt-2 text-sm font-medium text-foreground">Composite Score</p>
-            <Badge className={COMPOSITE_SCORE >= 75 ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400" : "bg-orange-100 text-orange-800"}>
+            <Badge className={COMPOSITE_SCORE >= 75 ? "bg-success text-success dark:bg-success/10 dark:text-success" : "bg-warning text-warning"}>
               {COMPOSITE_SCORE >= 75 ? "No Penalty" : "At Risk"}
             </Badge>
           </CardContent>
@@ -87,7 +87,7 @@ export function MIPSDashboardView() {
           <div className="space-y-3">
             {measures.map(m => (
               <div key={m.id} className="flex items-center gap-4 p-3 rounded-lg bg-muted/50">
-                {m.status === "met" ? <CheckCircle className="w-5 h-5 text-green-600 flex-shrink-0" /> : <AlertTriangle className="w-5 h-5 text-orange-500 flex-shrink-0" />}
+                {m.status === "met" ? <CheckCircle className="w-5 h-5 text-success flex-shrink-0" /> : <AlertTriangle className="w-5 h-5 text-warning flex-shrink-0" />}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <Badge variant="outline" className="text-xs">{m.id}</Badge>
@@ -132,7 +132,7 @@ export function MIPSDashboardView() {
             <div className="space-y-3">
               {actionItems.map((item, i) => (
                 <div key={i} className="flex items-start gap-3 p-3 rounded-lg bg-muted/50">
-                  <Badge className={item.priority === "high" ? "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400" : item.priority === "medium" ? "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400" : "bg-muted text-muted-foreground"}>
+                  <Badge className={item.priority === "high" ? "bg-destructive text-destructive dark:bg-destructive/10 dark:text-destructive" : item.priority === "medium" ? "bg-warning text-warning dark:bg-warning/10 dark:text-warning" : "bg-muted text-muted-foreground"}>
                     {item.priority}
                   </Badge>
                   <div>

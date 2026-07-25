@@ -244,9 +244,9 @@ export function PatientProblemsView({ patientId, patientName }: PatientProblemsV
 
   const getSeverityColor = (severity: string) => {
     switch (severity) {
-      case 'mild': return 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400';
-      case 'moderate': return 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400';
-      case 'severe': return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400';
+      case 'mild': return 'bg-success text-success dark:bg-success/10 dark:text-success';
+      case 'moderate': return 'bg-warning text-warning dark:bg-warning/10 dark:text-warning';
+      case 'severe': return 'bg-destructive text-destructive dark:bg-destructive/10 dark:text-destructive';
       default: return 'bg-muted text-muted-foreground';
     }
   };
@@ -385,7 +385,7 @@ export function PatientProblemsView({ patientId, patientName }: PatientProblemsV
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-amber-500" />
+            <AlertCircle className="w-4 h-4 text-warning" />
             Active Problems ({activeProblems.length})
           </CardTitle>
         </CardHeader>
@@ -413,7 +413,7 @@ export function PatientProblemsView({ patientId, patientName }: PatientProblemsV
                   </div>
                   <div className="flex gap-1">
                     <Button variant="ghost" size="icon" onClick={() => handleResolve(problem)} title="Mark resolved">
-                      <CheckCircle className="w-4 h-4 text-green-600" />
+                      <CheckCircle className="w-4 h-4 text-success" />
                     </Button>
                     <Button variant="ghost" size="icon" onClick={() => handleOpenDialog(problem)}>
                       <Edit2 className="w-4 h-4" />
@@ -434,7 +434,7 @@ export function PatientProblemsView({ patientId, patientName }: PatientProblemsV
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-base flex items-center gap-2">
-              <CheckCircle className="w-4 h-4 text-green-500" />
+              <CheckCircle className="w-4 h-4 text-success" />
               Resolved/Inactive ({resolvedProblems.length})
             </CardTitle>
           </CardHeader>

@@ -182,12 +182,12 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
       return { label: 'Expired', color: 'bg-destructive/10 text-destructive', icon: XCircle };
     }
     if ((rx.refillsRemaining || 0) <= 0 && rx.status !== 'discontinued') {
-      return { label: 'Needs Refill', color: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400', icon: AlertCircle };
+      return { label: 'Needs Refill', color: 'bg-warning text-warning dark:bg-warning/10 dark:text-warning', icon: AlertCircle };
     }
     if (rx.status === 'discontinued') {
       return { label: 'Discontinued', color: 'bg-muted text-muted-foreground', icon: XCircle };
     }
-    return { label: 'Active', color: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400', icon: CheckCircle };
+    return { label: 'Active', color: 'bg-success text-success dark:bg-success/10 dark:text-success', icon: CheckCircle };
   };
 
   const isExpiringSoon = (rx: Prescription) => {
@@ -215,7 +215,7 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
           <div>
             <h1 className="text-xl font-semibold text-foreground">Prescriptions</h1>
             {needsAttentionCount > 0 && (
-              <p className="text-sm text-amber-600">{needsAttentionCount} prescription(s) need attention</p>
+              <p className="text-sm text-warning">{needsAttentionCount} prescription(s) need attention</p>
             )}
           </div>
           <div className="flex gap-2">
@@ -300,7 +300,7 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
                     key={rx.id}
                     className={cn(
                       "flex items-start gap-4 p-4 bg-card border rounded-xl shadow-sm transition-all",
-                      expiringSoon ? "border-amber-300 dark:border-amber-700" : "border-border",
+                      expiringSoon ? "border-warning dark:border-warning" : "border-border",
                       selectedIds.has(rx.id) ? "ring-2 ring-primary" : ""
                     )}
                   >
@@ -322,7 +322,7 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
                           {status.label}
                         </span>
                         {expiringSoon && (
-                          <Badge variant="outline" className="text-amber-600 border-amber-300">
+                          <Badge variant="outline" className="text-warning border-warning">
                             Expires {rx.expirationDate && format(rx.expirationDate, 'MMM d')}
                           </Badge>
                         )}
@@ -339,7 +339,7 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
                         </span>
                         <span className={cn(
                           "px-2 py-0.5 rounded-full text-xs",
-                          (rx.refillsRemaining || 0) <= 1 ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400" : "bg-accent text-accent-foreground"
+                          (rx.refillsRemaining || 0) <= 1 ? "bg-warning text-warning dark:bg-warning/10 dark:text-warning" : "bg-accent text-accent-foreground"
                         )}>
                           {rx.refillsRemaining ?? rx.refills} refill{(rx.refillsRemaining ?? rx.refills) !== 1 ? 's' : ''} left
                         </span>

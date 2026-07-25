@@ -191,7 +191,7 @@ export function TemplateManagementView() {
                       <CardTitle className="text-base flex items-center gap-2">
                         {template.name}
                         {template.isDefault && (
-                          <Star className="w-4 h-4 text-amber-500 fill-amber-500" />
+                          <Star className="w-4 h-4 text-warning fill-amber-500" />
                         )}
                       </CardTitle>
                       <Badge variant="secondary" className="mt-1 text-xs">

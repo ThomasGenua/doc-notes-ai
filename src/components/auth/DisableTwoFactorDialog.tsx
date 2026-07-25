@@ -57,7 +57,7 @@ export function DisableTwoFactorDialog({ open, onOpenChange, onDisabled }: Disab
         </AlertDialogHeader>
 
         <div className="py-4 space-y-4">
-          <div className="p-4 border border-yellow-500/50 bg-yellow-500/10 rounded-lg">
+          <div className="p-4 border border-warning/30 bg-warning/10 rounded-lg">
             <p className="text-sm text-muted-foreground">
               <strong>Warning:</strong> Two-factor authentication is recommended for HIPAA compliance. 
               Disabling it may affect your compliance status.

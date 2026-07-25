@@ -199,11 +199,11 @@ export function ARAgingReportView() {
 
   const getBucketBadge = (bucket: string) => {
     const colors: Record<string, string> = {
-      'Current': 'bg-green-500',
-      '31-60': 'bg-yellow-500',
-      '61-90': 'bg-orange-500',
-      '91-120': 'bg-red-500',
-      '120+': 'bg-red-700',
+      'Current': 'bg-success',
+      '31-60': 'bg-warning',
+      '61-90': 'bg-warning',
+      '91-120': 'bg-destructive',
+      '120+': 'bg-destructive',
     };
     return <Badge className={colors[bucket]}>{bucket}</Badge>;
   };

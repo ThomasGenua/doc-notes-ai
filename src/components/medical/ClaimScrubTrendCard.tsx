@@ -46,7 +46,7 @@ export function ClaimScrubTrendCard() {
             <p className="text-xs text-muted-foreground">{stats.passed} / {stats.total} claims passed</p>
           </div>
           {stats.total > 0 && (
-            <div className={`flex items-center gap-1 text-sm ${stats.delta >= 0 ? "text-green-500" : "text-red-500"}`}>
+            <div className={`flex items-center gap-1 text-sm ${stats.delta >= 0 ? "text-success" : "text-destructive"}`}>
               {stats.delta >= 0 ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
               <span>{stats.delta >= 0 ? "+" : ""}{stats.delta.toFixed(0)}%</span>
             </div>

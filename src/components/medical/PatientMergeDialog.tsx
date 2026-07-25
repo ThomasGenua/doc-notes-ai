@@ -207,7 +207,7 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
                   }}
                 >
                   <div className="flex items-center gap-2 mb-3">
-                    <AlertTriangle className="w-4 h-4 text-amber-500" />
+                    <AlertTriangle className="w-4 h-4 text-warning" />
                     <Badge variant="outline">{group.matchReason}</Badge>
                     <span className="text-sm text-muted-foreground">
                       {group.patients.length} potential duplicates
