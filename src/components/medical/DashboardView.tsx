@@ -27,6 +27,7 @@ import { PrescriptionRenewalQueue } from "./PrescriptionRenewalQueue";
 import { FollowUpRemindersWidget } from "./FollowUpRemindersWidget";
 import { AbnormalLabsWidget } from "./AbnormalLabsWidget";
 import { PinnedPatientsWidget } from "./PinnedPatientsWidget";
+import { OnboardingChecklist } from "./OnboardingChecklist";
 
 interface DashboardViewProps {
   onNavigate: (view: ViewType) => void;
@@ -294,6 +295,9 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
         <h1 className="text-2xl font-semibold text-foreground">Dashboard</h1>
         <p className="text-muted-foreground">Welcome back, Dr. {effectiveUser?.user_metadata?.full_name || effectiveUser?.email?.split('@')[0]}</p>
       </div>
+
+      {/* Onboarding checklist (first-run) */}
+      <OnboardingChecklist onNavigate={onNavigate} />
 
       {/* Clinical Alerts Widget */}
       <ClinicalAlertsWidget compact />
