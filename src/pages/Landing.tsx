@@ -2,6 +2,7 @@ import { useState } from "react";
 import { DemoTour } from "@/components/landing/DemoTour";
 import { Link, useNavigate } from "react-router-dom";
 import { LanguageToggle } from "@/components/LanguageToggle";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { useLanguage } from "@/hooks/useLanguage";
 import logoUrl from "@/assets/gptdoc-logo.png";
 import doctorTabletUrl from "@/assets/doctor-patient-tablet.png";
@@ -165,6 +166,7 @@ const Landing = () => {
               <a href="#faq" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.faq")}</a>
             </div>
             <div className="hidden md:flex items-center gap-2">
+              <ThemeToggle />
               <LanguageToggle />
               <Button variant="ghost" asChild>
                 <Link to="/auth">{t("nav.signin")}</Link>
@@ -177,6 +179,7 @@ const Landing = () => {
               </Button>
             </div>
             <div className="flex items-center gap-1 md:hidden">
+              <ThemeToggle />
               <LanguageToggle />
               <button
                 className="p-2 rounded-lg hover:bg-muted transition-colors"

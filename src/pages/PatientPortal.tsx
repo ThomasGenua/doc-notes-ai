@@ -20,6 +20,7 @@ import PatientIntakeForms from '@/components/portal/PatientIntakeForms';
 import PatientSelfScheduling from '@/components/portal/PatientSelfScheduling';
 import PatientPayments from '@/components/portal/PatientPayments';
 import { PatientSatisfactionSurvey } from '@/components/portal/PatientSatisfactionSurvey';
+import { ThemeToggle } from '@/components/ThemeToggle';
 
 export default function PatientPortal() {
   const { user, loading, signIn, signOut } = useAuth();
@@ -221,10 +222,13 @@ export default function PatientPortal() {
               </p>
             </div>
           </div>
-          <Button variant="outline" size="sm" onClick={handleLogout}>
-            <LogOut className="w-4 h-4 mr-2" />
-            Sign Out
-          </Button>
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+            <Button variant="outline" size="sm" onClick={handleLogout}>
+              <LogOut className="w-4 h-4 mr-2" />
+              Sign Out
+            </Button>
+          </div>
         </div>
       </header>
 

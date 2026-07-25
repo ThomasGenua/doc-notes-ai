@@ -54,6 +54,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { ViewType } from "@/types/medical";
 import { cn } from "@/lib/utils";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { useAuth } from "@/hooks/useAuth";
 import { useTheme } from "next-themes";
 import { useRoleAccess, VIEW_PERMISSIONS } from "@/hooks/useRoleAccess";
@@ -353,6 +354,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
             </p>
             <p className="text-xs text-muted-foreground truncate">{user?.email}</p>
           </div>
+          <ThemeToggle className="flex-shrink-0" />
           <Button variant="ghost" size="icon" onClick={signOut} className="flex-shrink-0">
             <LogOut className="w-4 h-4" />
           </Button>
