@@ -623,6 +623,104 @@ export function AnalyticsView() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Notes per day (30d) */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><FileText className="w-5 h-5" />Notes per day (last 30 days)</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ResponsiveContainer width="100%" height={220}>
+            <BarChart data={data.notesPerDay}>
+              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+              <XAxis dataKey="date" stroke="hsl(var(--muted-foreground))" fontSize={10} interval={3} />
+              <YAxis stroke="hsl(var(--muted-foreground))" fontSize={12} allowDecimals={false} />
+              <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px' }} />
+              <Bar dataKey="count" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} name="Notes" />
+            </BarChart>
+          </ResponsiveContainer>
+        </CardContent>
+      </Card>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Screening completion */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><Activity className="w-5 h-5" />Screening completion (8 weeks)</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ResponsiveContainer width="100%" height={240}>
+              <BarChart data={data.screeningWeekly}>
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                <XAxis dataKey="week" stroke="hsl(var(--muted-foreground))" fontSize={11} />
+                <YAxis stroke="hsl(var(--muted-foreground))" fontSize={12} allowDecimals={false} />
+                <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px' }} />
+                <Legend />
+                <Bar dataKey="phq9" stackId="a" fill="hsl(var(--primary))" name="PHQ-9" />
+                <Bar dataKey="gad7" stackId="a" fill="hsl(var(--info))" name="GAD-7" />
+                <Bar dataKey="sdoh" stackId="a" fill="hsl(var(--warning))" name="SDOH" />
+              </BarChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+
+        {/* Care gap burndown */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><TrendingDown className="w-5 h-5" />Care gap burndown (8 weeks)</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ResponsiveContainer width="100%" height={240}>
+              <BarChart data={data.gapBurndown}>
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                <XAxis dataKey="week" stroke="hsl(var(--muted-foreground))" fontSize={11} />
+                <YAxis stroke="hsl(var(--muted-foreground))" fontSize={12} allowDecimals={false} />
+                <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px' }} />
+                <Legend />
+                <Bar dataKey="open" fill="hsl(var(--warning))" name="Opened" />
+                <Bar dataKey="closed" fill="hsl(var(--success))" name="Closed" />
+              </BarChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Claims funnel */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <BarChart3 className="w-5 h-5" />
+            Claims funnel (last 90 days)
+            <span className={`ml-auto text-sm font-normal ${data.denialRate > 10 ? "text-destructive" : "text-muted-foreground"}`}>
+              Denial rate: {data.denialRate.toFixed(1)}%
+            </span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {data.claimsFunnel.submitted === 0 ? (
+            <div className="flex items-center justify-center h-40 text-muted-foreground">No claims in the last 90 days</div>
+          ) : (
+            <ResponsiveContainer width="100%" height={220}>
+              <BarChart
+                layout="vertical"
+                data={[
+                  { name: "Submitted", value: data.claimsFunnel.submitted, fill: "hsl(var(--primary))" },
+                  { name: "Paid", value: data.claimsFunnel.paid, fill: "hsl(var(--success))" },
+                  { name: "Pending", value: data.claimsFunnel.pending, fill: "hsl(var(--warning))" },
+                  { name: "Denied", value: data.claimsFunnel.denied, fill: "hsl(var(--destructive))" },
+                ]}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                <XAxis type="number" stroke="hsl(var(--muted-foreground))" fontSize={12} allowDecimals={false} />
+                <YAxis type="category" dataKey="name" stroke="hsl(var(--muted-foreground))" fontSize={12} width={90} />
+                <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px' }} />
+                <Bar dataKey="value" radius={[0, 4, 4, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }
+
