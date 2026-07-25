@@ -1,19 +1,26 @@
 import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
 import { TableSkeleton } from "@/components/TableSkeleton";
-import { 
-  BarChart3, 
-  Users, 
-  Calendar, 
-  FileText, 
+import {
+  BarChart3,
+  Users,
+  Calendar,
+  FileText,
   Pill,
   TrendingUp,
-  Activity
+  TrendingDown,
+  Activity,
+  Clock,
+  Timer,
+  Download,
+  FileDown,
+  Stethoscope,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { format, subDays, startOfDay, endOfDay } from "date-fns";
+import { format, subDays, startOfDay, endOfDay, startOfWeek, differenceInMinutes, eachDayOfInterval, eachWeekOfInterval, isSameDay, isSameWeek } from "date-fns";
 import {
   BarChart,
   Bar,
@@ -29,6 +36,12 @@ import {
   Line,
   Legend,
 } from "recharts";
+import { exportAnalyticsSnapshotCsv, exportAnalyticsSnapshotPdf, AnalyticsSnapshotRow } from "@/utils/summaryExports";
+
+interface DailyCount { date: string; count: number }
+interface ScreeningWeek { week: string; phq9: number; gad7: number; sdoh: number }
+interface GapWeek { week: string; open: number; closed: number }
+interface ClaimsFunnel { submitted: number; paid: number; denied: number; pending: number }
 
 interface AnalyticsData {
   totalPatients: number;
@@ -43,9 +56,21 @@ interface AnalyticsData {
   completionRate: number;
   avgAppointmentsPerDay: number;
   revenueEstimate: number;
+  notesThisWeek: number;
+  notesLastWeek: number;
+  timeSavedHours: number;
+  avgTurnaroundMin: number;
+  activePatients: number;
+  notesPerDay: DailyCount[];
+  screeningWeekly: ScreeningWeek[];
+  gapBurndown: GapWeek[];
+  claimsFunnel: ClaimsFunnel;
+  denialRate: number;
 }
 
 const COLORS = ['hsl(var(--primary))', 'hsl(var(--chart-2))', 'hsl(var(--chart-3))', 'hsl(var(--chart-4))', 'hsl(var(--chart-5))'];
+const MIN_SAVED_PER_APPROVED_NOTE = 8; // heuristic: minutes saved vs. manual documentation
+
 
 export function AnalyticsView() {
   const { user } = useAuth();
