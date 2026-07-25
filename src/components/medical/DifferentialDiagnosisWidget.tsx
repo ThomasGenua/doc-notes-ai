@@ -84,8 +84,8 @@ Patient Demographics:
   const getProbabilityColor = (prob: string): string => {
     switch (prob) {
       case 'high': return 'bg-destructive/10 text-destructive border-destructive/30';
-      case 'moderate': return 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 border-amber-300';
-      case 'low': return 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 border-green-300';
+      case 'moderate': return 'bg-warning text-warning dark:bg-warning/10 dark:text-warning border-warning';
+      case 'low': return 'bg-success text-success dark:bg-success/10 dark:text-success border-success';
       default: return 'bg-muted text-muted-foreground';
     }
   };

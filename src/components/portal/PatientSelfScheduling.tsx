@@ -112,8 +112,8 @@ export default function PatientSelfScheduling({ patientId, patientName }: Patien
   if (confirmed) {
     return (
       <div className="max-w-lg mx-auto text-center space-y-4 py-12">
-        <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto">
-          <Check className="w-8 h-8 text-green-600" />
+        <div className="w-16 h-16 bg-success rounded-full flex items-center justify-center mx-auto">
+          <Check className="w-8 h-8 text-success" />
         </div>
         <h2 className="text-2xl font-semibold text-foreground">Appointment Confirmed!</h2>
         <p className="text-muted-foreground">

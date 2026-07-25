@@ -149,12 +149,12 @@ export function PharmacogenomicsView() {
                   <p className="text-sm font-medium mb-2">{checkDrug ? "Drug Check" : "All Active Flags"}</p>
                   <div className="space-y-2">
                     {(checkDrug ? drugCheckResult : flags).length === 0 && (
-                      <div className="flex items-center gap-2 text-sm text-muted-foreground"><CheckCircle className="w-4 h-4 text-green-500" /> No PGx flags{checkDrug ? ` for "${checkDrug}"` : ""}.</div>
+                      <div className="flex items-center gap-2 text-sm text-muted-foreground"><CheckCircle className="w-4 h-4 text-success" /> No PGx flags{checkDrug ? ` for "${checkDrug}"` : ""}.</div>
                     )}
                     {(checkDrug ? drugCheckResult : flags).map((f, i) => (
-                      <div key={i} className={`border rounded p-3 ${f.severity === "high" ? "border-destructive/50 bg-destructive/5" : f.severity === "moderate" ? "border-yellow-500/50 bg-yellow-500/5" : "border-border"}`}>
+                      <div key={i} className={`border rounded p-3 ${f.severity === "high" ? "border-destructive/50 bg-destructive/5" : f.severity === "moderate" ? "border-warning/30 bg-warning/10" : "border-border"}`}>
                         <div className="flex items-start gap-2">
-                          <AlertTriangle className={`w-4 h-4 mt-0.5 ${f.severity === "high" ? "text-destructive" : "text-yellow-600"}`} />
+                          <AlertTriangle className={`w-4 h-4 mt-0.5 ${f.severity === "high" ? "text-destructive" : "text-warning"}`} />
                           <div className="flex-1">
                             <p className="font-medium text-sm">{f.drug} — <span className="capitalize">{f.severity}</span></p>
                             <p className="text-xs text-muted-foreground mt-0.5">{f.gene} {f.phenotype}</p>

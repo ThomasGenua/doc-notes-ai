@@ -172,7 +172,7 @@ export function TwoFactorSetup({ open, onOpenChange, onComplete }: TwoFactorSetu
                         onClick={copySecret}
                       >
                         {copiedSecret ? (
-                          <Check className="w-4 h-4 text-green-500" />
+                          <Check className="w-4 h-4 text-success" />
                         ) : (
                           <Copy className="w-4 h-4" />
                         )}
@@ -236,11 +236,11 @@ export function TwoFactorSetup({ open, onOpenChange, onComplete }: TwoFactorSetu
           {/* Backup Codes Step */}
           {step === 'backup' && (
             <>
-              <div className="p-4 border border-yellow-500/50 bg-yellow-500/10 rounded-lg">
+              <div className="p-4 border border-warning/30 bg-warning/10 rounded-lg">
                 <div className="flex items-start gap-3">
-                  <AlertTriangle className="w-5 h-5 text-yellow-500 flex-shrink-0 mt-0.5" />
+                  <AlertTriangle className="w-5 h-5 text-warning flex-shrink-0 mt-0.5" />
                   <div>
-                    <p className="font-medium text-yellow-600 dark:text-yellow-400">
+                    <p className="font-medium text-warning dark:text-warning">
                       Important: Save These Codes
                     </p>
                     <p className="text-sm text-muted-foreground mt-1">
@@ -268,7 +268,7 @@ export function TwoFactorSetup({ open, onOpenChange, onComplete }: TwoFactorSetu
                   className="flex-1"
                 >
                   {copiedBackup ? (
-                    <Check className="w-4 h-4 mr-2 text-green-500" />
+                    <Check className="w-4 h-4 mr-2 text-success" />
                   ) : (
                     <Copy className="w-4 h-4 mr-2" />
                   )}

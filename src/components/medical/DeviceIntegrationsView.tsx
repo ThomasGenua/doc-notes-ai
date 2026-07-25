@@ -188,9 +188,9 @@ export function DeviceIntegrationsView() {
 
         <Card className="lg:col-span-2">
           <CardHeader><CardTitle className="text-base flex items-center gap-2">
-            {selectedDevice?.kind === "bp_cuff" && <Heart className="w-4 h-4 text-red-500" />}
-            {selectedDevice?.kind === "glucose_meter" && <Droplet className="w-4 h-4 text-blue-500" />}
-            {selectedDevice?.kind === "wearable" && <Footprints className="w-4 h-4 text-green-500" />}
+            {selectedDevice?.kind === "bp_cuff" && <Heart className="w-4 h-4 text-destructive" />}
+            {selectedDevice?.kind === "glucose_meter" && <Droplet className="w-4 h-4 text-info" />}
+            {selectedDevice?.kind === "wearable" && <Footprints className="w-4 h-4 text-success" />}
             {!selectedDevice && <Activity className="w-4 h-4" />}
             {selectedDevice ? `${selectedDevice.patientName} · ${KIND_LABELS[selectedDevice.kind]}` : "Select a device"}
           </CardTitle></CardHeader>

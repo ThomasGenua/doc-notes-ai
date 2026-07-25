@@ -241,8 +241,8 @@ export function ClaimScrubberView() {
       {scrubbed && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <Card><CardContent className="p-4 text-center"><p className="text-3xl font-bold text-foreground">{claims.length}</p><p className="text-sm text-muted-foreground">Total Scrubbed</p></CardContent></Card>
-          <Card><CardContent className="p-4 text-center"><p className="text-3xl font-bold text-green-600">{passCount}</p><p className="text-sm text-muted-foreground">Passed</p></CardContent></Card>
-          <Card><CardContent className="p-4 text-center"><p className="text-3xl font-bold text-red-600">{failCount}</p><p className="text-sm text-muted-foreground">Issues Found</p></CardContent></Card>
+          <Card><CardContent className="p-4 text-center"><p className="text-3xl font-bold text-success">{passCount}</p><p className="text-sm text-muted-foreground">Passed</p></CardContent></Card>
+          <Card><CardContent className="p-4 text-center"><p className="text-3xl font-bold text-destructive">{failCount}</p><p className="text-sm text-muted-foreground">Issues Found</p></CardContent></Card>
         </div>
       )}
 
@@ -252,12 +252,12 @@ export function ClaimScrubberView() {
 
       <div className="space-y-3">
         {claims.map(claim => (
-          <Card key={claim.id} className={claim.passed ? "border-green-200 dark:border-green-900" : "border-red-200 dark:border-red-900"}>
+          <Card key={claim.id} className={claim.passed ? "border-success dark:border-success" : "border-destructive dark:border-destructive"}>
             <CardContent className="p-4">
               <div className="flex items-start justify-between gap-4">
                 <div className="flex-1 space-y-2">
                   <div className="flex items-center gap-2">
-                    {claim.passed ? <CheckCircle className="w-5 h-5 text-green-600" /> : <XCircle className="w-5 h-5 text-red-600" />}
+                    {claim.passed ? <CheckCircle className="w-5 h-5 text-success" /> : <XCircle className="w-5 h-5 text-destructive" />}
                     <span className="font-semibold text-foreground">{claim.patient_name}</span>
                     {claim.claim_number && <Badge variant="outline">{claim.claim_number}</Badge>}
                   </div>
@@ -270,7 +270,7 @@ export function ClaimScrubberView() {
                     <div className="space-y-1 mt-2">
                       {claim.issues.map((issue, idx) => (
                         <div key={idx} className="flex items-center gap-2 text-sm">
-                          <AlertTriangle className="w-3 h-3 text-orange-500 flex-shrink-0" />
+                          <AlertTriangle className="w-3 h-3 text-warning flex-shrink-0" />
                           <span className="text-muted-foreground">{issue}</span>
                         </div>
                       ))}
@@ -303,7 +303,7 @@ export function ClaimScrubberView() {
                     </div>
                   )}
                 </div>
-                <Badge className={claim.passed ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400" : "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400"}>
+                <Badge className={claim.passed ? "bg-success text-success dark:bg-success/10 dark:text-success" : "bg-destructive text-destructive dark:bg-destructive/10 dark:text-destructive"}>
                   {claim.passed ? "PASS" : `${claim.issues.length} Issues`}
                 </Badge>
               </div>

@@ -227,8 +227,8 @@ function KpiCard({ label, value, icon, good }: { label: string; value: string; i
         <div className="flex items-center justify-between mb-1">
           <p className="text-xs text-muted-foreground uppercase tracking-wide">{label}</p>
           {good !== undefined && (good
-            ? <Badge variant="outline" className="text-green-600 border-green-600/30"><TrendingUp className="w-3 h-3 mr-1" />good</Badge>
-            : <Badge variant="outline" className="text-yellow-600 border-yellow-600/30"><TrendingDown className="w-3 h-3 mr-1" />watch</Badge>)}
+            ? <Badge variant="outline" className="text-success border-success/30"><TrendingUp className="w-3 h-3 mr-1" />good</Badge>
+            : <Badge variant="outline" className="text-warning border-warning/30"><TrendingDown className="w-3 h-3 mr-1" />watch</Badge>)}
         </div>
         <p className="text-2xl font-bold">{value}</p>
       </CardContent>

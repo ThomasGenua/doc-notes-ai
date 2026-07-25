@@ -16,7 +16,7 @@ interface Props {
 
 const sevColor: Record<DDIInteraction["severity"], string> = {
   major: "bg-destructive text-destructive-foreground",
-  moderate: "bg-amber-500 text-white",
+  moderate: "bg-warning text-primary-foreground",
   minor: "bg-muted text-muted-foreground",
 };
 
@@ -71,7 +71,7 @@ export function DrugInteractionScanPanel({
           <p className="text-xs text-destructive">{result.error}</p>
         )}
         {result && !result.error && result.noInteractions && (
-          <div className="flex items-center gap-2 text-sm text-emerald-600">
+          <div className="flex items-center gap-2 text-sm text-success">
             <ShieldCheck className="w-4 h-4" />
             No known interactions detected.
           </div>
@@ -91,7 +91,7 @@ export function DrugInteractionScanPanel({
             </div>
             <p className="text-muted-foreground">{i.description}</p>
             <p className="flex items-start gap-1">
-              <AlertTriangle className="w-3 h-3 mt-0.5 text-amber-500 flex-shrink-0" />
+              <AlertTriangle className="w-3 h-3 mt-0.5 text-warning flex-shrink-0" />
               <span>{i.recommendation}</span>
             </p>
           </div>

@@ -66,7 +66,7 @@ export function CDIWidget({ noteContent = '', patientId, onApplySuggestion }: CD
       case 'critical':
         return <AlertTriangle className="h-4 w-4 text-destructive" />;
       case 'warning':
-        return <Lightbulb className="h-4 w-4 text-amber-500" />;
+        return <Lightbulb className="h-4 w-4 text-warning" />;
       default:
         return <CheckCircle className="h-4 w-4 text-primary" />;
     }
@@ -77,7 +77,7 @@ export function CDIWidget({ noteContent = '', patientId, onApplySuggestion }: CD
       case 'critical':
         return <Badge variant="destructive">Critical</Badge>;
       case 'warning':
-        return <Badge className="bg-amber-500">Warning</Badge>;
+        return <Badge className="bg-warning">Warning</Badge>;
       default:
         return <Badge variant="secondary">Info</Badge>;
     }

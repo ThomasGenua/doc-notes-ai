@@ -108,7 +108,7 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis 
                   <p className="text-xs text-muted-foreground mt-1">{code.rationale}</p>
                 </div>
                 <Button variant="ghost" size="icon" onClick={() => copyCode(code.code)} className="shrink-0">
-                  {copiedCode === code.code ? <Check className="w-3 h-3 text-green-500" /> : <Copy className="w-3 h-3" />}
+                  {copiedCode === code.code ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
                 </Button>
               </div>
             ))}
@@ -133,7 +133,7 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis 
                   <p className="text-xs text-muted-foreground mt-1">{code.rationale}</p>
                 </div>
                 <Button variant="ghost" size="icon" onClick={() => copyCode(code.code)} className="shrink-0">
-                  {copiedCode === code.code ? <Check className="w-3 h-3 text-green-500" /> : <Copy className="w-3 h-3" />}
+                  {copiedCode === code.code ? <Check className="w-3 h-3 text-success" /> : <Copy className="w-3 h-3" />}
                 </Button>
               </div>
             ))}

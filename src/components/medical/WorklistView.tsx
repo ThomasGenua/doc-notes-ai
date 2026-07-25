@@ -179,8 +179,8 @@ export function WorklistView({ onNavigate }: WorklistViewProps) {
   const getPriorityColor = (priority: string) => {
     switch (priority) {
       case 'urgent': return 'bg-destructive text-destructive-foreground';
-      case 'high': return 'bg-orange-500 text-white';
-      case 'medium': return 'bg-yellow-500 text-white';
+      case 'high': return 'bg-warning text-primary-foreground';
+      case 'medium': return 'bg-warning text-primary-foreground';
       case 'low': return 'bg-muted text-muted-foreground';
       default: return 'bg-muted text-muted-foreground';
     }
@@ -280,7 +280,7 @@ export function WorklistView({ onNavigate }: WorklistViewProps) {
           ) : filteredItems.length === 0 ? (
             <Card>
               <CardContent className="flex flex-col items-center justify-center py-12">
-                <CheckCircle className="w-12 h-12 text-green-500 mb-4" />
+                <CheckCircle className="w-12 h-12 text-success mb-4" />
                 <h3 className="font-semibold text-lg">All caught up!</h3>
                 <p className="text-muted-foreground">No pending items in your inbox</p>
               </CardContent>
@@ -298,16 +298,16 @@ export function WorklistView({ onNavigate }: WorklistViewProps) {
                     >
                       <CardContent className="flex items-center gap-4 p-4">
                         <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${
-                          item.type === 'pending-lab' ? 'bg-orange-100 dark:bg-orange-900' :
-                          item.type === 'unsigned-note' ? 'bg-blue-100 dark:bg-blue-900' :
-                          item.type === 'message' ? 'bg-purple-100 dark:bg-purple-900' :
-                          'bg-green-100 dark:bg-green-900'
+                          item.type === 'pending-lab' ? 'bg-warning/10' :
+                          item.type === 'unsigned-note' ? 'bg-info/10' :
+                          item.type === 'message' ? 'bg-info/10' :
+                          'bg-success/10'
                         }`}>
                           <Icon className={`w-5 h-5 ${
-                            item.type === 'pending-lab' ? 'text-orange-600' :
-                            item.type === 'unsigned-note' ? 'text-blue-600' :
-                            item.type === 'message' ? 'text-purple-600' :
-                            'text-green-600'
+                            item.type === 'pending-lab' ? 'text-warning' :
+                            item.type === 'unsigned-note' ? 'text-info' :
+                            item.type === 'message' ? 'text-info' :
+                            'text-success'
                           }`} />
                         </div>
                         <div className="flex-1 min-w-0">

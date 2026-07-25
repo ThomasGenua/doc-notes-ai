@@ -33,11 +33,11 @@ const riskTypeConfig: Record<string, { label: string; icon: typeof Heart; descri
 };
 
 const riskLevelColors: Record<string, string> = {
-  low: 'bg-green-500',
-  borderline: 'bg-yellow-500',
-  moderate: 'bg-orange-500',
-  intermediate: 'bg-orange-500',
-  high: 'bg-red-500',
+  low: 'bg-success',
+  borderline: 'bg-warning',
+  moderate: 'bg-warning',
+  intermediate: 'bg-warning',
+  high: 'bg-destructive',
 };
 
 export function RiskStratificationView() {
@@ -289,9 +289,9 @@ export function RiskStratificationView() {
       <div className="flex-1 overflow-y-auto p-6 space-y-6">
         {/* High Risk Alert */}
         {highRiskPatients.length > 0 && (
-          <Card className="border-red-200 bg-red-50 dark:bg-red-950/20 dark:border-red-900">
+          <Card className="border-destructive bg-destructive dark:bg-destructive/10 dark:border-destructive">
             <CardHeader className="pb-3">
-              <CardTitle className="flex items-center gap-2 text-red-700 dark:text-red-400">
+              <CardTitle className="flex items-center gap-2 text-destructive">
                 <AlertTriangle className="w-5 h-5" />
                 High-Risk Patients ({highRiskPatients.length})
               </CardTitle>
@@ -299,7 +299,7 @@ export function RiskStratificationView() {
             <CardContent>
               <div className="grid gap-2">
                 {highRiskPatients.map(score => (
-                  <div key={score.id} className="flex items-center justify-between p-3 bg-white dark:bg-background rounded-lg">
+                  <div key={score.id} className="flex items-center justify-between p-3 bg-card dark:bg-background rounded-lg">
                     <div>
                       <span className="font-medium">{score.patientName}</span>
                       <span className="text-sm text-muted-foreground ml-2">
@@ -384,7 +384,7 @@ export function RiskStratificationView() {
                           <div className="flex-1">
                             <div className="flex items-center gap-2 mb-2">
                               <span className="font-medium">{config?.label || score.scoreType}</span>
-                              <Badge className={`${riskLevelColors[score.riskLevel]} text-white`}>
+                              <Badge className={`${riskLevelColors[score.riskLevel]} text-primary-foreground`}>
                                 {score.riskLevel}
                               </Badge>
                             </div>

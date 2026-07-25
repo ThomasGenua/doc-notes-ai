@@ -39,8 +39,8 @@ interface PortalMessage {
 
 const URGENCY_STYLES: Record<string, string> = {
   urgent: "bg-destructive text-destructive-foreground",
-  high: "bg-orange-500 text-white",
-  normal: "bg-blue-500 text-white",
+  high: "bg-warning text-primary-foreground",
+  normal: "bg-info text-primary-foreground",
   low: "bg-muted text-muted-foreground",
 };
 

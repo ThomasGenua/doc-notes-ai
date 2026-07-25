@@ -36,16 +36,16 @@ export function CalculatorsView() {
     let color: string;
     if (bmi < 18.5) {
       interpretation = 'Underweight';
-      color = 'text-blue-600';
+      color = 'text-info';
     } else if (bmi < 25) {
       interpretation = 'Normal weight';
-      color = 'text-green-600';
+      color = 'text-success';
     } else if (bmi < 30) {
       interpretation = 'Overweight';
-      color = 'text-amber-600';
+      color = 'text-warning';
     } else {
       interpretation = 'Obese';
-      color = 'text-red-600';
+      color = 'text-destructive';
     }
 
     setBmiResult({ value: bmi.toFixed(1), interpretation, color });
@@ -74,22 +74,22 @@ export function CalculatorsView() {
     let color: string;
     if (egfr >= 90) {
       interpretation = 'G1: Normal or high';
-      color = 'text-green-600';
+      color = 'text-success';
     } else if (egfr >= 60) {
       interpretation = 'G2: Mildly decreased';
-      color = 'text-yellow-600';
+      color = 'text-warning';
     } else if (egfr >= 45) {
       interpretation = 'G3a: Mild-moderate decrease';
-      color = 'text-orange-600';
+      color = 'text-warning';
     } else if (egfr >= 30) {
       interpretation = 'G3b: Moderate-severe decrease';
-      color = 'text-orange-700';
+      color = 'text-warning';
     } else if (egfr >= 15) {
       interpretation = 'G4: Severely decreased';
-      color = 'text-red-600';
+      color = 'text-destructive';
     } else {
       interpretation = 'G5: Kidney failure';
-      color = 'text-red-700';
+      color = 'text-destructive';
     }
 
     setEgfrResult({ value: Math.round(egfr), interpretation, color });
@@ -117,13 +117,13 @@ export function CalculatorsView() {
     let color: string;
     if (score === 0) {
       interpretation = 'Low risk - anticoagulation optional';
-      color = 'text-green-600';
+      color = 'text-success';
     } else if (score === 1) {
       interpretation = 'Moderate risk - consider anticoagulation';
-      color = 'text-amber-600';
+      color = 'text-warning';
     } else {
       interpretation = 'High risk - anticoagulation recommended';
-      color = 'text-red-600';
+      color = 'text-destructive';
     }
 
     setChadsResult({ value: score, interpretation, color });
@@ -152,13 +152,13 @@ export function CalculatorsView() {
     let color: string;
     if (score <= 0) {
       interpretation = 'Low probability (~5%)';
-      color = 'text-green-600';
+      color = 'text-success';
     } else if (score <= 2) {
       interpretation = 'Moderate probability (~17%)';
-      color = 'text-amber-600';
+      color = 'text-warning';
     } else {
       interpretation = 'High probability (~53%)';
-      color = 'text-red-600';
+      color = 'text-destructive';
     }
 
     setWellsResult({ value: score, interpretation, color });
@@ -186,13 +186,13 @@ export function CalculatorsView() {
     let color: string;
     if (qtc < 450) {
       interpretation = 'Normal';
-      color = 'text-green-600';
+      color = 'text-success';
     } else if (qtc < 470) {
       interpretation = 'Borderline';
-      color = 'text-amber-600';
+      color = 'text-warning';
     } else {
       interpretation = 'Prolonged - risk of torsades';
-      color = 'text-red-600';
+      color = 'text-destructive';
     }
 
     setQtcResult({ value: Math.round(qtc), interpretation, color });
@@ -225,19 +225,19 @@ export function CalculatorsView() {
     let color: string;
     if (meldNa < 10) {
       interpretation = '3-month mortality: 1.9%';
-      color = 'text-green-600';
+      color = 'text-success';
     } else if (meldNa < 20) {
       interpretation = '3-month mortality: 6%';
-      color = 'text-yellow-600';
+      color = 'text-warning';
     } else if (meldNa < 30) {
       interpretation = '3-month mortality: 19.6%';
-      color = 'text-orange-600';
+      color = 'text-warning';
     } else if (meldNa < 40) {
       interpretation = '3-month mortality: 52.6%';
-      color = 'text-red-600';
+      color = 'text-destructive';
     } else {
       interpretation = '3-month mortality: 71.3%';
-      color = 'text-red-700';
+      color = 'text-destructive';
     }
 
     setMeldResult({ value: Math.round(meldNa), interpretation, color });
@@ -257,7 +257,7 @@ export function CalculatorsView() {
       interpretation: positive 
         ? 'Cannot rule out PE - further workup recommended'
         : 'PE can be ruled out if low clinical suspicion',
-      color: positive ? 'text-red-600' : 'text-green-600'
+      color: positive ? 'text-destructive' : 'text-success'
     });
   };
 
@@ -279,13 +279,13 @@ export function CalculatorsView() {
     let color: string;
     if (score <= 1) {
       interpretation = 'Low risk - consider outpatient treatment';
-      color = 'text-green-600';
+      color = 'text-success';
     } else if (score === 2) {
       interpretation = 'Moderate risk - consider hospital admission';
-      color = 'text-amber-600';
+      color = 'text-warning';
     } else {
       interpretation = 'High risk - urgent hospital/ICU admission';
-      color = 'text-red-600';
+      color = 'text-destructive';
     }
 
     setCurbResult({ value: score, interpretation, color });
@@ -303,13 +303,13 @@ export function CalculatorsView() {
     let color: string;
     if (score <= 3) {
       interpretation = 'Low risk (1.7% MACE) - consider discharge';
-      color = 'text-green-600';
+      color = 'text-success';
     } else if (score <= 6) {
       interpretation = 'Moderate risk (16.6% MACE) - admit for observation';
-      color = 'text-amber-600';
+      color = 'text-warning';
     } else {
       interpretation = 'High risk (50.1% MACE) - admit for intervention';
-      color = 'text-red-600';
+      color = 'text-destructive';
     }
 
     setHeartResult({ value: score, interpretation, color });
@@ -340,7 +340,7 @@ export function CalculatorsView() {
     setPedResult({
       value: `${Math.round(finalDose)} ${med.unit}`,
       interpretation: `${med.frequency} (Max: ${med.max}${med.unit}/dose)`,
-      color: calculatedDose > med.max ? 'text-amber-600' : 'text-green-600'
+      color: calculatedDose > med.max ? 'text-warning' : 'text-success'
     });
   };
 

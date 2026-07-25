@@ -27,11 +27,11 @@ interface DenialRow {
 }
 
 const ACTION_META: Record<SuggestedAction, { label: string; color: string; icon: any }> = {
-  appeal:       { label: "Appeal",        color: "bg-amber-500/10 text-amber-600 border-amber-500/30", icon: Send },
-  resubmit:     { label: "Resubmit",      color: "bg-blue-500/10 text-blue-600 border-blue-500/30", icon: RotateCcw },
-  patient_bill: { label: "Bill Patient",  color: "bg-purple-500/10 text-purple-600 border-purple-500/30", icon: DollarSign },
+  appeal:       { label: "Appeal",        color: "bg-warning/10 text-warning border-warning/30", icon: Send },
+  resubmit:     { label: "Resubmit",      color: "bg-info/10 text-info border-info/30", icon: RotateCcw },
+  patient_bill: { label: "Bill Patient",  color: "bg-info/10 text-info border-info/30", icon: DollarSign },
   writeoff:     { label: "Write Off",     color: "bg-muted text-muted-foreground border-border", icon: FileX },
-  review:       { label: "Review",        color: "bg-orange-500/10 text-orange-600 border-orange-500/30", icon: AlertCircle },
+  review:       { label: "Review",        color: "bg-warning/10 text-warning border-warning/30", icon: AlertCircle },
 };
 
 export function DenialWorkqueueView() {

@@ -11,9 +11,9 @@ import { format, differenceInDays, max, min, addDays, isAfter, isBefore } from "
 import { TableSkeleton } from "@/components/TableSkeleton";
 
 const MED_COLORS = [
-  "bg-blue-400", "bg-green-400", "bg-purple-400", "bg-orange-400",
-  "bg-pink-400", "bg-teal-400", "bg-yellow-400", "bg-indigo-400",
-  "bg-red-400", "bg-cyan-400",
+  "bg-info", "bg-success", "bg-info", "bg-warning",
+  "bg-info", "bg-info", "bg-warning", "bg-info",
+  "bg-destructive", "bg-info",
 ];
 
 interface MedPeriod {
@@ -125,8 +125,8 @@ export function MedicationTimelineView() {
 
       {/* Overlap warnings */}
       {overlaps.length > 0 && (
-        <Card className="border-orange-200 dark:border-orange-900">
-          <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2 text-orange-600"><AlertTriangle className="w-4 h-4" />Concurrent Medication Overlaps ({overlaps.length})</CardTitle></CardHeader>
+        <Card className="border-warning dark:border-warning">
+          <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2 text-warning"><AlertTriangle className="w-4 h-4" />Concurrent Medication Overlaps ({overlaps.length})</CardTitle></CardHeader>
           <CardContent>
             <div className="space-y-1">
               {overlaps.slice(0, 5).map((o, i) => (

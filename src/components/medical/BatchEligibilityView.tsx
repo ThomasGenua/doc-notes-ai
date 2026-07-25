@@ -250,7 +250,7 @@ export function BatchEligibilityView() {
   const getStatusBadge = (status: PatientEligibility['status']) => {
     switch (status) {
       case 'active':
-        return <Badge className="bg-green-500"><CheckCircle2 className="w-3 h-3 mr-1" /> Active</Badge>;
+        return <Badge className="bg-success"><CheckCircle2 className="w-3 h-3 mr-1" /> Active</Badge>;
       case 'inactive':
         return <Badge variant="destructive"><XCircle className="w-3 h-3 mr-1" /> Inactive</Badge>;
       case 'error':
@@ -308,9 +308,9 @@ export function BatchEligibilityView() {
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-5 h-5 text-green-500" />
+              <CheckCircle2 className="w-5 h-5 text-success" />
               <div>
-                <p className="text-2xl font-bold text-green-600">{stats.active}</p>
+                <p className="text-2xl font-bold text-success">{stats.active}</p>
                 <p className="text-xs text-muted-foreground">Active</p>
               </div>
             </div>
@@ -330,9 +330,9 @@ export function BatchEligibilityView() {
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5 text-yellow-500" />
+              <AlertTriangle className="w-5 h-5 text-warning" />
               <div>
-                <p className="text-2xl font-bold text-yellow-600">{stats.errors}</p>
+                <p className="text-2xl font-bold text-warning">{stats.errors}</p>
                 <p className="text-xs text-muted-foreground">Errors</p>
               </div>
             </div>

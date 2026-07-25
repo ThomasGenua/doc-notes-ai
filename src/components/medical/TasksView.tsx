@@ -98,16 +98,16 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
   const getPriorityColor = (priority: Task['priority']) => {
     switch (priority) {
       case 'urgent': return 'bg-destructive text-destructive-foreground';
-      case 'high': return 'bg-orange-500 text-white';
-      case 'medium': return 'bg-yellow-500 text-white';
+      case 'high': return 'bg-warning text-primary-foreground';
+      case 'medium': return 'bg-warning text-primary-foreground';
       case 'low': return 'bg-muted text-muted-foreground';
     }
   };
 
   const getStatusIcon = (status: Task['status']) => {
     switch (status) {
-      case 'completed': return <CheckCircle2 className="w-4 h-4 text-green-500" />;
-      case 'in-progress': return <Clock className="w-4 h-4 text-blue-500" />;
+      case 'completed': return <CheckCircle2 className="w-4 h-4 text-success" />;
+      case 'in-progress': return <Clock className="w-4 h-4 text-info" />;
       case 'cancelled': return <AlertCircle className="w-4 h-4 text-muted-foreground" />;
       default: return <Clock className="w-4 h-4 text-muted-foreground" />;
     }

@@ -221,10 +221,10 @@ export function OrderSetsView() {
 
   const typeColor = (type: string) => {
     switch (type) {
-      case 'lab': return 'bg-blue-500/10 text-blue-700 dark:text-blue-400';
-      case 'medication': return 'bg-green-500/10 text-green-700 dark:text-green-400';
-      case 'referral': return 'bg-purple-500/10 text-purple-700 dark:text-purple-400';
-      case 'task': return 'bg-orange-500/10 text-orange-700 dark:text-orange-400';
+      case 'lab': return 'bg-info/10 text-info';
+      case 'medication': return 'bg-success/10 text-success';
+      case 'referral': return 'bg-info/10 text-info';
+      case 'task': return 'bg-warning/10 text-warning';
       default: return '';
     }
   };
@@ -294,7 +294,7 @@ export function OrderSetsView() {
                         <h3 className="font-semibold text-foreground">{set.name}</h3>
                         {set.icd_code && <Badge variant="outline" className="text-xs">{set.icd_code}</Badge>}
                         {set.auto_fire && (
-                          <Badge className="text-xs bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30">
+                          <Badge className="text-xs bg-warning/10 text-warning border-warning/30">
                             <Zap className="h-3 w-3 mr-1" /> Auto-fire
                           </Badge>
                         )}
@@ -354,7 +354,7 @@ export function OrderSetsView() {
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <Label className="flex items-center gap-2 text-sm">
-                      <Zap className="h-4 w-4 text-amber-500" />
+                      <Zap className="h-4 w-4 text-warning" />
                       Auto-fire when matching diagnosis added
                     </Label>
                     <p className="text-xs text-muted-foreground mt-1">

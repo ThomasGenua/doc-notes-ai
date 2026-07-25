@@ -279,9 +279,9 @@ export function ERAImportView() {
       return <Badge variant="destructive"><XCircle className="w-3 h-3 mr-1" /> Denied</Badge>;
     }
     if (claim.status === 'partial') {
-      return <Badge className="bg-yellow-500"><AlertTriangle className="w-3 h-3 mr-1" /> Partial</Badge>;
+      return <Badge className="bg-warning"><AlertTriangle className="w-3 h-3 mr-1" /> Partial</Badge>;
     }
-    return <Badge className="bg-green-500"><CheckCircle2 className="w-3 h-3 mr-1" /> Paid</Badge>;
+    return <Badge className="bg-success"><CheckCircle2 className="w-3 h-3 mr-1" /> Paid</Badge>;
   };
 
   const matchedCount = matchedClaims.filter(c => c.isMatched).length;
@@ -402,9 +402,9 @@ export function ERAImportView() {
             <Card>
               <CardContent className="p-4">
                 <div className="flex items-center gap-2">
-                  <Link2 className="w-5 h-5 text-green-500" />
+                  <Link2 className="w-5 h-5 text-success" />
                   <div>
-                    <p className="text-2xl font-bold text-green-600">{matchedCount}</p>
+                    <p className="text-2xl font-bold text-success">{matchedCount}</p>
                     <p className="text-xs text-muted-foreground">Matched</p>
                   </div>
                 </div>
@@ -413,9 +413,9 @@ export function ERAImportView() {
             <Card>
               <CardContent className="p-4">
                 <div className="flex items-center gap-2">
-                  <Link2Off className="w-5 h-5 text-yellow-500" />
+                  <Link2Off className="w-5 h-5 text-warning" />
                   <div>
-                    <p className="text-2xl font-bold text-yellow-600">{unmatchedCount}</p>
+                    <p className="text-2xl font-bold text-warning">{unmatchedCount}</p>
                     <p className="text-xs text-muted-foreground">Unmatched</p>
                   </div>
                 </div>
@@ -523,7 +523,7 @@ function ClaimsTable({
             <TableRow key={index}>
               <TableCell>
                 {claim.isMatched ? (
-                  <Link2 className="w-4 h-4 text-green-500" />
+                  <Link2 className="w-4 h-4 text-success" />
                 ) : (
                   <Link2Off className="w-4 h-4 text-muted-foreground" />
                 )}

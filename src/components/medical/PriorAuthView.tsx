@@ -140,20 +140,20 @@ Generate a professional prior authorization letter that includes medical necessi
 
   const getStatusIcon = (status: string) => {
     switch (status) {
-      case 'approved': return <CheckCircle className="w-4 h-4 text-green-600" />;
+      case 'approved': return <CheckCircle className="w-4 h-4 text-success" />;
       case 'denied': return <XCircle className="w-4 h-4 text-destructive" />;
-      case 'submitted': return <Clock className="w-4 h-4 text-blue-600" />;
-      case 'appeal': return <AlertCircle className="w-4 h-4 text-amber-600" />;
+      case 'submitted': return <Clock className="w-4 h-4 text-info" />;
+      case 'appeal': return <AlertCircle className="w-4 h-4 text-warning" />;
       default: return <Clock className="w-4 h-4 text-muted-foreground" />;
     }
   };
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case 'approved': return 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400';
+      case 'approved': return 'bg-success text-success dark:bg-success/10 dark:text-success';
       case 'denied': return 'bg-destructive/10 text-destructive';
-      case 'submitted': return 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400';
-      case 'appeal': return 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400';
+      case 'submitted': return 'bg-info text-info dark:bg-info/10 dark:text-info';
+      case 'appeal': return 'bg-warning text-warning dark:bg-warning/10 dark:text-warning';
       default: return 'bg-muted text-muted-foreground';
     }
   };

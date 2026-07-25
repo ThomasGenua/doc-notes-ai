@@ -158,11 +158,11 @@ export function BillingDashboardView() {
                 <p className="text-sm text-muted-foreground">Total Revenue (6mo)</p>
                 <p className="text-2xl font-bold">{formatCurrency(stats.totalRevenue)}</p>
               </div>
-              <div className="w-12 h-12 rounded-full bg-green-500/10 flex items-center justify-center">
-                <DollarSign className="w-6 h-6 text-green-500" />
+              <div className="w-12 h-12 rounded-full bg-success/10 flex items-center justify-center">
+                <DollarSign className="w-6 h-6 text-success" />
               </div>
             </div>
-            <div className="flex items-center gap-1 mt-2 text-sm text-green-500">
+            <div className="flex items-center gap-1 mt-2 text-sm text-success">
               <TrendingUp className="w-4 h-4" />
               <span>+12% vs last period</span>
             </div>
@@ -176,8 +176,8 @@ export function BillingDashboardView() {
                 <p className="text-sm text-muted-foreground">Pending Claims</p>
                 <p className="text-2xl font-bold">{stats.pendingClaims}</p>
               </div>
-              <div className="w-12 h-12 rounded-full bg-amber-500/10 flex items-center justify-center">
-                <Clock className="w-6 h-6 text-amber-500" />
+              <div className="w-12 h-12 rounded-full bg-warning/10 flex items-center justify-center">
+                <Clock className="w-6 h-6 text-warning" />
               </div>
             </div>
             <p className="text-sm text-muted-foreground mt-2">Awaiting processing</p>

@@ -226,7 +226,7 @@ export function MedicationFavoritesView({ onSelectFavorite, selectionMode = fals
                   <p>Refills: {favorite.defaultRefills}</p>
                 </div>
                 <div className="flex items-center gap-2 mt-3 pt-3 border-t border-border">
-                  <Star className="w-3 h-3 text-amber-500" />
+                  <Star className="w-3 h-3 text-warning" />
                   <span className="text-xs text-muted-foreground">Used {favorite.useCount} times</span>
                 </div>
               </CardContent>

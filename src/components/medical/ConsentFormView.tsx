@@ -278,7 +278,7 @@ export function ConsentFormView({ patientId, practiceId }: ConsentFormViewProps)
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'signed':
-        return <Badge className="bg-green-500"><CheckCircle className="h-3 w-3 mr-1" /> Signed</Badge>;
+        return <Badge className="bg-success"><CheckCircle className="h-3 w-3 mr-1" /> Signed</Badge>;
       case 'declined':
         return <Badge variant="destructive"><XCircle className="h-3 w-3 mr-1" /> Declined</Badge>;
       case 'expired':
@@ -394,7 +394,7 @@ export function ConsentFormView({ patientId, practiceId }: ConsentFormViewProps)
 
             <div className="space-y-2">
               <Label>Signature</Label>
-              <div className="border rounded p-2 bg-white">
+              <div className="border rounded p-2 bg-card">
                 <canvas
                   ref={canvasRef}
                   width={400}

@@ -137,13 +137,13 @@ export function PatientCommunicationLog({ patientId, patientName }: PatientCommu
   const getTypeColor = (type: string) => {
     switch (type) {
       case "message":
-        return "bg-blue-500/10 text-blue-500";
+        return "bg-info/10 text-info";
       case "appointment":
-        return "bg-purple-500/10 text-purple-500";
+        return "bg-info/10 text-info";
       case "prescription":
-        return "bg-green-500/10 text-green-500";
+        return "bg-success/10 text-success";
       case "call":
-        return "bg-amber-500/10 text-amber-500";
+        return "bg-warning/10 text-warning";
       default:
         return "bg-muted text-muted-foreground";
     }

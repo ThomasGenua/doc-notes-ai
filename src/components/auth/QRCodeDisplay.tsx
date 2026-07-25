@@ -25,7 +25,7 @@ export default function QRCodeDisplay({ value, size = 200 }: QRCodeDisplayProps)
   }, [value, size]);
 
   return (
-    <div className="p-4 bg-white rounded-lg inline-block">
+    <div className="p-4 bg-card rounded-lg inline-block">
       <canvas 
         ref={canvasRef} 
         className="block"

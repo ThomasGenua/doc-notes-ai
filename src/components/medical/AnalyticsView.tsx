@@ -169,16 +169,16 @@ export function AnalyticsView() {
 
   const statCards = [
     { title: "Total Patients", value: data.totalPatients, icon: Users, color: "text-primary", format: "number" },
-    { title: `Appointments (${dateRange}d)`, value: data.totalAppointments, icon: Calendar, color: "text-blue-600", format: "number" },
-    { title: `Notes (${dateRange}d)`, value: data.totalNotes, icon: FileText, color: "text-amber-600", format: "number" },
-    { title: `Prescriptions (${dateRange}d)`, value: data.totalPrescriptions, icon: Pill, color: "text-purple-600", format: "number" },
+    { title: `Appointments (${dateRange}d)`, value: data.totalAppointments, icon: Calendar, color: "text-info", format: "number" },
+    { title: `Notes (${dateRange}d)`, value: data.totalNotes, icon: FileText, color: "text-warning", format: "number" },
+    { title: `Prescriptions (${dateRange}d)`, value: data.totalPrescriptions, icon: Pill, color: "text-info", format: "number" },
   ];
 
   const performanceCards = [
-    { title: "Completion Rate", value: data.completionRate, icon: TrendingUp, color: "text-green-600", format: "percent" },
-    { title: "No-Show Rate", value: data.noShowRate, icon: Activity, color: data.noShowRate > 10 ? "text-destructive" : "text-amber-600", format: "percent" },
-    { title: "Avg/Day", value: data.avgAppointmentsPerDay, icon: Calendar, color: "text-blue-600", format: "decimal" },
-    { title: "Est. Revenue", value: data.revenueEstimate, icon: TrendingUp, color: "text-green-600", format: "currency" },
+    { title: "Completion Rate", value: data.completionRate, icon: TrendingUp, color: "text-success", format: "percent" },
+    { title: "No-Show Rate", value: data.noShowRate, icon: Activity, color: data.noShowRate > 10 ? "text-destructive" : "text-warning", format: "percent" },
+    { title: "Avg/Day", value: data.avgAppointmentsPerDay, icon: Calendar, color: "text-info", format: "decimal" },
+    { title: "Est. Revenue", value: data.revenueEstimate, icon: TrendingUp, color: "text-success", format: "currency" },
   ];
 
   const formatValue = (value: number, format: string) => {

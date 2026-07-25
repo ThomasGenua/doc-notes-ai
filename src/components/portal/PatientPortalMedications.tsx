@@ -91,7 +91,7 @@ export default function PatientPortalMedications({ patientId }: PatientPortalMed
       {/* Active Medications */}
       <div>
         <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
-          <CheckCircle className="w-5 h-5 text-green-500" />
+          <CheckCircle className="w-5 h-5 text-success" />
           Active Medications ({activePrescriptions.length})
         </h2>
         

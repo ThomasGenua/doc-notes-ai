@@ -197,14 +197,14 @@ export function QualityMeasuresView() {
   };
 
   const getPerformanceColor = (percentage: number, target: number): string => {
-    if (percentage >= target) return 'text-green-600 dark:text-green-400';
-    if (percentage >= target * 0.8) return 'text-amber-600 dark:text-amber-400';
+    if (percentage >= target) return 'text-success dark:text-success';
+    if (percentage >= target * 0.8) return 'text-warning dark:text-warning';
     return 'text-destructive';
   };
 
   const getProgressColor = (percentage: number, target: number): string => {
-    if (percentage >= target) return 'bg-green-500';
-    if (percentage >= target * 0.8) return 'bg-amber-500';
+    if (percentage >= target) return 'bg-success';
+    if (percentage >= target * 0.8) return 'bg-warning';
     return 'bg-destructive';
   };
 
@@ -264,7 +264,7 @@ export function QualityMeasuresView() {
                   <p className="text-sm text-muted-foreground">Diabetic Panel</p>
                   <p className="text-2xl font-bold text-foreground">{patientStats.diabetic}</p>
                 </div>
-                <Target className="w-8 h-8 text-blue-500/50" />
+                <Target className="w-8 h-8 text-info/50" />
               </div>
             </CardContent>
           </Card>
@@ -275,7 +275,7 @@ export function QualityMeasuresView() {
                   <p className="text-sm text-muted-foreground">Hypertensive Panel</p>
                   <p className="text-2xl font-bold text-foreground">{patientStats.hypertensive}</p>
                 </div>
-                <Target className="w-8 h-8 text-purple-500/50" />
+                <Target className="w-8 h-8 text-info/50" />
               </div>
             </CardContent>
           </Card>
@@ -284,9 +284,9 @@ export function QualityMeasuresView() {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm text-muted-foreground">Needs Screening</p>
-                  <p className="text-2xl font-bold text-amber-600">{patientStats.needsScreening}</p>
+                  <p className="text-2xl font-bold text-warning">{patientStats.needsScreening}</p>
                 </div>
-                <AlertCircle className="w-8 h-8 text-amber-500/50" />
+                <AlertCircle className="w-8 h-8 text-warning/50" />
               </div>
             </CardContent>
           </Card>
@@ -316,12 +316,12 @@ export function QualityMeasuresView() {
                           <div className="flex items-center gap-2">
                             <h3 className="font-medium text-foreground">{measure.name}</h3>
                             {meetsTarget ? (
-                              <Badge className="bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">
+                              <Badge className="bg-success text-success dark:bg-success/10 dark:text-success">
                                 <CheckCircle className="w-3 h-3 mr-1" />
                                 On Target
                               </Badge>
                             ) : (
-                              <Badge variant="outline" className="text-amber-600 border-amber-300">
+                              <Badge variant="outline" className="text-warning border-warning">
                                 <AlertCircle className="w-3 h-3 mr-1" />
                                 Below Target
                               </Badge>
@@ -352,7 +352,7 @@ export function QualityMeasuresView() {
                         <div className="flex justify-between text-xs text-muted-foreground">
                           <span>{measure.numerator} of {measure.denominator} patients</span>
                           <span className="flex items-center gap-1">
-                            {measure.trend === 'up' && <TrendingUp className="w-3 h-3 text-green-500" />}
+                            {measure.trend === 'up' && <TrendingUp className="w-3 h-3 text-success" />}
                             {measure.trend === 'down' && <TrendingUp className="w-3 h-3 text-destructive rotate-180" />}
                             {measure.trend === 'stable' && <span className="w-3 h-0.5 bg-muted-foreground inline-block" />}
                             vs. last quarter

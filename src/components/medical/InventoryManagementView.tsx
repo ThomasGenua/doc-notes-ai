@@ -182,7 +182,7 @@ export function InventoryManagementView() {
           </Card>
           <Card className={expiringItems.length > 0 ? "border-warning/50" : ""}>
             <CardContent className="p-4 flex items-center gap-4">
-              <Calendar className={`w-8 h-8 ${expiringItems.length > 0 ? "text-yellow-500" : "text-muted-foreground"}`} />
+              <Calendar className={`w-8 h-8 ${expiringItems.length > 0 ? "text-warning" : "text-muted-foreground"}`} />
               <div>
                 <p className="text-2xl font-bold text-foreground">{expiringItems.length}</p>
                 <p className="text-sm text-muted-foreground">Expiring Soon (30d)</p>
@@ -252,7 +252,7 @@ export function InventoryManagementView() {
                           </td>
                           <td className="p-3">
                             {item.expiration_date ? (
-                              <span className={isExpiring ? "text-yellow-600 font-medium" : "text-foreground"}>
+                              <span className={isExpiring ? "text-warning font-medium" : "text-foreground"}>
                                 {format(new Date(item.expiration_date), "MMM d, yyyy")}
                               </span>
                             ) : "—"}

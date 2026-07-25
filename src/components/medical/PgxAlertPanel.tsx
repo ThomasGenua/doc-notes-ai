@@ -91,9 +91,9 @@ export function PgxAlertPanel({ patient, medicationName, onFlagsChange }: Props)
             sev === "high"
               ? "border-destructive/50 bg-destructive/5"
               : sev === "moderate"
-              ? "border-yellow-500/50 bg-yellow-500/5"
+              ? "border-warning/30 bg-warning/10"
               : "border-border bg-muted/30";
-          const iconClass = sev === "high" ? "text-destructive" : sev === "moderate" ? "text-yellow-600" : "text-muted-foreground";
+          const iconClass = sev === "high" ? "text-destructive" : sev === "moderate" ? "text-warning" : "text-muted-foreground";
           const matchingResult = panel.results.find((r) => r.gene === f.gene && r.phenotype === f.phenotype);
           return (
             <li key={i} className={`border rounded-md p-3 ${tone}`}>

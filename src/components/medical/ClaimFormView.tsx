@@ -218,22 +218,22 @@ export function ClaimFormView({ patients }: ClaimFormViewProps) {
 
   const getStatusIcon = (status: string) => {
     switch (status) {
-      case 'paid': return <CheckCircle className="w-4 h-4 text-green-500" />;
-      case 'denied': return <XCircle className="w-4 h-4 text-red-500" />;
+      case 'paid': return <CheckCircle className="w-4 h-4 text-success" />;
+      case 'denied': return <XCircle className="w-4 h-4 text-destructive" />;
       case 'pending':
-      case 'submitted': return <Clock className="w-4 h-4 text-yellow-500" />;
-      case 'appealed': return <AlertCircle className="w-4 h-4 text-orange-500" />;
+      case 'submitted': return <Clock className="w-4 h-4 text-warning" />;
+      case 'appealed': return <AlertCircle className="w-4 h-4 text-warning" />;
       default: return <FileText className="w-4 h-4 text-muted-foreground" />;
     }
   };
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case 'paid': return 'bg-green-500/10 text-green-600 border-green-500/20';
-      case 'denied': return 'bg-red-500/10 text-red-600 border-red-500/20';
+      case 'paid': return 'bg-success/10 text-success border-success/30';
+      case 'denied': return 'bg-destructive/10 text-destructive border-destructive/30';
       case 'pending':
-      case 'submitted': return 'bg-yellow-500/10 text-yellow-600 border-yellow-500/20';
-      case 'appealed': return 'bg-orange-500/10 text-orange-600 border-orange-500/20';
+      case 'submitted': return 'bg-warning/10 text-warning border-warning/30';
+      case 'appealed': return 'bg-warning/10 text-warning border-warning/30';
       default: return 'bg-muted text-muted-foreground';
     }
   };
@@ -279,19 +279,19 @@ export function ClaimFormView({ patients }: ClaimFormViewProps) {
         </Card>
         <Card>
           <CardContent className="pt-4">
-            <div className="text-2xl font-bold text-yellow-600">{stats.submitted}</div>
+            <div className="text-2xl font-bold text-warning">{stats.submitted}</div>
             <div className="text-sm text-muted-foreground">Pending</div>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="pt-4">
-            <div className="text-2xl font-bold text-green-600">${stats.totalPaid.toFixed(2)}</div>
+            <div className="text-2xl font-bold text-success">${stats.totalPaid.toFixed(2)}</div>
             <div className="text-sm text-muted-foreground">Total Collected</div>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="pt-4">
-            <div className="text-2xl font-bold text-red-600">{stats.denied}</div>
+            <div className="text-2xl font-bold text-destructive">{stats.denied}</div>
             <div className="text-sm text-muted-foreground">Denied</div>
           </CardContent>
         </Card>

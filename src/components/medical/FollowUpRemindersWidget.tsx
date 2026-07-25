@@ -54,7 +54,7 @@ export function FollowUpRemindersWidget({ onNavigate }: FollowUpRemindersWidgetP
       return 'bg-destructive/10 border-destructive/20 text-destructive';
     }
     if (isToday(date)) {
-      return 'bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800';
+      return 'bg-warning dark:bg-warning/10 border-warning dark:border-warning';
     }
     return 'bg-muted/50 border-border';
   };
@@ -64,7 +64,7 @@ export function FollowUpRemindersWidget({ onNavigate }: FollowUpRemindersWidgetP
       return <Badge variant="destructive" className="text-xs">Overdue</Badge>;
     }
     if (isToday(date)) {
-      return <Badge className="bg-amber-500 text-white text-xs">Today</Badge>;
+      return <Badge className="bg-warning text-primary-foreground text-xs">Today</Badge>;
     }
     return <Badge variant="secondary" className="text-xs">{format(date, 'MMM d')}</Badge>;
   };

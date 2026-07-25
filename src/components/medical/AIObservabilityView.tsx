@@ -172,7 +172,7 @@ export function AIObservabilityView() {
         </Card>
         <Card>
           <CardHeader className="pb-2"><CardDescription>Accepted</CardDescription></CardHeader>
-          <CardContent><div className="text-2xl font-semibold text-emerald-500">{acceptedCount}</div></CardContent>
+          <CardContent><div className="text-2xl font-semibold text-success">{acceptedCount}</div></CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2"><CardDescription>Rejected</CardDescription></CardHeader>
@@ -313,7 +313,7 @@ export function AIObservabilityView() {
                           </Badge>
                         )}
                         {r.status === "pass" && (
-                          <Badge variant="secondary" className="flex items-center gap-1 w-fit text-emerald-500">
+                          <Badge variant="secondary" className="flex items-center gap-1 w-fit text-success">
                             <CheckCircle2 className="w-3 h-3" /> pass
                           </Badge>
                         )}

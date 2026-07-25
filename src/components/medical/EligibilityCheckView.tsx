@@ -174,15 +174,15 @@ export function EligibilityCheckView({ patients }: EligibilityCheckViewProps) {
           {/* Eligibility Result */}
           {result && (
             <Card className={
-              result.status === 'active' ? 'border-green-500/50' :
-              result.status === 'inactive' ? 'border-red-500/50' : ''
+              result.status === 'active' ? 'border-success/30' :
+              result.status === 'inactive' ? 'border-destructive/30' : ''
             }>
               <CardHeader>
                 <div className="flex items-center justify-between">
                   <CardTitle className="text-base flex items-center gap-2">
-                    {result.status === 'active' && <CheckCircle className="w-5 h-5 text-green-500" />}
-                    {result.status === 'inactive' && <XCircle className="w-5 h-5 text-red-500" />}
-                    {result.status === 'unknown' && <AlertCircle className="w-5 h-5 text-yellow-500" />}
+                    {result.status === 'active' && <CheckCircle className="w-5 h-5 text-success" />}
+                    {result.status === 'inactive' && <XCircle className="w-5 h-5 text-destructive" />}
+                    {result.status === 'unknown' && <AlertCircle className="w-5 h-5 text-warning" />}
                     Eligibility Status
                   </CardTitle>
                   <Badge variant={result.status === 'active' ? 'default' : 'destructive'}>
@@ -193,7 +193,7 @@ export function EligibilityCheckView({ patients }: EligibilityCheckViewProps) {
               <CardContent>
                 {result.status === 'unknown' ? (
                   <div className="text-center py-4 text-muted-foreground">
-                    <AlertCircle className="w-12 h-12 mx-auto mb-4 text-yellow-500" />
+                    <AlertCircle className="w-12 h-12 mx-auto mb-4 text-warning" />
                     <p>No insurance information found for this patient.</p>
                     <p className="text-sm mt-2">Please add insurance information in the patient's profile.</p>
                   </div>
@@ -263,7 +263,7 @@ export function EligibilityCheckView({ patients }: EligibilityCheckViewProps) {
                               <span className="text-muted-foreground">Family</span>
                               <span className="font-medium">${result.deductible.family?.toLocaleString()}</span>
                             </div>
-                            <div className="flex justify-between text-green-600">
+                            <div className="flex justify-between text-success">
                               <span>Remaining</span>
                               <span className="font-medium">${result.deductible.remaining?.toLocaleString()}</span>
                             </div>
@@ -282,7 +282,7 @@ export function EligibilityCheckView({ patients }: EligibilityCheckViewProps) {
                               <span className="text-muted-foreground">Family</span>
                               <span className="font-medium">${result.outOfPocketMax.family?.toLocaleString()}</span>
                             </div>
-                            <div className="flex justify-between text-green-600">
+                            <div className="flex justify-between text-success">
                               <span>Remaining</span>
                               <span className="font-medium">${result.outOfPocketMax.remaining?.toLocaleString()}</span>
                             </div>

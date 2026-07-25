@@ -38,10 +38,10 @@ interface Props {
 
 const typeColor = (type: string) => {
   switch (type) {
-    case 'lab': return 'bg-blue-500/10 text-blue-700 dark:text-blue-400';
-    case 'medication': return 'bg-green-500/10 text-green-700 dark:text-green-400';
-    case 'referral': return 'bg-purple-500/10 text-purple-700 dark:text-purple-400';
-    case 'task': return 'bg-orange-500/10 text-orange-700 dark:text-orange-400';
+    case 'lab': return 'bg-info/10 text-info';
+    case 'medication': return 'bg-success/10 text-success';
+    case 'referral': return 'bg-info/10 text-info';
+    case 'task': return 'bg-warning/10 text-warning';
     default: return '';
   }
 };
@@ -158,7 +158,7 @@ export function OrderSetFireDialog({ open, onOpenChange, matches, patientId, pat
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-hidden flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Zap className="h-5 w-5 text-amber-500" />
+            <Zap className="h-5 w-5 text-warning" />
             Suggested Order Sets
           </DialogTitle>
           <DialogDescription>

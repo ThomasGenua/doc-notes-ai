@@ -250,10 +250,10 @@ export default function PatientIntakeForms({ patientId }: PatientIntakeFormsProp
                   <div className="flex items-start justify-between">
                     <div className="flex gap-4">
                       <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${
-                        status === 'completed' ? 'bg-green-100 dark:bg-green-900/30' : 'bg-primary/10'
+                        status === 'completed' ? 'bg-success/10' : 'bg-primary/10'
                       }`}>
                         {status === 'completed' ? (
-                          <CheckCircle className="w-6 h-6 text-green-600" />
+                          <CheckCircle className="w-6 h-6 text-success" />
                         ) : (
                           <FileText className="w-6 h-6 text-primary" />
                         )}
@@ -271,7 +271,7 @@ export default function PatientIntakeForms({ patientId }: PatientIntakeFormsProp
                             </Badge>
                           )}
                           {status === 'in-progress' && (
-                            <Badge variant="outline" className="text-amber-600">In Progress</Badge>
+                            <Badge variant="outline" className="text-warning">In Progress</Badge>
                           )}
                         </div>
                       </div>

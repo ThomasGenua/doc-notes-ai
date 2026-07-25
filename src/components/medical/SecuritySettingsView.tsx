@@ -143,9 +143,9 @@ export function SecuritySettingsView() {
           <div className="grid grid-cols-3 gap-4">
             <div className="flex items-center gap-3 p-4 bg-accent/50 rounded-lg">
               {twoFactorEnabled ? (
-                <CheckCircle2 className="w-8 h-8 text-green-500" />
+                <CheckCircle2 className="w-8 h-8 text-success" />
               ) : (
-                <AlertTriangle className="w-8 h-8 text-yellow-500" />
+                <AlertTriangle className="w-8 h-8 text-warning" />
               )}
               <div>
                 <p className="font-medium">Two-Factor Auth</p>
@@ -155,14 +155,14 @@ export function SecuritySettingsView() {
               </div>
             </div>
             <div className="flex items-center gap-3 p-4 bg-accent/50 rounded-lg">
-              <CheckCircle2 className="w-8 h-8 text-green-500" />
+              <CheckCircle2 className="w-8 h-8 text-success" />
               <div>
                 <p className="font-medium">Password</p>
                 <Badge variant="default">Strong</Badge>
               </div>
             </div>
             <div className="flex items-center gap-3 p-4 bg-accent/50 rounded-lg">
-              <Monitor className="w-8 h-8 text-blue-500" />
+              <Monitor className="w-8 h-8 text-info" />
               <div>
                 <p className="font-medium">Active Sessions</p>
                 <Badge variant="secondary">{activeSessions.length}</Badge>
@@ -439,10 +439,10 @@ export function SecuritySettingsView() {
                   >
                     <div className="flex items-center gap-3">
                       <div className={`w-2 h-2 rounded-full ${
-                        entry.event_type === 'login_success' ? 'bg-green-500' :
-                        entry.event_type === 'login_failed' ? 'bg-red-500' :
-                        entry.event_type === 'logout' ? 'bg-gray-500' :
-                        'bg-yellow-500'
+                        entry.event_type === 'login_success' ? 'bg-success' :
+                        entry.event_type === 'login_failed' ? 'bg-destructive' :
+                        entry.event_type === 'logout' ? 'bg-muted0' :
+                        'bg-warning'
                       }`} />
                       <div>
                         <p className="font-medium text-sm">

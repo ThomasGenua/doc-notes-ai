@@ -320,7 +320,7 @@ export function PatientStatementsView() {
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-2">
-              <FileText className="w-5 h-5 text-green-500" />
+              <FileText className="w-5 h-5 text-success" />
               <div>
                 <p className="text-2xl font-bold">{selectedIds.size}</p>
                 <p className="text-xs text-muted-foreground">Selected</p>
@@ -331,7 +331,7 @@ export function PatientStatementsView() {
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-2">
-              <DollarSign className="w-5 h-5 text-green-500" />
+              <DollarSign className="w-5 h-5 text-success" />
               <div>
                 <p className="text-2xl font-bold">{formatCurrency(totalSelected)}</p>
                 <p className="text-xs text-muted-foreground">Selected Amount</p>

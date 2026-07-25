@@ -39,8 +39,8 @@ export function ClinicalAlertsWidget({ patientId, compact = false }: ClinicalAle
   const getSeverityColor = (severity: ClinicalAlert['severity']) => {
     switch (severity) {
       case 'critical': return 'bg-destructive/10 border-destructive text-destructive';
-      case 'warning': return 'bg-amber-100 border-amber-500 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400';
-      case 'info': return 'bg-blue-100 border-blue-500 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400';
+      case 'warning': return 'bg-warning border-warning text-warning dark:bg-warning/10 dark:text-warning';
+      case 'info': return 'bg-info border-info text-info dark:bg-info/10 dark:text-info';
     }
   };
 
@@ -72,11 +72,11 @@ export function ClinicalAlertsWidget({ patientId, compact = false }: ClinicalAle
   const displayedAlerts = compact ? alerts.slice(0, 3) : alerts;
 
   return (
-    <Card className={criticalCount > 0 ? 'border-destructive' : warningCount > 0 ? 'border-amber-500' : ''}>
+    <Card className={criticalCount > 0 ? 'border-destructive' : warningCount > 0 ? 'border-warning' : ''}>
       <CardHeader className="pb-3">
         <CardTitle className="text-lg flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <AlertTriangle className="w-5 h-5 text-amber-500" />
+            <AlertTriangle className="w-5 h-5 text-warning" />
             Clinical Alerts
           </div>
           <div className="flex gap-2">
@@ -84,7 +84,7 @@ export function ClinicalAlertsWidget({ patientId, compact = false }: ClinicalAle
               <Badge variant="destructive">{criticalCount} Critical</Badge>
             )}
             {warningCount > 0 && (
-              <Badge className="bg-amber-500 text-white">{warningCount} Warning</Badge>
+              <Badge className="bg-warning text-primary-foreground">{warningCount} Warning</Badge>
             )}
           </div>
         </CardTitle>

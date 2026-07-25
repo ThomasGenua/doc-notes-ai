@@ -142,19 +142,19 @@ export function ComplianceTrackerView() {
 
   const getStatusInfo = (record: ComplianceRecord) => {
     if (record.status === 'pending') {
-      return { color: 'bg-amber-500', label: 'Pending', icon: Clock };
+      return { color: 'bg-warning', label: 'Pending', icon: Clock };
     }
     if (!record.expiresAt) {
-      return { color: 'bg-green-500', label: 'Complete', icon: CheckCircle2 };
+      return { color: 'bg-success', label: 'Complete', icon: CheckCircle2 };
     }
     const daysUntilExpiry = differenceInDays(record.expiresAt, new Date());
     if (daysUntilExpiry < 0) {
       return { color: 'bg-destructive', label: 'Expired', icon: AlertTriangle };
     }
     if (daysUntilExpiry <= 30) {
-      return { color: 'bg-amber-500', label: `Expires in ${daysUntilExpiry} days`, icon: AlertTriangle };
+      return { color: 'bg-warning', label: `Expires in ${daysUntilExpiry} days`, icon: AlertTriangle };
     }
-    return { color: 'bg-green-500', label: 'Current', icon: CheckCircle2 };
+    return { color: 'bg-success', label: 'Current', icon: CheckCircle2 };
   };
 
   const completedCount = records.filter(r => r.status === 'completed' && 
@@ -200,18 +200,18 @@ export function ComplianceTrackerView() {
           <CardContent className="p-4">
             <div className="flex items-center justify-between mb-2">
               <p className="text-sm text-muted-foreground">Current</p>
-              <CheckCircle2 className="w-5 h-5 text-green-500" />
+              <CheckCircle2 className="w-5 h-5 text-success" />
             </div>
             <p className="text-2xl font-bold">{completedCount}</p>
             <p className="text-sm text-muted-foreground">of {totalRequired} requirements</p>
           </CardContent>
         </Card>
 
-        <Card className={expiringSoon.length > 0 ? 'border-amber-500/50' : ''}>
+        <Card className={expiringSoon.length > 0 ? 'border-warning/30' : ''}>
           <CardContent className="p-4">
             <div className="flex items-center justify-between mb-2">
               <p className="text-sm text-muted-foreground">Expiring Soon</p>
-              <Clock className="w-5 h-5 text-amber-500" />
+              <Clock className="w-5 h-5 text-warning" />
             </div>
             <p className="text-2xl font-bold">{expiringSoon.length}</p>
             <p className="text-sm text-muted-foreground">within 30 days</p>

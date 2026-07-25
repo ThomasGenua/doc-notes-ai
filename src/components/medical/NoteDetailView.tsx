@@ -482,11 +482,11 @@ ${formData.notes}`
                 variant="outline"
                 className={
                   formData.status === "approved"
-                    ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-0"
+                    ? "bg-success/10 text-success dark:text-success border-0"
                     : formData.status === "rejected"
                     ? "bg-destructive/15 text-destructive border-0"
                     : formData.status === "pending_review"
-                    ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-0"
+                    ? "bg-warning/10 text-warning dark:text-warning border-0"
                     : "bg-muted text-muted-foreground border-0"
                 }
               >
@@ -739,7 +739,7 @@ ${formData.notes}`
               </div>
             )}
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <Button variant="outline" size="sm" onClick={handleApprove} className="gap-2 border-emerald-500/40 text-emerald-600 hover:text-emerald-600 dark:text-emerald-400">
+              <Button variant="outline" size="sm" onClick={handleApprove} className="gap-2 border-success/40 text-success hover:text-success dark:text-success">
                 <CheckCircle2 className="w-4 h-4" />
                 Approve
               </Button>
@@ -855,7 +855,7 @@ ${formData.notes}`
               <CollapsibleTrigger asChild>
                 <Button variant="outline" className="w-full justify-between">
                   <span className="flex items-center gap-2">
-                    <Lightbulb className="w-4 h-4 text-amber-500" />
+                    <Lightbulb className="w-4 h-4 text-warning" />
                     AI Treatment Suggestions
                   </span>
                   <span className="text-muted-foreground text-xs">

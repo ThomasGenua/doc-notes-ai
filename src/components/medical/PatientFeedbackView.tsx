@@ -115,7 +115,7 @@ export function PatientFeedbackView() {
           <Star
             key={star}
             className={`h-4 w-4 ${
-              star <= rating ? 'fill-yellow-400 text-yellow-400' : 'text-muted-foreground'
+              star <= rating ? 'fill-yellow-400 text-warning' : 'text-muted-foreground'
             }`}
           />
         ))}
@@ -142,7 +142,7 @@ export function PatientFeedbackView() {
                 <p className="text-sm text-muted-foreground">Avg. Rating</p>
                 <p className="text-3xl font-bold">{avgOverall}</p>
               </div>
-              <Star className="h-10 w-10 text-yellow-400 fill-yellow-400" />
+              <Star className="h-10 w-10 text-warning fill-yellow-400" />
             </div>
           </CardContent>
         </Card>
@@ -155,9 +155,9 @@ export function PatientFeedbackView() {
                 <p className="text-3xl font-bold">{npsScore}</p>
               </div>
               {npsScore >= 50 ? (
-                <TrendingUp className="h-10 w-10 text-green-500" />
+                <TrendingUp className="h-10 w-10 text-success" />
               ) : (
-                <TrendingDown className="h-10 w-10 text-red-500" />
+                <TrendingDown className="h-10 w-10 text-destructive" />
               )}
             </div>
           </CardContent>
@@ -170,7 +170,7 @@ export function PatientFeedbackView() {
                 <p className="text-sm text-muted-foreground">Would Recommend</p>
                 <p className="text-3xl font-bold">{wouldRecommendPercent}%</p>
               </div>
-              <ThumbsUp className="h-10 w-10 text-green-500" />
+              <ThumbsUp className="h-10 w-10 text-success" />
             </div>
           </CardContent>
         </Card>
@@ -217,9 +217,9 @@ export function PatientFeedbackView() {
                         </Badge>
                         {item.would_recommend !== null && (
                           item.would_recommend ? (
-                            <ThumbsUp className="h-4 w-4 text-green-500" />
+                            <ThumbsUp className="h-4 w-4 text-success" />
                           ) : (
-                            <ThumbsDown className="h-4 w-4 text-red-500" />
+                            <ThumbsDown className="h-4 w-4 text-destructive" />
                           )
                         )}
                       </div>

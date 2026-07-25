@@ -291,8 +291,8 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
   };
 
   const getFileIcon = (fileType: string) => {
-    if (fileType.startsWith('image/')) return <Image className="w-5 h-5 text-blue-500" />;
-    if (fileType === 'application/pdf') return <FileText className="w-5 h-5 text-red-500" />;
+    if (fileType.startsWith('image/')) return <Image className="w-5 h-5 text-info" />;
+    if (fileType === 'application/pdf') return <FileText className="w-5 h-5 text-destructive" />;
     return <File className="w-5 h-5 text-muted-foreground" />;
   };
 
@@ -469,7 +469,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
                       )}
                     </div>
                     {item.status === 'success' && (
-                      <CheckCircle className="w-4 h-4 text-green-500" />
+                      <CheckCircle className="w-4 h-4 text-success" />
                     )}
                     {item.status === 'error' && (
                       <AlertCircle className="w-4 h-4 text-destructive" />

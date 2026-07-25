@@ -105,7 +105,7 @@ export function DirectMessagingInboxView() {
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <Inbox className="w-6 h-6 text-primary" />
             Secure Direct Messaging
-            <ShieldCheck className="w-4 h-4 text-emerald-500" />
+            <ShieldCheck className="w-4 h-4 text-success" />
           </h1>
           <p className="text-muted-foreground text-sm">
             Your Direct address: <code className="text-xs">{ME}</code>

@@ -138,11 +138,11 @@ export function AuditLogView() {
 
   const getActionColor = (action: string) => {
     switch (action) {
-      case 'create': return 'bg-green-100 text-green-700 dark:bg-green-900/30';
-      case 'update': return 'bg-blue-100 text-blue-700 dark:bg-blue-900/30';
-      case 'delete': return 'bg-red-100 text-red-700 dark:bg-red-900/30';
+      case 'create': return 'bg-success text-success dark:bg-success/10';
+      case 'update': return 'bg-info text-info dark:bg-info/10';
+      case 'delete': return 'bg-destructive text-destructive dark:bg-destructive/10';
       case 'view': return 'bg-muted text-muted-foreground';
-      case 'export': return 'bg-purple-100 text-purple-700 dark:bg-purple-900/30';
+      case 'export': return 'bg-info text-info dark:bg-info/20';
       default: return 'bg-muted text-muted-foreground';
     }
   };

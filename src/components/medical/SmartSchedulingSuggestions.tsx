@@ -164,7 +164,7 @@ export function SmartSchedulingSuggestions() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Lightbulb className="w-5 h-5 text-amber-500" />
+            <Lightbulb className="w-5 h-5 text-warning" />
             Smart Scheduling Suggestions
           </CardTitle>
         </CardHeader>
@@ -184,7 +184,7 @@ export function SmartSchedulingSuggestions() {
       <CardHeader>
         <CardTitle className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Lightbulb className="w-5 h-5 text-amber-500" />
+            <Lightbulb className="w-5 h-5 text-warning" />
             Smart Scheduling Suggestions
           </div>
           <Button variant="outline" size="sm" onClick={generateSuggestions}>
