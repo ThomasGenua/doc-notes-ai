@@ -112,12 +112,6 @@ export function AnalyticsView() {
     setLoading(true);
 
     const days = parseInt(dateRange);
-    const startDate = startOfDay(subDays(new Date(), days)).toISOString();
-    const endDate = endOfDay(new Date()).toISOString();
-
-    // Fetch totals
-    const [patientsRes, appointmentsRes, notesRes, prescriptionsRes] = await Promise.all([
-    const days = parseInt(dateRange);
     const now = new Date();
     const startDate = startOfDay(subDays(now, days)).toISOString();
     const endDate = endOfDay(now).toISOString();
