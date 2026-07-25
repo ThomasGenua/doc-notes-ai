@@ -2142,6 +2142,33 @@ export type Database = {
         }
         Relationships: []
       }
+      onboarding_progress: {
+        Row: {
+          completed: Json
+          created_at: string
+          dismissed: boolean
+          seeded_patient_id: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          completed?: Json
+          created_at?: string
+          dismissed?: boolean
+          seeded_patient_id?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          completed?: Json
+          created_at?: string
+          dismissed?: boolean
+          seeded_patient_id?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       order_set_fires: {
         Row: {
           applied_items: Json
