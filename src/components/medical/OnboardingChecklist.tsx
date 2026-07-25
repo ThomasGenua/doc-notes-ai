@@ -33,9 +33,9 @@ const STEPS: {
   icon: typeof UserPlus;
   view: ViewType;
 }[] = [
-  { id: "profile", title: "Complete your profile", description: "Add your name, specialty, and preferences.", icon: UserPlus, view: "profile" },
+  { id: "profile", title: "Complete your profile", description: "Add your name, specialty, and preferences.", icon: UserPlus, view: "settings" },
   { id: "patient", title: "Add your first patient", description: "Or load a sample patient with one click below.", icon: UserPlus, view: "patients" },
-  { id: "voice", title: "Try voice dictation", description: "Turn spoken notes into structured SOAP.", icon: Mic, view: "voiceNotes" },
+  { id: "voice", title: "Try voice dictation", description: "Turn spoken notes into structured SOAP.", icon: Mic, view: "voice-notes" },
   { id: "note", title: "Generate your first SOAP note", description: "Use the AI writer to draft in seconds.", icon: FileText, view: "notes" },
   { id: "evidence", title: "Explore the Evidence search", description: "Get guideline-backed answers with citations.", icon: BookOpen, view: "evidence" },
 ];
