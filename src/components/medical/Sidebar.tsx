@@ -54,6 +54,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { ViewType } from "@/types/medical";
 import { cn } from "@/lib/utils";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { useAuth } from "@/hooks/useAuth";
 import { useTheme } from "next-themes";
 import { useRoleAccess, VIEW_PERMISSIONS } from "@/hooks/useRoleAccess";
