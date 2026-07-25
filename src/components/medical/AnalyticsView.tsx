@@ -346,7 +346,7 @@ export function AnalyticsView() {
 
   return (
     <div className="flex-1 overflow-auto p-6 space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
           <h1 className="text-2xl font-semibold text-foreground flex items-center gap-2">
             <BarChart3 className="w-6 h-6" />
@@ -354,18 +354,82 @@ export function AnalyticsView() {
           </h1>
           <p className="text-muted-foreground">Insights into your practice performance</p>
         </div>
-        <Select value={dateRange} onValueChange={setDateRange}>
-          <SelectTrigger className="w-[180px]">
-            <SelectValue placeholder="Date range" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="7">Last 7 days</SelectItem>
-            <SelectItem value="30">Last 30 days</SelectItem>
-            <SelectItem value="90">Last 90 days</SelectItem>
-            <SelectItem value="365">Last year</SelectItem>
-          </SelectContent>
-        </Select>
+        <div className="flex flex-wrap gap-2">
+          <Select value={dateRange} onValueChange={setDateRange}>
+            <SelectTrigger className="w-[160px]">
+              <SelectValue placeholder="Date range" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="7">Last 7 days</SelectItem>
+              <SelectItem value="30">Last 30 days</SelectItem>
+              <SelectItem value="90">Last 90 days</SelectItem>
+              <SelectItem value="365">Last year</SelectItem>
+            </SelectContent>
+          </Select>
+          <Button variant="outline" size="sm" onClick={() => exportAnalyticsSnapshotCsv(buildSnapshot(), rangeLabel)}>
+            <Download className="w-4 h-4 mr-2" />CSV
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => exportAnalyticsSnapshotPdf(buildSnapshot(), rangeLabel)}>
+            <FileDown className="w-4 h-4 mr-2" />PDF
+          </Button>
+        </div>
       </div>
+
+      {/* Productivity KPIs */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between">
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground">Notes this week</p>
+                <p className="text-2xl font-bold text-foreground mt-1">{data.notesThisWeek}</p>
+                <p className={`text-xs mt-1 flex items-center gap-1 ${wowDelta >= 0 ? "text-success" : "text-destructive"}`}>
+                  {wowDelta >= 0 ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
+                  {wowDelta >= 0 ? "+" : ""}{wowDelta.toFixed(0)}% WoW
+                </p>
+              </div>
+              <FileText className="w-6 h-6 text-primary shrink-0" />
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between">
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground">Est. time saved</p>
+                <p className="text-2xl font-bold text-foreground mt-1">{data.timeSavedHours.toFixed(1)}h</p>
+                <p className="text-xs text-muted-foreground mt-1">vs. manual docs</p>
+              </div>
+              <Timer className="w-6 h-6 text-success shrink-0" />
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between">
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground">Avg turnaround</p>
+                <p className="text-2xl font-bold text-foreground mt-1">{data.avgTurnaroundMin.toFixed(0)}<span className="text-sm font-normal text-muted-foreground ml-1">min</span></p>
+                <p className="text-xs text-muted-foreground mt-1">draft → approved</p>
+              </div>
+              <Clock className="w-6 h-6 text-info shrink-0" />
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between">
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground">Active patients (30d)</p>
+                <p className="text-2xl font-bold text-foreground mt-1">{data.activePatients}</p>
+                <p className="text-xs text-muted-foreground mt-1">seen or documented</p>
+              </div>
+              <Stethoscope className="w-6 h-6 text-warning shrink-0" />
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
 
       {/* Stats Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
