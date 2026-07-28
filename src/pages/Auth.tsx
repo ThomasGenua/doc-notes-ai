@@ -16,6 +16,7 @@ import { EmailVerificationPending } from '@/components/auth/EmailVerificationPen
 import { PasswordStrengthIndicator } from '@/components/auth/PasswordStrengthIndicator';
 import { MagicLinkButton } from '@/components/auth/MagicLinkButton';
 import { TwoFactorVerify } from '@/components/auth/TwoFactorVerify';
+import { validatePassword, PASSWORD_MIN_LENGTH } from '@/lib/passwordPolicy';
 
 type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset-sent' | 'update-password' | 'password-updated' | 'verify-email' | 'verify-2fa';
 
@@ -73,10 +74,11 @@ export default function Auth() {
       return;
     }
 
-    if (formData.password.length < 6) {
+    const passwordError = validatePassword(formData.password);
+    if (passwordError) {
       toast({
-        title: 'Password too short',
-        description: 'Password must be at least 6 characters.',
+        title: 'Password too weak',
+        description: passwordError,
         variant: 'destructive',
       });
       return;
@@ -235,6 +237,17 @@ export default function Auth() {
           return;
         }
 
+        const passwordError = validatePassword(formData.password);
+        if (passwordError) {
+          toast({
+            title: 'Password too weak',
+            description: passwordError,
+            variant: 'destructive',
+          });
+          setIsSubmitting(false);
+          return;
+        }
+
         const { error } = await signUp(formData.email, formData.password, formData.fullName, formData.country);
         if (error) {
           toast({
@@ -337,8 +350,9 @@ export default function Auth() {
                 onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                 placeholder="••••••••"
                 required
-                minLength={6}
+                minLength={PASSWORD_MIN_LENGTH}
               />
+              <PasswordStrengthIndicator password={formData.password} />
             </div>
 
             <div className="space-y-2">
@@ -350,7 +364,7 @@ export default function Auth() {
                 onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
                 placeholder="••••••••"
                 required
-                minLength={6}
+                minLength={PASSWORD_MIN_LENGTH}
               />
             </div>
 
@@ -555,7 +569,9 @@ export default function Auth() {
               onChange={(e) => setFormData({ ...formData, password: e.target.value })}
               placeholder="••••••••"
               required
-              minLength={6}
+              // Only enforce the new minimum on signup — existing accounts
+              // may have shorter passwords and must still be able to sign in.
+              minLength={mode === 'signup' ? PASSWORD_MIN_LENGTH : undefined}
             />
             {mode === 'signup' && (
               <PasswordStrengthIndicator password={formData.password} />
