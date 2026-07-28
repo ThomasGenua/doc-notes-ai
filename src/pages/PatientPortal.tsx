@@ -41,35 +41,14 @@ export default function PatientPortal() {
   const checkPatientAccess = async () => {
     if (!user) return;
 
-    // Check if user has patient role or is linked to a patient record
-    const { data: roles } = await supabase
-      .from('user_roles')
-      .select('role')
-      .eq('user_id', user.id);
-
-    const hasPatientRole = roles?.some(r => r.role === 'patient');
-    
-    if (hasPatientRole) {
-      // Get patient data by email
-      const { data: patient } = await supabase
-        .from('patients')
-        .select('*')
-        .eq('email', user.email)
-        .single();
-
-      if (patient) {
-        setPatientData(patient);
-        setIsPatient(true);
-        return;
-      }
-    }
-
-    // Check if user email matches any patient record
+    // RLS resolves the caller to their own patient row via their active
+    // patient_portal_accounts entry, so no client-side email filter is needed
+    // here — and adding one would break access whenever a patient's chart email
+    // differs from the email their portal account was issued under.
     const { data: patient } = await supabase
       .from('patients')
       .select('*')
-      .eq('email', user.email)
-      .single();
+      .maybeSingle();
 
     if (patient) {
       setPatientData(patient);
