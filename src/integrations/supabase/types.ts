@@ -1899,6 +1899,8 @@ export type Database = {
           physician_id: string
           physician_notes: string | null
           reference_range: string | null
+          released_at: string | null
+          released_to_patient: boolean
           test_category: string | null
           test_date: string
           test_name: string
@@ -1915,6 +1917,8 @@ export type Database = {
           physician_id: string
           physician_notes?: string | null
           reference_range?: string | null
+          released_at?: string | null
+          released_to_patient?: boolean
           test_category?: string | null
           test_date: string
           test_name: string
@@ -1931,6 +1935,8 @@ export type Database = {
           physician_id?: string
           physician_notes?: string | null
           reference_range?: string | null
+          released_at?: string | null
+          released_to_patient?: boolean
           test_category?: string | null
           test_date?: string
           test_name?: string
