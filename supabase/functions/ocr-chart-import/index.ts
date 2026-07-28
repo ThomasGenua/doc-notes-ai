@@ -51,6 +51,28 @@ serve(async (req) => {
     if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY not configured");
     if (!imageBase64) throw new Error("imageBase64 required");
 
+    // Record the disclosure before making it. The scanned page routinely
+    // carries identifiers (name, DOB, MRN); the patient is not yet known to
+    // the system at import time, so this is attributed to the importing
+    // clinician with a null patient.
+    const { error: auditError } = await userClient.rpc("log_phi_disclosure", {
+      p_physician_id: user.id,
+      p_patient_id: null,
+      p_destination: "ai:ocr-chart-import",
+      p_detail: {
+        provider: "google/gemini-2.5-flash via ai.gateway.lovable.dev",
+        mime_type: mimeType || "image/png",
+        image_bytes: Math.floor((imageBase64.length * 3) / 4),
+      },
+    });
+    if (auditError) {
+      console.error("ocr-chart-import: disclosure audit failed, refusing to send", auditError);
+      return new Response(JSON.stringify({ error: "Unable to record disclosure; request refused" }), {
+        status: 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const dataUrl = `data:${mimeType || "image/png"};base64,${imageBase64}`;
 
     const response = await fetch(

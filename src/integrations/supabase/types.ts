@@ -321,6 +321,7 @@ export type Database = {
       audit_logs: {
         Row: {
           action: string
+          actor_id: string | null
           created_at: string
           id: string
           new_values: Json | null
@@ -335,6 +336,7 @@ export type Database = {
         }
         Insert: {
           action: string
+          actor_id?: string | null
           created_at?: string
           id?: string
           new_values?: Json | null
@@ -349,6 +351,7 @@ export type Database = {
         }
         Update: {
           action?: string
+          actor_id?: string | null
           created_at?: string
           id?: string
           new_values?: Json | null

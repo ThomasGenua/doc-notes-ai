@@ -21,6 +21,7 @@ import {
   Trash2,
   Eye,
   Download,
+  Share2,
   Printer,
   CheckCircle2,
   AlertTriangle,
@@ -132,6 +133,7 @@ export function AuditLogView() {
       case 'delete': return Trash2;
       case 'view': return Eye;
       case 'export': return Download;
+      case 'disclose': return Share2;
       default: return History;
     }
   };
@@ -143,6 +145,9 @@ export function AuditLogView() {
       case 'delete': return 'bg-destructive text-destructive dark:bg-destructive/10';
       case 'view': return 'bg-muted text-muted-foreground';
       case 'export': return 'bg-info text-info dark:bg-info/20';
+      // Disclosure to an external processor is the highest-scrutiny event in
+      // the log, so it reads as a warning rather than blending into the rest.
+      case 'disclose': return 'bg-warning text-warning dark:bg-warning/20';
       default: return 'bg-muted text-muted-foreground';
     }
   };
@@ -274,6 +279,7 @@ export function AuditLogView() {
                 <SelectItem value="delete">Delete</SelectItem>
                 <SelectItem value="view">View</SelectItem>
                 <SelectItem value="export">Export</SelectItem>
+                <SelectItem value="disclose">Disclosure (AI)</SelectItem>
               </SelectContent>
             </Select>
             <Select value={tableFilter} onValueChange={setTableFilter}>

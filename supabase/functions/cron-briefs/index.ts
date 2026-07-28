@@ -85,6 +85,25 @@ serve(async (req) => {
           recent_vitals: vitals.data ?? [],
           recent_notes: notes.data ?? [],
         };
+        // Record the disclosure before making it. There is no session here, so
+        // the disclosure is attributed to the appointment's physician with a
+        // null actor — a system-initiated disclosure, which is exactly what it
+        // is, rather than being silently unlogged.
+        const { error: auditError } = await admin.rpc("log_phi_disclosure", {
+          p_physician_id: appt.physician_id,
+          p_patient_id: appt.patient_id,
+          p_destination: "ai:cron-briefs",
+          p_detail: {
+            provider: "google/gemini-2.5-flash via ai.gateway.lovable.dev",
+            appointment_id: appt.id,
+            sections: ["problems", "medications", "labs", "vitals", "notes"],
+          },
+        });
+        if (auditError) {
+          errors.push(`appt ${appt.id}: disclosure audit failed, skipped`);
+          continue;
+        }
+
         const aiResp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
           method: "POST",
           headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
