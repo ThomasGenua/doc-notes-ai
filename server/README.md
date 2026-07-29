@@ -44,14 +44,29 @@ src/
   auth/
     password.ts       bcrypt, GoTrue-compatible
     tokens.ts         access JWTs, opaque rotating refresh tokens
-    service.ts        login / refresh / logout
+    service.ts        login / refresh / logout / session minting
+    registration.ts   signup, verification, reset, magic link
     routes.ts         HTTP surface
   authz/
     scopes.ts         authorization predicates that compile to SQL
     policies.ts       per-table registry, ported from the RLS policies
+  data/
+    filters.ts        PostgREST-shaped filter parsing, identifier safety
+    select.ts         projection and declared resource embeds
+    routes.ts         GET/POST/PATCH/DELETE /data/:table
+  ai/
+    registry.ts       the 23 edge functions as prompt configuration
+    routes.ts         POST /ai/:function, with disclosure audit
+  storage/routes.ts   S3 pre-signed URLs
+  email/mailer.ts     verification / reset / magic-link mail
 migrations/
   0002_auth_server_tables.sql
 ```
+
+The frontend switches over with `VITE_USE_API_SERVER=true` and
+`VITE_API_URL=http://localhost:8080`. Until then
+`src/integrations/supabase/client.ts` returns the Supabase client unchanged, so
+this server can be developed and tested without disturbing the running app.
 
 ## Two things to understand before changing anything
 
@@ -89,6 +104,16 @@ database was the only place the rule existed. Leaving it on is recommended.
 
 ## Not built yet
 
-Registration, email verification, password reset, magic link, and Google OAuth
-(GoTrue handled all of these). Data endpoints. The client adapter that replaces
-`src/integrations/supabase/client.ts`. The 23 edge functions. Storage on S3.
+- **Google OAuth.** GoTrue handled the whole dance; it needs its own
+  implementation and cannot be tested without real credentials.
+- **Realtime.** Four call sites use Supabase channels. They need `LISTEN`/
+  `NOTIFY` plus a WebSocket, or polling, or dropping.
+- **`upsert`.** Four call sites route to plain insert via the adapter; the
+  server needs real `ON CONFLICT` handling before they behave correctly.
+- **Typed rows.** The adapter's rows are `Record<string, any>`, so switching to
+  it loosens type checking across 228 call sites. Re-typing the query builder
+  against the generated `Database` types is worth doing before cutover.
+- **Remaining AI functions.** `ai/registry.ts` covers nine of the twenty-three;
+  the rest follow the same shape and are mechanical to add.
+- **Nothing here has been executed.** It was written in an environment with no
+  package registry, so it has never been installed, type-checked or run.

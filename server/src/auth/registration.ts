@@ -1,0 +1,213 @@
+import { randomUUID } from 'node:crypto';
+import { withoutActor } from '../db.js';
+import { send, templates } from '../email/mailer.js';
+import { AuthError, revokeAllSessions } from './service.js';
+import { hashPassword } from './password.js';
+import {
+  generateOneTimeToken,
+  hashRefreshToken,
+  oneTimeTokenExpiry,
+} from './tokens.js';
+
+type Purpose = 'email_verification' | 'password_reset' | 'magic_link';
+
+/**
+ * Password rules mirror src/lib/passwordPolicy.ts. They are enforced here as
+ * well because the client can be bypassed — the browser check is a courtesy,
+ * this one is the control.
+ */
+export function validatePassword(password: string): string | null {
+  if (password.length < 8) return 'Password must be at least 8 characters.';
+  if (!/[a-z]/.test(password)) return 'Password must contain a lowercase letter.';
+  if (!/[A-Z]/.test(password)) return 'Password must contain an uppercase letter.';
+  if (!/[0-9]/.test(password)) return 'Password must contain a number.';
+  return null;
+}
+
+export async function register(
+  email: string,
+  password: string,
+  userMetadata: Record<string, unknown>,
+): Promise<{ id: string; email: string }> {
+  const problem = validatePassword(password);
+  if (problem) throw new AuthError(problem, 400, 'weak_password');
+
+  const encrypted = await hashPassword(password);
+
+  return withoutActor(async (tx) => {
+    const { rows } = await tx.query<{ id: string; email: string }>(
+      `INSERT INTO public.users (id, email, encrypted_password, user_metadata)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (email) DO NOTHING
+       RETURNING id, email`,
+      [randomUUID(), email, encrypted, JSON.stringify(userMetadata)],
+    );
+
+    const user = rows[0];
+
+    // An address already registered produces the same response as a new one.
+    // Telling the caller otherwise turns signup into a way to test whether a
+    // given clinician has an account here.
+    if (!user) {
+      return { id: randomUUID(), email };
+    }
+
+    await issueToken(tx, user.id, 'email_verification', 60 * 24, (token) =>
+      send({ to: email, ...templates.verifyEmail(token) }),
+    );
+
+    return user;
+  });
+}
+
+export async function requestPasswordReset(email: string): Promise<void> {
+  await withoutActor(async (tx) => {
+    const { rows } = await tx.query<{ id: string }>(
+      `SELECT id FROM public.users WHERE email = $1 AND is_active = true`,
+      [email],
+    );
+    const user = rows[0];
+    // Silent no-op for unknown addresses — same reasoning as registration.
+    if (!user) return;
+
+    await issueToken(tx, user.id, 'password_reset', 60, (token) =>
+      send({ to: email, ...templates.passwordReset(token) }),
+    );
+  });
+}
+
+export async function requestMagicLink(email: string): Promise<void> {
+  await withoutActor(async (tx) => {
+    const { rows } = await tx.query<{ id: string }>(
+      `SELECT id FROM public.users WHERE email = $1 AND is_active = true`,
+      [email],
+    );
+    const user = rows[0];
+    if (!user) return;
+
+    await issueToken(tx, user.id, 'magic_link', 15, (token) =>
+      send({ to: email, ...templates.magicLink(token) }),
+    );
+  });
+}
+
+export async function resendVerification(email: string): Promise<void> {
+  await withoutActor(async (tx) => {
+    const { rows } = await tx.query<{ id: string }>(
+      `SELECT id FROM public.users
+        WHERE email = $1 AND email_confirmed_at IS NULL AND is_active = true`,
+      [email],
+    );
+    const user = rows[0];
+    if (!user) return;
+
+    await issueToken(tx, user.id, 'email_verification', 60 * 24, (token) =>
+      send({ to: email, ...templates.verifyEmail(token) }),
+    );
+  });
+}
+
+/** Consumes a one-time token, returning the user it belonged to. */
+export async function consumeToken(
+  token: string,
+  purpose: Purpose,
+): Promise<{ id: string; email: string }> {
+  return withoutActor(async (tx) => {
+    const { rows } = await tx.query<{ id: string; user_id: string; email: string }>(
+      `SELECT t.id, t.user_id, u.email
+         FROM public.one_time_tokens t
+         JOIN public.users u ON u.id = t.user_id
+        WHERE t.token_hash = $1
+          AND t.purpose = $2
+          AND t.consumed_at IS NULL
+          AND t.expires_at > now()
+        FOR UPDATE OF t`,
+      [hashRefreshToken(token), purpose],
+    );
+
+    const row = rows[0];
+    if (!row) throw new AuthError('This link is invalid or has expired', 400, 'invalid_token');
+
+    await tx.query(`UPDATE public.one_time_tokens SET consumed_at = now() WHERE id = $1`, [row.id]);
+    return { id: row.user_id, email: row.email };
+  });
+}
+
+export async function verifyEmail(token: string): Promise<void> {
+  const user = await consumeToken(token, 'email_verification');
+  await withoutActor(async (tx) => {
+    await tx.query(
+      `UPDATE public.users SET email_confirmed_at = now() WHERE id = $1 AND email_confirmed_at IS NULL`,
+      [user.id],
+    );
+  });
+}
+
+export async function resetPassword(token: string, newPassword: string): Promise<void> {
+  const problem = validatePassword(newPassword);
+  if (problem) throw new AuthError(problem, 400, 'weak_password');
+
+  const user = await consumeToken(token, 'password_reset');
+  const encrypted = await hashPassword(newPassword);
+
+  await withoutActor(async (tx) => {
+    await tx.query(
+      `UPDATE public.users
+          SET encrypted_password = $1,
+              email_confirmed_at = COALESCE(email_confirmed_at, now())
+        WHERE id = $2`,
+      [encrypted, user.id],
+    );
+  });
+
+  // A reset is the recovery path after a suspected compromise, so every other
+  // session ends with it. Leaving them alive would let an attacker who already
+  // has a refresh token keep it through the reset that was meant to evict them.
+  await revokeAllSessions(user.id, 'password_reset');
+}
+
+export async function changePassword(userId: string, newPassword: string): Promise<void> {
+  const problem = validatePassword(newPassword);
+  if (problem) throw new AuthError(problem, 400, 'weak_password');
+
+  const encrypted = await hashPassword(newPassword);
+  await withoutActor(async (tx) => {
+    await tx.query(`UPDATE public.users SET encrypted_password = $1 WHERE id = $2`, [
+      encrypted,
+      userId,
+    ]);
+  });
+  await revokeAllSessions(userId, 'password_changed');
+}
+
+type Executor = { query: (text: string, values?: unknown[]) => Promise<unknown> };
+
+/**
+ * Only one live token per user per purpose: issuing a new one invalidates the
+ * outstanding ones, so a forwarded or leaked older link stops working.
+ *
+ * The mail is sent inside the transaction on purpose. If delivery throws, the
+ * token insert rolls back and no unusable token is left behind.
+ */
+async function issueToken(
+  tx: Executor,
+  userId: string,
+  purpose: Purpose,
+  ttlMinutes: number,
+  deliver: (token: string) => Promise<void>,
+): Promise<void> {
+  await tx.query(
+    `UPDATE public.one_time_tokens SET consumed_at = now()
+      WHERE user_id = $1 AND purpose = $2 AND consumed_at IS NULL`,
+    [userId, purpose],
+  );
+
+  const { token, hash } = generateOneTimeToken();
+  await tx.query(
+    `INSERT INTO public.one_time_tokens (user_id, purpose, token_hash, expires_at)
+     VALUES ($1, $2, $3, $4)`,
+    [userId, purpose, hash, oneTimeTokenExpiry(ttlMinutes)],
+  );
+
+  await deliver(token);
+}

@@ -180,6 +180,44 @@ export async function refresh(
   });
 }
 
+/**
+ * Mints a session without a password check. Only for flows that have already
+ * proven possession another way — consuming a single-use magic-link token, or
+ * completing an OAuth exchange. Never call it from a path where the caller
+ * supplied the user id.
+ */
+export async function createSessionFor(
+  userId: string,
+  ctx: RequestContext,
+): Promise<SessionResult> {
+  return withoutActor(async (tx) => {
+    const { rows } = await tx.query<UserRow>(
+      `SELECT id, email, encrypted_password, email_confirmed_at, is_active, user_metadata
+         FROM public.users WHERE id = $1`,
+      [userId],
+    );
+    const user = rows[0];
+    if (!user || !user.is_active) throw INVALID_CREDENTIALS();
+
+    // Following a link from the address on file proves control of it, so this
+    // doubles as verification for an account that had not confirmed yet.
+    await tx.query(
+      `UPDATE public.users
+          SET last_sign_in_at = now(),
+              email_confirmed_at = COALESCE(email_confirmed_at, now())
+        WHERE id = $1`,
+      [user.id],
+    );
+
+    const actor: Actor = { userId: user.id, email: user.email };
+    return {
+      accessToken: await issueAccessToken(actor),
+      refreshToken: await mintRefreshToken(tx, user.id, randomUUID(), ctx),
+      user: { id: user.id, email: user.email, userMetadata: user.user_metadata },
+    };
+  });
+}
+
 /** Revokes the whole family, so signing out on one device ends that session. */
 export async function logout(presentedToken: string): Promise<void> {
   await withoutActor(async (tx) => {

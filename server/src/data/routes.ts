@@ -1,0 +1,215 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { withActor, type Actor } from '../db.js';
+import { ParamBuilder } from '../authz/scopes.js';
+import { isTableExposed, scopeFor, type Action } from '../authz/policies.js';
+import { BadRequest, parseFilter, parseOr, parseOrder, quoteIdent, renderOrder } from './filters.js';
+import { parseSelect, renderEmbedJoins, renderProjection } from './select.js';
+
+/** Query params that configure the request rather than filtering rows. */
+const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'or']);
+
+class Forbidden extends Error {
+  readonly status = 403;
+}
+
+export async function dataRoutes(app: FastifyInstance): Promise<void> {
+  app.addHook('preHandler', app.authenticate);
+
+  app.get('/data/:table', async (request, reply) => {
+    const { table } = params(request);
+    const query = request.query as Record<string, string>;
+    const p = new ParamBuilder();
+
+    const parsed = parseSelect(query['select']);
+    const projection = renderProjection(parsed, 't');
+    const joins = renderEmbedJoins(parsed.embeds, 't', (embedTable, alias) =>
+      scopeFor(embedTable, 'select', alias, request.actor, p),
+    );
+
+    const where = [
+      scopeFor(table, 'select', 't', request.actor, p),
+      ...filterClauses(query, 't', p),
+    ];
+
+    let sql = `SELECT ${projection} FROM public.${quoteIdent(table)} t\n${joins}\nWHERE ${where.join(' AND ')}`;
+
+    if (query['order']) sql += renderOrder(parseOrder(query['order']), 't');
+    sql += limitOffset(query, p);
+
+    const rows = await withActor(request.actor, async (tx) => {
+      const result = await tx.query(sql, [...p.params]);
+      return result.rows;
+    });
+
+    return reply.send(rows);
+  });
+
+  app.post('/data/:table', async (request, reply) => {
+    const { table } = params(request);
+    const body = request.body;
+    const rows = Array.isArray(body) ? body : [body];
+    if (rows.length === 0) return reply.send([]);
+
+    const inserted = await withActor(request.actor, async (tx) => {
+      const out: unknown[] = [];
+      for (const row of rows) {
+        out.push(await insertOne(tx, table, row as Record<string, unknown>, request.actor));
+      }
+      return out;
+    });
+
+    return reply.status(201).send(inserted);
+  });
+
+  app.patch('/data/:table', async (request, reply) => {
+    const { table } = params(request);
+    const query = request.query as Record<string, string>;
+    const patch = request.body as Record<string, unknown>;
+    const columns = Object.keys(patch);
+    if (columns.length === 0) throw new BadRequest('Empty update');
+
+    const p = new ParamBuilder();
+    const assignments = columns
+      .map((c) => `${quoteIdent(c)} = ${p.add(patch[c])}`)
+      .join(', ');
+
+    const usingScope = scopeFor(table, 'update', 't', request.actor, p);
+    const filters = filterClauses(query, 't', p);
+    if (filters.length === 0) {
+      // An unfiltered UPDATE would rewrite every row the caller can reach.
+      // PostgREST refuses this too; it is almost always a forgotten .eq().
+      throw new BadRequest('Update requires at least one filter');
+    }
+
+    // The scope is applied twice: once to choose the rows (RLS USING) and once
+    // to the result (RLS WITH CHECK), so a caller cannot move a row out of
+    // their own scope — reassigning physician_id, for instance.
+    const checkScope = scopeFor(table, 'update', 'c', request.actor, p);
+
+    const sql = `
+      WITH affected AS (
+        UPDATE public.${quoteIdent(table)} t
+           SET ${assignments}
+         WHERE ${[usingScope, ...filters].join(' AND ')}
+        RETURNING t.*
+      ), checked AS (
+        SELECT * FROM affected c WHERE ${checkScope}
+      )
+      SELECT (SELECT count(*) FROM affected) AS affected_count,
+             COALESCE((SELECT jsonb_agg(to_jsonb(checked)) FROM checked), '[]'::jsonb) AS rows`;
+
+    const result = await withActor(request.actor, async (tx) => {
+      const { rows } = await tx.query<{ affected_count: string; rows: unknown[] }>(sql, [
+        ...p.params,
+      ]);
+      const row = rows[0]!;
+      if (Number(row.affected_count) !== row.rows.length) {
+        // Throwing rolls the transaction back, so the disallowed write is undone.
+        throw new Forbidden('Update would move a row outside your permitted scope');
+      }
+      return row.rows;
+    });
+
+    return reply.send(result);
+  });
+
+  app.delete('/data/:table', async (request, reply) => {
+    const { table } = params(request);
+    const query = request.query as Record<string, string>;
+    const p = new ParamBuilder();
+
+    const scope = scopeFor(table, 'delete', 't', request.actor, p);
+    const filters = filterClauses(query, 't', p);
+    if (filters.length === 0) throw new BadRequest('Delete requires at least one filter');
+
+    const sql = `DELETE FROM public.${quoteIdent(table)} t
+                  WHERE ${[scope, ...filters].join(' AND ')}
+              RETURNING t.*`;
+
+    const rows = await withActor(request.actor, async (tx) => {
+      const result = await tx.query(sql, [...p.params]);
+      return result.rows;
+    });
+
+    return reply.send(rows);
+  });
+}
+
+type Executor = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
+
+/**
+ * Inserts, then re-evaluates the authorization scope against the row as it
+ * actually landed — after defaults and triggers. If it does not satisfy the
+ * scope, throwing rolls the whole transaction back.
+ *
+ * Checking after the write rather than before is what makes this correct for
+ * columns the caller did not supply: a row whose physician_id comes from a
+ * default still has to belong to the caller.
+ */
+async function insertOne(
+  tx: Executor,
+  table: string,
+  row: Record<string, unknown>,
+  actor: Actor,
+): Promise<unknown> {
+  const columns = Object.keys(row);
+  if (columns.length === 0) throw new BadRequest('Empty insert');
+
+  const p = new ParamBuilder();
+  const placeholders = columns.map((c) => p.add(row[c]));
+  const scope = scopeFor(table, 'insert', 'i', actor, p);
+
+  const sql = `
+    WITH inserted AS (
+      INSERT INTO public.${quoteIdent(table)} (${columns.map(quoteIdent).join(', ')})
+      VALUES (${placeholders.join(', ')})
+      RETURNING *
+    )
+    SELECT to_jsonb(i) AS row FROM inserted i WHERE ${scope}`;
+
+  const { rows } = await tx.query(sql, [...p.params]);
+  if (rows.length === 0) {
+    throw new Forbidden('You are not permitted to create this record');
+  }
+  return rows[0].row;
+}
+
+function params(request: FastifyRequest): { table: string } {
+  const { table } = request.params as { table: string };
+  if (!isTableExposed(table)) {
+    // Same response whether the table is unknown or merely not exposed, so the
+    // API does not confirm which tables exist.
+    throw new Forbidden('No such resource');
+  }
+  return { table };
+}
+
+function filterClauses(
+  query: Record<string, string>,
+  alias: string,
+  p: ParamBuilder,
+): string[] {
+  const clauses: string[] = [];
+
+  for (const [key, value] of Object.entries(query)) {
+    if (RESERVED.has(key)) continue;
+    clauses.push(parseFilter(key, value, alias, p));
+  }
+
+  if (query['or']) clauses.push(parseOr(query['or'], alias, p));
+  return clauses;
+}
+
+function limitOffset(query: Record<string, string>, p: ParamBuilder): string {
+  // Always bounded. An unpaginated SELECT over a clinical table is a slow query
+  // at best and an accidental bulk export at worst.
+  const requested = Number(query['limit'] ?? 1000);
+  const limit = Number.isFinite(requested) ? Math.min(Math.max(requested, 1), 1000) : 1000;
+  let sql = ` LIMIT ${p.add(limit)}`;
+
+  const offset = Number(query['offset'] ?? 0);
+  if (Number.isFinite(offset) && offset > 0) sql += ` OFFSET ${p.add(Math.floor(offset))}`;
+  return sql;
+}
+
+export { Forbidden };

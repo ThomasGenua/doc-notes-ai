@@ -4,6 +4,9 @@ import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import { config, isProduction } from './config.js';
 import { authRoutes } from './auth/routes.js';
+import { dataRoutes } from './data/routes.js';
+import { storageRoutes } from './storage/routes.js';
+import { aiRoutes } from './ai/routes.js';
 import { verifyAccessToken } from './auth/tokens.js';
 import type { Actor } from './db.js';
 
@@ -58,6 +61,9 @@ export async function buildApp() {
   app.get('/health', async () => ({ status: 'ok' }));
 
   await app.register(authRoutes);
+  await app.register(dataRoutes);
+  await app.register(storageRoutes);
+  await app.register(aiRoutes);
 
   app.setErrorHandler((error, request, reply) => {
     request.log.error({ err: error }, 'unhandled error');
