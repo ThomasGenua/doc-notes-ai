@@ -9,18 +9,35 @@
  * audit row names them. Functions that genuinely have no patient in scope
  * return null and are logged with a null patient rather than not logged.
  */
+/** A gateway "content" value: plain text, or vision blocks for image input. */
+export type MessageContent =
+  | string
+  | Array<
+      | { type: 'text'; text: string }
+      | { type: 'image_url'; image_url: { url: string } }
+    >;
+
 export interface AiFunctionSpec {
   model: string;
   systemPrompt: string;
-  buildUserMessage: (body: Record<string, any>) => string;
+  /**
+   * Returns the content of the user message. A string for plain-text prompts;
+   * an array of blocks for vision input (ocr-chart-import). Returning an empty
+   * string signals "nothing to send" and the route rejects the request before
+   * it reaches the gateway.
+   */
+  buildUserMessage: (body: Record<string, any>) => MessageContent;
   patientIdFrom: (body: Record<string, any>) => string | null;
   /** Response is streamed back to the client rather than buffered. */
   stream?: boolean;
   /** Ask the gateway for a JSON object response. */
   json?: boolean;
+  /** Use a tool call rather than free-text/JSON-object output. */
+  tool?: { name: string; description: string; parameters: Record<string, any> };
 }
 
 const FLASH = 'google/gemini-2.5-flash';
+const PRO = 'google/gemini-2.5-pro';
 
 export const AI_FUNCTIONS: Record<string, AiFunctionSpec> = {
   'medical-chat': {
@@ -178,8 +195,157 @@ Return ONLY: { "noInteractions": boolean, "interactions": [ { "drugs": ["a","b"]
     // A code lookup is a clinical term, not patient information.
     patientIdFrom: () => null,
   },
+
+  'draft-message-reply': {
+    model: FLASH,
+    systemPrompt: `You draft brief, professional patient portal replies for a clinician. 2-4 sentences. Empathetic, clear, no medical advice beyond what's safe in writing. End with a clear next step.`,
+    buildUserMessage: (b) => {
+      const tonePrefix = b.tone ? `(Tone: ${b.tone}) ` : '';
+      return `${tonePrefix}Subject: ${b.subject}\n\nPatient message:\n${b.content}`;
+    },
+    // The portal message this drafts a reply to isn't necessarily about the
+    // sender's own chart in a way the body identifies a patient_id for; no
+    // patient context is transmitted beyond the message text itself.
+    patientIdFrom: () => null,
+  },
+
+  'evidence-search': {
+    model: PRO,
+    json: true,
+    systemPrompt: `You are an evidence-based clinical literature assistant for licensed physicians. Answer clinical questions with concise, guideline-anchored synthesis.
+
+REQUIREMENTS:
+- Cite primary literature and major guidelines: NEJM, JAMA, Lancet, BMJ, Annals, Cochrane, USPSTF, ACC/AHA, ADA, KDIGO, IDSA, GOLD, GINA, etc.
+- Use numbered inline citations like [1], [2] in the answer text.
+- Only cite sources you are confident exist (real trials, real guidelines, real landmark papers). Prefer PubMed/PMID or DOI URLs. Do NOT fabricate PMIDs, DOIs, or URLs.
+- If uncertain about a specific citation, say so and cite the guideline body instead of inventing a paper.
+- Keep the answer under 400 words. Use markdown headings and bullet points.
+
+Return ONLY a JSON object: { "answer": "markdown with inline [1][2] citations", "citations": [ { "n": 1, "title": "...", "source": "...", "url": "..." } ] }`,
+    buildUserMessage: (b) => {
+      const SOURCE_INSTR: Record<string, string> = {
+        guideline: 'Restrict citations to major clinical practice guidelines (USPSTF, ACC/AHA, ADA, KDIGO, IDSA, GOLD, GINA, NICE, ESC, etc.). Do NOT cite individual trials unless directly referenced by the guideline.',
+        trial: 'Restrict citations to primary clinical trials (RCTs, landmark trials). Do NOT cite guidelines or narrative reviews.',
+        'meta-analysis': 'Restrict citations to systematic reviews and meta-analyses (Cochrane, JAMA/NEJM meta-analyses).',
+        review: 'Restrict citations to peer-reviewed narrative or scoping reviews.',
+      };
+      const STUDY_INSTR: Record<string, string> = {
+        rct: 'Prioritize randomized controlled trials.',
+        cohort: 'Prioritize prospective/retrospective cohort studies.',
+        'case-control': 'Prioritize case-control studies.',
+        'cross-sectional': 'Prioritize cross-sectional studies.',
+        'systematic-review': 'Prioritize systematic reviews.',
+        'meta-analysis': 'Prioritize meta-analyses.',
+      };
+
+      const filters = b.filters ?? {};
+      const filterLines: string[] = [];
+      if (filters.sourceType && filters.sourceType !== 'any' && SOURCE_INSTR[filters.sourceType]) {
+        filterLines.push(`SOURCE FILTER: ${SOURCE_INSTR[filters.sourceType]}`);
+      }
+      if (filters.studyType && filters.studyType !== 'any' && STUDY_INSTR[filters.studyType]) {
+        filterLines.push(`STUDY DESIGN FILTER: ${STUDY_INSTR[filters.studyType]}`);
+      }
+      if (filters.yearFrom || filters.yearTo) {
+        const from = filters.yearFrom ?? 1950;
+        const to = filters.yearTo ?? new Date().getFullYear();
+        filterLines.push(
+          `YEAR RANGE FILTER: Only cite sources published between ${from} and ${to}. Exclude anything outside this range even if landmark; if the best evidence is outside this window, say so explicitly.`,
+        );
+      }
+      const filterBlock = filterLines.length ? `\n\nUSER FILTERS (MUST honor):\n${filterLines.join('\n')}` : '';
+
+      const base = b.patientContext
+        ? `Patient context:\n${b.patientContext}\n\nClinical question: ${b.question}`
+        : `Clinical question: ${b.question}`;
+      return base + filterBlock;
+    },
+    patientIdFrom: (b) => b.patientId ?? null,
+  },
+
+  'regenerate-soap-from-transcript': {
+    model: FLASH,
+    systemPrompt: `You are a clinical documentation assistant. Convert the provided visit transcript into a structured SOAP note.
+Use these sections in order, each on its own line prefixed with the header:
+Subjective:
+Objective:
+Assessment:
+Plan:
+Keep language clinical, concise, and faithful to the transcript. Do NOT invent findings, vitals, or diagnoses that are not stated or clearly implied.`,
+    buildUserMessage: (b) =>
+      `Patient: ${b.patientName || 'Unknown'}\nChief Complaint: ${b.chiefComplaint || 'Not specified'}\n\nTranscript:\n${b.transcript}`,
+    patientIdFrom: (b) => b.patientId ?? null,
+  },
 };
 
-export function isAiFunction(name: string): name is keyof typeof AI_FUNCTIONS {
-  return Object.hasOwn(AI_FUNCTIONS, name);
+/**
+ * ocr-chart-import needs a vision content block rather than a plain string, so
+ * it is assembled here instead of as a plain registry literal — an image is
+ * not representable as the `MessageContent` union's string branch alone.
+ */
+AI_FUNCTIONS['ocr-chart-import'] = {
+  model: FLASH,
+  json: true,
+  systemPrompt: `You are a medical records OCR + extraction engine.
+Given an image of a scanned medical chart, extract the structured clinical content.
+Return ONLY valid JSON matching this schema:
+{
+  "raw_text": string,
+  "demographics": { "name"?: string, "dob"?: string, "mrn"?: string },
+  "problems":   [ { "description": string, "icd10"?: string } ],
+  "medications":[ { "name": string, "dosage"?: string, "frequency"?: string } ],
+  "allergies":  [ { "allergen": string, "reaction"?: string } ],
+  "vitals":     [ { "label": string, "value": string } ],
+  "notes":      string
+}
+If a field is unknown, omit it. Do not invent data.`,
+  buildUserMessage: (b) => {
+    if (!b.imageBase64) return '';
+    const dataUrl = `data:${b.mimeType || 'image/png'};base64,${b.imageBase64}`;
+    return [
+      { type: 'text', text: 'Extract structured chart data from this scanned page.' },
+      { type: 'image_url', image_url: { url: dataUrl } },
+    ];
+  },
+  // The scanned page routinely carries identifiers, but the patient is not yet
+  // known to the system at import time — there is nothing to attribute to.
+  patientIdFrom: () => null,
+};
+
+/**
+ * analyze-denial has two distinct system prompts and output shapes depending
+ * on `mode`, which the generic single-prompt registry entry cannot express.
+ * Overwritten here with a spec whose systemPrompt/buildUserMessage close over
+ * the request body — resolved once per request in ai/routes.ts via
+ * `resolveSpec()`.
+ */
+export function resolveSpec(name: string, body: Record<string, any>): AiFunctionSpec {
+  if (name !== 'analyze-denial') return AI_FUNCTIONS[name]!;
+
+  const isAppeal = body.mode === 'appeal';
+  return {
+    model: FLASH,
+    json: true,
+    systemPrompt: isAppeal
+      ? `You are a US medical billing specialist. Given a denied claim, write a concise, professional appeal letter body (3-5 short paragraphs) that:
+1) Identifies the claim and the denial reason
+2) Argues why the claim should be reconsidered (medical necessity, correct coding, timely filing, authorization on file, etc.)
+3) References any supporting documentation the practice should attach
+4) Requests reprocessing with a clear next step
+Return JSON: { "rootCause": string, "correctiveAction": string, "appealLetter": string, "suggestedAttachments": string[] }. No prose outside the JSON.`
+      : `You are a US medical billing specialist. Given a claim with pre-submission scrubber issues, return JSON with:
+{ "rootCause": string, "correctiveAction": string (1-2 sentences), "suggestedFields": { [field: string]: string }, "riskLevel": "low"|"medium"|"high" }. No prose outside the JSON.`,
+    buildUserMessage: () =>
+      isAppeal
+        ? `Payer: ${body.payerName ?? 'Unknown'}\nDenial code: ${body.denialCode ?? 'N/A'}\nDenial reason: ${body.denialReason}\nClaim: ${JSON.stringify(body.claim ?? {}, null, 2)}`
+        : `Scrubber issues:\n- ${(body.issues ?? []).join('\n- ')}\n\nClaim: ${JSON.stringify(body.claim ?? {}, null, 2)}`,
+    patientIdFrom: () => null,
+  };
+}
+
+/** Names resolved dynamically (per-request) rather than as a fixed literal. */
+const DYNAMIC_FUNCTIONS = new Set(['analyze-denial']);
+
+export function isAiFunction(name: string): boolean {
+  return Object.hasOwn(AI_FUNCTIONS, name) || DYNAMIC_FUNCTIONS.has(name);
 }

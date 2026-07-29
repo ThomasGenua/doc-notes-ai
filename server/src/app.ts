@@ -2,11 +2,22 @@ import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
+import websocket from '@fastify/websocket';
 import { config, isProduction } from './config.js';
 import { authRoutes } from './auth/routes.js';
+import { oauthRoutes } from './auth/oauth.js';
+import { twoFactorRoutes } from './auth/two-factor.js';
 import { dataRoutes } from './data/routes.js';
 import { storageRoutes } from './storage/routes.js';
 import { aiRoutes } from './ai/routes.js';
+import { preChartBriefRoutes } from './clinical/pre-chart-brief.js';
+import { triageMessageRoutes } from './clinical/triage-message.js';
+import { riskCalculatorRoutes } from './clinical/risk-calculator.js';
+import { eligibilityRoutes } from './clinical/eligibility.js';
+import { reminderRoutes } from './clinical/reminders.js';
+import { accountRoutes } from './account/delete.js';
+import { cronRoutes } from './cron/routes.js';
+import { realtimeRoutes } from './realtime/routes.js';
 import { verifyAccessToken } from './auth/tokens.js';
 import type { Actor } from './db.js';
 
@@ -41,6 +52,7 @@ export async function buildApp() {
 
   await app.register(cookie);
   await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
+  await app.register(websocket);
 
   app.decorateRequest('actor', null);
 
@@ -61,9 +73,19 @@ export async function buildApp() {
   app.get('/health', async () => ({ status: 'ok' }));
 
   await app.register(authRoutes);
+  await app.register(oauthRoutes);
+  await app.register(twoFactorRoutes);
   await app.register(dataRoutes);
   await app.register(storageRoutes);
   await app.register(aiRoutes);
+  await app.register(preChartBriefRoutes);
+  await app.register(triageMessageRoutes);
+  await app.register(riskCalculatorRoutes);
+  await app.register(eligibilityRoutes);
+  await app.register(reminderRoutes);
+  await app.register(accountRoutes);
+  await app.register(cronRoutes);
+  await app.register(realtimeRoutes);
 
   app.setErrorHandler((error, request, reply) => {
     request.log.error({ err: error }, 'unhandled error');

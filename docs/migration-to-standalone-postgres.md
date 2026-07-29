@@ -45,44 +45,74 @@ tokens, `auth.uid()` still resolves, no application code is touched.
 After this the `public` schema stands alone and can be dumped and restored onto
 any Postgres.
 
-### Phase 2 — Stand up the API server
+### Phase 2 — Stand up the API server (done)
 
-Node + Fastify + a Postgres pool against a **replica** of production. Implement:
+Node + Fastify + a Postgres pool. See `server/README.md` for the full layout;
+summary of what landed:
 
 - **Identity**: register, login, refresh, logout, password reset, email
-  verification, magic link. GoTrue stores bcrypt in `encrypted_password`, so
-  existing passwords verify unchanged — confirm this against a real hash early,
-  it is the difference between a silent cutover and mass password resets.
-- **Tokens**: short-lived access JWT (`sub` claim, ~15 min) plus rotating
-  refresh tokens in a `refresh_tokens` table with revocation. Reuse detection
-  matters here — a stolen refresh token on a PHI system should invalidate the
-  family, not just fail.
-- **Authorization**: a guard layer, not scattered checks. Every one of the 351
-  policies becomes a named, testable predicate. Port them mechanically from the
-  migrations rather than re-deriving intent — several encode non-obvious rules
-  (portal identity via `patient_portal_accounts`, lab release gating,
-  break-glass) that this codebase learned the hard way.
-- **Data endpoints**: cover the tables the 228 calls touch.
+  verification, magic link, Google OAuth (`server/src/auth/`). GoTrue's bcrypt
+  hashes verify unchanged (`password.ts`) — **confirm this against a real hash
+  before trusting any of it**, per `server/README.md`'s "Do this first". Google
+  OAuth is reimplemented directly against Google rather than through Lovable's
+  cloud-auth SDK, which goes away along with Supabase.
+- **Tokens**: short-lived access JWTs plus rotating, digest-only refresh tokens
+  in `refresh_tokens`, with reuse detection that revokes the whole family.
+  Delivered as an httpOnly cookie, not localStorage.
+- **Authorization**: `authz/scopes.ts` + `authz/policies.ts` — the 351 RLS
+  policies ported to predicates that compile into the query's WHERE clause,
+  never filter-after-fetch. Unlisted tables/actions deny by default.
+- **Data endpoints**: `GET/POST/PATCH/DELETE /data/:table`, covering the 228
+  call sites' operator surface (measured: eq/neq/gt/gte/lt/lte/like/ilike/is/
+  in/not/or/match/order/limit/range/single/maybeSingle, plus declared resource
+  embeds and real `ON CONFLICT` upsert).
+- **AI proxy**: `ai/registry.ts` — 21 of 23 edge functions as prompt/model
+  configuration (including vision input and tool-call output), the remaining 2
+  as dedicated routes under `clinical/` because they read the database
+  themselves. Every route authenticates and logs the disclosure before sending,
+  refusing to send if the log can't be written — both properties the original
+  functions were hardened to have, carried forward rather than lost in the
+  rewrite.
+- **2FA, account deletion, reminders, risk calculator, eligibility mock, cron
+  jobs**: the remaining edge functions, each ported with the security
+  properties the earlier hardening pass added intact (see `server/README.md`'s
+  "What each remaining edge function became").
+- **Realtime**: `realtime/` — WebSocket + Postgres `LISTEN`/`NOTIFY` for the 3
+  tables actually subscribed to (`clinical_alerts`, `tasks`, `appointments`),
+  plus in-memory presence for the note-viewing indicator. Allowlisted, not
+  general — see `server/src/realtime/routes.ts`.
+- **Storage**: S3 pre-signed URLs, same physician-id folder convention as the
+  Supabase bucket.
 
-### Phase 3 — Client adapter
+**Known limits, stated rather than hidden:** realtime presence is
+single-process (no cross-instance fan-out); 2FA backup codes remain plaintext
+(hashing them would invalidate every already-issued code — a deliberate,
+separate decision, not an oversight); `verify-eligibility` was always a mock
+and still is. Full list in `server/README.md`.
 
-Replace `src/integrations/supabase/client.ts` with an adapter exposing the same
-shape (`.from().select().eq()`, `.auth.*`, `.functions.invoke`). The 82 files
-compile unchanged. Migrate them to a real typed API client incrementally, at
-whatever pace suits.
+### Phase 3 — Client adapter (done)
 
-### Phase 4 — Edge functions and storage
+`src/lib/api/client.ts` reproduces the measured supabase-js surface — 228
+`.from()`, 15 `.auth.*`, 36 `functions.invoke` (routed to either the AI proxy or
+a dedicated route via `FUNCTION_ROUTES`), 5 storage calls, 4 `.upsert()` (real
+`ON CONFLICT`, not degraded to insert), 4 realtime channels. Wired behind
+`VITE_USE_API_SERVER`, defaulting off, in
+`src/integrations/supabase/client.ts`.
 
-23 Deno functions become API routes. They already verify JWTs and use a
-service-role client, both of which map cleanly onto the new server. Storage: one
-bucket, `patient-documents`, currently private and foldered by physician id —
-move to S3 with pre-signed URLs and keep the same folder convention so paths in
-`patient_documents` stay valid.
+**Read that file's top comment before trusting "the frontend type-checks
+clean" as more than it is.** The adapter is exported cast to
+`typeof supabaseClient`, which is what lets all 82 files compile unmodified —
+but it also means every call site type-checks against supabase-js's real
+type, never against the adapter's own type. `tsc` passing proves the code is
+valid TypeScript against the shape Supabase exposed; it does **not** prove the
+adapter actually implements that shape at runtime. One real bug was caught
+this way during review, by reading rather than by the compiler: `.subscribe()`
+must return the channel synchronously (callers assign it directly and pass
+that reference to `removeChannel()` later) — an `async subscribe()` returning
+a `Promise` would have compiled without error and broken three components at
+runtime.
 
-Realtime has no direct replacement. Four call sites: either `LISTEN`/`NOTIFY`
-plus a WebSocket, or polling, or drop.
-
-### Phase 5 — Cutover
+### Phase 4 — Cutover
 
 1. Rehearse end-to-end on a production-shaped copy. Not optional for PHI.
 2. Install the `auth.uid()` shim from phase 1's closing comment.
@@ -111,13 +141,14 @@ existed, and the only place it needed fixing. Recommend keeping it on.
 
 | Risk | Mitigation |
 |---|---|
-| Password hashes don't verify | Test against a real GoTrue hash in phase 2, before anything else |
-| A policy is mistranslated into app code | Port mechanically from SQL; test each against the RLS behaviour it replaces |
-| Refresh token theft | Rotation with reuse detection, family invalidation |
+| Password hashes don't verify | Test against a real GoTrue hash before anything else — `server/README.md`'s "Do this first" |
+| A policy is mistranslated into app code | Ported mechanically from SQL in `authz/policies.ts`; `authz/policies.test.ts` asserts deny-by-default, no interpolation, and the lab-release/portal-identity rules specifically — still needs testing against real RLS behavior, which this environment cannot run |
+| Refresh token theft | Rotation with reuse detection, family invalidation — implemented in `auth/service.ts` |
 | Audit chain breaks in transit | Verify `AuditIntegrityBadge` passes post-restore; chain is per-physician |
-| OAuth regression | Google sign-in is GoTrue today; needs its own implementation and test |
-| Email deliverability | Verification, reset and magic-link mail moves to Resend/SES with new templates and a warmed domain |
+| OAuth regression | Reimplemented directly against Google (`auth/oauth.ts`) rather than through GoTrue or Lovable's SDK — untested without real Google credentials |
+| Email deliverability | Verification, reset and magic-link mail now goes through Resend (`email/mailer.ts`) with plaintext templates — still needs a warmed sending domain and SPF/DKIM/DMARC before cutover, or resets land in spam |
 | Data residency | Whatever hosts the new Postgres must stay in Canada — the privacy policy commits to `ca-central-1` |
+| A shared transaction silently swallows partial batch work | A single failed statement aborts the rest of a Postgres transaction, and committing an aborted one rolls back instead of raising — found and fixed in `account/delete.ts` (SAVEPOINTs per table) and `clinical/triage-message.ts` (one transaction per message instead of one for the whole batch) during review. Any new loop that shares a `withActor()` transaction across independent, continue-on-failure items needs the same scrutiny |
 
 ## Things that port unchanged
 

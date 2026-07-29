@@ -46,14 +46,32 @@ export async function dataRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/data/:table', async (request, reply) => {
     const { table } = params(request);
+    const query = request.query as Record<string, string>;
     const body = request.body;
     const rows = Array.isArray(body) ? body : [body];
     if (rows.length === 0) return reply.send([]);
 
+    // Mirrors PostgREST's own upsert convention (on_conflict query param +
+    // Prefer: resolution=merge-duplicates) rather than inventing a new one, so
+    // the client adapter's upsert() has a real server behaviour to call
+    // instead of degrading to a plain insert.
+    const prefer = request.headers['prefer'];
+    const isUpsert =
+      typeof prefer === 'string' && prefer.includes('resolution=merge-duplicates');
+    const onConflict = query['on_conflict']?.split(',').map((c) => c.trim()).filter(Boolean);
+
+    if (isUpsert && (!onConflict || onConflict.length === 0)) {
+      throw new BadRequest('Upsert requires on_conflict');
+    }
+
     const inserted = await withActor(request.actor, async (tx) => {
       const out: unknown[] = [];
       for (const row of rows) {
-        out.push(await insertOne(tx, table, row as Record<string, unknown>, request.actor));
+        out.push(
+          await insertOne(tx, table, row as Record<string, unknown>, request.actor, {
+            onConflict: isUpsert ? onConflict : undefined,
+          }),
+        );
       }
       return out;
     });
@@ -138,19 +156,25 @@ export async function dataRoutes(app: FastifyInstance): Promise<void> {
 type Executor = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
 
 /**
- * Inserts, then re-evaluates the authorization scope against the row as it
- * actually landed — after defaults and triggers. If it does not satisfy the
- * scope, throwing rolls the whole transaction back.
+ * Inserts (or upserts), then re-evaluates the authorization scope against the
+ * row as it actually landed — after defaults, triggers, and any ON CONFLICT
+ * resolution. If it does not satisfy the scope, throwing rolls the whole
+ * transaction back.
  *
  * Checking after the write rather than before is what makes this correct for
  * columns the caller did not supply: a row whose physician_id comes from a
- * default still has to belong to the caller.
+ * default still has to belong to the caller. It is also what makes upsert
+ * safe to allow at all — the same insert scope has to hold whether the row
+ * was freshly created or an existing one was updated by the conflict clause,
+ * so this can't be used to silently modify a row the caller doesn't own just
+ * because they knew its conflict key.
  */
 async function insertOne(
   tx: Executor,
   table: string,
   row: Record<string, unknown>,
   actor: Actor,
+  options?: { onConflict?: string[] },
 ): Promise<unknown> {
   const columns = Object.keys(row);
   if (columns.length === 0) throw new BadRequest('Empty insert');
@@ -159,16 +183,35 @@ async function insertOne(
   const placeholders = columns.map((c) => p.add(row[c]));
   const scope = scopeFor(table, 'insert', 'i', actor, p);
 
+  let conflictClause = '';
+  if (options?.onConflict?.length) {
+    const conflictCols = options.onConflict.map(quoteIdent).join(', ');
+    const updateAssignments = columns
+      .filter((c) => !options.onConflict!.includes(c))
+      .map((c) => `${quoteIdent(c)} = EXCLUDED.${quoteIdent(c)}`);
+    conflictClause =
+      updateAssignments.length > 0
+        ? `ON CONFLICT (${conflictCols}) DO UPDATE SET ${updateAssignments.join(', ')}`
+        : `ON CONFLICT (${conflictCols}) DO NOTHING`;
+  }
+
   const sql = `
     WITH inserted AS (
       INSERT INTO public.${quoteIdent(table)} (${columns.map(quoteIdent).join(', ')})
       VALUES (${placeholders.join(', ')})
+      ${conflictClause}
       RETURNING *
     )
     SELECT to_jsonb(i) AS row FROM inserted i WHERE ${scope}`;
 
   const { rows } = await tx.query(sql, [...p.params]);
   if (rows.length === 0) {
+    // DO NOTHING legitimately returns zero rows when the conflict key already
+    // existed and no column needed updating — not every empty result is a
+    // rejected write. Only insert (or DO UPDATE) can distinguish the two, and
+    // DO NOTHING has no columns left to update once the conflict key is
+    // excluded, so this is the one shape that can produce a true no-op.
+    if (conflictClause.endsWith('DO NOTHING')) return null;
     throw new Forbidden('You are not permitted to create this record');
   }
   return rows[0].row;

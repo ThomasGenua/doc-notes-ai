@@ -28,10 +28,24 @@ const supabaseClient = createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE
 // Import the client like this:
 //   import { supabase } from "@/integrations/supabase/client";
 //
-// Type note: the adapter's rows are `Record<string, any>` rather than the
-// generated `Database` types, so switching to it loosens type checking at call
-// sites. Re-typing the adapter against `Database` is worth doing before the
-// switch is made permanent — see the migration doc.
+// IMPORTANT type-checking caveat: this cast means every call site type-checks
+// against SupabaseClient<Database> — the real supabase-js type — never
+// against `api`'s own type. That is precisely what lets all 82 files keep
+// compiling unmodified, but it has a real cost: `tsc` passing proves the code
+// is valid against the shape Supabase exposed, not that `api` actually
+// implements that shape at runtime. A mismatch (wrong argument order, a
+// method that's sync where Supabase's is sync but ours accidentally returned
+// a Promise, an option silently ignored) will NOT be caught by the compiler
+// here — it can only be caught by exercising the code. Treat "frontend
+// type-checks clean" as "nothing here is malformed TypeScript," not as
+// "the adapter is verified correct."
+//
+// One concrete consequence: `api.from<T>()`'s typing against the generated
+// `Database` types (see src/lib/api/client.ts) never actually reaches a call
+// site through this export, because every call site sees Supabase's own
+// already-typed `.from()` instead. That typing only matters for code that
+// imports `api` directly — none does today — or after this cast is removed
+// once the API server is the only backend.
 export const supabase = (USE_API_SERVER ? api : supabaseClient) as typeof supabaseClient;
 
 export const usingApiServer = USE_API_SERVER;

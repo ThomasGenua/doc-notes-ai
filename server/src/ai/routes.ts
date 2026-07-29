@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../db.js';
-import { AI_FUNCTIONS, isAiFunction } from './registry.js';
+import { isAiFunction, resolveSpec, type MessageContent } from './registry.js';
 
 const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
 
@@ -32,11 +32,11 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
         return reply.status(503).send({ error: 'AI service is not configured' });
       }
 
-      const spec = AI_FUNCTIONS[name]!;
       const body = (request.body ?? {}) as Record<string, any>;
+      const spec = resolveSpec(name, body);
       const userMessage = spec.buildUserMessage(body);
 
-      if (!userMessage.trim()) {
+      if (isEmptyContent(userMessage)) {
         return reply.status(400).send({ error: 'Nothing to send' });
       }
 
@@ -50,7 +50,7 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
               `ai:${name}`,
               JSON.stringify({
                 provider: `${spec.model} via ${new URL(GATEWAY).host}`,
-                prompt_chars: userMessage.length,
+                prompt_chars: contentLength(userMessage),
               }),
             ],
           );
@@ -77,6 +77,12 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
           ],
           ...(spec.stream ? { stream: true } : {}),
           ...(spec.json ? { response_format: { type: 'json_object' } } : {}),
+          ...(spec.tool
+            ? {
+                tools: [{ type: 'function', function: spec.tool }],
+                tool_choice: { type: 'function', function: { name: spec.tool.name } },
+              }
+            : {}),
         }),
       });
 
@@ -104,6 +110,17 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
       }
 
       const data = (await upstream.json()) as any;
+
+      if (spec.tool) {
+        const args = data.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments;
+        if (!args) return reply.status(502).send({ error: 'AI did not return the expected result' });
+        try {
+          return reply.send(JSON.parse(args));
+        } catch {
+          return reply.status(502).send({ error: 'AI returned malformed tool arguments' });
+        }
+      }
+
       const content = data.choices?.[0]?.message?.content ?? '';
 
       if (!spec.json) return reply.send({ content });
@@ -121,4 +138,14 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
 
 function stripFence(content: string): string {
   return content.replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '').trim();
+}
+
+function isEmptyContent(content: MessageContent): boolean {
+  return typeof content === 'string' ? content.trim().length === 0 : content.length === 0;
+}
+
+function contentLength(content: MessageContent): number {
+  return typeof content === 'string'
+    ? content.length
+    : content.reduce((sum, block) => sum + (block.type === 'text' ? block.text.length : 0), 0);
 }
