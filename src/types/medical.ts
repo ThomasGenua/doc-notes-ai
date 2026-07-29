@@ -124,6 +124,8 @@ export interface LabResult {
   testDate: Date;
   notes?: string;
   physicianNotes?: string;
+  releasedToPatient: boolean;
+  releasedAt?: Date;
   createdAt: Date;
 }
 

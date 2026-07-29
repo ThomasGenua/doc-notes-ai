@@ -64,7 +64,7 @@ const Terms = () => {
             <p>Dans la mesure permise par la loi, notre responsabilité est limitée aux montants payés au cours des 12 mois précédents.</p>
 
             <h2>10. Loi applicable</h2>
-            <p>Ces conditions sont régies par les lois de l'État du Delaware, États-Unis, sans préjudice des droits impératifs des consommateurs européens.</p>
+            <p>Ces conditions sont régies par les lois de l'État du Delaware, États-Unis, sans préjudice des droits impératifs des consommateurs européens et canadiens, ni des obligations professionnelles de tenue de dossiers auxquelles les professionnels de la santé canadiens sont assujettis.</p>
 
             <h2>11. Contact</h2>
             <p><strong>legal@gptdoc</strong></p>
@@ -108,7 +108,7 @@ const Terms = () => {
             <p>To the maximum extent permitted by law, our aggregate liability is limited to amounts paid in the preceding 12 months.</p>
 
             <h2>10. Governing law</h2>
-            <p>These Terms are governed by the laws of the State of Delaware, USA, without prejudice to mandatory consumer rights in the EU.</p>
+            <p>These Terms are governed by the laws of the State of Delaware, USA, without prejudice to mandatory consumer rights in the EU and Canada, or to the professional record-keeping obligations Canadian healthcare professionals are subject to.</p>
 
             <h2>11. Contact</h2>
             <p><strong>legal@gptdoc</strong></p>

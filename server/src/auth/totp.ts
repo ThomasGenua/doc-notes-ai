@@ -1,0 +1,94 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+
+/**
+ * RFC 6238 TOTP, ported from two-factor-auth/index.ts's Web Crypto
+ * implementation to Node's `crypto` module. Same algorithm (HMAC-SHA1,
+ * 30-second step, 6 digits, ±1 step window), so an authenticator app enrolled
+ * under the old edge function verifies unchanged against a secret carried over
+ * by the phase-1 migration — nobody re-scans a QR code because of this
+ * rewrite.
+ */
+
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+export function generateSecret(): string {
+  const bytes = randomBytes(20); // 160 bits, the RFC 4226 recommendation
+  let secret = '';
+  for (const byte of bytes) secret += BASE32_ALPHABET[byte % 32];
+  return secret;
+}
+
+function base32Decode(base32: string): Buffer {
+  const cleaned = base32.toUpperCase().replace(/=+$/, '');
+  const bytes: number[] = [];
+  let buffer = 0;
+  let bitsInBuffer = 0;
+
+  for (const char of cleaned) {
+    const value = BASE32_ALPHABET.indexOf(char);
+    if (value === -1) continue;
+    buffer = (buffer << 5) | value;
+    bitsInBuffer += 5;
+    if (bitsInBuffer >= 8) {
+      bitsInBuffer -= 8;
+      bytes.push((buffer >> bitsInBuffer) & 0xff);
+    }
+  }
+
+  return Buffer.from(bytes);
+}
+
+function hotp(secret: string, counter: bigint): string {
+  const key = base32Decode(secret);
+  const counterBuffer = Buffer.alloc(8);
+  counterBuffer.writeBigUInt64BE(counter);
+
+  const hmac = createHmac('sha1', key).update(counterBuffer).digest();
+  const offset = hmac[hmac.length - 1]! & 0x0f;
+  const code =
+    ((hmac[offset]! & 0x7f) << 24) |
+    ((hmac[offset + 1]! & 0xff) << 16) |
+    ((hmac[offset + 2]! & 0xff) << 8) |
+    (hmac[offset + 3]! & 0xff);
+
+  return String(code % 1_000_000).padStart(6, '0');
+}
+
+export function currentCode(secret: string, timeStepSeconds = 30): string {
+  const counter = BigInt(Math.floor(Date.now() / 1000 / timeStepSeconds));
+  return hotp(secret, counter);
+}
+
+/**
+ * Accepts the current step and one step on either side, which is the
+ * standard tolerance for clock drift between the server and the user's phone.
+ */
+export function verify(secret: string, code: string, windowSteps = 1): boolean {
+  if (!/^\d{6}$/.test(code)) return false;
+
+  const timeStep = 30;
+  const currentCounter = BigInt(Math.floor(Date.now() / 1000 / timeStep));
+  const codeBuf = Buffer.from(code);
+
+  for (let i = -windowSteps; i <= windowSteps; i++) {
+    const expected = Buffer.from(hotp(secret, currentCounter + BigInt(i)));
+    if (expected.length === codeBuf.length && timingSafeEqual(expected, codeBuf)) return true;
+  }
+  return false;
+}
+
+export function otpauthUrl(secret: string, accountEmail: string, issuer = 'GPTDoc'): string {
+  return `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(accountEmail)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
+}
+
+export function generateBackupCodes(count = 10): string[] {
+  return Array.from({ length: count }, () => {
+    const code = randomBytes(4).toString('hex').toUpperCase();
+    return `${code.slice(0, 4)}-${code.slice(4, 8)}`;
+  });
+}
+
+export function normalizeBackupCode(input: string): string {
+  const cleaned = input.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return `${cleaned.slice(0, 4)}-${cleaned.slice(4, 8)}`;
+}

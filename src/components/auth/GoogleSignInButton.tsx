@@ -2,13 +2,27 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Loader2 } from 'lucide-react';
 import { lovable } from '@/integrations/lovable/index';
+import { usingApiServer } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
+
+const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
 
 export function GoogleSignInButton() {
   const [isLoading, setIsLoading] = useState(false);
   const { toast } = useToast();
 
   const handleGoogleSignIn = async () => {
+    // The standalone server implements Google OAuth directly
+    // (server/src/auth/oauth.ts) rather than through Lovable's cloud-auth SDK,
+    // which goes away along with Supabase. This is a full-page redirect, not
+    // a fetch — the callback sets an httpOnly cookie and lands back on this
+    // app, where useAuth's existing getSession() call picks up the new
+    // session automatically. There is no result to await here.
+    if (usingApiServer) {
+      window.location.href = `${API_URL}/auth/google/start?redirect=${encodeURIComponent('/app')}`;
+      return;
+    }
+
     setIsLoading(true);
     try {
       const result = await lovable.auth.signInWithOAuth('google', {

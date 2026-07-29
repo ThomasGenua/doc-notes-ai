@@ -1,0 +1,74 @@
+import { isProduction } from '../config.js';
+
+/**
+ * GoTrue sent verification, reset and magic-link mail. This replaces it.
+ *
+ * Deliverability is a migration risk in its own right: a new sending domain
+ * with no reputation lands password resets in spam, and clinicians read that as
+ * the product being broken. Warm the domain and configure SPF/DKIM/DMARC before
+ * cutover, not after.
+ */
+export interface Mail {
+  to: string;
+  subject: string;
+  text: string;
+}
+
+const FROM = process.env.MAIL_FROM ?? 'GPTDoc <no-reply@gptdoc.example>';
+const RESEND_KEY = process.env.RESEND_API_KEY;
+
+export async function send(mail: Mail): Promise<void> {
+  if (!RESEND_KEY) {
+    if (isProduction) {
+      // Failing loudly beats a silent no-op: a password reset that never
+      // arrives looks identical to one that was never requested.
+      throw new Error('RESEND_API_KEY is not configured; refusing to drop mail in production');
+    }
+    console.info(`\n--- mail (dev) ---\nTo: ${mail.to}\nSubject: ${mail.subject}\n\n${mail.text}\n---\n`);
+    return;
+  }
+
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${RESEND_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ from: FROM, to: mail.to, subject: mail.subject, text: mail.text }),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Mail delivery failed: ${response.status} ${await response.text()}`);
+  }
+}
+
+const APP_URL = process.env.APP_URL ?? 'http://localhost:5173';
+
+export const templates = {
+  verifyEmail: (token: string): Omit<Mail, 'to'> => ({
+    subject: 'Verify your GPTDoc account',
+    text: `Confirm your email address to finish setting up your account:
+
+${APP_URL}/auth?mode=verify&token=${token}
+
+This link expires in 24 hours. If you did not create an account, ignore this message.`,
+  }),
+
+  passwordReset: (token: string): Omit<Mail, 'to'> => ({
+    subject: 'Reset your GPTDoc password',
+    text: `Use this link to choose a new password:
+
+${APP_URL}/auth?mode=reset&token=${token}
+
+This link expires in 60 minutes and can be used once. If you did not request a reset, you can ignore this message — your password has not changed.`,
+  }),
+
+  magicLink: (token: string): Omit<Mail, 'to'> => ({
+    subject: 'Your GPTDoc sign-in link',
+    text: `Sign in with this link:
+
+${APP_URL}/auth?mode=magic&token=${token}
+
+It expires in 15 minutes and can be used once.`,
+  }),
+};

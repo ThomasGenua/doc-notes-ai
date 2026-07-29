@@ -76,6 +76,27 @@ serve(async (req) => {
       recent_notes: notes.data ?? [],
     };
 
+    // Record the disclosure before making it. This assembles the patient's
+    // problems, medications, labs, vitals and recent notes into a single
+    // payload for a third-party processor, so it is logged even though the
+    // chart reads themselves happen server-side under the service role.
+    const { error: auditError } = await userClient.rpc("log_phi_disclosure", {
+      p_physician_id: user.id,
+      p_patient_id: patientId,
+      p_destination: "ai:pre-chart-brief",
+      p_detail: {
+        provider: "google/gemini-2.5-flash via ai.gateway.lovable.dev",
+        appointment_id: appointmentId,
+        sections: ["problems", "medications", "labs", "vitals", "notes"],
+      },
+    });
+    if (auditError) {
+      console.error("pre-chart-brief: disclosure audit failed, refusing to send", auditError);
+      return new Response(JSON.stringify({ error: "Unable to record disclosure; request refused" }), {
+        status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const aiResp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
       headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },

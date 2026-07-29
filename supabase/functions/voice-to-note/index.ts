@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -35,6 +36,26 @@ serve(async (req) => {
   }
 
   try {
+    const authHeader = req.headers.get("Authorization");
+    if (!authHeader) {
+      return new Response(JSON.stringify({ error: "Missing authorization header" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    const userClient = createClient(
+      Deno.env.get("SUPABASE_URL")!,
+      Deno.env.get("SUPABASE_ANON_KEY")!,
+      { global: { headers: { Authorization: authHeader } } },
+    );
+    const { data: { user } } = await userClient.auth.getUser();
+    if (!user) {
+      return new Response(JSON.stringify({ error: "Invalid or expired token" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const { transcript, patientContext } = await req.json();
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
 
@@ -56,6 +77,27 @@ serve(async (req) => {
     
     if (patientContext) {
       userMessage = `Patient Context:\n- Name: ${patientContext.name || 'Unknown'}\n- Age: ${patientContext.age || 'Unknown'}\n- Known Allergies: ${patientContext.allergies?.join(', ') || 'None documented'}\n- Current Medications: ${patientContext.medications?.join(', ') || 'None documented'}\n- Active Problems: ${patientContext.problems?.join(', ') || 'None documented'}\n\n${userMessage}`;
+    }
+
+    // Record the disclosure before making it. If it cannot be recorded the
+    // transcript does not leave the system — an unlogged disclosure of PHI to
+    // a third-party processor is the thing this is meant to prevent.
+    const { error: auditError } = await userClient.rpc("log_phi_disclosure", {
+      p_physician_id: user.id,
+      p_patient_id: patientContext?.id ?? null,
+      p_destination: "ai:voice-to-note",
+      p_detail: {
+        provider: "google/gemini-2.5-flash via ai.gateway.lovable.dev",
+        transcript_chars: transcript.length,
+        included_patient_context: Boolean(patientContext),
+      },
+    });
+    if (auditError) {
+      console.error("voice-to-note: disclosure audit failed, refusing to send", auditError);
+      return new Response(JSON.stringify({ error: "Unable to record disclosure; request refused" }), {
+        status: 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
     }
 
     const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {

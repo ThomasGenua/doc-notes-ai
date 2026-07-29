@@ -8,6 +8,8 @@ import { User, Save, Key, Shield, Mail, Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
+import { validatePassword } from "@/lib/passwordPolicy";
+import { PasswordStrengthIndicator } from "@/components/auth/PasswordStrengthIndicator";
 
 const SPECIALTIES = [
   "Family Medicine",
@@ -92,8 +94,9 @@ export function ProfileSettingsView() {
       toast.error("New passwords do not match");
       return;
     }
-    if (passwords.new.length < 6) {
-      toast.error("Password must be at least 6 characters");
+    const passwordError = validatePassword(passwords.new);
+    if (passwordError) {
+      toast.error(passwordError);
       return;
     }
 
@@ -269,6 +272,7 @@ export function ProfileSettingsView() {
                 value={passwords.new}
                 onChange={(e) => setPasswords(prev => ({ ...prev, new: e.target.value }))}
               />
+              <PasswordStrengthIndicator password={passwords.new} />
             </div>
 
             <div className="space-y-2">

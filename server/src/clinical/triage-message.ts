@@ -1,0 +1,137 @@
+import type { FastifyInstance } from 'fastify';
+import { withActor } from '../db.js';
+
+const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
+
+const SYSTEM = `You are an inbox triage assistant for a clinical practice. For a patient portal message, classify it and draft a brief, professional reply the clinician can edit.
+
+Categories:
+- clinical: symptoms, lab questions, medical concerns
+- refill: medication refills/renewals
+- billing: invoices, insurance, payment
+- admin: appointments, paperwork, forms, general
+
+Urgency:
+- urgent: red flags, severe symptoms, possible emergency — recommend they call 911 or the office
+- high: needs same-day clinician attention
+- normal: standard response within 1-2 days
+- low: informational/no clinical action`;
+
+const TOOL = {
+  name: 'triage',
+  description: 'Triage and reply',
+  parameters: {
+    type: 'object',
+    properties: {
+      category: { type: 'string', enum: ['clinical', 'refill', 'billing', 'admin'] },
+      urgency: { type: 'string', enum: ['urgent', 'high', 'normal', 'low'] },
+      suggested_reply: { type: 'string', description: '2-4 sentence professional reply for clinician to edit and send' },
+    },
+    required: ['category', 'urgency', 'suggested_reply'],
+    additionalProperties: false,
+  },
+};
+
+/**
+ * On-demand triage of a physician's own untriaged portal messages, ported from
+ * triage-message/index.ts. cron/routes.ts runs the same classification as a
+ * scheduled job across all practices; this is the user-invoked equivalent for
+ * one physician's inbox, and both share the physician_id + sender_type +
+ * triaged_at IS NULL selection.
+ *
+ * Each message is processed in its OWN withActor() transaction rather than one
+ * shared transaction for the whole batch. A single failed statement aborts the
+ * rest of a Postgres transaction — every later statement in it errors with
+ * "current transaction is aborted" until ROLLBACK, and committing an aborted
+ * transaction silently rolls it back instead of raising, discarding every
+ * message this loop had already triaged successfully. Per-message
+ * transactions make each one durable independently, and mean a slow AI
+ * gateway response for one message doesn't hold a database connection open
+ * for the whole batch.
+ */
+export async function triageMessageRoutes(app: FastifyInstance): Promise<void> {
+  app.addHook('preHandler', app.authenticate);
+
+  app.post('/clinical/triage-messages', async (request, reply) => {
+    const { messageIds } = (request.body ?? {}) as { messageIds?: string[] };
+    const apiKey = process.env.AI_GATEWAY_API_KEY;
+    if (!apiKey) return reply.status(503).send({ error: 'AI service is not configured' });
+
+    const messages = await withActor(request.actor, (tx) =>
+      Array.isArray(messageIds) && messageIds.length > 0
+        ? tx
+            .query(
+              `SELECT id, subject, content, patient_id FROM public.portal_messages
+                WHERE physician_id = $1 AND sender_type = 'patient' AND triaged_at IS NULL
+                  AND id = ANY($2)`,
+              [request.actor.userId, messageIds],
+            )
+            .then((r) => r.rows)
+        : tx
+            .query(
+              `SELECT id, subject, content, patient_id FROM public.portal_messages
+                WHERE physician_id = $1 AND sender_type = 'patient' AND triaged_at IS NULL
+                LIMIT 20`,
+              [request.actor.userId],
+            )
+            .then((r) => r.rows),
+    );
+
+    let processed = 0;
+
+    for (const m of messages) {
+      const ok = await withActor(request.actor, async (tx) => {
+        try {
+          await tx.query(`SELECT public.log_phi_disclosure($1, $2, $3, $4)`, [
+            request.actor.userId,
+            m.patient_id,
+            'ai:triage-message',
+            JSON.stringify({ provider: `google/gemini-2.5-flash via ${new URL(GATEWAY).host}` }),
+          ]);
+        } catch (err) {
+          request.log.error({ err, messageId: m.id }, 'triage-message: disclosure audit failed, skipping');
+          return false;
+        }
+
+        const resp = await fetch(GATEWAY, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: 'google/gemini-2.5-flash',
+            messages: [
+              { role: 'system', content: SYSTEM },
+              { role: 'user', content: `Subject: ${m.subject}\n\nMessage:\n${m.content}` },
+            ],
+            tools: [{ type: 'function', function: TOOL }],
+            tool_choice: { type: 'function', function: { name: TOOL.name } },
+          }),
+        });
+
+        if (!resp.ok) {
+          request.log.error({ status: resp.status, messageId: m.id }, 'triage-message: gateway error');
+          return false;
+        }
+
+        const data = (await resp.json()) as any;
+        const args = data.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments;
+        if (!args) return false;
+
+        const parsed = JSON.parse(args);
+        await tx.query(
+          `UPDATE public.portal_messages
+              SET category = $1, urgency = $2, suggested_reply = $3, triaged_at = now()
+            WHERE id = $4`,
+          [parsed.category, parsed.urgency, parsed.suggested_reply, m.id],
+        );
+        return true;
+      }).catch((err) => {
+        request.log.error({ err, messageId: m.id }, 'triage-message: unexpected error, skipping');
+        return false;
+      });
+
+      if (ok) processed++;
+    }
+
+    return reply.send({ processed });
+  });
+}

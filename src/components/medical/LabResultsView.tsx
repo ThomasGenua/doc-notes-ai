@@ -17,7 +17,9 @@ import {
   MessageSquare,
   Save,
   Download,
-  Printer
+  Printer,
+  Eye,
+  EyeOff
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -101,9 +103,29 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
         testDate: new Date(l.test_date),
         notes: l.notes || undefined,
         physicianNotes: (l as any).physician_notes || undefined,
+        releasedToPatient: l.released_to_patient ?? false,
+        releasedAt: l.released_at ? new Date(l.released_at) : undefined,
         createdAt: new Date(l.created_at),
       })));
     }
+  };
+
+  const handleToggleRelease = async (lab: LabResult) => {
+    const next = !lab.releasedToPatient;
+    const { error } = await supabase
+      .from('lab_results')
+      .update({
+        released_to_patient: next,
+        released_at: next ? new Date().toISOString() : null,
+      })
+      .eq('id', lab.id);
+
+    if (error) {
+      toast.error('Could not update release status');
+      return;
+    }
+    toast.success(next ? 'Released to patient portal' : 'Withdrawn from patient portal');
+    fetchLabs();
   };
 
   const filteredLabs = labs.filter(lab => {
@@ -299,6 +321,12 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
                                     {lab.testCategory.toUpperCase()}
                                   </Badge>
                                 )}
+                                {lab.releasedToPatient && (
+                                  <Badge variant="secondary" className="text-xs gap-1">
+                                    <Eye className="w-3 h-3" />
+                                    Released
+                                  </Badge>
+                                )}
                               </div>
                               <p className="text-sm text-muted-foreground">
                                 {format(lab.testDate, 'MMM d, yyyy')}
@@ -313,6 +341,20 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
                                 {lab.value} {lab.unit}
                               </p>
                             </div>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => handleToggleRelease(lab)}
+                              title={lab.releasedToPatient
+                                ? "Visible in the patient portal — click to withdraw"
+                                : "Not visible to the patient — click to release to their portal"}
+                            >
+                              {lab.releasedToPatient ? (
+                                <Eye className="w-4 h-4 text-primary" />
+                              ) : (
+                                <EyeOff className="w-4 h-4 text-muted-foreground" />
+                              )}
+                            </Button>
                             <Button
                               variant="ghost"
                               size="icon"

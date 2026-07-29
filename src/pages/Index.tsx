@@ -16,6 +16,7 @@ const Sidebar = lazy(() => import("@/components/medical/Sidebar").then(m => ({ d
 const GlobalSearch = lazy(() => import("@/components/medical/GlobalSearch").then(m => ({ default: m.GlobalSearch })));
 const KeyboardShortcutsDialog = lazy(() => import("@/components/medical/KeyboardShortcutsDialog").then(m => ({ default: m.KeyboardShortcutsDialog })));
 const SessionTimeoutWarning = lazy(() => import("@/components/medical/SessionTimeoutWarning").then(m => ({ default: m.SessionTimeoutWarning })));
+const TwoFactorNudge = lazy(() => import("@/components/auth/TwoFactorNudge").then(m => ({ default: m.TwoFactorNudge })));
 
 // Lazy-load all view components to avoid circular dependency issues
 const DashboardView = lazy(() => import("@/components/medical/DashboardView").then(m => ({ default: m.DashboardView })));
@@ -601,6 +602,9 @@ export default function Index() {
         />
       </Suspense>
       <main className={`flex-1 flex flex-col overflow-hidden ${isDemoMode ? 'pt-24 md:pt-10' : 'pt-14 md:pt-0'}`}>
+        <Suspense fallback={null}>
+          <TwoFactorNudge currentView={currentView} onNavigate={setCurrentView} />
+        </Suspense>
         <Suspense fallback={<ViewLoader />}>
           {currentView === "dashboard" && (
             <DashboardView 

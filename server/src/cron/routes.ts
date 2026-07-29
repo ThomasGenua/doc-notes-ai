@@ -1,0 +1,276 @@
+import { timingSafeEqual } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import { pool } from '../db.js';
+
+const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
+
+/**
+ * Scheduled equivalents of cron-briefs and cron-triage. Neither runs as a
+ * particular user — they read across every physician's data with a full pool
+ * connection, no withActor()/RLS scoping — so they cannot be protected by the
+ * bearer-token auth hook every other route uses. A shared secret is the
+ * control instead, exactly as the edge function version was hardened to
+ * require: platform JWT verification alone only proves the caller holds *a*
+ * valid token, not that it is the scheduler, and both functions process PHI
+ * across every practice on the system.
+ *
+ * Point your scheduler (cron, a managed scheduled-task service, etc.) at
+ * these with the X-Cron-Secret header set to CRON_SECRET. Unset the secret
+ * and both routes refuse every request — fail closed, not open.
+ */
+export async function cronRoutes(app: FastifyInstance): Promise<void> {
+  app.addHook('preHandler', async (request, reply) => {
+    const secret = process.env.CRON_SECRET;
+    const provided = request.headers['x-cron-secret'];
+
+    if (!secret || typeof provided !== 'string' || !secretMatches(provided, secret)) {
+      return reply.status(403).send({ error: 'Forbidden' });
+    }
+    return undefined;
+  });
+
+  app.post('/cron/briefs', async (request, reply) => {
+    const apiKey = process.env.AI_GATEWAY_API_KEY;
+    if (!apiKey) return reply.status(503).send({ error: 'AI service is not configured' });
+
+    const client = await pool.connect();
+    let generated = 0;
+    const errors: string[] = [];
+
+    try {
+      const now = new Date();
+      const horizon = new Date(now.getTime() + 60 * 60_000);
+
+      const { rows: upcoming } = await client.query(
+        `SELECT id, patient_id, physician_id, appointment_type, notes, scheduled_at
+           FROM public.appointments
+          WHERE scheduled_at >= $1 AND scheduled_at <= $2
+            AND status IN ('scheduled', 'confirmed')
+          LIMIT 50`,
+        [now.toISOString(), horizon.toISOString()],
+      );
+
+      const ids = upcoming.map((a) => a.id);
+      let needs = upcoming;
+      if (ids.length > 0) {
+        const { rows: existing } = await client.query(
+          `SELECT appointment_id FROM public.appointment_briefs WHERE appointment_id = ANY($1)`,
+          [ids],
+        );
+        const have = new Set(existing.map((b) => b.appointment_id));
+        needs = upcoming.filter((a) => !have.has(a.id));
+      }
+
+      for (const appt of needs) {
+        try {
+          const [patient, problems, meds, labs, vitals, notes] = await Promise.all([
+            client.query(
+              `SELECT first_name, last_name, date_of_birth, gender, allergies, medical_history, current_medications
+                 FROM public.patients WHERE id = $1`,
+              [appt.patient_id],
+            ),
+            client.query(
+              `SELECT problem_name, icd_code, status, severity FROM public.patient_problems WHERE patient_id = $1 LIMIT 20`,
+              [appt.patient_id],
+            ),
+            client.query(
+              `SELECT medication_name, dosage, frequency, status FROM public.prescriptions WHERE patient_id = $1 LIMIT 20`,
+              [appt.patient_id],
+            ),
+            client.query(
+              `SELECT test_name, value, unit, is_abnormal, test_date FROM public.lab_results
+                WHERE patient_id = $1 ORDER BY test_date DESC LIMIT 10`,
+              [appt.patient_id],
+            ),
+            client.query(
+              `SELECT blood_pressure_systolic, blood_pressure_diastolic, heart_rate, weight, recorded_at
+                 FROM public.vitals WHERE patient_id = $1 ORDER BY recorded_at DESC LIMIT 3`,
+              [appt.patient_id],
+            ),
+            client.query(
+              `SELECT chief_complaint, diagnosis, treatment_plan, created_at FROM public.patient_notes
+                WHERE patient_id = $1 ORDER BY created_at DESC LIMIT 2`,
+              [appt.patient_id],
+            ),
+          ]);
+
+          const ctx = {
+            patient: patient.rows[0] ?? null,
+            appointment_type: appt.appointment_type,
+            appointment_notes: appt.notes,
+            problems: problems.rows,
+            medications: meds.rows,
+            recent_labs: labs.rows,
+            recent_vitals: vitals.rows,
+            recent_notes: notes.rows,
+          };
+
+          // Record the disclosure before making it. There is no session here,
+          // so it is attributed to the appointment's physician with a null
+          // actor — a system-initiated disclosure, which is exactly what it is.
+          try {
+            await client.query(`SELECT public.log_phi_disclosure($1, $2, $3, $4)`, [
+              appt.physician_id,
+              appt.patient_id,
+              'ai:cron-briefs',
+              JSON.stringify({
+                provider: `google/gemini-2.5-flash via ${new URL(GATEWAY).host}`,
+                appointment_id: appt.id,
+                sections: ['problems', 'medications', 'labs', 'vitals', 'notes'],
+              }),
+            ]);
+          } catch {
+            errors.push(`appt ${appt.id}: disclosure audit failed, skipped`);
+            continue;
+          }
+
+          const aiResp = await fetch(GATEWAY, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model: 'google/gemini-2.5-flash',
+              messages: [
+                {
+                  role: 'system',
+                  content:
+                    "You are a clinical pre-charting assistant. Given a patient's chart context for an upcoming appointment, write ONE concise paragraph (4-6 sentences) summarizing what the clinician needs to know before walking in: active problems, key meds, recent labs/vitals trends, allergies, last visit's plan, and anything outstanding. Be specific, no filler.",
+                },
+                {
+                  role: 'user',
+                  content: `Appointment: ${appt.appointment_type || 'visit'}${appt.notes ? ` — ${appt.notes}` : ''}\n\nChart:\n${JSON.stringify(ctx, null, 2)}`,
+                },
+              ],
+            }),
+          });
+
+          if (!aiResp.ok) {
+            errors.push(`appt ${appt.id}: ${aiResp.status}`);
+            continue;
+          }
+
+          const data = (await aiResp.json()) as any;
+          const brief = data.choices?.[0]?.message?.content?.trim();
+          if (!brief) {
+            errors.push(`appt ${appt.id}: empty brief`);
+            continue;
+          }
+
+          await client.query(
+            `INSERT INTO public.appointment_briefs (appointment_id, patient_id, physician_id, brief, generated_at)
+             VALUES ($1, $2, $3, $4, now())
+             ON CONFLICT (appointment_id) DO UPDATE SET brief = EXCLUDED.brief, generated_at = EXCLUDED.generated_at`,
+            [appt.id, appt.patient_id, appt.physician_id, brief],
+          );
+          generated++;
+        } catch (e) {
+          errors.push(`appt ${appt.id}: ${e instanceof Error ? e.message : 'err'}`);
+        }
+      }
+
+      request.log.info(`cron-briefs: generated ${generated}, errors ${errors.length}`);
+      return reply.send({ generated, errors });
+    } finally {
+      client.release();
+    }
+  });
+
+  app.post('/cron/triage', async (request, reply) => {
+    const apiKey = process.env.AI_GATEWAY_API_KEY;
+    if (!apiKey) return reply.status(503).send({ error: 'AI service is not configured' });
+
+    const client = await pool.connect();
+    let processed = 0;
+    const errors: string[] = [];
+
+    try {
+      const { rows: messages } = await client.query(
+        `SELECT id, subject, content, physician_id, patient_id FROM public.portal_messages
+          WHERE sender_type = 'patient' AND triaged_at IS NULL
+          ORDER BY created_at ASC LIMIT 25`,
+      );
+
+      for (const m of messages) {
+        try {
+          await client.query(`SELECT public.log_phi_disclosure($1, $2, $3, $4)`, [
+            m.physician_id,
+            m.patient_id,
+            'ai:cron-triage',
+            JSON.stringify({ provider: `google/gemini-2.5-flash via ${new URL(GATEWAY).host}` }),
+          ]);
+        } catch {
+          errors.push(`msg ${m.id}: disclosure audit failed, skipped`);
+          continue;
+        }
+
+        const resp = await fetch(GATEWAY, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: 'google/gemini-2.5-flash',
+            messages: [
+              {
+                role: 'system',
+                content:
+                  'You are an inbox triage assistant for a clinical practice. Classify the patient portal message and draft a brief professional reply.\n\nCategories: clinical | refill | billing | admin\nUrgency: urgent (red flags, possible emergency) | high (same-day) | normal (1-2 days) | low (informational)',
+              },
+              { role: 'user', content: `Subject: ${m.subject}\n\n${m.content}` },
+            ],
+            tools: [
+              {
+                type: 'function',
+                function: {
+                  name: 'triage',
+                  description: 'Triage a patient message',
+                  parameters: {
+                    type: 'object',
+                    properties: {
+                      category: { type: 'string', enum: ['clinical', 'refill', 'billing', 'admin'] },
+                      urgency: { type: 'string', enum: ['urgent', 'high', 'normal', 'low'] },
+                      suggested_reply: { type: 'string' },
+                    },
+                    required: ['category', 'urgency', 'suggested_reply'],
+                    additionalProperties: false,
+                  },
+                },
+              },
+            ],
+            tool_choice: { type: 'function', function: { name: 'triage' } },
+          }),
+        });
+
+        if (!resp.ok) {
+          errors.push(`msg ${m.id}: ${resp.status}`);
+          continue;
+        }
+
+        const data = (await resp.json()) as any;
+        const args = data.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments;
+        if (!args) {
+          errors.push(`msg ${m.id}: no tool_call`);
+          continue;
+        }
+
+        const parsed = JSON.parse(args);
+        await client.query(
+          `UPDATE public.portal_messages
+              SET category = $1, urgency = $2, suggested_reply = $3, triaged_at = now()
+            WHERE id = $4`,
+          [parsed.category, parsed.urgency, parsed.suggested_reply, m.id],
+        );
+        processed++;
+      }
+
+      request.log.info(`cron-triage: processed ${processed}, errors ${errors.length}`);
+      return reply.send({ processed, errors });
+    } finally {
+      client.release();
+    }
+  });
+}
+
+function secretMatches(provided: string, expected: string): boolean {
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
