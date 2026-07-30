@@ -201,8 +201,12 @@ routes also under `clinical/`, `send-reminder` is `clinical/reminders.ts`,
   via real generated TOTP codes, account deletion cascading correctly, cron
   routes rejecting missing/wrong `X-Cron-Secret` and failing closed without
   `AI_GATEWAY_API_KEY`, and unexposed/nonexistent tables both returning an
-  identical 403. Three real, load-bearing bugs were found this way — none of
-  them caught by `tsc` or by code review alone:
+  identical 403. A second pass then drove the actual frontend, in a real
+  Chromium session, against the booted server — not curl — plus two server
+  processes against one database, an actual `pg_dump`/restore/drop-the-sync-
+  trigger cutover rehearsal, a mocked AI gateway, and fake-credential S3
+  presigning. Six real, load-bearing bugs were found this way in total — none
+  of them caught by `tsc` or by code review alone:
   1. `login_attempts`/`refresh_tokens`/`one_time_tokens` had RLS enabled with
      no policies at all, assuming a `BYPASSRLS` connecting role that
      `ENFORCE_DATABASE_RLS=true` deliberately doesn't use — fixed by
@@ -221,9 +225,48 @@ routes also under `clinical/`, `send-reminder` is `clinical/reminders.ts`,
      at all, silently breaking 2FA (`profiles.two_factor_secret` had nowhere to
      be written) and anything else keyed on `profiles`. Fixed by inserting the
      profile row directly in both `register()` and `upsertOAuthUser()`.
+  4. **`authz/policies.ts` only registered 23 of the 79 tables the frontend
+     actually queries via `.from()`** — every other table (chat, tasks,
+     clinical alerts, templates, billing/claims, RPM, practices, and more)
+     403'd with "No such resource" the instant a real browser session tried
+     to use them. This is the single largest gap found in the whole
+     migration and was only visible by actually clicking through the UI — a
+     curl test against `patients` (one of the 23 already-registered tables)
+     would never surface it. All 62 missing tables are now ported from the
+     live `pg_policies` state, and `policies.test.ts` gained a coverage test
+     that scans `src/` for every `.from()` call and fails if one isn't
+     registered.
+  5. Repeated query keys — `?date=gte.X&date=lt.Y`, PostgREST's own shape for
+     a range filter and used throughout the app's date-range queries — 400'd
+     outright. Fastify parses a repeated key as an array; `filterClauses`/
+     `parseFilter` only handled a single string. Fixed to AND every
+     repetition on the same column.
+  6. **Refresh-token reuse detection and failed-login audit logging were both
+     silently inert.** `login()` and `refresh()` each ran a side effect
+     (`recordAttempt()`; the family-wide revocation on detected reuse) and
+     then threw *inside the same `withoutActor()` transaction* to report the
+     failure — but `withoutActor()` rolls back the whole transaction on any
+     thrown error, undoing the side effect the instant it ran. A failed
+     login left no row in `login_attempts` at all; replaying an
+     already-used refresh token correctly failed, but the legitimate,
+     still-current token in the same family kept working afterward — the
+     documented "reuse revokes the family" property was dead code. This is
+     arguably the most serious of the six: it silently defeated a named
+     security control. Found by running two server processes against the
+     same database and checking what actually got written to the database
+     after a replay — reading the code in isolation, it looks correct. Fixed
+     by having the transaction return a result instead of throwing, so it
+     always commits; the throw now happens after, outside the transaction.
 
-  Still not exercisable in this environment: real Google OAuth credentials,
-  a real outbound-mail domain, and a second server process (so realtime
-  fan-out and refresh-token-family reuse-across-instances remain unverified
-  under concurrency). Treat those as the remaining gap before production
+  The emailed verify/reset/magic-link links were also found to be dead —
+  GoTrue used to resolve these itself and redirect back with a session
+  already established, so nothing in the frontend had ever been wired up to
+  read the `token` query param and call the corresponding endpoint. Fixed in
+  `src/pages/Auth.tsx`.
+
+  Still not exercisable in this environment: an actual GoTrue-produced
+  bcrypt hash (an independent implementation at the same cost/prefix now
+  verifies correctly, which is real but different evidence), a real Google
+  OAuth consent-screen round trip, a real outbound-mail domain, and a real
+  AI provider credential. Treat those as the remaining gap before production
   cutover, not "untested end to end."

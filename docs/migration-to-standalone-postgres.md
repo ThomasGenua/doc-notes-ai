@@ -172,25 +172,96 @@ migrations assume exist, plus all of this project's own authored migrations —
   re-verified live afterward — identity resolves, lab-release gating still
   hides an unreleased result and shows a released one.
 - **The real Fastify server, booted against that database and hit with real
-  HTTP requests**: registration → email confirmation (via SQL, standing in
-  for clicking an emailed link) → login → an authenticated `/data/patients`
-  insert and read → a second physician's login proving cross-tenant isolation
-  holds through the actual API, not just at the database → 2FA
-  setup/verify-setup/status with real generated TOTP codes → account deletion
-  cascading correctly → cron routes 403ing on a missing/wrong
-  `X-Cron-Secret` and 503ing without `AI_GATEWAY_API_KEY` → unexposed and
-  nonexistent tables both returning an identical 403 (no existence oracle).
-  Three genuine, load-bearing bugs surfaced this way and are now fixed — see
-  `server/README.md`'s "known limits" section for the detail on each:
-  RLS-enabled-with-no-policy session tables, a shared non-`BYPASSRLS`
-  connection pool for actor-less operations, and a missing `public.profiles`
-  row for every server-created user (the trigger that used to create it lived
-  on `auth.users`, which this server never writes to).
+  HTTP requests**: registration → email confirmation → login → an
+  authenticated `/data/patients` insert and read → a second physician's login
+  proving cross-tenant isolation holds through the actual API, not just at
+  the database → 2FA setup/verify-setup/status with real generated TOTP
+  codes → account deletion cascading correctly → cron routes 403ing on a
+  missing/wrong `X-Cron-Secret` and 503ing without `AI_GATEWAY_API_KEY` →
+  unexposed and nonexistent tables both returning an identical 403 (no
+  existence oracle).
+- **The actual frontend, in a real Chromium session (Playwright), against
+  the booted server** — not curl, not `tsc`. `VITE_USE_API_SERVER=true`,
+  signup → clicking the real emailed verify link → login → the live EHR
+  dashboard rendering. This is what found the single largest gap of the
+  whole migration: **62 of the 79 tables the frontend actually queries via
+  `.from()` were missing from `authz/policies.ts`**, so nearly the entire
+  app 403'd under the standalone server despite the data layer being
+  described as complete. Every one of the 62 is now ported from the live
+  `pg_policies` state (not re-derived from migration diffs) and a coverage
+  test (`policies.test.ts`) now scans `src/` for every `.from()` call and
+  fails if one isn't registered, so this can't silently recur.
+- **The emailed verify/reset/magic-link links were never actually consumed
+  by the frontend at all** — GoTrue used to resolve these itself and
+  redirect back with a session already established; the standalone server
+  has no such redirect step, and nothing had been wired up to read the
+  `token` query param and call the corresponding endpoint. Found the same
+  way — clicking the real link in a real browser — and fixed in `Auth.tsx`.
+- **Repeated query keys 400'd** — `?date=gte.X&date=lt.Y`, PostgREST's own
+  shape for a range filter and used throughout the app's date-range queries.
+  Fastify parses a repeated key as an array; `filterClauses`/`parseFilter`
+  only handled a single string, so every such request failed outright with
+  a 400 the moment a real date-range query came from the real UI. Fixed to
+  AND every repetition on the same column instead of only handling a single
+  value.
+- **Refresh-token reuse detection and failed-login audit logging were both
+  silently inert** — the single most serious finding. `login()` and
+  `refresh()` each ran a side effect (`recordAttempt()`; the family-wide
+  revocation on detected reuse) and then *threw inside the same
+  `withoutActor()` transaction* to report the failure — but `withoutActor()`
+  rolls back the whole transaction on any thrown error, undoing the side
+  effect the instant it ran. A failed login left no row in `login_attempts`
+  at all; replaying an already-used refresh token correctly failed, but the
+  legitimate, still-current token in the same family kept working
+  afterward — the documented "reuse revokes the family" property was dead
+  code. Found by running two server processes against one database and
+  checking what the database actually recorded after a replay, not by
+  reading the code, which reads as correct in isolation. Fixed by having the
+  transaction return a result instead of throwing, so it always commits; the
+  throw now happens after, outside the transaction.
+- **Two real server processes against one database**: refresh-token reuse
+  detected on instance A now correctly revokes a token subsequently presented
+  to instance B (proving the fix is real, not an artifact of one process's
+  in-memory state), and a realtime NOTIFY triggered by a write on instance B
+  is correctly relayed to a WebSocket client connected to instance A — proving
+  Postgres LISTEN/NOTIFY fan-out is genuinely database-wide, not per-process.
+- **A realtime WebSocket, for real**: connect, subscribe, `INSERT` a row
+  through the real REST API, receive the `postgres_changes` push over the
+  actual socket — the full round trip, not just the trigger or just the
+  listener in isolation.
+- **The Phase 4 cutover mechanics themselves, rehearsed**: `pg_dump`/restore
+  into a fresh database (row counts and the audit hash chain — verified by
+  walking the actual hash pointers, not by sorting on `created_at`, which
+  ties under concurrent writes — both intact), then the `sync_auth_users`
+  trigger actually dropped. Confirmed afterward: an existing (pre-cutover)
+  user still logs in; a brand-new user registered *after* the trigger drop
+  has zero corresponding `auth.users` row and still resolves correctly
+  through the portal-identity path end to end, including through the real
+  `/data/:table` API.
+- **The AI proxy against a mocked gateway**: real HTTP round trip through
+  `/ai/:function` for a plain-content route, a JSON-mode route, and the
+  streaming-passthrough route, plus the disclosure-audit row confirmed in
+  `audit_logs` for each, plus the 429/402 upstream-error passthroughs. Not
+  the real Gemini/Lovable gateway (no credentials here), but the server's own
+  request/response handling is now exercised, not just read.
+- **S3 presigned URL generation** — this needed no real AWS account: SigV4
+  presigning is a local computation, not a network call, so it was exercised
+  with fake credentials. Confirmed: a correctly-structured, correctly-scoped
+  presigned URL for an owned key; 403 on an unowned patient, an unowned key,
+  and a path-traversal attempt.
+- **A cross-implementation bcrypt check**: generated a real `$2a$10$` hash
+  with Python's `bcrypt` (an independent C binding, not `bcryptjs`) and
+  confirmed the server's `verifyPassword()` accepts it. Real evidence of
+  spec-level cross-implementation compatibility — not the same as testing an
+  actual GoTrue-produced hash (see "still not exercisable" below), but a
+  meaningfully stronger signal than "the code looks right."
 
 **Still not exercisable in this environment**, and not to be assumed working
-until they are: real Google OAuth credentials, a warmed outbound-mail sending
-domain, and a second server process — so refresh-token reuse-detection across
-instances and realtime NOTIFY fan-out under concurrency remain unverified.
+until they are: an actual GoTrue-produced bcrypt hash (needs real production
+database access, not just an independent implementation at the same cost/
+prefix), real Google OAuth credentials (only the code path, not an actual
+consent-screen round trip, has been exercised), a warmed outbound-mail
+sending domain, and a real AI provider credential.
 
 ## Open decision: keep RLS underneath?
 
@@ -212,9 +283,10 @@ existed, and the only place it needed fixing. Recommend keeping it on.
 
 | Risk | Mitigation |
 |---|---|
-| Password hashes don't verify | Test against a real GoTrue hash before anything else — `server/README.md`'s "Do this first". Still not done against a *real* GoTrue hash (only the gating test's structure was verified, via its correct skip behavior without one) — a real hash from the production `auth.users` table is the one input this environment cannot fabricate |
+| Password hashes don't verify | Test against a real GoTrue hash before anything else — `server/README.md`'s "Do this first". A hash from an independent bcrypt implementation (Python's `bcrypt`, not `bcryptjs`) at the same `$2a$10$` cost/prefix now verifies correctly — real cross-implementation evidence, but still not the same as a hash GoTrue itself produced. A real hash from the production `auth.users` table is the one input this environment cannot fabricate |
+| The data API only covers a fraction of the tables the app queries | `authz/policies.ts` described itself as covering "the 351 RLS policies" but only had entries for 23 of the 79 tables `.from()` is actually called on — every other table 403'd. Found by clicking through the real frontend in a real browser, not by review (a curl-level test against `patients`, one of the 23, would never have surfaced it). All 62 missing tables now ported from the live `pg_policies` state; a coverage test scans `src/` for every `.from()` call and fails if one is unregistered, so this can't silently recur |
 | A policy is mistranslated into app code | Ported mechanically from SQL in `authz/policies.ts`; `authz/policies.test.ts` asserts deny-by-default, no interpolation, and the lab-release/portal-identity rules specifically. **Now also verified against real RLS behavior** — see "Verified live": cross-tenant isolation confirmed live both directly against Postgres and through the booted API server |
-| Refresh token theft | Rotation with reuse detection, family invalidation — implemented in `auth/service.ts`; reuse-across-server-instances not yet exercised (needs a second process, not available in this environment) |
+| Refresh token theft | Rotation with reuse detection, family invalidation — implemented in `auth/service.ts`. Was silently inert: the revocation ran inside a transaction that then threw to report the rejection, and `withoutActor()` rolls back the whole transaction on any thrown error, undoing the revocation the instant it happened. Found and fixed by running two real server processes and replaying a stale token across them — see "Verified live" |
 | Audit chain breaks in transit | Verify `AuditIntegrityBadge` passes post-restore; chain is per-physician. Trigger firing and chain correctness now confirmed live on a real INSERT — see "Verified live" |
 | OAuth regression | Reimplemented directly against Google (`auth/oauth.ts`) rather than through GoTrue or Lovable's SDK — still untested without real Google credentials |
 | Email deliverability | Verification, reset and magic-link mail now goes through Resend (`email/mailer.ts`) with plaintext templates — still needs a warmed sending domain and SPF/DKIM/DMARC before cutover, or resets land in spam |
