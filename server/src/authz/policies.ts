@@ -2,12 +2,20 @@ import type { Actor } from '../db.js';
 import {
   ParamBuilder,
   and,
+  authenticatedOnly,
+  columnIsTrue,
   denyAll,
+  hasRole,
   isOwnPatientSelf,
+  isOwnPortalPhysician,
   isOwnPortalRecord,
+  isPracticeAdminFor,
+  isPracticeMemberFor,
   isReleasedToPatient,
   or,
+  ownedByColumn,
   ownedByPhysician,
+  viaJoin,
   viaPatientOwnership,
   type Scope,
 } from './scopes.js';
@@ -15,6 +23,48 @@ import {
 export type Action = 'select' | 'insert' | 'update' | 'delete';
 
 type TablePolicy = Partial<Record<Action, Scope>>;
+
+// One-off scopes used by exactly one table, kept out of scopes.ts because
+// nothing else composes them.
+
+/** practices.delete: owner only, not admin — narrower than isPracticeAdminFor. */
+const isPracticeOwner: Scope = (alias, actor, p) =>
+  `EXISTS (SELECT 1 FROM public.practice_members pm
+            WHERE pm.practice_id = ${alias}.id
+              AND pm.user_id = ${p.add(actor.userId)}
+              AND pm.role = 'owner'
+              AND pm.is_active = true)`;
+
+/** break_glass_access.insert: physician plus a minimum justification length. */
+const validBreakGlassRequest: Scope = (alias, actor, p) =>
+  `(${ownedByPhysician(alias, actor, p)} AND length(${alias}.reason) >= 10)`;
+
+/**
+ * user_roles.insert: a physician may grant the 'patient' role to someone else,
+ * but never to themselves and never to an account that already holds a staff
+ * role — otherwise role assignment is admin-only (see the plain hasRole('admin')
+ * used for update/delete on this table).
+ */
+const physicianAssignsPatientRole: Scope = (alias, actor, p) =>
+  `(${hasRole('physician')(alias, actor, p)}
+    AND ${alias}.role = ${p.add('patient')}
+    AND ${alias}.user_id <> ${p.add(actor.userId)}
+    AND NOT EXISTS (SELECT 1 FROM public.user_roles ur
+                      WHERE ur.user_id = ${alias}.user_id
+                        AND ur.role = ANY(${p.add(['physician', 'admin', 'nurse', 'medical_assistant', 'front_desk', 'billing'])})))`;
+
+/** patient_feedback: owning physician (via patient or appointment) or any active practice member. */
+const ownsOrPracticeMemberOfFeedback: Scope = or(
+  viaJoin('patients', 'patient_id', 'physician_id'),
+  viaJoin('appointments', 'appointment_id', 'physician_id'),
+  isPracticeMemberFor('practice_id'),
+);
+
+/** consent_forms: owning physician (via patient) or any active practice member. */
+const ownsOrPracticeMemberOfConsent: Scope = or(
+  viaJoin('patients', 'patient_id', 'physician_id'),
+  isPracticeMemberFor('practice_id'),
+);
 
 /**
  * The authorization registry: one entry per table, ported from the RLS policies
@@ -147,6 +197,391 @@ const POLICIES: Record<string, TablePolicy> = {
   audit_logs: {
     select: ownedByPhysician,
     insert: ownedByPhysician,
+  },
+
+  // The 62 tables below were found missing from this registry by actually
+  // clicking through the frontend in a real browser against a booted server —
+  // every one of them 403'd with "No such resource" despite the app querying
+  // them directly. Ported from the live pg_policies state of a database with
+  // the full migration history applied (not re-derived from migration diffs,
+  // which can be superseded by later ALTER/DROP POLICY statements), the same
+  // way the table above this comment already was.
+
+  // --- Simple physician ownership, all four actions --------------------------
+  appointment_waitlist: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  care_gaps: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  care_plans: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  cds_rule_fires: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  chat_conversations: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  claim_payments: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  claim_scrub_results: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  claims: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  clinical_alerts: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  custom_forms: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  disease_flowsheets: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  era_batches: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  fee_schedules: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  fhir_subscriptions: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  incident_reports: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  inventory_items: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  medication_favorites: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  medication_reconciliations: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  message_templates: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  note_templates: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  order_set_fires: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  order_sets: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  patient_insurance: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  patient_risk_scores: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  payers: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  payment_plans: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  prior_authorizations: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  provider_credentials: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  provider_productivity: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  recall_list: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  referrals: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  rpm_enrollments: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  superbills: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  tasks: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+
+  // --- Simple physician ownership, partial action set (no policy = deny) -----
+  fhir_subscription_deliveries: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+  },
+  inventory_transactions: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  pinned_patients: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+
+  // --- Physician OR a named secondary owner -----------------------------------
+  bhm_caseload: {
+    select: or(ownedByPhysician, ownedByColumn('care_manager_id')),
+    insert: ownedByPhysician,
+    update: or(ownedByPhysician, ownedByColumn('care_manager_id')),
+    delete: ownedByPhysician,
+  },
+  psych_consult_reviews: {
+    select: or(ownedByPhysician, ownedByColumn('consultant_id')),
+    insert: ownedByPhysician,
+    update: or(ownedByPhysician, ownedByColumn('consultant_id')),
+    delete: ownedByPhysician,
+  },
+
+  // --- user_id ownership (not physician_id) -----------------------------------
+  ai_outputs: {
+    select: or(ownedByColumn('user_id'), hasRole('admin')),
+    insert: ownedByColumn('user_id'),
+    update: ownedByColumn('user_id'),
+  },
+  evidence_queries: {
+    select: ownedByColumn('user_id'),
+    insert: ownedByColumn('user_id'),
+    delete: ownedByColumn('user_id'),
+  },
+  login_history: {
+    select: ownedByColumn('user_id'),
+    insert: ownedByColumn('user_id'),
+  },
+  onboarding_progress: {
+    select: ownedByColumn('user_id'),
+    insert: ownedByColumn('user_id'),
+    update: ownedByColumn('user_id'),
+    delete: ownedByColumn('user_id'),
+  },
+  // No delete policy: a physician's own row is removed only via account
+  // deletion's server-side cascade (account/delete.ts), never through here.
+  profiles: {
+    select: ownedByColumn('user_id'),
+    insert: ownedByColumn('user_id'),
+    update: ownedByColumn('user_id'),
+  },
+  compliance_records: {
+    select: ownedByColumn('staff_id'),
+    insert: ownedByColumn('staff_id'),
+    update: ownedByColumn('staff_id'),
+    delete: ownedByColumn('staff_id'),
+  },
+  staff_schedules: {
+    select: ownedByColumn('staff_id'),
+    insert: ownedByColumn('staff_id'),
+    update: ownedByColumn('staff_id'),
+    delete: ownedByColumn('staff_id'),
+  },
+
+  // --- Ownership via a join to another owned table ----------------------------
+  chat_messages: {
+    select: viaJoin('chat_conversations', 'conversation_id', 'physician_id'),
+    insert: viaJoin('chat_conversations', 'conversation_id', 'physician_id'),
+  },
+  rpm_alerts: {
+    select: viaJoin('rpm_enrollments', 'enrollment_id', 'physician_id'),
+    insert: viaJoin('rpm_enrollments', 'enrollment_id', 'physician_id'),
+    update: viaJoin('rpm_enrollments', 'enrollment_id', 'physician_id'),
+    delete: viaJoin('rpm_enrollments', 'enrollment_id', 'physician_id'),
+  },
+  rpm_readings: {
+    select: viaJoin('rpm_enrollments', 'enrollment_id', 'physician_id'),
+    insert: viaJoin('rpm_enrollments', 'enrollment_id', 'physician_id'),
+    update: viaJoin('rpm_enrollments', 'enrollment_id', 'physician_id'),
+    delete: viaJoin('rpm_enrollments', 'enrollment_id', 'physician_id'),
+  },
+  audit_log_reviews: {
+    select: and(ownedByColumn('reviewer_id'), viaJoin('audit_logs', 'audit_log_id', 'physician_id')),
+    insert: and(ownedByColumn('reviewer_id'), viaJoin('audit_logs', 'audit_log_id', 'physician_id')),
+    update: and(ownedByColumn('reviewer_id'), viaJoin('audit_logs', 'audit_log_id', 'physician_id')),
+    delete: and(ownedByColumn('reviewer_id'), viaJoin('audit_logs', 'audit_log_id', 'physician_id')),
+  },
+
+  // --- Portal-adjacent -------------------------------------------------------
+  intake_forms: {
+    select: or(ownedByPhysician, and(isOwnPortalPhysician, columnIsTrue('is_active'))),
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  intake_responses: {
+    select: or(isOwnPortalRecord, viaJoin('intake_forms', 'form_id', 'physician_id')),
+    insert: isOwnPortalRecord,
+    update: or(isOwnPortalRecord, viaJoin('intake_forms', 'form_id', 'physician_id')),
+  },
+  patient_feedback: {
+    select: or(ownsOrPracticeMemberOfFeedback, isOwnPortalRecord),
+    insert: or(ownsOrPracticeMemberOfFeedback, isOwnPortalRecord),
+    update: ownsOrPracticeMemberOfFeedback,
+    delete: ownsOrPracticeMemberOfFeedback,
+  },
+  consent_forms: {
+    select: ownsOrPracticeMemberOfConsent,
+    insert: ownsOrPracticeMemberOfConsent,
+    update: ownsOrPracticeMemberOfConsent,
+    delete: ownsOrPracticeMemberOfConsent,
+  },
+  break_glass_access: {
+    select: or(ownedByPhysician, hasRole('admin')),
+    insert: validBreakGlassRequest,
+  },
+
+  // --- Practice / multi-tenant -------------------------------------------------
+  practices: {
+    select: isPracticeMemberFor('id'),
+    insert: authenticatedOnly,
+    update: isPracticeAdminFor('id'),
+    delete: isPracticeOwner,
+  },
+  practice_members: {
+    select: isPracticeMemberFor('practice_id'),
+    insert: or(isPracticeAdminFor('practice_id'), and(ownedByColumn('user_id'), (alias, _actor, p) => `${alias}.role = ${p.add('owner')}`)),
+    update: isPracticeAdminFor('practice_id'),
+    delete: isPracticeAdminFor('practice_id'),
+  },
+  practice_locations: {
+    select: isPracticeMemberFor('practice_id'),
+    insert: isPracticeAdminFor('practice_id'),
+    update: isPracticeAdminFor('practice_id'),
+    delete: isPracticeAdminFor('practice_id'),
+  },
+  provider_messages: {
+    select: isPracticeMemberFor('practice_id'),
+    insert: and(ownedByColumn('sender_id'), isPracticeMemberFor('practice_id')),
+    update: or(ownedByColumn('recipient_id'), ownedByColumn('sender_id')),
+  },
+
+  // --- Public-to-any-authenticated-user reads, admin-only writes --------------
+  community_resources: {
+    select: authenticatedOnly,
+    insert: or(hasRole('admin'), hasRole('physician'), hasRole('nurse'), hasRole('medical_assistant')),
+    update: or(hasRole('admin'), hasRole('physician'), hasRole('nurse'), hasRole('medical_assistant')),
+    delete: or(hasRole('admin'), hasRole('physician'), hasRole('nurse'), hasRole('medical_assistant')),
+  },
+  role_permissions: {
+    select: authenticatedOnly,
+    insert: hasRole('admin'),
+    update: hasRole('admin'),
+    delete: hasRole('admin'),
+  },
+
+  // --- Role assignment: admin-only, plus one narrow physician carve-out -------
+  user_roles: {
+    select: ownedByColumn('user_id'),
+    insert: or(hasRole('admin'), physicianAssignsPatientRole),
+    update: hasRole('admin'),
+    delete: hasRole('admin'),
   },
 };
 

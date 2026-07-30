@@ -8,6 +8,20 @@ import { parseSelect, renderEmbedJoins, renderProjection } from './select.js';
 /** Query params that configure the request rather than filtering rows. */
 const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'or']);
 
+/**
+ * Fastify's querystring parser returns an array when a key repeats — the
+ * normal PostgREST shape for a range filter, e.g.
+ * `?scheduled_at=gte.2024-01-01&scheduled_at=lt.2024-02-01`. Control params
+ * (select, order, ...) are never legitimately repeated, so the first value
+ * wins; filter values are handled separately in filterClauses, which ANDs
+ * every repetition instead of collapsing them.
+ */
+type RawQuery = Record<string, string | string[] | undefined>;
+
+function single(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
 class Forbidden extends Error {
   readonly status = 403;
 }
@@ -17,10 +31,10 @@ export async function dataRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/data/:table', async (request, reply) => {
     const { table } = params(request);
-    const query = request.query as Record<string, string>;
+    const query = request.query as RawQuery;
     const p = new ParamBuilder();
 
-    const parsed = parseSelect(query['select']);
+    const parsed = parseSelect(single(query['select']));
     const projection = renderProjection(parsed, 't');
     const joins = renderEmbedJoins(parsed.embeds, 't', (embedTable, alias) =>
       scopeFor(embedTable, 'select', alias, request.actor, p),
@@ -33,7 +47,8 @@ export async function dataRoutes(app: FastifyInstance): Promise<void> {
 
     let sql = `SELECT ${projection} FROM public.${quoteIdent(table)} t\n${joins}\nWHERE ${where.join(' AND ')}`;
 
-    if (query['order']) sql += renderOrder(parseOrder(query['order']), 't');
+    const order = single(query['order']);
+    if (order) sql += renderOrder(parseOrder(order), 't');
     sql += limitOffset(query, p);
 
     const rows = await withActor(request.actor, async (tx) => {
@@ -46,7 +61,7 @@ export async function dataRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/data/:table', async (request, reply) => {
     const { table } = params(request);
-    const query = request.query as Record<string, string>;
+    const query = request.query as RawQuery;
     const body = request.body;
     const rows = Array.isArray(body) ? body : [body];
     if (rows.length === 0) return reply.send([]);
@@ -58,7 +73,10 @@ export async function dataRoutes(app: FastifyInstance): Promise<void> {
     const prefer = request.headers['prefer'];
     const isUpsert =
       typeof prefer === 'string' && prefer.includes('resolution=merge-duplicates');
-    const onConflict = query['on_conflict']?.split(',').map((c) => c.trim()).filter(Boolean);
+    const onConflict = single(query['on_conflict'])
+      ?.split(',')
+      .map((c) => c.trim())
+      .filter(Boolean);
 
     if (isUpsert && (!onConflict || onConflict.length === 0)) {
       throw new BadRequest('Upsert requires on_conflict');
@@ -89,7 +107,7 @@ export async function dataRoutes(app: FastifyInstance): Promise<void> {
 
   app.patch('/data/:table', async (request, reply) => {
     const { table } = params(request);
-    const query = request.query as Record<string, string>;
+    const query = request.query as RawQuery;
     const patch = request.body as Record<string, unknown>;
     const columns = Object.keys(patch);
     if (columns.length === 0) throw new BadRequest('Empty update');
@@ -141,7 +159,7 @@ export async function dataRoutes(app: FastifyInstance): Promise<void> {
 
   app.delete('/data/:table', async (request, reply) => {
     const { table } = params(request);
-    const query = request.query as Record<string, string>;
+    const query = request.query as RawQuery;
     const p = new ParamBuilder();
 
     const scope = scopeFor(table, 'delete', 't', request.actor, p);
@@ -235,30 +253,32 @@ function params(request: FastifyRequest): { table: string } {
   return { table };
 }
 
-function filterClauses(
-  query: Record<string, string>,
-  alias: string,
-  p: ParamBuilder,
-): string[] {
+function filterClauses(query: RawQuery, alias: string, p: ParamBuilder): string[] {
   const clauses: string[] = [];
 
   for (const [key, value] of Object.entries(query)) {
-    if (RESERVED.has(key)) continue;
-    clauses.push(parseFilter(key, value, alias, p));
+    if (RESERVED.has(key) || value === undefined) continue;
+    // A repeated key (?date=gte.X&date=lt.Y) arrives as an array — PostgREST's
+    // own shape for a range filter, both bounds ANDed on the same column
+    // rather than the later one silently overwriting the earlier one.
+    for (const v of Array.isArray(value) ? value : [value]) {
+      clauses.push(parseFilter(key, v, alias, p));
+    }
   }
 
-  if (query['or']) clauses.push(parseOr(query['or'], alias, p));
+  const or = single(query['or']);
+  if (or) clauses.push(parseOr(or, alias, p));
   return clauses;
 }
 
-function limitOffset(query: Record<string, string>, p: ParamBuilder): string {
+function limitOffset(query: RawQuery, p: ParamBuilder): string {
   // Always bounded. An unpaginated SELECT over a clinical table is a slow query
   // at best and an accidental bulk export at worst.
-  const requested = Number(query['limit'] ?? 1000);
+  const requested = Number(single(query['limit']) ?? 1000);
   const limit = Number.isFinite(requested) ? Math.min(Math.max(requested, 1), 1000) : 1000;
   let sql = ` LIMIT ${p.add(limit)}`;
 
-  const offset = Number(query['offset'] ?? 0);
+  const offset = Number(single(query['offset']) ?? 0);
   if (Number.isFinite(offset) && offset > 0) sql += ` OFFSET ${p.add(Math.floor(offset))}`;
   return sql;
 }
