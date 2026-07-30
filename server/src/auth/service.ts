@@ -54,12 +54,21 @@ interface UserRow {
   user_metadata: Record<string, unknown>;
 }
 
+type Outcome<T> = { ok: true; value: T } | { ok: false; error: AuthError };
+
 export async function login(
   email: string,
   password: string,
   ctx: RequestContext,
 ): Promise<SessionResult> {
-  return withoutActor(async (tx) => {
+  // Returns a result rather than throwing inside the transaction on purpose:
+  // withoutActor() rolls back the WHOLE transaction on a thrown error, which
+  // would silently discard the recordAttempt() call made just beforehand —
+  // every failed-login audit row would be written and then immediately undone
+  // by the very rejection it was meant to record. Reproduced live: a wrong
+  // password produced no row in login_attempts at all. Returning here instead
+  // lets the transaction commit normally; the throw happens after, outside it.
+  const outcome = await withoutActor<Outcome<SessionResult>>(async (tx) => {
     const { rows } = await tx.query<UserRow>(
       `SELECT id, email, encrypted_password, email_confirmed_at, is_active, user_metadata
          FROM public.users WHERE email = $1`,
@@ -72,22 +81,28 @@ export async function login(
       // is not detectable by response latency.
       await burnCycles(password);
       await recordAttempt(tx, email, null, false, 'no_such_user', ctx);
-      throw INVALID_CREDENTIALS();
+      return { ok: false, error: INVALID_CREDENTIALS() };
     }
 
     if (!(await verifyPassword(password, user.encrypted_password))) {
       await recordAttempt(tx, email, user.id, false, 'bad_password', ctx);
-      throw INVALID_CREDENTIALS();
+      return { ok: false, error: INVALID_CREDENTIALS() };
     }
 
     if (!user.is_active) {
       await recordAttempt(tx, email, user.id, false, 'inactive', ctx);
-      throw new AuthError('This account has been deactivated', 403, 'account_inactive');
+      return {
+        ok: false,
+        error: new AuthError('This account has been deactivated', 403, 'account_inactive'),
+      };
     }
 
     if (!user.email_confirmed_at) {
       await recordAttempt(tx, email, user.id, false, 'email_unconfirmed', ctx);
-      throw new AuthError('Please verify your email before signing in', 403, 'email_unconfirmed');
+      return {
+        ok: false,
+        error: new AuthError('Please verify your email before signing in', 403, 'email_unconfirmed'),
+      };
     }
 
     // GoTrue hashed at cost 10; we use 12. The plaintext is in hand exactly
@@ -105,11 +120,17 @@ export async function login(
 
     const actor: Actor = { userId: user.id, email: user.email };
     return {
-      accessToken: await issueAccessToken(actor),
-      refreshToken: await mintRefreshToken(tx, user.id, randomUUID(), ctx),
-      user: { id: user.id, email: user.email, userMetadata: user.user_metadata },
+      ok: true,
+      value: {
+        accessToken: await issueAccessToken(actor),
+        refreshToken: await mintRefreshToken(tx, user.id, randomUUID(), ctx),
+        user: { id: user.id, email: user.email, userMetadata: user.user_metadata },
+      },
     };
   });
+
+  if (!outcome.ok) throw outcome.error;
+  return outcome.value;
 }
 
 interface RefreshRow {
@@ -132,12 +153,22 @@ interface RefreshRow {
  * of the two holds a copy they should not. The whole family is revoked, which
  * signs out the real user. That is the correct trade on a system holding
  * clinical records.
+ *
+ * Returns a result rather than throwing inside the transaction, for the same
+ * reason login() does: withoutActor() rolls back the whole transaction on a
+ * thrown error, which silently undid the revocation UPDATE the instant it ran
+ * — the family-wide revoke that reuse detection exists to perform never
+ * actually persisted, in every case, because the very rejection meant to
+ * follow it discarded it first. Reproduced live with two server processes:
+ * replaying an already-used token correctly failed, but the still-current
+ * token in the same family kept right on working afterward — the "whole
+ * family is revoked" comment above was describing dead code.
  */
 export async function refresh(
   presentedToken: string,
   ctx: RequestContext,
 ): Promise<SessionResult> {
-  return withoutActor(async (tx) => {
+  const outcome = await withoutActor<Outcome<SessionResult>>(async (tx) => {
     const { rows } = await tx.query<RefreshRow>(
       `SELECT rt.id, rt.user_id, rt.family_id, rt.expires_at, rt.used_at, rt.revoked_at,
               u.email, u.user_metadata, u.is_active
@@ -149,7 +180,7 @@ export async function refresh(
     );
     const row = rows[0];
 
-    if (!row) throw INVALID_REFRESH();
+    if (!row) return { ok: false, error: INVALID_REFRESH() };
 
     if (row.used_at) {
       await tx.query(
@@ -161,23 +192,29 @@ export async function refresh(
       console.warn(
         `[auth] refresh token reuse detected for user ${row.user_id}; family ${row.family_id} revoked`,
       );
-      throw INVALID_REFRESH();
+      return { ok: false, error: INVALID_REFRESH() };
     }
 
     if (row.revoked_at || row.expires_at <= new Date() || !row.is_active) {
-      throw INVALID_REFRESH();
+      return { ok: false, error: INVALID_REFRESH() };
     }
 
     await tx.query(`UPDATE public.refresh_tokens SET used_at = now() WHERE id = $1`, [row.id]);
 
     const actor: Actor = { userId: row.user_id, email: row.email };
     return {
-      accessToken: await issueAccessToken(actor),
-      // Same family: this is a rotation, not a new session.
-      refreshToken: await mintRefreshToken(tx, row.user_id, row.family_id, ctx),
-      user: { id: row.user_id, email: row.email, userMetadata: row.user_metadata },
+      ok: true,
+      value: {
+        accessToken: await issueAccessToken(actor),
+        // Same family: this is a rotation, not a new session.
+        refreshToken: await mintRefreshToken(tx, row.user_id, row.family_id, ctx),
+        user: { id: row.user_id, email: row.email, userMetadata: row.user_metadata },
+      },
     };
   });
+
+  if (!outcome.ok) throw outcome.error;
+  return outcome.value;
 }
 
 /**
