@@ -52,6 +52,18 @@ export async function register(
       return { id: randomUUID(), email };
     }
 
+    // The original schema creates this row via handle_new_user(), a trigger
+    // on `AFTER INSERT ON auth.users`. GoTrue is gone and this INSERT targets
+    // public.users directly, so that trigger never fires here — without this,
+    // every user registered through this server has no profile row at all,
+    // silently breaking 2FA and anything else keyed on profiles (found by
+    // actually exercising the 2FA setup flow end to end, not by inspection).
+    await tx.query(
+      `INSERT INTO public.profiles (user_id, full_name) VALUES ($1, $2)
+       ON CONFLICT (user_id) DO NOTHING`,
+      [user.id, (userMetadata as { full_name?: string }).full_name ?? null],
+    );
+
     await issueToken(tx, user.id, 'email_verification', 60 * 24, (token) =>
       send({ to: email, ...templates.verifyEmail(token) }),
     );

@@ -68,9 +68,17 @@ export async function dataRoutes(app: FastifyInstance): Promise<void> {
       const out: unknown[] = [];
       for (const row of rows) {
         out.push(
-          await insertOne(tx, table, row as Record<string, unknown>, request.actor, {
-            onConflict: isUpsert ? onConflict : undefined,
-          }),
+          await insertOne(
+            tx,
+            table,
+            row as Record<string, unknown>,
+            request.actor,
+            // exactOptionalPropertyTypes forbids assigning `undefined` to an
+            // optional property outright — the key must be absent rather
+            // than present-with-undefined-value, hence omitting it instead
+            // of `{ onConflict: isUpsert ? onConflict : undefined }`.
+            isUpsert && onConflict ? { onConflict } : {},
+          ),
         );
       }
       return out;

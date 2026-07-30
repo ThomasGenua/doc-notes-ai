@@ -88,7 +88,22 @@ summary of what landed:
 single-process (no cross-instance fan-out); 2FA backup codes remain plaintext
 (hashing them would invalidate every already-issued code — a deliberate,
 separate decision, not an oversight); `verify-eligibility` was always a mock
-and still is. Full list in `server/README.md`.
+and still is; 2FA itself is a client-side gate rather than a server-enforced
+second factor, matching the original app rather than a regression introduced
+here. Full list in `server/README.md`.
+
+**A second connection pool (`adminPool`) backs the actor-less paths.**
+`withoutActor()` (login, registration, password reset, OAuth) and the
+account-deletion/cron routes need to write and read across rows that no
+`auth.uid()`-scoped RLS policy can admit, because there is no actor yet for
+one to match — `public.users` has no INSERT policy at all, for instance, so a
+fresh registration has nothing else it could legitimately run as. Under
+`ENFORCE_DATABASE_RLS=true`, `db.ts` connects these through a second pool
+backed by `DATABASE_ADMIN_URL` (a genuinely `BYPASSRLS` role), separate from
+the per-request `pool` that `withActor()` uses. This was not part of the
+original design — it was added after live testing against a real
+RLS-enforcing database showed registration and login failing outright without
+it (see "Verified live" below).
 
 ### Phase 3 — Client adapter (done)
 
@@ -121,6 +136,62 @@ runtime.
 4. Drop the `sync_auth_users` trigger; `public.users` becomes authoritative.
 5. Keep Supabase intact and readable for a defined rollback window.
 
+## Verified live
+
+Everything above was reasoned through and reviewed, but reasoning and review
+have a real ceiling — three of the bugs below were found only by actually
+running the code, and none of them were caught by `tsc` or by reading the
+code closely. This section exists so "the plan is sound" isn't confused with
+"the plan was executed."
+
+Done, against a real local Postgres 16 (not Supabase-hosted) with 55 of the
+57 real historical migrations applied on top of a minimal `auth`/`storage`/
+roles scaffold standing in for the parts of the Supabase platform the
+migrations assume exist, plus all of this project's own authored migrations —
+86 tables, 311 live RLS policies in total:
+
+- **`npm install` (real, unproxied registry — not `bun install`, which 403s
+  against this environment's mirror), `npm run typecheck` (clean), `npm test`**
+  (9 pass, 3 skip — the skips are the gating password test correctly refusing
+  to run without a real GoTrue hash to compare against, not a failure).
+- **Cross-tenant RLS isolation, live**: physician A's patient is invisible to
+  physician B when queried through a non-superuser role with
+  `set_config('request.jwt.claims', ...)` set per-transaction, exactly as
+  `withActor()` does it.
+- **The audit trigger fires automatically** and produces a correctly
+  hash-chained row on a real INSERT — not just reviewed as SQL.
+- **The SDOH cross-tenant leak fix is live**: no `USING (true)` policy remains
+  on any of the three affected tables.
+- **A real forward-compatibility bug**, found by simulating the
+  post-cutover data state rather than by reading the function: inserting a
+  user into `public.users` with no corresponding `auth.users` row (as happens
+  for every user created after cutover, once the sync trigger is dropped)
+  made `private.current_portal_patient_id()` return NULL, because it read
+  `auth.users` for the caller's email instead of `public.users`. Fixed by
+  `supabase/migrations/20260730080000_portal-identity-reads-public-users.sql`;
+  re-verified live afterward — identity resolves, lab-release gating still
+  hides an unreleased result and shows a released one.
+- **The real Fastify server, booted against that database and hit with real
+  HTTP requests**: registration → email confirmation (via SQL, standing in
+  for clicking an emailed link) → login → an authenticated `/data/patients`
+  insert and read → a second physician's login proving cross-tenant isolation
+  holds through the actual API, not just at the database → 2FA
+  setup/verify-setup/status with real generated TOTP codes → account deletion
+  cascading correctly → cron routes 403ing on a missing/wrong
+  `X-Cron-Secret` and 503ing without `AI_GATEWAY_API_KEY` → unexposed and
+  nonexistent tables both returning an identical 403 (no existence oracle).
+  Three genuine, load-bearing bugs surfaced this way and are now fixed — see
+  `server/README.md`'s "known limits" section for the detail on each:
+  RLS-enabled-with-no-policy session tables, a shared non-`BYPASSRLS`
+  connection pool for actor-less operations, and a missing `public.profiles`
+  row for every server-created user (the trigger that used to create it lived
+  on `auth.users`, which this server never writes to).
+
+**Still not exercisable in this environment**, and not to be assumed working
+until they are: real Google OAuth credentials, a warmed outbound-mail sending
+domain, and a second server process — so refresh-token reuse-detection across
+instances and realtime NOTIFY fan-out under concurrency remain unverified.
+
 ## Open decision: keep RLS underneath?
 
 Application-layer authorization is the plan. Whether RLS stays enforced beneath
@@ -141,14 +212,16 @@ existed, and the only place it needed fixing. Recommend keeping it on.
 
 | Risk | Mitigation |
 |---|---|
-| Password hashes don't verify | Test against a real GoTrue hash before anything else — `server/README.md`'s "Do this first" |
-| A policy is mistranslated into app code | Ported mechanically from SQL in `authz/policies.ts`; `authz/policies.test.ts` asserts deny-by-default, no interpolation, and the lab-release/portal-identity rules specifically — still needs testing against real RLS behavior, which this environment cannot run |
-| Refresh token theft | Rotation with reuse detection, family invalidation — implemented in `auth/service.ts` |
-| Audit chain breaks in transit | Verify `AuditIntegrityBadge` passes post-restore; chain is per-physician |
-| OAuth regression | Reimplemented directly against Google (`auth/oauth.ts`) rather than through GoTrue or Lovable's SDK — untested without real Google credentials |
+| Password hashes don't verify | Test against a real GoTrue hash before anything else — `server/README.md`'s "Do this first". Still not done against a *real* GoTrue hash (only the gating test's structure was verified, via its correct skip behavior without one) — a real hash from the production `auth.users` table is the one input this environment cannot fabricate |
+| A policy is mistranslated into app code | Ported mechanically from SQL in `authz/policies.ts`; `authz/policies.test.ts` asserts deny-by-default, no interpolation, and the lab-release/portal-identity rules specifically. **Now also verified against real RLS behavior** — see "Verified live": cross-tenant isolation confirmed live both directly against Postgres and through the booted API server |
+| Refresh token theft | Rotation with reuse detection, family invalidation — implemented in `auth/service.ts`; reuse-across-server-instances not yet exercised (needs a second process, not available in this environment) |
+| Audit chain breaks in transit | Verify `AuditIntegrityBadge` passes post-restore; chain is per-physician. Trigger firing and chain correctness now confirmed live on a real INSERT — see "Verified live" |
+| OAuth regression | Reimplemented directly against Google (`auth/oauth.ts`) rather than through GoTrue or Lovable's SDK — still untested without real Google credentials |
 | Email deliverability | Verification, reset and magic-link mail now goes through Resend (`email/mailer.ts`) with plaintext templates — still needs a warmed sending domain and SPF/DKIM/DMARC before cutover, or resets land in spam |
 | Data residency | Whatever hosts the new Postgres must stay in Canada — the privacy policy commits to `ca-central-1` |
 | A shared transaction silently swallows partial batch work | A single failed statement aborts the rest of a Postgres transaction, and committing an aborted one rolls back instead of raising — found and fixed in `account/delete.ts` (SAVEPOINTs per table) and `clinical/triage-message.ts` (one transaction per message instead of one for the whole batch) during review. Any new loop that shares a `withActor()` transaction across independent, continue-on-failure items needs the same scrutiny |
+| Actor-less operations share the wrong connection role | `withoutActor()`, `account/delete.ts`, and `cron/routes.ts` used the same non-`BYPASSRLS` pool as per-user requests, so registration and cron/account-deletion were broken outright under `ENFORCE_DATABASE_RLS=true` — found by booting the real server, not by review. Fixed with a separate `adminPool`/`DATABASE_ADMIN_URL` — see the note above the "Risk register" heading |
+| A trigger on `auth.users` has no server-side equivalent | `handle_new_user()` (creates `public.profiles` on signup) fires on `auth.users`, which this server never inserts into — every server-created user had no profile row, silently breaking 2FA. Fixed by inserting the profile row directly in `register()` and `upsertOAuthUser()`. Worth grepping the full migration history for any other `AFTER INSERT ON auth.users`/`AFTER INSERT ON auth.identities` trigger before cutover — this was the only one found, but it was found by exercising 2FA end to end, not by that grep |
 
 ## Things that port unchanged
 

@@ -1,18 +1,25 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { pool } from '../db.js';
+import { adminPool } from '../db.js';
 
 const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
 
 /**
  * Scheduled equivalents of cron-briefs and cron-triage. Neither runs as a
- * particular user — they read across every physician's data with a full pool
- * connection, no withActor()/RLS scoping — so they cannot be protected by the
- * bearer-token auth hook every other route uses. A shared secret is the
- * control instead, exactly as the edge function version was hardened to
- * require: platform JWT verification alone only proves the caller holds *a*
- * valid token, not that it is the scheduler, and both functions process PHI
- * across every practice on the system.
+ * particular user — they read across every physician's data on adminPool, no
+ * withActor()/RLS scoping — so they cannot be protected by the bearer-token
+ * auth hook every other route uses. A shared secret is the control instead,
+ * exactly as the edge function version was hardened to require: platform JWT
+ * verification alone only proves the caller holds *a* valid token, not that
+ * it is the scheduler, and both functions process PHI across every practice
+ * on the system.
+ *
+ * Using adminPool here is load-bearing, not incidental: under
+ * ENFORCE_DATABASE_RLS=true these queries have no actor to set
+ * request.jwt.claims from, so on the ordinary `pool` role auth.uid() would be
+ * NULL and every RLS-scoped SELECT/UPDATE would silently affect zero rows —
+ * no error, just a cron job that quietly stops doing anything. That is a
+ * worse failure mode than the outright denial adminPool avoids.
  *
  * Point your scheduler (cron, a managed scheduled-task service, etc.) at
  * these with the X-Cron-Secret header set to CRON_SECRET. Unset the secret
@@ -33,7 +40,7 @@ export async function cronRoutes(app: FastifyInstance): Promise<void> {
     const apiKey = process.env.AI_GATEWAY_API_KEY;
     if (!apiKey) return reply.status(503).send({ error: 'AI service is not configured' });
 
-    const client = await pool.connect();
+    const client = await adminPool.connect();
     let generated = 0;
     const errors: string[] = [];
 
@@ -178,7 +185,7 @@ export async function cronRoutes(app: FastifyInstance): Promise<void> {
     const apiKey = process.env.AI_GATEWAY_API_KEY;
     if (!apiKey) return reply.status(503).send({ error: 'AI service is not configured' });
 
-    const client = await pool.connect();
+    const client = await adminPool.connect();
     let processed = 0;
     const errors: string[] = [];
 

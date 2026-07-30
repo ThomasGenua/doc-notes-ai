@@ -8,6 +8,17 @@ import { z } from 'zod';
  */
 const schema = z.object({
   DATABASE_URL: z.string().min(1),
+  // Connection string for a genuinely BYPASSRLS (or superuser) role, used only
+  // for the handful of operations that have no per-user actor to scope by:
+  // login/registration/password-reset/OAuth (before any session exists) and
+  // scheduled/account-deletion jobs that by design span every physician's
+  // data. Defaults to DATABASE_URL for simple single-role deployments where
+  // ENFORCE_DATABASE_RLS=false or the one configured role already has
+  // BYPASSRLS; set it separately whenever the primary DATABASE_URL role does
+  // not have BYPASSRLS. See db.ts's withoutActor() for why this cannot
+  // reasonably be a request.jwt.claims trick instead — auth.uid() is NULL
+  // throughout these code paths regardless of what claims are set.
+  DATABASE_ADMIN_URL: z.string().min(1).optional(),
   JWT_SIGNING_KEY: z
     .string()
     .min(32, 'JWT_SIGNING_KEY must be at least 32 bytes of entropy'),

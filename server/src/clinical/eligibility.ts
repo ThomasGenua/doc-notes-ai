@@ -81,28 +81,37 @@ export async function eligibilityRoutes(app: FastifyInstance): Promise<void> {
         .send({ success: false, status: 'unknown', error: 'Payer ID and Member ID are required' });
     }
 
+    const FALLBACK: Partial<EligibilityResponse> = {
+      status: 'active',
+      planName: 'Standard Health Plan',
+      copay: { office: 25, specialist: 40, urgent: 75, er: 250 },
+      deductible: { individual: 1500, family: 3000, remaining: 1000 },
+      outOfPocketMax: { individual: 6000, family: 12000, remaining: 5000 },
+      coinsurance: 20,
+      priorAuthRequired: false,
+    };
+
     const payerKey = Object.keys(MOCK_RESPONSES).find((key) =>
       body.payerId.toUpperCase().includes(key),
     );
-    const mock = payerKey
-      ? MOCK_RESPONSES[payerKey]
-      : ({
-          status: 'active',
-          planName: 'Standard Health Plan',
-          copay: { office: 25, specialist: 40, urgent: 75, er: 250 },
-          deductible: { individual: 1500, family: 3000, remaining: 1000 },
-          outOfPocketMax: { individual: 6000, family: 12000, remaining: 5000 },
-          coinsurance: 20,
-          priorAuthRequired: false,
-        } satisfies Partial<EligibilityResponse>);
+    // payerKey, once found, is guaranteed present in MOCK_RESPONSES — it came
+    // from Object.keys() of that same object — but noUncheckedIndexedAccess
+    // can't see that correlation, hence the fallback rather than a bare `!`.
+    const mock = (payerKey ? MOCK_RESPONSES[payerKey] : undefined) ?? FALLBACK;
 
+    // The always-required fields are spread LAST and set concretely, not
+    // merged from `mock`. Spreading `...mock` after them would type as
+    // `string | undefined` for anything mock's Partial<> type marks
+    // optional — even fields no actual mock entry sets, like effectiveDate —
+    // because TypeScript widens by declared type, not by which literals are
+    // reachable at runtime.
     return reply.send({
+      ...mock,
       success: true,
       status: mock.status ?? 'active',
       memberId: body.memberId,
       groupNumber: `GRP${Math.random().toString(36).slice(2, 9).toUpperCase()}`,
-      effectiveDate: new Date(Date.now() - 365 * 86_400_000).toISOString().split('T')[0],
-      ...mock,
+      effectiveDate: new Date(Date.now() - 365 * 86_400_000).toISOString().split('T')[0]!,
     } satisfies EligibilityResponse);
   });
 }

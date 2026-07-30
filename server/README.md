@@ -31,18 +31,33 @@ npm install
 npm run dev
 ```
 
+If `ENFORCE_DATABASE_RLS=true` (the recommended default) and `DATABASE_URL`'s
+role is not itself `BYPASSRLS`, also set `DATABASE_ADMIN_URL` to a connection
+string for a role that is. Login, registration, password reset, OAuth, account
+deletion, and the cron routes all run with no per-user actor to scope RLS by
+and need that elevated connection — see `db.ts`'s `withoutActor()` and
+`adminPool`. Skipping this is not a soft degradation: registration fails
+outright with "new row violates row-level security policy for table users",
+confirmed by actually booting the server against a real RLS-enforcing
+database.
+
 Apply migrations in order:
 
 1. `supabase/migrations/20260729120000_*` — creates `public.users` (run first, on Supabase, app still live)
 2. `server/migrations/0002_auth_server_tables.sql` — refresh tokens, one-time tokens, login attempts
 3. `server/migrations/0003_realtime_notify_triggers.sql` — NOTIFY triggers backing the realtime subsystem
+4. `server/migrations/0004_fix_auth_table_rls.sql` — disables RLS on the three
+   tables in step 2 (they're never reached via `/data/:table`, and no
+   `auth.uid()`-based policy on them could ever be meaningful — see that
+   file's own comment for why enabling RLS on them in the first place was a
+   bug, found by actually hitting `/auth/register` on a live server)
 
 ## Layout
 
 ```
 src/
   config.ts           env validation; throws on boot rather than at first use
-  db.ts               pool, withActor() / withoutActor()
+  db.ts               pool + adminPool, withActor() / withoutActor()
   app.ts              Fastify wiring, auth hook, error handler
   auth/
     password.ts       bcrypt, GoTrue-compatible
@@ -80,6 +95,7 @@ src/
 migrations/
   0002_auth_server_tables.sql
   0003_realtime_notify_triggers.sql
+  0004_fix_auth_table_rls.sql
 ```
 
 The frontend switches over with `VITE_USE_API_SERVER=true` and
@@ -164,8 +180,50 @@ routes also under `clinical/`, `send-reminder` is `clinical/reminders.ts`,
   but each is a separate call site — if a future AI feature is added outside
   `ai/registry.ts`, it must reproduce this by hand, since there is no single
   chokepoint enforcing it structurally.
-- **Nothing here has been executed.** It was written in an environment with no
-  package registry, so it has never been installed, type-checked, or run.
-  Before trusting any of it: `npm install`, `npm run typecheck`, the gating
-  password test, then exercise each route against a real (non-production)
-  database.
+- **2FA is a client-side gate, not a server-side second factor** — matching
+  the original app exactly. `login()` issues a full session regardless of
+  `profiles.two_factor_enabled`; the frontend (`Auth.tsx`) separately checks
+  that flag after signing in and blocks its own UI behind a verify screen
+  until `POST /auth/2fa {action: 'verify'}` succeeds. A captured access token
+  or a client that skips that check bypasses 2FA entirely — true of the
+  Supabase original too, not a regression introduced here. Making 2FA an
+  actual server-side gate (refusing to issue a full-scope session until the
+  code is verified) would be a real security improvement but is a product
+  decision beyond what this migration set out to change.
+- **This has now actually been run**, not just written and type-checked:
+  dependencies installed, `npm run typecheck` and `npm test` both pass, and
+  the full stack was exercised against a real local Postgres 16 instance with
+  the real (55-of-57) Supabase migration history applied on top of a minimal
+  `auth`/`storage`/roles scaffold. Verified live, over real HTTP against a
+  booted server: registration → email confirmation → login → an authenticated
+  `/data/patients` insert and read, cross-tenant isolation (a second physician
+  sees zero of the first physician's patients), 2FA setup/verify-setup/status
+  via real generated TOTP codes, account deletion cascading correctly, cron
+  routes rejecting missing/wrong `X-Cron-Secret` and failing closed without
+  `AI_GATEWAY_API_KEY`, and unexposed/nonexistent tables both returning an
+  identical 403. Three real, load-bearing bugs were found this way — none of
+  them caught by `tsc` or by code review alone:
+  1. `login_attempts`/`refresh_tokens`/`one_time_tokens` had RLS enabled with
+     no policies at all, assuming a `BYPASSRLS` connecting role that
+     `ENFORCE_DATABASE_RLS=true` deliberately doesn't use — fixed by
+     `migrations/0004_fix_auth_table_rls.sql`.
+  2. `withoutActor()`, `account/delete.ts`, and `cron/routes.ts` all shared the
+     same non-`BYPASSRLS` pool as the per-user `withActor()` path, so
+     registration (`public.users` has no INSERT policy — nothing else could
+     legitimately run as) and cron/account-deletion (silent zero-row no-ops
+     under RLS, not an error) were all broken under the recommended config —
+     fixed by splitting off `adminPool` in `db.ts`, backed by
+     `DATABASE_ADMIN_URL`.
+  3. `handle_new_user()` — the trigger that creates each user's `public.profiles`
+     row — fires on `INSERT INTO auth.users`, which nothing in this server ever
+     does (`registration.ts` and `oauth.ts` both insert into `public.users`
+     directly). Every user created through the new server had no profile row
+     at all, silently breaking 2FA (`profiles.two_factor_secret` had nowhere to
+     be written) and anything else keyed on `profiles`. Fixed by inserting the
+     profile row directly in both `register()` and `upsertOAuthUser()`.
+
+  Still not exercisable in this environment: real Google OAuth credentials,
+  a real outbound-mail domain, and a second server process (so realtime
+  fan-out and refresh-token-family reuse-across-instances remain unverified
+  under concurrency). Treat those as the remaining gap before production
+  cutover, not "untested end to end."

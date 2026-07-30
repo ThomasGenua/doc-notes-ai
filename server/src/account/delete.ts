@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { pool } from '../db.js';
+import { adminPool } from '../db.js';
 
 /**
  * Ported from delete-account/index.ts, including its ordering (children
@@ -12,12 +12,12 @@ import { pool } from '../db.js';
  * deleted with the account. It has no foreign key to public.users (see
  * audit_phi_change() in the audit migration), so it survives this regardless.
  *
- * This still runs with elevated privileges (withoutActor, i.e. no RLS scoping
- * applied), because a physician deleting their account must be able to remove
- * every row across every one of these tables, which their own scoped access
- * already permits by ownership — the elevation here is about bypassing the
- * per-request actor plumbing, not about granting access beyond their own data,
- * since every DELETE below is still filtered to their own user id.
+ * This still runs on adminPool (no RLS scoping applied), because a physician
+ * deleting their account must be able to remove every row across every one
+ * of these tables, which their own scoped access already permits by
+ * ownership — the elevation here is about bypassing the per-request actor
+ * plumbing, not about granting access beyond their own data, since every
+ * DELETE below is still filtered to their own user id.
  */
 const TABLES_TO_CLEAN = [
   'portal_messages',
@@ -48,7 +48,7 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
     const userId = request.actor.userId;
     request.log.info(`Processing account deletion for user: ${userId}`);
 
-    const client = await pool.connect();
+    const client = await adminPool.connect();
     try {
       await client.query('BEGIN');
 
