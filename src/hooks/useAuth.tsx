@@ -80,8 +80,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signOut = async () => {
-    await supabase.auth.signOut();
+    // Demo mode injects a synthetic user, so it must be cleared too or the
+    // app keeps treating the visitor as signed in after logout.
+    try { localStorage.removeItem('demo_mode'); } catch { /* ignore */ }
+    try {
+      await supabase.auth.signOut();
+    } catch {
+      // Already-invalid session: fall through and clear local state anyway.
+    }
+    setSession(null);
+    setUser(null);
+    // Hard navigation guarantees every cached view/provider resets.
+    window.location.href = '/auth';
   };
+
 
   return (
     <AuthContext.Provider value={{ user, session, loading, signUp, signIn, signOut }}>
