@@ -321,7 +321,6 @@ export type Database = {
       audit_logs: {
         Row: {
           action: string
-          actor_id: string | null
           created_at: string
           id: string
           new_values: Json | null
@@ -336,7 +335,6 @@ export type Database = {
         }
         Insert: {
           action: string
-          actor_id?: string | null
           created_at?: string
           id?: string
           new_values?: Json | null
@@ -351,7 +349,6 @@ export type Database = {
         }
         Update: {
           action?: string
-          actor_id?: string | null
           created_at?: string
           id?: string
           new_values?: Json | null
@@ -1902,8 +1899,6 @@ export type Database = {
           physician_id: string
           physician_notes: string | null
           reference_range: string | null
-          released_at: string | null
-          released_to_patient: boolean
           test_category: string | null
           test_date: string
           test_name: string
@@ -1920,8 +1915,6 @@ export type Database = {
           physician_id: string
           physician_notes?: string | null
           reference_range?: string | null
-          released_at?: string | null
-          released_to_patient?: boolean
           test_category?: string | null
           test_date: string
           test_name: string
@@ -1938,8 +1931,6 @@ export type Database = {
           physician_id?: string
           physician_notes?: string | null
           reference_range?: string | null
-          released_at?: string | null
-          released_to_patient?: boolean
           test_category?: string | null
           test_date?: string
           test_name?: string
