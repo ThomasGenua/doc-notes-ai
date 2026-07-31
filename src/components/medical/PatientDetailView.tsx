@@ -204,7 +204,9 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
       isAbnormal: l.is_abnormal,
       testDate: new Date(l.test_date),
       notes: l.notes,
+      releasedToPatient: (l as { released_to_patient?: boolean }).released_to_patient ?? false,
       createdAt: new Date(l.created_at),
+
     }));
 
     const prescriptions: Prescription[] = (rxRes.data || []).map(p => ({
