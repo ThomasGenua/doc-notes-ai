@@ -1,0 +1,1 @@
+import{t as r}from"./getTimezoneOffsetInMilliseconds-Co-vSyU1.js";function i(a){let t;return a.forEach(function(n){const e=r(n);(t===void 0||t<e||isNaN(Number(e)))&&(t=e)}),t||new Date(NaN)}function u(a){let t;return a.forEach(n=>{const e=r(n);(!t||t>e||isNaN(+e))&&(t=e)}),t||new Date(NaN)}export{u as a,i as m};
