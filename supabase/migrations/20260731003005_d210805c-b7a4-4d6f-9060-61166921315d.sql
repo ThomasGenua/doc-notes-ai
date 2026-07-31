@@ -1,0 +1,3 @@
+ALTER TABLE public.lab_results
+  ADD COLUMN IF NOT EXISTS released_to_patient BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS released_at TIMESTAMPTZ;

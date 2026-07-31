@@ -386,7 +386,7 @@ class RealtimeChannel {
   readonly topic: string;
   private pgCallbacks: Array<{ table: string; event: string; cb: PostgresChangesCallback }> = [];
   private presenceCallbacks: PresenceCallback[] = [];
-  private presenceState: Record<string, unknown[]> = {};
+  private presenceStore: Record<string, unknown[]> = {};
   private subscribed = false;
 
   constructor(name: string, _opts?: { config?: { presence?: { key: string } } }) {
@@ -470,7 +470,7 @@ class RealtimeChannel {
   }
 
   presenceState<P = unknown>(): Record<string, P[]> {
-    return this.presenceState as Record<string, P[]>;
+    return this.presenceStore as Record<string, P[]>;
   }
 
   unsubscribe(): void {
@@ -489,7 +489,7 @@ class RealtimeChannel {
         if (table === msg.table) cb({ eventType: msg.eventType, new: msg.new, old: msg.old });
       }
     } else if (msg.type === 'presence' && msg.event === 'sync') {
-      this.presenceState = msg.state;
+      this.presenceStore = msg.state;
       for (const cb of this.presenceCallbacks) cb();
     }
   }
