@@ -1,4 +1,4 @@
-import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyError, type FastifyReply, type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
@@ -54,7 +54,14 @@ export async function buildApp() {
   await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
   await app.register(websocket);
 
-  app.decorateRequest('actor', null);
+  // `actor` is always set by the `authenticate` preHandler before any route
+  // handler reads it, so the field itself stays non-nullable (Actor, not
+  // Actor | null) — callers never need to null-check it. The runtime default
+  // registered here has to be `null` regardless (Fastify decorates every
+  // request with this value before a hook runs), hence the cast: it is a
+  // statement about what Fastify needs at registration time, not about what
+  // the type actually allows once a request is in flight.
+  app.decorateRequest('actor', null as unknown as Actor);
 
   app.decorate('authenticate', async (request: FastifyRequest, reply: FastifyReply) => {
     const header = request.headers.authorization;
@@ -87,12 +94,13 @@ export async function buildApp() {
   await app.register(cronRoutes);
   await app.register(realtimeRoutes);
 
-  app.setErrorHandler((error, request, reply) => {
+  app.setErrorHandler((error: FastifyError, request, reply) => {
     request.log.error({ err: error }, 'unhandled error');
     // Never surface internals: stack traces and driver errors on a PHI system
     // routinely leak schema and, via constraint messages, row contents.
-    reply.status(error.statusCode ?? 500).send({
-      error: (error.statusCode ?? 500) < 500 ? error.message : 'Internal server error',
+    const status = error.statusCode ?? 500;
+    reply.status(status).send({
+      error: status < 500 ? error.message : 'Internal server error',
     });
   });
 

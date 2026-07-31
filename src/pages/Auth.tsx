@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
 import { Stethoscope, Loader2, ArrowLeft, Play, Check } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { supabase, usingApiServer } from '@/integrations/supabase/client';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
 import { TermsCheckbox } from '@/components/auth/TermsCheckbox';
@@ -20,6 +20,16 @@ import { validatePassword, PASSWORD_MIN_LENGTH } from '@/lib/passwordPolicy';
 
 type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset-sent' | 'update-password' | 'password-updated' | 'verify-email' | 'verify-2fa';
 
+// The standalone server (server/src/email/mailer.ts) links back here with
+// ?mode=verify|reset|magic&token=..., a one-time token that must be POSTed to
+// a specific endpoint to be consumed. That's a deliberate difference from
+// GoTrue, which resolved these links itself and redirected back with a
+// session already embedded in the URL fragment for supabase-js to pick up
+// automatically — no application code ever had to touch a raw token. Under
+// the API server there is no such redirect step, so these three fetches are
+// what "click the link in the email" actually does now.
+const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
+
 export default function Auth() {
   const { user, loading, signIn, signUp, session } = useAuth();
   const { enterDemoMode } = useDemoMode();
@@ -30,6 +40,11 @@ export default function Auth() {
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [pending2FAVerification, setPending2FAVerification] = useState(false);
+  // Stashed from ?mode=reset&token=... so the update-password form below can
+  // submit it alongside the new password — password-reset/confirm needs both
+  // at once, unlike GoTrue's flow where the token was already exchanged for a
+  // session before this form ever rendered.
+  const [resetToken, setResetToken] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     email: '',
     password: '',
@@ -62,6 +77,64 @@ export default function Auth() {
     return () => subscription.unsubscribe();
   }, [searchParams]);
 
+  // The API server has no redirect-back-with-session step, so a click on the
+  // verify/reset/magic-link email needs to be turned into a request here.
+  // GoTrue's own hosted verify endpoint made this unnecessary on the Supabase
+  // path — it resolved the token itself and redirected back with a session
+  // already in the URL fragment, which is what the effect above still relies
+  // on for that path. This is intentionally separate rather than folded into
+  // it, since only one of the two paths ever applies for a given deployment.
+  useEffect(() => {
+    if (!usingApiServer) return;
+    const modeParam = searchParams.get('mode');
+    const token = searchParams.get('token');
+    if (!token) return;
+
+    if (modeParam === 'verify') {
+      fetch(`${API_URL}/auth/verify-email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token }),
+      })
+        .then(async (res) => {
+          if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'Verification failed');
+          toast({ title: 'Email Verified', description: 'You can now sign in.' });
+          setMode('signin');
+        })
+        .catch((err) => {
+          toast({ title: 'Verification Failed', description: err.message, variant: 'destructive' });
+          setMode('signin');
+        });
+    } else if (modeParam === 'reset') {
+      // Just stash it — handleUpdatePassword sends it together with the new
+      // password once the user submits the form below.
+      setResetToken(token);
+      setMode('update-password');
+    } else if (modeParam === 'magic') {
+      fetch(`${API_URL}/auth/magic-link/consume`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ token }),
+      })
+        .then(async (res) => {
+          const body = await res.json().catch(() => null);
+          if (!res.ok) throw new Error(body?.error ?? 'Sign-in link is invalid or has expired');
+          // Hands the already-issued access token to the client adapter so it
+          // hydrates the in-memory session and fires SIGNED_IN, exactly as a
+          // normal login does — the token exchange already happened above.
+          await supabase.auth.setSession({ access_token: body.accessToken, refresh_token: '' });
+          navigate('/app');
+        })
+        .catch((err) => {
+          toast({ title: 'Sign-In Failed', description: err.message, variant: 'destructive' });
+          setMode('signin');
+        });
+    }
+    // Only ever act on the token once per link click.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleUpdatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     
@@ -86,8 +159,37 @@ export default function Auth() {
 
     setIsSubmitting(true);
     try {
+      // supabase.auth.updateUser() needs an existing session — the one GoTrue
+      // would have already established by the time this form renders. The API
+      // server never establishes one for this flow (verifyEmail/resetPassword
+      // return no session — see server/src/auth/routes.ts), so the reset token
+      // stashed from the URL is sent directly instead, alongside the new
+      // password, to the one endpoint that actually consumes it.
+      if (usingApiServer && resetToken) {
+        const res = await fetch(`${API_URL}/auth/password-reset/confirm`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: resetToken, password: formData.password }),
+        });
+        const body = await res.json().catch(() => null);
+        if (!res.ok) {
+          toast({
+            title: 'Error',
+            description: body?.error ?? 'This link is invalid or has expired.',
+            variant: 'destructive',
+          });
+        } else {
+          setMode('password-updated');
+          toast({
+            title: 'Password Updated',
+            description: 'Your password has been successfully updated.',
+          });
+        }
+        return;
+      }
+
       const { error } = await supabase.auth.updateUser({ password: formData.password });
-      
+
       if (error) {
         toast({
           title: 'Error',

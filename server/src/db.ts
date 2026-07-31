@@ -15,6 +15,34 @@ pool.on('error', (err) => {
   console.error('[db] idle client error', err);
 });
 
+// A second, separately-configured pool for the operations in this file that
+// have no per-user actor to scope by (see withoutActor()) and for the
+// handful of call sites that by design span every physician's data
+// (account deletion, scheduled jobs). Defaults to the same connection string
+// as `pool`, which is correct whenever that role already has BYPASSRLS or
+// ENFORCE_DATABASE_RLS is off. Under the recommended configuration — RLS
+// enforced against a non-BYPASSRLS `pool` role — DATABASE_ADMIN_URL must
+// point at a role that actually has BYPASSRLS, or these operations fail
+// outright the moment they touch a table whose RLS policies assume an actor
+// (public.users has no INSERT policy at all, for instance: registration has
+// nothing else to run as). That failure mode was found by actually running
+// registration end to end against a real RLS-enforcing database, not
+// reasoned about in the abstract.
+export const adminPool = config.DATABASE_ADMIN_URL
+  ? new pg.Pool({
+      connectionString: config.DATABASE_ADMIN_URL,
+      max: 5,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 5_000,
+    })
+  : pool;
+
+if (adminPool !== pool) {
+  adminPool.on('error', (err) => {
+    console.error('[db] idle admin client error', err);
+  });
+}
+
 export interface Actor {
   userId: string;
   email: string;
@@ -67,13 +95,19 @@ export async function withActor<T>(
 }
 
 /**
- * For work with no authenticated actor — login, token refresh, cron. Never use
- * this to serve a request on behalf of a user: it carries no actor, so with RLS
- * enabled `auth.uid()` is NULL and policies deny by default, and with RLS
- * disabled there is nothing scoping the query at all.
+ * For work with no authenticated actor — login, registration, password reset,
+ * OAuth. Never use this to serve a request on behalf of a user: it carries no
+ * actor, so `auth.uid()` is NULL throughout. Runs on `adminPool`, not `pool` —
+ * these operations need to write rows (a new public.users row at
+ * registration, a login_attempts row on every attempt) that an RLS policy
+ * keyed on auth.uid() can never legitimately admit, because there is no
+ * actor yet for it to match. Treating that as "deny, same as any other
+ * unscoped write" would lock the server out of its own login and
+ * registration paths under ENFORCE_DATABASE_RLS=true, which is exactly what
+ * happened before adminPool existed.
  */
 export async function withoutActor<T>(fn: (tx: Executor) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
+  const client = await adminPool.connect();
   try {
     await client.query('BEGIN');
     const result = await fn(client);

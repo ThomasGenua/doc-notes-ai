@@ -85,6 +85,73 @@ export const hasRole = (role: string): Scope => (_alias, actor, p) =>
             WHERE ur.user_id = ${p.add(actor.userId)}
               AND ur.role = ${p.add(role)})`;
 
+/**
+ * `auth.uid() = <column>` for the ownership columns beyond physician_id —
+ * user_id, staff_id, reviewer_id, sender_id, recipient_id, care_manager_id,
+ * consultant_id. One factory instead of a named export per column, since
+ * these are otherwise identical.
+ */
+export const ownedByColumn = (column: string): Scope => (alias, actor, p) =>
+  `${alias}.${column} = ${p.add(actor.userId)}`;
+
+/**
+ * `EXISTS (SELECT 1 FROM <joinTable> j WHERE j.id = X.<fkColumn> AND j.<ownerColumn> = auth.uid())`
+ * Generalizes viaPatientOwnership to any table that hangs off another table's
+ * ownership rather than carrying it directly — rpm_alerts/rpm_readings off
+ * rpm_enrollments, chat_messages off chat_conversations, intake_responses off
+ * intake_forms, audit_log_reviews off audit_logs.
+ */
+export const viaJoin = (
+  joinTable: string,
+  fkColumn: string,
+  ownerColumn = 'physician_id',
+): Scope => (alias, actor, p) =>
+  `EXISTS (SELECT 1 FROM public.${joinTable} j
+            WHERE j.id = ${alias}.${fkColumn}
+              AND j.${ownerColumn} = ${p.add(actor.userId)})`;
+
+/** Mirrors private.is_practice_admin(), inlined for the same reason hasRole is. */
+export const isPracticeAdminFor = (practiceIdColumn: string): Scope => (alias, actor, p) =>
+  `EXISTS (SELECT 1 FROM public.practice_members pm
+            WHERE pm.practice_id = ${alias}.${practiceIdColumn}
+              AND pm.user_id = ${p.add(actor.userId)}
+              AND pm.role IN ('owner', 'admin')
+              AND pm.is_active = true)`;
+
+/** Mirrors private.is_practice_member(). */
+export const isPracticeMemberFor = (practiceIdColumn: string): Scope => (alias, actor, p) =>
+  `EXISTS (SELECT 1 FROM public.practice_members pm
+            WHERE pm.practice_id = ${alias}.${practiceIdColumn}
+              AND pm.user_id = ${p.add(actor.userId)}
+              AND pm.is_active = true)`;
+
+/**
+ * Mirrors private.current_portal_physician_id() — the physician who owns the
+ * patient record the calling portal account is linked to. Inlined for the
+ * same NULL-under-BYPASSRLS reason isOwnPortalRecord is.
+ */
+export const isOwnPortalPhysician: Scope = (alias, actor, p) =>
+  `${alias}.physician_id = (SELECT pt.physician_id
+                              FROM public.patients pt
+                             WHERE pt.id = (SELECT ppa.patient_id
+                                              FROM public.patient_portal_accounts ppa
+                                             WHERE ppa.is_active = true
+                                               AND ppa.email = ${p.add(actor.email)}
+                                             LIMIT 1)
+                             LIMIT 1)`;
+
+/** `X.<column> = true` — generalizes isReleasedToPatient to any boolean gate column. */
+export const columnIsTrue = (column: string): Scope => (alias) => `${alias}.${column} = true`;
+
+/**
+ * Any request that reached this far already has an authenticated actor (see
+ * app.ts's `authenticate` preHandler) — so `auth.uid() IS NOT NULL` and a bare
+ * `true` USING/WITH CHECK clause are the same condition here. For tables that
+ * are readable by (or insertable by) any signed-in user, not scoped to rows
+ * they own.
+ */
+export const authenticatedOnly: Scope = () => 'true';
+
 export const or =
   (...scopes: Scope[]): Scope =>
   (alias, actor, p) =>

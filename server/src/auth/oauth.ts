@@ -174,7 +174,19 @@ async function upsertOAuthUser(
        RETURNING id`,
       [randomUUID(), email, JSON.stringify(metadata)],
     );
-    return rows[0]!.id;
+    const userId = rows[0]!.id;
+
+    // Same gap as registration.ts's register(): handle_new_user() no longer
+    // fires (it's a trigger on auth.users, which OAuth sign-in never touches
+    // either), so a first-time OAuth sign-in needs its own profile row too.
+    // ON CONFLICT DO NOTHING makes this a no-op on every subsequent sign-in.
+    await tx.query(
+      `INSERT INTO public.profiles (user_id, full_name) VALUES ($1, $2)
+       ON CONFLICT (user_id) DO NOTHING`,
+      [userId, (metadata as { full_name?: string }).full_name ?? null],
+    );
+
+    return userId;
   });
 }
 

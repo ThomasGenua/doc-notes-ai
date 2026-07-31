@@ -1,5 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ParamBuilder } from './scopes.js';
 import { registeredTables, scopeFor } from './policies.js';
 import type { Action } from './policies.js';
@@ -69,11 +72,54 @@ describe('authorization registry', () => {
             `${table}.${action} matches on an email without going through patient_portal_accounts`,
           );
         }
-        assert.ok(
-          !/patients\s+\w*\s*WHERE[^)]*\.email\s*=/i.test(sql),
-          `${table}.${action} appears to resolve identity via patients.email`,
-        );
+        // Specifically: whatever alias is bound to the patients table itself
+        // must never have ITS OWN .email compared against anything. A scope
+        // is free to join through patients for an unrelated column (e.g.
+        // isOwnPortalPhysician resolves physician_id that way, still
+        // ultimately gated on ppa.email above) — that's a different alias's
+        // .email and is exactly the pattern this test wants to keep allowing.
+        const patientsAlias = sql.match(/\bpatients\s+(\w+)\b/i)?.[1];
+        if (patientsAlias) {
+          const resolvesOwnEmail = new RegExp(`\\b${patientsAlias}\\.email\\s*=`, 'i');
+          assert.ok(
+            !resolvesOwnEmail.test(sql),
+            `${table}.${action} appears to resolve identity via patients.email`,
+          );
+        }
       }
     }
+  });
+
+  it('registers every table the frontend actually queries via .from()', () => {
+    // Found the hard way: 62 of 79 tables the frontend calls .from() on were
+    // missing from this registry, discovered only by clicking through the
+    // real UI in a browser — every one 403'd with "No such resource" despite
+    // isTableExposed() silently making that look like "not implemented yet"
+    // rather than "forgotten." A table absent from src/ entirely (renamed,
+    // dropped) failing this test is a prompt to remove its registry entry
+    // too, not a bug in the test.
+    const srcDir = fileURLToPath(new URL('../../../src', import.meta.url));
+    const queried = new Set<string>();
+    const pattern = /\.from\((['"])([a-z_]+)\1\)/g;
+
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name === 'node_modules') continue;
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (/\.(ts|tsx)$/.test(entry.name)) {
+          const text = readFileSync(full, 'utf8');
+          for (const match of text.matchAll(pattern)) queried.add(match[2]!);
+        }
+      }
+    };
+    walk(srcDir);
+
+    assert.ok(queried.size > 0, 'expected to find at least one .from() call under src/ — check the path');
+
+    const registered = new Set(registeredTables());
+    const missing = [...queried].filter((t) => !registered.has(t)).sort();
+    assert.deepEqual(missing, [], `tables queried by the frontend but absent from the authz registry: ${missing.join(', ')}`);
   });
 });
