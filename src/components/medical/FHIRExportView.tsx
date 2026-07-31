@@ -105,7 +105,9 @@ export function FHIRExportView() {
       id: r.id, patientName: r.patient_name, testName: r.test_name,
       value: r.value, unit: r.unit, referenceRange: r.reference_range,
       isAbnormal: r.is_abnormal, testDate: new Date(r.test_date),
+      releasedToPatient: r.released_to_patient ?? false,
       createdAt: new Date(r.created_at),
+
     }));
 
     const vitals: Vitals[] = (vitalsRes.data || []).map((r: any) => ({
