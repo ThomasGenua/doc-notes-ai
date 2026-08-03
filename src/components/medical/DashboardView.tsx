@@ -69,33 +69,16 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
   const [briefPatientName, setBriefPatientName] = useState<string>("");
 
   useEffect(() => {
-    if (isDemoMode) {
-      // Load demo stats
-      setStats({
-        todayAppointments: 3,
-        totalPatients: 3,
-        pendingNotes: 2,
-        recentPrescriptions: 4,
-      });
-      setRecentActivity([
-        { id: 'demo-1', type: 'note', title: 'Note updated', subtitle: 'Emily Johnson', timestamp: new Date(Date.now() - 86400000) },
-        { id: 'demo-2', type: 'prescription', title: 'Metformin 500mg', subtitle: 'Emily Johnson', timestamp: new Date(Date.now() - 172800000) },
-      ]);
-      setPendingTasks([]);
-      setUpcomingAppointments([
-        { id: 'demo-appt-1', patient_name: 'Emily Johnson', scheduled_at: new Date(Date.now() + 3600000).toISOString(), appointment_type: 'follow-up' },
-        { id: 'demo-appt-2', patient_name: 'Michael Chen', scheduled_at: new Date(Date.now() + 7200000).toISOString(), appointment_type: 'check-up' },
-      ]);
-      return;
-    }
-    if (user) {
+    // Demo mode goes through the same fetch path; the backend shim serves
+    // fixtures, so there is no separate hardcoded demo dashboard to drift.
+    if (effectiveUser) {
       fetchDashboardData();
       fetchPendingTasks();
     }
-  }, [user, isDemoMode]);
+  }, [effectiveUser?.id]);
 
   const fetchDashboardData = async () => {
-    if (!user) return;
+    if (!effectiveUser) return;
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -106,7 +89,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
     const { data: todayAppts } = await supabase
       .from('appointments')
       .select('*')
-      .eq('physician_id', user.id)
+      .eq('physician_id', effectiveUser.id)
       .gte('scheduled_at', today.toISOString())
       .lt('scheduled_at', tomorrow.toISOString());
 
@@ -114,7 +97,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
     const { data: upcoming } = await supabase
       .from('appointments')
       .select('*')
-      .eq('physician_id', user.id)
+      .eq('physician_id', effectiveUser.id)
       .gte('scheduled_at', new Date().toISOString())
       .order('scheduled_at', { ascending: true })
       .limit(5);
@@ -123,7 +106,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
     const { count: patientCount } = await supabase
       .from('patients')
       .select('*', { count: 'exact', head: true })
-      .eq('physician_id', user.id);
+      .eq('physician_id', effectiveUser.id);
 
     // Fetch recent notes count (last 7 days)
     const weekAgo = new Date();
@@ -131,7 +114,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
     const { count: notesCount } = await supabase
       .from('patient_notes')
       .select('*', { count: 'exact', head: true })
-      .eq('physician_id', user.id)
+      .eq('physician_id', effectiveUser.id)
       .gte('created_at', weekAgo.toISOString());
 
     // Fetch recent prescriptions (last 30 days)
@@ -140,7 +123,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
     const { count: rxCount } = await supabase
       .from('prescriptions')
       .select('*', { count: 'exact', head: true })
-      .eq('physician_id', user.id)
+      .eq('physician_id', effectiveUser.id)
       .gte('created_at', monthAgo.toISOString());
 
     setStats({
@@ -158,7 +141,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
     const { data: recentNotes } = await supabase
       .from('patient_notes')
       .select('id, patient_name, updated_at')
-      .eq('physician_id', user.id)
+      .eq('physician_id', effectiveUser.id)
       .order('updated_at', { ascending: false })
       .limit(3);
 
@@ -175,7 +158,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
     const { data: recentRx } = await supabase
       .from('prescriptions')
       .select('id, patient_name, medication_name, created_at')
-      .eq('physician_id', user.id)
+      .eq('physician_id', effectiveUser.id)
       .order('created_at', { ascending: false })
       .limit(3);
 
@@ -194,12 +177,12 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
   };
 
   const fetchPendingTasks = async () => {
-    if (!user) return;
+    if (!effectiveUser) return;
 
     const { data } = await supabase
       .from('tasks')
       .select('*')
-      .eq('physician_id', user.id)
+      .eq('physician_id', effectiveUser.id)
       .in('status', ['pending', 'in-progress'])
       .order('due_date', { ascending: true, nullsFirst: false })
       .limit(5);
