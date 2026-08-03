@@ -1,0 +1,54 @@
+import { useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import { PlayCircle, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { useDemoMode } from '@/hooks/useDemoMode';
+import { useToast } from '@/hooks/use-toast';
+import { DEMO_WRITE_MESSAGE } from '@/lib/demo/demoClient';
+
+/**
+ * Persistent demo banner plus the listener that turns a blocked demo write
+ * into a single readable toast instead of a silent permission failure.
+ */
+export function DemoBanner() {
+  const { isDemoMode, exitDemoMode } = useDemoMode();
+  const { toast } = useToast();
+
+  useEffect(() => {
+    if (!isDemoMode) return;
+    let last = 0;
+    const onBlocked = () => {
+      // Views often fire several writes at once; one toast is enough.
+      if (Date.now() - last < 3000) return;
+      last = Date.now();
+      toast({ title: 'Demo mode', description: DEMO_WRITE_MESSAGE });
+    };
+    window.addEventListener('gptdoc:demo-write-blocked', onBlocked);
+    return () => window.removeEventListener('gptdoc:demo-write-blocked', onBlocked);
+  }, [isDemoMode, toast]);
+
+  if (!isDemoMode) return null;
+
+  return (
+    <div className="w-full bg-primary/10 border-b border-primary/20 px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+      <PlayCircle className="w-4 h-4 text-primary shrink-0" />
+      <p className="text-xs sm:text-sm text-foreground flex-1 min-w-[12rem]">
+        <span className="font-medium">Demo mode</span> — sample patients and data. Nothing you change is saved.
+      </p>
+      <Button asChild size="sm" className="h-7 text-xs">
+        <Link to="/auth?mode=signup">Create free account</Link>
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-7 text-xs"
+        onClick={() => {
+          exitDemoMode();
+          window.location.href = '/auth';
+        }}
+      >
+        <X className="w-3 h-3 mr-1" /> Exit demo
+      </Button>
+    </div>
+  );
+}
