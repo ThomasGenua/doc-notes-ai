@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Navigate, Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { useAuth, Country } from '@/hooks/useAuth';
 import { useDemoMode } from '@/hooks/useDemoMode';
+import { DemoExplainer } from '@/components/DemoExplainer';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -728,6 +729,10 @@ export default function Auth() {
           <p className="text-center text-sm text-muted-foreground">
             Want to explore without an account?
           </p>
+          <DemoExplainer compact />
+          <p className="text-[11px] text-muted-foreground text-center">
+            Demo data is fictional and never saved. Exit any time from the banner at the top of the app.
+          </p>
           <Button 
             variant="outline" 
             className="w-full" 
@@ -736,6 +741,7 @@ export default function Auth() {
             <Play className="w-4 h-4 mr-2" />
             Try Live Demo
           </Button>
+
         </div>
       </div>
     </div>
