@@ -495,7 +495,7 @@ export default function Index() {
   }
 
   return (
-    <div className="flex h-screen bg-background">
+    <div className={`flex h-screen bg-background ${isDemoMode ? "pt-10" : ""}`}>
       <DemoBanner />
       <Suspense fallback={null}>
         <GlobalSearch onNavigate={handleGlobalSearch} />
@@ -508,7 +508,7 @@ export default function Index() {
           onNewChat={handleNewChat}
         />
       </Suspense>
-      <main className={`flex-1 flex flex-col overflow-hidden ${isDemoMode ? 'pt-24 md:pt-10' : 'pt-14 md:pt-0'}`}>
+      <main className={`flex-1 flex flex-col overflow-hidden pt-14 md:pt-0`}>
         <Suspense fallback={null}>
           <TwoFactorNudge currentView={currentView} onNavigate={setCurrentView} />
         </Suspense>

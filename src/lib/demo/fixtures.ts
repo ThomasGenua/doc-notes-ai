@@ -147,10 +147,10 @@ const appointments = [
 ];
 
 const tasks = [
-  { id: 'd3000000-0000-4000-8000-000000000001', physician_id: DEMO_USER_ID, patient_id: P.robert, patient_name: nameOf(P.robert), title: 'Review BMP after diuretic increase', description: 'Confirm potassium and creatinine stable', priority: 'high', status: 'pending', due_date: dateOnly(-2), category: 'lab', created_at: iso(3), updated_at: iso(3) },
-  { id: 'd3000000-0000-4000-8000-000000000002', physician_id: DEMO_USER_ID, patient_id: P.emily, patient_name: nameOf(P.emily), title: 'Send dietitian referral', description: 'Diabetes nutrition counselling', priority: 'medium', status: 'pending', due_date: dateOnly(-5), category: 'referral', created_at: iso(1), updated_at: iso(1) },
-  { id: 'd3000000-0000-4000-8000-000000000003', physician_id: DEMO_USER_ID, patient_id: P.amara, patient_name: nameOf(P.amara), title: 'Approve ambient SOAP draft', description: 'Draft generated from today\'s visit', priority: 'high', status: 'pending', due_date: dateOnly(0), category: 'documentation', created_at: iso(0, 8), updated_at: iso(0, 8) },
-  { id: 'd3000000-0000-4000-8000-000000000004', physician_id: DEMO_USER_ID, patient_id: P.michael, patient_name: nameOf(P.michael), title: 'Call with lipid results', priority: 'low', status: 'completed', due_date: dateOnly(6), category: 'follow_up', created_at: iso(9), updated_at: iso(6) },
+  { id: 'd3000000-0000-4000-8000-000000000001', physician_id: DEMO_USER_ID, patient_id: P.robert, patient_name: nameOf(P.robert), title: 'Review BMP after diuretic increase', description: 'Confirm potassium and creatinine stable', priority: 'high', status: 'pending', due_date: dateOnly(-2), task_type: 'lab', created_at: iso(3), updated_at: iso(3) },
+  { id: 'd3000000-0000-4000-8000-000000000002', physician_id: DEMO_USER_ID, patient_id: P.emily, patient_name: nameOf(P.emily), title: 'Send dietitian referral', description: 'Diabetes nutrition counselling', priority: 'medium', status: 'pending', due_date: dateOnly(-5), task_type: 'referral', created_at: iso(1), updated_at: iso(1) },
+  { id: 'd3000000-0000-4000-8000-000000000003', physician_id: DEMO_USER_ID, patient_id: P.amara, patient_name: nameOf(P.amara), title: 'Approve ambient SOAP draft', description: 'Draft generated from today\'s visit', priority: 'high', status: 'pending', due_date: dateOnly(0), task_type: 'documentation', created_at: iso(0, 8), updated_at: iso(0, 8) },
+  { id: 'd3000000-0000-4000-8000-000000000004', physician_id: DEMO_USER_ID, patient_id: P.michael, patient_name: nameOf(P.michael), title: 'Call with lipid results', priority: 'low', status: 'completed', due_date: dateOnly(6), task_type: 'follow_up', created_at: iso(9), updated_at: iso(6) },
 ];
 
 const vitals = [
