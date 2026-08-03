@@ -1,49 +1,32 @@
-# Analytics Dashboard (Track 4)
+# App audit: login, demo mode, voice recorder
 
-A physician-facing analytics view that surfaces productivity, quality, and revenue signals from data already in the database — no new schema required.
+## What I checked and found
 
-## Scope
+**Real login — works.** Email/password and session handling run through the real backend auth client; there are 4 confirmed accounts and 4 profiles in the database today. Sign up, sign in, magic link, password reset, 2FA and logout are all wired. Two caveats: the Google button will error on first use unless the Google provider is actually enabled on the backend (not yet verified), and the app also contains an alternate standalone-server auth path that is switched off by an env flag — dead code in the current setup.
 
-New view `AnalyticsDashboardView` at sidebar entry "Analytics" (physician + admin roles). All queries scoped to `physician_id = auth.uid()`.
+**Demo mode — technically works, but shows an empty app.** "Try Live Demo" sets a local flag and injects a fake user whose ID is all zeros. Every screen then queries the database for that ID and gets zero rows, so the demo lands on a dashboard of blank charts and empty tables. Only 3 of ~90 views special-case demo mode. Any attempted write (create patient, generate note) fails because security policies reject the fake ID, and AI features reject it because there's no real auth token. So a prospective customer clicking "Try Live Demo" sees an empty shell, not a product tour.
 
-## Metric cards (top row)
+**Voice recorder — works only in some browsers.** Dictation uses the browser's built-in speech recognition. That means: works in Chrome and Edge on desktop and Android; does nothing in Firefox and is unreliable/absent in iOS Safari. The UI does detect lack of support, but there is no fallback. The transcript-to-SOAP step (server-side AI) is solid and separate. Also, no audio is ever recorded/stored — only text — which is good for privacy but means nothing to replay if recognition mishears.
 
-- **Notes this week** — count from `patient_notes` (created_at ≥ start of week), with WoW delta.
-- **Time saved** — `SUM(patient_notes.transcript_duration_sec)` mapped via a heuristic (avg 12 min manual note − actual dictation time). Displayed in hours.
-- **Avg note turnaround** — median `updated_at − created_at` for `status='approved'` notes in last 30d.
-- **Active patients** — distinct `patient_id` seen in appointments/notes last 30d.
+**Data state:** 6 patients, 0 clinical notes in the database — so most analytics/dashboard views are empty for real accounts too.
 
-## Charts (recharts, existing dep)
+## Proposed fixes
 
-1. **Notes per day** — 30-day bar chart from `patient_notes.created_at`.
-2. **Screening completion** — stacked bars: PHQ-9 / GAD-7 / SDOH completed per week (from `behavioral_screenings` + `sdoh_screenings`).
-3. **Care gap burndown** — open vs. closed `care_gaps` over last 8 weeks.
-4. **Claims funnel** — submitted → paid → denied counts from `claims.status` last 90d; denial rate % with trend arrow.
+### 1. Make demo mode actually demo something
+- Add a demo data layer: a fixed set of realistic seeded patients, notes, screenings, claims and vitals served from local fixtures when the demo flag is on, instead of hitting the database.
+- Block/soft-fail writes in demo with a clear "Demo mode — changes aren't saved" toast rather than a silent security error.
+- Persistent "Demo mode" banner with an "Exit demo / Create account" action.
 
-## Filters
+### 2. Make voice dictation work in every browser
+- Keep browser speech recognition as the fast path where supported.
+- Add a fallback recorder: capture microphone audio and transcribe it server-side via the AI speech-to-text endpoint, returning the same transcript the SOAP step already consumes.
+- Show which mode is active and a clear message when the microphone is blocked.
 
-- Date range picker (7d / 30d / 90d / custom) — drives all queries via a single `useAnalyticsRange` hook.
-- Optional practice location filter if `practice_locations` rows exist for user.
-
-## Export
-
-Reuse `src/utils/summaryExports.ts` — add CSV + PDF export of the visible metric snapshot.
-
-## Files
-
-- `src/components/medical/AnalyticsDashboardView.tsx` (new)
-- `src/hooks/useAnalyticsData.tsx` (new — batches the ~6 aggregate queries with react-query)
-- `src/components/medical/AnalyticsMetricCard.tsx` (new, small)
-- Register `analytics` in `ViewType`, `useRoleAccess`, sidebar, and lazy route in `Index.tsx`
-- Extend `summaryExports.ts` with `exportAnalyticsSnapshot`
+### 3. Auth polish
+- Verify/enable the Google provider so the button doesn't fail on first click.
+- Seed a small starter dataset (or keep the existing onboarding checklist's sample-patient seeder front and centre) so a new real account isn't staring at empty dashboards.
 
 ## Technical notes
-
-- All aggregations run client-side over already-scoped SELECTs (physician RLS enforces isolation); no new RPCs needed for v1.
-- Mobile: metric cards stack 2-col on `sm`, charts full-width with `ResponsiveContainer`.
-- Uses semantic tokens only (`primary`, `success`, `warning`, `destructive`, `info`) — no hardcoded colors.
-- Loading: `TableSkeleton` per card; empty state via existing `EmptyState`.
-
-## Out of scope (future)
-
-Cohort comparison vs. peer benchmarks, RVU trending (already exists in Revenue view), export scheduling.
+- Demo data: new `src/lib/demo/fixtures.ts` plus a demo-aware read shim, so views keep their current query calls.
+- Voice fallback: extend `src/hooks/useVoiceDictation.tsx` with a WAV-encoding recorder path and a new transcription edge function; leave `voice-to-note` unchanged.
+- Google auth: configure the social provider on the backend; no client changes needed.
