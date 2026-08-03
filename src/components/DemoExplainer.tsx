@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { Check, X, Play, LogIn } from 'lucide-react';
 
 const ROWS: { label: string; demo: string; real: string; demoOk: boolean }[] = [
@@ -24,19 +25,19 @@ export function DemoExplainer({ compact = false }: { compact?: boolean }) {
           <LogIn className="w-3 h-3 text-primary shrink-0" /> Real account
         </div>
         {ROWS.map((row) => (
-          <>
-            <div key={`${row.label}-l`} className="bg-card px-2 py-2 text-[11px] text-muted-foreground">{row.label}</div>
-            <div key={`${row.label}-d`} className="bg-card px-2 py-2 text-[11px] text-foreground flex gap-1">
+          <Fragment key={row.label}>
+            <div className="bg-card px-2 py-2 text-[11px] text-muted-foreground">{row.label}</div>
+            <div className="bg-card px-2 py-2 text-[11px] text-foreground flex gap-1">
               {row.demoOk
                 ? <Check className="w-3 h-3 text-primary shrink-0 mt-0.5" />
                 : <X className="w-3 h-3 text-muted-foreground shrink-0 mt-0.5" />}
               <span>{row.demo}</span>
             </div>
-            <div key={`${row.label}-r`} className="bg-card px-2 py-2 text-[11px] text-foreground flex gap-1">
+            <div className="bg-card px-2 py-2 text-[11px] text-foreground flex gap-1">
               <Check className="w-3 h-3 text-primary shrink-0 mt-0.5" />
               <span>{row.real}</span>
             </div>
-          </>
+          </Fragment>
         ))}
       </div>
       {!compact && (
