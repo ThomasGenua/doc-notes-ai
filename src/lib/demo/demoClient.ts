@@ -108,7 +108,10 @@ class DemoQuery<T = Row> implements PromiseLike<{ data: any; error: null; count:
 }
 
 /** Writes: never touch the network, always resolve with a demo-mode error. */
+const SILENT_WRITE_TABLES = new Set(['audit_logs', 'login_history', 'onboarding_progress', 'cds_rule_fires']);
+
 class DemoWrite implements PromiseLike<{ data: null; error: { message: string; code: string } }> {
+  constructor(private silent = false) {}
   select() { return this; }
   single() { return this; }
   maybeSingle() { return this; }
@@ -121,7 +124,7 @@ class DemoWrite implements PromiseLike<{ data: null; error: { message: string; c
     onfulfilled?: ((value: any) => TResult1 | PromiseLike<TResult1>) | null,
     onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | null,
   ): PromiseLike<TResult1 | TResult2> {
-    notifyBlockedWrite();
+    if (!this.silent) notifyBlockedWrite();
     return Promise.resolve({
       data: null,
       error: { message: DEMO_WRITE_MESSAGE, code: 'demo_mode', details: '', hint: '' },
@@ -130,12 +133,15 @@ class DemoWrite implements PromiseLike<{ data: null; error: { message: string; c
 }
 
 function demoFrom(table: string) {
+  // Background bookkeeping writes (audit trail, onboarding progress) happen on
+  // page load; toasting for those would greet every demo visitor with an error.
+  const silent = SILENT_WRITE_TABLES.has(table);
   return {
     select: (cols?: string, opts?: any) => new DemoQuery(table).select(cols, opts),
-    insert: () => new DemoWrite(),
-    upsert: () => new DemoWrite(),
-    update: () => new DemoWrite(),
-    delete: () => new DemoWrite(),
+    insert: () => new DemoWrite(silent),
+    upsert: () => new DemoWrite(silent),
+    update: () => new DemoWrite(silent),
+    delete: () => new DemoWrite(silent),
   };
 }
 
