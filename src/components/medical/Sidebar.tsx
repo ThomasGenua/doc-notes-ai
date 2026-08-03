@@ -244,7 +244,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
             <Stethoscope className="w-5 h-5 text-primary-foreground" />
           </div>
           <div>
-            <h1 className="font-semibold text-foreground">MedAssist</h1>
+            <h1 className="font-semibold text-foreground">GPTDoc</h1>
             <p className="text-xs text-muted-foreground">Clinical AI</p>
           </div>
         </div>
@@ -384,7 +384,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
             <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center">
               <Stethoscope className="w-4 h-4 text-primary-foreground" />
             </div>
-            <span className="font-semibold text-foreground">MedAssist</span>
+            <span className="font-semibold text-foreground">GPTDoc</span>
           </div>
         </div>
         <div className="flex items-center gap-2">

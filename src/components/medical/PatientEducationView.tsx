@@ -333,7 +333,7 @@ export function PatientEducationView() {
             ${resource.content.replace(/^# /gm, '<h1>').replace(/\n# /g, '</h1><h1>').replace(/## /g, '</h1><h2>').replace(/### /g, '</h2><h3>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/\n- /g, '<li>').replace(/\n\d\. /g, '<li>').replace(/\n\n/g, '</p><p>')}
             <div class="footer">
               <p>This information is for educational purposes only. Always consult your healthcare provider for medical advice.</p>
-              <p>Printed from MedAssist EHR - ${new Date().toLocaleDateString()}</p>
+              <p>Printed from GPTDoc EHR - ${new Date().toLocaleDateString()}</p>
             </div>
           </body>
         </html>
