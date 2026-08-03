@@ -419,7 +419,7 @@ export function generateCMS1500Pdf(data: CMS1500Data): void {
 
     <div class="footer-note">
       <strong>NUCC Instruction Manual available at: www.nucc.org</strong><br/>
-      Generated from MedAssist EHR on ${format(new Date(), 'MMMM d, yyyy h:mm a')}
+      Generated from GPTDoc EHR on ${format(new Date(), 'MMMM d, yyyy h:mm a')}
     </div>
   </div>
 
