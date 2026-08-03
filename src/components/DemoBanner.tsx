@@ -30,7 +30,7 @@ export function DemoBanner() {
   if (!isDemoMode) return null;
 
   return (
-    <div className="w-full bg-primary/10 border-b border-primary/20 px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+    <div className="fixed top-0 left-0 right-0 z-50 bg-primary/10 backdrop-blur border-b border-primary/20 px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-2">
       <PlayCircle className="w-4 h-4 text-primary shrink-0" />
       <p className="text-xs sm:text-sm text-foreground flex-1 min-w-[12rem]">
         <span className="font-medium">Demo mode</span> — sample patients and data. Nothing you change is saved.
