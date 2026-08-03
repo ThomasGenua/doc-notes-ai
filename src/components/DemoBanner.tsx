@@ -35,6 +35,25 @@ export function DemoBanner() {
       <p className="text-xs sm:text-sm text-foreground flex-1 min-w-[12rem]">
         <span className="font-medium">Demo mode</span> — sample patients and data. Nothing you change is saved.
       </p>
+      <Dialog>
+        <DialogTrigger asChild>
+          <Button size="sm" variant="ghost" className="h-7 text-xs">
+            <Info className="w-3 h-3 mr-1" /> What&apos;s this?
+          </Button>
+        </DialogTrigger>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Demo mode vs. a real account</DialogTitle>
+            <DialogDescription>
+              You&apos;re browsing a fictional sample practice. No real patient data is involved and nothing is stored.
+            </DialogDescription>
+          </DialogHeader>
+          <DemoExplainer />
+          <Button asChild className="w-full">
+            <Link to="/auth?mode=signup">Create free account</Link>
+          </Button>
+        </DialogContent>
+      </Dialog>
       <Button asChild size="sm" className="h-7 text-xs">
         <Link to="/auth?mode=signup">Create free account</Link>
       </Button>
@@ -52,3 +71,4 @@ export function DemoBanner() {
     </div>
   );
 }
+
