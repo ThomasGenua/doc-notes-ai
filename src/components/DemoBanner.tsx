@@ -44,7 +44,7 @@ export function DemoBanner() {
             <Info className="w-3 h-3 mr-1" /> What&apos;s this?
           </Button>
         </DialogTrigger>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Demo mode vs. a real account</DialogTitle>
             <DialogDescription>
@@ -52,6 +52,7 @@ export function DemoBanner() {
             </DialogDescription>
           </DialogHeader>
           <DemoExplainer />
+          <DemoLimitsNotice />
           <Button asChild className="w-full">
             <Link to="/auth?mode=signup">Create free account</Link>
           </Button>
