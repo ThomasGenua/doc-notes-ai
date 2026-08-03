@@ -1,7 +1,9 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { PlayCircle, X } from 'lucide-react';
+import { PlayCircle, X, Info } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { DemoExplainer } from '@/components/DemoExplainer';
 import { useDemoMode } from '@/hooks/useDemoMode';
 import { useToast } from '@/hooks/use-toast';
 import { DEMO_WRITE_MESSAGE } from '@/lib/demo/demoClient';
