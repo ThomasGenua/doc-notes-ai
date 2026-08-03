@@ -74,7 +74,7 @@ export function exportAppointmentsToICS(appointments: Appointment[], physicianNa
   const icsContent = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//MedAssist//Appointments//EN',
+    'PRODID:-//GPTDoc//Appointments//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     ...events,
