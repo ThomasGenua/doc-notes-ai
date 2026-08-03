@@ -33,7 +33,7 @@ const compare = (a: any, b: any) => {
 class DemoQuery<T = Row> implements PromiseLike<{ data: any; error: null; count: number | null }> {
   private rows: Row[];
   private ops: Array<(rows: Row[]) => Row[]> = [];
-  private single = false;
+  private wantSingle = false;
   private maybe = false;
   private wantCount = false;
 
@@ -82,7 +82,8 @@ class DemoQuery<T = Row> implements PromiseLike<{ data: any; error: null; count:
   limit(n: number) { return this.push((r) => r.slice(0, n)); }
   range(from: number, to: number) { return this.push((r) => r.slice(from, to + 1)); }
 
-  maybeSingle() { this.maybe = true; this.single = true; return this; }
+  single() { this.wantSingle = true; this.maybe = false; return this; }
+  maybeSingle() { this.maybe = true; this.wantSingle = true; return this; }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   csv() { return this as any; }
 
@@ -92,7 +93,7 @@ class DemoQuery<T = Row> implements PromiseLike<{ data: any; error: null; count:
 
   private settle() {
     const rows = this.resolveRows();
-    if (this.single) {
+    if (this.wantSingle) {
       return { data: rows[0] ?? null, error: null, count: rows.length };
     }
     return { data: rows, error: null, count: this.wantCount ? rows.length : null };
@@ -105,14 +106,6 @@ class DemoQuery<T = Row> implements PromiseLike<{ data: any; error: null; count:
     return Promise.resolve(this.settle()).then(onfulfilled, onrejected);
   }
 }
-
-// `single()` is defined outside the class body so it can flag non-maybe mode
-// while sharing the same terminator machinery.
-(DemoQuery.prototype as any).single = function single(this: any) {
-  this.single = true;
-  this.maybe = false;
-  return this;
-};
 
 /** Writes: never touch the network, always resolve with a demo-mode error. */
 class DemoWrite implements PromiseLike<{ data: null; error: { message: string; code: string } }> {

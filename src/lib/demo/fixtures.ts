@@ -6,7 +6,9 @@
 // tables and blank charts. These fixtures are what the demo shim
 // (src/lib/demo/demoClient.ts) serves instead, so the tour shows a populated
 // practice without any real patient data ever being involved.
-import { DEMO_USER_ID } from '@/hooks/useDemoMode';
+// Kept as a literal (not imported from the demo hook) so this module stays
+// free of React imports and can be pulled into the backend client shim.
+export const DEMO_USER_ID = '00000000-0000-0000-0000-000000000000';
 
 const now = Date.now();
 const day = 86_400_000;
