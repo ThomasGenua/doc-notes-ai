@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import { Check, X, Play, LogIn } from 'lucide-react';
+import { Check, X, Play, LogIn, AlertTriangle } from 'lucide-react';
 
 const ROWS: { label: string; demo: string; real: string; demoOk: boolean }[] = [
   { label: 'Data you see', demo: 'Fictional sample patients & notes', real: 'Your own patient records', demoOk: false },
@@ -8,6 +8,34 @@ const ROWS: { label: string; demo: string; real: string; demoOk: boolean }[] = [
   { label: 'AI features', demo: 'Canned sample output', real: 'Live AI on your own data', demoOk: false },
   { label: 'Account needed', demo: 'No sign-up, no email', real: 'Email or Google sign-in', demoOk: true },
 ];
+
+export const DEMO_LIMITS = [
+  'Prescriptions are simulated — nothing is sent to a pharmacy',
+  'Claims, eligibility and billing results are sample data only',
+  'Lab orders, referrals and patient messages are not delivered',
+  'AI answers are canned examples, not live clinical output',
+  'Uploads, exports and PDFs use fictional records',
+];
+
+/** Short "what demo can't do" notice, reusable in the banner dialog. */
+export function DemoLimitsNotice() {
+  return (
+    <div className="rounded-lg border border-border bg-muted/40 p-3 text-left">
+      <p className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
+        <AlertTriangle className="w-3.5 h-3.5 text-primary shrink-0" /> What demo can&apos;t do
+      </p>
+      <ul className="mt-1.5 space-y-1">
+        {DEMO_LIMITS.map((item) => (
+          <li key={item} className="flex gap-1.5 text-[11px] text-muted-foreground">
+            <X className="w-3 h-3 shrink-0 mt-0.5" />
+            <span>{item}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 
 /**
  * Side-by-side explainer of demo mode vs. a real account. Shown on the auth
