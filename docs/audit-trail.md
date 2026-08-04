@@ -22,11 +22,56 @@ a rejected write.
 
 **`log_phi_disclosure()` — disclosures to third parties.**
 The AI features transmit chart content to Google (Gemini, via Lovable's AI
-gateway). That is a disclosure to an external processor and is the event a
+gateway) and, for dictation, to OpenAI's transcription model through the same
+gateway. That is a disclosure to an external processor and is the event a
 regulator is most likely to ask about, so it is recorded under its own
-`disclose` action rather than folded into `view`. Called by `voice-to-note`,
-`ocr-chart-import`, `pre-chart-brief`, and `cron-briefs`, each of which logs
-**before** transmitting and refuses to transmit if the log cannot be written.
+`disclose` action rather than folded into `view`.
+
+**Every edge function that transmits to the gateway logs one**, before
+transmitting, and refuses to transmit if the log cannot be written. All twenty:
+
+| | |
+| --- | --- |
+| `ai-coding-suggestions` | `evidence-search` |
+| `analyze-denial` | `icd-lookup` |
+| `clinical-decision-support` | `medical-chat` |
+| `clinical-documentation` | `ocr-chart-import` |
+| `cron-briefs` | `pre-chart-brief` |
+| `cron-triage` | `regenerate-soap-from-transcript` |
+| `diarize-transcript` | `transcribe-audio` |
+| `differential-diagnosis` | `treatment-suggestions` |
+| `draft-message-reply` | `triage-message` |
+| `drug-interaction` | `voice-to-note` |
+
+Fourteen of these were added retrospectively: for a period, only
+`voice-to-note`, `ocr-chart-import`, `pre-chart-brief` and `cron-briefs` logged,
+and the rest transmitted chart content with no record. Any audit produced from
+rows written before that fix understates AI disclosures accordingly.
+
+The call goes through `guardDisclosure()` in
+`supabase/functions/_shared/phiDisclosure.ts`, which returns a `Response` the
+handler must return when the log fails — so omitting the check is a type error
+rather than a silent gap. Batch functions that fan out over many patients
+(`cron-briefs`, `cron-triage`, `triage-message`) use `recordDisclosure()` and
+skip the individual item rather than failing the whole run.
+
+`verify-citations` is the one function that contacts an external host without
+logging a disclosure, and deliberately: it sends paper titles and identifiers
+to PubMed and Crossref, never the clinical question or patient context that
+produced them. No PHI leaves the platform, so there is nothing to disclose.
+
+**Two functions log with a null patient by design.** `icd-lookup` is a code
+search with no patient in scope. `medical-chat` accepts a patient context the
+current client does not send, so most chat rows name no patient even though
+clinicians routinely paste chart content into that box. Both are recorded
+rather than skipped — a disclosure with an unknown subject is still a
+disclosure.
+
+**Deletion of retained encounter audio** is covered by the table triggers
+rather than by this function: `cron-purge-encounter-audio` nulls
+`patient_notes.audio_path`, which is an `UPDATE` on an audited table and
+produces a row naming the physician and patient without the job doing anything
+itself.
 
 **`useAuditLog()` in the client — reads only, best-effort.**
 The hook no longer logs `create`/`update`/`delete`; the triggers own those, and
@@ -84,3 +129,34 @@ The chain is per-physician rather than global for two reasons:
   a portal patient writes (e.g. submitting a payment) and is `NULL` for
   system/cron writes. Attributing by custodian rather than actor is what keeps
   patient-initiated activity visible in the physician's review.
+
+## Retained encounter audio
+
+The ambient scribe keeps the recording a note was generated from, so the note
+can be checked against what was actually said. This is the most identifying
+artefact in the chart and is worth stating separately from the rest.
+
+- **Where it lives.** The `patient-documents` bucket, under
+  `<physician_id>/encounter-audio/`, with the key on
+  `patient_notes.audio_path`. The bucket is private; playback goes through a
+  short-lived signed URL rather than a durable link.
+- **What deletes it.** Deleting the note deletes the object. Beyond that,
+  nothing — unless a retention period is set.
+- **Retention is opt-in and off by default.**
+  `profiles.encounter_audio_retention_days` is `NULL` until a clinician
+  chooses a period in Security Settings, and `NULL` means keep indefinitely.
+  This is deliberate: retention obligations for clinical source material vary
+  by jurisdiction, and a default invented here would silently destroy PHI on a
+  number nobody chose. The setting UI says plainly that recordings accumulate
+  until a period is set.
+- **What the purge removes.** `cron-purge-encounter-audio` deletes the audio
+  object and nulls `audio_path`/`audio_duration_seconds` for notes older than
+  the owning physician's period. The transcript and the note are untouched —
+  those are the clinical record; the recording is the working material that
+  produced it.
+- **The purge is audited without doing anything itself**, because nulling the
+  column is an `UPDATE` on `patient_notes` and the table triggers cover it.
+- **Invocation.** Service-role, gated on `CRON_SECRET` in an `x-cron-secret`
+  header, same as `cron-briefs` and `cron-triage`. Scheduling is external to
+  this repository. Pass `?dryRun=true` to report what would be removed without
+  removing it — worth doing before the first real run.

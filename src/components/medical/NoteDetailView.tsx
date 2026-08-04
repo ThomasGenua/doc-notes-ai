@@ -1060,6 +1060,7 @@ ${formData.notes}`
               </CollapsibleTrigger>
               <CollapsibleContent className="mt-4">
                 <TreatmentSuggestionsWidget
+                  patientId={note?.patientId}
                   diagnosis={formData.chiefComplaint}
                   patientName={formData.patientName}
                   allergies={patientData.allergies}
@@ -1072,6 +1073,7 @@ ${formData.notes}`
           {/* AI Coding Suggestions */}
           {!isNew && note && formData.notes && (
             <AICodingSuggestionsWidget
+              patientId={note?.patientId}
               noteText={formData.notes}
               chiefComplaint={formData.chiefComplaint}
               diagnosis={note.diagnosis}

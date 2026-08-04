@@ -16,6 +16,11 @@ import {
 
 interface TreatmentSuggestionsWidgetProps {
   diagnosis: string;
+  /**
+   * Not used in the prompt — it names the patient in the PHI disclosure the
+   * edge function records before sending this to the model gateway.
+   */
+  patientId?: string;
   patientName: string;
   allergies?: string[];
   currentMedications?: string[];
@@ -23,6 +28,7 @@ interface TreatmentSuggestionsWidgetProps {
 
 export function TreatmentSuggestionsWidget({
   diagnosis,
+  patientId,
   patientName,
   allergies = [],
   currentMedications = [],
@@ -58,6 +64,7 @@ export function TreatmentSuggestionsWidget({
       const { data, error } = await supabase.functions.invoke("treatment-suggestions", {
         body: {
           patient: {
+            id: patientId,
             name: patientName,
             problems: [diagnosis],
             allergies,
