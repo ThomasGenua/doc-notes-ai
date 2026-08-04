@@ -9,6 +9,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { CitationList, type Citation } from './CitationList';
+import { useVerifiedCitations } from '@/hooks/useVerifiedCitations';
 
 interface Diagnosis {
   name: string;
@@ -32,7 +33,7 @@ export function DifferentialDiagnosisWidget({ patientContext }: DifferentialDiag
   const [symptoms, setSymptoms] = useState('');
   const [loading, setLoading] = useState(false);
   const [differentials, setDifferentials] = useState<Diagnosis[]>([]);
-  const [citations, setCitations] = useState<Citation[]>([]);
+  const { citations, verifying: verifyingCitations, receive: receiveCitations, reset: resetCitations } = useVerifiedCitations();
   const [expandedDx, setExpandedDx] = useState<string | null>(null);
 
   const generateDifferential = async () => {
@@ -43,7 +44,7 @@ export function DifferentialDiagnosisWidget({ patientContext }: DifferentialDiag
 
     setLoading(true);
     setDifferentials([]);
-    setCitations([]);
+    resetCitations();
 
     try {
       const contextInfo = patientContext ? `
@@ -65,7 +66,7 @@ Patient Demographics:
 
       if (data?.differentials) {
         setDifferentials(data.differentials);
-        if (Array.isArray(data.citations)) setCitations(data.citations);
+        void receiveCitations(Array.isArray(data.citations) ? data.citations : []);
       } else {
         throw new Error('Invalid response from AI');
       }
@@ -203,7 +204,7 @@ Example: 45yo male with 3 days of sharp chest pain worse with deep breathing, lo
                 </div>
               </Collapsible>
             ))}
-            <CitationList citations={citations} />
+            <CitationList citations={citations} verifying={verifyingCitations} />
           </div>
         )}
       </CardContent>

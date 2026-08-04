@@ -5,6 +5,7 @@ import { Loader2, Lightbulb, AlertCircle, BookOpen, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { CitationList, type Citation } from "./CitationList";
+import { useVerifiedCitations } from "@/hooks/useVerifiedCitations";
 import {
   clearEvidenceSnippet,
   formatSnippetForPrompt,
@@ -29,7 +30,7 @@ export function TreatmentSuggestionsWidget({
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
   const [suggestions, setSuggestions] = useState<string>("");
-  const [citations, setCitations] = useState<Citation[]>([]);
+  const { citations, verifying: verifyingCitations, receive: receiveCitations, reset: resetCitations } = useVerifiedCitations();
   const [hasGenerated, setHasGenerated] = useState(false);
   const [evidenceSnippet, setEvidenceSnippetState] = useState<EvidenceSnippet | null>(
     () => getEvidenceSnippet("treatment"),
@@ -51,7 +52,7 @@ export function TreatmentSuggestionsWidget({
     setLoading(true);
     setHasGenerated(true);
     setSuggestions("");
-    setCitations([]);
+    resetCitations();
 
     try {
       const { data, error } = await supabase.functions.invoke("treatment-suggestions", {
@@ -71,9 +72,7 @@ export function TreatmentSuggestionsWidget({
       if (typeof data?.suggestions === "string") {
         setSuggestions(data.suggestions);
       }
-      if (Array.isArray(data?.citations)) {
-        setCitations(data.citations);
-      }
+      void receiveCitations(Array.isArray(data?.citations) ? data.citations : []);
       setUsedSnippet(evidenceSnippet);
     } catch (error) {
       console.error("Treatment suggestions error:", error);
@@ -158,7 +157,7 @@ export function TreatmentSuggestionsWidget({
                   <span>Patient has known allergies: {allergies.join(", ")}</span>
                 </div>
               )}
-              <CitationList citations={citations} />
+              <CitationList citations={citations} verifying={verifyingCitations} />
               {usedSnippet?.citations && usedSnippet.citations.length > 0 && (
                 <CitationList
                   citations={usedSnippet.citations}

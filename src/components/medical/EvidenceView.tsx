@@ -29,6 +29,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { CitationList, type Citation } from "./CitationList";
+import { citationsToJson, verifyCitations } from "@/lib/citations";
+import type { Json } from "@/integrations/supabase/types";
 import { buildPatientEvidenceContext } from "@/utils/patientEvidenceContext";
 import { setEvidenceSnippet, type SnippetTarget } from "@/utils/evidenceSnippetBus";
 import { EVIDENCE_TEMPLATES, type EvidenceTemplateId } from "@/utils/evidenceTemplates";
@@ -47,6 +49,12 @@ interface EvidenceFilters {
 }
 
 interface EvidenceResult {
+  /**
+   * Stable local handle. savedId is absent until the row is written and stays
+   * absent for an unauthenticated run, so it cannot be used to find this
+   * result again when verification completes.
+   */
+  localId: string;
   question: string;
   answer: string;
   citations: Citation[];
@@ -54,6 +62,8 @@ interface EvidenceResult {
   patientId?: string | null;
   patientLabel?: string | null;
   savedId?: string;
+  /** Source checking is still running for this answer. */
+  verifying?: boolean;
 }
 
 interface HistoryRow {
@@ -223,16 +233,18 @@ export function EvidenceView({
               patient_id: activePid,
               question: q,
               answer,
-              citations: citations as unknown as any,
-              filters: filters as unknown as any,
+              citations: citationsToJson(citations),
+              filters: filters as unknown as Json,
             })
             .select("id")
             .maybeSingle();
           savedId = inserted?.id;
         }
 
+        const localId = crypto.randomUUID();
         setResults((prev) => [
           {
+            localId,
             question: q,
             answer,
             citations,
@@ -240,11 +252,36 @@ export function EvidenceView({
             patientId: activePid,
             patientLabel: activePlabel,
             savedId,
+            verifying: citations.length > 0,
           },
           ...prev,
         ]);
         setQuestion("");
         loadHistory();
+
+        // Source checking runs after the answer is on screen rather than
+        // before it. Each citation costs a rate-limited round trip to PubMed,
+        // and making a clinician wait several seconds to read an answer they
+        // can already act on is a worse trade than showing the badges a moment
+        // late.
+        if (citations.length > 0) {
+          void (async () => {
+            const verified = await verifyCitations(citations);
+            setResults((prev) =>
+              prev.map((r) =>
+                r.localId === localId ? { ...r, citations: verified, verifying: false } : r,
+              ),
+            );
+            // Persist the verdicts so reopening from history does not re-spend
+            // the rate-limit budget re-deriving what is already known.
+            if (savedId) {
+              await supabase
+                .from("evidence_queries")
+                .update({ citations: citationsToJson(verified) })
+                .eq("id", savedId);
+            }
+          })();
+        }
       } catch (e) {
         toast({
           title: "Evidence lookup failed",
@@ -434,6 +471,9 @@ export function EvidenceView({
     setResults((prev) => [
 
       {
+        // Verdicts were stored with the row, so reopening an old answer shows
+        // the badges it already had without re-querying PubMed.
+        localId: crypto.randomUUID(),
         question: h.question,
         answer: h.answer,
         citations: h.citations,
@@ -749,7 +789,7 @@ export function EvidenceView({
             <div className="prose prose-sm dark:prose-invert max-w-none prose-headings:text-foreground prose-p:text-foreground prose-li:text-foreground prose-strong:text-foreground">
               <ReactMarkdown>{r.answer}</ReactMarkdown>
             </div>
-            <CitationList citations={r.citations} />
+            <CitationList citations={r.citations} verifying={r.verifying} />
             <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
               <span className="text-[11px] text-muted-foreground mr-1 flex items-center gap-1">
                 <Scissors className="w-3 h-3" />
