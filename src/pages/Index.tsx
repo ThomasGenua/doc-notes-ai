@@ -1,7 +1,8 @@
 import { useState, useCallback, useEffect, lazy, Suspense } from "react";
 import { Link, Navigate } from "react-router-dom";
-import { PatientNote, Patient, ViewType, Appointment, Task, Immunization, NoteStatus, TranscriptTurn } from "@/types/medical";
+import { PatientNote, Patient, ViewType, Appointment, Task, Immunization, TranscriptTurn } from "@/types/medical";
 import { normalizeTurns } from "@/lib/scribe";
+import { toDbStatus, fromDbStatus } from "@/lib/noteStatus";
 import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { useAuditLog } from "@/hooks/useAuditLog";
@@ -160,28 +161,6 @@ function ViewLoader() {
 function turnsOrUndefined(raw: unknown): TranscriptTurn[] | undefined {
   const parsed = normalizeTurns(raw);
   return parsed.length ? parsed : undefined;
-}
-
-/**
- * The UI and the database use different names for the review state.
- *
- * `patient_notes` validates status against
- * draft/transcript_pending/soap_pending/approved/rejected via a trigger, while
- * the app models it as draft/pending_review/approved/rejected. Saving a note
- * the clinician had marked pending therefore raised "invalid note status:
- * pending_review" from Postgres and lost the save. Translating at the boundary
- * keeps both vocabularies intact; 'soap_pending' is the database's name for a
- * note whose generated SOAP text is awaiting review, which is exactly what
- * 'pending_review' means in the UI.
- */
-function toDbStatus(status: NoteStatus | undefined): string {
-  return status === 'pending_review' ? 'soap_pending' : status ?? 'approved';
-}
-
-function fromDbStatus(status: string | null | undefined): NoteStatus {
-  if (status === 'soap_pending' || status === 'transcript_pending') return 'pending_review';
-  if (status === 'draft' || status === 'approved' || status === 'rejected') return status;
-  return 'approved';
 }
 
 export default function Index() {
