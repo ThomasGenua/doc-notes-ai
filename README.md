@@ -36,6 +36,26 @@ npm i
 npm run dev
 ```
 
+## Running the checks
+
+```sh
+npm test                          # vitest: frontend + edge function shared modules
+npm run test:watch                # the same, in watch mode
+npx tsc -p tsconfig.app.json --noEmit
+npm run lint
+
+cd server && npm test             # API server (node --test)
+deno check supabase/functions/*/index.ts   # edge functions, needs Deno
+```
+
+`npm test` covers the pure logic under `src/lib` and
+`supabase/functions/_shared` — audio resampling, citation title matching,
+registry response parsing, and PHI disclosure records. The edge functions
+themselves are Deno programs, so only `deno check` resolves the remote
+`https://` and `npm:` imports their handlers use.
+
+All of this runs on every pull request; see `.github/workflows/ci.yml`.
+
 **Edit a file directly in GitHub**
 
 - Navigate to the desired file(s).
