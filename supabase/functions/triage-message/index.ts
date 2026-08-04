@@ -1,5 +1,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { recordDisclosure } from "../_shared/phiDisclosure.ts";
+
+const MODEL = "google/gemini-2.5-flash";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -85,12 +88,33 @@ serve(async (req) => {
     };
 
     let processed = 0;
+    const skipped: string[] = [];
     for (const m of messages) {
+      // One disclosure per message, because each names a different patient.
+      // A batch that cannot be logged skips that message and carries on rather
+      // than failing the whole run — the same choice cron-briefs makes, for the
+      // same reason: one unloggable item should not strand the rest.
+      const logged = await recordDisclosure(userClient, {
+        physicianId: user.id,
+        patientId: m.patient_id ?? null,
+        destination: "triage-message",
+        model: MODEL,
+        detail: {
+          message_id: m.id,
+          content_chars: (m.content ?? "").length,
+          included_subject: Boolean(m.subject),
+        },
+      });
+      if (!logged) {
+        skipped.push(m.id);
+        continue;
+      }
+
       const aiResp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
         method: "POST",
         headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "google/gemini-2.5-flash",
+          model: MODEL,
           messages: [
             { role: "system", content: SYSTEM },
             { role: "user", content: `Subject: ${m.subject}\n\nMessage:\n${m.content}` },
@@ -124,7 +148,9 @@ serve(async (req) => {
       processed++;
     }
 
-    return new Response(JSON.stringify({ processed }), {
+    // Reported rather than swallowed: a caller that asked for 20 and got 18
+    // should be able to tell that two were withheld, not assume they were clean.
+    return new Response(JSON.stringify({ processed, skipped: skipped.length }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {

@@ -7,6 +7,11 @@ import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 
 interface PatientData {
+  /**
+   * Not used in the prompt — it names the patient in the PHI disclosure the
+   * edge function records before sending this to the model gateway.
+   */
+  id?: string;
   name: string;
   age?: number;
   gender?: string;

@@ -1,5 +1,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { guardDisclosure } from "../_shared/phiDisclosure.ts";
+
+const MODEL = "google/gemini-3-flash-preview";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -30,9 +33,22 @@ serve(async (req) => {
       });
     }
 
-    const { noteText, chiefComplaint, diagnosis } = await req.json();
+    const { noteText, chiefComplaint, diagnosis, patientId } = await req.json();
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY not configured");
+
+    const refused = await guardDisclosure(userClient, corsHeaders, {
+      physicianId: user.id,
+      patientId: patientId ?? null,
+      destination: "ai-coding-suggestions",
+      model: MODEL,
+      detail: {
+        note_chars: (noteText ?? "").length,
+        included_chief_complaint: Boolean(chiefComplaint),
+        included_diagnosis: Boolean(diagnosis),
+      },
+    });
+    if (refused) return refused;
 
     const prompt = `You are a medical coding assistant. Analyze the following clinical note and suggest appropriate ICD-10 and CPT codes.
 
@@ -51,7 +67,7 @@ Return your suggestions using the suggest_codes function.`;
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
+        model: MODEL,
         messages: [
           { role: "system", content: "You are an expert medical coder specializing in ICD-10-CM and CPT coding. Always provide accurate, specific codes with confidence levels." },
           { role: "user", content: prompt },

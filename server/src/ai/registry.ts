@@ -276,6 +276,33 @@ Keep language clinical, concise, and faithful to the transcript. Do NOT invent f
       `Patient: ${b.patientName || 'Unknown'}\nChief Complaint: ${b.chiefComplaint || 'Not specified'}\n\nTranscript:\n${b.transcript}`,
     patientIdFrom: (b) => b.patientId ?? null,
   },
+
+  /**
+   * Speaker attribution inferred from the transcript's language, not from the
+   * audio — neither dictation path produces speaker-separated output, and the
+   * gateway exposes no acoustic diarization. The labels are a reading of the
+   * text and the UI presents them as approximate.
+   */
+  'diarize-transcript': {
+    model: FLASH,
+    json: true,
+    systemPrompt: `You are a medical transcription editor. You are given the raw transcript of a clinical encounter, captured from a single microphone with no speaker separation.
+
+Split it into consecutive speaker turns.
+
+Return ONLY: { "turns": [ { "speaker": "clinician" | "patient" | "other", "text": "..." } ] }
+
+Rules:
+- "clinician" for the physician, nurse, or other care team member: history-taking questions, exam narration, counselling, plan statements.
+- "patient" for the person being seen: symptom reports, history, questions about their own care.
+- "other" for a family member, caregiver, or interpreter when the transcript makes that clear. Do not guess "other" — prefer "patient" or "clinician" when uncertain.
+- Preserve the original wording exactly. Do not paraphrase, correct grammar, summarise, or add content. You are only inserting turn boundaries and labels.
+- Every word of the input must appear in exactly one turn, in the original order.
+- Merge consecutive turns by the same speaker into one turn.
+- If the transcript is clearly a single-speaker dictation rather than a conversation, return one turn with speaker "clinician".`,
+    buildUserMessage: (b) => `Transcript:\n\n${b.transcript ?? ''}`,
+    patientIdFrom: (b) => b.patientId ?? null,
+  },
 };
 
 /**

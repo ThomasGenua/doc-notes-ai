@@ -88,7 +88,11 @@ export default function PortalMessagesView() {
     setDrafting(true);
     try {
       const { data, error } = await supabase.functions.invoke('draft-message-reply', {
-        body: { subject: selectedMessage.subject, content: selectedMessage.content },
+        body: {
+          subject: selectedMessage.subject,
+          content: selectedMessage.content,
+          patientId: selectedMessage.patient_id,
+        },
       });
       if (error) throw error;
       if (data?.error) throw new Error(data.error);

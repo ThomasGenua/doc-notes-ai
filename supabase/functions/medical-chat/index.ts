@@ -1,5 +1,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { guardDisclosure } from "../_shared/phiDisclosure.ts";
+
+const MODEL = "google/gemini-2.5-flash";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -53,12 +56,31 @@ serve(async (req) => {
       });
     }
 
-    const { messages } = await req.json();
+    const { messages, patientContext } = await req.json();
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    
+
     if (!LOVABLE_API_KEY) {
       throw new Error("LOVABLE_API_KEY is not configured");
     }
+
+    // Clinicians paste chart content into this box freely, so the whole
+    // conversation is treated as a disclosure rather than trying to judge
+    // which turns carry PHI. patientContext is logged when the caller sends
+    // it; today's chat client does not, so most rows name no patient.
+    const refused = await guardDisclosure(userClient, corsHeaders, {
+      physicianId: user.id,
+      patientId: patientContext?.id ?? null,
+      destination: "medical-chat",
+      model: MODEL,
+      detail: {
+        message_count: Array.isArray(messages) ? messages.length : 0,
+        prompt_chars: Array.isArray(messages)
+          ? messages.reduce((n: number, m: { content?: string }) => n + (m?.content?.length ?? 0), 0)
+          : 0,
+        included_patient_context: Boolean(patientContext),
+      },
+    });
+    if (refused) return refused;
 
     console.log("Sending request to Lovable AI with", messages.length, "messages");
 
@@ -69,7 +91,7 @@ serve(async (req) => {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
+        model: MODEL,
         messages: [
           { role: "system", content: MEDICAL_SYSTEM_PROMPT },
           ...messages,

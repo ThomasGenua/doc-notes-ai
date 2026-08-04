@@ -4,7 +4,7 @@
 // served from local fixtures and writes fail softly with a clear message
 // instead of a raw row-level-security error. This is a single interception
 // point, so none of the ~90 views need demo-specific branches.
-import { demoRows, DEMO_SOAP_NOTE } from './fixtures';
+import { demoRows, DEMO_SOAP_NOTE, DEMO_TRANSCRIPT_TURNS } from './fixtures';
 
 export const DEMO_WRITE_MESSAGE = "Demo mode — changes aren't saved. Create a free account to save your work.";
 
@@ -152,6 +152,7 @@ const DEMO_FUNCTION_RESPONSES: Record<string, unknown> = {
     icd10: [{ code: 'E11.9', description: 'Type 2 diabetes mellitus without complications' }],
     cpt: [{ code: '99214', description: 'Office visit, established patient, moderate complexity' }],
   },
+  'diarize-transcript': { turns: DEMO_TRANSCRIPT_TURNS },
 };
 
 /**

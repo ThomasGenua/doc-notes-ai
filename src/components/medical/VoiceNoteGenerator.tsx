@@ -1,15 +1,20 @@
-import { useState, useEffect, useRef } from "react";
-import { Mic, MicOff, Wand2, FileText, AlertCircle, Copy, Check, Loader2, Sparkles, Radio, Save } from "lucide-react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { Mic, MicOff, Wand2, FileText, AlertCircle, Copy, Check, Loader2, Sparkles, Radio, Save, Users, AudioLines } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
+import { useLiveSoapDraft } from "@/hooks/useLiveSoapDraft";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { TranscriptTurns } from "./TranscriptTurns";
+import { extractSoapNote, formatDuration, normalizeTurns, turnsToJson, turnsToPrompt } from "@/lib/scribe";
+import type { TranscriptTurn } from "@/types/medical";
 
 interface PatientContext {
   id?: string;
@@ -38,7 +43,28 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
   const [isCoding, setIsCoding] = useState(false);
   const [isAttaching, setIsAttaching] = useState(false);
   const [attachedId, setAttachedId] = useState<string | null>(null);
+  const [turns, setTurns] = useState<TranscriptTurn[]>([]);
+  const [isDiarizing, setIsDiarizing] = useState(false);
+  /** True while the visible note came from a mid-encounter draft rather than a final pass. */
+  const [isDraft, setIsDraft] = useState(false);
   const wasListeningRef = useRef(false);
+  const pendingAmbientRef = useRef(false);
+
+  const {
+    isListening,
+    transcript: liveTranscript,
+    interimTranscript,
+    isSupported,
+    isTranscribing,
+    mode,
+    audio,
+    audioTooLarge,
+    maxRetainedMinutes,
+    error: dictationError,
+    toggleListening,
+    clearTranscript,
+    clearAudio,
+  } = useVoiceDictation({ retainAudio: true });
 
   // Parse SOAP sections out of the generated note
   const parseSoap = (note: string) => {
@@ -53,6 +79,36 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
     };
   };
 
+  // Object URL for the retained recording, revoked when it is replaced so a
+  // long clinic session does not leak a blob per encounter.
+  const audioUrl = useMemo(() => (audio ? URL.createObjectURL(audio.blob) : null), [audio]);
+  useEffect(() => {
+    if (!audioUrl) return;
+    return () => URL.revokeObjectURL(audioUrl);
+  }, [audioUrl]);
+
+  /**
+   * Uploads the recording so the note can be checked against what was said.
+   *
+   * A failed upload does not fail the attach: the transcript and the note are
+   * the clinical record, and losing the audio is a degradation rather than a
+   * reason to discard a completed note. The caller is told either way.
+   */
+  const uploadAudio = useCallback(async (): Promise<{ path: string; seconds: number } | null> => {
+    if (!audio || !user) return null;
+    const path = `${user.id}/encounter-audio/${crypto.randomUUID()}.wav`;
+    const { data, error } = await supabase.storage
+      .from("patient-documents")
+      .upload(path, audio.blob, { contentType: "audio/wav" });
+    if (error) {
+      console.error("audio upload failed", error);
+      return null;
+    }
+    // The standalone API server mints its own key and returns it; the path we
+    // asked for is not necessarily the one the object landed at.
+    return { path: data?.path ?? path, seconds: Math.round(audio.durationSeconds) };
+  }, [audio, user]);
+
   const handleAttach = async () => {
     if (!user || !generatedNote) return;
     setIsAttaching(true);
@@ -64,6 +120,9 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
       const cptSummary = codes?.cpt?.length
         ? `\nCPT: ${codes.cpt.map((c: any) => `${c.code} ${c.description}`).join("; ")}`
         : "";
+
+      const uploaded = await uploadAudio();
+
       const { data, error } = await supabase.from("patient_notes").insert({
         physician_id: user.id,
         patient_id: patientContext?.id ?? null,
@@ -72,11 +131,23 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
         notes: generatedNote,
         diagnosis: (assessment + icdSummary + cptSummary).trim() || null,
         treatment_plan: plan || null,
+        // Retained so the note can be reviewed, re-generated, or corrected
+        // against its source instead of being taken on trust.
+        transcript: transcript.trim() || null,
+        transcript_turns: turns.length ? turnsToJson(turns) : null,
+        audio_path: uploaded?.path ?? null,
+        audio_duration_seconds: uploaded?.seconds ?? null,
       }).select("id").single();
       if (error) throw error;
       setAttachedId(data.id);
       onAttached?.(data.id);
-      toast({ title: "Attached to encounter", description: "SOAP note saved with codes." });
+      toast({
+        title: "Attached to encounter",
+        description: audio && !uploaded
+          ? "SOAP note and transcript saved. The recording could not be stored."
+          : "SOAP note saved with transcript" + (uploaded ? ", recording" : "") + " and codes.",
+        variant: audio && !uploaded ? "destructive" : undefined,
+      });
     } catch (e) {
       console.error("attach error", e);
       toast({ title: "Could not attach", description: e instanceof Error ? e.message : "Try again.", variant: "destructive" });
@@ -84,15 +155,6 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
       setIsAttaching(false);
     }
   };
-
-  const {
-    isListening,
-    transcript: liveTranscript,
-    interimTranscript,
-    isSupported,
-    toggleListening,
-    clearTranscript,
-  } = useVoiceDictation();
 
   // Append live transcript
   useEffect(() => {
@@ -102,7 +164,44 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
     }
   }, [liveTranscript, clearTranscript]);
 
-  const handleGenerateNote = async (textOverride?: string) => {
+  /**
+   * Splits the transcript into speaker turns. Returns them rather than only
+   * setting state so the ambient pipeline can feed them straight into
+   * generation without waiting for a render.
+   */
+  const runDiarization = useCallback(async (text: string): Promise<TranscriptTurn[]> => {
+    if (text.trim().length < 20) return [];
+    setIsDiarizing(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('diarize-transcript', {
+        body: { transcript: text, patientId: patientContext?.id ?? null },
+      });
+      if (error) throw error;
+      const parsed = normalizeTurns(data);
+      setTurns(parsed);
+      return parsed;
+    } catch (e) {
+      // Diarization is an aid, not a prerequisite — the note is still generated
+      // from the flat transcript if speaker splitting fails.
+      console.warn('diarization failed', e);
+      return [];
+    } finally {
+      setIsDiarizing(false);
+    }
+  }, [patientContext?.id]);
+
+  const handleDiarize = async () => {
+    const found = await runDiarization(transcript);
+    if (found.length === 0) {
+      toast({
+        title: "Could not identify speakers",
+        description: "The transcript may be too short or the service is unavailable.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleGenerateNote = useCallback(async (textOverride?: string, turnsOverride?: TranscriptTurn[]) => {
     const text = (textOverride ?? transcript).trim();
     if (!text) {
       toast({
@@ -115,16 +214,24 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
 
     setIsGenerating(true);
     try {
+      // Speaker-attributed text makes a materially better note: the same
+      // sentence is history-taking from the clinician and a symptom report
+      // from the patient, and a flat transcript leaves that to be guessed.
+      const effectiveTurns = turnsOverride ?? turns;
+      const promptText = effectiveTurns.length ? turnsToPrompt(effectiveTurns) : text;
+
       const { data, error } = await supabase.functions.invoke('voice-to-note', {
-        body: { transcript: text, patientContext },
+        body: { transcript: promptText, patientContext },
       });
 
       if (error) throw error;
 
-      if (data?.soapNote) {
-        setGeneratedNote(data.soapNote);
+      const soapNote = extractSoapNote(data);
+      if (soapNote) {
+        setGeneratedNote(soapNote);
+        setIsDraft(false);
         setAttachedId(null);
-        onNoteGenerated?.(data.soapNote);
+        onNoteGenerated?.(soapNote);
         toast({
           title: "SOAP Note Generated",
           description: "AI has converted your transcript to a structured note.",
@@ -134,7 +241,7 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
           setIsCoding(true);
           try {
             const { data: cd } = await supabase.functions.invoke('ai-coding-suggestions', {
-              body: { noteText: data.soapNote },
+              body: { noteText: soapNote, patientId: patientContext?.id ?? null },
             });
             if (cd?.icd10 || cd?.cpt) setCodes({ icd10: cd.icd10 ?? [], cpt: cd.cpt ?? [] });
           } catch (e) {
@@ -154,17 +261,50 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
     } finally {
       setIsGenerating(false);
     }
-  };
+  }, [ambientMode, onNoteGenerated, patientContext, toast, transcript, turns]);
 
-  // Ambient mode: when recording stops, auto-generate
+  /**
+   * Mid-encounter drafts. Marked as provisional so a clinician does not mistake
+   * a partial note for the finished one; the pass that runs on stop replaces it
+   * and clears the badge.
+   */
+  const { isDrafting, reset: resetDraft } = useLiveSoapDraft({
+    transcript,
+    active: isListening && ambientMode,
+    patientContext,
+    onDraft: useCallback((soapNote: string) => {
+      setGeneratedNote(soapNote);
+      setIsDraft(true);
+      setAttachedId(null);
+    }, []),
+  });
+
+  // Ambient mode: when recording stops, diarize then generate.
+  //
+  // The trigger is deferred until transcription has settled because on the
+  // server path the transcript arrives after recording ends — firing on the
+  // recording state alone would generate a note from an empty transcript.
   useEffect(() => {
-    if (wasListeningRef.current && !isListening && ambientMode && transcript.trim()) {
-      handleGenerateNote(transcript);
+    if (wasListeningRef.current && !isListening && ambientMode) {
+      pendingAmbientRef.current = true;
+      resetDraft();
     }
     wasListeningRef.current = isListening;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isListening, ambientMode]);
+  }, [isListening, ambientMode, resetDraft]);
 
+  useEffect(() => {
+    if (!pendingAmbientRef.current || isListening || isTranscribing) return;
+    // liveTranscript is drained into `transcript` by the effect above. While it
+    // still holds text that hand-off has not happened yet, and generating here
+    // would use a transcript missing its final words.
+    if (liveTranscript) return;
+    if (!transcript.trim()) return;
+    pendingAmbientRef.current = false;
+    void (async () => {
+      const parsed = await runDiarization(transcript);
+      await handleGenerateNote(transcript, parsed);
+    })();
+  }, [isListening, isTranscribing, liveTranscript, transcript, runDiarization, handleGenerateNote]);
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(generatedNote);
@@ -178,6 +318,10 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
     setGeneratedNote("");
     setCodes(null);
     setAttachedId(null);
+    setTurns([]);
+    setIsDraft(false);
+    clearAudio();
+    resetDraft();
   };
 
   if (!isSupported) {
@@ -192,6 +336,8 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
       </Card>
     );
   }
+
+  const busy = isGenerating || isDiarizing || isTranscribing;
 
   return (
     <div className="space-y-4">
@@ -219,7 +365,7 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
               <div>
                 <Label className="text-sm font-medium cursor-pointer">Ambient scribe mode</Label>
                 <p className="text-xs text-muted-foreground">
-                  When you stop recording, auto-generate the SOAP note and ICD/CPT codes.
+                  Drafts the note as you talk, then identifies speakers and finalises it with ICD/CPT codes when you stop.
                 </p>
               </div>
             </div>
@@ -227,7 +373,7 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
           </div>
 
           {/* Recording Controls */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
             <Button
               variant={isListening ? "destructive" : "medical"}
               size="lg"
@@ -246,14 +392,51 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
                 </>
               )}
             </Button>
-            
+
             {isListening && (
               <div className="flex items-center gap-2 text-destructive">
                 <div className="w-3 h-3 bg-destructive rounded-full animate-pulse" />
                 <span className="text-sm font-medium">Recording...</span>
               </div>
             )}
+
+            {isDrafting && (
+              <Badge variant="secondary" className="gap-1">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                Drafting note…
+              </Badge>
+            )}
+
+            {isTranscribing && (
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Transcribing recording…
+              </div>
+            )}
           </div>
+
+          {mode === 'server' && !isListening && (
+            <p className="text-xs text-muted-foreground">
+              This browser has no live speech recognition, so audio is recorded and transcribed when you stop.
+            </p>
+          )}
+
+          {dictationError && (
+            <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+              <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+              <span>{dictationError}</span>
+            </div>
+          )}
+
+          {audioTooLarge && (
+            <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm">
+              <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0 text-warning" />
+              <span>
+                That recording was longer than {maxRetainedMinutes} minutes and was not kept. The transcript
+                is unaffected.
+              </span>
+            </div>
+          )}
 
           {/* Live Interim */}
           {isListening && interimTranscript && (
@@ -262,24 +445,85 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
             </div>
           )}
 
-          {/* Transcript Area */}
-          <div className="space-y-2">
-            <Label htmlFor="transcript">Transcript</Label>
-            <Textarea
-              id="transcript"
-              value={transcript}
-              onChange={(e) => setTranscript(e.target.value)}
-              placeholder="Speak or type the encounter notes here..."
-              className="min-h-[150px]"
-            />
-          </div>
+          {/* Retained recording */}
+          {audioUrl && audio && (
+            <div className="space-y-2 rounded-lg border border-border p-3">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                <AudioLines className="w-4 h-4 text-primary" />
+                Recording
+                <span className="text-xs font-normal text-muted-foreground">
+                  {formatDuration(audio.durationSeconds)}
+                </span>
+              </div>
+              <audio controls src={audioUrl} className="w-full" />
+              <p className="text-xs text-muted-foreground">
+                Saved with the note when you attach it, so the note can be checked against what was said.
+              </p>
+            </div>
+          )}
+
+          {/* Transcript */}
+          <Tabs defaultValue="raw" className="space-y-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <Label>Transcript</Label>
+              <div className="flex items-center gap-2">
+                <TabsList className="h-8">
+                  <TabsTrigger value="raw" className="text-xs">Raw</TabsTrigger>
+                  <TabsTrigger value="speakers" className="text-xs gap-1">
+                    <Users className="w-3 h-3" />
+                    Speakers
+                    {turns.length > 0 && <span className="text-muted-foreground">({turns.length})</span>}
+                  </TabsTrigger>
+                </TabsList>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleDiarize}
+                  disabled={!transcript.trim() || isDiarizing || isListening}
+                  className="gap-1 h-8"
+                >
+                  {isDiarizing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Users className="w-3 h-3" />}
+                  Identify speakers
+                </Button>
+              </div>
+            </div>
+
+            <TabsContent value="raw" className="mt-0">
+              <Textarea
+                id="transcript"
+                value={transcript}
+                onChange={(e) => {
+                  setTranscript(e.target.value);
+                  // Turns describe the text they were derived from; once it is
+                  // edited they no longer do.
+                  if (turns.length) setTurns([]);
+                }}
+                placeholder="Speak or type the encounter notes here..."
+                className="min-h-[150px]"
+              />
+            </TabsContent>
+
+            <TabsContent value="speakers" className="mt-0">
+              {turns.length > 0 ? (
+                <div className="rounded-lg border border-border p-4 max-h-[300px] overflow-y-auto">
+                  <TranscriptTurns turns={turns} />
+                </div>
+              ) : (
+                <div className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+                  {isDiarizing
+                    ? "Identifying speakers…"
+                    : "No speaker turns yet. Use \"Identify speakers\", or turn on ambient mode to do it automatically."}
+                </div>
+              )}
+            </TabsContent>
+          </Tabs>
 
           {/* Actions */}
           <div className="flex items-center gap-3">
             <Button
               variant="medical"
               onClick={() => handleGenerateNote()}
-              disabled={!transcript.trim() || isGenerating}
+              disabled={!transcript.trim() || busy}
               className="gap-2"
             >
               {isGenerating ? (
@@ -300,17 +544,23 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
       {generatedNote && (
         <Card>
           <CardHeader className="pb-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <CardTitle className="flex items-center gap-2">
                 <FileText className="w-5 h-5" />
                 Generated SOAP Note
+                {isDraft && (
+                  <Badge variant="secondary" className="gap-1 font-normal">
+                    <Radio className="w-3 h-3" />
+                    Live draft
+                  </Badge>
+                )}
               </CardTitle>
               <div className="flex items-center gap-2">
                 <Button
                   variant="medical"
                   size="sm"
                   onClick={handleAttach}
-                  disabled={isAttaching || !!attachedId || !user}
+                  disabled={isAttaching || !!attachedId || !user || isDraft}
                   className="gap-1"
                 >
                   {isAttaching ? (
@@ -337,6 +587,11 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
                 </Button>
               </div>
             </div>
+            {isDraft && (
+              <p className="text-xs text-muted-foreground">
+                Drafted from the encounter so far. Stop recording to finalise it before attaching.
+              </p>
+            )}
           </CardHeader>
           <CardContent>
             <div className="bg-muted p-4 rounded-lg">
