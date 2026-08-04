@@ -77,11 +77,25 @@ export function citationsToJson(citations: Citation[]): Json {
   return citations as unknown as Json;
 }
 
-/** Canonical link for a confirmed record, preferring the registry over the model's URL. */
+/**
+ * Canonical link for a citation, preferring the registry record once one has
+ * actually been found.
+ *
+ * Only 'verified' and 'mismatch' mean an identifier resolved to a real record.
+ * A 'not_found' PMID is one the registry has no entry for, and a 'unchecked'
+ * one was never looked up — building a PubMed URL from either would replace
+ * the model's own link with a dead page and imply the identifier is
+ * authoritative when it is precisely the thing in doubt.
+ *
+ * Linking a mismatch to the registry is deliberate: seeing which paper the
+ * identifier really points at is the whole reason that status exists.
+ */
 export function citationHref(citation: Citation): string | undefined {
   const v = citation.verification;
-  if (v?.pmid) return `https://pubmed.ncbi.nlm.nih.gov/${v.pmid}/`;
-  if (v?.doi) return `https://doi.org/${v.doi}`;
+  const resolved = v?.status === 'verified' || v?.status === 'mismatch';
+
+  if (resolved && v?.pmid) return `https://pubmed.ncbi.nlm.nih.gov/${v.pmid}/`;
+  if (resolved && v?.doi) return `https://doi.org/${v.doi}`;
   return citation.url;
 }
 
@@ -98,11 +112,16 @@ export function summarizeVerification(citations: Citation[]): VerificationSummar
     total: citations.length,
     verified: citations.filter((c) => c.verification?.status === 'verified').length,
     // Mismatches and not-founds are counted together for the headline: both
-    // mean "do not lean on this without looking".
+    // mean "do not lean on this without looking". 'unchecked' is excluded —
+    // failing to check a source is not evidence against it.
     problems: citations.filter(
       (c) => c.verification?.status === 'mismatch' || c.verification?.status === 'not_found',
     ).length,
-    checked: withStatus.length > 0,
+    // Every citation, not merely some. A headline reading "1/3 verified" over
+    // a list where two were never examined presents them as failures. The
+    // per-citation badges stay accurate regardless; it is only the aggregate
+    // that would mislead, so the aggregate is withheld.
+    checked: citations.length > 0 && withStatus.length === citations.length,
   };
 }
 

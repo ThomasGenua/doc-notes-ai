@@ -26,6 +26,7 @@ export default defineConfig({
     environment: "node",
     include: [
       "src/**/*.test.ts",
+      "src/**/*.test.tsx",
       // `_shared` is prefixed with an underscore, so Supabase already excludes
       // it from function deployment; test files here are never bundled.
       "supabase/functions/_shared/**/*.test.ts",
