@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, lazy, Suspense } from "react";
 import { Link, Navigate } from "react-router-dom";
-import { PatientNote, Patient, ViewType, Appointment, Task, Immunization } from "@/types/medical";
+import { PatientNote, Patient, ViewType, Appointment, Task, Immunization, NoteStatus, TranscriptTurn } from "@/types/medical";
+import { normalizeTurns } from "@/lib/scribe";
 import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { useAuditLog } from "@/hooks/useAuditLog";
@@ -156,6 +157,33 @@ function ViewLoader() {
   );
 }
 
+function turnsOrUndefined(raw: unknown): TranscriptTurn[] | undefined {
+  const parsed = normalizeTurns(raw);
+  return parsed.length ? parsed : undefined;
+}
+
+/**
+ * The UI and the database use different names for the review state.
+ *
+ * `patient_notes` validates status against
+ * draft/transcript_pending/soap_pending/approved/rejected via a trigger, while
+ * the app models it as draft/pending_review/approved/rejected. Saving a note
+ * the clinician had marked pending therefore raised "invalid note status:
+ * pending_review" from Postgres and lost the save. Translating at the boundary
+ * keeps both vocabularies intact; 'soap_pending' is the database's name for a
+ * note whose generated SOAP text is awaiting review, which is exactly what
+ * 'pending_review' means in the UI.
+ */
+function toDbStatus(status: NoteStatus | undefined): string {
+  return status === 'pending_review' ? 'soap_pending' : status ?? 'approved';
+}
+
+function fromDbStatus(status: string | null | undefined): NoteStatus {
+  if (status === 'soap_pending' || status === 'transcript_pending') return 'pending_review';
+  if (status === 'draft' || status === 'approved' || status === 'rejected') return status;
+  return 'approved';
+}
+
 export default function Index() {
   const { user, loading: authLoading } = useAuth();
   const { isDemoMode, exitDemoMode } = useDemoMode();
@@ -236,10 +264,17 @@ export default function Index() {
         followUpDate: n.follow_up_date ? new Date(n.follow_up_date) : undefined,
         createdAt: new Date(n.created_at),
         updatedAt: new Date(n.updated_at),
-        status: (n as any).status || 'approved',
-        transcript: (n as any).transcript || undefined,
-        rejectionReason: (n as any).rejection_reason || undefined,
-        regeneratedAt: (n as any).regenerated_at ? new Date((n as any).regenerated_at) : undefined,
+        // These were read through `as any` because the generated types
+        // predated the transcript/approval migration. They are declared now,
+        // so the casts are gone and a column rename would fail the build
+        // instead of silently reading undefined.
+        status: fromDbStatus(n.status),
+        transcript: n.transcript || undefined,
+        transcriptTurns: turnsOrUndefined(n.transcript_turns),
+        audioPath: n.audio_path || undefined,
+        audioDurationSeconds: n.audio_duration_seconds ?? undefined,
+        rejectionReason: n.rejection_reason || undefined,
+        regeneratedAt: n.regenerated_at ? new Date(n.regenerated_at) : undefined,
       })));
     }
   };
@@ -299,8 +334,11 @@ export default function Index() {
       notes: note.notes,
       diagnosis: note.diagnosis || null,
       treatment_plan: note.treatmentPlan || null,
-      status: note.status || 'approved',
+      status: toDbStatus(note.status),
       transcript: note.transcript || null,
+      transcript_turns: note.transcriptTurns?.length ? note.transcriptTurns : null,
+      audio_path: note.audioPath || null,
+      audio_duration_seconds: note.audioDurationSeconds ?? null,
       rejection_reason: note.rejectionReason || null,
       regenerated_at: note.regeneratedAt ? note.regeneratedAt.toISOString() : null,
     };
@@ -333,6 +371,16 @@ export default function Index() {
   const handleDeleteNote = useCallback(async (noteId: string) => {
     const note = notes.find(n => n.id === noteId);
     await supabase.from('patient_notes').delete().eq('id', noteId);
+
+    // The recording has no row of its own, so deleting the note is the only
+    // thing that can clean it up. A failure here is logged rather than
+    // surfaced: the clinical record is already gone and there is nothing the
+    // clinician can do about an orphaned object.
+    if (note?.audioPath) {
+      const { error } = await supabase.storage.from('patient-documents').remove([note.audioPath]);
+      if (error) console.error('could not delete encounter audio', error);
+    }
+
     if (note) {
       await logAction({
         action: 'delete',

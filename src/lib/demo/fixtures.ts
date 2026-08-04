@@ -290,3 +290,18 @@ PLAN:
 3. Follow up in 3 months, sooner if symptoms recur.
 
 (Demo mode: this SOAP note is a sample and was not generated from your recording.)`;
+
+/**
+ * Stands in for the diarization pass so the demo tour can show the speaker
+ * view without a recording. Kept short and obviously generic — a demo visitor
+ * should not mistake it for output from their own microphone.
+ */
+export const DEMO_TRANSCRIPT_TURNS = [
+  { speaker: 'clinician', text: 'Good morning. What brings you in today?' },
+  { speaker: 'patient', text: "I've been having some tightness in my chest when I walk uphill. It settles after a few minutes." },
+  { speaker: 'clinician', text: 'How long has that been going on, and does it happen at rest?' },
+  { speaker: 'patient', text: 'About three weeks. Never at rest, only when I push myself.' },
+  { speaker: 'clinician', text: "Let's check your blood pressure and listen to your heart. I'd also like to order an ECG today." },
+  { speaker: 'other', text: 'He also mentioned being more short of breath climbing the stairs at home.' },
+  { speaker: 'clinician', text: '(Demo mode: these speaker turns are a sample and were not derived from your recording.)' },
+];

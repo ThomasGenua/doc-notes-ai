@@ -27,6 +27,19 @@ export interface ChatConversation {
 
 export type NoteStatus = 'draft' | 'pending_review' | 'approved' | 'rejected';
 
+/**
+ * Who is speaking in a stretch of transcript. Inferred by an AI pass over the
+ * transcript text rather than from the audio itself, so `speaker` is a
+ * best-effort label — 'other' covers family, interpreters, and anything the
+ * model could not place.
+ */
+export type TranscriptSpeaker = 'clinician' | 'patient' | 'other';
+
+export interface TranscriptTurn {
+  speaker: TranscriptSpeaker;
+  text: string;
+}
+
 export interface PatientNote {
   id: string;
   patientId?: string;
@@ -40,6 +53,9 @@ export interface PatientNote {
   updatedAt: Date;
   status?: NoteStatus;
   transcript?: string;
+  transcriptTurns?: TranscriptTurn[];
+  audioPath?: string;
+  audioDurationSeconds?: number;
   rejectionReason?: string;
   regeneratedAt?: Date;
 }

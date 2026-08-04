@@ -2473,6 +2473,8 @@ export type Database = {
       }
       patient_notes: {
         Row: {
+          audio_duration_seconds: number | null
+          audio_path: string | null
           chief_complaint: string | null
           created_at: string
           diagnosis: string | null
@@ -2486,10 +2488,13 @@ export type Database = {
           rejection_reason: string | null
           status: string
           transcript: string | null
+          transcript_turns: Json | null
           treatment_plan: string | null
           updated_at: string
         }
         Insert: {
+          audio_duration_seconds?: number | null
+          audio_path?: string | null
           chief_complaint?: string | null
           created_at?: string
           diagnosis?: string | null
@@ -2503,10 +2508,13 @@ export type Database = {
           rejection_reason?: string | null
           status?: string
           transcript?: string | null
+          transcript_turns?: Json | null
           treatment_plan?: string | null
           updated_at?: string
         }
         Update: {
+          audio_duration_seconds?: number | null
+          audio_path?: string | null
           chief_complaint?: string | null
           created_at?: string
           diagnosis?: string | null
@@ -2520,6 +2528,7 @@ export type Database = {
           rejection_reason?: string | null
           status?: string
           transcript?: string | null
+          transcript_turns?: Json | null
           treatment_plan?: string | null
           updated_at?: string
         }

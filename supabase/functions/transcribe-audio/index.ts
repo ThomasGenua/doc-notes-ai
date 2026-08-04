@@ -45,6 +45,28 @@ Deno.serve(async (req) => {
     const apiKey = Deno.env.get('LOVABLE_API_KEY');
     if (!apiKey) return json({ error: 'Transcription is not configured' }, 500);
 
+    // Audio of a consultation is PHI, and sending it to the gateway is a
+    // disclosure to a third-party processor exactly like sending the text is.
+    // Every other function that leaves the platform records one first and
+    // refuses to send if it cannot; this one did not, which left the most
+    // identifying artefact of the encounter — the patient's own voice —
+    // as the one disclosure the audit trail never saw.
+    const patientId = form.get('patientId');
+    const { error: auditError } = await userClient.rpc('log_phi_disclosure', {
+      p_physician_id: user.id,
+      p_patient_id: typeof patientId === 'string' && patientId ? patientId : null,
+      p_destination: 'ai:transcribe-audio',
+      p_detail: {
+        provider: 'openai/gpt-4o-mini-transcribe via ai.gateway.lovable.dev',
+        audio_bytes: file.size,
+        content_type: file.type || 'audio/wav',
+      },
+    });
+    if (auditError) {
+      console.error('transcribe-audio: disclosure audit failed, refusing to send', auditError);
+      return json({ error: 'Unable to record disclosure; request refused' }, 500);
+    }
+
     const upstream = new FormData();
     upstream.append('model', 'openai/gpt-4o-mini-transcribe');
     upstream.append('file', file, file.name || 'recording.wav');

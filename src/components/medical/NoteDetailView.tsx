@@ -1,6 +1,9 @@
-import { useState, useEffect } from "react";
-import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare } from "lucide-react";
+import { useState, useEffect, useCallback } from "react";
+import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare, Users, AudioLines } from "lucide-react";
 import { SoapDiffDialog } from "./SoapDiffDialog";
+import { TranscriptTurns } from "./TranscriptTurns";
+import { extractSoapNote, formatDuration, normalizeTurns, turnsToPrompt } from "@/lib/scribe";
+import type { TranscriptTurn } from "@/types/medical";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -117,6 +120,13 @@ export function NoteDetailView({
   const [rejectDraft, setRejectDraft] = useState("");
   const [previousSoap, setPreviousSoap] = useState<string | null>(null);
   const [showDiffDialog, setShowDiffDialog] = useState(false);
+  const [turns, setTurns] = useState<TranscriptTurn[]>([]);
+  const [diarizing, setDiarizing] = useState(false);
+  const [showTurns, setShowTurns] = useState(false);
+  // Signed rather than stored: the bucket is private, and the URL is minted per
+  // view so a copied link expires instead of becoming a durable handle on PHI.
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [retranscribing, setRetranscribing] = useState(false);
 
   // Fetch patient data for treatment suggestions
   useEffect(() => {
@@ -328,6 +338,8 @@ ${formData.notes}`
         status: (note.status as NoteStatus) || "approved",
         rejectionReason: note.rejectionReason || "",
       });
+      setTurns(note.transcriptTurns ?? []);
+      setShowTurns((note.transcriptTurns?.length ?? 0) > 0);
     } else {
       setFormData({
         patientName: "",
@@ -337,8 +349,33 @@ ${formData.notes}`
         status: "draft",
         rejectionReason: "",
       });
+      setTurns([]);
+      setShowTurns(false);
     }
   }, [note]);
+
+  // Resolve a playback URL for the retained recording. Signed URLs are
+  // short-lived, so this re-runs whenever a different note is opened rather
+  // than being cached with the note.
+  useEffect(() => {
+    let cancelled = false;
+    setAudioUrl(null);
+    if (!note?.audioPath) return;
+
+    void (async () => {
+      const { data, error } = await supabase.storage
+        .from('patient-documents')
+        .createSignedUrl(note.audioPath!, 3600);
+      if (cancelled) return;
+      if (error) {
+        console.error('could not sign encounter audio url', error);
+        return;
+      }
+      setAudioUrl(data?.signedUrl ?? null);
+    })();
+
+    return () => { cancelled = true; };
+  }, [note?.audioPath]);
 
   const buildSaveNote = (overrides: Partial<PatientNote> = {}): PatientNote => {
     const now = new Date();
@@ -355,10 +392,97 @@ ${formData.notes}`
       updatedAt: now,
       status: formData.status,
       transcript: formData.transcript || undefined,
+      transcriptTurns: turns.length ? turns : undefined,
+      audioPath: note?.audioPath,
+      audioDurationSeconds: note?.audioDurationSeconds,
       rejectionReason: formData.rejectionReason || undefined,
       regeneratedAt: note?.regeneratedAt,
       ...overrides,
     };
+  };
+
+  /** Splits the transcript into speaker turns. Shared by the button and re-transcription. */
+  const diarize = useCallback(async (text: string): Promise<TranscriptTurn[]> => {
+    if (text.trim().length < 20) return [];
+    setDiarizing(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('diarize-transcript', {
+        body: { transcript: text, patientId: note?.patientId ?? null },
+      });
+      if (error) throw error;
+      const parsed = normalizeTurns(data);
+      setTurns(parsed);
+      if (parsed.length) setShowTurns(true);
+      return parsed;
+    } catch (e) {
+      console.warn('diarization failed', e);
+      return [];
+    } finally {
+      setDiarizing(false);
+    }
+  }, [note?.patientId]);
+
+  const handleDiarize = async () => {
+    const found = await diarize(formData.transcript);
+    toast(
+      found.length
+        ? { title: "Speakers identified", description: `${found.length} turns. Labels are inferred — check them.` }
+        : { title: "Could not identify speakers", description: "The transcript may be too short or the service is unavailable.", variant: "destructive" },
+    );
+  };
+
+  /**
+   * Re-runs speech-to-text against the retained recording.
+   *
+   * The point is correction: browser recognition drops words and mangles drug
+   * names, and until the audio was kept there was no way to get a second
+   * opinion on what was actually said. The new transcript replaces the old one
+   * in the form but is not saved until the clinician saves the note, so a worse
+   * result can be abandoned by navigating away.
+   */
+  const handleRetranscribe = async () => {
+    if (!note?.audioPath) return;
+    setRetranscribing(true);
+    try {
+      const { data: signed, error: signError } = await supabase.storage
+        .from('patient-documents')
+        .createSignedUrl(note.audioPath, 300);
+      if (signError || !signed?.signedUrl) throw new Error('Could not read the stored recording');
+
+      const audioResponse = await fetch(signed.signedUrl);
+      if (!audioResponse.ok) throw new Error('Could not download the stored recording');
+      const blob = await audioResponse.blob();
+
+      const { data: { session } } = await supabase.auth.getSession();
+      const form = new FormData();
+      form.append('file', blob, 'recording.wav');
+      const res = await fetch(
+        `https://${import.meta.env.VITE_SUPABASE_PROJECT_ID}.supabase.co/functions/v1/transcribe-audio`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${session?.access_token ?? import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+            apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+          },
+          body: form,
+        },
+      );
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || `Transcription failed (${res.status})`);
+      if (!payload.text?.trim()) throw new Error('The recording produced no text');
+
+      setFormData((prev) => ({ ...prev, transcript: payload.text.trim() }));
+      // The old turns described the old transcript.
+      setTurns([]);
+      toast({
+        title: "Re-transcribed",
+        description: "Transcript replaced from the recording. Regenerate the SOAP note to apply it.",
+      });
+    } catch (e: any) {
+      toast({ title: "Re-transcription failed", description: e?.message || "Unknown error", variant: "destructive" });
+    } finally {
+      setRetranscribing(false);
+    }
   };
 
   const handleRegenerateSoap = async () => {
@@ -371,13 +495,18 @@ ${formData.notes}`
     try {
       const { data, error } = await supabase.functions.invoke('regenerate-soap-from-transcript', {
         body: {
-          transcript: formData.transcript,
+          // Speaker labels sharpen the note when they exist; the flat
+          // transcript is the fallback.
+          transcript: turns.length ? turnsToPrompt(turns) : formData.transcript,
           patientName: formData.patientName,
           chiefComplaint: formData.chiefComplaint,
+          patientId: note?.patientId ?? null,
         },
       });
       if (error) throw error;
-      const soap = (data as any)?.soap;
+      // The edge function returns `soap`, the standalone server returns
+      // `content`, and demo mode returns `soapNote` — all three are this note.
+      const soap = extractSoapNote(data);
       if (!soap) throw new Error('No SOAP note returned');
       setPreviousSoap(priorSoap);
       setFormData((prev) => ({ ...prev, notes: soap, status: "pending_review", rejectionReason: "" }));
@@ -717,6 +846,16 @@ ${formData.notes}`
                 <Button
                   variant="outline"
                   size="sm"
+                  onClick={handleDiarize}
+                  disabled={diarizing || !formData.transcript.trim()}
+                  className="gap-2"
+                >
+                  {diarizing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />}
+                  Identify speakers
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
                   onClick={handleRegenerateSoap}
                   disabled={regenerating || !formData.transcript.trim()}
                   className="gap-2"
@@ -726,9 +865,65 @@ ${formData.notes}`
                 </Button>
               </div>
             </div>
+
+            {/* Retained recording, when the note was captured by the scribe. */}
+            {note?.audioPath && (
+              <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 text-sm font-medium">
+                    <AudioLines className="w-4 h-4 text-primary" />
+                    Encounter recording
+                    {note.audioDurationSeconds != null && (
+                      <span className="text-xs font-normal text-muted-foreground">
+                        {formatDuration(note.audioDurationSeconds)}
+                      </span>
+                    )}
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleRetranscribe}
+                    disabled={retranscribing}
+                    className="gap-2"
+                  >
+                    {retranscribing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+                    Re-transcribe
+                  </Button>
+                </div>
+                {audioUrl ? (
+                  <audio controls src={audioUrl} className="w-full" />
+                ) : (
+                  <p className="text-xs text-muted-foreground">Preparing playback…</p>
+                )}
+              </div>
+            )}
+
+            {turns.length > 0 && (
+              <div className="space-y-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowTurns((v) => !v)}
+                  className="gap-2 -ml-2"
+                >
+                  <Users className="w-4 h-4" />
+                  {showTurns ? "Hide" : "Show"} speaker view ({turns.length} turns)
+                </Button>
+                {showTurns && (
+                  <div className="rounded-lg border border-border p-4 max-h-[300px] overflow-y-auto">
+                    <TranscriptTurns turns={turns} />
+                  </div>
+                )}
+              </div>
+            )}
+
             <Textarea
               value={formData.transcript}
-              onChange={(e) => setFormData({ ...formData, transcript: e.target.value })}
+              onChange={(e) => {
+                setFormData({ ...formData, transcript: e.target.value });
+                // Turns describe the text they came from; editing it invalidates them.
+                if (turns.length) { setTurns([]); setShowTurns(false); }
+              }}
               placeholder="Paste or edit the visit transcript here..."
               className="min-h-[180px] resize-y font-mono text-sm"
             />
