@@ -241,7 +241,7 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
           setIsCoding(true);
           try {
             const { data: cd } = await supabase.functions.invoke('ai-coding-suggestions', {
-              body: { noteText: soapNote },
+              body: { noteText: soapNote, patientId: patientContext?.id ?? null },
             });
             if (cd?.icd10 || cd?.cpt) setCodes({ icd10: cd.icd10 ?? [], cpt: cd.cpt ?? [] });
           } catch (e) {

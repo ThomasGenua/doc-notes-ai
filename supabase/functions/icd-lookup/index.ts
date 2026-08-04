@@ -1,6 +1,9 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { guardDisclosure } from "../_shared/phiDisclosure.ts";
+
+const MODEL = 'google/gemini-2.5-flash';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -36,7 +39,19 @@ serve(async (req) => {
     const { query, type } = await req.json();
     const LOVABLE_API_KEY = Deno.env.get('LOVABLE_API_KEY');
 
-    const prompt = type === 'icd10' 
+    // Logged with a null patient: a code lookup has no patient in scope. The
+    // search text is still a clinician's free typing and can carry clinical
+    // detail, so the disclosure is recorded even though nobody is named.
+    const refused = await guardDisclosure(userClient, corsHeaders, {
+      physicianId: user.id,
+      patientId: null,
+      destination: 'icd-lookup',
+      model: MODEL,
+      detail: { code_system: type === 'icd10' ? 'icd10' : 'cpt', query_chars: (query ?? '').length },
+    });
+    if (refused) return refused;
+
+    const prompt = type === 'icd10'
       ? `Return 5-10 relevant ICD-10 diagnosis codes for: "${query}". Return JSON array with objects containing "code", "description", and "category" fields only. No explanations.`
       : `Return 5-10 relevant CPT procedure codes for: "${query}". Return JSON array with objects containing "code", "description", and "category" fields only. No explanations.`;
 
@@ -47,7 +62,7 @@ serve(async (req) => {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: 'google/gemini-2.5-flash',
+        model: MODEL,
         messages: [
           { role: 'system', content: 'You are a medical coding assistant. Return only valid JSON arrays.' },
           { role: 'user', content: prompt }

@@ -1,6 +1,9 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { guardDisclosure } from "../_shared/phiDisclosure.ts";
+
+const MODEL = 'google/gemini-2.5-flash';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -33,10 +36,21 @@ serve(async (req) => {
       });
     }
 
-    const { medications } = await req.json();
+    const { medications, patientId } = await req.json();
     const LOVABLE_API_KEY = Deno.env.get('LOVABLE_API_KEY');
 
-    const prompt = `Check for drug interactions between: ${medications.join(', ')}. 
+    // A patient's medication list identifies them and their conditions as
+    // surely as a diagnosis does, so sending it is a disclosure like any other.
+    const refused = await guardDisclosure(userClient, corsHeaders, {
+      physicianId: user.id,
+      patientId: patientId ?? null,
+      destination: 'drug-interaction',
+      model: MODEL,
+      detail: { medication_count: Array.isArray(medications) ? medications.length : 0 },
+    });
+    if (refused) return refused;
+
+    const prompt = `Check for drug interactions between: ${medications.join(', ')}.
 Return JSON with structure: { "noInteractions": boolean, "interactions": [{ "drugs": ["drug1", "drug2"], "severity": "major|moderate|minor", "description": "brief description", "recommendation": "clinical recommendation" }] }
 If no interactions, set noInteractions to true and interactions to empty array. Be thorough but concise.`;
 
@@ -47,7 +61,7 @@ If no interactions, set noInteractions to true and interactions to empty array. 
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: 'google/gemini-2.5-flash',
+        model: MODEL,
         messages: [
           { role: 'system', content: 'You are a clinical pharmacist. Return only valid JSON. Be accurate about drug interactions.' },
           { role: 'user', content: prompt }

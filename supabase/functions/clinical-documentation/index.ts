@@ -1,5 +1,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { guardDisclosure } from "../_shared/phiDisclosure.ts";
+
+const MODEL = 'google/gemini-2.5-flash';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -52,6 +55,19 @@ serve(async (req) => {
       );
     }
 
+    // Note the host: this function posts to api.lovable.dev, not the
+    // ai.gateway.lovable.dev every other function uses, so the destination is
+    // recorded explicitly rather than taking the default.
+    const refused = await guardDisclosure(userClient, corsHeaders, {
+      physicianId: user.id,
+      patientId: patientId ?? null,
+      destination: 'clinical-documentation',
+      model: MODEL,
+      host: 'api.lovable.dev',
+      detail: { note_chars: noteContent.length },
+    });
+    if (refused) return refused;
+
     const lovableApiKey = Deno.env.get('LOVABLE_API_KEY');
     if (!lovableApiKey) {
       console.error('LOVABLE_API_KEY not configured');
@@ -94,7 +110,7 @@ If the documentation is complete and well-coded, return an empty suggestions arr
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: 'google/gemini-2.5-flash',
+        model: MODEL,
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: `Analyze this clinical note:\n\n${noteContent}` }

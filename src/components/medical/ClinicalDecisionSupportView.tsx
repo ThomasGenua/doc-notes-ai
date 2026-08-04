@@ -243,6 +243,9 @@ export function ClinicalDecisionSupportView() {
       const { data, error } = await supabase.functions.invoke('clinical-decision-support', {
         body: {
           patientContext: {
+            // id is not used in the prompt — it names the patient in the PHI
+            // disclosure the edge function records before sending.
+            id: selectedPatient.id,
             name: `${selectedPatient.first_name} ${selectedPatient.last_name}`,
             allergies: selectedPatient.allergies || [],
             medications: selectedPatient.current_medications || [],

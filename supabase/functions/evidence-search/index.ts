@@ -1,4 +1,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { authenticate } from "../_shared/auth.ts";
+import { guardDisclosure } from "../_shared/phiDisclosure.ts";
+
+const MODEL = "google/gemini-2.5-pro";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -26,12 +30,31 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
-    const { question, patientContext, filters } = await req.json();
+    const caller = await authenticate(req, corsHeaders);
+    if (caller instanceof Response) return caller;
+
+    const { question, patientContext, filters, patientId } = await req.json();
     if (!question || typeof question !== "string") {
       return new Response(JSON.stringify({ error: "question required" }), {
         status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
+
+    // A literature question is not PHI on its own, but this endpoint accepts
+    // patient context to ground the answer, and clinicians write questions
+    // about the patient in front of them. Logged either way.
+    const refused = await guardDisclosure(caller.client, corsHeaders, {
+      physicianId: caller.user.id,
+      patientId: patientId ?? null,
+      destination: "evidence-search",
+      model: MODEL,
+      detail: {
+        question_chars: question.length,
+        included_patient_context: Boolean(patientContext),
+        filters: filters ?? null,
+      },
+    });
+    if (refused) return refused;
 
     const SOURCE_INSTR: Record<string, string> = {
       guideline: "Restrict citations to major clinical practice guidelines (USPSTF, ACC/AHA, ADA, KDIGO, IDSA, GOLD, GINA, NICE, ESC, etc.). Do NOT cite individual trials unless directly referenced by the guideline.",
@@ -76,7 +99,7 @@ serve(async (req) => {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-2.5-pro",
+        model: MODEL,
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
           { role: "user", content: userMsg },

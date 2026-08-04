@@ -1,5 +1,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { guardDisclosure } from "../_shared/phiDisclosure.ts";
+
+const MODEL = "google/gemini-2.5-flash";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -79,6 +82,20 @@ serve(async (req) => {
       });
     }
 
+    const refused = await guardDisclosure(userClient, corsHeaders, {
+      physicianId: user.id,
+      patientId: patient?.id ?? null,
+      destination: "treatment-suggestions",
+      model: MODEL,
+      detail: {
+        sections: ["allergies", "medications", "problems", "recentLabs", "vitals"].filter(
+          (k) => Array.isArray(patient?.[k]) && patient[k].length > 0,
+        ),
+        included_extra_context: Boolean(extraContext),
+      },
+    });
+    if (refused) return refused;
+
     console.log("Generating treatment suggestions for patient:", patient.name);
 
     // Build comprehensive patient context
@@ -115,7 +132,7 @@ Last Visit: ${patient.lastVisit || 'Unknown'}
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
+        model: MODEL,
         messages: [
           { role: "system", content: TREATMENT_SUGGESTION_PROMPT },
           { role: "user", content: `Based on this patient's clinical information, provide treatment recommendations:\n\n${patientContext}${extraContext ? `\n\n---\nAdditional context from clinician:\n${extraContext}` : ''}` },

@@ -205,7 +205,9 @@ export function EvidenceView({
           }
         }
         const { data, error } = await supabase.functions.invoke("evidence-search", {
-          body: { question: q, filters, patientContext },
+          // activePid names the patient in the disclosure the edge function
+          // records; the prompt itself gets the built context, not the id.
+          body: { question: q, filters, patientContext, patientId: activePid ?? null },
         });
         if (error) throw error;
         if (data?.error) throw new Error(data.error);

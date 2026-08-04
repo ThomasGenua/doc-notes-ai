@@ -517,6 +517,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
                 <TabsContent value="ai-insights">
                   <AIInsightsPanel 
                     patient={{
+                      id: patient.id,
                       name: `${patient.firstName} ${patient.lastName}`,
                       age: patient.dateOfBirth 
                         ? Math.floor((Date.now() - patient.dateOfBirth.getTime()) / (365.25 * 24 * 60 * 60 * 1000))

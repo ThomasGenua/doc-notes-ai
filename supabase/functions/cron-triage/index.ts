@@ -5,6 +5,9 @@
 // CRON_SECRET.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { recordDisclosure } from "../_shared/phiDisclosure.ts";
+
+const MODEL = "google/gemini-2.5-flash";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -63,9 +66,11 @@ serve(async (req) => {
     const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const admin = createClient(SUPABASE_URL, SERVICE_KEY);
 
+    // physician_id and patient_id are selected for the disclosure audit rather
+    // than the triage itself — a row has to name whose chart left the system.
     const { data: msgs, error } = await admin
       .from("portal_messages")
-      .select("id, subject, content")
+      .select("id, subject, content, physician_id, patient_id")
       .eq("sender_type", "patient")
       .is("triaged_at", null)
       .order("created_at", { ascending: true })
@@ -77,11 +82,30 @@ serve(async (req) => {
 
     for (const m of msgs ?? []) {
       try {
+        // No session here, so the disclosure is attributed to the message's
+        // own physician with a null actor — a system-initiated disclosure,
+        // which is what it is. Same shape as cron-briefs.
+        const logged = await recordDisclosure(admin, {
+          physicianId: m.physician_id,
+          patientId: m.patient_id ?? null,
+          destination: "cron-triage",
+          model: MODEL,
+          detail: {
+            message_id: m.id,
+            content_chars: (m.content ?? "").length,
+            included_subject: Boolean(m.subject),
+          },
+        });
+        if (!logged) {
+          errors.push(`msg ${m.id}: disclosure audit failed, skipped`);
+          continue;
+        }
+
         const resp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
           method: "POST",
           headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
           body: JSON.stringify({
-            model: "google/gemini-2.5-flash",
+            model: MODEL,
             messages: [
               { role: "system", content: SYSTEM },
               { role: "user", content: `Subject: ${m.subject}\n\n${m.content}` },

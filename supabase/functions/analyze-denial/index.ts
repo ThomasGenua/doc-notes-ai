@@ -1,4 +1,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { authenticate } from "../_shared/auth.ts";
+import { guardDisclosure } from "../_shared/phiDisclosure.ts";
+
+const MODEL = "google/gemini-2.5-flash";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -8,10 +12,30 @@ const corsHeaders = {
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
+    const caller = await authenticate(req, corsHeaders);
+    if (caller instanceof Response) return caller;
+
     const { mode, claim, denialReason, denialCode, issues, payerName } = await req.json();
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY")!;
 
     const isAppeal = mode === "appeal";
+
+    // The claim object is serialised into the prompt whole, so whatever
+    // identifiers and diagnosis codes it carries go with it. Billing data is
+    // PHI; being about money rather than care does not exempt it.
+    const refused = await guardDisclosure(caller.client, corsHeaders, {
+      physicianId: caller.user.id,
+      patientId: claim?.patient_id ?? claim?.patientId ?? null,
+      destination: "analyze-denial",
+      model: MODEL,
+      detail: {
+        mode: isAppeal ? "appeal" : "scrub",
+        claim_id: claim?.id ?? null,
+        denial_code: denialCode ?? null,
+        issue_count: Array.isArray(issues) ? issues.length : 0,
+      },
+    });
+    if (refused) return refused;
     const sys = isAppeal
       ? `You are a US medical billing specialist. Given a denied claim, write a concise, professional appeal letter body (3-5 short paragraphs) that:
 1) Identifies the claim and the denial reason
@@ -30,7 +54,7 @@ Return JSON: { "rootCause": string, "correctiveAction": string, "appealLetter": 
       method: "POST",
       headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
+        model: MODEL,
         messages: [
           { role: "system", content: sys },
           { role: "user", content: userPayload },
