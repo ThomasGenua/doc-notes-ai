@@ -1,0 +1,30 @@
+import{l as $,r as o,s as f,j as t,B as c,p as j}from"./index-CPENkf2w.js";import{C as _,b as w,c as y,a as S}from"./card-Aez5E9io.js";import{S as F,a as L,b as R,c as q,d as k}from"./select-CagoxTdU.js";import{T as G}from"./textarea-B99wig3M.js";import{B as U}from"./badge-muAM9N4T.js";import{u as B}from"./Index-CWDtw-3J.js";import{g as O}from"./pdfGenerator-57e_rJz5.js";import{F as H}from"./file-text-B97TPMXr.js";import{F as Y}from"./file-down-cnIogo1M.js";import{P as z}from"./printer-ahXY74LH.js";import{C as W}from"./circle-check-big-DjkFYOBT.js";import{f as m}from"./format-CjogNULb.js";import"./index-BdQq_4o_.js";import"./index-Dq-QDfHv.js";import"./index-DpsMi5Qr.js";import"./index-DwE4dY51.js";import"./chevron-down-B8y20Y1Q.js";import"./dialog-By8Zr50p.js";import"./DemoExplainer-BDMEsCaM.js";import"./play-CHTX87Ox.js";import"./jspdf.es.min-B3C0bxMM.js";import"./en-US-ClfMaaVW.js";import"./differenceInCalendarDays-Cf-cCyQd.js";import"./getTimezoneOffsetInMilliseconds-Co-vSyU1.js";function _e(){const{user:i}=$(),{logAction:v}=B(),[l,A]=o.useState([]),[r,C]=o.useState(""),[d,p]=o.useState(""),[J,h]=o.useState(!0),[x,N]=o.useState(!1),[g,I]=o.useState([]);o.useEffect(()=>{i&&D()},[i]);const D=async()=>{if(!i)return;h(!0);const{data:e}=await f.from("patient_notes").select("*").eq("physician_id",i.id).order("updated_at",{ascending:!1}).limit(50);e&&A(e),h(!1)},T=async()=>{const e=l.find(n=>n.id===r);if(!e||!i)return;N(!0);const{data:s}=await f.from("prescriptions").select("medication_name, dosage, frequency, instructions").eq("physician_id",i.id).eq("patient_name",e.patient_name).eq("status","active"),{data:u}=await f.from("lab_orders").select("test_name, status").eq("physician_id",i.id).eq("patient_name",e.patient_name).order("order_date",{ascending:!1}).limit(5);let a=`AFTER-VISIT SUMMARY
+`;a+=`Patient: ${e.patient_name}
+`,a+=`Visit Date: ${m(new Date(e.updated_at),"MM/dd/yyyy")}
+`,a+=`
+--- VISIT SUMMARY ---
+`,a+=`Chief Complaint: ${e.chief_complaint||"N/A"}
+`,a+=`
+--- DIAGNOSIS ---
+`,a+=`${e.diagnosis||"See provider notes"}
+`,a+=`
+--- TREATMENT PLAN ---
+`,a+=`${e.treatment_plan||"See provider notes"}
+`,a+=`
+--- CURRENT MEDICATIONS ---
+`,s&&s.length>0?s.forEach(n=>{a+=`• ${n.medication_name} ${n.dosage} - ${n.frequency}
+`,n.instructions&&(a+=`  Instructions: ${n.instructions}
+`)}):a+=`No active prescriptions on file.
+`,a+=`
+--- PENDING LABS/ORDERS ---
+`,u&&u.length>0?u.forEach(n=>{a+=`• ${n.test_name} (${n.status})
+`}):a+=`No pending orders.
+`,a+=`
+--- FOLLOW-UP ---
+`,a+=e.follow_up_date?`Follow-up: ${m(new Date(e.follow_up_date),"MM/dd/yyyy")}
+`:`As directed by your provider.
+`,a+=`
+--- PATIENT INSTRUCTIONS ---
+`,a+=`If you have questions or concerns, please contact our office.
+For emergencies, call 911.
+`,p(a),N(!1)},b=l.find(e=>e.id===r),V=()=>{const e=b;return e?{id:e.id,patientId:e.patient_id,patientName:e.patient_name||"Unnamed Patient",chiefComplaint:e.chief_complaint||"Not specified",notes:e.notes||"No note content available.",diagnosis:e.diagnosis||void 0,treatmentPlan:e.treatment_plan||void 0,followUpDate:e.follow_up_date?new Date(e.follow_up_date):void 0,createdAt:new Date(e.created_at||Date.now()),updatedAt:new Date(e.updated_at||Date.now())}:null},P=async()=>{const e=V();if(!e||!d)return;const s=O({note:e,format:"after-visit-summary",avsContent:d});await v({action:"export",tableName:"patient_notes",recordId:e.id,patientId:e.patientId,patientName:e.patientName,newValues:{template:s.template,templateLabel:s.templateLabel,fileName:s.fileName,exportedAt:s.exportedAt,source:"auto-avs"}}),j.success("AVS PDF downloaded")},M=()=>{const e=window.open("","_blank");e&&(e.document.write(`<pre style="font-family: monospace; padding: 20px;">${d}</pre>`),e.document.close(),e.print())},E=()=>{const e=l.find(s=>s.id===r);e&&(I(s=>[...s,{noteId:r,patientName:e.patient_name,date:m(new Date,"MM/dd/yyyy HH:mm"),content:d}]),j.success("AVS saved to history"))};return t.jsxs("div",{className:"flex-1 overflow-auto p-4 md:p-6 space-y-6",children:[t.jsxs("div",{children:[t.jsxs("h1",{className:"text-xl md:text-2xl font-bold text-foreground flex items-center gap-2",children:[t.jsx(H,{className:"w-5 h-5 md:w-6 md:h-6 text-primary flex-shrink-0"})," ",t.jsx("span",{className:"truncate",children:"Automated After-Visit Summary"})]}),t.jsx("p",{className:"text-muted-foreground",children:"Auto-generate visit summaries from clinical notes"})]}),t.jsxs("div",{className:"grid grid-cols-1 lg:grid-cols-2 gap-6",children:[t.jsxs(_,{children:[t.jsx(w,{children:t.jsx(y,{children:"Generate AVS"})}),t.jsxs(S,{className:"space-y-4",children:[t.jsx("div",{children:t.jsxs(F,{value:r,onValueChange:C,children:[t.jsx(L,{children:t.jsx(R,{placeholder:"Select a clinical note"})}),t.jsx(q,{children:l.map(e=>{var s;return t.jsxs(k,{value:e.id,children:[e.patient_name," — ",((s=e.chief_complaint)==null?void 0:s.substring(0,40))||"Note"," (",m(new Date(e.updated_at),"MM/dd"),")"]},e.id)})})]})}),t.jsx(c,{onClick:T,disabled:!r||x,className:"w-full",children:x?"Generating...":"Generate AVS"}),d&&t.jsxs(t.Fragment,{children:[t.jsx(G,{value:d,onChange:e=>p(e.target.value),rows:20,className:"font-mono text-xs"}),t.jsxs("div",{className:"flex gap-2",children:[t.jsxs(c,{variant:"outline",onClick:P,children:[t.jsx(Y,{className:"w-4 h-4 mr-2"})," PDF"]}),t.jsxs(c,{variant:"outline",onClick:M,children:[t.jsx(z,{className:"w-4 h-4 mr-2"})," Print"]}),t.jsxs(c,{variant:"outline",onClick:E,children:[t.jsx(W,{className:"w-4 h-4 mr-2"})," Save"]})]})]})]})]}),t.jsxs(_,{children:[t.jsx(w,{children:t.jsx(y,{children:"AVS History"})}),t.jsx(S,{children:g.length===0?t.jsx("p",{className:"text-muted-foreground",children:"No AVS documents generated yet this session."}):t.jsx("div",{className:"space-y-3",children:g.map((e,s)=>t.jsxs("div",{className:"p-3 border rounded-lg space-y-1",children:[t.jsxs("div",{className:"flex items-center justify-between",children:[t.jsx("span",{className:"font-medium",children:e.patientName}),t.jsx(U,{variant:"secondary",children:e.date})]}),t.jsx(c,{size:"sm",variant:"ghost",onClick:()=>p(e.content),children:"View"})]},s))})})]})]})]})}export{_e as AutoAVSView};
