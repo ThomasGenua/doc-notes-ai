@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { PoolClient } from 'pg';
 import { withoutActor } from '../db.js';
 import type { Actor } from '../db.js';
 import {
@@ -33,6 +34,21 @@ const INVALID_CREDENTIALS = () =>
   new AuthError('Invalid email or password', 401, 'invalid_credentials');
 const INVALID_REFRESH = () =>
   new AuthError('Session expired, please sign in again', 401, 'invalid_refresh_token');
+
+// Account lockout. login_attempts was already being written on every attempt
+// but never read, so brute force was slowed only by the per-IP endpoint rate
+// limit (auth/routes.ts) — which does nothing against a distributed attacker
+// targeting one account. This consumes that data: after LOCKOUT_THRESHOLD
+// real credential-guess failures for an email inside the window, sign-in is
+// refused until the failures age out.
+const LOCKOUT_THRESHOLD = 5;
+const LOCKOUT_WINDOW_MINUTES = 15;
+const TOO_MANY_ATTEMPTS = () =>
+  new AuthError(
+    `Too many failed sign-in attempts. Wait ${LOCKOUT_WINDOW_MINUTES} minutes and try again, or reset your password.`,
+    429,
+    'too_many_attempts',
+  );
 
 export interface RequestContext {
   ip?: string | undefined;
@@ -69,6 +85,18 @@ export async function login(
   // password produced no row in login_attempts at all. Returning here instead
   // lets the transaction commit normally; the throw happens after, outside it.
   const outcome = await withoutActor<Outcome<SessionResult>>(async (tx) => {
+    // Lockout check runs first, keyed on the presented email regardless of
+    // whether an account exists — an unknown email that is being hammered
+    // records 'no_such_user' failures and locks identically, so the lockout
+    // response is not an account-existence oracle. The blocked attempt is
+    // logged as 'locked_out', which countRecentFailures() excludes, so
+    // continued hammering during a lock cannot extend it (that would turn the
+    // brute-force defence into a denial of service against the real user).
+    if ((await countRecentFailures(tx, email)) >= LOCKOUT_THRESHOLD) {
+      await recordAttempt(tx, email, null, false, 'locked_out', ctx);
+      return { ok: false, error: TOO_MANY_ATTEMPTS() };
+    }
+
     const { rows } = await tx.query<UserRow>(
       `SELECT id, email, encrypted_password, email_confirmed_at, is_active, user_metadata
          FROM public.users WHERE email = $1`,
@@ -296,6 +324,29 @@ async function mintRefreshToken(
     [userId, familyId, hashRefreshToken(token), refreshTokenExpiry(), ctx.userAgent ?? null, ctx.ip ?? null],
   );
   return token;
+}
+
+/**
+ * Counts recent credential-guess failures for an email. Only 'bad_password'
+ * and 'no_such_user' count — 'inactive'/'email_unconfirmed' mean the password
+ * may well be right but the account state blocks login, and locking those out
+ * would punish a confused legitimate user rather than an attacker. Uses the
+ * (email, created_at DESC) index from migration 0002.
+ */
+async function countRecentFailures(
+  tx: Pick<PoolClient, 'query'>,
+  email: string,
+): Promise<number> {
+  const { rows } = await tx.query<{ n: string }>(
+    `SELECT count(*)::text AS n
+       FROM public.login_attempts
+      WHERE email = $1
+        AND succeeded = false
+        AND failure_reason IN ('bad_password', 'no_such_user')
+        AND created_at > now() - make_interval(mins => $2::int)`,
+    [email, String(LOCKOUT_WINDOW_MINUTES)],
+  );
+  return Number(rows[0]?.n ?? 0);
 }
 
 async function recordAttempt(
