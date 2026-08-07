@@ -163,13 +163,21 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
 
     try {
       // Upload to storage
-      const { error: uploadError } = await supabase.storage
+      const { data: uploaded, error: uploadError } = await supabase.storage
         .from('patient-documents')
         .upload(filePath, item.file);
 
       if (uploadError) throw uploadError;
 
-      setFileQueue(prev => prev.map(f => 
+      // The requested path is not necessarily where the object landed. Against
+      // the standalone API server, /storage/upload-url mints its own key
+      // (<userId>/<uuid>.<ext>) and returns it; storing the path we asked for
+      // instead left every row pointing at an object that was never there, so
+      // viewing and deleting a document both failed on that backend. Supabase
+      // Storage echoes the requested path, so this is a no-op there.
+      const storedPath = uploaded?.path ?? filePath;
+
+      setFileQueue(prev => prev.map(f =>
         f.id === item.id ? { ...f, progress: 60 } : f
       ));
 
@@ -179,7 +187,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
         patient_id: uploadData.patientId || null,
         patient_name: uploadData.patientName,
         file_name: item.file.name,
-        file_path: filePath,
+        file_path: storedPath,
         file_type: item.file.type,
         file_size: item.file.size,
         category: uploadData.category,

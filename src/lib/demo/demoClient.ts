@@ -153,6 +153,13 @@ const DEMO_FUNCTION_RESPONSES: Record<string, unknown> = {
     cpt: [{ code: '99214', description: 'Office visit, established patient, moderate complexity' }],
   },
   'diarize-transcript': { turns: DEMO_TRANSCRIPT_TURNS },
+  // Deliberately returns no verdicts rather than fabricated ones. Demo answers
+  // carry sample citations, and stamping "Verified" on a sample would teach a
+  // visitor to trust a badge that had checked nothing. The client treats a
+  // length mismatch as "not verified" and renders the citations unbadged,
+  // which is the honest outcome; the entry exists only so demo mode does not
+  // toast a blocked-write error for a read-only lookup.
+  'verify-citations': { citations: [] },
 };
 
 /**

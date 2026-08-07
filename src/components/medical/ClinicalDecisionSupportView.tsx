@@ -12,6 +12,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 import { CitationList, type Citation } from './CitationList';
+import { useVerifiedCitations } from '@/hooks/useVerifiedCitations';
 import {
   clearEvidenceSnippet,
   formatSnippetForPrompt,
@@ -37,7 +38,11 @@ export function ClinicalDecisionSupportView() {
   const [loading, setLoading] = useState(false);
   const [guidelineLoading, setGuidelineLoading] = useState(false);
   const [guidelineRecommendations, setGuidelineRecommendations] = useState('');
-  const [guidelineCitations, setGuidelineCitations] = useState<Citation[]>([]);
+  const {
+    citations: guidelineCitations,
+    verifying: verifyingGuidelineCitations,
+    receive: receiveGuidelineCitations,
+  } = useVerifiedCitations();
   const [usedSnippet, setUsedSnippet] = useState<EvidenceSnippet | null>(null);
 
   // Drug interaction check
@@ -255,7 +260,7 @@ export function ClinicalDecisionSupportView() {
       });
       if (error) throw error;
       setGuidelineRecommendations(data?.recommendations || 'No recommendations generated.');
-      setGuidelineCitations(Array.isArray(data?.citations) ? data.citations : []);
+      void receiveGuidelineCitations(Array.isArray(data?.citations) ? data.citations : []);
       setUsedSnippet(evidenceSnippet);
     } catch (err) {
       toast.error('Failed to get guideline recommendations');
@@ -466,7 +471,7 @@ export function ClinicalDecisionSupportView() {
                 {guidelineRecommendations && (
                   <div className="p-4 rounded-lg bg-muted/50 whitespace-pre-wrap text-sm text-foreground">
                     {guidelineRecommendations}
-                    <CitationList citations={guidelineCitations} />
+                    <CitationList citations={guidelineCitations} verifying={verifyingGuidelineCitations} />
                     {usedSnippet?.citations && usedSnippet.citations.length > 0 && (
                       <CitationList
                         citations={usedSnippet.citations}

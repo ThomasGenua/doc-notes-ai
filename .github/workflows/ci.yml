@@ -1,0 +1,72 @@
+name: CI
+
+# The repository had no CI. Type errors, a failing test, or a broken build
+# could only be caught by someone running the commands locally and
+# remembering to.
+#
+# Lint is deliberately absent as a gate: the tree carries a few hundred
+# pre-existing eslint errors (mostly no-explicit-any), so a blocking lint job
+# would fail on every pull request and be ignored or removed within a week.
+# Worth turning on once that backlog is paid down.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  # A new push supersedes the run in flight for the same ref.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Typecheck
+        run: npx tsc -p tsconfig.app.json --noEmit
+      - name: Test
+        run: npm test
+      - name: Build
+        run: npm run build
+
+  server:
+    name: API server
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Test
+        run: npm test
+
+  edge-functions:
+    name: Edge functions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      # The functions are Deno programs. Their shared modules are covered by
+      # the vitest suite in the frontend job, but only Deno resolves the remote
+      # https:// and npm: imports the handlers themselves use — so this is the
+      # only place a bad import or a Deno-specific type error is caught.
+      - name: Typecheck
+        run: deno check supabase/functions/*/index.ts

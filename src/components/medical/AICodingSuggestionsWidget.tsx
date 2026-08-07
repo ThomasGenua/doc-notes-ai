@@ -17,9 +17,14 @@ interface AICodingSuggestionsWidgetProps {
   noteText: string;
   chiefComplaint: string;
   diagnosis?: string;
+  /**
+   * Not used in the prompt — it names the patient in the PHI disclosure the
+   * edge function records before sending the note to the model gateway.
+   */
+  patientId?: string;
 }
 
-export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis }: AICodingSuggestionsWidgetProps) {
+export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis, patientId }: AICodingSuggestionsWidgetProps) {
   const { toast } = useToast();
   const [icd10Codes, setIcd10Codes] = useState<CodeSuggestion[]>([]);
   const [cptCodes, setCptCodes] = useState<CodeSuggestion[]>([]);
@@ -35,7 +40,7 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis 
     setLoading(true);
     try {
       const { data, error } = await supabase.functions.invoke("ai-coding-suggestions", {
-        body: { noteText, chiefComplaint, diagnosis },
+        body: { noteText, chiefComplaint, diagnosis, patientId: patientId ?? null },
       });
       if (error) throw error;
       setIcd10Codes(data.icd10_codes || []);

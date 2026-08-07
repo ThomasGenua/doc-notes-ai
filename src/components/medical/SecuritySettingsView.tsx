@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,7 +32,8 @@ import {
   EyeOff,
   Trash2,
   Loader2,
-  RefreshCw
+  RefreshCw,
+  AudioLines
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useLoginHistory } from "@/hooks/useLoginHistory";
@@ -69,6 +70,53 @@ export function SecuritySettingsView() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+
+  // Encounter audio retention. null means "keep indefinitely" — the stored
+  // default — rather than an unloaded value, so the UI can say so plainly.
+  const [audioRetentionDays, setAudioRetentionDays] = useState<number | null>(null);
+  const [savingRetention, setSavingRetention] = useState(false);
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    void (async () => {
+      const { data } = await supabase
+        .from('profiles')
+        .select('encounter_audio_retention_days')
+        .eq('user_id', user.id)
+        .maybeSingle();
+      if (!cancelled && data) setAudioRetentionDays(data.encounter_audio_retention_days);
+    })();
+    return () => { cancelled = true; };
+  }, [user]);
+
+  const saveAudioRetention = async () => {
+    if (!user) return;
+    // Mirrors the database CHECK. Catching it here means a typo gets a
+    // sentence rather than a constraint violation.
+    if (audioRetentionDays !== null &&
+        (!Number.isFinite(audioRetentionDays) || audioRetentionDays < 1 || audioRetentionDays > 3650)) {
+      toast.error('Enter between 1 and 3650 days, or leave blank to keep recordings.');
+      return;
+    }
+    setSavingRetention(true);
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ encounter_audio_retention_days: audioRetentionDays })
+        .eq('user_id', user.id);
+      if (error) throw error;
+      toast.success(
+        audioRetentionDays === null
+          ? 'Recordings will be kept indefinitely.'
+          : `Recordings will be deleted after ${audioRetentionDays} days.`,
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not save retention setting');
+    } finally {
+      setSavingRetention(false);
+    }
+  };
 
   // Mock active sessions
   const [activeSessions] = useState<ActiveSession[]>([
@@ -348,6 +396,71 @@ export function SecuritySettingsView() {
             <span className="text-muted-foreground">minutes of inactivity</span>
             <Button variant="outline" onClick={() => toast.success('Session timeout updated')}>
               Save
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Encounter audio retention */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <AudioLines className="w-5 h-5" />
+            Encounter Recording Retention
+          </CardTitle>
+          <CardDescription>
+            How long the ambient scribe keeps the audio a note was generated from
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {/* Stated plainly because the default is to keep them. A clinician
+              should not have to infer that recordings accumulate forever. */}
+          <div
+            className={`flex items-start gap-2 rounded-lg border p-3 text-sm ${
+              audioRetentionDays === null
+                ? "border-warning/30 bg-warning/5"
+                : "border-border bg-muted/40"
+            }`}
+          >
+            <AlertTriangle
+              className={`w-4 h-4 mt-0.5 flex-shrink-0 ${
+                audioRetentionDays === null ? "text-warning" : "text-muted-foreground"
+              }`}
+            />
+            <span>
+              {audioRetentionDays === null ? (
+                <>
+                  Recordings are currently kept <strong>indefinitely</strong>. A recording is the
+                  most identifying part of an encounter — set a period unless your retention
+                  obligations require keeping them.
+                </>
+              ) : (
+                <>
+                  Recordings are deleted {audioRetentionDays} days after the encounter. The
+                  transcript and the note are part of the clinical record and are never removed by
+                  this setting.
+                </>
+              )}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-4 flex-wrap">
+            <Label className="flex-shrink-0">Delete recordings after</Label>
+            <Input
+              type="number"
+              value={audioRetentionDays ?? ""}
+              placeholder="Never"
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                setAudioRetentionDays(raw === "" ? null : parseInt(raw, 10));
+              }}
+              className="w-28"
+              min={1}
+              max={3650}
+            />
+            <span className="text-muted-foreground">days (blank to keep indefinitely)</span>
+            <Button variant="outline" onClick={saveAudioRetention} disabled={savingRetention}>
+              {savingRetention ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save"}
             </Button>
           </div>
         </CardContent>

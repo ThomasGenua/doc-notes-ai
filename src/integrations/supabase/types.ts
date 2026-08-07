@@ -3248,6 +3248,7 @@ export type Database = {
           backup_codes: string[] | null
           country: string | null
           created_at: string
+          encounter_audio_retention_days: number | null
           full_name: string | null
           id: string
           identity_verified: boolean
@@ -3263,6 +3264,7 @@ export type Database = {
           backup_codes?: string[] | null
           country?: string | null
           created_at?: string
+          encounter_audio_retention_days?: number | null
           full_name?: string | null
           id?: string
           identity_verified?: boolean
@@ -3278,6 +3280,7 @@ export type Database = {
           backup_codes?: string[] | null
           country?: string | null
           created_at?: string
+          encounter_audio_retention_days?: number | null
           full_name?: string | null
           id?: string
           identity_verified?: boolean
