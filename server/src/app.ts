@@ -79,6 +79,36 @@ export async function buildApp() {
 
   app.get('/health', async () => ({ status: 'ok' }));
 
+  // MUST be registered before the route plugins below, not after. Each
+  // app.register() creates an encapsulated child context that inherits the
+  // parent's error handler as it stands AT THAT MOMENT; setting the handler
+  // afterwards leaves every already-registered route on Fastify's default
+  // one. That is not a style point — with this call placed after the
+  // registrations, the whole block below was dead code, and a failing insert
+  // returned the raw driver error to the client:
+  //   {"statusCode":500,"code":"23505","error":"Internal Server Error",
+  //    "message":"duplicate key value violates unique constraint
+  //               \"profiles_user_id_key\""}
+  // leaking table, column and constraint names off a PHI system. Verified by
+  // hitting a live server before and after moving this call.
+  app.setErrorHandler((error: FastifyError, request, reply) => {
+    request.log.error({ err: error }, 'unhandled error');
+    // Never surface internals: stack traces and driver errors on a PHI system
+    // routinely leak schema and, via constraint messages, row contents.
+    //
+    // Both `statusCode` and `status` are read because this codebase's own
+    // error classes (Forbidden and BadRequest in data/, AuthError in auth/)
+    // carry `status`, while Fastify's built-in errors carry `statusCode`.
+    // Fastify's default handler happens to accept either, so while this
+    // handler was unreachable the distinction never showed; reading only
+    // `statusCode` here turned every 400 and 403 into a 500 the moment it
+    // started running.
+    const status = error.statusCode ?? (error as { status?: number }).status ?? 500;
+    reply.status(status).send({
+      error: status < 500 ? error.message : 'Internal server error',
+    });
+  });
+
   await app.register(authRoutes);
   await app.register(oauthRoutes);
   await app.register(twoFactorRoutes);
@@ -93,16 +123,6 @@ export async function buildApp() {
   await app.register(accountRoutes);
   await app.register(cronRoutes);
   await app.register(realtimeRoutes);
-
-  app.setErrorHandler((error: FastifyError, request, reply) => {
-    request.log.error({ err: error }, 'unhandled error');
-    // Never surface internals: stack traces and driver errors on a PHI system
-    // routinely leak schema and, via constraint messages, row contents.
-    const status = error.statusCode ?? 500;
-    reply.status(status).send({
-      error: status < 500 ? error.message : 'Internal server error',
-    });
-  });
 
   return app;
 }

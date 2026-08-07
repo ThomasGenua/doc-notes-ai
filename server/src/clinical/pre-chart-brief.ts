@@ -25,7 +25,10 @@ export async function preChartBriefRoutes(app: FastifyInstance): Promise<void> {
     const apiKey = process.env.AI_GATEWAY_API_KEY;
     if (!apiKey) return reply.status(503).send({ error: 'AI service is not configured' });
 
-    const result = await withActor(request.actor, async (tx) => {
+    // Everything up to and including the disclosure record runs in one
+    // transaction that COMMITS before any PHI leaves. The AI call is
+    // deliberately outside it — see the comment above the fetch below.
+    const prepared = await withActor(request.actor, async (tx) => {
       if (!force) {
         const cached = await tx.query(
           `SELECT brief, generated_at FROM public.appointment_briefs
@@ -33,7 +36,11 @@ export async function preChartBriefRoutes(app: FastifyInstance): Promise<void> {
           [appointmentId, request.actor.userId],
         );
         if (cached.rows[0]) {
-          return { cached: true, brief: cached.rows[0].brief, generated_at: cached.rows[0].generated_at };
+          return {
+            kind: 'cached' as const,
+            brief: cached.rows[0].brief,
+            generated_at: cached.rows[0].generated_at,
+          };
         }
       }
 
@@ -45,7 +52,7 @@ export async function preChartBriefRoutes(app: FastifyInstance): Promise<void> {
         `SELECT * FROM public.appointments WHERE id = $1 AND physician_id = $2`,
         [appointmentId, request.actor.userId],
       );
-      if (!appt.rows[0]) return { error: 'not_found' as const };
+      if (!appt.rows[0]) return { kind: 'not_found' as const };
       const patientId = appt.rows[0].patient_id;
 
       const [patient, problems, meds, labs, vitals, notes] = await Promise.all([
@@ -108,49 +115,74 @@ export async function preChartBriefRoutes(app: FastifyInstance): Promise<void> {
         ]);
       } catch (err) {
         request.log.error({ err }, 'pre-chart-brief: disclosure audit failed, refusing to send');
-        return { error: 'audit_failed' as const };
+        return { kind: 'audit_failed' as const };
       }
 
-      const aiResp = await fetch(GATEWAY, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: 'google/gemini-2.5-flash',
-          messages: [
-            { role: 'system', content: SYSTEM },
-            {
-              role: 'user',
-              content: `Appointment: ${appt.rows[0].appointment_type || 'visit'}${
-                appt.rows[0].notes ? ` — ${appt.rows[0].notes}` : ''
-              }\n\nChart:\n${JSON.stringify(ctx, null, 2)}`,
-            },
-          ],
-        }),
-      });
+      return {
+        kind: 'ready' as const,
+        patientId,
+        appointmentType: appt.rows[0].appointment_type,
+        appointmentNotes: appt.rows[0].notes,
+        ctx,
+      };
+    });
 
-      if (!aiResp.ok) return { error: `gateway_${aiResp.status}` as const };
+    if (prepared.kind === 'cached') {
+      return reply.send({ cached: true, brief: prepared.brief, generated_at: prepared.generated_at });
+    }
+    if (prepared.kind === 'not_found') {
+      return reply.status(404).send({ error: 'Appointment not found' });
+    }
+    if (prepared.kind === 'audit_failed') {
+      return reply.status(500).send({ error: 'Unable to record disclosure; request refused' });
+    }
 
-      const data = (await aiResp.json()) as any;
-      const brief = data.choices?.[0]?.message?.content?.trim() || 'No brief generated.';
+    // The disclosure is durable before this point, and the transaction that
+    // wrote it is closed. Both properties matter and neither held when this
+    // fetch lived inside the transaction:
+    //
+    //   1. A throw here — connection reset, timeout, malformed JSON — used to
+    //      roll the transaction back, destroying the disclosure record for a
+    //      request whose payload had very likely already reached the provider.
+    //      An unlogged PHI disclosure is exactly what log_phi_disclosure()
+    //      exists to make impossible, and "the network failed" is not a
+    //      reason to believe nothing was transmitted.
+    //   2. A pooled connection was pinned for the whole duration of an AI
+    //      inference call. Twenty concurrent briefs exhausted the pool
+    //      (db.ts, max: 20) and blocked every other query in the process.
+    //
+    // ai/routes.ts already had this shape; these two clinical routes did not.
+    const aiResp = await fetch(GATEWAY, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'google/gemini-2.5-flash',
+        messages: [
+          { role: 'system', content: SYSTEM },
+          {
+            role: 'user',
+            content: `Appointment: ${prepared.appointmentType || 'visit'}${
+              prepared.appointmentNotes ? ` — ${prepared.appointmentNotes}` : ''
+            }\n\nChart:\n${JSON.stringify(prepared.ctx, null, 2)}`,
+          },
+        ],
+      }),
+    });
 
-      await tx.query(
+    if (!aiResp.ok) return reply.status(502).send({ error: 'AI service error' });
+
+    const data = (await aiResp.json()) as any;
+    const brief = data.choices?.[0]?.message?.content?.trim() || 'No brief generated.';
+
+    await withActor(request.actor, (tx) =>
+      tx.query(
         `INSERT INTO public.appointment_briefs (appointment_id, patient_id, physician_id, brief, generated_at)
          VALUES ($1, $2, $3, $4, now())
          ON CONFLICT (appointment_id) DO UPDATE SET brief = EXCLUDED.brief, generated_at = EXCLUDED.generated_at`,
-        [appointmentId, patientId, request.actor.userId, brief],
-      );
+        [appointmentId, prepared.patientId, request.actor.userId, brief],
+      ),
+    );
 
-      return { cached: false, brief };
-    });
-
-    if ('error' in result) {
-      if (result.error === 'not_found') return reply.status(404).send({ error: 'Appointment not found' });
-      if (result.error === 'audit_failed') {
-        return reply.status(500).send({ error: 'Unable to record disclosure; request refused' });
-      }
-      return reply.status(502).send({ error: 'AI service error' });
-    }
-
-    return reply.send(result);
+    return reply.send({ cached: false, brief });
   });
 }

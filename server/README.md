@@ -110,7 +110,23 @@ triage-message) to its own dedicated route via a small lookup table
 (`FUNCTION_ROUTES`) — check there before assuming a function name maps to the
 AI proxy.
 
-## Two things to understand before changing anything
+## Three things to understand before changing anything
+
+**A transaction that throws loses everything it wrote.** `withActor()` and
+`withoutActor()` roll back on any thrown error, so a side effect written for
+its own sake — an audit row, a security revocation — is destroyed by a later
+throw in the same callback. Three separate bugs in this codebase came from
+exactly that, each one silently disabling a control that reads as correct in
+the source: failed logins recorded nothing, refresh-token reuse revoked
+nothing, and a PHI disclosure record vanished for data already sent to a
+third party. Rules that follow from it:
+
+- Never put a network call inside one of these transactions. Commit, then send.
+- To reject a request *after* writing an audit row, return a result and throw
+  outside the transaction (`auth/service.ts` shows the shape) — do not throw
+  from inside it.
+- Throwing to roll back is fine and sometimes intended, but only when
+  undoing the write is the actual goal (`data/routes.ts`'s scope violations).
 
 **Authorization compiles into the query.** `authz/scopes.ts` produces WHERE
 fragments; it never filters after fetching. Fetch-then-filter is how
@@ -180,6 +196,18 @@ routes also under `clinical/`, `send-reminder` is `clinical/reminders.ts`,
   but each is a separate call site — if a future AI feature is added outside
   `ai/registry.ts`, it must reproduce this by hand, since there is no single
   chokepoint enforcing it structurally.
+
+  **The discipline has a second half that is easy to get wrong**: the
+  disclosure must be *committed* before the outbound call, which means the
+  call cannot be inside the transaction that wrote it. `pre-chart-brief.ts`
+  and `triage-message.ts` originally had the `fetch()` inside — a thrown
+  error from it (reset, timeout, malformed JSON) rolled the transaction back
+  and destroyed the disclosure record for a payload that had already reached
+  the provider. Demonstrated against a gateway that accepts the full body and
+  then destroys the socket: 945 bytes of chart data transmitted, and zero
+  audit rows afterwards. Any new call site must commit the disclosure, then
+  send — never both in one transaction. It is also why these routes no longer
+  hold a pooled connection open across an inference call.
 - **2FA is a client-side gate, not a server-side second factor** — matching
   the original app exactly. `login()` issues a full session regardless of
   `profiles.two_factor_enabled`; the frontend (`Auth.tsx`) separately checks
