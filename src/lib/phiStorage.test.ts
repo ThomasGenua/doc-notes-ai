@@ -1,0 +1,112 @@
+// @vitest-environment jsdom
+import { describe, it, expect, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { globSync } from 'node:fs';
+import {
+  PHI_BROWSER_STORES,
+  NON_PHI_BROWSER_KEYS,
+  clearPhiBrowserStorage,
+} from './phiStorage';
+
+beforeEach(() => localStorage.clear());
+
+describe('clearPhiBrowserStorage', () => {
+  it('removes every registered patient-data store', () => {
+    for (const store of PHI_BROWSER_STORES) localStorage.setItem(store.key, '["data"]');
+
+    clearPhiBrowserStorage();
+
+    for (const store of PHI_BROWSER_STORES) {
+      expect(localStorage.getItem(store.key), `${store.key} survived sign-out`).toBeNull();
+    }
+  });
+
+  it('leaves preferences alone', () => {
+    // Clearing a clinician's language or country on every sign-out would make
+    // the purge annoying enough to be removed, which is how mitigations die.
+    for (const key of NON_PHI_BROWSER_KEYS) localStorage.setItem(key, 'pref');
+    clearPhiBrowserStorage();
+    for (const key of NON_PHI_BROWSER_KEYS) expect(localStorage.getItem(key)).toBe('pref');
+  });
+
+  it('clears the rest when one key cannot be removed', () => {
+    // A partial purge is exactly what leaves the sensitive store behind, so a
+    // failure on one key must not abort the loop.
+    for (const store of PHI_BROWSER_STORES) localStorage.setItem(store.key, 'x');
+    const original = Storage.prototype.removeItem;
+    let firstCall = true;
+    Storage.prototype.removeItem = function (key: string) {
+      if (firstCall) { firstCall = false; throw new Error('storage unavailable'); }
+      return original.call(this, key);
+    };
+
+    try {
+      expect(() => clearPhiBrowserStorage()).not.toThrow();
+    } finally {
+      Storage.prototype.removeItem = original;
+    }
+
+    const remaining = PHI_BROWSER_STORES.filter((s) => localStorage.getItem(s.key) !== null);
+    expect(remaining.length).toBeLessThanOrEqual(1);
+  });
+
+  it('is safe to run when nothing is stored', () => {
+    expect(() => clearPhiBrowserStorage()).not.toThrow();
+  });
+});
+
+describe('the inventory itself', () => {
+  it('lists no key twice, and no key in both partitions', () => {
+    const phi = PHI_BROWSER_STORES.map((s) => s.key);
+    expect(new Set(phi).size).toBe(phi.length);
+    expect(phi.filter((k) => (NON_PHI_BROWSER_KEYS as readonly string[]).includes(k))).toEqual([]);
+  });
+
+  it('says what each store holds, so the exposure can be judged', () => {
+    for (const store of PHI_BROWSER_STORES) {
+      expect(store.holds.length, `${store.key} has no description`).toBeGreaterThan(10);
+    }
+  });
+
+  it('accounts for every key the application writes', () => {
+    // The purge is only as good as the inventory. A feature that starts
+    // storing patient data under a new key would otherwise leave it behind at
+    // sign-out silently — this fails the build instead, and the fix is to
+    // classify the key rather than to edit this test.
+    const sources = globSync('src/**/*.{ts,tsx}', { cwd: process.cwd() })
+      .filter((f) => !f.endsWith('.test.ts') && !f.endsWith('.test.tsx'));
+
+    // Without this the test passes by finding nothing, which is the failure
+    // mode of every check that scans a tree.
+    expect(sources.length).toBeGreaterThan(100);
+
+    const written = new Set<string>();
+    for (const file of sources) {
+      const text = readFileSync(file, 'utf8');
+      // Literal keys: localStorage.setItem('x', …)
+      for (const m of text.matchAll(/localStorage\.setItem\(\s*['"]([^'"]+)['"]/g)) {
+        written.add(m[1]);
+      }
+      // Keys held in a constant: const KEY = 'x' … localStorage.setItem(KEY, …)
+      for (const m of text.matchAll(/localStorage\.setItem\(\s*([A-Z_][A-Z0-9_]*)\s*,/g)) {
+        const decl = new RegExp(`${m[1]}\\s*=\\s*['"]([^'"]+)['"]`).exec(text);
+        if (decl) written.add(decl[1]);
+      }
+    }
+
+    const known = new Set<string>([
+      ...PHI_BROWSER_STORES.map((s) => s.key),
+      ...NON_PHI_BROWSER_KEYS,
+      // Session plumbing rather than stored records.
+      'demo_mode',
+    ]);
+
+    // Template-literal keys (e.g. `onboarding_complete_${user.id}`) are not
+    // captured by the patterns above; they carry no patient data.
+    expect(written.size).toBeGreaterThan(5);
+
+    const unclassified = [...written].filter((k) => !known.has(k) && !k.includes('${'));
+
+    expect(unclassified, `unclassified localStorage keys: ${unclassified.join(', ')}`).toEqual([]);
+  });
+});

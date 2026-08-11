@@ -99,6 +99,26 @@ Closing it requires one of:
 
 Until one of those is done, treat the read record as best-effort.
 
+**Patient data held in the browser.** Several features store clinical records
+in `localStorage` rather than in the database: pharmacogenomic panels, PROM
+scores, direct messages, care-gap campaigns, education assignments, device
+registrations, letter drafts, PDF export history, and search history — which
+in this app is mostly patient names. The full inventory, with what each store
+holds, is `src/lib/phiStorage.ts`.
+
+None of it is covered by anything else in this document. Those records produce
+no audit rows, are not confined by RLS, exist only in the browser that wrote
+them, and are lost when the cache is cleared. They are also readable from the
+developer console by anyone with access to the machine.
+
+`clearPhiBrowserStorage()` runs on sign-out, so the data does not outlive the
+session on a shared workstation. That is a mitigation and not a fix — it does
+nothing about the absence of an audit trail, and nothing about a browser that
+is never signed out of. **The fix is to move these records into Postgres**,
+where the triggers and RLS above already apply; that is a per-feature
+migration with real schema behind it. Until then, treat these features as
+outside the audit trail entirely rather than as partially covered.
+
 **Actions taken with the service-role key.** `audit_logs_block_mutations()`
 permits `UPDATE`/`DELETE` for `service_role`, `supabase_admin`, and `postgres`.
 Anyone holding the service key can therefore rewrite history — though the hash
