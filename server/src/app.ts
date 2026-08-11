@@ -9,6 +9,7 @@ import { twoFactorRoutes } from './auth/two-factor.js';
 import { dataRoutes } from './data/routes.js';
 import { storageRoutes } from './storage/routes.js';
 import { aiRoutes } from './ai/routes.js';
+import { transcribeRoutes } from './ai/transcribe.js';
 import { preChartBriefRoutes } from './clinical/pre-chart-brief.js';
 import { triageMessageRoutes } from './clinical/triage-message.js';
 import { riskCalculatorRoutes } from './clinical/risk-calculator.js';
@@ -105,6 +106,7 @@ export function buildApp(): Express {
   dataRoutes(app);
   storageRoutes(app);
   aiRoutes(app);
+  transcribeRoutes(app);
   preChartBriefRoutes(app);
   triageMessageRoutes(app);
   riskCalculatorRoutes(app);

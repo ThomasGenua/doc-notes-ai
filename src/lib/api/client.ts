@@ -220,6 +220,127 @@ async function request<T>(
   }
 }
 
+/**
+ * Opens a streaming AI call and hands back the raw Response for the caller to
+ * read token by token.
+ *
+ * `functions.invoke` above cannot do this: it goes through `request`, which
+ * awaits the whole body. That is why the medical chat hook had its own fetch —
+ * and why it was still pointed at `${VITE_SUPABASE_URL}/functions/v1/
+ * medical-chat`, authenticated with the anon publishable key rather than the
+ * clinician's session, long after everything else had moved. Sending a
+ * clinical question to a third-party model under a shared anonymous key means
+ * the server-side disclosure record cannot name who asked, which is the one
+ * thing that record exists to say.
+ *
+ * Returns the Response rather than parsed deltas so the caller keeps its own
+ * SSE handling; the server passes the gateway's `data:` frames through
+ * unchanged, so that parsing did not have to change.
+ */
+export async function streamAi(
+  name: string,
+  body: unknown,
+  retryOn401 = true,
+): Promise<{ response: Response | null; error: ApiError | null }> {
+  try {
+    const headers = new Headers({ 'Content-Type': 'application/json' });
+    if (session) headers.set('Authorization', `Bearer ${session.access_token}`);
+
+    const response = await fetch(`${API_URL}/ai/${name}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body ?? {}),
+      credentials: 'include',
+    });
+
+    if (response.status === 401 && retryOn401) {
+      if (await refreshSession()) return streamAi(name, body, false);
+    }
+
+    if (!response.ok) {
+      const parsed = await response.json().catch(() => null);
+      return {
+        response: null,
+        error: {
+          message: parsed?.error ?? `Request failed (${response.status})`,
+          status: response.status,
+        },
+      };
+    }
+
+    return { response, error: null };
+  } catch (err) {
+    return {
+      response: null,
+      error: { message: err instanceof Error ? err.message : 'Network error' },
+    };
+  }
+}
+
+/**
+ * Sends audio to the server for transcription.
+ *
+ * This lives here, next to `request`, rather than in the hooks that call it,
+ * because the three call sites that needed it had each built the URL by hand —
+ * `https://${VITE_SUPABASE_PROJECT_ID}.supabase.co/functions/v1/
+ * transcribe-audio` — and so were the only calls in the app that the cutover's
+ * single switch did not move. They kept pointing at Supabase after everything
+ * else stopped. Routing them through this module puts them back under the one
+ * definition of where the backend is.
+ *
+ * It cannot use `request` itself: that sets Content-Type to application/json,
+ * and a multipart body needs the browser to set it so the boundary matches the
+ * one it generated. Everything else — the base URL, the bearer token, the
+ * refresh-and-replay on 401 — is shared, since a long dictation is one of the
+ * likelier places for an access token to expire mid-request.
+ */
+export async function transcribeAudio(
+  file: Blob,
+  filename: string,
+  patientId?: string | null,
+  retryOn401 = true,
+): Promise<Result<{ text: string }>> {
+  try {
+    const form = new FormData();
+    form.append('file', file, filename);
+    // Lets the disclosure record name the patient whose voice is leaving the
+    // system, instead of logging every transcription against nobody.
+    if (patientId) form.append('patientId', patientId);
+
+    const headers = new Headers();
+    if (session) headers.set('Authorization', `Bearer ${session.access_token}`);
+
+    const response = await fetch(`${API_URL}/transcribe-audio`, {
+      method: 'POST',
+      headers,
+      body: form,
+      credentials: 'include',
+    });
+
+    if (response.status === 401 && retryOn401) {
+      if (await refreshSession()) return transcribeAudio(file, filename, patientId, false);
+    }
+
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      return {
+        data: null,
+        error: {
+          message: body?.error ?? `Transcription failed (${response.status})`,
+          status: response.status,
+        },
+      };
+    }
+
+    return { data: body as { text: string }, error: null };
+  } catch (err) {
+    return {
+      data: null,
+      error: { message: err instanceof Error ? err.message : 'Network error' },
+    };
+  }
+}
+
 // --- query builder -----------------------------------------------------------
 
 type Row = Record<string, any>;

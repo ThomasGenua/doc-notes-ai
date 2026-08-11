@@ -52,7 +52,14 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
       req.on('end', () => {
         received.push(body);
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }));
+        // Transcription is a different gateway endpoint with a different
+        // response shape, so the stub answers by path. Both land in `received`,
+        // which is what the ordering assertions read.
+        res.end(
+          req.url?.includes('/audio/transcriptions')
+            ? JSON.stringify({ text: 'transcribed text' })
+            : JSON.stringify({ choices: [{ message: { content: 'ok' } }] }),
+        );
       });
     });
     await new Promise<void>((r) => gateway.listen(0, '127.0.0.1', r));
@@ -191,5 +198,99 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
     } finally {
       await restoreDisclosureFunction();
     }
+  });
+
+  /**
+   * The same guarantee for audio.
+   *
+   * Worth its own coverage rather than being assumed from the text cases,
+   * because transcription is the one function that did not collapse into the
+   * registry — it takes multipart audio and calls a different gateway endpoint,
+   * so it has its own copy of the record-then-transmit sequence rather than
+   * inheriting the shared one. It is also the disclosure with the most at
+   * stake: a recording of a consultation identifies the patient by their voice
+   * whatever the transcript says.
+   *
+   * These live in this file rather than beside the route because the sabotage
+   * below replaces log_phi_disclosure for the whole database, and node:test
+   * runs separate files concurrently — a transcription test in its own file
+   * could find the function broken by this one mid-assertion.
+   */
+  const WAV = Buffer.alloc(4096, 1);
+
+  const callTranscribe = (patientId?: string) => {
+    const form = new FormData();
+    form.append('file', new Blob([WAV], { type: 'audio/wav' }), 'recording.wav');
+    if (patientId) form.append('patientId', patientId);
+    return fetch(`${baseUrl}/transcribe-audio`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    });
+  };
+
+  it('records the disclosure before the audio leaves', async () => {
+    received = [];
+    const before = await disclosureCount();
+
+    const res = await callTranscribe();
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { text: 'transcribed text' });
+    assert.equal(received.length, 1, 'the gateway should have received exactly one request');
+    assert.equal(
+      await disclosureCount(),
+      before + 1,
+      'a disclosure row should exist for the audio transmission',
+    );
+  });
+
+  it('sends no audio when the disclosure cannot be recorded', async () => {
+    received = [];
+    const before = await disclosureCount();
+    await breakDisclosureFunction();
+
+    try {
+      const res = await callTranscribe();
+
+      assert.equal(res.status, 500);
+      assert.equal(
+        received.length,
+        0,
+        'NO audio may reach the gateway when the disclosure could not be recorded',
+      );
+      assert.equal(await disclosureCount(), before, 'no disclosure row should have been written');
+    } finally {
+      await restoreDisclosureFunction();
+    }
+  });
+
+  it('refuses an unauthenticated upload', async () => {
+    received = [];
+    const form = new FormData();
+    form.append('file', new Blob([WAV], { type: 'audio/wav' }), 'recording.wav');
+
+    // The original edge function ran with verify_jwt = false and no code-level
+    // check, so anyone holding the URL could post audio to it. This is the
+    // regression test for that.
+    const res = await fetch(`${baseUrl}/transcribe-audio`, { method: 'POST', body: form });
+
+    assert.equal(res.status, 401);
+    assert.equal(received.length, 0, 'an unauthenticated upload must not reach the gateway');
+  });
+
+  it('rejects an upload with no audio in it', async () => {
+    received = [];
+    const form = new FormData();
+    form.append('patientId', randomUUID());
+
+    const res = await fetch(`${baseUrl}/transcribe-audio`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    });
+
+    assert.equal(res.status, 400);
+    assert.equal(received.length, 0);
   });
 });

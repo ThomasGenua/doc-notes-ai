@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { transcribeAudio } from '@/lib/api/client';
 import {
   BYTES_PER_SECOND,
   downsampleToInt16,
@@ -91,9 +91,24 @@ export interface VoiceDictationOptions {
    * there the recording is the input.
    */
   retainAudio?: boolean;
+
+  /**
+   * The patient the dictation is about, when the caller knows.
+   *
+   * Sending audio for transcription is a disclosure of PHI to a third-party
+   * processor, and the server records one before the audio leaves. Passing the
+   * patient here is what lets that record name them; without it the disclosure
+   * is still logged, but against nobody, which is a much weaker answer to
+   * "what left the platform about this patient". Optional because the chat box
+   * and the vitals form genuinely have no patient in scope.
+   */
+  patientId?: string | null;
 }
 
-export function useVoiceDictation({ retainAudio = false }: VoiceDictationOptions = {}) {
+export function useVoiceDictation({
+  retainAudio = false,
+  patientId = null,
+}: VoiceDictationOptions = {}) {
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState('');
   const [interimTranscript, setInterimTranscript] = useState('');
@@ -260,33 +275,22 @@ export function useVoiceDictation({ retainAudio = false }: VoiceDictationOptions
     const segments = segmentForTranscription(chunks, MAX_SEGMENT_SECONDS);
     setIsTranscribing(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
       const pieces: string[] = [];
 
       for (let i = 0; i < segments.length; i++) {
-        const form = new FormData();
-        form.append('file', segments[i], `recording-${i + 1}.wav`);
-        const res = await fetch(
-          `https://${import.meta.env.VITE_SUPABASE_PROJECT_ID}.supabase.co/functions/v1/transcribe-audio`,
-          {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${session?.access_token ?? import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
-              apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-            },
-            body: form,
-          },
+        const { data, error } = await transcribeAudio(
+          segments[i],
+          `recording-${i + 1}.wav`,
+          patientId,
         );
-        const payload = await res.json().catch(() => ({}));
-        if (!res.ok) {
+        if (error) {
           throw new Error(
-            payload.error ||
-              (segments.length > 1
-                ? `Transcription failed on part ${i + 1} of ${segments.length} (${res.status})`
-                : `Transcription failed (${res.status})`),
+            segments.length > 1
+              ? `${error.message} (part ${i + 1} of ${segments.length})`
+              : error.message,
           );
         }
-        if (payload.text) pieces.push(payload.text);
+        if (data?.text) pieces.push(data.text);
       }
 
       const text = pieces.join(' ').trim();
@@ -296,7 +300,10 @@ export function useVoiceDictation({ retainAudio = false }: VoiceDictationOptions
     } finally {
       setIsTranscribing(false);
     }
-  }, []);
+    // patientId is a real dependency: an empty array would freeze the value
+    // from the first render, and on a note view that is null before the note
+    // loads — so every transcription would be logged against no patient.
+  }, [patientId]);
 
   // The server path must record — the recording is what gets transcribed. The
   // browser path records only when the caller wants to keep it.

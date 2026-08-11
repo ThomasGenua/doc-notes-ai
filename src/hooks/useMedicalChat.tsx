@@ -1,40 +1,49 @@
 import { useState, useCallback } from 'react';
 import { ChatMessage } from '@/types/medical';
-
-const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/medical-chat`;
+import { streamAi } from '@/lib/api/client';
 
 type Msg = { role: 'user' | 'assistant'; content: string };
 
 async function streamChat({
-  messages,
+  history,
+  message,
+  patientContext,
   onDelta,
   onDone,
   onError,
 }: {
-  messages: Msg[];
+  /** Prior turns only. The new message is sent separately — see below. */
+  history: Msg[];
+  message: string;
+  patientContext?: { id: string } | null;
   onDelta: (deltaText: string) => void;
   onDone: () => void;
   onError: (error: string) => void;
 }) {
   try {
-    const resp = await fetch(CHAT_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
-      },
-      body: JSON.stringify({ messages }),
+    // The server composes the prompt as [system, ...messages, user], taking the
+    // new turn from `message` and the prior turns from `messages`. Sending the
+    // whole history in `messages` would repeat the latest question twice, and
+    // sending nothing in `message` fails the server's "nothing to send" check.
+    const { response: resp, error } = await streamAi('medical-chat', {
+      message,
+      messages: history,
+      ...(patientContext ? { patientContext } : {}),
     });
 
-    if (resp.status === 429) {
-      onError('Rate limit exceeded. Please wait a moment and try again.');
+    if (error) {
+      if (error.status === 429) {
+        onError('Rate limit exceeded. Please wait a moment and try again.');
+        return;
+      }
+      if (error.status === 402) {
+        onError('AI credits depleted. Please contact your administrator.');
+        return;
+      }
+      onError(error.message || 'Failed to connect to AI service.');
       return;
     }
-    if (resp.status === 402) {
-      onError('AI credits depleted. Please contact your administrator.');
-      return;
-    }
-    if (!resp.ok || !resp.body) {
+    if (!resp?.body) {
       onError('Failed to connect to AI service.');
       return;
     }
@@ -99,7 +108,22 @@ async function streamChat({
   }
 }
 
-export function useMedicalChat() {
+export interface MedicalChatOptions {
+  /**
+   * The patient the conversation is about, when there is one.
+   *
+   * The server records a PHI disclosure for every chat turn, and this is what
+   * lets it name the patient. Deliberately not wired to the app's currently
+   * selected patient: the chat view is a general clinical assistant reached
+   * from its own tab, and a question about hypertension guidelines asked while
+   * some unrelated patient happens to be open is not a disclosure about that
+   * patient. Attributing it to them would put a false entry in their
+   * disclosure trail, which is worse than the honest null.
+   */
+  patientContext?: { id: string } | null;
+}
+
+export function useMedicalChat({ patientContext = null }: MedicalChatOptions = {}) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -127,10 +151,10 @@ export function useMedicalChat() {
       });
     };
 
-    const apiMessages = [...messages, userMsg].map(m => ({ role: m.role, content: m.content }));
-
     await streamChat({
-      messages: apiMessages,
+      history: messages.map(m => ({ role: m.role, content: m.content })),
+      message: input,
+      patientContext,
       onDelta: (chunk) => upsertAssistant(chunk),
       onDone: () => setIsLoading(false),
       onError: (err) => {
@@ -138,7 +162,7 @@ export function useMedicalChat() {
         setIsLoading(false);
       },
     });
-  }, [messages]);
+  }, [messages, patientContext]);
 
   const clearMessages = useCallback(() => {
     setMessages([]);

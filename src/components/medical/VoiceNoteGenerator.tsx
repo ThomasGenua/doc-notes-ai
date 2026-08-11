@@ -64,7 +64,7 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
     toggleListening,
     clearTranscript,
     clearAudio,
-  } = useVoiceDictation({ retainAudio: true });
+  } = useVoiceDictation({ retainAudio: true, patientId: patientContext?.id ?? null });
 
   // Parse SOAP sections out of the generated note
   const parseSoap = (note: string) => {
