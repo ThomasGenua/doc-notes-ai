@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Search, BookOpen, Printer, Send, ExternalLink, Heart, Activity, Brain, Pill } from 'lucide-react';
+import { Search, BookOpen, Printer, ExternalLink, Heart, Activity, Brain, Pill } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -344,13 +344,6 @@ export function PatientEducationView() {
     toast({ title: 'Print Preview', description: 'Document opened for printing.' });
   };
 
-  const handleSendToPortal = (resource: EducationResource) => {
-    toast({ 
-      title: 'Sent to Patient Portal', 
-      description: `"${resource.title}" has been shared with the patient.` 
-    });
-  };
-
   return (
     <div className="flex flex-col h-full animate-fade-in">
       {/* Header */}
@@ -454,10 +447,6 @@ export function PatientEducationView() {
                     <Button variant="outline" size="sm" onClick={() => handlePrint(selectedResource)}>
                       <Printer className="w-4 h-4 mr-1" />
                       Print
-                    </Button>
-                    <Button variant="medical" size="sm" onClick={() => handleSendToPortal(selectedResource)}>
-                      <Send className="w-4 h-4 mr-1" />
-                      Send to Portal
                     </Button>
                   </div>
                 </div>

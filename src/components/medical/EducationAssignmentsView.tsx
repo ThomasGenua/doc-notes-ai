@@ -43,6 +43,7 @@ export function EducationAssignmentsView() {
     } catch {}
   }, []);
 
+  // Held in this browser only, like the rest of this screen.
   const save = (next: Assignment[]) => {
     setAssignments(next);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
@@ -63,7 +64,10 @@ export function EducationAssignmentsView() {
       assignedAt: new Date().toISOString(),
     };
     save([a, ...assignments]);
-    toast.success("Handout assigned to portal");
+    // Nothing reaches the patient: there is no education table and no portal
+    // screen that reads one. This is the clinician's own record of what they
+    // handed over, so it says that rather than implying a delivery.
+    toast.success("Recorded — give or print the handout for the patient");
     setPatientName("");
   };
 

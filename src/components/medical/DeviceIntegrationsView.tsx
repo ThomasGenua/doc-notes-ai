@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Activity, Bluetooth, Heart, Droplet, Footprints, Plus, Trash2, RefreshCw } from "lucide-react";
+import { Activity, Bluetooth, Heart, Droplet, Footprints, Plus, Trash2, RefreshCw, AlertTriangle } from "lucide-react";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
 import { toast } from "sonner";
 
@@ -57,18 +57,24 @@ export function DeviceIntegrationsView() {
   const [form, setForm] = useState({ patientName: "", kind: "bp_cuff" as DeviceKind, source: "Omron" as Source, serial: "" });
 
   useEffect(() => {
-    const d = loadJSON<Device[]>(STORAGE, []);
-    const r = loadJSON<Reading[]>(READINGS, []);
-    if (d.length === 0) {
-      const seed: Device[] = [
-        { id: "d1", patientId: "p1", patientName: "Emily Johnson", kind: "bp_cuff", source: "Omron", serial: "OM-8821-A", lastSync: new Date(Date.now() - 3600e3).toISOString(), status: "active" },
-        { id: "d2", patientId: "p2", patientName: "Michael Chen", kind: "glucose_meter", source: "Dexcom", serial: "DX-G7-441", lastSync: new Date(Date.now() - 1800e3).toISOString(), status: "active" },
-        { id: "d3", patientId: "p3", patientName: "Sarah Williams", kind: "wearable", source: "Apple Health", serial: "AW-9-S2", lastSync: new Date().toISOString(), status: "active" },
-      ];
-      setDevices(seed);
-      localStorage.setItem(STORAGE, JSON.stringify(seed));
-    } else setDevices(d);
-    setReadings(r);
+    const stored = loadJSON<Device[]>(STORAGE, []);
+
+    // Every reading this screen ever held was produced by its own Sync button,
+    // which generated random blood pressures, glucose values, oxygen
+    // saturations and weights and wrote them out as though a device had
+    // reported them. There is no other writer, so all of them are invented and
+    // all of them are discarded here rather than left in a clinician's browser
+    // looking like measurements.
+    localStorage.removeItem(READINGS);
+    setReadings([]);
+
+    // Three devices belonging to invented patients used to be seeded on first
+    // load. Anything the clinician paired themselves is keyed `d-<timestamp>`
+    // and is kept; only the seeds go.
+    const SEEDED = new Set(["d1", "d2", "d3"]);
+    const real = stored.filter((d) => !SEEDED.has(d.id));
+    if (real.length !== stored.length) localStorage.setItem(STORAGE, JSON.stringify(real));
+    setDevices(real);
   }, []);
 
   const persist = (d: Device[], r: Reading[]) => {
@@ -77,27 +83,16 @@ export function DeviceIntegrationsView() {
     localStorage.setItem(READINGS, JSON.stringify(r));
   };
 
-  const sync = (device: Device) => {
-    const now = Date.now();
-    const generated: Reading[] = [];
-    for (let i = 0; i < 7; i++) {
-      const ts = new Date(now - (6 - i) * 86400e3).toISOString();
-      if (device.kind === "bp_cuff") {
-        generated.push({ id: `r-${device.id}-${i}-${Math.random()}`, deviceId: device.id, patientName: device.patientName, kind: device.kind, ts, value: 118 + Math.round(Math.random() * 18), value2: 72 + Math.round(Math.random() * 10), unit: "mmHg" });
-      } else if (device.kind === "glucose_meter") {
-        generated.push({ id: `r-${device.id}-${i}-${Math.random()}`, deviceId: device.id, patientName: device.patientName, kind: device.kind, ts, value: 90 + Math.round(Math.random() * 80), unit: "mg/dL" });
-      } else if (device.kind === "wearable") {
-        generated.push({ id: `r-${device.id}-${i}-${Math.random()}`, deviceId: device.id, patientName: device.patientName, kind: device.kind, ts, value: 60 + Math.round(Math.random() * 25), value2: 5000 + Math.round(Math.random() * 8000), unit: "bpm/steps" });
-      } else if (device.kind === "pulse_ox") {
-        generated.push({ id: `r-${device.id}-${i}-${Math.random()}`, deviceId: device.id, patientName: device.patientName, kind: device.kind, ts, value: 95 + Math.round(Math.random() * 4), unit: "%" });
-      } else {
-        generated.push({ id: `r-${device.id}-${i}-${Math.random()}`, deviceId: device.id, patientName: device.patientName, kind: device.kind, ts, value: 70 + Math.round(Math.random() * 4), unit: "kg" });
-      }
-    }
-    const updated = devices.map(x => x.id === device.id ? { ...x, lastSync: new Date().toISOString() } : x);
-    persist(updated, [...readings.filter(r => r.deviceId !== device.id), ...generated]);
-    toast.success(`Synced ${generated.length} readings from ${device.source}`);
-  };
+  // sync() used to fabricate a week of readings per device — systolic
+  // 118-136, glucose 90-170, SpO2 95-99 — persist them, and report "Synced 7
+  // readings from Dexcom". They were plausible values in clinical ranges,
+  // attributed to a named patient and a named device, and a clinician acting
+  // on an invented glucose result has been given a reason to change treatment
+  // by software rather than by the patient.
+  //
+  // No device integration exists. Rather than label the invention, the action
+  // is gone: there is no version of writing made-up measurements into a chart
+  // that a caveat makes acceptable.
 
   const addDevice = () => {
     if (!form.patientName || !form.serial) { toast.error("Patient and serial required"); return; }
@@ -128,9 +123,21 @@ export function DeviceIntegrationsView() {
       <div className="flex items-start justify-between">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2"><Bluetooth className="w-6 h-6 text-primary" /> Device & Wearable Integrations</h1>
-          <p className="text-muted-foreground text-sm">Pair BP cuffs, glucose meters, pulse oximeters, scales, and wearables; sync readings into the vitals timeline.</p>
+          <p className="text-muted-foreground text-sm">Record which BP cuffs, glucose meters, pulse oximeters, scales and wearables a patient uses.</p>
         </div>
         <Button onClick={() => setShowForm(!showForm)}><Plus className="w-4 h-4 mr-1" /> Pair Device</Button>
+      </div>
+
+      {/* Stated at the top rather than only on the disabled button, because the
+          previous version of this screen presented invented measurements as
+          device data and anyone returning to it is owed the correction. */}
+      <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+        <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-warning" />
+        <span>
+          <strong>No device integration is connected.</strong> Devices can be recorded here, but no
+          readings are pulled from them. Any readings this screen showed previously were generated
+          by the application, not measured — they have been removed.
+        </span>
       </div>
 
       {showForm && (
@@ -178,7 +185,15 @@ export function DeviceIntegrationsView() {
                   <Badge variant={d.status === "active" ? "default" : "secondary"}>{d.status}</Badge>
                 </div>
                 <div className="flex gap-2 mt-2">
-                  <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); sync(d); }}><RefreshCw className="w-3 h-3 mr-1" /> Sync</Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled
+                    title="No device integration is connected. Readings cannot be pulled from this device yet."
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <RefreshCw className="w-3 h-3 mr-1" /> Sync
+                  </Button>
                   <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); remove(d.id); }}><Trash2 className="w-3 h-3" /></Button>
                 </div>
               </div>
