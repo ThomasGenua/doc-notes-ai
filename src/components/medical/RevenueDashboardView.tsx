@@ -38,27 +38,22 @@ export function RevenueDashboardView() {
       const claimsArr = claims || [];
       const paymentsArr = payments || [];
 
-      const totalCharges = claimsArr.reduce((s, c: any) => s + (Number(c.total_charge) || 0), 0);
-      const totalPayments = paymentsArr.reduce((s, p: any) => s + (Number(p.payment_amount) || 0), 0);
+      const totalCharges = claimsArr.reduce((s, c: any) => s + (Number(c.total_billed) || 0), 0);
+      const totalPayments = paymentsArr.reduce((s, p: any) => s + (Number(p.amount) || 0), 0);
       const denied = claimsArr.filter((c: any) => c.status === "denied").length;
       const totalSubmitted = claimsArr.filter((c: any) => c.status !== "draft").length || 1;
       const clean = claimsArr.filter((c: any) => c.status === "paid" || c.status === "accepted").length;
       const outstanding = claimsArr.filter((c: any) => ["submitted", "pending", "in_process"].includes(c.status)).length;
-      const totalAR = claimsArr.filter((c: any) => !["paid", "denied", "draft"].includes(c.status)).reduce((s, c: any) => s + (Number(c.total_charge) || 0), 0);
+      const totalAR = claimsArr.filter((c: any) => !["paid", "denied", "draft"].includes(c.status)).reduce((s, c: any) => s + (Number(c.total_billed) || 0), 0);
 
-      // Mock fallback when DB is empty
-      const useMock = claimsArr.length === 0;
-      const k: KPIs = useMock ? {
-        totalAR: 184320,
-        daysInAR: 38,
-        denialRate: 8.4,
-        netCollectionRate: 94.2,
-        cleanClaimRate: 91.6,
-        avgReimbursement: 142.5,
-        totalCharges: 412800,
-        totalPayments: 389050,
-        outstandingClaims: 47,
-      } : {
+      // No mock fallback. This used to substitute invented financials
+      // (`$184,320` A/R, 94.2% net collection, 8.4% denial rate) whenever the
+      // claims query came back empty — which is every account on day one, and
+      // every account that never files a claim. It also masked the two wrong
+      // column names above: `total_charge` and `payment_amount` do not exist on
+      // these tables, so with real claims every figure here computed to zero
+      // and the fixtures were the only thing that ever looked plausible.
+      const k: KPIs = {
         totalAR,
         daysInAR: totalCharges > 0 ? Math.round((totalAR / (totalCharges / days)) * 10) / 10 : 0,
         denialRate: Math.round((denied / totalSubmitted) * 1000) / 10,
@@ -76,16 +71,14 @@ export function RevenueDashboardView() {
       const buckets = { "0-30": 0, "31-60": 0, "61-90": 0, "91-120": 0, "120+": 0 };
       claimsArr.filter((c: any) => !["paid", "denied", "draft"].includes(c.status)).forEach((c: any) => {
         const age = (now - new Date(c.created_at).getTime()) / 86400e3;
-        const amt = Number(c.total_charge) || 0;
+        const amt = Number(c.total_billed) || 0;
         if (age <= 30) buckets["0-30"] += amt;
         else if (age <= 60) buckets["31-60"] += amt;
         else if (age <= 90) buckets["61-90"] += amt;
         else if (age <= 120) buckets["91-120"] += amt;
         else buckets["120+"] += amt;
       });
-      setArAging(useMock
-        ? [{ bucket: "0-30", amount: 82400 }, { bucket: "31-60", amount: 54200 }, { bucket: "61-90", amount: 28600 }, { bucket: "91-120", amount: 12300 }, { bucket: "120+", amount: 6820 }]
-        : Object.entries(buckets).map(([bucket, amount]) => ({ bucket, amount })));
+      setArAging(Object.entries(buckets).map(([bucket, amount]) => ({ bucket, amount })));
 
       // Monthly trend
       const months: Record<string, { charges: number; payments: number }> = {};
@@ -97,22 +90,13 @@ export function RevenueDashboardView() {
       }
       claimsArr.forEach((c: any) => {
         const key = new Date(c.created_at).toLocaleDateString(undefined, { month: "short" });
-        if (months[key]) months[key].charges += Number(c.total_charge) || 0;
+        if (months[key]) months[key].charges += Number(c.total_billed) || 0;
       });
       paymentsArr.forEach((p: any) => {
         const key = new Date(p.created_at).toLocaleDateString(undefined, { month: "short" });
-        if (months[key]) months[key].payments += Number(p.payment_amount) || 0;
+        if (months[key]) months[key].payments += Number(p.amount) || 0;
       });
-      setTrends(useMock
-        ? [
-            { month: "Jan", charges: 68000, payments: 62000 },
-            { month: "Feb", charges: 72000, payments: 67500 },
-            { month: "Mar", charges: 70500, payments: 66200 },
-            { month: "Apr", charges: 75800, payments: 71400 },
-            { month: "May", charges: 71200, payments: 69800 },
-            { month: "Jun", charges: 78400, payments: 73200 },
-          ]
-        : Object.entries(months).map(([month, v]) => ({ month, ...v })));
+      setTrends(Object.entries(months).map(([month, v]) => ({ month, ...v })));
 
       // Denial reasons
       const reasons: Record<string, number> = {};
@@ -120,15 +104,8 @@ export function RevenueDashboardView() {
         const r = c.denial_reason || "Unspecified";
         reasons[r] = (reasons[r] || 0) + 1;
       });
-      setDenialReasons(useMock
-        ? [
-            { reason: "Missing info", count: 18 },
-            { reason: "Auth required", count: 12 },
-            { reason: "Non-covered", count: 9 },
-            { reason: "Duplicate", count: 6 },
-            { reason: "Timely filing", count: 4 },
-          ]
-        : Object.entries(reasons).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([reason, count]) => ({ reason, count })));
+      setDenialReasons(
+        Object.entries(reasons).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([reason, count]) => ({ reason, count })));
     };
     load();
   }, [period]);

@@ -1,12 +1,7 @@
 import { useState, useEffect } from "react";
-import { DollarSign, CreditCard, Loader2, CheckCircle, Receipt } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { DollarSign, CreditCard, Loader2 } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { format } from "date-fns";
 
@@ -25,19 +20,28 @@ interface Payment {
   created_at: string;
 }
 
+/**
+ * Shows a patient the payments recorded against their account.
+ *
+ * It previously also offered to take one: a form collecting full card number,
+ * expiry, CVV and cardholder name, a two-second `setTimeout` standing in for
+ * processing, and then an insert of `status: "completed"` with a generated
+ * reference number. No payment processor is integrated anywhere in this
+ * codebase. Every such "payment" was money the practice never received but had
+ * recorded as settled, corrupting accounts receivable, while the patient held a
+ * receipt showing their bill paid.
+ *
+ * The card fields were the more urgent half. Collecting a PAN and CVV in a page
+ * with no processor, no tokenisation and no PCI scope is a liability regardless
+ * of what happens to the values afterwards — and a disclaimer sitting *below*
+ * the Pay button is not consent to that.
+ *
+ * Recording payments taken through a real channel stays with the practice, which
+ * already has that surface. When a processor is integrated, this is where it goes.
+ */
 export default function PatientPayments({ patientId }: PatientPaymentsProps) {
-  const { toast } = useToast();
   const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showPayForm, setShowPayForm] = useState(false);
-  const [amount, setAmount] = useState("");
-  const [cardNumber, setCardNumber] = useState("");
-  const [expiry, setExpiry] = useState("");
-  const [cvv, setCvv] = useState("");
-  const [nameOnCard, setNameOnCard] = useState("");
-  const [processing, setProcessing] = useState(false);
-  const [showReceipt, setShowReceipt] = useState(false);
-  const [lastPayment, setLastPayment] = useState<Payment | null>(null);
 
   useEffect(() => {
     fetchPayments();
@@ -54,45 +58,6 @@ export default function PatientPayments({ patientId }: PatientPaymentsProps) {
     setLoading(false);
   };
 
-  const handlePayment = async () => {
-    if (!amount || parseFloat(amount) <= 0) {
-      toast({ title: "Invalid amount", variant: "destructive" });
-      return;
-    }
-    if (cardNumber.length < 13) {
-      toast({ title: "Invalid card number", variant: "destructive" });
-      return;
-    }
-
-    setProcessing(true);
-    // Simulate payment processing
-    await new Promise(resolve => setTimeout(resolve, 2000));
-
-    const refNum = `PAY-${Date.now().toString(36).toUpperCase()}`;
-    const lastFour = cardNumber.slice(-4);
-
-    const { data, error } = await supabase.from("patient_payments").insert({
-      patient_id: patientId,
-      amount: parseFloat(amount),
-      payment_method: "card",
-      card_last_four: lastFour,
-      status: "completed",
-      reference_number: refNum,
-    }).select().single();
-
-    if (error) {
-      toast({ title: "Payment failed", description: error.message, variant: "destructive" });
-    } else {
-      setLastPayment(data as Payment);
-      setShowPayForm(false);
-      setShowReceipt(true);
-      toast({ title: "Payment successful", description: `$${amount} processed successfully.` });
-      setAmount(""); setCardNumber(""); setExpiry(""); setCvv(""); setNameOnCard("");
-      fetchPayments();
-    }
-    setProcessing(false);
-  };
-
   const totalPaid = payments.filter(p => p.status === "completed").reduce((sum, p) => sum + Number(p.amount), 0);
 
   return (
@@ -102,11 +67,20 @@ export default function PatientPayments({ patientId }: PatientPaymentsProps) {
           <DollarSign className="w-6 h-6 text-primary" />
           <h2 className="text-xl font-semibold text-foreground">Payments</h2>
         </div>
-        <Button onClick={() => setShowPayForm(true)}>
-          <CreditCard className="w-4 h-4 mr-2" />
-          Make a Payment
-        </Button>
       </div>
+
+      <Card>
+        <CardContent className="pt-6 flex items-start gap-3">
+          <CreditCard className="w-5 h-5 text-muted-foreground flex-shrink-0 mt-0.5" />
+          <div>
+            <p className="font-medium text-foreground">Online payment isn't available yet</p>
+            <p className="text-sm text-muted-foreground">
+              To pay a balance, please contact the clinic. Payments you've already made
+              are listed below.
+            </p>
+          </div>
+        </CardContent>
+      </Card>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <Card>
@@ -156,84 +130,6 @@ export default function PatientPayments({ patientId }: PatientPaymentsProps) {
         </CardContent>
       </Card>
 
-      {/* Payment Form Dialog */}
-      <Dialog open={showPayForm} onOpenChange={setShowPayForm}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Make a Payment</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label>Payment Amount ($)</Label>
-              <Input type="number" value={amount} onChange={e => setAmount(e.target.value)} placeholder="0.00" min="0.01" step="0.01" />
-            </div>
-            <div className="space-y-2">
-              <Label>Name on Card</Label>
-              <Input value={nameOnCard} onChange={e => setNameOnCard(e.target.value)} placeholder="John Doe" />
-            </div>
-            <div className="space-y-2">
-              <Label>Card Number</Label>
-              <Input value={cardNumber} onChange={e => setCardNumber(e.target.value.replace(/\D/g, "").slice(0, 16))} placeholder="4111 1111 1111 1111" />
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>Expiry</Label>
-                <Input value={expiry} onChange={e => setExpiry(e.target.value)} placeholder="MM/YY" maxLength={5} />
-              </div>
-              <div className="space-y-2">
-                <Label>CVV</Label>
-                <Input value={cvv} onChange={e => setCvv(e.target.value.replace(/\D/g, "").slice(0, 4))} placeholder="123" type="password" />
-              </div>
-            </div>
-            <Button className="w-full" onClick={handlePayment} disabled={processing || !amount || !cardNumber}>
-              {processing ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <CreditCard className="w-4 h-4 mr-2" />}
-              {processing ? "Processing..." : `Pay $${amount || "0.00"}`}
-            </Button>
-            <p className="text-xs text-muted-foreground text-center">
-              This is a simulated payment. No actual charge will be made.
-            </p>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Receipt Dialog */}
-      <Dialog open={showReceipt} onOpenChange={setShowReceipt}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <CheckCircle className="w-5 h-5 text-success" />
-              Payment Receipt
-            </DialogTitle>
-          </DialogHeader>
-          {lastPayment && (
-            <div className="space-y-4">
-              <div className="bg-muted p-4 rounded-lg space-y-2">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Amount</span>
-                  <span className="font-bold text-foreground">${Number(lastPayment.amount).toFixed(2)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Reference</span>
-                  <span className="font-mono text-sm text-foreground">{lastPayment.reference_number}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Card</span>
-                  <span className="text-foreground">•••• {lastPayment.card_last_four}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Date</span>
-                  <span className="text-foreground">{format(new Date(lastPayment.created_at), "MMM d, yyyy h:mm a")}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Status</span>
-                  <Badge variant="default">Completed</Badge>
-                </div>
-              </div>
-              <Button variant="outline" className="w-full" onClick={() => setShowReceipt(false)}>Close</Button>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
