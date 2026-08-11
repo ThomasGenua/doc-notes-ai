@@ -1,4 +1,5 @@
-import type { FastifyInstance } from 'fastify';
+import { Router, type Express } from 'express';
+import { authenticate } from '../middleware.js';
 import { adminPool } from '../db.js';
 
 /**
@@ -41,10 +42,10 @@ const TABLES_TO_CLEAN = [
   'note_templates',
 ] as const;
 
-export async function accountRoutes(app: FastifyInstance): Promise<void> {
-  app.addHook('preHandler', app.authenticate);
+export function accountRoutes(app: Express): void {
+  const router = Router();
 
-  app.post('/account/delete', async (request, reply) => {
+  router.post('/account/delete', authenticate, async (request, response) => {
     const userId = request.actor.userId;
     request.log.info(`Processing account deletion for user: ${userId}`);
 
@@ -99,14 +100,16 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
       request.log.error({ err }, 'delete-account: failed, rolled back');
-      return reply.status(500).send({ error: 'Failed to delete account. Please contact support.' });
+      return void response.status(500).json({ error: 'Failed to delete account. Please contact support.' });
     } finally {
       client.release();
     }
 
-    return reply.send({
+    return void response.json({
       success: true,
       message: 'Account and all associated data have been permanently deleted.',
     });
   });
+
+  app.use(router);
 }

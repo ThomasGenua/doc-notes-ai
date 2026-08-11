@@ -1,5 +1,6 @@
-import type { FastifyInstance } from 'fastify';
+import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
+import { authenticate, limiter } from '../middleware.js';
 import { isProduction } from '../config.js';
 import { withoutActor } from '../db.js';
 import {
@@ -48,173 +49,155 @@ const registerSchema = z.object({
   userMetadata: z.record(z.unknown()).optional(),
 });
 
-export async function authRoutes(app: FastifyInstance): Promise<void> {
-  app.post('/auth/login', {
-    config: { rateLimit: { max: 10, timeWindow: '15 minutes' } },
-    handler: async (request, reply) => {
-      const parsed = credentialsSchema.safeParse(request.body);
-      if (!parsed.success) {
-        return reply.status(400).send({ error: 'Email and password are required' });
-      }
-
-      try {
-        const session = await login(parsed.data.email, parsed.data.password, contextOf(request));
-        return reply
-          .setCookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions)
-          .send({ accessToken: session.accessToken, user: session.user });
-      } catch (err) {
-        return sendAuthError(reply, err);
-      }
-    },
-  });
-
-  app.post('/auth/refresh', {
-    config: { rateLimit: { max: 60, timeWindow: '15 minutes' } },
-    handler: async (request, reply) => {
-      const token = request.cookies[REFRESH_COOKIE];
-      if (!token) {
-        return reply.status(401).send({ error: 'Not signed in', code: 'no_refresh_token' });
-      }
-
-      try {
-        const session = await refresh(token, contextOf(request));
-        return reply
-          .setCookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions)
-          .send({ accessToken: session.accessToken, user: session.user });
-      } catch (err) {
-        // Clear the cookie on any refresh failure. Leaving a dead token in the
-        // browser makes the client retry forever against a revoked family.
-        reply.clearCookie(REFRESH_COOKIE, refreshCookieOptions);
-        return sendAuthError(reply, err);
-      }
-    },
-  });
-
-  app.post('/auth/logout', async (request, reply) => {
-    const token = request.cookies[REFRESH_COOKIE];
-    if (token) await logout(token);
-    return reply.clearCookie(REFRESH_COOKIE, refreshCookieOptions).status(204).send();
-  });
-
-  app.get('/auth/me', { preHandler: app.authenticate }, async (request) => ({
-    user: { id: request.actor.userId, email: request.actor.email },
-  }));
-
-  app.post('/auth/register', {
-    config: { rateLimit: { max: 5, timeWindow: '1 hour' } },
-    handler: async (request, reply) => {
-      const parsed = registerSchema.safeParse(request.body);
-      if (!parsed.success) {
-        return reply.status(400).send({ error: parsed.error.issues[0]?.message ?? 'Invalid input' });
-      }
-
-      try {
-        const user = await register(
-          parsed.data.email,
-          parsed.data.password,
-          parsed.data.userMetadata ?? {},
-        );
-        // No session is returned: the account is unusable until the address is
-        // verified, and returning one here would skip that.
-        return reply.status(201).send({ user });
-      } catch (err) {
-        return sendAuthError(reply, err);
-      }
-    },
-  });
-
-  app.post('/auth/verify-email', async (request, reply) => {
-    const token = tokenFrom(request.body);
-    if (!token) return reply.status(400).send({ error: 'Missing token' });
+export function authRoutes(app: Express): void {
+  app.post('/auth/login', limiter(10, 15 * 60_000), async (req, res) => {
+    const parsed = credentialsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Email and password are required' });
+    }
 
     try {
-      await verifyEmail(token);
-      return reply.send({ verified: true });
+      const session = await login(parsed.data.email, parsed.data.password, contextOf(req));
+      return res
+        .cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions)
+        .json({ accessToken: session.accessToken, user: session.user });
     } catch (err) {
-      return sendAuthError(reply, err);
+      return sendAuthError(res, err);
     }
   });
 
-  app.post('/auth/resend-verification', {
-    config: { rateLimit: { max: 5, timeWindow: '1 hour' } },
-    handler: async (request, reply) => {
-      const email = emailFrom(request.body);
-      if (email) await resendVerification(email);
-      // Always 202: whether the address exists is not disclosed.
-      return reply.status(202).send({ sent: true });
-    },
+  app.post('/auth/refresh', limiter(60, 15 * 60_000), async (req, res) => {
+    const token = req.cookies[REFRESH_COOKIE];
+    if (!token) {
+      return res.status(401).json({ error: 'Not signed in', code: 'no_refresh_token' });
+    }
+
+    try {
+      const session = await refresh(token, contextOf(req));
+      return res
+        .cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions)
+        .json({ accessToken: session.accessToken, user: session.user });
+    } catch (err) {
+      // Clear the cookie on any refresh failure. Leaving a dead token in the
+      // browser makes the client retry forever against a revoked family.
+      res.clearCookie(REFRESH_COOKIE, refreshCookieOptions);
+      return sendAuthError(res, err);
+    }
   });
 
-  app.post('/auth/password-reset', {
-    config: { rateLimit: { max: 5, timeWindow: '1 hour' } },
-    handler: async (request, reply) => {
-      const email = emailFrom(request.body);
-      if (email) await requestPasswordReset(email);
-      return reply.status(202).send({ sent: true });
-    },
+  app.post('/auth/logout', async (req, res) => {
+    const token = req.cookies[REFRESH_COOKIE];
+    if (token) await logout(token);
+    return res.clearCookie(REFRESH_COOKIE, refreshCookieOptions).status(204).end();
   });
 
-  app.post('/auth/password-reset/confirm', async (request, reply) => {
-    const body = (request.body ?? {}) as { token?: string; password?: string };
+  app.get('/auth/me', authenticate, (req, res) => {
+    res.json({ user: { id: req.actor.userId, email: req.actor.email } });
+  });
+
+  app.post('/auth/register', limiter(5, 60 * 60_000), async (req, res) => {
+    const parsed = registerSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid input' });
+    }
+
+    try {
+      const user = await register(
+        parsed.data.email,
+        parsed.data.password,
+        parsed.data.userMetadata ?? {},
+      );
+      // No session is returned: the account is unusable until the address is
+      // verified, and returning one here would skip that.
+      return res.status(201).json({ user });
+    } catch (err) {
+      return sendAuthError(res, err);
+    }
+  });
+
+  app.post('/auth/verify-email', async (req, res) => {
+    const token = tokenFrom(req.body);
+    if (!token) return res.status(400).json({ error: 'Missing token' });
+
+    try {
+      await verifyEmail(token);
+      return res.json({ verified: true });
+    } catch (err) {
+      return sendAuthError(res, err);
+    }
+  });
+
+  app.post('/auth/resend-verification', limiter(5, 60 * 60_000), async (req, res) => {
+    const email = emailFrom(req.body);
+    if (email) await resendVerification(email);
+    // Always 202: whether the address exists is not disclosed.
+    return res.status(202).json({ sent: true });
+  });
+
+  app.post('/auth/password-reset', limiter(5, 60 * 60_000), async (req, res) => {
+    const email = emailFrom(req.body);
+    if (email) await requestPasswordReset(email);
+    return res.status(202).json({ sent: true });
+  });
+
+  app.post('/auth/password-reset/confirm', async (req, res) => {
+    const body = (req.body ?? {}) as { token?: string; password?: string };
     if (!body.token || !body.password) {
-      return reply.status(400).send({ error: 'Token and password are required' });
+      return res.status(400).json({ error: 'Token and password are required' });
     }
 
     try {
       await resetPassword(body.token, body.password);
-      return reply.send({ reset: true });
+      return res.json({ reset: true });
     } catch (err) {
-      return sendAuthError(reply, err);
+      return sendAuthError(res, err);
     }
   });
 
-  app.post('/auth/magic-link', {
-    config: { rateLimit: { max: 5, timeWindow: '1 hour' } },
-    handler: async (request, reply) => {
-      const email = emailFrom(request.body);
-      if (email) await requestMagicLink(email);
-      return reply.status(202).send({ sent: true });
-    },
+  app.post('/auth/magic-link', limiter(5, 60 * 60_000), async (req, res) => {
+    const email = emailFrom(req.body);
+    if (email) await requestMagicLink(email);
+    return res.status(202).json({ sent: true });
   });
 
-  app.post('/auth/magic-link/consume', async (request, reply) => {
-    const token = tokenFrom(request.body);
-    if (!token) return reply.status(400).send({ error: 'Missing token' });
+  app.post('/auth/magic-link/consume', async (req, res) => {
+    const token = tokenFrom(req.body);
+    if (!token) return res.status(400).json({ error: 'Missing token' });
 
     try {
       const user = await consumeToken(token, 'magic_link');
-      const session = await createSessionFor(user.id, contextOf(request));
-      return reply
-        .setCookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions)
-        .send({ accessToken: session.accessToken, user: session.user });
+      const session = await createSessionFor(user.id, contextOf(req));
+      return res
+        .cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions)
+        .json({ accessToken: session.accessToken, user: session.user });
     } catch (err) {
-      return sendAuthError(reply, err);
+      return sendAuthError(res, err);
     }
   });
 
-  app.patch('/auth/user', { preHandler: app.authenticate }, async (request, reply) => {
-    const body = (request.body ?? {}) as {
+  app.patch('/auth/user', authenticate, async (req, res) => {
+    const body = (req.body ?? {}) as {
       password?: string;
       data?: Record<string, unknown>;
     };
 
     try {
       if (body.password) {
-        await changePassword(request.actor.userId, body.password);
+        await changePassword(req.actor.userId, body.password);
       }
       if (body.data) {
         await withoutActor(async (tx) => {
           await tx.query(
             `UPDATE public.users SET user_metadata = user_metadata || $1 WHERE id = $2`,
-            [JSON.stringify(body.data), request.actor.userId],
+            [JSON.stringify(body.data), req.actor.userId],
           );
         });
       }
-      return reply.send({
-        user: { id: request.actor.userId, email: request.actor.email },
+      return res.json({
+        user: { id: req.actor.userId, email: req.actor.email },
       });
     } catch (err) {
-      return sendAuthError(reply, err);
+      return sendAuthError(res, err);
     }
   });
 }
@@ -229,7 +212,7 @@ function tokenFrom(body: unknown): string | null {
   return parsed.success ? parsed.data.token : null;
 }
 
-function contextOf(request: { ip?: string; headers: Record<string, unknown> }): RequestContext {
+function contextOf(request: Request): RequestContext {
   const ua = request.headers['user-agent'];
   return {
     ip: request.ip,
@@ -237,10 +220,10 @@ function contextOf(request: { ip?: string; headers: Record<string, unknown> }): 
   };
 }
 
-function sendAuthError(reply: { status: (n: number) => { send: (b: unknown) => unknown } }, err: unknown) {
+function sendAuthError(res: Response, err: unknown) {
   if (err instanceof AuthError) {
-    return reply.status(err.status).send({ error: err.message, code: err.code });
+    return res.status(err.status).json({ error: err.message, code: err.code });
   }
   console.error('[auth] unexpected error', err);
-  return reply.status(500).send({ error: 'Authentication failed' });
+  return res.status(500).json({ error: 'Authentication failed' });
 }

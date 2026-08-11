@@ -1,4 +1,5 @@
-import type { FastifyInstance } from 'fastify';
+import { Router, type Express } from 'express';
+import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
 import { isAiFunction, resolveSpec, type MessageContent } from './registry.js';
 
@@ -15,21 +16,19 @@ const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1
  *      be recorded the request does not leave. Sending PHI to an external
  *      processor without an audit entry is the failure this prevents.
  */
-export async function aiRoutes(app: FastifyInstance): Promise<void> {
-  app.addHook('preHandler', app.authenticate);
+export function aiRoutes(app: Express): void {
+  const router = Router();
 
-  app.post('/ai/:function', {
-    config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
-    handler: async (request, reply) => {
+  router.post('/ai/:function', authenticate, limiter(60, 60_000), async (request, response) => {
       const { function: name } = request.params as { function: string };
       if (!isAiFunction(name)) {
-        return reply.status(404).send({ error: 'No such function' });
+        return void response.status(404).json({ error: 'No such function' });
       }
 
       const apiKey = process.env.AI_GATEWAY_API_KEY;
       if (!apiKey) {
         request.log.error('AI_GATEWAY_API_KEY is not configured');
-        return reply.status(503).send({ error: 'AI service is not configured' });
+        return void response.status(503).json({ error: 'AI service is not configured' });
       }
 
       const body = (request.body ?? {}) as Record<string, any>;
@@ -37,7 +36,7 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
       const userMessage = spec.buildUserMessage(body);
 
       if (isEmptyContent(userMessage)) {
-        return reply.status(400).send({ error: 'Nothing to send' });
+        return void response.status(400).json({ error: 'Nothing to send' });
       }
 
       try {
@@ -57,9 +56,9 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
         });
       } catch (err) {
         request.log.error({ err }, `${name}: disclosure audit failed, refusing to send`);
-        return reply
+        return void response
           .status(500)
-          .send({ error: 'Unable to record disclosure; request refused' });
+          .json({ error: 'Unable to record disclosure; request refused' });
       }
 
       const upstream = await fetch(GATEWAY, {
@@ -90,50 +89,69 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
         // Pass through the two the frontend already handles specially; collapse
         // everything else so gateway internals are not echoed to the client.
         if (upstream.status === 429) {
-          return reply.status(429).send({ error: 'Rate limit exceeded. Please try again shortly.' });
+          return void response.status(429).json({ error: 'Rate limit exceeded. Please try again shortly.' });
         }
         if (upstream.status === 402) {
-          return reply.status(402).send({ error: 'AI credits exhausted.' });
+          return void response.status(402).json({ error: 'AI credits exhausted.' });
         }
         request.log.error(
           { status: upstream.status, detail: await upstream.text() },
           'AI gateway error',
         );
-        return reply.status(502).send({ error: 'AI service error' });
+        return void response.status(502).json({ error: 'AI service error' });
       }
 
       if (spec.stream && upstream.body) {
-        return reply
-          .header('Content-Type', 'text/event-stream')
-          .header('Cache-Control', 'no-cache')
-          .send(upstream.body);
+        response.setHeader('Content-Type', 'text/event-stream');
+        response.setHeader('Cache-Control', 'no-cache');
+        response.setHeader('Connection', 'keep-alive');
+        // Nginx and similar buffer proxied responses by default, which holds a
+        // token stream until the whole answer is ready and defeats the point of
+        // streaming it. Fastify never needed this because it wrote the socket
+        // directly in dev; a deployed Express sits behind a proxy far more often.
+        response.setHeader('X-Accel-Buffering', 'no');
+
+        // fetch() gives a web ReadableStream; the response is a Node writable.
+        // Readable.fromWeb bridges them and propagates backpressure, which
+        // matters here because the client is a browser reading token by token
+        // and the gateway will happily outrun it.
+        const { Readable } = await import('node:stream');
+        const nodeStream = Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]);
+
+        // If the client navigates away mid-answer, stop pulling from the
+        // gateway rather than draining a stream nobody is reading.
+        response.on('close', () => nodeStream.destroy());
+
+        nodeStream.pipe(response);
+        return;
       }
 
       const data = (await upstream.json()) as any;
 
       if (spec.tool) {
         const args = data.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments;
-        if (!args) return reply.status(502).send({ error: 'AI did not return the expected result' });
+        if (!args) return void response.status(502).json({ error: 'AI did not return the expected result' });
         try {
-          return reply.send(JSON.parse(args));
+          return void response.json(JSON.parse(args));
         } catch {
-          return reply.status(502).send({ error: 'AI returned malformed tool arguments' });
+          return void response.status(502).json({ error: 'AI returned malformed tool arguments' });
         }
       }
 
       const content = data.choices?.[0]?.message?.content ?? '';
 
-      if (!spec.json) return reply.send({ content });
+      if (!spec.json) return void response.json({ content });
 
       try {
-        return reply.send(JSON.parse(stripFence(content)));
+        return void response.json(JSON.parse(stripFence(content)));
       } catch {
         // Models occasionally return prose despite response_format. Surface the
         // raw content rather than a parse error so the caller can decide.
-        return reply.send({ raw: content });
+        return void response.json({ raw: content });
       }
-    },
   });
+
+  app.use(router);
 }
 
 function stripFence(content: string): string {

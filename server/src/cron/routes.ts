@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
+import type { Express, NextFunction, Request, Response } from 'express';
 import { adminPool } from '../db.js';
 
 const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
@@ -8,11 +8,11 @@ const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1
  * Scheduled equivalents of cron-briefs and cron-triage. Neither runs as a
  * particular user — they read across every physician's data on adminPool, no
  * withActor()/RLS scoping — so they cannot be protected by the bearer-token
- * auth hook every other route uses. A shared secret is the control instead,
- * exactly as the edge function version was hardened to require: platform JWT
- * verification alone only proves the caller holds *a* valid token, not that
- * it is the scheduler, and both functions process PHI across every practice
- * on the system.
+ * `authenticate` middleware every other route uses. A shared secret is the
+ * control instead, exactly as the edge function version was hardened to
+ * require: platform JWT verification alone only proves the caller holds *a*
+ * valid token, not that it is the scheduler, and both functions process PHI
+ * across every practice on the system.
  *
  * Using adminPool here is load-bearing, not incidental: under
  * ENFORCE_DATABASE_RLS=true these queries have no actor to set
@@ -25,20 +25,10 @@ const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1
  * these with the X-Cron-Secret header set to CRON_SECRET. Unset the secret
  * and both routes refuse every request — fail closed, not open.
  */
-export async function cronRoutes(app: FastifyInstance): Promise<void> {
-  app.addHook('preHandler', async (request, reply) => {
-    const secret = process.env.CRON_SECRET;
-    const provided = request.headers['x-cron-secret'];
-
-    if (!secret || typeof provided !== 'string' || !secretMatches(provided, secret)) {
-      return reply.status(403).send({ error: 'Forbidden' });
-    }
-    return undefined;
-  });
-
-  app.post('/cron/briefs', async (request, reply) => {
+export function cronRoutes(app: Express): void {
+  app.post('/cron/briefs', requireCronSecret, async (req, res) => {
     const apiKey = process.env.AI_GATEWAY_API_KEY;
-    if (!apiKey) return reply.status(503).send({ error: 'AI service is not configured' });
+    if (!apiKey) return res.status(503).json({ error: 'AI service is not configured' });
 
     const client = await adminPool.connect();
     let generated = 0;
@@ -174,16 +164,16 @@ export async function cronRoutes(app: FastifyInstance): Promise<void> {
         }
       }
 
-      request.log.info(`cron-briefs: generated ${generated}, errors ${errors.length}`);
-      return reply.send({ generated, errors });
+      req.log.info(`cron-briefs: generated ${generated}, errors ${errors.length}`);
+      return res.json({ generated, errors });
     } finally {
       client.release();
     }
   });
 
-  app.post('/cron/triage', async (request, reply) => {
+  app.post('/cron/triage', requireCronSecret, async (req, res) => {
     const apiKey = process.env.AI_GATEWAY_API_KEY;
-    if (!apiKey) return reply.status(503).send({ error: 'AI service is not configured' });
+    if (!apiKey) return res.status(503).json({ error: 'AI service is not configured' });
 
     const client = await adminPool.connect();
     let processed = 0;
@@ -267,12 +257,34 @@ export async function cronRoutes(app: FastifyInstance): Promise<void> {
         processed++;
       }
 
-      request.log.info(`cron-triage: processed ${processed}, errors ${errors.length}`);
-      return reply.send({ processed, errors });
+      req.log.info(`cron-triage: processed ${processed}, errors ${errors.length}`);
+      return res.json({ processed, errors });
     } finally {
       client.release();
     }
   });
+}
+
+/**
+ * Was a plugin-scoped preHandler hook, which covered every route in this file
+ * automatically. Express has no such encapsulation, so the guard is named and
+ * applied explicitly to each route above — an app.use() here would instead
+ * attach it to every route registered after this module, and a route added to
+ * this file later that forgets the argument is unauthenticated with nothing to
+ * flag it. Keep the two together.
+ *
+ * Fails closed: with CRON_SECRET unset there is no value a caller can present
+ * that passes, so both routes refuse every request rather than falling open.
+ */
+function requireCronSecret(req: Request, res: Response, next: NextFunction): void {
+  const secret = process.env.CRON_SECRET;
+  const provided = req.headers['x-cron-secret'];
+
+  if (!secret || typeof provided !== 'string' || !secretMatches(provided, secret)) {
+    res.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+  next();
 }
 
 function secretMatches(provided: string, expected: string): boolean {

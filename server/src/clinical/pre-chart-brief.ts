@@ -1,4 +1,5 @@
-import type { FastifyInstance } from 'fastify';
+import type { Express } from 'express';
+import { authenticate } from '../middleware.js';
 import { withActor } from '../db.js';
 
 const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
@@ -12,28 +13,26 @@ const SYSTEM = `You are a clinical pre-charting assistant. Given a patient's cha
  * this route reproduces (an appointment belongs to the requesting physician)
  * and the disclosure-before-send discipline from the audit hardening.
  */
-export async function preChartBriefRoutes(app: FastifyInstance): Promise<void> {
-  app.addHook('preHandler', app.authenticate);
-
-  app.post('/clinical/pre-chart-brief', async (request, reply) => {
-    const { appointmentId, force } = (request.body ?? {}) as {
+export function preChartBriefRoutes(app: Express): void {
+  app.post('/clinical/pre-chart-brief', authenticate, async (req, res) => {
+    const { appointmentId, force } = (req.body ?? {}) as {
       appointmentId?: string;
       force?: boolean;
     };
-    if (!appointmentId) return reply.status(400).send({ error: 'appointmentId is required' });
+    if (!appointmentId) return res.status(400).json({ error: 'appointmentId is required' });
 
     const apiKey = process.env.AI_GATEWAY_API_KEY;
-    if (!apiKey) return reply.status(503).send({ error: 'AI service is not configured' });
+    if (!apiKey) return res.status(503).json({ error: 'AI service is not configured' });
 
     // Everything up to and including the disclosure record runs in one
     // transaction that COMMITS before any PHI leaves. The AI call is
     // deliberately outside it — see the comment above the fetch below.
-    const prepared = await withActor(request.actor, async (tx) => {
+    const prepared = await withActor(req.actor, async (tx) => {
       if (!force) {
         const cached = await tx.query(
           `SELECT brief, generated_at FROM public.appointment_briefs
             WHERE appointment_id = $1 AND physician_id = $2`,
-          [appointmentId, request.actor.userId],
+          [appointmentId, req.actor.userId],
         );
         if (cached.rows[0]) {
           return {
@@ -50,7 +49,7 @@ export async function preChartBriefRoutes(app: FastifyInstance): Promise<void> {
       // the pattern used throughout authz/policies.ts.
       const appt = await tx.query(
         `SELECT * FROM public.appointments WHERE id = $1 AND physician_id = $2`,
-        [appointmentId, request.actor.userId],
+        [appointmentId, req.actor.userId],
       );
       if (!appt.rows[0]) return { kind: 'not_found' as const };
       const patientId = appt.rows[0].patient_id;
@@ -104,7 +103,7 @@ export async function preChartBriefRoutes(app: FastifyInstance): Promise<void> {
       // payload for a third-party processor.
       try {
         await tx.query(`SELECT public.log_phi_disclosure($1, $2, $3, $4)`, [
-          request.actor.userId,
+          req.actor.userId,
           patientId,
           'ai:pre-chart-brief',
           JSON.stringify({
@@ -114,7 +113,7 @@ export async function preChartBriefRoutes(app: FastifyInstance): Promise<void> {
           }),
         ]);
       } catch (err) {
-        request.log.error({ err }, 'pre-chart-brief: disclosure audit failed, refusing to send');
+        req.log.error({ err }, 'pre-chart-brief: disclosure audit failed, refusing to send');
         return { kind: 'audit_failed' as const };
       }
 
@@ -128,13 +127,13 @@ export async function preChartBriefRoutes(app: FastifyInstance): Promise<void> {
     });
 
     if (prepared.kind === 'cached') {
-      return reply.send({ cached: true, brief: prepared.brief, generated_at: prepared.generated_at });
+      return res.json({ cached: true, brief: prepared.brief, generated_at: prepared.generated_at });
     }
     if (prepared.kind === 'not_found') {
-      return reply.status(404).send({ error: 'Appointment not found' });
+      return res.status(404).json({ error: 'Appointment not found' });
     }
     if (prepared.kind === 'audit_failed') {
-      return reply.status(500).send({ error: 'Unable to record disclosure; request refused' });
+      return res.status(500).json({ error: 'Unable to record disclosure; request refused' });
     }
 
     // The disclosure is durable before this point, and the transaction that
@@ -169,20 +168,20 @@ export async function preChartBriefRoutes(app: FastifyInstance): Promise<void> {
       }),
     });
 
-    if (!aiResp.ok) return reply.status(502).send({ error: 'AI service error' });
+    if (!aiResp.ok) return res.status(502).json({ error: 'AI service error' });
 
     const data = (await aiResp.json()) as any;
     const brief = data.choices?.[0]?.message?.content?.trim() || 'No brief generated.';
 
-    await withActor(request.actor, (tx) =>
+    await withActor(req.actor, (tx) =>
       tx.query(
         `INSERT INTO public.appointment_briefs (appointment_id, patient_id, physician_id, brief, generated_at)
          VALUES ($1, $2, $3, $4, now())
          ON CONFLICT (appointment_id) DO UPDATE SET brief = EXCLUDED.brief, generated_at = EXCLUDED.generated_at`,
-        [appointmentId, prepared.patientId, request.actor.userId, brief],
+        [appointmentId, prepared.patientId, req.actor.userId, brief],
       ),
     );
 
-    return reply.send({ cached: false, brief });
+    return res.json({ cached: false, brief });
   });
 }

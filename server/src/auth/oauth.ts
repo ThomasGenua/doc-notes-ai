@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
+import type { Express } from 'express';
 import { SignJWT, jwtVerify } from 'jose';
 import { config, isProduction } from '../config.js';
 import { withoutActor } from '../db.js';
@@ -55,12 +55,12 @@ async function verifyState(state: string): Promise<{ redirectTo: string }> {
   return { redirectTo: payload.redirectTo };
 }
 
-export async function oauthRoutes(app: FastifyInstance): Promise<void> {
-  app.get('/auth/google/start', async (request, reply) => {
+export function oauthRoutes(app: Express): void {
+  app.get('/auth/google/start', async (req, res) => {
     const clientId = process.env.GOOGLE_CLIENT_ID;
-    if (!clientId) return reply.status(503).send({ error: 'Google sign-in is not configured' });
+    if (!clientId) return res.status(503).json({ error: 'Google sign-in is not configured' });
 
-    const redirectTo = normalizeRedirect((request.query as any)?.redirect);
+    const redirectTo = normalizeRedirect((req.query as any)?.redirect);
     const state = await signState(redirectTo);
 
     const params = new URLSearchParams({
@@ -73,29 +73,29 @@ export async function oauthRoutes(app: FastifyInstance): Promise<void> {
       prompt: 'select_account',
     });
 
-    return reply.redirect(`${AUTHORIZE_URL}?${params.toString()}`);
+    return res.redirect(`${AUTHORIZE_URL}?${params.toString()}`);
   });
 
-  app.get('/auth/google/callback', async (request, reply) => {
-    const query = request.query as { code?: string; state?: string; error?: string };
+  app.get('/auth/google/callback', async (req, res) => {
+    const query = req.query as { code?: string; state?: string; error?: string };
 
     if (query.error) {
-      return reply.redirect(errorRedirect(query.error));
+      return res.redirect(errorRedirect(query.error));
     }
     if (!query.code || !query.state) {
-      return reply.redirect(errorRedirect('missing_code'));
+      return res.redirect(errorRedirect('missing_code'));
     }
 
     let redirectTo: string;
     try {
       ({ redirectTo } = await verifyState(query.state));
     } catch {
-      return reply.redirect(errorRedirect('invalid_state'));
+      return res.redirect(errorRedirect('invalid_state'));
     }
 
     const clientId = process.env.GOOGLE_CLIENT_ID;
     const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-    if (!clientId || !clientSecret) return reply.redirect(errorRedirect('not_configured'));
+    if (!clientId || !clientSecret) return res.redirect(errorRedirect('not_configured'));
 
     try {
       const tokenResp = await fetch(TOKEN_URL, {
@@ -111,8 +111,8 @@ export async function oauthRoutes(app: FastifyInstance): Promise<void> {
       });
 
       if (!tokenResp.ok) {
-        request.log.error({ status: tokenResp.status }, 'oauth: token exchange failed');
-        return reply.redirect(errorRedirect('token_exchange_failed'));
+        req.log.error({ status: tokenResp.status }, 'oauth: token exchange failed');
+        return res.redirect(errorRedirect('token_exchange_failed'));
       }
 
       const { access_token } = (await tokenResp.json()) as { access_token: string };
@@ -120,7 +120,7 @@ export async function oauthRoutes(app: FastifyInstance): Promise<void> {
       const userInfoResp = await fetch(USERINFO_URL, {
         headers: { Authorization: `Bearer ${access_token}` },
       });
-      if (!userInfoResp.ok) return reply.redirect(errorRedirect('userinfo_failed'));
+      if (!userInfoResp.ok) return res.redirect(errorRedirect('userinfo_failed'));
 
       const profile = (await userInfoResp.json()) as {
         email: string;
@@ -129,7 +129,7 @@ export async function oauthRoutes(app: FastifyInstance): Promise<void> {
         picture?: string;
       };
 
-      if (!profile.email) return reply.redirect(errorRedirect('no_email'));
+      if (!profile.email) return res.redirect(errorRedirect('no_email'));
 
       const userId = await upsertOAuthUser(profile.email, {
         full_name: profile.name,
@@ -138,15 +138,15 @@ export async function oauthRoutes(app: FastifyInstance): Promise<void> {
       });
 
       const session = await createSessionFor(userId, {
-        ip: request.ip,
-        userAgent: request.headers['user-agent'],
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
       });
 
-      reply.setCookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions);
-      return reply.redirect(redirectTo);
+      res.cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions);
+      return res.redirect(redirectTo);
     } catch (err) {
-      request.log.error({ err }, 'oauth: callback failed');
-      return reply.redirect(errorRedirect('unexpected_error'));
+      req.log.error({ err }, 'oauth: callback failed');
+      return res.redirect(errorRedirect('unexpected_error'));
     }
   });
 }

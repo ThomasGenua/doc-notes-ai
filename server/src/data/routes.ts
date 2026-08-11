@@ -1,4 +1,5 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { Router, type Express, type Request } from 'express';
+import { authenticate } from '../middleware.js';
 import { withActor, type Actor } from '../db.js';
 import { ParamBuilder } from '../authz/scopes.js';
 import { isTableExposed, scopeFor, type Action } from '../authz/policies.js';
@@ -9,7 +10,7 @@ import { parseSelect, renderEmbedJoins, renderProjection } from './select.js';
 const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'or']);
 
 /**
- * Fastify's querystring parser returns an array when a key repeats — the
+ * The querystring parser returns an array when a key repeats — the
  * normal PostgREST shape for a range filter, e.g.
  * `?scheduled_at=gte.2024-01-01&scheduled_at=lt.2024-02-01`. Control params
  * (select, order, ...) are never legitimately repeated, so the first value
@@ -26,10 +27,10 @@ class Forbidden extends Error {
   readonly status = 403;
 }
 
-export async function dataRoutes(app: FastifyInstance): Promise<void> {
-  app.addHook('preHandler', app.authenticate);
+export function dataRoutes(app: Express): void {
+  const router = Router();
 
-  app.get('/data/:table', async (request, reply) => {
+  router.get('/data/:table', authenticate, async (request, response) => {
     const { table } = params(request);
     const query = request.query as RawQuery;
     const p = new ParamBuilder();
@@ -56,15 +57,18 @@ export async function dataRoutes(app: FastifyInstance): Promise<void> {
       return result.rows;
     });
 
-    return reply.send(rows);
+    response.json(rows);
   });
 
-  app.post('/data/:table', async (request, reply) => {
+  router.post('/data/:table', authenticate, async (request, response) => {
     const { table } = params(request);
     const query = request.query as RawQuery;
     const body = request.body;
     const rows = Array.isArray(body) ? body : [body];
-    if (rows.length === 0) return reply.send([]);
+    if (rows.length === 0) {
+      response.json([]);
+      return;
+    }
 
     // Mirrors PostgREST's own upsert convention (on_conflict query param +
     // Prefer: resolution=merge-duplicates) rather than inventing a new one, so
@@ -102,10 +106,10 @@ export async function dataRoutes(app: FastifyInstance): Promise<void> {
       return out;
     });
 
-    return reply.status(201).send(inserted);
+    response.status(201).json(inserted);
   });
 
-  app.patch('/data/:table', async (request, reply) => {
+  router.patch('/data/:table', authenticate, async (request, response) => {
     const { table } = params(request);
     const query = request.query as RawQuery;
     const patch = request.body as Record<string, unknown>;
@@ -154,10 +158,10 @@ export async function dataRoutes(app: FastifyInstance): Promise<void> {
       return row.rows;
     });
 
-    return reply.send(result);
+    response.json(result);
   });
 
-  app.delete('/data/:table', async (request, reply) => {
+  router.delete('/data/:table', authenticate, async (request, response) => {
     const { table } = params(request);
     const query = request.query as RawQuery;
     const p = new ParamBuilder();
@@ -175,8 +179,10 @@ export async function dataRoutes(app: FastifyInstance): Promise<void> {
       return result.rows;
     });
 
-    return reply.send(rows);
+    response.json(rows);
   });
+
+  app.use(router);
 }
 
 type Executor = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
@@ -243,7 +249,7 @@ async function insertOne(
   return rows[0].row;
 }
 
-function params(request: FastifyRequest): { table: string } {
+function params(request: Request): { table: string } {
   const { table } = request.params as { table: string };
   if (!isTableExposed(table)) {
     // Same response whether the table is unknown or merely not exposed, so the

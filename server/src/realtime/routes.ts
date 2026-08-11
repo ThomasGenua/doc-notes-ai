@@ -1,5 +1,5 @@
-import type { FastifyInstance } from 'fastify';
-import type { WebSocket } from '@fastify/websocket';
+import type { Server as HttpServer } from 'node:http';
+import { WebSocketServer, type WebSocket } from 'ws';
 import { verifyAccessToken } from '../auth/tokens.js';
 import { withActor, type Actor } from '../db.js';
 import { ParamBuilder } from '../authz/scopes.js';
@@ -45,8 +45,22 @@ const connections = new Set<Connection>();
 const presence = new Map<string, Map<string, unknown>>();
 
 let listening = false;
+let wss: WebSocketServer | null = null;
 
-export async function realtimeRoutes(app: FastifyInstance): Promise<void> {
+/**
+ * Attaches the realtime WebSocket endpoint to the HTTP server.
+ *
+ * Under Fastify this was a route with `{ websocket: true }` and the framework
+ * owned the upgrade. Express does not, so the upgrade is handled directly:
+ * `noServer` mode plus an explicit `upgrade` listener, which is also what lets
+ * the token be checked BEFORE the handshake completes rather than after.
+ *
+ * That ordering is the security-relevant part. Rejecting during the upgrade
+ * means an unauthenticated client never becomes a live socket at all; accepting
+ * and then closing with a code would briefly admit it, and any message racing
+ * the close would arrive on a connection with no actor.
+ */
+export async function attachRealtime(server: HttpServer): Promise<void> {
   if (!listening) {
     listening = true;
     changeListener.on('change', (n: ChangeNotification) => {
@@ -55,45 +69,78 @@ export async function realtimeRoutes(app: FastifyInstance): Promise<void> {
     await changeListener.start();
   }
 
-  app.get('/realtime', { websocket: true }, async (socket, request) => {
-    const token = (request.query as { token?: string }).token;
+  wss = new WebSocketServer({ noServer: true });
+
+  server.on('upgrade', (request, socket, head) => {
+    // `request.url` is path-relative; the base is irrelevant and never used.
+    const url = new URL(request.url ?? '', 'http://localhost');
+    if (url.pathname !== '/realtime') {
+      socket.destroy();
+      return;
+    }
+
+    const token = url.searchParams.get('token');
     if (!token) {
-      socket.close(4401, 'missing token');
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
       return;
     }
 
-    let actor: Actor;
-    try {
-      const claims = await verifyAccessToken(token);
-      actor = { userId: claims.sub, email: claims.email };
-    } catch {
-      socket.close(4401, 'invalid token');
-      return;
-    }
-
-    const conn: Connection = {
-      socket,
-      actor,
-      subscriptions: new Map(),
-      presenceTopics: new Set(),
-    };
-    connections.add(conn);
-
-    socket.on('message', (raw: Buffer) => {
-      let msg: any;
-      try {
-        msg = JSON.parse(raw.toString());
-      } catch {
-        return;
-      }
-      handleMessage(conn, msg).catch((err) => console.error('[realtime] message handling error', err));
-    });
-
-    socket.on('close', () => {
-      connections.delete(conn);
-      for (const topic of conn.presenceTopics) removePresence(topic, conn.actor.userId, conn);
-    });
+    void verifyAccessToken(token)
+      .then((claims) => {
+        const actor: Actor = { userId: claims.sub, email: claims.email };
+        wss!.handleUpgrade(request, socket, head, (ws) => {
+          register(ws, actor);
+        });
+      })
+      .catch(() => {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+      });
   });
+}
+
+function register(socket: WebSocket, actor: Actor): void {
+  const conn: Connection = {
+    socket,
+    actor,
+    subscriptions: new Map(),
+    presenceTopics: new Set(),
+  };
+  connections.add(conn);
+
+  socket.on('message', (raw: Buffer) => {
+    let msg: any;
+    try {
+      msg = JSON.parse(raw.toString());
+    } catch {
+      return;
+    }
+    handleMessage(conn, msg).catch((err) => console.error('[realtime] message handling error', err));
+  });
+
+  socket.on('close', () => {
+    connections.delete(conn);
+    for (const topic of conn.presenceTopics) removePresence(topic, conn.actor.userId, conn);
+  });
+}
+
+/**
+ * Closes every live socket so the HTTP server can stop. An open WebSocket keeps
+ * the server handle alive and server.close() would otherwise wait on it
+ * indefinitely, turning a rolling deploy into a hang.
+ */
+export function closeRealtime(): void {
+  for (const conn of connections) {
+    try {
+      conn.socket.close(1001, 'server shutting down');
+    } catch {
+      // Already-dead socket; nothing to do and it must not block shutdown.
+    }
+  }
+  connections.clear();
+  wss?.close();
+  void changeListener.stop?.();
 }
 
 async function handleMessage(conn: Connection, msg: any): Promise<void> {

@@ -1,4 +1,5 @@
-import type { FastifyInstance } from 'fastify';
+import type { Express } from 'express';
+import { authenticate } from '../middleware.js';
 import { withActor } from '../db.js';
 import { decryptSecret, encryptSecret } from './secretBox.js';
 import { generateBackupCodes, generateSecret, normalizeBackupCode, otpauthUrl, verify } from './totp.js';
@@ -14,75 +15,78 @@ import { generateBackupCodes, generateSecret, normalizeBackupCode, otpauthUrl, v
  * at rest (secretBox.ts). Backup codes remain plaintext, matching the
  * original, for the reason documented there.
  */
-export async function twoFactorRoutes(app: FastifyInstance): Promise<void> {
-  app.addHook('preHandler', app.authenticate);
-
-  app.post('/auth/2fa', async (request, reply) => {
-    const { action, code } = (request.body ?? {}) as { action?: string; code?: string };
-    const userId = request.actor.userId;
+export function twoFactorRoutes(app: Express): void {
+  // Fastify scoped `addHook('preHandler', app.authenticate)` to this plugin, so
+  // it guarded every route in this module and nothing else. Express has no
+  // equivalent scope on the top-level app — `app.use(authenticate)` there would
+  // also guard every route registered after this module — so the middleware is
+  // attached to the route itself instead.
+  app.post('/auth/2fa', authenticate, async (req, res) => {
+    const { action, code } = (req.body ?? {}) as { action?: string; code?: string };
+    const userId = req.actor.userId;
 
     switch (action) {
       case 'setup': {
         const secret = generateSecret();
-        const url = otpauthUrl(secret, request.actor.email);
+        const url = otpauthUrl(secret, req.actor.email);
 
-        await withActor(request.actor, (tx) =>
+        await withActor(req.actor, (tx) =>
           tx.query(`UPDATE public.profiles SET two_factor_secret = $1 WHERE user_id = $2`, [
             encryptSecret(secret),
             userId,
           ]),
         );
 
-        return reply.send({ success: true, secret, otpauthUrl: url });
+        return res.json({ success: true, secret, otpauthUrl: url });
       }
 
       case 'verify-setup': {
-        if (!code) return reply.status(400).send({ error: 'Verification code is required' });
+        if (!code) return res.status(400).json({ error: 'Verification code is required' });
 
-        const secret = await loadSecret(userId, request);
-        if (!secret) return reply.status(400).send({ error: 'No 2FA setup in progress' });
+        const secret = await loadSecret(userId, req);
+        if (!secret) return res.status(400).json({ error: 'No 2FA setup in progress' });
 
         if (!verify(secret, code)) {
-          return reply.status(400).send({ error: 'Invalid verification code' });
+          return res.status(400).json({ error: 'Invalid verification code' });
         }
 
         const backupCodes = generateBackupCodes(10);
-        await withActor(request.actor, (tx) =>
+        await withActor(req.actor, (tx) =>
           tx.query(
             `UPDATE public.profiles SET two_factor_enabled = true, backup_codes = $1 WHERE user_id = $2`,
             [backupCodes, userId],
           ),
         );
 
-        return reply.send({ success: true, backupCodes });
+        return res.json({ success: true, backupCodes });
       }
 
       case 'verify': {
-        if (!code) return reply.status(400).send({ error: 'Code is required' });
+        if (!code) return res.status(400).json({ error: 'Code is required' });
 
-        const state = await loadState(userId, request);
+        const state = await loadState(userId, req);
         if (!state?.enabled || !state.secret) {
-          return reply.status(400).send({ error: '2FA not enabled' });
+          return res.status(400).json({ error: '2FA not enabled' });
         }
 
         if (verify(state.secret, code)) {
-          return reply.send({ success: true, message: 'Code verified' });
+          return res.json({ success: true, message: 'Code verified' });
         }
 
         const formatted = normalizeBackupCode(code);
         const backupCodes = state.backupCodes ?? [];
         const index = backupCodes.indexOf(formatted);
-        if (index === -1) return reply.status(400).send({ error: 'Invalid code' });
+        if (index === -1) return res.status(400).json({ error: 'Invalid code' });
 
         backupCodes.splice(index, 1);
-        await withActor(request.actor, (tx) =>
+        await withActor(req.actor, (tx) =>
           tx.query(`UPDATE public.profiles SET backup_codes = $1 WHERE user_id = $2`, [
             backupCodes,
             userId,
           ]),
         );
 
-        return reply.send({
+        return res.json({
           success: true,
           message: 'Backup code verified',
           usedBackupCode: true,
@@ -91,17 +95,17 @@ export async function twoFactorRoutes(app: FastifyInstance): Promise<void> {
       }
 
       case 'disable': {
-        if (!code) return reply.status(400).send({ error: 'Verification code is required' });
+        if (!code) return res.status(400).json({ error: 'Verification code is required' });
 
-        const state = await loadState(userId, request);
+        const state = await loadState(userId, req);
         if (!state?.enabled || !state.secret) {
-          return reply.status(400).send({ error: '2FA not enabled' });
+          return res.status(400).json({ error: '2FA not enabled' });
         }
         if (!verify(state.secret, code)) {
-          return reply.status(400).send({ error: 'Invalid verification code' });
+          return res.status(400).json({ error: 'Invalid verification code' });
         }
 
-        await withActor(request.actor, (tx) =>
+        await withActor(req.actor, (tx) =>
           tx.query(
             `UPDATE public.profiles
                 SET two_factor_enabled = false, two_factor_secret = NULL, backup_codes = NULL
@@ -110,38 +114,38 @@ export async function twoFactorRoutes(app: FastifyInstance): Promise<void> {
           ),
         );
 
-        return reply.send({ success: true, message: '2FA disabled' });
+        return res.json({ success: true, message: '2FA disabled' });
       }
 
       case 'status': {
-        const state = await loadState(userId, request);
-        return reply.send({ enabled: state?.enabled ?? false });
+        const state = await loadState(userId, req);
+        return res.json({ enabled: state?.enabled ?? false });
       }
 
       case 'regenerate-backup': {
-        if (!code) return reply.status(400).send({ error: 'Verification code is required' });
+        if (!code) return res.status(400).json({ error: 'Verification code is required' });
 
-        const state = await loadState(userId, request);
+        const state = await loadState(userId, req);
         if (!state?.enabled || !state.secret) {
-          return reply.status(400).send({ error: '2FA not enabled' });
+          return res.status(400).json({ error: '2FA not enabled' });
         }
         if (!verify(state.secret, code)) {
-          return reply.status(400).send({ error: 'Invalid verification code' });
+          return res.status(400).json({ error: 'Invalid verification code' });
         }
 
         const backupCodes = generateBackupCodes(10);
-        await withActor(request.actor, (tx) =>
+        await withActor(req.actor, (tx) =>
           tx.query(`UPDATE public.profiles SET backup_codes = $1 WHERE user_id = $2`, [
             backupCodes,
             userId,
           ]),
         );
 
-        return reply.send({ success: true, backupCodes, message: 'Backup codes regenerated' });
+        return res.json({ success: true, backupCodes, message: 'Backup codes regenerated' });
       }
 
       default:
-        return reply.status(400).send({ error: 'Invalid action' });
+        return res.status(400).json({ error: 'Invalid action' });
     }
   });
 }

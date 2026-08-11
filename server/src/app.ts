@@ -1,8 +1,7 @@
-import Fastify, { type FastifyError, type FastifyReply, type FastifyRequest } from 'fastify';
-import cookie from '@fastify/cookie';
-import cors from '@fastify/cors';
-import rateLimit from '@fastify/rate-limit';
-import websocket from '@fastify/websocket';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
+import { pinoHttp } from 'pino-http';
 import { config, isProduction } from './config.js';
 import { authRoutes } from './auth/routes.js';
 import { oauthRoutes } from './auth/oauth.js';
@@ -17,112 +16,171 @@ import { eligibilityRoutes } from './clinical/eligibility.js';
 import { reminderRoutes } from './clinical/reminders.js';
 import { accountRoutes } from './account/delete.js';
 import { cronRoutes } from './cron/routes.js';
-import { realtimeRoutes } from './realtime/routes.js';
-import { verifyAccessToken } from './auth/tokens.js';
-import type { Actor } from './db.js';
+import { limiter } from './middleware.js';
 
-declare module 'fastify' {
-  interface FastifyRequest {
-    actor: Actor;
-  }
-  interface FastifyInstance {
-    authenticate: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
-  }
-}
+export function buildApp(): Express {
+  const app = express();
 
-export async function buildApp() {
-  const app = Fastify({
-    logger: {
+  // Behind a load balancer the client IP arrives in X-Forwarded-For, and the
+  // rate limiters key on it. Left off outside production because trusting the
+  // header when nothing sets it lets any client spoof its own address and walk
+  // straight through the per-IP limits.
+  app.set('trust proxy', isProduction ? 1 : false);
+  app.disable('x-powered-by');
+
+  // Pinned rather than left to the framework default, because /data depends on
+  // the shape. A repeated key is PostgREST's syntax for a range filter
+  // (?scheduled_at=gte.X&scheduled_at=lt.Y) and data/routes.ts ANDs every
+  // repetition; it needs `string[]` for repeats, which is what the simple
+  // parser produces and what Fastify produced before it. The extended parser
+  // would additionally interpret bracket syntax as nested objects, which this
+  // API has no use for and which would arrive at the filter parser as an object
+  // where it expects a string.
+  app.set('query parser', 'simple');
+
+  app.use(
+    pinoHttp({
       level: isProduction ? 'info' : 'debug',
       // Request bodies on this API routinely contain PHI. Never let the
       // framework log them, and keep credentials out of the log even in dev.
       redact: {
-        paths: ['req.headers.authorization', 'req.headers.cookie', 'req.body'],
+        paths: ['req.headers.authorization', 'req.headers.cookie', 'req.body', 'res.body'],
         remove: true,
       },
-    },
-    trustProxy: isProduction,
-    bodyLimit: 10 * 1024 * 1024,
+    }),
+  );
+
+  app.use(
+    cors({
+      origin: config.CORS_ORIGINS,
+      credentials: true,
+    }),
+  );
+
+  // 10MB matches the previous bodyLimit. Uploads do not pass through here —
+  // storage issues presigned S3 URLs and the file goes straight to the bucket —
+  // so this bounds JSON payloads only.
+  app.use(express.json({ limit: '10mb' }));
+  app.use(express.urlencoded({ extended: false, limit: '10mb' }));
+  app.use(cookieParser());
+
+  // Global floor. Individual routes tighten this considerably; see the
+  // per-route limiters in auth/routes.ts.
+  app.use(limiter(300, 60_000));
+
+  app.get('/health', (_req, res) => {
+    res.json({ status: 'ok' });
   });
 
-  await app.register(cors, {
-    origin: config.CORS_ORIGINS,
-    credentials: true,
+  authRoutes(app);
+  oauthRoutes(app);
+  twoFactorRoutes(app);
+  dataRoutes(app);
+  storageRoutes(app);
+  aiRoutes(app);
+  preChartBriefRoutes(app);
+  triageMessageRoutes(app);
+  riskCalculatorRoutes(app);
+  eligibilityRoutes(app);
+  reminderRoutes(app);
+  accountRoutes(app);
+  cronRoutes(app);
+
+  // Unmatched routes, before the error handler.
+  app.use((_req, res) => {
+    res.status(404).json({ error: 'Not found' });
   });
 
-  await app.register(cookie);
-  await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
-  await app.register(websocket);
+  // MUST be registered after every route: Express runs error middleware in
+  // registration order and only considers handlers declared after the one that
+  // threw. This is the mirror image of the Fastify ordering hazard it replaces,
+  // where the handler had to come BEFORE the routes because each register()
+  // captured the parent's handler as it stood at that moment — and, registered
+  // afterwards, was dead code that let a failing insert return the raw driver
+  // error:
+  //   {"statusCode":500,"code":"23505", ... "duplicate key value violates
+  //    unique constraint \"profiles_user_id_key\""}
+  // leaking table, column and constraint names off a PHI system. Same failure,
+  // opposite placement rule, so it is worth stating rather than assuming.
+  app.use((error: unknown, req: Request, res: Response, _next: NextFunction) => {
+    req.log?.error({ err: error }, 'unhandled error');
 
-  // `actor` is always set by the `authenticate` preHandler before any route
-  // handler reads it, so the field itself stays non-nullable (Actor, not
-  // Actor | null) — callers never need to null-check it. The runtime default
-  // registered here has to be `null` regardless (Fastify decorates every
-  // request with this value before a hook runs), hence the cast: it is a
-  // statement about what Fastify needs at registration time, not about what
-  // the type actually allows once a request is in flight.
-  app.decorateRequest('actor', null as unknown as Actor);
-
-  app.decorate('authenticate', async (request: FastifyRequest, reply: FastifyReply) => {
-    const header = request.headers.authorization;
-    if (!header?.startsWith('Bearer ')) {
-      return reply.status(401).send({ error: 'Missing bearer token' });
-    }
-
-    try {
-      const claims = await verifyAccessToken(header.slice(7));
-      request.actor = { userId: claims.sub, email: claims.email };
-    } catch {
-      return reply.status(401).send({ error: 'Invalid or expired token' });
-    }
-  });
-
-  app.get('/health', async () => ({ status: 'ok' }));
-
-  // MUST be registered before the route plugins below, not after. Each
-  // app.register() creates an encapsulated child context that inherits the
-  // parent's error handler as it stands AT THAT MOMENT; setting the handler
-  // afterwards leaves every already-registered route on Fastify's default
-  // one. That is not a style point — with this call placed after the
-  // registrations, the whole block below was dead code, and a failing insert
-  // returned the raw driver error to the client:
-  //   {"statusCode":500,"code":"23505","error":"Internal Server Error",
-  //    "message":"duplicate key value violates unique constraint
-  //               \"profiles_user_id_key\""}
-  // leaking table, column and constraint names off a PHI system. Verified by
-  // hitting a live server before and after moving this call.
-  app.setErrorHandler((error: FastifyError, request, reply) => {
-    request.log.error({ err: error }, 'unhandled error');
     // Never surface internals: stack traces and driver errors on a PHI system
     // routinely leak schema and, via constraint messages, row contents.
     //
-    // Both `statusCode` and `status` are read because this codebase's own
-    // error classes (Forbidden and BadRequest in data/, AuthError in auth/)
-    // carry `status`, while Fastify's built-in errors carry `statusCode`.
-    // Fastify's default handler happens to accept either, so while this
-    // handler was unreachable the distinction never showed; reading only
-    // `statusCode` here turned every 400 and 403 into a 500 the moment it
-    // started running.
-    const status = error.statusCode ?? (error as { status?: number }).status ?? 500;
-    reply.status(status).send({
-      error: status < 500 ? error.message : 'Internal server error',
-    });
-  });
+    // Both `status` and `statusCode` are read because this codebase's own error
+    // classes (Forbidden and BadRequest in data/, AuthError in auth/) carry
+    // `status`, while http-errors-style middleware carries `statusCode`.
+    const err = error as {
+      status?: number;
+      statusCode?: number;
+      message?: string;
+      code?: string;
+    };
+    const status = err.status ?? err.statusCode ?? pgStatus(err.code) ?? 500;
 
-  await app.register(authRoutes);
-  await app.register(oauthRoutes);
-  await app.register(twoFactorRoutes);
-  await app.register(dataRoutes);
-  await app.register(storageRoutes);
-  await app.register(aiRoutes);
-  await app.register(preChartBriefRoutes);
-  await app.register(triageMessageRoutes);
-  await app.register(riskCalculatorRoutes);
-  await app.register(eligibilityRoutes);
-  await app.register(reminderRoutes);
-  await app.register(accountRoutes);
-  await app.register(cronRoutes);
-  await app.register(realtimeRoutes);
+    // A malformed JSON body reaches here from express.json() as a SyntaxError
+    // with status 400. Reporting that as an internal error would be a lie and
+    // would send a client retrying a request that can never succeed.
+    // Driver errors carry the raw constraint text, which is exactly what must
+    // not reach a client on a PHI system. When the status came from a Postgres
+    // code rather than one of this codebase's own error classes, the message is
+    // replaced with a fixed one.
+    const message =
+      status >= 500
+        ? 'Internal server error'
+        : err.status || err.statusCode
+          ? (err.message ?? 'Bad request')
+          : (PG_MESSAGES[err.code ?? ''] ?? 'Bad request');
+
+    if (res.headersSent) return;
+    res.status(status).json({ error: message });
+  });
 
   return app;
 }
+
+/**
+ * Postgres error codes that describe a rejected request rather than a broken
+ * server, mapped to the status the client should actually see.
+ *
+ * `42501` is the one that matters. With ENFORCE_DATABASE_RLS=true, a write the
+ * caller is not entitled to make is refused by the row-level security policy
+ * before the application's own scope re-check can run — the database backstop
+ * doing its job. Without this mapping the client got a 500, which says "the
+ * server is broken" for what is in fact "you are not allowed to do that", and
+ * the request was logged as an unhandled error on every authorization refusal.
+ * Confirmed against a live server: one physician inserting a row carrying
+ * another physician's id produced exactly this code.
+ */
+function pgStatus(code: string | undefined): number | undefined {
+  switch (code) {
+    case '42501': // insufficient_privilege — includes an RLS policy refusal
+      return 403;
+    case '23505': // unique_violation
+      return 409;
+    case '23503': // foreign_key_violation
+      return 409;
+    case '23502': // not_null_violation
+    case '23514': // check_violation
+    case '22P02': // invalid_text_representation, e.g. a malformed uuid
+      return 400;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Fixed replacements for the driver's own text. A unique-violation message
+ * names the constraint, and constraint names on this schema name the table and
+ * column; a check-violation message can quote the offending value, which on
+ * these tables is patient data.
+ */
+const PG_MESSAGES: Record<string, string> = {
+  '42501': 'You are not permitted to perform this action',
+  '23505': 'That record already exists',
+  '23503': 'That change references a record that does not exist',
+  '23502': 'A required field is missing',
+  '23514': 'That value is not allowed',
+  '22P02': 'Malformed value in request',
+};
