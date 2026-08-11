@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { byPmid, byDoi, byTitle, verifyCitation, type LookupDeps } from './citationLookup.ts';
+import { byPmid, byDoi, byTitle, verifyCitation, type LookupDeps } from './lookup.js';
 
 /**
  * These payloads are written against the documented PubMed E-utilities and

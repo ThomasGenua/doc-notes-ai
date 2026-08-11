@@ -174,8 +174,10 @@ export function SecuritySettingsView() {
 
   /**
    * Global sign-out revokes every refresh token the account holds, not just
-   * this tab's. It signs this device out too — that is inherent to the scope,
-   * and the copy above says so rather than surprising the user with it.
+   * this tab's — the adapter routes this scope to POST /auth/logout-all, which
+   * revokes them account-wide rather than only for the device that asked. It
+   * signs this device out too; that is inherent to the scope, and the copy
+   * above says so rather than surprising the user with it.
    */
   const signOutEverywhere = async () => {
     setIsSigningOutAll(true);

@@ -8,6 +8,7 @@ import {
   createSessionFor,
   login,
   logout,
+  revokeAllSessions,
   refresh,
   type RequestContext,
 } from './service.js';
@@ -88,6 +89,24 @@ export function authRoutes(app: Express): void {
   app.post('/auth/logout', async (req, res) => {
     const token = req.cookies[REFRESH_COOKIE];
     if (token) await logout(token);
+    return res.clearCookie(REFRESH_COOKIE, refreshCookieOptions).status(204).end();
+  });
+
+  /**
+   * Revokes every refresh token the account holds, not just this device's.
+   *
+   * The control this backs is "I lost a laptop" — the one moment where logging
+   * out of the current browser is precisely not what the user means. Until this
+   * existed, revokeAllSessions() was reachable only as a side effect of
+   * changing or resetting a password, so the honest answer to a global sign-out
+   * request was that the server could not do it.
+   *
+   * Authenticated by access token rather than by the refresh cookie, because
+   * the caller is asking about the whole account rather than about the session
+   * the cookie identifies.
+   */
+  app.post('/auth/logout-all', authenticate, async (req, res) => {
+    await revokeAllSessions(req.actor.userId, 'user_requested_global_signout');
     return res.clearCookie(REFRESH_COOKIE, refreshCookieOptions).status(204).end();
   });
 

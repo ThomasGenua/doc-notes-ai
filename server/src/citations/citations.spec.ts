@@ -8,7 +8,7 @@ import {
   pubmedTitleQuery,
   hasDistinctiveConflict,
   TITLE_MATCH_THRESHOLD,
-} from './citations.ts';
+} from './citations.js';
 
 /** The rule gradeMatch applies: enough overlap AND no distinctive conflict. */
 const samePaper = (a: string, b: string) =>

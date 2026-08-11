@@ -1,7 +1,0 @@
-project_id = "wzxdypzwyihcambuaxpf"
-
-[functions.delete-account]
-verify_jwt = false
-
-[functions.two-factor-auth]
-verify_jwt = false

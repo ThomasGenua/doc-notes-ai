@@ -159,7 +159,10 @@ export function extractPmid(url?: string): string | undefined {
 export function extractDoi(value?: string): string | undefined {
   if (!value) return undefined;
   const match = /\b(10\.\d{4,9}\/[^\s"'<>]+)/i.exec(value);
-  if (!match) return undefined;
+  // The capture group is guaranteed by the pattern, but the server's tsconfig
+  // enables noUncheckedIndexedAccess where the edge-function build did not, so
+  // it has to be narrowed rather than asserted.
+  if (!match?.[1]) return undefined;
   return match[1].replace(/[.,;:)\]}>]+$/, '');
 }
 

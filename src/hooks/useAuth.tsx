@@ -1,5 +1,10 @@
 import { useState, useEffect, createContext, useContext, ReactNode } from 'react';
-import { User, Session } from '@supabase/supabase-js';
+// The user and session shapes now come from the API adapter itself rather than
+// from supabase-js, which is being removed. They are deliberately smaller than
+// GoTrue's User/Session — see SessionUser in src/lib/api/client.ts for what the
+// server actually returns — so anything reading a field GoTrue used to promise
+// will now fail to compile here instead of reading undefined at runtime.
+import type { Session, SessionUser } from '@/lib/api/client';
 import { supabase } from '@/integrations/supabase/client';
 import { DEMO_USER } from '@/hooks/useDemoMode';
 import { clearLocalPhiCaches } from '@/lib/localPhi';
@@ -12,7 +17,7 @@ const isDemoModeActive = () => {
 export type Country = 'US' | 'CA';
 
 interface AuthContextType {
-  user: User | null;
+  user: SessionUser | null;
   session: Session | null;
   loading: boolean;
   signUp: (email: string, password: string, fullName: string, country: Country) => Promise<{ error: Error | null }>;
@@ -23,7 +28,7 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<SessionUser | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -42,7 +47,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
     });
 
-    return () => subscription.unsubscribe();
+    // Braces matter: unsubscribe() returns the Set.delete() boolean, and an
+    // effect cleanup must return void. Returning the call's value directly
+    // hands React a non-void destructor.
+    return () => {
+      subscription.unsubscribe();
+    };
   }, []);
 
   const signUp = async (email: string, password: string, fullName: string, country: Country) => {
@@ -117,7 +127,7 @@ export function useAuth() {
   // `if (user)` proceed and render empty states instead of looping skeletons.
   // Real Supabase queries return zero rows for the nil UUID, which is harmless.
   if (!context.user && isDemoModeActive()) {
-    return { ...context, user: DEMO_USER as unknown as User };
+    return { ...context, user: DEMO_USER as unknown as SessionUser };
   }
   return context;
 }

@@ -19,7 +19,7 @@ import {
   extractPmid,
   gradeMatch,
   pubmedTitleQuery,
-} from './citations.ts';
+} from './citations.js';
 
 const EUTILS = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils';
 const CROSSREF = 'https://api.crossref.org/works';

@@ -4,7 +4,7 @@ import type { Json } from '@/integrations/supabase/types';
 /**
  * Client-side view of citation verification.
  *
- * The statuses mirror supabase/functions/_shared/citations.ts. They are
+ * The statuses mirror server/src/citations/citations.ts. They are
  * duplicated rather than imported because the edge functions are a separate
  * Deno program with its own module graph; keeping the two in step matters, so
  * the meanings are spelled out here rather than left implicit.

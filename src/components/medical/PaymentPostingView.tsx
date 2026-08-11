@@ -98,7 +98,9 @@ export function PaymentPostingView() {
       setPayments((data || []).map(p => ({
         id: p.id,
         claimId: p.claim_id,
-        patientName: (p.claims as any)?.patient_name,
+        // Embedded row from `select('*, claims(patient_name)')`; not part of
+        // the generated claim_payments type. See the note in FeeScheduleView.
+        patientName: (p as unknown as { claims?: { patient_name?: string } }).claims?.patient_name,
         paymentType: p.payment_type,
         paymentDate: new Date(p.payment_date),
         amount: parseFloat(String(p.amount)),

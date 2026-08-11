@@ -9,23 +9,11 @@
 //
 // VITE_USE_API_SERVER=true  -> the standalone server in server/
 // unset / false             -> Supabase, unchanged
-import { createClient } from '@supabase/supabase-js';
 import type { Database } from './types';
 import { api } from '@/lib/api/client';
 import { createDemoClient } from '@/lib/demo/demoClient';
 
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
-const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
-const USE_API_SERVER = import.meta.env.VITE_USE_API_SERVER === 'true';
-
-const supabaseClient = createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
-  auth: {
-    storage: localStorage,
-    persistSession: true,
-    autoRefreshToken: true,
-  },
-});
 
 // Import the client like this:
 //   import { supabase } from "@/integrations/supabase/client";
@@ -48,7 +36,7 @@ const supabaseClient = createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE
 // already-typed `.from()` instead. That typing only matters for code that
 // imports `api` directly — none does today — or after this cast is removed
 // once the API server is the only backend.
-const backend = (USE_API_SERVER ? api : supabaseClient) as typeof supabaseClient;
+const backend = api;
 
 // Demo mode: reads come from local fixtures and writes fail softly. The check
 // is per property access rather than at module load, because a visitor can
@@ -64,7 +52,7 @@ export const supabase = new Proxy(backend, {
     if (isDemoActive()) return Reflect.get(demoClient, prop, demoClient);
     return Reflect.get(target, prop, receiver);
   },
-}) as typeof supabaseClient;
+}) as typeof api;
 
-export const usingApiServer = USE_API_SERVER;
+export const usingApiServer = true;
 

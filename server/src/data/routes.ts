@@ -7,7 +7,7 @@ import { BadRequest, parseFilter, parseOr, parseOrder, quoteIdent, renderOrder }
 import { parseSelect, renderEmbedJoins, renderProjection } from './select.js';
 
 /** Query params that configure the request rather than filtering rows. */
-const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'or']);
+const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'or', 'count', 'head', 'on_conflict']);
 
 /**
  * The querystring parser returns an array when a key repeats — the
@@ -48,14 +48,55 @@ export function dataRoutes(app: Express): void {
 
     let sql = `SELECT ${projection} FROM public.${quoteIdent(table)} t\n${joins}\nWHERE ${where.join(' AND ')}`;
 
+    // Snapshot before limitOffset() appends its own placeholders. The count
+    // query below references only the WHERE parameters, and Postgres rejects a
+    // bind whose parameter count does not match the statement's — passing the
+    // full list would fail every counted query at runtime while compiling
+    // perfectly.
+    const whereParams = [...p.params];
+
     const order = single(query['order']);
     if (order) sql += renderOrder(parseOrder(order), 't');
     sql += limitOffset(query, p);
 
-    const rows = await withActor(request.actor, async (tx) => {
+    // PostgREST's count/head convention, which supabase-js's
+    // .select(cols, { count: 'exact', head: true }) compiles to and which
+    // AnalyticsView, DashboardView and ReportsView all depend on. Without it
+    // the option was silently dropped: the caller got a page of rows instead
+    // of a total, `count` came back undefined, and every stat tile rendered
+    // whatever undefined formats to. `head` additionally means "do not send the
+    // rows at all" — the point of the query is the number.
+    const wantsCount = single(query['count']);
+    const headOnly = single(query['head']) === 'true';
+
+    const { rows, total } = await withActor(request.actor, async (tx) => {
+      // The count deliberately reuses `where` but not the LIMIT/OFFSET: a
+      // caller asking how many patients they have wants the total, not
+      // min(total, pageSize), which is exactly the bug that makes a paginated
+      // dashboard plateau at its page size.
+      const totalValue = wantsCount
+        ? Number(
+            (
+              await tx.query<{ n: string }>(
+                `SELECT count(*)::text AS n FROM public.${quoteIdent(table)} t\n${joins}\nWHERE ${where.join(' AND ')}`,
+                whereParams,
+              )
+            ).rows[0]?.n ?? 0,
+          )
+        : null;
+
+      if (headOnly) return { rows: [] as unknown[], total: totalValue };
+
       const result = await tx.query(sql, [...p.params]);
-      return result.rows;
+      return { rows: result.rows, total: totalValue };
     });
+
+    if (total !== null) {
+      // Same header PostgREST uses, so the client parses one format.
+      const upper = rows.length > 0 ? rows.length - 1 : 0;
+      response.setHeader('Content-Range', `0-${upper}/${total}`);
+      response.setHeader('Access-Control-Expose-Headers', 'Content-Range');
+    }
 
     response.json(rows);
   });

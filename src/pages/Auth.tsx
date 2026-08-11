@@ -75,7 +75,11 @@ export default function Auth() {
       }
     });
 
-    return () => subscription.unsubscribe();
+    // Braces matter: unsubscribe() returns a boolean and an effect cleanup must
+    // return void, so the call's value is discarded rather than returned.
+    return () => {
+      subscription.unsubscribe();
+    };
   }, [searchParams]);
 
   // The API server has no redirect-back-with-session step, so a click on the

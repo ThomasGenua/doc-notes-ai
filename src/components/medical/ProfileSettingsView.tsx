@@ -127,6 +127,12 @@ export function ProfileSettingsView() {
 
     setIsEmailLoading(true);
     try {
+      // PATCH /auth/user has no email-change path — no re-verification mail, no
+      // write to the address on file — so the adapter refuses this outright
+      // (email_change_unsupported) instead of returning a 200 that changed
+      // nothing. The success branch below is therefore unreachable today; it is
+      // left in place because it is what should run once the server grows the
+      // route, and deleting it would only have to be rewritten then.
       const { error } = await supabase.auth.updateUser({
         email: newEmail.trim(),
       });
@@ -204,7 +210,9 @@ export function ProfileSettingsView() {
                     </Button>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    A verification link will be sent to your new email address
+                    Changing the address on file is not supported by the API
+                    server yet, so this reports that rather than silently
+                    keeping your old address. Ask an administrator to change it.
                   </p>
                 </div>
               )}
