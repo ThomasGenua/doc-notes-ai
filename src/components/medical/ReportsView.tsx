@@ -7,7 +7,6 @@ import { TableSkeleton } from "@/components/TableSkeleton";
 import { 
   BarChart3, 
   FileText, 
-  Download, 
   Users, 
   Calendar,
   TrendingUp,
@@ -17,6 +16,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
+import { printContent } from '@/utils/printUtils';
 import { format, subMonths, startOfMonth, endOfMonth } from "date-fns";
 import { toast } from "sonner";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line } from "recharts";
@@ -134,9 +134,55 @@ export function ReportsView() {
     }
   };
 
+  /**
+   * Renders the report through the browser's print dialog, which is also how
+   * it becomes a PDF.
+   *
+   * This used to raise "Report generated! Download starting..." and do
+   * nothing, so a clinician waiting on a file waited indefinitely. The same
+   * print utility already backs the note and lab exports; there was no reason
+   * for this one to be a promise instead of an export.
+   */
   const generatePDF = () => {
-    toast.success('Report generated! Download starting...');
-    // In a real implementation, this would generate a PDF
+    const months = reportData.monthlyAppointments;
+    const rows = (pairs: Array<[string, string | number]>) =>
+      pairs.map(([label, value]) => `<tr><td>${label}</td><td>${value}</td></tr>`).join('');
+
+    const body = `
+      <p><strong>Period:</strong> Last ${reportPeriod} month(s)</p>
+      <p><strong>Generated:</strong> ${new Date().toLocaleString()}</p>
+
+      <h3>Totals</h3>
+      <table><tbody>${rows([
+        ['Patients', reportData.patientCount],
+        ['Appointments', reportData.appointmentCount],
+        ['Prescriptions', reportData.prescriptionCount],
+        ['Lab orders', reportData.labCount],
+      ])}</tbody></table>
+
+      <h3>Appointments by month</h3>
+      ${months.length
+        ? `<table><thead><tr><th>Month</th><th>Count</th></tr></thead><tbody>${
+            months.map(m => `<tr><td>${m.month}</td><td>${m.count}</td></tr>`).join('')
+          }</tbody></table>`
+        : '<p>No appointments in this period.</p>'}
+
+      <h3>Appointments by type</h3>
+      ${reportData.appointmentsByType.length
+        ? `<table><thead><tr><th>Type</th><th>Count</th></tr></thead><tbody>${
+            reportData.appointmentsByType.map(t => `<tr><td>${t.name}</td><td>${t.value}</td></tr>`).join('')
+          }</tbody></table>`
+        : '<p>No appointment types recorded in this period.</p>'}
+
+      <h3>Top diagnoses</h3>
+      ${reportData.topDiagnoses.length
+        ? `<table><thead><tr><th>Diagnosis</th><th>Count</th></tr></thead><tbody>${
+            reportData.topDiagnoses.map(d => `<tr><td>${d.name}</td><td>${d.count}</td></tr>`).join('')
+          }</tbody></table>`
+        : '<p>No diagnoses recorded in this period.</p>'}
+    `;
+
+    printContent('Practice Report', body);
   };
 
   const COLORS = ['hsl(var(--primary))', 'hsl(var(--secondary))', '#22c55e', '#f59e0b', '#ef4444', '#8b5cf6'];
@@ -166,8 +212,8 @@ export function ReportsView() {
             </SelectContent>
           </Select>
           <Button variant="outline" onClick={generatePDF}>
-            <Download className="w-4 h-4 mr-2" />
-            Export PDF
+            <Printer className="w-4 h-4 mr-2" />
+            Print / Save as PDF
           </Button>
         </div>
       </div>

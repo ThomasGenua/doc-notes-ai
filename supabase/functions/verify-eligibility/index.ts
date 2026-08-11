@@ -41,6 +41,16 @@ interface EligibilityResponse {
   coinsurance?: number;
   priorAuthRequired?: boolean;
   error?: string;
+  /**
+   * True when the figures above are sample data rather than a payer response.
+   *
+   * Set by the only code that knows, so it disappears on its own the day a
+   * real clearinghouse is wired in. Every surface that renders these numbers
+   * is expected to say so while it is true — a copay a clinician quotes to a
+   * patient must not be one this function made up.
+   */
+  simulated?: boolean;
+  notice?: string;
 }
 
 serve(async (req) => {
@@ -85,11 +95,14 @@ serve(async (req) => {
       );
     }
 
-    // In a production environment, this would make a real API call to a clearinghouse
-    // such as Availity, Change Healthcare, or directly to the payer's EDI 270/271 endpoint
-    
-    // For demonstration, we'll return mock data based on the payer ID
-    // This simulates what a real eligibility response would look like
+    // No clearinghouse is connected. A real implementation would issue an EDI
+    // 270 to Availity, Change Healthcare, or the payer directly and parse the
+    // 271 that comes back.
+    //
+    // Until then the responses below are sample data, and they are labelled as
+    // such in the payload rather than being returned as though a payer had
+    // answered. The previous version was indistinguishable from a real
+    // verification at every layer above it.
     
     const mockResponses: Record<string, Partial<EligibilityResponse>> = {
       'BCBS': {
@@ -135,26 +148,47 @@ serve(async (req) => {
       payerId.toUpperCase().includes(key)
     );
 
-    const mockData = payerKey ? mockResponses[payerKey] : {
-      status: 'active' as const,
-      planName: 'Standard Health Plan',
-      copay: { office: 25, specialist: 40, urgent: 75, er: 250 },
-      deductible: { individual: 1500, family: 3000, remaining: 1000 },
-      outOfPocketMax: { individual: 6000, family: 12000, remaining: 5000 },
-      coinsurance: 20,
-      priorAuthRequired: false,
-    };
+    // An unrecognised payer returns 'unknown' and no figures. It used to fall
+    // through to a generic 'active' plan with a $25 copay, which told the
+    // clinician the patient had verified coverage for a payer nothing here has
+    // ever heard of — the worst answer available, because it is confident.
+    if (!payerKey) {
+      return new Response(
+        JSON.stringify({
+          success: true,
+          status: 'unknown',
+          memberId,
+          simulated: true,
+          notice:
+            'No clearinghouse is connected and this payer has no sample response. ' +
+            'Coverage could not be determined — verify with the payer directly.',
+        } satisfies EligibilityResponse),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+
+    const mockData = mockResponses[payerKey];
 
     const response: EligibilityResponse = {
       success: true,
-      status: mockData.status || 'active',
+      status: mockData.status || 'unknown',
       memberId,
-      groupNumber: 'GRP' + Math.random().toString(36).substring(7).toUpperCase(),
+      // groupNumber used to be 'GRP' + a random string, so a clinician saw a
+      // plausible group number that meant nothing and changed on every check.
+      // Omitted rather than invented.
       effectiveDate: new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
       ...mockData,
+      simulated: true,
+      notice:
+        'Sample data — no clearinghouse is connected. Do not quote these ' +
+        'amounts to a patient without verifying with the payer.',
     };
 
-    console.log('Eligibility check completed:', { payerId, memberId, status: response.status });
+    console.log('Eligibility check completed (simulated):', {
+      payerId,
+      memberId,
+      status: response.status,
+    });
 
     return new Response(
       JSON.stringify(response),

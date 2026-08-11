@@ -37,6 +37,9 @@ interface EligibilityResult {
   coinsurance?: number;
   priorAuthRequired?: boolean;
   lastVerified?: Date;
+  /** True when the figures are sample data rather than a payer response. */
+  simulated?: boolean;
+  notice?: string;
 }
 
 interface EligibilityCheckViewProps {
@@ -60,8 +63,6 @@ export function EligibilityCheckView({ patients }: EligibilityCheckViewProps) {
     setResult(null);
 
     try {
-      // In a real implementation, this would call a clearinghouse API
-      // For now, we'll check if the patient has insurance on file and return mock data
       const { data: insurance } = await supabase
         .from('patient_insurance')
         .select('*')
@@ -69,46 +70,60 @@ export function EligibilityCheckView({ patients }: EligibilityCheckViewProps) {
         .eq('is_primary', true)
         .maybeSingle();
 
-      // Simulate API delay
-      await new Promise(resolve => setTimeout(resolve, 1500));
-
-      if (insurance) {
-        // Mock eligibility response based on insurance data
-        setResult({
-          status: 'active',
-          planName: insurance.payer_name,
-          memberId: insurance.member_id,
-          groupNumber: insurance.group_number || undefined,
-          effectiveDate: insurance.effective_date,
-          terminationDate: insurance.termination_date || undefined,
-          copay: {
-            office: insurance.copay_amount || 25,
-            specialist: 40,
-            urgent: 75,
-            er: 250,
-          },
-          deductible: {
-            individual: insurance.deductible_amount || 1500,
-            family: 3000,
-            remaining: 750,
-          },
-          outOfPocketMax: {
-            individual: 6000,
-            family: 12000,
-            remaining: 4500,
-          },
-          coinsurance: 20,
-          priorAuthRequired: false,
-          lastVerified: new Date(),
+      if (!insurance) {
+        setResult({ status: 'unknown', lastVerified: new Date() });
+        toast({
+          title: 'No Insurance Found',
+          description: 'No primary insurance on file for this patient',
+          variant: 'destructive',
         });
-        toast({ title: 'Eligibility Verified', description: 'Patient is active and eligible' });
-      } else {
-        setResult({
-          status: 'unknown',
-          lastVerified: new Date(),
-        });
-        toast({ title: 'No Insurance Found', description: 'No primary insurance on file for this patient', variant: 'destructive' });
+        return;
       }
+
+      // This screen used to build its own eligibility response inline —
+      // specialist copay 40, family deductible 3000, out-of-pocket max 6000 —
+      // from constants typed into the component, and report it as verified
+      // coverage. It now goes through verify-eligibility like the batch screen
+      // does, so there is one path and one place that knows whether the answer
+      // came from a payer. That function is itself unconnected to a
+      // clearinghouse today and says so in `simulated`, which is rendered
+      // rather than dropped.
+      const { data, error } = await supabase.functions.invoke('verify-eligibility', {
+        body: {
+          payerId: insurance.payer_name,
+          memberId: insurance.member_id,
+          subscriberDob: patients.find(p => p.id === selectedPatientId)?.dateOfBirth
+            ?.toISOString().split('T')[0],
+          serviceDate: new Date().toISOString().split('T')[0],
+        },
+      });
+      if (error) throw error;
+
+      setResult({
+        ...data,
+        // The record is authoritative for what is on file; the response is
+        // authoritative for coverage.
+        memberId: insurance.member_id,
+        groupNumber: insurance.group_number || data?.groupNumber || undefined,
+        effectiveDate: insurance.effective_date || data?.effectiveDate,
+        terminationDate: insurance.termination_date || undefined,
+        lastVerified: new Date(),
+      });
+
+      toast(
+        data?.status === 'active'
+          ? {
+              title: data?.simulated ? 'Sample response' : 'Eligibility verified',
+              description: data?.simulated
+                ? 'No clearinghouse is connected — these amounts are not from the payer.'
+                : 'Patient is active and eligible',
+            }
+          : {
+              title: 'Coverage not confirmed',
+              description: data?.notice ?? 'Verify with the payer directly.',
+              variant: 'destructive',
+            },
+      );
     } catch (error) {
       toast({ title: 'Error', description: 'Failed to verify eligibility', variant: 'destructive' });
     } finally {
@@ -191,11 +206,23 @@ export function EligibilityCheckView({ patients }: EligibilityCheckViewProps) {
                 </div>
               </CardHeader>
               <CardContent>
+                {/* Rendered above the figures, not beside them. A clinician
+                    quoting a copay to a patient has to see this first. */}
+                {result.simulated && (
+                  <div className="mb-4 flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+                    <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0 text-warning" />
+                    <span>
+                      <strong>Sample data — not a payer response.</strong>{' '}
+                      {result.notice ??
+                        'No clearinghouse is connected, so these amounts are illustrative. Verify with the payer before quoting them.'}
+                    </span>
+                  </div>
+                )}
                 {result.status === 'unknown' ? (
                   <div className="text-center py-4 text-muted-foreground">
                     <AlertCircle className="w-12 h-12 mx-auto mb-4 text-warning" />
-                    <p>No insurance information found for this patient.</p>
-                    <p className="text-sm mt-2">Please add insurance information in the patient's profile.</p>
+                    <p>{result.notice ?? 'Coverage could not be determined for this patient.'}</p>
+                    <p className="text-sm mt-2">Verify with the payer directly.</p>
                   </div>
                 ) : (
                   <div className="space-y-6">

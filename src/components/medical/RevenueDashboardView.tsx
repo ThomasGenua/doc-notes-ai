@@ -21,6 +21,9 @@ interface KPIs {
 export function RevenueDashboardView() {
   const [period, setPeriod] = useState<"30" | "90" | "180" | "365">("90");
   const [kpis, setKpis] = useState<KPIs | null>(null);
+  // Distinguishes "nothing billed yet" from "everything is zero", so an
+  // onboarding practice is told why the dashboard is empty.
+  const [hasClaims, setHasClaims] = useState(true);
   const [arAging, setArAging] = useState<Array<{ bucket: string; amount: number }>>([]);
   const [trends, setTrends] = useState<Array<{ month: string; charges: number; payments: number }>>([]);
   const [denialReasons, setDenialReasons] = useState<Array<{ reason: string; count: number }>>([]);
@@ -46,19 +49,14 @@ export function RevenueDashboardView() {
       const outstanding = claimsArr.filter((c: any) => ["submitted", "pending", "in_process"].includes(c.status)).length;
       const totalAR = claimsArr.filter((c: any) => !["paid", "denied", "draft"].includes(c.status)).reduce((s, c: any) => s + (Number(c.total_charge) || 0), 0);
 
-      // Mock fallback when DB is empty
-      const useMock = claimsArr.length === 0;
-      const k: KPIs = useMock ? {
-        totalAR: 184320,
-        daysInAR: 38,
-        denialRate: 8.4,
-        netCollectionRate: 94.2,
-        cleanClaimRate: 91.6,
-        avgReimbursement: 142.5,
-        totalCharges: 412800,
-        totalPayments: 389050,
-        outstandingClaims: 47,
-      } : {
+      // There used to be a fallback here that reported $184,320 in A/R, a 8.4%
+      // denial rate and 94.2% net collection whenever the claims table came
+      // back empty. An empty claims table is precisely the state of a practice
+      // that has just been onboarded, so the people most likely to see those
+      // figures were the ones with no way to know they were invented. The
+      // dashboard now reports what is there, which for a new practice is zero,
+      // and says so. Sample data belongs in demo mode, where it is labelled.
+      const k: KPIs = {
         totalAR,
         daysInAR: totalCharges > 0 ? Math.round((totalAR / (totalCharges / days)) * 10) / 10 : 0,
         denialRate: Math.round((denied / totalSubmitted) * 1000) / 10,
@@ -83,9 +81,7 @@ export function RevenueDashboardView() {
         else if (age <= 120) buckets["91-120"] += amt;
         else buckets["120+"] += amt;
       });
-      setArAging(useMock
-        ? [{ bucket: "0-30", amount: 82400 }, { bucket: "31-60", amount: 54200 }, { bucket: "61-90", amount: 28600 }, { bucket: "91-120", amount: 12300 }, { bucket: "120+", amount: 6820 }]
-        : Object.entries(buckets).map(([bucket, amount]) => ({ bucket, amount })));
+      setArAging(Object.entries(buckets).map(([bucket, amount]) => ({ bucket, amount })));
 
       // Monthly trend
       const months: Record<string, { charges: number; payments: number }> = {};
@@ -103,16 +99,7 @@ export function RevenueDashboardView() {
         const key = new Date(p.created_at).toLocaleDateString(undefined, { month: "short" });
         if (months[key]) months[key].payments += Number(p.payment_amount) || 0;
       });
-      setTrends(useMock
-        ? [
-            { month: "Jan", charges: 68000, payments: 62000 },
-            { month: "Feb", charges: 72000, payments: 67500 },
-            { month: "Mar", charges: 70500, payments: 66200 },
-            { month: "Apr", charges: 75800, payments: 71400 },
-            { month: "May", charges: 71200, payments: 69800 },
-            { month: "Jun", charges: 78400, payments: 73200 },
-          ]
-        : Object.entries(months).map(([month, v]) => ({ month, ...v })));
+      setTrends(Object.entries(months).map(([month, v]) => ({ month, ...v })));
 
       // Denial reasons
       const reasons: Record<string, number> = {};
@@ -120,15 +107,11 @@ export function RevenueDashboardView() {
         const r = c.denial_reason || "Unspecified";
         reasons[r] = (reasons[r] || 0) + 1;
       });
-      setDenialReasons(useMock
-        ? [
-            { reason: "Missing info", count: 18 },
-            { reason: "Auth required", count: 12 },
-            { reason: "Non-covered", count: 9 },
-            { reason: "Duplicate", count: 6 },
-            { reason: "Timely filing", count: 4 },
-          ]
-        : Object.entries(reasons).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([reason, count]) => ({ reason, count })));
+      setDenialReasons(
+        Object.entries(reasons).sort((a, b) => b[1] - a[1]).slice(0, 5)
+          .map(([reason, count]) => ({ reason, count })),
+      );
+      setHasClaims(claimsArr.length > 0);
     };
     load();
   }, [period]);
@@ -140,6 +123,15 @@ export function RevenueDashboardView() {
 
   return (
     <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">
+      {!hasClaims && (
+        <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm">
+          <DollarSign className="w-4 h-4 mt-0.5 flex-shrink-0 text-muted-foreground" />
+          <span>
+            No claims in this period, so every figure below is zero. Nothing is being withheld —
+            this dashboard reports only what has actually been billed.
+          </span>
+        </div>
+      )}
       <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2"><DollarSign className="w-6 h-6 text-primary" /> Revenue Dashboard</h1>
