@@ -50,27 +50,88 @@ serve(async (req) => {
       });
     }
 
-    // Simulate sending - in production, integrate with email/SMS provider
-    const hasContact = reminder.patient_email || reminder.patient_phone;
-    
-    if (!hasContact) {
+    // Marks the reminder failed and tells the caller why. Every early exit
+    // below goes through here, so no path can leave a reminder reading "sent"
+    // without something having actually been handed to a provider.
+    const fail = async (message: string) => {
       await supabase
         .from("appointment_reminders")
-        .update({ status: "failed", error_message: "No contact information available" })
+        .update({ status: "failed", error_message: message })
         .eq("id", reminderId);
 
-      return new Response(JSON.stringify({ success: false, error: "No contact info" }), {
+      return new Response(JSON.stringify({ success: false, error: message }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
+    };
+
+    const channel = (reminder.channel ?? "email").toLowerCase();
+
+    // SMS has no provider in this codebase at all — no Twilio, no dependency,
+    // no credentials. Saying so is the only honest response.
+    if (channel === "sms" || channel === "text") {
+      return await fail("SMS delivery is not configured. No SMS provider is connected.");
     }
 
-    // Mark as sent (simulated)
+    if (!reminder.patient_email) {
+      return await fail("No email address on file for this patient.");
+    }
+
+    const resendKey = Deno.env.get("RESEND_API_KEY");
+    if (!resendKey) {
+      // Previously this path wrote status:'sent' with a timestamp and returned
+      // success. A practice would watch a clean green reminder log while no
+      // patient had ever been contacted, and read the resulting no-shows as
+      // patients ignoring them.
+      return await fail(
+        "Email delivery is not configured. Set RESEND_API_KEY on this function to send reminders.",
+      );
+    }
+
+    // Appointment time is what the patient actually needs; scheduled_for is
+    // only when we intended to nudge them.
+    let appointmentLine = "";
+    if (reminder.appointment_id) {
+      const { data: appt } = await supabase
+        .from("appointments")
+        .select("scheduled_at, appointment_type")
+        .eq("id", reminder.appointment_id)
+        .maybeSingle();
+      if (appt?.scheduled_at) {
+        appointmentLine = `\n\nAppointment: ${new Date(appt.scheduled_at).toLocaleString("en-CA", {
+          dateStyle: "full",
+          timeStyle: "short",
+        })}${appt.appointment_type ? `\nType: ${appt.appointment_type}` : ""}`;
+      }
+    }
+
+    const from = Deno.env.get("MAIL_FROM") ?? "GPTDoc <no-reply@gptdoc.example>";
+    const emailResponse = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${resendKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from,
+        to: reminder.patient_email,
+        subject: "Appointment reminder",
+        text:
+          `Hello ${reminder.patient_name},\n\n` +
+          `This is a reminder about your upcoming appointment.${appointmentLine}\n\n` +
+          `If you need to reschedule, please contact the clinic.`,
+      }),
+    });
+
+    if (!emailResponse.ok) {
+      const detail = await emailResponse.text();
+      console.error("send-reminder delivery failed:", emailResponse.status, detail);
+      return await fail(`Delivery failed (${emailResponse.status}).`);
+    }
+
     await supabase
       .from("appointment_reminders")
       .update({ status: "sent", sent_at: new Date().toISOString(), error_message: null })
       .eq("id", reminderId);
-
-    console.log(`Reminder sent to ${reminder.patient_name} via ${reminder.channel}`);
 
     return new Response(JSON.stringify({ success: true }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },

@@ -45,6 +45,7 @@ import {
 } from "@/hooks/useSecurityPreferences";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
+import { clearPhiBrowserStorage } from "@/lib/phiStorage";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { TwoFactorSetup } from "@/components/auth/TwoFactorSetup";
@@ -62,6 +63,7 @@ export function SecuritySettingsView() {
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [signingOutAll, setSigningOutAll] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   
   // Password change form
@@ -130,6 +132,38 @@ export function SecuritySettingsView() {
     // The timer re-arms from this value, so the change is in force immediately
     // rather than at the next sign-in.
     toast.success(`You will be signed out after ${sessionTimeoutMinutes} minutes of inactivity.`);
+  };
+
+  /**
+   * Revokes every refresh token the account holds, not just this tab's.
+   *
+   * The card below used to offer this as a button that raised a success toast
+   * and did nothing. Supabase exposes no way to *enumerate* a user's sessions —
+   * which is why the device list it showed could never have been real — but it
+   * can revoke them all at once, and that is the control that matters after a
+   * lost laptop. It signs this device out too; the copy says so rather than
+   * surprising the clinician with it.
+   */
+  const signOutEverywhere = async () => {
+    setSigningOutAll(true);
+    try {
+      const { error } = await supabase.auth.signOut({ scope: 'global' });
+      if (error) {
+        toast.error(error.message);
+        return;
+      }
+      await logEvent('logout');
+      // This path calls supabase.auth.signOut() directly rather than going
+      // through useAuth's signOut, so it has to clear the browser-local PHI
+      // stores itself. Revoking every session and leaving the previous
+      // clinician's search history on the machine would be a strange place to
+      // stop.
+      clearPhiBrowserStorage();
+      toast.success('Signed out on all devices');
+      navigate('/auth');
+    } finally {
+      setSigningOutAll(false);
+    }
   };
 
   const handleChangePassword = async () => {
@@ -503,7 +537,7 @@ export function SecuritySettingsView() {
           the surface a clinician checks when they suspect someone else is in
           their account: it showed them fiction and then confirmed an action it
           had not performed. Nothing here tracks sessions server-side, so the
-          honest version says so and points at the record that is real. */}
+          honest version says what cannot be done, and does the part that can. */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -518,16 +552,29 @@ export function SecuritySettingsView() {
           <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm">
             <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-warning" />
             <span>
-              Individual sessions are not tracked yet, so this account cannot list its signed-in
-              devices or revoke one of them. If you believe someone else has access, change your
-              password below and review the login history — and check the login history first,
-              since that is the only record of who has signed in.
+              Individual sessions are not tracked, so this account cannot list its signed-in
+              devices or revoke just one. It can end them all at once, below. If you believe
+              someone else has access, do that, change your password, and review the login
+              history — that history is the only record of who has signed in.
             </span>
           </div>
-          <Button variant="outline" onClick={signOut}>
-            <LogOut className="w-4 h-4 mr-2" />
-            Sign out on this device
-          </Button>
+          <p className="text-sm text-muted-foreground">
+            Signing out everywhere immediately ends every session on every device, including this
+            one. You will need to sign in again.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => void signOutEverywhere()} disabled={signingOutAll}>
+              {signingOutAll ? (
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              ) : (
+                <LogOut className="w-4 h-4 mr-2" />
+              )}
+              Sign out on all devices
+            </Button>
+            <Button variant="ghost" onClick={signOut}>
+              Sign out on this device
+            </Button>
+          </div>
         </CardContent>
       </Card>
 

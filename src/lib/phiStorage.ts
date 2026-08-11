@@ -36,7 +36,19 @@ interface PhiStore {
 export const PURGED_BROWSER_STORES: readonly PhiStore[] = [
   { key: 'ehr_search_history', holds: 'search terms, which in this app are usually patient names' },
   { key: 'pdf_export_history', holds: 'patient names and what was exported for them; the documents themselves are elsewhere' },
-  { key: 'ehr_device_readings_v1', holds: 'device readings — nothing writes these any more; cleared for old installs' },
+  { key: 'ehr_device_readings_v1', holds: 'fabricated device readings — nothing writes these any more; cleared for old installs' },
+  {
+    key: 'ehr_devices_v1',
+    holds:
+      'device registrations — the screen that wrote them is gone, since no vendor feed exists to pair against. ' +
+      'Cleared for old installs',
+  },
+  {
+    key: 'lov_proms_v1',
+    holds:
+      'PROM responses — these are written to behavioral_screenings now, under RLS and the audit trigger. ' +
+      'Cleared for old installs',
+  },
   {
     key: 'care_gap_campaigns_v1',
     holds:
@@ -52,21 +64,26 @@ export const PURGED_BROWSER_STORES: readonly PhiStore[] = [
 ] as const;
 
 /**
- * Migrated to Postgres, and cleared by the migration rather than at sign-out.
+ * Superseded by a table, but **not** automatically movable — and so not purged.
  *
- * Nothing writes these any more, so the browser copy is a leftover. It still
- * must not go in PURGED_BROWSER_STORES: a clinician who signs out before
- * opening the view that performs the import has data here that exists nowhere
- * else, and a blanket purge would destroy it — the same mistake as clearing the
- * retained set. The importer removes each key itself, only after the rows are
- * safely in the table.
+ * `pgx_panels` keys a panel to `patients(id)`. The browser store only ever held
+ * a typed patient *name*, and matching genetic results to a patient by name is
+ * the exact defect that migration exists to remove: two patients whose names
+ * normalise alike would share genotype-driven prescribing alerts, so one
+ * patient's DPYD status could suppress a fluorouracil warning on another's
+ * prescription. An importer would have to do that matching to run at all.
+ *
+ * So this is left where it is. Purging it would destroy a clinician's only copy
+ * of a genetic result; importing it automatically would attach that result to a
+ * patient nobody chose. Moving these needs a person to confirm each panel's
+ * patient, which is a screen that does not exist yet.
  */
 export const MIGRATED_BROWSER_STORES: readonly PhiStore[] = [
   {
     key: 'ehr_pgx_panels_v1',
     holds:
-      'pharmacogenomic panels, now in `pgx_panels`; anything still here predates the move and is imported by ' +
-      'importLegacyPgxPanels() on first load of the PGx view, which then removes the key',
+      'pharmacogenomic panels from before the move to `pgx_panels` — the only copy, and not importable ' +
+      'automatically because it carries a patient name rather than a patient id',
   },
 ] as const;
 
@@ -79,9 +96,7 @@ export const MIGRATED_BROWSER_STORES: readonly PhiStore[] = [
  * PURGED_BROWSER_STORES without first giving it a home in the database.
  */
 export const RETAINED_BROWSER_STORES: readonly PhiStore[] = [
-  { key: 'lov_proms_v1', holds: 'patient name and PROM scores — the only copy' },
   { key: 'education_assignments_v1', holds: 'patient names, diagnoses and assigned handouts — the only copy' },
-  { key: 'ehr_devices_v1', holds: 'patient names and device serial numbers — the only copy' },
   { key: 'letter_templates_v1', holds: 'letter drafts carrying merged patient detail — the only copy' },
   { key: 'ehr_saved_searches', holds: 'saved searches, which may name patients — the only copy' },
 ] as const;

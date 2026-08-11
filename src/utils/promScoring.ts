@@ -108,26 +108,8 @@ export const PROM_INSTRUMENTS: Record<PromKind, PromInstrument> = {
   },
 };
 
-export interface PromResponse {
-  id: string;
-  patientName: string;
-  kind: PromKind;
-  answers: Record<string, number>;
-  total: number;
-  severity: string;
-  submittedAt: string;
-}
-
-const KEY = "lov_proms_v1";
-
-export function loadProms(): PromResponse[] {
-  try { return JSON.parse(localStorage.getItem(KEY) || "[]"); } catch { return []; }
-}
-export function saveProm(r: PromResponse) {
-  const all = loadProms();
-  all.unshift(r);
-  localStorage.setItem(KEY, JSON.stringify(all.slice(0, 500)));
-}
-export function deleteProm(id: string) {
-  localStorage.setItem(KEY, JSON.stringify(loadProms().filter(r => r.id !== id)));
-}
+// This module used to own a localStorage store (key "lov_proms_v1") that kept completed
+// PROM responses in the browser profile of whichever workstation the clinician used, keyed
+// by a patient name typed into a form. That is PHI sitting unencrypted outside row-level
+// security and the audit trail, and it disappears on a cache clear. PROMsView now persists
+// to the behavioral_screenings table; only the scoring definitions belong here.

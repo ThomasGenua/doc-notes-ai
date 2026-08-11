@@ -10,6 +10,14 @@ lerna-debug.log*
 node_modules
 *.local
 
+# Build output. Vite's own template ignores this; it was missing here, so 344
+# generated files were tracked and every build produced a diff of renamed
+# content-hashed chunks that buried the actual source changes under it. Nothing
+# consumes the committed copy — there is no deployment configuration in this
+# repository that reads it.
+dist
+dist-ssr
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

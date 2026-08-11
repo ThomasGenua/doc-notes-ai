@@ -41,21 +41,27 @@ export function RevenueDashboardView() {
       const claimsArr = claims || [];
       const paymentsArr = payments || [];
 
-      const totalCharges = claimsArr.reduce((s, c: any) => s + (Number(c.total_charge) || 0), 0);
-      const totalPayments = paymentsArr.reduce((s, p: any) => s + (Number(p.payment_amount) || 0), 0);
+      const totalCharges = claimsArr.reduce((s, c: any) => s + (Number(c.total_billed) || 0), 0);
+      const totalPayments = paymentsArr.reduce((s, p: any) => s + (Number(p.amount) || 0), 0);
       const denied = claimsArr.filter((c: any) => c.status === "denied").length;
       const totalSubmitted = claimsArr.filter((c: any) => c.status !== "draft").length || 1;
       const clean = claimsArr.filter((c: any) => c.status === "paid" || c.status === "accepted").length;
       const outstanding = claimsArr.filter((c: any) => ["submitted", "pending", "in_process"].includes(c.status)).length;
-      const totalAR = claimsArr.filter((c: any) => !["paid", "denied", "draft"].includes(c.status)).reduce((s, c: any) => s + (Number(c.total_charge) || 0), 0);
+      const totalAR = claimsArr.filter((c: any) => !["paid", "denied", "draft"].includes(c.status)).reduce((s, c: any) => s + (Number(c.total_billed) || 0), 0);
 
-      // There used to be a fallback here that reported $184,320 in A/R, a 8.4%
-      // denial rate and 94.2% net collection whenever the claims table came
-      // back empty. An empty claims table is precisely the state of a practice
-      // that has just been onboarded, so the people most likely to see those
-      // figures were the ones with no way to know they were invented. The
-      // dashboard now reports what is there, which for a new practice is zero,
-      // and says so. Sample data belongs in demo mode, where it is labelled.
+      // No mock fallback. This used to substitute invented financials
+      // (`$184,320` A/R, 94.2% net collection, 8.4% denial rate) whenever the
+      // claims query came back empty — which is every account on day one, and
+      // every account that never files a claim. An empty claims table is
+      // precisely the state of a newly onboarded practice, so the people most
+      // likely to see those figures were the ones with no way to know they
+      // were invented.
+      //
+      // The fallback also masked the two wrong column names above:
+      // `total_charge` and `payment_amount` do not exist on these tables, so
+      // with real claims every figure computed to zero and the fixtures were
+      // the only thing that ever looked plausible. Sample data belongs in demo
+      // mode, where it is labelled.
       const k: KPIs = {
         totalAR,
         daysInAR: totalCharges > 0 ? Math.round((totalAR / (totalCharges / days)) * 10) / 10 : 0,
@@ -74,7 +80,7 @@ export function RevenueDashboardView() {
       const buckets = { "0-30": 0, "31-60": 0, "61-90": 0, "91-120": 0, "120+": 0 };
       claimsArr.filter((c: any) => !["paid", "denied", "draft"].includes(c.status)).forEach((c: any) => {
         const age = (now - new Date(c.created_at).getTime()) / 86400e3;
-        const amt = Number(c.total_charge) || 0;
+        const amt = Number(c.total_billed) || 0;
         if (age <= 30) buckets["0-30"] += amt;
         else if (age <= 60) buckets["31-60"] += amt;
         else if (age <= 90) buckets["61-90"] += amt;
@@ -93,11 +99,11 @@ export function RevenueDashboardView() {
       }
       claimsArr.forEach((c: any) => {
         const key = new Date(c.created_at).toLocaleDateString(undefined, { month: "short" });
-        if (months[key]) months[key].charges += Number(c.total_charge) || 0;
+        if (months[key]) months[key].charges += Number(c.total_billed) || 0;
       });
       paymentsArr.forEach((p: any) => {
         const key = new Date(p.created_at).toLocaleDateString(undefined, { month: "short" });
-        if (months[key]) months[key].payments += Number(p.payment_amount) || 0;
+        if (months[key]) months[key].payments += Number(p.amount) || 0;
       });
       setTrends(Object.entries(months).map(([month, v]) => ({ month, ...v })));
 

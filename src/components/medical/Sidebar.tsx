@@ -208,7 +208,11 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "patient-kiosk" as ViewType, label: "Patient Kiosk", icon: Monitor },
     { id: "sdoh-screenings" as ViewType, label: "SDOH Screenings", icon: ClipboardList },
     { id: "sdoh-resources" as ViewType, label: "Community Resources", icon: MapPin },
-    { id: "sdoh-referrals" as ViewType, label: "SDOH Referrals", icon: Share2 },
+    // "SDOH Referrals" removed. It was the only one of these 117 entries with
+    // no branch in Index.tsx, so clicking it emptied the main pane with no
+    // error and no way to tell that anything had gone wrong. No such view was
+    // ever written; screenings and community resources below are the two that
+    // exist.
     { id: "security-settings" as ViewType, label: "Security", icon: Shield },
     { id: "audit-log" as ViewType, label: "Audit Log", icon: FileText },
     { id: "break-glass" as ViewType, label: "Break-Glass Log", icon: Shield },

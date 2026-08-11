@@ -1,89 +1,61 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { describe, it, expect, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { render, screen, cleanup } from '@testing-library/react';
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+import { DeviceIntegrationsView } from './DeviceIntegrationsView';
 
-const { DeviceIntegrationsView } = await import('./DeviceIntegrationsView');
+/**
+ * This screen used to seed three "paired" devices belonging to named patients
+ * and offer a Sync button that generated a week of blood pressures, glucose
+ * values, oxygen saturations, weights and heart rates with `Math.random()` —
+ * then reported them as "Synced 7 readings from Dexcom" and charted them as a
+ * trend. No remote monitoring integration exists anywhere in this codebase, so
+ * every reading a physician saw was invented in the browser and stored under a
+ * real patient's name.
+ *
+ * Vitals are titration evidence. These tests exist so nothing quietly puts a
+ * generator back.
+ */
 
-const DEVICES = 'ehr_devices_v1';
-const READINGS = 'ehr_device_readings_v1';
-
-beforeEach(() => localStorage.clear());
-afterEach(() => {
-  cleanup();
-  vi.clearAllMocks();
-});
+afterEach(cleanup);
 
 describe('DeviceIntegrationsView', () => {
-  it('offers no way to generate readings', () => {
-    // This screen used to manufacture a week of blood pressures, glucose
-    // values, oxygen saturations and weights per device and store them as
-    // though a device had reported them. Nothing may reintroduce a control
-    // that writes measurements no instrument produced.
+  it('says plainly that no device feed is connected', () => {
     render(<DeviceIntegrationsView />);
-    // Checked as a DOM property rather than through jest-dom, which this
-    // project does not install.
-    const sync = screen.queryAllByRole('button', { name: /sync/i });
-    for (const button of sync) expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/isn't connected yet/i)).toBeTruthy();
   });
 
-  it('seeds no devices, and no invented patients', () => {
-    // Three devices belonging to "Emily Johnson", "Michael Chen" and "Sarah
-    // Williams" were written on first load, so an empty practice opened the
-    // screen to three patients it did not have.
+  it('offers no control that could produce a reading', () => {
+    // Pair, sync and manual entry are all absent. A reading rendered here would
+    // have to come from a device feed, and there is none.
     render(<DeviceIntegrationsView />);
-    expect(localStorage.getItem(DEVICES)).toBeNull();
-    expect(screen.queryByText(/emily johnson/i)).toBeNull();
+    expect(screen.queryAllByRole('button')).toEqual([]);
+    expect(screen.queryAllByRole('textbox')).toEqual([]);
   });
 
-  it('discards readings left behind by the old generator', () => {
-    localStorage.setItem(READINGS, JSON.stringify([
-      { id: 'r1', deviceId: 'd1', patientName: 'A Patient', kind: 'glucose_meter', ts: '2026-01-01', value: 168, unit: 'mg/dL' },
-    ]));
-
+  it('shows no patient name, device or measurement', () => {
     render(<DeviceIntegrationsView />);
-
-    // A stored glucose of 168 mg/dL that no meter ever produced is something a
-    // clinician could act on, so it is removed rather than left in place.
-    expect(localStorage.getItem(READINGS)).toBeNull();
-    expect(screen.queryByText(/168/)).toBeNull();
+    const text = document.body.textContent ?? '';
+    // The old seeds. Naming them keeps the assertion specific enough to fail
+    // if the fixtures are restored rather than merely reworded.
+    for (const seeded of ['Robert Chen', 'Maria Rodriguez', 'mg/dL', 'mmHg', 'Synced']) {
+      expect(text.includes(seeded), `"${seeded}" is back on the screen`).toBe(false);
+    }
   });
 
-  it('removes the seeded devices but keeps ones the clinician paired', () => {
-    localStorage.setItem(DEVICES, JSON.stringify([
-      { id: 'd1', patientId: 'p1', patientName: 'Emily Johnson', kind: 'bp_cuff', source: 'Omron', serial: 'OM-8821-A', lastSync: '2026-01-01', status: 'active' },
-      { id: 'd-1735689600000', patientId: 'p-1', patientName: 'Real Patient', kind: 'scale', source: 'Withings', serial: 'W-1', lastSync: '2026-01-01', status: 'active' },
-    ]));
+  it('contains no randomness and no storage, which is where the fabricated vitals came from', () => {
+    // A source-level check rather than a behavioural one: the generator was a
+    // handful of `Math.random()` calls writing to localStorage, and the
+    // cheapest way to keep it out is to fail the build if one reappears.
+    //
+    // Comments are stripped first — the file's header describes the removed
+    // generator by name, and that description is the point of it.
+    const code = readFileSync('src/components/medical/DeviceIntegrationsView.tsx', 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '');
 
-    render(<DeviceIntegrationsView />);
-
-    const kept = JSON.parse(localStorage.getItem(DEVICES) ?? '[]');
-    expect(kept).toHaveLength(1);
-    expect(kept[0].patientName).toBe('Real Patient');
-    expect(screen.queryByText(/emily johnson/i)).toBeNull();
-  });
-
-  it('says plainly that no integration is connected', () => {
-    render(<DeviceIntegrationsView />);
-    expect(screen.getByText(/no device integration is connected/i)).toBeTruthy();
-    expect(screen.getByText(/generated by the application, not measured/i)).toBeTruthy();
-  });
-
-  it('still records a device the clinician pairs', () => {
-    render(<DeviceIntegrationsView />);
-    fireEvent.click(screen.getByRole('button', { name: /pair device/i }));
-
-    fireEvent.change(screen.getByPlaceholderText(/patient name/i), { target: { value: 'A Patient' } });
-    fireEvent.change(screen.getByPlaceholderText(/OM-8821-A/i), { target: { value: 'SN-1' } });
-    fireEvent.click(screen.getByRole('button', { name: /^pair$|save|add/i }));
-
-    const stored = JSON.parse(localStorage.getItem(DEVICES) ?? '[]');
-    expect(stored).toHaveLength(1);
-    expect(stored[0].patientName).toBe('A Patient');
-    // Recording which devices a patient uses is legitimate; only manufacturing
-    // their output was not. Pairing writes an empty readings list, never a
-    // populated one.
-    expect(JSON.parse(localStorage.getItem(READINGS) ?? '[]')).toEqual([]);
+    expect(code.includes('Math.random'), 'a random generator is back').toBe(false);
+    expect(code.includes('localStorage'), 'patient data is being written to the browser again').toBe(false);
   });
 });

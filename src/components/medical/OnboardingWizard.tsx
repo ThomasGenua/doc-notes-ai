@@ -74,12 +74,34 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
         license_number: formData.licenseNumber,
       });
 
-      // Create practice if name provided
+      // Create practice if name provided.
+      //
+      // The membership row is not optional bookkeeping: the SELECT policy on
+      // `practices` requires an active `practice_members` row for the caller,
+      // and no trigger creates one. Inserting the practice alone — which is
+      // what this did — wrote a row the physician who had just named it could
+      // not read, update or delete, so their own practice vanished the instant
+      // setup finished. PracticeManagementView.handleCreatePractice has always
+      // done both halves; this path simply omitted the second.
       if (formData.practiceName) {
-        await supabase.from('practices').insert({
-          name: formData.practiceName,
-          npi: formData.npi || null,
+        const { data: practice, error: practiceError } = await supabase
+          .from('practices')
+          .insert({
+            name: formData.practiceName,
+            npi: formData.npi || null,
+          })
+          .select()
+          .single();
+
+        if (practiceError) throw practiceError;
+
+        const { error: memberError } = await supabase.from('practice_members').insert({
+          practice_id: practice.id,
+          user_id: user.id,
+          role: 'owner',
         });
+
+        if (memberError) throw memberError;
       }
 
       // Add sample data if selected

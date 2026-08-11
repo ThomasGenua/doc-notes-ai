@@ -100,10 +100,10 @@ Closing it requires one of:
 Until one of those is done, treat the read record as best-effort.
 
 **Patient data held in the browser.** Several features store clinical records
-in `localStorage` rather than in the database: PROM scores, education
-assignments, device registrations, letter drafts, PDF export history, and
-search history — which in this app is mostly patient names. The full inventory,
-with what each store holds, is `src/lib/phiStorage.ts`.
+in `localStorage` rather than in the database: education assignments, letter
+drafts, saved searches, PDF export history, and search history — which in this
+app is mostly patient names. The full inventory, with what each store holds, is
+`src/lib/phiStorage.ts`.
 
 None of it is covered by anything else in this document. Those records produce
 no audit rows, are not confined by RLS, exist only in the browser that wrote
@@ -121,25 +121,29 @@ anyone signs out.
 So the inventory is split, and `src/lib/phiStorage.ts` carries the reason for
 each entry:
 
-- **Purged at sign-out** — search history, PDF export history, and three stores
-  nothing writes any more: device readings, the care-gap campaign log (outreach
-  is `portal_messages` rows now, and the row is the record), and the Direct
-  messaging store, whose screen never transmitted anything. Each is derived
-  from, or a record about, data held elsewhere; losing it costs convenience,
-  not information.
-- **Migrated** — pharmacogenomic panels. These now live in `pgx_panels`, under
-  RLS and the audit trigger above. The old `ehr_pgx_panels_v1` key is *not* in
-  the sign-out purge: a clinician who signs out before opening the PGx view
-  still has the only copy there, so `importLegacyPgxPanels()` moves those rows
-  into the table and removes the key itself, only after the insert succeeds.
-- **Retained, and still exposed** — PROM scores, education assignments, device
-  registrations, letter drafts, saved searches. These survive sign-out and are
-  readable from the developer console on that machine.
+- **Purged at sign-out** — search history, PDF export history, and four stores
+  nothing writes any more: device registrations and their fabricated readings,
+  PROM responses (now `behavioral_screenings` rows), the care-gap campaign log
+  (outreach is `portal_messages` rows now, and the row is the record), and the
+  Direct messaging store, whose screen never transmitted anything. Each is
+  derived from, or a record about, data held elsewhere; losing it costs
+  convenience, not information.
+- **Superseded but not movable** — pharmacogenomic panels. New panels go to
+  `pgx_panels`, under RLS and the audit trigger above. The old
+  `ehr_pgx_panels_v1` key stays where it is and is **not** purged, because
+  neither option available is safe: purging destroys a clinician's only copy of
+  a genetic result, and importing automatically would have to match panels to
+  patients by typed name — the exact defect `pgx_panels` exists to remove, since
+  two patients whose names normalise alike would then share genotype-driven
+  prescribing alerts. Moving these needs a person to confirm each panel's
+  patient, which is a screen that does not exist yet.
+- **Retained, and still exposed** — education assignments, letter drafts, saved
+  searches. These survive sign-out and are readable from the developer console
+  on that machine.
 
 **The fix for the rest is the same move into Postgres**, where the triggers and
 RLS above already apply; each is a migration with real schema behind it, and a
-store may only leave the retained list once it has one. Genetic findings went
-first because they are the most sensitive category of the set. Until the others
+store may only leave the retained list once it has one. Until the others
 follow, treat those features as outside the audit trail entirely rather than as
 partially covered, and treat the retained set as PHI at rest on the workstation.
 
@@ -201,6 +205,31 @@ artefact in the chart and is worth stating separately from the rest.
 - **The purge is audited without doing anything itself**, because nulling the
   column is an `UPDATE` on `patient_notes` and the table triggers cover it.
 - **Invocation.** Service-role, gated on `CRON_SECRET` in an `x-cron-secret`
-  header, same as `cron-briefs` and `cron-triage`. Scheduling is external to
-  this repository. Pass `?dryRun=true` to report what would be removed without
-  removing it — worth doing before the first real run.
+  header, same as `cron-briefs` and `cron-triage`. Pass `?dryRun=true` to report
+  what would be removed without removing it — worth doing before the first real
+  run.
+- **Scheduling.** Migration `20260811120000_schedule-cron-jobs.sql` schedules
+  this job with `pg_cron` for 03:20 UTC daily. It was previously described here
+  as external to this repository, which was accurate and also meant nothing ran
+  it: `pg_cron` and `pg_net` were enabled in `20260523015437` and no
+  `cron.schedule()` call existed in any migration, so the purge had never
+  executed in any environment and the retention setting on the security page
+  was enforced by nothing.
+
+  The job requires two Vault secrets that are deliberately absent from the
+  migration, since it is committed to git and `CRON_SECRET` is what keeps a
+  PHI-deleting service-role endpoint off the open internet:
+
+  ```sql
+  select vault.create_secret('https://<ref>.supabase.co', 'project_url');
+  select vault.create_secret('<the CRON_SECRET set on the functions>', 'cron_secret');
+  ```
+
+  Until both exist the job raises, and the reason lands in
+  `cron.job_run_details.return_message`. Check that view after the first
+  scheduled run rather than assuming success.
+- **`cron-briefs` and `cron-triage` are not scheduled.** Both transmit chart
+  content to the AI subprocessor on every run, so enabling them turns
+  cross-border PHI disclosure into a recurring unattended transfer. That is a
+  custodian's decision, not a side effect of applying a migration. The
+  statements are present but commented out.

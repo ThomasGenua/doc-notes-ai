@@ -8,14 +8,15 @@ const translations: Record<Language, Dict> = {
   en: {
     "nav.features": "Features",
     "nav.how": "How It Works",
-    "nav.testimonials": "Testimonials",
     "nav.pricing": "Pricing",
     "nav.security": "Security",
     "nav.faq": "FAQ",
     "nav.signin": "Sign In",
     "nav.getstarted": "Get Started",
 
-    "hero.badge": "Trusted by 10,000+ Healthcare Providers",
+    // Was "Trusted by 10,000+ Healthcare Providers". The product has
+    // not launched and has no users; that figure was invented.
+    "hero.badge": "Built for Canadian family practice",
     "hero.title.1": "Less documentation,",
     "hero.title.2": "more patients",
     "hero.subtitle":
@@ -25,7 +26,6 @@ const translations: Record<Language, Dict> = {
     "hero.preview.note": "Interactive preview — click a step or press play. No signup required.",
 
     "trust.title": "Enterprise-Grade Security & Compliance",
-    "trust.integrations": "Seamlessly integrates with leading EHR systems",
 
     "features.title": "Everything You Need to Run Your Practice",
     "features.subtitle":
@@ -39,12 +39,15 @@ const translations: Record<Language, Dict> = {
     "security.subtitle":
       "GPTDoc is engineered from the ground up for regulated healthcare — HIPAA in the US, GDPR in the EU, and defense-in-depth everywhere.",
     "security.noai.title": "We don't train AI models on your patient data",
+    // "never leaves your compliance perimeter without your explicit action"
+    // was the wrong way round: every AI feature transmits chart content to an
+    // inference subprocessor, and for Canadian customers that processing takes
+    // place outside Canada. The privacy policy has always disclosed this
+    // plainly; this line contradicted it. Each disclosure is recorded before
+    // the data is sent, which is the part worth stating.
     "security.noai.body":
-      "AI features run through zero-retention inference providers under BAA. Your PHI is never used to train foundation models, never shared with third parties, and never leaves your compliance perimeter without your explicit action.",
+      "Your PHI is never used to train foundation models. AI features do send the relevant chart content to our inference subprocessor to produce a result, which for Canadian customers involves processing outside Canada — every such disclosure is recorded in the audit trail before the data is sent. See our privacy policy for the details.",
 
-    "testimonials.title": "Loved by Healthcare Professionals",
-    "testimonials.subtitle":
-      "Join thousands of providers who've transformed their practice with GPTDoc.",
 
     "pricing.title": "Simple, Transparent Pricing",
     "pricing.subtitle": "Start free, upgrade when you're ready. No hidden fees, no surprises.",
@@ -65,7 +68,7 @@ const translations: Record<Language, Dict> = {
 
     "cta.title": "Ready to Transform Your Practice?",
     "cta.subtitle":
-      "Join thousands of healthcare providers who've made the switch. Start your free trial today.",
+      "Start your free trial today.",
     "cta.trial": "Start Free Trial",
     "cta.schedule": "Schedule Demo",
 
@@ -82,14 +85,13 @@ const translations: Record<Language, Dict> = {
   fr: {
     "nav.features": "Fonctionnalités",
     "nav.how": "Comment ça marche",
-    "nav.testimonials": "Témoignages",
     "nav.pricing": "Tarifs",
     "nav.security": "Sécurité",
     "nav.faq": "FAQ",
     "nav.signin": "Se connecter",
     "nav.getstarted": "Commencer",
 
-    "hero.badge": "Approuvé par plus de 10 000 professionnels de santé",
+    "hero.badge": "Conçu pour la médecine familiale canadienne",
     "hero.title.1": "Moins de paperasse,",
     "hero.title.2": "plus de patients",
     "hero.subtitle":
@@ -99,7 +101,6 @@ const translations: Record<Language, Dict> = {
     "hero.preview.note": "Aperçu interactif — cliquez sur une étape ou lancez la lecture. Aucune inscription requise.",
 
     "trust.title": "Sécurité et conformité de niveau entreprise",
-    "trust.integrations": "S'intègre avec les principaux systèmes DME",
 
     "features.title": "Tout ce qu'il faut pour gérer votre pratique",
     "features.subtitle":
@@ -114,11 +115,8 @@ const translations: Record<Language, Dict> = {
       "GPTDoc est conçu pour le secteur médical réglementé — HIPAA aux États-Unis, RGPD en Europe, et défense en profondeur partout.",
     "security.noai.title": "Nous n'entraînons pas de modèles d'IA sur vos données patient",
     "security.noai.body":
-      "Les fonctions d'IA passent par des fournisseurs sans rétention sous BAA. Vos données de santé ne sont jamais utilisées pour entraîner des modèles ni partagées avec des tiers.",
+      "Vos données de santé ne servent jamais à entraîner des modèles. Les fonctions d'IA transmettent le contenu du dossier concerné à notre sous-traitant d'inférence pour produire un résultat, ce qui implique un traitement hors du Canada pour la clientèle canadienne — chaque divulgation est consignée dans le journal d'audit avant l'envoi. Voir notre politique de confidentialité.",
 
-    "testimonials.title": "Adopté par les professionnels de santé",
-    "testimonials.subtitle":
-      "Rejoignez des milliers de professionnels qui ont transformé leur pratique avec GPTDoc.",
 
     "pricing.title": "Tarification simple et transparente",
     "pricing.subtitle": "Commencez gratuitement, évoluez à votre rythme. Aucun frais caché.",
@@ -139,7 +137,7 @@ const translations: Record<Language, Dict> = {
 
     "cta.title": "Prêt à transformer votre pratique ?",
     "cta.subtitle":
-      "Rejoignez des milliers de professionnels de santé. Commencez votre essai gratuit aujourd'hui.",
+      "Commencez votre essai gratuit aujourd'hui.",
     "cta.trial": "Essai gratuit",
     "cta.schedule": "Planifier une démo",
 
