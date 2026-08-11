@@ -17,6 +17,7 @@ import { reminderRoutes } from './clinical/reminders.js';
 import { accountRoutes } from './account/delete.js';
 import { cronRoutes } from './cron/routes.js';
 import { citationRoutes } from './citations/routes.js';
+import { observabilityRoutes } from './observability/routes.js';
 import { limiter } from './middleware.js';
 import { pool } from './db.js';
 
@@ -112,6 +113,7 @@ export function buildApp(): Express {
   accountRoutes(app);
   cronRoutes(app);
   citationRoutes(app);
+  observabilityRoutes(app);
 
   // Unmatched routes, before the error handler.
   app.use((_req, res) => {

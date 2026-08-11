@@ -1,6 +1,7 @@
 import { Component, ErrorInfo, ReactNode } from "react";
 import { AlertTriangle, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { trackError } from "@/lib/errorTracker";
 
 interface Props {
   children: ReactNode;
@@ -20,6 +21,16 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error("ErrorBoundary caught:", error, info);
+    // Also route it through the tracker, which reports it to the server.
+    // Without this a React render crash — the failure that blanks a whole
+    // screen and is therefore the most visible kind to the clinician — was the
+    // one kind that never left the browser, because it does not surface as a
+    // window error or an unhandled rejection.
+    //
+    // componentStack is passed as context, which trackError records locally and
+    // deliberately does not transmit: it names components, and on this app a
+    // component name is occasionally a patient-facing label.
+    trackError(error, "react", { componentStack: info.componentStack });
   }
 
   reset = () => this.setState({ error: null });
