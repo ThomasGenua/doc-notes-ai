@@ -157,6 +157,31 @@ artefact in the chart and is worth stating separately from the rest.
 - **The purge is audited without doing anything itself**, because nulling the
   column is an `UPDATE` on `patient_notes` and the table triggers cover it.
 - **Invocation.** Service-role, gated on `CRON_SECRET` in an `x-cron-secret`
-  header, same as `cron-briefs` and `cron-triage`. Scheduling is external to
-  this repository. Pass `?dryRun=true` to report what would be removed without
-  removing it — worth doing before the first real run.
+  header, same as `cron-briefs` and `cron-triage`. Pass `?dryRun=true` to report
+  what would be removed without removing it — worth doing before the first real
+  run.
+- **Scheduling.** Migration `20260811120000_schedule-cron-jobs.sql` schedules
+  this job with `pg_cron` for 03:20 UTC daily. It was previously described here
+  as external to this repository, which was accurate and also meant nothing ran
+  it: `pg_cron` and `pg_net` were enabled in `20260523015437` and no
+  `cron.schedule()` call existed in any migration, so the purge had never
+  executed in any environment and the retention setting on the security page
+  was enforced by nothing.
+
+  The job requires two Vault secrets that are deliberately absent from the
+  migration, since it is committed to git and `CRON_SECRET` is what keeps a
+  PHI-deleting service-role endpoint off the open internet:
+
+  ```sql
+  select vault.create_secret('https://<ref>.supabase.co', 'project_url');
+  select vault.create_secret('<the CRON_SECRET set on the functions>', 'cron_secret');
+  ```
+
+  Until both exist the job raises, and the reason lands in
+  `cron.job_run_details.return_message`. Check that view after the first
+  scheduled run rather than assuming success.
+- **`cron-briefs` and `cron-triage` are not scheduled.** Both transmit chart
+  content to the AI subprocessor on every run, so enabling them turns
+  cross-border PHI disclosure into a recurring unattended transfer. That is a
+  custodian's decision, not a side effect of applying a migration. The
+  statements are present but commented out.
