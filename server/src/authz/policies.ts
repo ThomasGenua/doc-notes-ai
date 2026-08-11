@@ -153,6 +153,17 @@ const POLICIES: Record<string, TablePolicy> = {
     update: ownedByPhysician,
     delete: ownedByPhysician,
   },
+  // Pharmacogenomic panels. Physician-only on every action, deliberately not
+  // reachable through the portal the way screenings are: returning a raw
+  // genotype to a patient is a counselling decision, not a display one, and
+  // nothing here supports that conversation. Mirrors the RLS policies in
+  // supabase/migrations/20260811130000_pgx-panels-table.sql.
+  pgx_panels: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
   sdoh_factors: {
     select: viaPatientOwnership,
     insert: viaPatientOwnership,

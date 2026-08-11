@@ -41,16 +41,57 @@ outright with "new row violates row-level security policy for table users",
 confirmed by actually booting the server against a real RLS-enforcing
 database.
 
-Apply migrations in order:
+## Building the schema
 
-1. `supabase/migrations/20260729120000_*` — creates `public.users` (run first, on Supabase, app still live)
-2. `server/migrations/0002_auth_server_tables.sql` — refresh tokens, one-time tokens, login attempts
-3. `server/migrations/0003_realtime_notify_triggers.sql` — NOTIFY triggers backing the realtime subsystem
-4. `server/migrations/0004_fix_auth_table_rls.sql` — disables RLS on the three
-   tables in step 2 (they're never reached via `/data/:table`, and no
-   `auth.uid()`-based policy on them could ever be meaningful — see that
-   file's own comment for why enabling RLS on them in the first place was a
-   bug, found by actually hitting `/auth/register` on a live server)
+```bash
+DATABASE_ADMIN_URL=postgres://…  npm run migrate
+```
+
+This builds the entire schema on an empty Postgres. There is no Supabase
+project to migrate from, so the migrations are the source of truth and the
+runner replays them in this order:
+
+1. **`server/migrations/0001_bootstrap_standalone.sql`** — the floor beneath
+   everything else. The 64 `supabase/migrations` were written against a Supabase
+   database and assume platform objects that a stock Postgres does not have: an
+   `auth` schema with `auth.uid()`, a GoTrue-shaped `auth.users`, the `anon` /
+   `authenticated` / `service_role` roles, `storage.*`, `realtime.*`, the
+   `supabase_realtime` publication, and table privileges granted outside the
+   migrations entirely. Without it the first migration fails; without the
+   grants, *every* query fails on "permission denied for table" before RLS is
+   ever consulted.
+2. **`supabase/migrations/*.sql`** in filename order — the application schema
+   and all its RLS policies, applied unmodified. They are deliberately not
+   rewritten to suit the new host; rewriting history to match the destination is
+   how the two quietly diverge.
+3. **`server/migrations/0002`–`0005`** — refresh tokens, one-time tokens and
+   login attempts (`0002`); the NOTIFY triggers backing realtime (`0003`);
+   `0004`, which disables RLS on the three tables in `0002` (they are never
+   reached via `/data/:table` and no `auth.uid()`-based policy on them could be
+   meaningful — that file's comment explains why enabling it was a bug, found by
+   hitting `/auth/register` on a live server); and `0005`, a grants sweep so the
+   result does not depend on which role ran which migration.
+
+Each file runs in its own transaction and is recorded in `schema_migrations`, so
+re-running is a no-op and a failure leaves nothing half-applied. Editing a
+migration that has already been applied is a hard error rather than a silent
+skip.
+
+**Two migrations are skipped deliberately** and recorded with
+`status = 'skipped'`: the pair that enable `pg_cron`/`pg_net` and schedule the
+encounter-audio purge through them. `pg_net` is Supabase's in-database HTTP
+client and does not exist elsewhere, and its purpose was to let the database
+call an edge function. There are no edge functions here — the server exposes
+its own `/cron` routes, gated on `CRON_SECRET`. **Point a scheduler at those or
+the encounter-audio retention purge will not run**, which is the same gap that
+existed on Supabase and is worth closing this time.
+
+Verify a build with:
+
+```sql
+SELECT count(*) FROM pg_policies WHERE schemaname = 'public';  -- expect ~315
+SELECT name FROM schema_migrations WHERE status = 'skipped';
+```
 
 ## Layout
 
