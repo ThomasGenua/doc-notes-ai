@@ -10,6 +10,14 @@ lerna-debug.log*
 node_modules
 *.local
 
+# Local environment. .env was tracked, so every variable added to it was
+# committed by default — fine while it held only the public Supabase client
+# values, and a standing invitation the first time someone pasted a real key
+# into it. .env.example is tracked in its place; copy it to .env to run.
+.env
+.env.*
+!.env.example
+
 # Build output. Vite's own template ignores this; it was missing here, so 344
 # generated files were tracked and every build produced a diff of renamed
 # content-hashed chunks that buried the actual source changes under it. Nothing
