@@ -719,7 +719,7 @@ export default function Index() {
           {currentView === "care-gap-outreach" && <CareGapOutreachView />}
           {currentView === "education-assignments" && <EducationAssignmentsView />}
           {currentView === "vaccine-lots" && <VaccineLotTrackerView />}
-          {currentView === "direct-messaging" && <DirectMessagingInboxView />}
+          {currentView === "direct-messaging" && <DirectMessagingInboxView onNavigate={setCurrentView} />}
           {currentView === "device-integrations" && <DeviceIntegrationsView />}
           {currentView === "pharmacogenomics" && <PharmacogenomicsView />}
           {currentView === "revenue-dashboard" && <RevenueDashboardView />}

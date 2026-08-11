@@ -37,6 +37,18 @@ export const PURGED_BROWSER_STORES: readonly PhiStore[] = [
   { key: 'ehr_search_history', holds: 'search terms, which in this app are usually patient names' },
   { key: 'pdf_export_history', holds: 'patient names and what was exported for them; the documents themselves are elsewhere' },
   { key: 'ehr_device_readings_v1', holds: 'device readings — nothing writes these any more; cleared for old installs' },
+  {
+    key: 'care_gap_campaigns_v1',
+    holds:
+      'outreach campaign log — nothing writes it any more; care gap reminders are portal_messages rows now, ' +
+      'and the row is the record. Cleared for old installs',
+  },
+  {
+    key: 'direct_messages_v1',
+    holds:
+      'messages composed on a screen that never transmitted them, plus two fabricated inbound results. ' +
+      'Nothing writes it any more; cleared for old installs',
+  },
 ] as const;
 
 /**
@@ -68,8 +80,6 @@ export const MIGRATED_BROWSER_STORES: readonly PhiStore[] = [
  */
 export const RETAINED_BROWSER_STORES: readonly PhiStore[] = [
   { key: 'lov_proms_v1', holds: 'patient name and PROM scores — the only copy' },
-  { key: 'direct_messages_v1', holds: 'clinical message subjects, bodies and correspondents — the only copy' },
-  { key: 'care_gap_campaigns_v1', holds: 'patient names and their outstanding care gaps — the only copy' },
   { key: 'education_assignments_v1', holds: 'patient names, diagnoses and assigned handouts — the only copy' },
   { key: 'ehr_devices_v1', holds: 'patient names and device serial numbers — the only copy' },
   { key: 'letter_templates_v1', holds: 'letter drafts carrying merged patient detail — the only copy' },

@@ -100,11 +100,10 @@ Closing it requires one of:
 Until one of those is done, treat the read record as best-effort.
 
 **Patient data held in the browser.** Several features store clinical records
-in `localStorage` rather than in the database: PROM scores, direct messages,
-care-gap campaigns, education assignments, device registrations, letter drafts,
-PDF export history, and search history — which in this app is mostly patient
-names. The full inventory, with what each store holds, is
-`src/lib/phiStorage.ts`.
+in `localStorage` rather than in the database: PROM scores, education
+assignments, device registrations, letter drafts, PDF export history, and
+search history — which in this app is mostly patient names. The full inventory,
+with what each store holds, is `src/lib/phiStorage.ts`.
 
 None of it is covered by anything else in this document. Those records produce
 no audit rows, are not confined by RLS, exist only in the browser that wrote
@@ -122,18 +121,20 @@ anyone signs out.
 So the inventory is split, and `src/lib/phiStorage.ts` carries the reason for
 each entry:
 
-- **Purged at sign-out** — search history, PDF export history, and the dead
-  device-readings store. Each is derived from, or a record about, data held
-  elsewhere; losing it costs convenience, not information.
+- **Purged at sign-out** — search history, PDF export history, and three stores
+  nothing writes any more: device readings, the care-gap campaign log (outreach
+  is `portal_messages` rows now, and the row is the record), and the Direct
+  messaging store, whose screen never transmitted anything. Each is derived
+  from, or a record about, data held elsewhere; losing it costs convenience,
+  not information.
 - **Migrated** — pharmacogenomic panels. These now live in `pgx_panels`, under
   RLS and the audit trigger above. The old `ehr_pgx_panels_v1` key is *not* in
   the sign-out purge: a clinician who signs out before opening the PGx view
   still has the only copy there, so `importLegacyPgxPanels()` moves those rows
   into the table and removes the key itself, only after the insert succeeds.
-- **Retained, and still exposed** — PROM scores, direct messages, care-gap
-  campaigns, education assignments, device registrations, letter drafts, saved
-  searches. These survive sign-out and are readable from the developer console
-  on that machine.
+- **Retained, and still exposed** — PROM scores, education assignments, device
+  registrations, letter drafts, saved searches. These survive sign-out and are
+  readable from the developer console on that machine.
 
 **The fix for the rest is the same move into Postgres**, where the triggers and
 RLS above already apply; each is a migration with real schema behind it, and a
