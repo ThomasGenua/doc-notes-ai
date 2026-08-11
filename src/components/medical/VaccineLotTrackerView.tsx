@@ -80,7 +80,10 @@ export function VaccineLotTrackerView() {
         l.id === id ? { ...l, quantityOnHand: Math.max(0, l.quantityOnHand + delta) } : l
       )
     );
-    if (delta < 0) toast.success("Dose administered");
+    // Was "Dose administered", which is a clinical claim this screen cannot
+    // make: it decrements clinic stock and writes no immunization record, so a
+    // dose counted here is not a dose on anyone's chart.
+    if (delta < 0) toast.success("Stock decremented — record the immunization on the patient's chart");
   };
 
   const sorted = useMemo(

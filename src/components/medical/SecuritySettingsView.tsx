@@ -38,20 +38,18 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { useLoginHistory } from "@/hooks/useLoginHistory";
 import { useTwoFactorAuth } from "@/hooks/useTwoFactorAuth";
+import {
+  useSecurityPreferences,
+  SESSION_TIMEOUT_BOUNDS,
+  AUDIO_RETENTION_BOUNDS,
+} from "@/hooks/useSecurityPreferences";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
+import { clearPhiBrowserStorage } from "@/lib/phiStorage";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { TwoFactorSetup } from "@/components/auth/TwoFactorSetup";
 import { DisableTwoFactorDialog } from "@/components/auth/DisableTwoFactorDialog";
-
-interface ActiveSession {
-  id: string;
-  device: string;
-  location: string;
-  lastActive: Date;
-  isCurrent: boolean;
-}
 
 export function SecuritySettingsView() {
   const { user, signOut } = useAuth();
@@ -64,6 +62,8 @@ export function SecuritySettingsView() {
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [signingOutAll, setSigningOutAll] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   
   // Password change form
@@ -71,70 +71,100 @@ export function SecuritySettingsView() {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
-  // Encounter audio retention. null means "keep indefinitely" — the stored
-  // default — rather than an unloaded value, so the UI can say so plainly.
+  // Both preferences come from the shared hook so this screen and the app
+  // shell cannot disagree about what is currently in force.
+  const preferences = useSecurityPreferences();
   const [audioRetentionDays, setAudioRetentionDays] = useState<number | null>(null);
   const [savingRetention, setSavingRetention] = useState(false);
+  const [savingTimeout, setSavingTimeout] = useState(false);
 
+  // Seed the editable copies once the stored values arrive.
   useEffect(() => {
-    if (!user) return;
-    let cancelled = false;
-    void (async () => {
-      const { data } = await supabase
-        .from('profiles')
-        .select('encounter_audio_retention_days')
-        .eq('user_id', user.id)
-        .maybeSingle();
-      if (!cancelled && data) setAudioRetentionDays(data.encounter_audio_retention_days);
-    })();
-    return () => { cancelled = true; };
-  }, [user]);
+    if (preferences.loading) return;
+    setAudioRetentionDays(preferences.encounterAudioRetentionDays);
+    setSessionTimeoutMinutes(preferences.sessionTimeoutMinutes);
+  }, [preferences.loading, preferences.encounterAudioRetentionDays, preferences.sessionTimeoutMinutes]);
 
   const saveAudioRetention = async () => {
-    if (!user) return;
-    // Mirrors the database CHECK. Catching it here means a typo gets a
-    // sentence rather than a constraint violation.
+    // Mirrors the database CHECK, so a typo gets a sentence rather than a
+    // constraint violation.
     if (audioRetentionDays !== null &&
-        (!Number.isFinite(audioRetentionDays) || audioRetentionDays < 1 || audioRetentionDays > 3650)) {
-      toast.error('Enter between 1 and 3650 days, or leave blank to keep recordings.');
+        (!Number.isFinite(audioRetentionDays) ||
+          audioRetentionDays < AUDIO_RETENTION_BOUNDS.min ||
+          audioRetentionDays > AUDIO_RETENTION_BOUNDS.max)) {
+      toast.error(
+        `Enter between ${AUDIO_RETENTION_BOUNDS.min} and ${AUDIO_RETENTION_BOUNDS.max} days, or leave blank to keep recordings.`,
+      );
       return;
     }
     setSavingRetention(true);
-    try {
-      const { error } = await supabase
-        .from('profiles')
-        .update({ encounter_audio_retention_days: audioRetentionDays })
-        .eq('user_id', user.id);
-      if (error) throw error;
-      toast.success(
-        audioRetentionDays === null
-          ? 'Recordings will be kept indefinitely.'
-          : `Recordings will be deleted after ${audioRetentionDays} days.`,
-      );
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not save retention setting');
-    } finally {
-      setSavingRetention(false);
+    const { error } = await preferences.save({ encounterAudioRetentionDays: audioRetentionDays });
+    setSavingRetention(false);
+
+    if (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not save retention setting');
+      return;
     }
+    toast.success(
+      audioRetentionDays === null
+        ? 'Recordings will be kept indefinitely.'
+        : `Recordings will be deleted after ${audioRetentionDays} days.`,
+    );
   };
 
-  // Mock active sessions
-  const [activeSessions] = useState<ActiveSession[]>([
-    {
-      id: '1',
-      device: 'Chrome on Windows',
-      location: 'New York, NY',
-      lastActive: new Date(),
-      isCurrent: true,
-    },
-    {
-      id: '2',
-      device: 'Safari on iPhone',
-      location: 'New York, NY',
-      lastActive: new Date(Date.now() - 2 * 60 * 60 * 1000),
-      isCurrent: false,
-    },
-  ]);
+  const saveSessionTimeout = async () => {
+    if (!Number.isFinite(sessionTimeoutMinutes) ||
+        sessionTimeoutMinutes < SESSION_TIMEOUT_BOUNDS.min ||
+        sessionTimeoutMinutes > SESSION_TIMEOUT_BOUNDS.max) {
+      toast.error(
+        `Enter between ${SESSION_TIMEOUT_BOUNDS.min} and ${SESSION_TIMEOUT_BOUNDS.max} minutes.`,
+      );
+      return;
+    }
+    setSavingTimeout(true);
+    const { error } = await preferences.save({ sessionTimeoutMinutes });
+    setSavingTimeout(false);
+
+    if (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not save session timeout');
+      return;
+    }
+    // The timer re-arms from this value, so the change is in force immediately
+    // rather than at the next sign-in.
+    toast.success(`You will be signed out after ${sessionTimeoutMinutes} minutes of inactivity.`);
+  };
+
+  /**
+   * Revokes every refresh token the account holds, not just this tab's.
+   *
+   * The card below used to offer this as a button that raised a success toast
+   * and did nothing. Supabase exposes no way to *enumerate* a user's sessions —
+   * which is why the device list it showed could never have been real — but it
+   * can revoke them all at once, and that is the control that matters after a
+   * lost laptop. It signs this device out too; the copy says so rather than
+   * surprising the clinician with it.
+   */
+  const signOutEverywhere = async () => {
+    setSigningOutAll(true);
+    try {
+      const { error } = await supabase.auth.signOut({ scope: 'global' });
+      if (error) {
+        toast.error(error.message);
+        return;
+      }
+      await logEvent('logout');
+      // This path calls supabase.auth.signOut() directly rather than going
+      // through useAuth's signOut, so it has to clear the browser-local PHI
+      // stores itself. Revoking every session and leaving the previous
+      // clinician's search history on the machine would be a strange place to
+      // stop.
+      clearPhiBrowserStorage();
+      toast.success('Signed out on all devices');
+      navigate('/auth');
+    } finally {
+      setSigningOutAll(false);
+    }
+  };
 
   const handleChangePassword = async () => {
     if (!currentPassword || !newPassword || !confirmPassword) {
@@ -152,19 +182,42 @@ export function SecuritySettingsView() {
       return;
     }
 
-    // In a real implementation, this would update the password
-    toast.success('Password updated successfully');
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
-  };
+    if (!user?.email) {
+      toast.error('Could not identify the signed-in account');
+      return;
+    }
 
-  const revokeSession = (sessionId: string) => {
-    toast.success('Session revoked');
-  };
+    setChangingPassword(true);
+    try {
+      // Re-authenticate before changing. updateUser does not require the old
+      // password, so without this anyone who reaches an unlocked screen could
+      // lock the clinician out of their own account. The form has always
+      // collected the current password; it was simply never checked.
+      const { error: reauthError } = await supabase.auth.signInWithPassword({
+        email: user.email,
+        password: currentPassword,
+      });
+      if (reauthError) {
+        toast.error('Current password is incorrect');
+        // A failed re-authentication is a failed login, and belongs in the
+        // same record a clinician reviews when checking for intrusion.
+        await logEvent('login_failed');
+        return;
+      }
 
-  const revokeAllSessions = () => {
-    toast.success('All other sessions revoked');
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) throw error;
+
+      await logEvent('password_change');
+      toast.success('Password updated');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not update password');
+    } finally {
+      setChangingPassword(false);
+    }
   };
 
   return (
@@ -202,18 +255,29 @@ export function SecuritySettingsView() {
                 </Badge>
               </div>
             </div>
+            {/* These two tiles used to read "Password: Strong" — a fixed
+                string, never assessed — and a count of the hardcoded session
+                list. Both now report something the app actually knows. */}
             <div className="flex items-center gap-3 p-4 bg-accent/50 rounded-lg">
-              <CheckCircle2 className="w-8 h-8 text-success" />
+              {audioRetentionDays === null ? (
+                <AlertTriangle className="w-8 h-8 text-warning" />
+              ) : (
+                <CheckCircle2 className="w-8 h-8 text-success" />
+              )}
               <div>
-                <p className="font-medium">Password</p>
-                <Badge variant="default">Strong</Badge>
+                <p className="font-medium">Recording Retention</p>
+                <Badge variant={audioRetentionDays === null ? 'secondary' : 'default'}>
+                  {audioRetentionDays === null ? 'Kept indefinitely' : `${audioRetentionDays} days`}
+                </Badge>
               </div>
             </div>
             <div className="flex items-center gap-3 p-4 bg-accent/50 rounded-lg">
               <Monitor className="w-8 h-8 text-info" />
               <div>
-                <p className="font-medium">Active Sessions</p>
-                <Badge variant="secondary">{activeSessions.length}</Badge>
+                <p className="font-medium">Recent Sign-ins</p>
+                <Badge variant="secondary">
+                  {isLoadingHistory ? '—' : loginHistory.length}
+                </Badge>
               </div>
             </div>
           </div>
@@ -390,12 +454,12 @@ export function SecuritySettingsView() {
               value={sessionTimeoutMinutes}
               onChange={e => setSessionTimeoutMinutes(parseInt(e.target.value) || 30)}
               className="w-24"
-              min={5}
-              max={120}
+              min={SESSION_TIMEOUT_BOUNDS.min}
+              max={SESSION_TIMEOUT_BOUNDS.max}
             />
             <span className="text-muted-foreground">minutes of inactivity</span>
-            <Button variant="outline" onClick={() => toast.success('Session timeout updated')}>
-              Save
+            <Button variant="outline" onClick={saveSessionTimeout} disabled={savingTimeout}>
+              {savingTimeout ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Save'}
             </Button>
           </div>
         </CardContent>
@@ -455,8 +519,8 @@ export function SecuritySettingsView() {
                 setAudioRetentionDays(raw === "" ? null : parseInt(raw, 10));
               }}
               className="w-28"
-              min={1}
-              max={3650}
+              min={AUDIO_RETENTION_BOUNDS.min}
+              max={AUDIO_RETENTION_BOUNDS.max}
             />
             <span className="text-muted-foreground">days (blank to keep indefinitely)</span>
             <Button variant="outline" onClick={saveAudioRetention} disabled={savingRetention}>
@@ -466,58 +530,51 @@ export function SecuritySettingsView() {
         </CardContent>
       </Card>
 
-      {/* Active Sessions */}
+      {/* Sessions
+          The card here used to list two hardcoded devices ("Chrome on Windows,
+          New York, NY") identically for every user, with Revoke and Sign out
+          all other sessions buttons that only raised a success toast. That is
+          the surface a clinician checks when they suspect someone else is in
+          their account: it showed them fiction and then confirmed an action it
+          had not performed. Nothing here tracks sessions server-side, so the
+          honest version says what cannot be done, and does the part that can. */}
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <div>
-            <CardTitle className="flex items-center gap-2">
-              <Monitor className="w-5 h-5" />
-              Active Sessions
-            </CardTitle>
-            <CardDescription>
-              Manage devices where you're signed in
-            </CardDescription>
-          </div>
-          <Button variant="outline" onClick={revokeAllSessions}>
-            <LogOut className="w-4 h-4 mr-2" />
-            Sign out all other sessions
-          </Button>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Monitor className="w-5 h-5" />
+            Sessions
+          </CardTitle>
+          <CardDescription>
+            Where your account is signed in
+          </CardDescription>
         </CardHeader>
-        <CardContent>
-          <ScrollArea className="h-[200px]">
-            <div className="space-y-3">
-              {activeSessions.map(session => (
-                <div 
-                  key={session.id}
-                  className="flex items-center justify-between p-4 border border-border rounded-lg"
-                >
-                  <div className="flex items-center gap-4">
-                    <Monitor className="w-8 h-8 text-muted-foreground" />
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <p className="font-medium">{session.device}</p>
-                        {session.isCurrent && (
-                          <Badge variant="default">Current</Badge>
-                        )}
-                      </div>
-                      <p className="text-sm text-muted-foreground">
-                        {session.location} • Last active {format(session.lastActive, 'MMM d, h:mm a')}
-                      </p>
-                    </div>
-                  </div>
-                  {!session.isCurrent && (
-                    <Button 
-                      variant="ghost" 
-                      size="sm"
-                      onClick={() => revokeSession(session.id)}
-                    >
-                      Revoke
-                    </Button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </ScrollArea>
+        <CardContent className="space-y-4">
+          <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm">
+            <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-warning" />
+            <span>
+              Individual sessions are not tracked, so this account cannot list its signed-in
+              devices or revoke just one. It can end them all at once, below. If you believe
+              someone else has access, do that, change your password, and review the login
+              history — that history is the only record of who has signed in.
+            </span>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Signing out everywhere immediately ends every session on every device, including this
+            one. You will need to sign in again.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => void signOutEverywhere()} disabled={signingOutAll}>
+              {signingOutAll ? (
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              ) : (
+                <LogOut className="w-4 h-4 mr-2" />
+              )}
+              Sign out on all devices
+            </Button>
+            <Button variant="ghost" onClick={signOut}>
+              Sign out on this device
+            </Button>
+          </div>
         </CardContent>
       </Card>
 

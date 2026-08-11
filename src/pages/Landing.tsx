@@ -25,7 +25,6 @@ import {
   MessageSquare,
   BarChart3,
   CheckCircle2,
-  Star,
   ArrowRight,
   Play,
   Menu,
@@ -65,14 +64,9 @@ const Landing = () => {
     { icon: FileText, title: language === "fr" ? "Notes cliniques intelligentes" : "Smart Clinical Notes", description: language === "fr" ? "Documentation IA qui s'écrit toute seule. Plus de temps pour vos patients." : "AI-powered documentation that writes itself. Spend more time with patients, less on paperwork." },
     { icon: Brain, title: language === "fr" ? "Diagnostic assisté par IA" : "AI Diagnostics", description: language === "fr" ? "Diagnostics différentiels, interactions médicamenteuses et suggestions de traitement." : "Get differential diagnoses, drug interactions, and treatment suggestions powered by medical AI." },
     { icon: Calendar, title: language === "fr" ? "Planning intelligent" : "Intelligent Scheduling", description: language === "fr" ? "Gestion de RDV avec rappels automatisés et liste d'attente optimisée." : "Smart appointment management with automated reminders and waitlist optimization." },
-    { icon: ShieldCheck, title: language === "fr" ? "Sécurité & conformité" : "Safety & Compliance", description: language === "fr" ? "Conforme HIPAA et RGPD, chiffrement AES-256, RLS et journaux d'audit inviolables." : "HIPAA & GDPR compliant with AES-256 encryption, Row Level Security, and tamper-evident audit logs." },
+    { icon: ShieldCheck, title: language === "fr" ? "Sécurité & conformité" : "Safety & Compliance", description: language === "fr" ? "Chiffrement AES-256, RLS, et journal d'audit inviolable des modifications cliniques." : "AES-256 encryption, Row Level Security, and a tamper-evident audit log of clinical changes." },
   ];
 
-  const testimonials = [
-    { name: "Dr. Sarah Chen", role: language === "fr" ? "Médecine familiale" : "Family Medicine", image: "SC", quote: language === "fr" ? "GPTDoc a réduit mon temps de documentation de 60 %. Enfin plus de temps pour mes patients." : "GPTDoc reduced my documentation time by 60%. I finally have time for what matters - my patients.", rating: 5 },
-    { name: "Dr. Michael Roberts", role: language === "fr" ? "Médecine interne" : "Internal Medicine", image: "MR", quote: language === "fr" ? "Les suggestions IA sont d'une précision remarquable. Comme avoir un brillant collègue à ses côtés." : "The AI suggestions are incredibly accurate. It's like having a brilliant colleague always by your side.", rating: 5 },
-    { name: "Dr. Emily Thompson", role: language === "fr" ? "Pédiatrie" : "Pediatrics", image: "ET", quote: language === "fr" ? "Notre efficacité s'est améliorée de 40 % dès le premier mois." : "Our practice efficiency improved 40% in the first month. The patient portal alone is worth it.", rating: 5 },
-  ];
 
   const howItWorks = [
     { icon: UserPlus, step: "01", title: language === "fr" ? "Inscription en quelques minutes" : "Sign Up in Minutes", description: language === "fr" ? "Créez votre compte et configurez votre cabinet. Sans carte de crédit." : "Create your account and configure your practice settings. No credit card required for the free trial." },
@@ -81,28 +75,43 @@ const Landing = () => {
     { icon: Rocket, step: "04", title: language === "fr" ? "Lancez-vous" : "Go Live", description: language === "fr" ? "Consultez vos patients avec l'aide de l'IA dès le premier jour." : "Start seeing patients with AI-powered documentation and clinical decision support from day one." },
   ];
 
+  // The "SOC 2 Type II — Independently audited" badge was removed: no such
+  // audit has been performed, and a Type II report in particular attests to
+  // controls operating over an observation window, which cannot be true of a
+  // product that has not yet operated. Claiming a certification you do not
+  // hold is the one item on this page that misleads a buyer in a way they
+  // cannot check for themselves.
   const trustBadges = [
     { icon: ShieldCheck, label: "HIPAA", description: "BAA available" },
     { icon: Shield, label: "GDPR", description: "EU data rights" },
-    { icon: Lock, label: "SOC 2 Type II", description: "Independently audited" },
-    { icon: Cloud, label: "AES-256 + TLS 1.3", description: "End-to-end encrypted" },
+    { icon: Cloud, label: "AES-256 + TLS 1.3", description: "Encrypted in transit and at rest" },
   ];
 
-  const integrations = ["Epic", "Cerner", "Allscripts", "athenahealth", "eClinicalWorks", "NextGen"];
-
   const faqsEn = [
-    { question: "How long does it take to get started?", answer: "Most practices are up and running within 24-48 hours. Our onboarding team provides white-glove support to ensure a smooth transition, including data migration from your existing EHR system." },
-    { question: "Is GPTDoc HIPAA and GDPR compliant?", answer: "Yes to both. GPTDoc signs BAAs for HIPAA-covered US customers and Data Processing Agreements for GDPR in the EU. Data is encrypted with AES-256 at rest and TLS 1.3 in transit, access is enforced with Row Level Security and role-based permissions, and every PHI action is written to a hash-chained, tamper-evident audit log." },
-    { question: "Can I migrate data from my current EHR?", answer: "Yes. We support data migration from all major EHR systems including Epic, Cerner, Allscripts, and more. Our team handles the entire migration to ensure no data is lost." },
+    // Dropped the "24-48 hours" figure (never measured, no customer has been
+    // onboarded) and the promise of migration support, which contradicted the
+    // migration answer below it.
+    { question: "How long does it take to get started?", answer: "You can create an account and start documenting the same day. Setting up your practice details and preferences takes a few minutes; get in touch if you'd like help with the transition." },
+    // "every PHI action" was not true: changes to clinical records are captured
+    // by a hash-chained trigger, but reads are not recorded at all, and reading
+    // a chart is the access a privacy complaint is usually about. Narrowed to
+    // what the audit trail actually covers.
+    { question: "Is GPTDoc HIPAA and GDPR compliant?", answer: "GPTDoc signs BAAs for HIPAA-covered US customers and Data Processing Agreements for GDPR in the EU. Data is encrypted with AES-256 at rest and TLS 1.3 in transit, and access is enforced with Row Level Security and role-based permissions. Changes to clinical records are written to a hash-chained, tamper-evident audit log." },
+    // Was "all major EHR systems including Epic, Cerner, Allscripts... our team
+    // handles the entire migration". What exists is a CSV importer for patient
+    // demographics. Promising a full-fidelity migration to a clinic that is
+    // about to leave its current EHR is the costliest possible thing to be
+    // wrong about.
+    { question: "Can I migrate data from my current EHR?", answer: "Patient demographics can be imported from a CSV export. Bringing across clinical history — notes, medications, labs and immunizations — is not yet supported, so talk to us about your current system before switching." },
     { question: "What kind of support do you offer?", answer: "We offer email support on Free, priority support on Pro, and 24/7 dedicated support on Pro+." },
     { question: "Is there a free plan?", answer: "Yes. The Free tier lets you try core documentation and scheduling with a limited patient count. Upgrade to Pro or Pro+ anytime." },
     { question: "Can I use GPTDoc on mobile devices?", answer: "GPTDoc is fully responsive and works on any device — phone, tablet, or desktop." },
   ];
 
   const faqsFr = [
-    { question: "Combien de temps pour démarrer ?", answer: "La plupart des cabinets sont opérationnels en 24 à 48 heures. Notre équipe d'onboarding assure une transition fluide, migration des données comprise." },
-    { question: "GPTDoc est-il conforme HIPAA et RGPD ?", answer: "Oui aux deux. Nous signons des BAA aux États-Unis et des accords de sous-traitance RGPD en Europe. Les données sont chiffrées en AES-256 au repos et TLS 1.3 en transit, avec RLS et journaux d'audit inviolables." },
-    { question: "Puis-je migrer depuis mon DME actuel ?", answer: "Oui — Epic, Cerner, Allscripts et bien d'autres. Notre équipe s'occupe de tout." },
+    { question: "Combien de temps pour démarrer ?", answer: "Vous pouvez créer un compte et commencer à documenter le jour même. La configuration de votre cabinet prend quelques minutes ; écrivez-nous si vous souhaitez de l'aide pour la transition." },
+    { question: "GPTDoc est-il conforme HIPAA et RGPD ?", answer: "Nous signons des BAA aux États-Unis et des accords de sous-traitance RGPD en Europe. Les données sont chiffrées en AES-256 au repos et TLS 1.3 en transit, avec RLS et permissions par rôle. Les modifications des dossiers cliniques sont inscrites dans un journal d'audit inviolable à chaînage de hachage." },
+    { question: "Puis-je migrer depuis mon DME actuel ?", answer: "Les données démographiques des patients peuvent être importées depuis un export CSV. La reprise de l'historique clinique — notes, médicaments, analyses, vaccins — n'est pas encore prise en charge : parlez-nous de votre système actuel avant de changer." },
     { question: "Quel support proposez-vous ?", answer: "Support par email en Gratuit, support prioritaire en Pro, support dédié 24/7 en Pro+." },
     { question: "Y a-t-il une offre gratuite ?", answer: "Oui, la formule Gratuite permet d'essayer la documentation et la planification avec un nombre limité de patients." },
     { question: "GPTDoc fonctionne-t-il sur mobile ?", answer: "Oui, entièrement responsive sur téléphone, tablette et ordinateur." },
@@ -286,7 +295,15 @@ const Landing = () => {
               {t("trust.title")}
             </p>
           </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-6 mb-10">
+          {/* The row of vendor names that used to sit below this — Epic,
+              Cerner, Allscripts, athenahealth, eClinicalWorks, NextGen, under
+              the heading "Seamlessly integrates with leading EHR systems" —
+              described connections that do not exist. The only interoperability
+              in this codebase is pasted-HL7 lab import, C-CDA review and FHIR
+              file export; there is no connection to any of those vendors. Six
+              recognisable logos is exactly the claim a buyer relies on when
+              deciding whether they can leave their current system. */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
             {trustBadges.map((badge, index) => (
               <div key={index} className="flex flex-col items-center text-center p-4">
                 <div className="w-14 h-14 rounded-full bg-primary/10 flex items-center justify-center mb-3">
@@ -296,18 +313,6 @@ const Landing = () => {
                 <div className="text-sm text-muted-foreground">{badge.description}</div>
               </div>
             ))}
-          </div>
-          <div className="border-t border-border pt-8">
-            <p className="text-center text-sm text-muted-foreground mb-4">
-              {t("trust.integrations")}
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-6 md:gap-10">
-              {integrations.map((name, index) => (
-                <div key={index} className="px-4 py-2 text-lg font-semibold text-muted-foreground/60 hover:text-muted-foreground transition-colors">
-                  {name}
-                </div>
-              ))}
-            </div>
           </div>
         </div>
       </section>
@@ -375,38 +380,22 @@ const Landing = () => {
       </section>
 
 
-      {/* Testimonials */}
-      <section id="testimonials" className="py-20 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-[1600px] mx-auto">
-          <div className="text-center mb-16">
-            <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">{t("testimonials.title")}</h2>
-            <p className="text-xl text-muted-foreground max-w-2xl mx-auto">{t("testimonials.subtitle")}</p>
-          </div>
-          <div className="grid md:grid-cols-3 gap-8">
-            {testimonials.map((testimonial, index) => (
-              <Card key={index} className="bg-card">
-                <CardContent className="p-6">
-                  <div className="flex items-center gap-1 mb-4">
-                    {[...Array(testimonial.rating)].map((_, i) => (
-                      <Star key={i} className="w-5 h-5 fill-warning text-warning" />
-                    ))}
-                  </div>
-                  <p className="text-foreground mb-6 italic">"{testimonial.quote}"</p>
-                  <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center text-primary font-semibold">
-                      {testimonial.image}
-                    </div>
-                    <div>
-                      <div className="font-semibold text-foreground">{testimonial.name}</div>
-                      <div className="text-sm text-muted-foreground">{testimonial.role}</div>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </div>
-      </section>
+      {/* The testimonials section that stood here is removed.
+
+          It carried three named physicians — "Dr. Sarah Chen, Family
+          Medicine", "Dr. Michael Roberts, Internal Medicine", "Dr. Emily
+          Thompson, Pediatrics" — with five-star ratings and specific
+          quantified outcomes ("reduced my documentation time by 60%",
+          "efficiency improved 40% in the first month"). None of these people
+          exist and the product has never had a user, so no such outcome has
+          ever been measured.
+
+          Fabricated endorsements are a different order of problem from an
+          overstated feature claim: attributing invented clinical praise to
+          invented clinicians is prohibited outright under Canada's Competition
+          Act (s. 74.02) and the FTC's endorsement rules, independently of
+          whether anyone relies on it. Restore this section when there are real
+          customers willing to be quoted — the layout is in git history. */}
 
       {/* Pricing */}
       <section id="pricing" className="py-20 px-4 sm:px-6 lg:px-8 bg-muted/30">

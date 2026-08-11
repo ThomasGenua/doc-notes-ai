@@ -120,7 +120,20 @@ export function AppointmentRemindersView() {
         body: { reminderId },
       });
       if (error) throw error;
-      toast({ title: "Reminder sent", description: "The reminder has been processed." });
+
+      // The function returns 200 with success:false when it could not deliver
+      // (no provider configured, no address on file, provider rejected it).
+      // Reporting "sent" on that response is how a practice ends up trusting a
+      // reminder log that describes nothing that happened.
+      if (data?.success) {
+        toast({ title: "Reminder sent", description: "The reminder was delivered." });
+      } else {
+        toast({
+          title: "Not sent",
+          description: data?.error ?? "The reminder could not be delivered.",
+          variant: "destructive",
+        });
+      }
       fetchReminders();
     } catch {
       toast({ title: "Failed", description: "Could not send reminder.", variant: "destructive" });

@@ -157,9 +157,10 @@ const StepSecurity = () => (
     <div className="text-xs text-muted-foreground">Compliance posture</div>
     <div className="grid grid-cols-2 gap-2">
       {[
-        { l: "HIPAA", d: "BAA in place" },
+        // "SOC 2 II — Audited" removed: no SOC 2 audit has been performed.
+        { l: "HIPAA", d: "BAA available" },
         { l: "GDPR", d: "EU data rights" },
-        { l: "SOC 2 II", d: "Audited" },
+        { l: "RLS", d: "Row-level access control" },
         { l: "AES-256", d: "At rest + TLS 1.3" },
       ].map((b) => (
         <div key={b.l} className="rounded-lg border border-border p-3">
@@ -185,7 +186,7 @@ const steps: Step[] = [
   { id: "ddx", title: "AI Differential", subtitle: "Ranked diagnoses with citations", icon: Brain, render: StepDifferential },
   { id: "cds", title: "Decision Support", subtitle: "DDI, PGx, and care gap alerts", icon: ShieldCheck, render: StepCds },
   { id: "sched", title: "Smart Schedule", subtitle: "See your day at a glance", icon: Calendar, render: StepSchedule },
-  { id: "sec", title: "Security & Compliance", subtitle: "HIPAA · GDPR · SOC 2", icon: FileText, render: StepSecurity },
+  { id: "sec", title: "Security & Compliance", subtitle: "HIPAA · GDPR · PIPEDA", icon: FileText, render: StepSecurity },
 ];
 
 export function DemoTour() {

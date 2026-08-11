@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -6,99 +6,135 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
-import { Send, Users, Filter, History } from "lucide-react";
+import { Send, Users, Filter, AlertTriangle, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { useAuth } from "@/hooks/useAuth";
+import { supabase } from "@/integrations/supabase/client";
+import {
+  CARE_GAP_MEASURES,
+  fetchCareGaps,
+  fetchPortalReachablePatientIds,
+  renderOutreachMessage,
+  type CareGap,
+  type CareGapMeasure,
+} from "@/lib/careGaps";
 
-interface GapPatient {
-  id: string;
-  name: string;
-  gap: string;
-  dueDate: string;
-  channel: "portal" | "sms" | "letter";
-  lastContacted?: string;
-}
-
-interface Campaign {
-  id: string;
-  name: string;
-  measure: string;
-  channel: string;
-  recipientCount: number;
-  sentAt: string;
-  responseRate: number;
-}
-
-const MEASURES = [
-  { id: "a1c", label: "HbA1c overdue (diabetic)" },
-  { id: "mammo", label: "Mammogram overdue (40+)" },
-  { id: "colon", label: "Colonoscopy overdue (45+)" },
-  { id: "flu", label: "Annual flu vaccine" },
-  { id: "bp", label: "BP check overdue (HTN)" },
-  { id: "ldl", label: "LDL screening (statin)" },
-];
-
-const SAMPLE_GAPS: Record<string, GapPatient[]> = {
-  a1c: [
-    { id: "p1", name: "Robert Chen", gap: "HbA1c >6mo", dueDate: "Overdue 45d", channel: "portal" },
-    { id: "p2", name: "Maria Rodriguez", gap: "HbA1c >6mo", dueDate: "Overdue 12d", channel: "sms" },
-    { id: "p3", name: "James Williams", gap: "HbA1c >6mo", dueDate: "Due 7d", channel: "portal" },
-  ],
-  mammo: [
-    { id: "p4", name: "Linda Park", gap: "No mammo 2yr", dueDate: "Overdue 90d", channel: "letter" },
-    { id: "p5", name: "Susan Kim", gap: "No mammo 2yr", dueDate: "Overdue 30d", channel: "portal" },
-  ],
-  colon: [
-    { id: "p6", name: "Thomas Brown", gap: "No colon screen 10yr", dueDate: "Overdue 180d", channel: "letter" },
-  ],
-  flu: [
-    { id: "p7", name: "Patricia Wong", gap: "No flu vaccine 2025", dueDate: "Season open", channel: "sms" },
-    { id: "p8", name: "Robert Chen", gap: "No flu vaccine 2025", dueDate: "Season open", channel: "portal" },
-  ],
-  bp: [],
-  ldl: [{ id: "p9", name: "Maria Rodriguez", gap: "No LDL 1yr", dueDate: "Overdue 60d", channel: "portal" }],
-};
-
-const STORAGE_KEY = "care_gap_campaigns_v1";
-
+/**
+ * Bulk outreach to patients with an open care gap.
+ *
+ * Two things this screen used to do are gone. The cohort was a hardcoded list
+ * of nine invented patients — "Linda Park, No mammo 2yr, Overdue 90d" — so a
+ * clinician reviewing overdue cancer screening saw names that do not exist
+ * while their real overdue patients were nowhere on the page. And "Send"
+ * wrote a row to localStorage and reported "Outreach queued", contacting
+ * nobody.
+ *
+ * The cohort is now computed from the chart, and Send writes real portal
+ * messages. Patients without an active portal account are reported as not
+ * contacted rather than counted, because a portal message to someone who
+ * cannot sign in is a record nobody reads.
+ */
 export function CareGapOutreachView() {
-  const [measure, setMeasure] = useState("a1c");
+  const { user } = useAuth();
+  const userId = user?.id;
+
+  const [measure, setMeasure] = useState<CareGapMeasure>("flu");
+  const [gaps, setGaps] = useState<CareGap[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [campaignName, setCampaignName] = useState("");
+  const [subject, setSubject] = useState("A reminder about your preventive care");
+  const [sending, setSending] = useState(false);
   const [message, setMessage] = useState(
     "Hi {{patient.firstName}}, our records show you're due for {{measure}}. Please schedule a visit at your convenience."
   );
-  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
 
-  useEffect(() => {
-    try {
-      setCampaigns(JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"));
-    } catch {}
-  }, []);
+  const load = useCallback(async () => {
+    if (!userId) return;
+    setLoading(true);
+    const { gaps: found, error } = await fetchCareGaps(userId);
+    setGaps(found);
+    setLoadError(error ? error.message : null);
+    setLoading(false);
+  }, [userId]);
 
-  const gaps = SAMPLE_GAPS[measure] || [];
+  useEffect(() => { void load(); }, [load]);
+
+  const measureLabel = CARE_GAP_MEASURES.find((m) => m.id === measure)?.label ?? measure;
+  const measureBasis = CARE_GAP_MEASURES.find((m) => m.id === measure)?.basis;
+  const cohort = useMemo(() => gaps.filter((g) => g.measure === measure), [gaps, measure]);
+
   const toggleAll = () =>
-    setSelected(selected.size === gaps.length ? new Set() : new Set(gaps.map((g) => g.id)));
+    setSelected(selected.size === cohort.length ? new Set() : new Set(cohort.map((g) => g.patientId)));
 
-  const send = () => {
-    if (selected.size === 0) {
-      toast.error("Select at least one patient");
+  const send = async () => {
+    if (!userId || selected.size === 0) return;
+
+    const recipients = cohort.filter((g) => selected.has(g.patientId));
+
+    // Checked before anything is written: a message going out reading "you're
+    // due for {{measure}}" is worse than one not going out at all.
+    const badTemplate = recipients
+      .map((r) => renderOutreachMessage(message, {
+        firstName: r.patientName.split(" ")[0],
+        measure: measureLabel.toLowerCase(),
+      }))
+      .find((r) => r.unresolved.length > 0);
+    if (badTemplate) {
+      toast.error(`Message still contains ${badTemplate.unresolved.map((u) => `{{${u}}}`).join(", ")}`);
       return;
     }
-    const c: Campaign = {
-      id: crypto.randomUUID(),
-      name: campaignName || `${MEASURES.find((m) => m.id === measure)?.label} outreach`,
-      measure,
-      channel: "mixed",
-      recipientCount: selected.size,
-      sentAt: new Date().toISOString(),
-      responseRate: 0,
-    };
-    const next = [c, ...campaigns];
-    setCampaigns(next);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    toast.success(`Outreach queued for ${selected.size} patient${selected.size > 1 ? "s" : ""}`);
+    if (!subject.trim()) { toast.error("Subject required"); return; }
+
+    setSending(true);
+    const { reachable, error: reachError } = await fetchPortalReachablePatientIds(
+      recipients.map((r) => r.patientId),
+    );
+    if (reachError) {
+      setSending(false);
+      toast.error("Could not check which patients have portal access — nothing was sent");
+      return;
+    }
+
+    const deliverable = recipients.filter((r) => reachable.has(r.patientId));
+    const unreachable = recipients.length - deliverable.length;
+
+    if (deliverable.length === 0) {
+      setSending(false);
+      toast.error(
+        `None of the ${recipients.length} selected patient${recipients.length === 1 ? " has" : "s have"} an active portal account. Nothing was sent.`,
+      );
+      return;
+    }
+
+    const { error } = await supabase.from("portal_messages").insert(
+      deliverable.map((r) => ({
+        physician_id: userId,
+        patient_id: r.patientId,
+        sender_type: "physician",
+        subject: subject.trim(),
+        content: renderOutreachMessage(message, {
+          firstName: r.patientName.split(" ")[0],
+          measure: measureLabel.toLowerCase(),
+        }).text,
+        category: "care_gap_outreach",
+      })),
+    );
+    setSending(false);
+
+    if (error) {
+      toast.error(error.message || "Nothing was sent");
+      return;
+    }
+
+    // Says what happened, including the part that did not. The old version
+    // reported the selected count regardless.
+    toast.success(
+      unreachable > 0
+        ? `Sent ${deliverable.length} portal message${deliverable.length === 1 ? "" : "s"}. ${unreachable} skipped — no active portal account.`
+        : `Sent ${deliverable.length} portal message${deliverable.length === 1 ? "" : "s"}.`,
+    );
     setSelected(new Set());
-    setCampaignName("");
   };
 
   return (
@@ -109,7 +145,7 @@ export function CareGapOutreachView() {
           Care Gap Outreach
         </h1>
         <p className="text-muted-foreground text-sm">
-          Identify patients with overdue preventive care and send bulk reminders.
+          Patients from your panel with an open care gap. Reminders are delivered as portal messages.
         </p>
       </div>
 
@@ -120,45 +156,70 @@ export function CareGapOutreachView() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <Select value={measure} onValueChange={(v) => { setMeasure(v); setSelected(new Set()); }}>
+          <Select
+            value={measure}
+            onValueChange={(v) => { setMeasure(v as CareGapMeasure); setSelected(new Set()); }}
+          >
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
-              {MEASURES.map((m) => (
+              {CARE_GAP_MEASURES.map((m) => (
                 <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>
               ))}
             </SelectContent>
           </Select>
+          {measureBasis && (
+            <p className="text-xs text-muted-foreground">
+              Cohort is every patient with {measureBasis}.
+            </p>
+          )}
 
           <div className="border rounded-md">
             <div className="flex items-center gap-3 p-3 border-b bg-muted/30">
               <Checkbox
-                checked={gaps.length > 0 && selected.size === gaps.length}
+                checked={cohort.length > 0 && selected.size === cohort.length}
                 onCheckedChange={toggleAll}
+                disabled={cohort.length === 0}
               />
               <span className="text-sm font-medium">
-                {selected.size} of {gaps.length} selected
+                {selected.size} of {cohort.length} selected
               </span>
             </div>
-            {gaps.length === 0 ? (
+
+            {loading ? (
+              <div className="p-6 flex items-center justify-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="w-4 h-4 animate-spin" /> Checking your panel…
+              </div>
+            ) : loadError ? (
+              <div className="p-6 flex items-start gap-2 text-sm">
+                <AlertTriangle className="w-4 h-4 text-destructive mt-0.5" />
+                <div>
+                  Could not read your panel, so no cohort was computed. This is not a statement that no
+                  patient is overdue.
+                  <Button variant="link" className="h-auto p-0 ml-1" onClick={() => void load()}>Retry</Button>
+                </div>
+              </div>
+            ) : cohort.length === 0 ? (
               <div className="p-6 text-center text-muted-foreground text-sm">
-                No patients with this gap.
+                No patient in your panel has this gap.
               </div>
             ) : (
-              gaps.map((g) => (
+              cohort.map((g) => (
                 <div key={g.id} className="flex items-center gap-3 p-3 border-b last:border-0">
                   <Checkbox
-                    checked={selected.has(g.id)}
+                    checked={selected.has(g.patientId)}
                     onCheckedChange={(c) => {
                       const next = new Set(selected);
-                      c ? next.add(g.id) : next.delete(g.id);
+                      if (c) next.add(g.patientId); else next.delete(g.patientId);
                       setSelected(next);
                     }}
                   />
                   <div className="flex-1">
-                    <div className="font-medium text-sm">{g.name}</div>
-                    <div className="text-xs text-muted-foreground">{g.gap} · {g.dueDate}</div>
+                    <div className="font-medium text-sm">{g.patientName}</div>
+                    <div className="text-xs text-muted-foreground">{g.description}</div>
                   </div>
-                  <Badge variant="outline" className="capitalize">{g.channel}</Badge>
+                  <Badge variant={g.priority === "high" ? "destructive" : "outline"} className="capitalize">
+                    {g.priority}
+                  </Badge>
                 </div>
               ))
             )}
@@ -172,9 +233,9 @@ export function CareGapOutreachView() {
         </CardHeader>
         <CardContent className="space-y-3">
           <Input
-            placeholder="Campaign name"
-            value={campaignName}
-            onChange={(e) => setCampaignName(e.target.value)}
+            placeholder="Subject"
+            value={subject}
+            onChange={(e) => setSubject(e.target.value)}
           />
           <Textarea
             rows={4}
@@ -182,36 +243,14 @@ export function CareGapOutreachView() {
             onChange={(e) => setMessage(e.target.value)}
             placeholder="Message body (supports {{patient.firstName}}, {{measure}})"
           />
-          <Button onClick={send} disabled={selected.size === 0} className="gap-2">
-            <Send className="w-4 h-4" /> Send to {selected.size} patient{selected.size === 1 ? "" : "s"}
+          <Button onClick={() => void send()} disabled={selected.size === 0 || sending} className="gap-2">
+            {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+            {sending ? "Sending…" : `Send to ${selected.size} patient${selected.size === 1 ? "" : "s"}`}
           </Button>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <History className="w-4 h-4" /> Recent campaigns
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {campaigns.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No campaigns yet.</p>
-          ) : (
-            <div className="space-y-2">
-              {campaigns.map((c) => (
-                <div key={c.id} className="flex items-center justify-between p-3 border rounded-md">
-                  <div>
-                    <div className="font-medium text-sm">{c.name}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {new Date(c.sentAt).toLocaleString()} · {c.recipientCount} recipients
-                    </div>
-                  </div>
-                  <Badge>{c.responseRate}% responded</Badge>
-                </div>
-              ))}
-            </div>
-          )}
+          <p className="text-xs text-muted-foreground">
+            Delivered as a portal message. Patients without an active portal account are skipped and
+            reported — SMS and mail are not connected.
+          </p>
         </CardContent>
       </Card>
     </div>

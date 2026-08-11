@@ -6,9 +6,18 @@ interface UseSessionTimeoutOptions {
   warningMinutes?: number;
 }
 
+/**
+ * The idle policy actually enforced, exported so the security settings page can
+ * state it without hardcoding a second copy. Settings used to show an editable
+ * box with a Save button that only raised a toast, so the number on screen and
+ * the number in force were unrelated by construction.
+ */
+export const IDLE_TIMEOUT_MINUTES = 30;
+export const IDLE_WARNING_MINUTES = 2;
+
 export function useSessionTimeout({
-  timeoutMinutes = 30,
-  warningMinutes = 2,
+  timeoutMinutes = IDLE_TIMEOUT_MINUTES,
+  warningMinutes = IDLE_WARNING_MINUTES,
 }: UseSessionTimeoutOptions = {}) {
   const { user, signOut } = useAuth();
   const [showWarning, setShowWarning] = useState(false);

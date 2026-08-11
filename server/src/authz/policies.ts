@@ -172,12 +172,32 @@ const POLICIES: Record<string, TablePolicy> = {
     insert: or(ownedByPhysician, isOwnPortalRecord),
     update: or(ownedByPhysician, isOwnPortalRecord),
   },
+  // Read-only through the API. Care gap outreach checks which of the selected
+  // patients can actually receive a portal message before it writes any, and
+  // that check reaches the accounts of the reading physician's own patients —
+  // hence viaPatientOwnership rather than a column on this table. Provisioning
+  // and deactivation are not exposed here: no write scope exists, so the
+  // registry refuses them outright.
+  patient_portal_accounts: {
+    select: or(viaPatientOwnership, isOwnPortalRecord),
+  },
   patient_payments: {
     select: or(viaPatientOwnership, isOwnPortalRecord),
     insert: or(viaPatientOwnership, isOwnPortalRecord),
     update: viaPatientOwnership,
   },
   patient_documents: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+  // Genetic results. Physician-only in both directions: unlike labs and
+  // immunizations there is no `isOwnPortalRecord` read here, because nothing
+  // in the portal surfaces a PGx panel and a diplotype released without
+  // counselling is not a result a patient should meet on a web page. Mirrors
+  // the RLS in 20260804180000_pgx-panels-table.sql.
+  pgx_panels: {
     select: ownedByPhysician,
     insert: ownedByPhysician,
     update: ownedByPhysician,

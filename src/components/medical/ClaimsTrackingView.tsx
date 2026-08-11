@@ -52,27 +52,34 @@ export function ClaimsTrackingView() {
     setLoading(true);
 
     try {
-      // Fetch superbills as basis for claims
-      const { data } = await supabase
-        .from('superbills')
+      // Reads the claims table, which carries a real status, payer, claim
+      // number, paid amount and denial reason.
+      //
+      // This previously read `superbills` and invented every one of those
+      // fields: status was `claimStatuses[index % 5]`, so every fifth superbill
+      // rendered as DENIED regardless of what had actually happened to it; the
+      // payer was always the literal string "Insurance Co."; and paidAmount was
+      // 80% of charges. A physician would chase reimbursements that were never
+      // refused and miss the ones that were.
+      const { data, error } = await supabase
+        .from('claims')
         .select('*')
         .eq('physician_id', user.id)
         .order('service_date', { ascending: false });
 
-      if (data) {
-        // Transform superbills into claims with mock status
-        const claimStatuses = ['submitted', 'pending', 'paid', 'denied', 'appealed'];
-        setClaims(data.map((s, index) => ({
-          id: s.id,
-          patientName: s.patient_name,
-          serviceDate: new Date(s.service_date),
-          totalCharges: s.total_charges || 0,
-          status: claimStatuses[index % claimStatuses.length] as any,
-          payerName: 'Insurance Co.',
-          claimNumber: `CLM-${s.id.slice(0, 8).toUpperCase()}`,
-          paidAmount: s.status === 'submitted' ? s.total_charges * 0.8 : undefined,
-        })));
-      }
+      if (error) throw error;
+
+      setClaims((data ?? []).map((c) => ({
+        id: c.id,
+        patientName: c.patient_name,
+        serviceDate: new Date(c.service_date),
+        totalCharges: c.total_billed ?? 0,
+        status: (c.status ?? 'pending') as Claim['status'],
+        payerName: c.payer_name ?? undefined,
+        claimNumber: c.claim_number ?? undefined,
+        paidAmount: c.total_paid ?? undefined,
+        denialReason: c.denial_reason ?? undefined,
+      })));
     } catch (error) {
       console.error('Error fetching claims:', error);
     } finally {

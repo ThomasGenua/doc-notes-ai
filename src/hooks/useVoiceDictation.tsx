@@ -261,6 +261,14 @@ export function useVoiceDictation({ retainAudio = false }: VoiceDictationOptions
     setIsTranscribing(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
+      // transcribe-audio requires a real user. Falling back to the publishable
+      // key here would send a token that can only ever produce a 401, reported
+      // as a transcription failure — the shape of bug that left the AI chat
+      // dead for as long as it was.
+      if (!session?.access_token) {
+        setError('Your session has expired. Sign in again to transcribe this recording.');
+        return;
+      }
       const pieces: string[] = [];
 
       for (let i = 0; i < segments.length; i++) {
@@ -271,7 +279,7 @@ export function useVoiceDictation({ retainAudio = false }: VoiceDictationOptions
           {
             method: 'POST',
             headers: {
-              Authorization: `Bearer ${session?.access_token ?? import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+              Authorization: `Bearer ${session.access_token}`,
               apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
             },
             body: form,
