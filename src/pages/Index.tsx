@@ -555,7 +555,7 @@ export default function Index() {
             />
           )}
           {currentView === "chat" && (
-            <ChatView messages={messages} onSendMessage={sendMessage} isLoading={isLoading} error={error} />
+            <ChatView messages={messages} onSendMessage={sendMessage} isLoading={isLoading} error={error} patients={patients} />
           )}
           {currentView === "appointments" && (
             <AppointmentsListView onNewAppointment={handleNewAppointment} onSelectAppointment={handleSelectAppointment} />
