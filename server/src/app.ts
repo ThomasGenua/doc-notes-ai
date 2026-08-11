@@ -18,6 +18,7 @@ import { accountRoutes } from './account/delete.js';
 import { cronRoutes } from './cron/routes.js';
 import { citationRoutes } from './citations/routes.js';
 import { limiter } from './middleware.js';
+import { pool } from './db.js';
 
 export function buildApp(): Express {
   const app = express();
@@ -69,8 +70,32 @@ export function buildApp(): Express {
   // per-route limiters in auth/routes.ts.
   app.use(limiter(300, 60_000));
 
+  // Liveness: is the process up and able to answer? Deliberately touches
+  // nothing external, so a restart policy keyed on this does not cycle the
+  // process over a dependency it cannot fix by restarting.
   app.get('/health', (_req, res) => {
     res.json({ status: 'ok' });
+  });
+
+  // Readiness: can this instance actually serve a request that needs data?
+  //
+  // Separate from /health because they answer different questions and a load
+  // balancer needs the second one. Verified by stopping Postgres under a
+  // running server: the process correctly stayed up and kept answering /health
+  // 200 — which on its own would have kept traffic routed to an instance that
+  // could not read a chart. Draining on readiness while staying alive on
+  // liveness is what lets an instance ride out a database restart instead of
+  // being killed and restarted into the same outage.
+  app.get('/ready', (_req, res) => {
+    void pool
+      .query('SELECT 1')
+      .then(() => res.json({ status: 'ready' }))
+      .catch(() => {
+        // Deliberately no detail in the body: this endpoint is reachable
+        // without authentication so a probe can call it, and a driver message
+        // names hosts and roles.
+        res.status(503).json({ status: 'not_ready', reason: 'database unreachable' });
+      });
   });
 
   authRoutes(app);

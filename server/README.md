@@ -32,6 +32,22 @@ outright with "new row violates row-level security policy for table users",
 confirmed by actually booting the server against a real RLS-enforcing
 database.
 
+## Health and readiness
+
+`GET /health` is liveness: the process is up. It touches nothing external, so a
+restart policy keyed on it does not cycle the process over a dependency
+restarting cannot fix.
+
+`GET /ready` is readiness: this instance can serve a request that needs data. It
+runs `SELECT 1` and answers 503 when it cannot.
+
+**Point the load balancer at `/ready` and the restart policy at `/health`.**
+They differ exactly when it matters. Stopping Postgres under a running server
+was verified to produce `/health 200, /ready 503` with the process staying
+alive, and both back to 200 once the database returned — no restart, and the
+LISTEN connection reconnected on its own. Keying a load balancer on `/health`
+would have kept routing traffic to an instance that could not read a chart.
+
 ## Tests that need a database
 
 `npm test` runs without one and skips what cannot run. Two suites give real

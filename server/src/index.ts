@@ -10,7 +10,19 @@ const app = buildApp();
 // the WebSocket upgrade explicit here: `ws` needs the raw server to handle the
 // Upgrade request, and @fastify/websocket used to do this wiring internally.
 const server = createServer(app);
-attachRealtime(server);
+
+// Realtime is attached without blocking startup, and its failure must not take
+// the API down with it. attachRealtime() is async and was called bare here, so
+// a rejected promise became an unhandled rejection — which Node terminates the
+// process for. Stopping Postgres under a running server reproduced it exactly:
+// the REST API, which would have recovered on its own through the pool, died
+// along with the LISTEN connection.
+//
+// Charts loading matters more than live notifications. If this never connects,
+// the app still serves; clients simply stop receiving pushes.
+attachRealtime(server).catch((err) => {
+  console.error('[realtime] failed to attach; the API continues without it', err);
+});
 
 server.on('error', (err) => {
   console.error('[server] failed to start', err);
