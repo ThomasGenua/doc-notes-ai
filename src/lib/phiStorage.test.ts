@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { globSync } from 'node:fs';
 import {
   PHI_BROWSER_STORES,
+  PURGED_BROWSER_STORES,
+  RETAINED_BROWSER_STORES,
   NON_PHI_BROWSER_KEYS,
   clearPhiBrowserStorage,
 } from './phiStorage';
@@ -11,13 +13,26 @@ import {
 beforeEach(() => localStorage.clear());
 
 describe('clearPhiBrowserStorage', () => {
-  it('removes every registered patient-data store', () => {
-    for (const store of PHI_BROWSER_STORES) localStorage.setItem(store.key, '["data"]');
+  it('removes the stores that have a copy elsewhere', () => {
+    for (const store of PURGED_BROWSER_STORES) localStorage.setItem(store.key, '["data"]');
 
     clearPhiBrowserStorage();
 
-    for (const store of PHI_BROWSER_STORES) {
+    for (const store of PURGED_BROWSER_STORES) {
       expect(localStorage.getItem(store.key), `${store.key} survived sign-out`).toBeNull();
+    }
+  });
+
+  it('does not destroy records the browser is the only custodian of', () => {
+    // Deleting a clinician's only record of a patient's HLA-B*5701 status is a
+    // worse outcome than the exposure it prevents: the exposure needs someone
+    // with access to the machine, the loss happens on every sign-out.
+    for (const store of RETAINED_BROWSER_STORES) localStorage.setItem(store.key, '["record"]');
+
+    clearPhiBrowserStorage();
+
+    for (const store of RETAINED_BROWSER_STORES) {
+      expect(localStorage.getItem(store.key), `${store.key} was destroyed at sign-out`).toBe('["record"]');
     }
   });
 
@@ -32,7 +47,7 @@ describe('clearPhiBrowserStorage', () => {
   it('clears the rest when one key cannot be removed', () => {
     // A partial purge is exactly what leaves the sensitive store behind, so a
     // failure on one key must not abort the loop.
-    for (const store of PHI_BROWSER_STORES) localStorage.setItem(store.key, 'x');
+    for (const store of PURGED_BROWSER_STORES) localStorage.setItem(store.key, 'x');
     const original = Storage.prototype.removeItem;
     let firstCall = true;
     Storage.prototype.removeItem = function (key: string) {
@@ -46,7 +61,7 @@ describe('clearPhiBrowserStorage', () => {
       Storage.prototype.removeItem = original;
     }
 
-    const remaining = PHI_BROWSER_STORES.filter((s) => localStorage.getItem(s.key) !== null);
+    const remaining = PURGED_BROWSER_STORES.filter((s) => localStorage.getItem(s.key) !== null);
     expect(remaining.length).toBeLessThanOrEqual(1);
   });
 
@@ -56,10 +71,23 @@ describe('clearPhiBrowserStorage', () => {
 });
 
 describe('the inventory itself', () => {
-  it('lists no key twice, and no key in both partitions', () => {
+  it('lists no key twice, and no key in two partitions at once', () => {
     const phi = PHI_BROWSER_STORES.map((s) => s.key);
     expect(new Set(phi).size).toBe(phi.length);
     expect(phi.filter((k) => (NON_PHI_BROWSER_KEYS as readonly string[]).includes(k))).toEqual([]);
+
+    const purged = new Set(PURGED_BROWSER_STORES.map((s) => s.key));
+    const retained = RETAINED_BROWSER_STORES.map((s) => s.key);
+    expect(retained.filter((k) => purged.has(k))).toEqual([]);
+  });
+
+  it('records why each retained store cannot be purged', () => {
+    // Moving one of these into the purge list without first giving it a home
+    // in the database is how a clinician loses a record. Saying so in the
+    // entry is the only thing standing between the two lists.
+    for (const store of RETAINED_BROWSER_STORES) {
+      expect(store.holds, `${store.key} does not say why it is retained`).toMatch(/only copy/i);
+    }
   });
 
   it('says what each store holds, so the exposure can be judged', () => {

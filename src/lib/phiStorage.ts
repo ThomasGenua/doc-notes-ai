@@ -1,21 +1,24 @@
 /**
- * Patient data held in the browser, and getting rid of it at sign-out.
+ * Patient data held in the browser: what is exposed, and what may be deleted.
  *
  * Several features store clinical records in localStorage rather than in the
  * database. That has consequences the UI does not show: the data is confined
- * to one browser, absent from the audit trail, outside RLS, and — the reason
- * this module exists — **it survives logging out**. A clinician who signs off
- * a shared workstation leaves patient names, pharmacogenomic results and
- * PROM scores sitting in the browser for whoever sits down next, readable
- * from the developer console without any credential at all.
+ * to one browser, absent from the audit trail, outside RLS, and it survives
+ * logging out — so a clinician who signs off a shared workstation leaves
+ * patient names, pharmacogenomic results and PROM scores readable from the
+ * developer console by whoever sits down next.
  *
- * Clearing on sign-out is a mitigation, not the fix. The fix is to move these
- * records into Postgres where the audit triggers and RLS already are; that is
- * a per-feature migration with real schema behind it, and until it happens
- * this list is the honest inventory of what is exposed. `docs/audit-trail.md`
- * records the same thing in prose.
+ * Clearing at sign-out closes that, but only for stores the browser is not the
+ * sole custodian of. **For most of these it is.** Deleting a clinician's only
+ * record of a patient's HLA-B*5701 status is a worse outcome than the exposure
+ * it prevents: the exposure needs someone with access to the machine, while
+ * the loss happens every time anyone signs out. So the two cases are separated
+ * here and only one of them is purged.
  *
- * Anything added to localStorage that can identify a patient belongs here.
+ * The real fix for the rest is to move them into Postgres, where the audit
+ * triggers and RLS already are; each is a migration with schema behind it.
+ * Until a store has been migrated it stays in RETAINED, exposed and honest
+ * about it. `docs/audit-trail.md` records the same thing in prose.
  */
 
 interface PhiStore {
@@ -24,26 +27,49 @@ interface PhiStore {
   holds: string;
 }
 
-export const PHI_BROWSER_STORES: readonly PhiStore[] = [
-  { key: 'ehr_pgx_panels_v1', holds: 'patient name and pharmacogenomic results' },
-  { key: 'lov_proms_v1', holds: 'patient name and PROM scores' },
-  { key: 'direct_messages_v1', holds: 'clinical message subjects, bodies and correspondents' },
-  { key: 'care_gap_campaigns_v1', holds: 'patient names and their outstanding care gaps' },
-  { key: 'education_assignments_v1', holds: 'patient names, diagnoses and assigned handouts' },
-  { key: 'ehr_devices_v1', holds: 'patient names and device serial numbers' },
-  { key: 'ehr_device_readings_v1', holds: 'device readings (no longer written; cleared for old installs)' },
-  { key: 'letter_templates_v1', holds: 'letter drafts, which carry merged patient detail' },
-  { key: 'pdf_export_history', holds: 'patient names and what was exported for them' },
+/**
+ * Deleted at sign-out.
+ *
+ * Everything here is derived from, or a record about, data that lives
+ * somewhere else. Losing it costs a clinician convenience, not information.
+ */
+export const PURGED_BROWSER_STORES: readonly PhiStore[] = [
   { key: 'ehr_search_history', holds: 'search terms, which in this app are usually patient names' },
-  { key: 'ehr_saved_searches', holds: 'saved searches, same' },
+  { key: 'pdf_export_history', holds: 'patient names and what was exported for them; the documents themselves are elsewhere' },
+  { key: 'ehr_device_readings_v1', holds: 'device readings — nothing writes these any more; cleared for old installs' },
+] as const;
+
+/**
+ * Exposed, and deliberately **not** deleted at sign-out.
+ *
+ * The browser is the only custodian of these. Purging them would destroy
+ * clinical records with no copy anywhere else, which is why the entries carry
+ * the reason as well as the contents — nobody should move one of these into
+ * PURGED_BROWSER_STORES without first giving it a home in the database.
+ */
+export const RETAINED_BROWSER_STORES: readonly PhiStore[] = [
+  { key: 'ehr_pgx_panels_v1', holds: 'patient name and pharmacogenomic results — the only copy' },
+  { key: 'lov_proms_v1', holds: 'patient name and PROM scores — the only copy' },
+  { key: 'direct_messages_v1', holds: 'clinical message subjects, bodies and correspondents — the only copy' },
+  { key: 'care_gap_campaigns_v1', holds: 'patient names and their outstanding care gaps — the only copy' },
+  { key: 'education_assignments_v1', holds: 'patient names, diagnoses and assigned handouts — the only copy' },
+  { key: 'ehr_devices_v1', holds: 'patient names and device serial numbers — the only copy' },
+  { key: 'letter_templates_v1', holds: 'letter drafts carrying merged patient detail — the only copy' },
+  { key: 'ehr_saved_searches', holds: 'saved searches, which may name patients — the only copy' },
+] as const;
+
+/** Everything holding patient data, whether or not it is purged. */
+export const PHI_BROWSER_STORES: readonly PhiStore[] = [
+  ...PURGED_BROWSER_STORES,
+  ...RETAINED_BROWSER_STORES,
 ] as const;
 
 /**
  * Keys that are safe to keep across sessions.
  *
- * Listed rather than merely omitted so that a reviewer can see the whole
- * partition and judge it, instead of having to prove a negative about every
- * key the app writes.
+ * Listed rather than merely omitted so a reviewer can see the whole partition
+ * and judge it, instead of having to prove a negative about every key the app
+ * writes.
  */
 export const NON_PHI_BROWSER_KEYS: readonly string[] = [
   'selected_country',
@@ -55,13 +81,13 @@ export const NON_PHI_BROWSER_KEYS: readonly string[] = [
 ] as const;
 
 /**
- * Removes every store holding patient data.
+ * Removes the browser copies that can be removed without losing information.
  *
- * Deliberately tolerant: one key failing must not stop the rest being
- * cleared, because a partial purge is what leaves the sensitive one behind.
+ * Deliberately tolerant: one key failing must not stop the rest being cleared,
+ * because a partial purge is what leaves the sensitive one behind.
  */
 export function clearPhiBrowserStorage(): void {
-  for (const store of PHI_BROWSER_STORES) {
+  for (const store of PURGED_BROWSER_STORES) {
     try {
       localStorage.removeItem(store.key);
     } catch {

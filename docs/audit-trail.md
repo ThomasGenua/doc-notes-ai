@@ -111,13 +111,30 @@ no audit rows, are not confined by RLS, exist only in the browser that wrote
 them, and are lost when the cache is cleared. They are also readable from the
 developer console by anyone with access to the machine.
 
-`clearPhiBrowserStorage()` runs on sign-out, so the data does not outlive the
-session on a shared workstation. That is a mitigation and not a fix — it does
-nothing about the absence of an audit trail, and nothing about a browser that
-is never signed out of. **The fix is to move these records into Postgres**,
-where the triggers and RLS above already apply; that is a per-feature
-migration with real schema behind it. Until then, treat these features as
-outside the audit trail entirely rather than as partially covered.
+`clearPhiBrowserStorage()` runs on sign-out, but it deliberately clears only
+part of this. The browser is the **sole custodian** of most of these records —
+there is no server copy — so purging them at sign-out would destroy clinical
+data outright. Losing a clinician's only record of a patient's HLA-B*5701
+status is a worse outcome than the exposure it prevents: the exposure requires
+someone with access to the machine, while the loss would happen every time
+anyone signs out.
+
+So the inventory is split, and `src/lib/phiStorage.ts` carries the reason for
+each entry:
+
+- **Purged at sign-out** — search history, PDF export history, and the dead
+  device-readings store. Each is derived from, or a record about, data held
+  elsewhere; losing it costs convenience, not information.
+- **Retained, and still exposed** — pharmacogenomic panels, PROM scores,
+  direct messages, care-gap campaigns, education assignments, device
+  registrations, letter drafts, saved searches. These survive sign-out and are
+  readable from the developer console on that machine.
+
+**The fix is to move the retained set into Postgres**, where the triggers and
+RLS above already apply; each is a migration with real schema behind it, and a
+store may only move to the purged list once it has one. Until then, treat
+these features as outside the audit trail entirely rather than as partially
+covered, and treat the retained set as PHI at rest on the workstation.
 
 **Actions taken with the service-role key.** `audit_logs_block_mutations()`
 permits `UPDATE`/`DELETE` for `service_role`, `supabase_admin`, and `postgres`.
