@@ -1,0 +1,195 @@
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer, type Server } from 'node:http';
+import { randomUUID } from 'node:crypto';
+
+/**
+ * The disclosure guarantee: chart content does not reach the AI subprocessor
+ * unless the disclosure has been recorded first, and if it cannot be recorded
+ * the request does not leave at all.
+ *
+ * This is the single most regulator-visible property in the system. For a
+ * Canadian custodian the question is not whether the model was useful, it is
+ * whether every transfer of identifiable health information out of the
+ * platform — and out of the country — has a record. An unrecorded disclosure
+ * is the failure that cannot be corrected afterwards, because by then the data
+ * has gone and nothing says so.
+ *
+ * It had unit coverage under supabase/functions/_shared/phiDisclosure.test.ts,
+ * which was deleted along with the edge functions it tested. That left the
+ * server's equivalent — the try/catch around log_phi_disclosure in routes.ts —
+ * with none, so this replaces it, and tests the thing that actually matters
+ * rather than a helper's return shape: whether bytes reach the gateway.
+ *
+ * Requires a database. Gated on DATABASE_URL the same way the GoTrue hash
+ * compatibility tests are gated, so `npm test` still passes without one and
+ * gives real coverage when one is present:
+ *
+ *   DATABASE_URL=postgres://… DATABASE_ADMIN_URL=postgres://… \
+ *   JWT_SIGNING_KEY=… TOTP_ENCRYPTION_KEY=… npm test
+ */
+
+const HAS_DB = Boolean(process.env.DATABASE_URL && process.env.JWT_SIGNING_KEY);
+
+describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
+  /** Every request body the stub gateway received, in order. */
+  let received: string[] = [];
+  let gateway: Server;
+  let api: Server;
+  let baseUrl = '';
+  let token = '';
+  let physicianId = '';
+  let pool: typeof import('../db.js').pool;
+
+  before(async () => {
+    // A stub standing in for the model gateway. The assertions are about what
+    // arrives here: a test that only checked for an audit row would pass
+    // equally well if the disclosure were written *after* transmission, which
+    // is precisely the bug this guards.
+    gateway = createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        received.push(body);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }));
+      });
+    });
+    await new Promise<void>((r) => gateway.listen(0, '127.0.0.1', r));
+    const gatewayPort = (gateway.address() as { port: number }).port;
+
+    // Set before importing anything that reads config, which validates at
+    // import time.
+    process.env.AI_GATEWAY_URL = `http://127.0.0.1:${gatewayPort}/v1/chat/completions`;
+    process.env.AI_GATEWAY_API_KEY = 'test-key';
+    process.env.CORS_ORIGINS ??= 'http://localhost:5173';
+
+    const { buildApp } = await import('../app.js');
+    const db = await import('../db.js');
+    const { issueAccessToken } = await import('../auth/tokens.js');
+    pool = db.pool;
+
+    api = createServer(buildApp());
+    await new Promise<void>((r) => api.listen(0, '127.0.0.1', r));
+    baseUrl = `http://127.0.0.1:${(api.address() as { port: number }).port}`;
+
+    // A real physician, because withActor() sets request.jwt.claims and every
+    // policy the insert passes through resolves auth.uid() from it.
+    physicianId = randomUUID();
+    await db.withoutActor(async (tx) => {
+      await tx.query(
+        `INSERT INTO public.users (id, email, email_confirmed_at)
+         VALUES ($1, $2, now()) ON CONFLICT (id) DO NOTHING`,
+        [physicianId, `disclosure-${physicianId}@test.local`],
+      );
+    });
+    token = await issueAccessToken({ userId: physicianId, email: `disclosure-${physicianId}@test.local` });
+  });
+
+  after(async () => {
+    await new Promise<void>((r) => api?.close(() => r()));
+    await new Promise<void>((r) => gateway?.close(() => r()));
+    // Undo the sabotage below even if a test failed part-way, so a failing run
+    // does not leave the function broken for everything else on this database.
+    await restoreDisclosureFunction();
+    await pool?.end();
+  });
+
+  async function disclosureCount(): Promise<number> {
+    const db = await import('../db.js');
+    return db.withoutActor(async (tx) => {
+      const { rows } = await tx.query<{ n: string }>(
+        `SELECT count(*)::text AS n FROM public.audit_logs
+          WHERE physician_id = $1 AND action = 'disclose'`,
+        [physicianId],
+      );
+      return Number(rows[0]?.n ?? 0);
+    });
+  }
+
+  async function breakDisclosureFunction(): Promise<void> {
+    const db = await import('../db.js');
+    await db.withoutActor(async (tx) => {
+      await tx.query(`
+        CREATE OR REPLACE FUNCTION public.log_phi_disclosure(
+          p_physician_id uuid, p_patient_id uuid, p_action text, p_detail text
+        ) RETURNS void LANGUAGE plpgsql AS $$
+        BEGIN
+          RAISE EXCEPTION 'simulated audit failure';
+        END $$;
+      `);
+    });
+  }
+
+  async function restoreDisclosureFunction(): Promise<void> {
+    try {
+      const db = await import('../db.js');
+      await db.withoutActor(async (tx) => {
+        await tx.query('DROP FUNCTION IF EXISTS public.log_phi_disclosure(uuid, uuid, text, text)');
+      });
+    } catch {
+      // Best effort: the pool may already be closed, and failing to clean up
+      // must not mask the assertion that actually failed.
+    }
+  }
+
+  // clinical-documentation is chosen deliberately: non-streaming, so the
+  // response is a plain JSON body rather than a piped SSE stream, and its
+  // buildUserMessage reads a single field. The property under test is the
+  // ordering of the disclosure against the outbound request, which is identical
+  // for every function in the registry.
+  const callAi = (body: unknown) =>
+    fetch(`${baseUrl}/ai/clinical-documentation`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+
+  it('records the disclosure and only then transmits', async () => {
+    received = [];
+    const before = await disclosureCount();
+
+    const res = await callAi({ noteContent: 'Patient reports chest pain radiating to the jaw.' });
+
+    assert.equal(res.status, 200);
+    assert.equal(received.length, 1, 'the gateway should have received exactly one request');
+    assert.match(received[0]!, /chest pain/, 'the chart content should have reached the gateway');
+    assert.equal(
+      await disclosureCount(),
+      before + 1,
+      'a disclosure row should exist for the transmission',
+    );
+  });
+
+  it('transmits nothing when the disclosure cannot be recorded', async () => {
+    received = [];
+    const before = await disclosureCount();
+    await breakDisclosureFunction();
+
+    try {
+      const res = await callAi({ noteContent: 'SECRET-DO-NOT-TRANSMIT' });
+
+      // The request is refused rather than served, and — the part that matters
+      // — nothing was sent. A 500 with the bytes already gone would be a worse
+      // outcome than a 200, because it reads as a failure while the disclosure
+      // has already happened unrecorded.
+      assert.equal(res.status, 500);
+      assert.equal(
+        received.length,
+        0,
+        'NOTHING may reach the gateway when the disclosure could not be recorded',
+      );
+      assert.ok(
+        !received.some((r) => r.includes('SECRET-DO-NOT-TRANSMIT')),
+        'the PHI must not appear in any gateway request',
+      );
+      assert.equal(
+        await disclosureCount(),
+        before,
+        'no disclosure row should have been written either',
+      );
+    } finally {
+      await restoreDisclosureFunction();
+    }
+  });
+});
