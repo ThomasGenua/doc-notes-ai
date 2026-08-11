@@ -5,7 +5,7 @@
 // Safari — clinicians on those browsers had no dictation at all. The client
 // records WAV audio and posts it here; this function forwards it to Lovable AI
 // and returns plain text, so both paths feed the same SOAP pipeline.
-import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { corsHeaders } from '../_shared/cors.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const MAX_BYTES = 24 * 1024 * 1024;

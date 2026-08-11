@@ -80,14 +80,24 @@ export async function triageMessageRoutes(app: FastifyInstance): Promise<void> {
     let processed = 0;
 
     for (const m of messages) {
-      const ok = await withActor(request.actor, async (tx) => {
+      const ok = await (async () => {
+        // The disclosure commits in its own transaction before the message
+        // text reaches the provider. Keeping the fetch inside this transaction
+        // meant a throw from it — reset, timeout, malformed JSON, or the
+        // JSON.parse below — rolled the disclosure back for a payload that had
+        // most likely already been sent, leaving an unlogged PHI disclosure.
+        // It also pinned a pooled connection for the length of an inference
+        // call, one per message in this loop. See pre-chart-brief.ts for the
+        // same fix and ai/routes.ts for the shape both now follow.
         try {
-          await tx.query(`SELECT public.log_phi_disclosure($1, $2, $3, $4)`, [
-            request.actor.userId,
-            m.patient_id,
-            'ai:triage-message',
-            JSON.stringify({ provider: `google/gemini-2.5-flash via ${new URL(GATEWAY).host}` }),
-          ]);
+          await withActor(request.actor, (tx) =>
+            tx.query(`SELECT public.log_phi_disclosure($1, $2, $3, $4)`, [
+              request.actor.userId,
+              m.patient_id,
+              'ai:triage-message',
+              JSON.stringify({ provider: `google/gemini-2.5-flash via ${new URL(GATEWAY).host}` }),
+            ]),
+          );
         } catch (err) {
           request.log.error({ err, messageId: m.id }, 'triage-message: disclosure audit failed, skipping');
           return false;
@@ -117,14 +127,16 @@ export async function triageMessageRoutes(app: FastifyInstance): Promise<void> {
         if (!args) return false;
 
         const parsed = JSON.parse(args);
-        await tx.query(
-          `UPDATE public.portal_messages
-              SET category = $1, urgency = $2, suggested_reply = $3, triaged_at = now()
-            WHERE id = $4`,
-          [parsed.category, parsed.urgency, parsed.suggested_reply, m.id],
+        await withActor(request.actor, (tx) =>
+          tx.query(
+            `UPDATE public.portal_messages
+                SET category = $1, urgency = $2, suggested_reply = $3, triaged_at = now()
+              WHERE id = $4`,
+            [parsed.category, parsed.urgency, parsed.suggested_reply, m.id],
+          ),
         );
         return true;
-      }).catch((err) => {
+      })().catch((err) => {
         request.log.error({ err, messageId: m.id }, 'triage-message: unexpected error, skipping');
         return false;
       });
