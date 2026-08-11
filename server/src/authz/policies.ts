@@ -183,6 +183,17 @@ const POLICIES: Record<string, TablePolicy> = {
     update: ownedByPhysician,
     delete: ownedByPhysician,
   },
+  // Genetic results. Physician-only in both directions: unlike labs and
+  // immunizations there is no `isOwnPortalRecord` read here, because nothing
+  // in the portal surfaces a PGx panel and a diplotype released without
+  // counselling is not a result a patient should meet on a web page. Mirrors
+  // the RLS in 20260804180000_pgx-panels-table.sql.
+  pgx_panels: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
 
   // --- Operational ----------------------------------------------------------
   appointment_reminders: {
