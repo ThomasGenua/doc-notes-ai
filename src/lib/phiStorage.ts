@@ -40,6 +40,25 @@ export const PURGED_BROWSER_STORES: readonly PhiStore[] = [
 ] as const;
 
 /**
+ * Migrated to Postgres, and cleared by the migration rather than at sign-out.
+ *
+ * Nothing writes these any more, so the browser copy is a leftover. It still
+ * must not go in PURGED_BROWSER_STORES: a clinician who signs out before
+ * opening the view that performs the import has data here that exists nowhere
+ * else, and a blanket purge would destroy it — the same mistake as clearing the
+ * retained set. The importer removes each key itself, only after the rows are
+ * safely in the table.
+ */
+export const MIGRATED_BROWSER_STORES: readonly PhiStore[] = [
+  {
+    key: 'ehr_pgx_panels_v1',
+    holds:
+      'pharmacogenomic panels, now in `pgx_panels`; anything still here predates the move and is imported by ' +
+      'importLegacyPgxPanels() on first load of the PGx view, which then removes the key',
+  },
+] as const;
+
+/**
  * Exposed, and deliberately **not** deleted at sign-out.
  *
  * The browser is the only custodian of these. Purging them would destroy
@@ -48,7 +67,6 @@ export const PURGED_BROWSER_STORES: readonly PhiStore[] = [
  * PURGED_BROWSER_STORES without first giving it a home in the database.
  */
 export const RETAINED_BROWSER_STORES: readonly PhiStore[] = [
-  { key: 'ehr_pgx_panels_v1', holds: 'patient name and pharmacogenomic results — the only copy' },
   { key: 'lov_proms_v1', holds: 'patient name and PROM scores — the only copy' },
   { key: 'direct_messages_v1', holds: 'clinical message subjects, bodies and correspondents — the only copy' },
   { key: 'care_gap_campaigns_v1', holds: 'patient names and their outstanding care gaps — the only copy' },
@@ -61,6 +79,7 @@ export const RETAINED_BROWSER_STORES: readonly PhiStore[] = [
 /** Everything holding patient data, whether or not it is purged. */
 export const PHI_BROWSER_STORES: readonly PhiStore[] = [
   ...PURGED_BROWSER_STORES,
+  ...MIGRATED_BROWSER_STORES,
   ...RETAINED_BROWSER_STORES,
 ] as const;
 

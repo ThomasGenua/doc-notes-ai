@@ -12,7 +12,7 @@ audit trail does and does not capture, so nobody has to infer it from the code.
 table (`patients`, `patient_notes`, `prescriptions`, `lab_results`,
 `lab_orders`, `immunizations`, `patient_problems`, `vitals`, `appointments`,
 `portal_messages`, `behavioral_screenings`, `sdoh_screenings`,
-`patient_documents`, `patient_payments`). Because it lives in the database, it
+`patient_documents`, `patient_payments`, `pgx_panels`). Because it lives in the database, it
 records the write no matter how it arrived — the app UI, PostgREST called
 directly with a valid JWT, an edge function, or pg_cron.
 
@@ -100,11 +100,11 @@ Closing it requires one of:
 Until one of those is done, treat the read record as best-effort.
 
 **Patient data held in the browser.** Several features store clinical records
-in `localStorage` rather than in the database: pharmacogenomic panels, PROM
-scores, direct messages, care-gap campaigns, education assignments, device
-registrations, letter drafts, PDF export history, and search history — which
-in this app is mostly patient names. The full inventory, with what each store
-holds, is `src/lib/phiStorage.ts`.
+in `localStorage` rather than in the database: PROM scores, direct messages,
+care-gap campaigns, education assignments, device registrations, letter drafts,
+PDF export history, and search history — which in this app is mostly patient
+names. The full inventory, with what each store holds, is
+`src/lib/phiStorage.ts`.
 
 None of it is covered by anything else in this document. Those records produce
 no audit rows, are not confined by RLS, exist only in the browser that wrote
@@ -125,16 +125,22 @@ each entry:
 - **Purged at sign-out** — search history, PDF export history, and the dead
   device-readings store. Each is derived from, or a record about, data held
   elsewhere; losing it costs convenience, not information.
-- **Retained, and still exposed** — pharmacogenomic panels, PROM scores,
-  direct messages, care-gap campaigns, education assignments, device
-  registrations, letter drafts, saved searches. These survive sign-out and are
-  readable from the developer console on that machine.
+- **Migrated** — pharmacogenomic panels. These now live in `pgx_panels`, under
+  RLS and the audit trigger above. The old `ehr_pgx_panels_v1` key is *not* in
+  the sign-out purge: a clinician who signs out before opening the PGx view
+  still has the only copy there, so `importLegacyPgxPanels()` moves those rows
+  into the table and removes the key itself, only after the insert succeeds.
+- **Retained, and still exposed** — PROM scores, direct messages, care-gap
+  campaigns, education assignments, device registrations, letter drafts, saved
+  searches. These survive sign-out and are readable from the developer console
+  on that machine.
 
-**The fix is to move the retained set into Postgres**, where the triggers and
+**The fix for the rest is the same move into Postgres**, where the triggers and
 RLS above already apply; each is a migration with real schema behind it, and a
-store may only move to the purged list once it has one. Until then, treat
-these features as outside the audit trail entirely rather than as partially
-covered, and treat the retained set as PHI at rest on the workstation.
+store may only leave the retained list once it has one. Genetic findings went
+first because they are the most sensitive category of the set. Until the others
+follow, treat those features as outside the audit trail entirely rather than as
+partially covered, and treat the retained set as PHI at rest on the workstation.
 
 **Actions taken with the service-role key.** `audit_logs_block_mutations()`
 permits `UPDATE`/`DELETE` for `service_role`, `supabase_admin`, and `postgres`.

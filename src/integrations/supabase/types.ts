@@ -3243,6 +3243,53 @@ export type Database = {
         }
         Relationships: []
       }
+      pgx_panels: {
+        Row: {
+          created_at: string
+          id: string
+          lab: string
+          notes: string | null
+          patient_id: string | null
+          patient_name: string
+          physician_id: string
+          reported_at: string
+          results: Json
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          lab: string
+          notes?: string | null
+          patient_id?: string | null
+          patient_name: string
+          physician_id: string
+          reported_at?: string
+          results?: Json
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          lab?: string
+          notes?: string | null
+          patient_id?: string | null
+          patient_name?: string
+          physician_id?: string
+          reported_at?: string
+          results?: Json
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pgx_panels_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           backup_codes: string[] | null

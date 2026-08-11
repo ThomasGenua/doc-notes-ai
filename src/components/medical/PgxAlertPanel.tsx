@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { Dna, AlertTriangle, CheckCircle2, ShieldCheck } from "lucide-react";
+import { Dna, AlertTriangle, CheckCircle2, ShieldCheck, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
   checkPgxForMedication,
   findPanelForPatient,
-  loadPgxPanels,
   rankSeverity,
   type PGxPanel,
   type PGxRule,
-  PGX_STORAGE_KEY,
 } from "@/utils/pgxRules";
+import { fetchPgxPanels } from "@/lib/pgxPanels";
 import type { Patient } from "@/types/medical";
 
 interface Props {
@@ -19,20 +18,31 @@ interface Props {
   onFlagsChange?: (rules: PGxRule[]) => void;
 }
 
+type LoadState = "loading" | "ready" | "failed";
+
 /**
  * Pharmacogenomics decision-support panel for the prescribing workflow.
- * Looks up the patient's most recent PGx panel from local storage and surfaces
- * CPIC-aligned recommendations for the medication being prescribed.
+ * Looks up the patient's most recent PGx panel and surfaces CPIC-aligned
+ * recommendations for the medication being prescribed.
+ *
+ * Three states, kept distinct on purpose. "No panel on file" and "could not
+ * check" read the same to a prescriber but mean opposite things, and both are
+ * different from not having looked yet — this panel is read as clearance to
+ * prescribe, so it must not show reassurance it has not earned.
  */
 export function PgxAlertPanel({ patient, medicationName, onFlagsChange }: Props) {
-  const [panels, setPanels] = useState<PGxPanel[]>(() => loadPgxPanels());
+  const [panels, setPanels] = useState<PGxPanel[]>([]);
+  const [state, setState] = useState<LoadState>("loading");
 
   useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === PGX_STORAGE_KEY) setPanels(loadPgxPanels());
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    let cancelled = false;
+    void (async () => {
+      const { panels: loaded, error } = await fetchPgxPanels();
+      if (cancelled) return;
+      setPanels(loaded);
+      setState(error ? "failed" : "ready");
+    })();
+    return () => { cancelled = true; };
   }, []);
 
   const patientName = patient ? `${patient.firstName} ${patient.lastName}` : undefined;
@@ -47,6 +57,27 @@ export function PgxAlertPanel({ patient, medicationName, onFlagsChange }: Props)
   }, [flags, onFlagsChange]);
 
   if (!medicationName) return null;
+
+  if (state === "loading") {
+    return (
+      <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3">
+        <Loader2 className="w-5 h-5 text-muted-foreground animate-spin" />
+        <div className="text-sm text-muted-foreground">Checking for a pharmacogenomic panel…</div>
+      </div>
+    );
+  }
+
+  if (state === "failed") {
+    return (
+      <div className="bg-destructive/10 border border-destructive rounded-xl p-4 flex items-center gap-3">
+        <AlertTriangle className="w-5 h-5 text-destructive" />
+        <div className="text-sm text-foreground">
+          Could not check pharmacogenomic panels. This is not a statement that none exists — no gene-drug screening has
+          been performed for {medicationName}.
+        </div>
+      </div>
+    );
+  }
 
   if (!panel) {
     return (

@@ -6,6 +6,7 @@ import {
   PHI_BROWSER_STORES,
   PURGED_BROWSER_STORES,
   RETAINED_BROWSER_STORES,
+  MIGRATED_BROWSER_STORES,
   NON_PHI_BROWSER_KEYS,
   clearPhiBrowserStorage,
 } from './phiStorage';
@@ -33,6 +34,21 @@ describe('clearPhiBrowserStorage', () => {
 
     for (const store of RETAINED_BROWSER_STORES) {
       expect(localStorage.getItem(store.key), `${store.key} was destroyed at sign-out`).toBe('["record"]');
+    }
+  });
+
+  it('does not destroy a migrated store the importer has not drained yet', () => {
+    // A clinician who signs out before ever opening the PGx view still has the
+    // only copy of those panels in the browser. Purging on the strength of
+    // "there is a table for this now" would lose them exactly as surely as
+    // purging the retained set. The importer clears each key itself, after the
+    // rows are in Postgres.
+    for (const store of MIGRATED_BROWSER_STORES) localStorage.setItem(store.key, '["panel"]');
+
+    clearPhiBrowserStorage();
+
+    for (const store of MIGRATED_BROWSER_STORES) {
+      expect(localStorage.getItem(store.key), `${store.key} was destroyed before import`).toBe('["panel"]');
     }
   });
 
@@ -79,6 +95,19 @@ describe('the inventory itself', () => {
     const purged = new Set(PURGED_BROWSER_STORES.map((s) => s.key));
     const retained = RETAINED_BROWSER_STORES.map((s) => s.key);
     expect(retained.filter((k) => purged.has(k))).toEqual([]);
+
+    const migrated = MIGRATED_BROWSER_STORES.map((s) => s.key);
+    expect(migrated.filter((k) => purged.has(k))).toEqual([]);
+    expect(migrated.filter((k) => retained.includes(k))).toEqual([]);
+  });
+
+  it('names the importer that drains each migrated store', () => {
+    // These are the only entries removed by something other than sign-out, so
+    // the entry has to say what does it — otherwise the next reader sees a key
+    // in neither purge list and assumes it was forgotten.
+    for (const store of MIGRATED_BROWSER_STORES) {
+      expect(store.holds, `${store.key} does not name what clears it`).toMatch(/import/i);
+    }
   });
 
   it('records why each retained store cannot be purged', () => {

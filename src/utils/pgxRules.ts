@@ -77,20 +77,17 @@ export const PGX_RULES: PGxRule[] = [
   { gene: "HLA-B*5701", drug: "abacavir", phenotype: "Positive", severity: "high", recommendation: "Avoid abacavir — risk of fatal hypersensitivity reaction.", source: "CPIC" },
 ];
 
+/**
+ * The old browser store. Panels now live in `pgx_panels`; this key remains only
+ * so `src/lib/pgxPanels.ts` can find and import whatever a clinician entered
+ * before the move.
+ *
+ * The `loadPgxPanels`/`savePgxPanels` pair that used to sit here is gone
+ * deliberately rather than left as a convenience: a helper that writes genetic
+ * results to localStorage is an invitation to put them back outside RLS and the
+ * audit trail.
+ */
 export const PGX_STORAGE_KEY = "ehr_pgx_panels_v1";
-
-export function loadPgxPanels(): PGxPanel[] {
-  try {
-    const v = localStorage.getItem(PGX_STORAGE_KEY);
-    return v ? (JSON.parse(v) as PGxPanel[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function savePgxPanels(panels: PGxPanel[]) {
-  localStorage.setItem(PGX_STORAGE_KEY, JSON.stringify(panels));
-}
 
 const norm = (s: string) => s.trim().toLowerCase();
 

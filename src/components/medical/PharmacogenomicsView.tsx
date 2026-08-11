@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -10,54 +10,81 @@ import { Dna, AlertTriangle, CheckCircle, Upload, Plus } from "lucide-react";
 import { toast } from "sonner";
 import {
   PGX_RULES as RULES,
-  loadPgxPanels,
-  savePgxPanels,
   type Gene,
   type Phenotype,
   type PGxResult,
   type PGxPanel,
 } from "@/utils/pgxRules";
+import { fetchPgxPanels, importLegacyPgxPanels, insertPgxPanel } from "@/lib/pgxPanels";
+import { useAuth } from "@/hooks/useAuth";
 
 
 export function PharmacogenomicsView() {
+  const { user } = useAuth();
   const [panels, setPanels] = useState<PGxPanel[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [checkDrug, setCheckDrug] = useState("");
   const [form, setForm] = useState({ patientName: "", lab: "Lab Genomics", notes: "", results: [] as PGxResult[] });
   const [resultDraft, setResultDraft] = useState<PGxResult>({ gene: "CYP2D6", diplotype: "*1/*4", phenotype: "Intermediate Metabolizer" });
 
-  useEffect(() => {
-    const existing = loadPgxPanels();
-    if (existing.length > 0) {
-      setPanels(existing);
-      return;
+  // Panels used to be seeded here with invented genetic results for invented
+  // patients — an HLA-B*5701 status and a CYP2C19 poor-metabolizer phenotype
+  // attributed to "Emily Johnson" and "Michael Chen" on first load. Those are
+  // the findings that decide whether a drug is safe to prescribe, and no
+  // application should be inventing them. Nothing is seeded now.
+  const userId = user?.id;
+  const load = useCallback(async () => {
+    if (!userId) return;
+    setLoading(true);
+    // Anything left in the old browser store is moved across before the read,
+    // so a clinician who had entered panels does not find them gone.
+    const imported = await importLegacyPgxPanels(userId);
+    if (imported > 0) {
+      toast.success(`Moved ${imported} panel${imported === 1 ? "" : "s"} from this browser into the record`);
     }
-    const seed: PGxPanel[] = [
-      { id: "pgx1", patientName: "Emily Johnson", lab: "OneOme RightMed", reportedAt: new Date(Date.now() - 30 * 86400e3).toISOString(), results: [
-        { gene: "CYP2D6", diplotype: "*1/*4", phenotype: "Intermediate Metabolizer" },
-        { gene: "CYP2C19", diplotype: "*2/*2", phenotype: "Poor Metabolizer" },
-        { gene: "SLCO1B1", diplotype: "*1/*5", phenotype: "Intermediate Metabolizer" },
-      ], notes: "Counseled on clopidogrel alternatives." },
-      { id: "pgx2", patientName: "Michael Chen", lab: "Genomind", reportedAt: new Date(Date.now() - 90 * 86400e3).toISOString(), results: [
-        { gene: "CYP2D6", diplotype: "*1xN/*1", phenotype: "Ultrarapid Metabolizer" },
-        { gene: "HLA-B*5701", diplotype: "Negative", phenotype: "Negative" },
-      ] },
-    ];
-    setPanels(seed);
-    savePgxPanels(seed);
-  }, []);
+    const { panels: loaded, error } = await fetchPgxPanels();
+    if (error) toast.error("Could not load PGx panels");
+    setPanels(loaded);
+    setLoadFailed(Boolean(error));
+    setLoading(false);
+  }, [userId]);
 
-  const persist = (next: PGxPanel[]) => { setPanels(next); savePgxPanels(next); };
+  useEffect(() => { void load(); }, [load]);
+
 
   const addResult = () => setForm(f => ({ ...f, results: [...f.results, resultDraft] }));
-  const submit = () => {
+  const submit = async () => {
+    if (!userId) { toast.error("Sign in to save a panel"); return; }
     if (!form.patientName || form.results.length === 0) { toast.error("Patient and at least one result required"); return; }
-    const p: PGxPanel = { id: `pgx-${Date.now()}`, patientName: form.patientName, lab: form.lab, reportedAt: new Date().toISOString(), results: form.results, notes: form.notes };
-    persist([p, ...panels]);
+
+    setSaving(true);
+    const { error } = await insertPgxPanel(
+      {
+        patientName: form.patientName,
+        lab: form.lab,
+        reportedAt: new Date().toISOString(),
+        results: form.results,
+        notes: form.notes,
+      },
+      userId,
+    );
+    if (error) {
+      // The form is left populated: the results were typed off a lab report and
+      // re-entering them by hand is where transcription errors come from.
+      setSaving(false);
+      toast.error(error.message || "Could not save the panel");
+      return;
+    }
+
     setForm({ patientName: "", lab: "Lab Genomics", notes: "", results: [] });
     setShowForm(false);
-    toast.success("PGx panel imported");
+    setSaving(false);
+    toast.success("PGx panel saved");
+    await load();
   };
 
   const selectedPanel = panels.find(p => p.id === selected);
@@ -105,7 +132,7 @@ export function PharmacogenomicsView() {
               )}
             </div>
             <Textarea value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} placeholder="Clinical notes" />
-            <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setShowForm(false)}>Cancel</Button><Button onClick={submit}>Save Panel</Button></div>
+            <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setShowForm(false)}>Cancel</Button><Button onClick={submit} disabled={saving}>{saving ? "Saving…" : "Save Panel"}</Button></div>
           </CardContent>
         </Card>
       )}
@@ -114,6 +141,13 @@ export function PharmacogenomicsView() {
         <Card className="lg:col-span-1">
           <CardHeader><CardTitle className="text-base">Patient Panels</CardTitle></CardHeader>
           <CardContent className="space-y-2">
+            {loading && <p className="text-sm text-muted-foreground">Loading panels…</p>}
+            {!loading && loadFailed && (
+              <p className="text-sm text-destructive">Could not load panels. This list is not a record of what is on file.</p>
+            )}
+            {!loading && !loadFailed && panels.length === 0 && (
+              <p className="text-sm text-muted-foreground">No panels on file. Import one to enable gene-drug screening.</p>
+            )}
             {panels.map(p => (
               <div key={p.id} onClick={() => setSelected(p.id)} className={`p-3 rounded-lg border cursor-pointer transition ${selected === p.id ? "border-primary bg-primary/5" : "border-border hover:bg-accent/30"}`}>
                 <p className="font-medium text-sm">{p.patientName}</p>
