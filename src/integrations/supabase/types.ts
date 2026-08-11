@@ -3254,6 +3254,7 @@ export type Database = {
           identity_verified: boolean
           identity_verified_at: string | null
           license_number: string | null
+          session_timeout_minutes: number | null
           specialty: string | null
           two_factor_enabled: boolean | null
           two_factor_secret: string | null
@@ -3270,6 +3271,7 @@ export type Database = {
           identity_verified?: boolean
           identity_verified_at?: string | null
           license_number?: string | null
+          session_timeout_minutes?: number | null
           specialty?: string | null
           two_factor_enabled?: boolean | null
           two_factor_secret?: string | null
@@ -3286,6 +3288,7 @@ export type Database = {
           identity_verified?: boolean
           identity_verified_at?: string | null
           license_number?: string | null
+          session_timeout_minutes?: number | null
           specialty?: string | null
           two_factor_enabled?: boolean | null
           two_factor_secret?: string | null
