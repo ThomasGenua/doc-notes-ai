@@ -29,7 +29,15 @@ export interface PGxResult {
 
 export interface PGxPanel {
   id: string;
-  patientName: string;
+  /**
+   * Foreign key into patients(id). Panels used to be keyed by free-text
+   * patientName and matched with a lowercased string compare, so two patients
+   * whose names normalised alike shared genotype-driven prescribing alerts —
+   * one patient's DPYD Poor Metabolizer status could raise or suppress a
+   * fluorouracil warning on another patient's prescription. Only an id match
+   * is safe here.
+   */
+  patientId: string;
   lab: string;
   reportedAt: string;
   results: PGxResult[];
@@ -77,30 +85,60 @@ export const PGX_RULES: PGxRule[] = [
   { gene: "HLA-B*5701", drug: "abacavir", phenotype: "Positive", severity: "high", recommendation: "Avoid abacavir — risk of fatal hypersensitivity reaction.", source: "CPIC" },
 ];
 
-export const PGX_STORAGE_KEY = "ehr_pgx_panels_v1";
-
-export function loadPgxPanels(): PGxPanel[] {
-  try {
-    const v = localStorage.getItem(PGX_STORAGE_KEY);
-    return v ? (JSON.parse(v) as PGxPanel[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function savePgxPanels(panels: PGxPanel[]) {
-  localStorage.setItem(PGX_STORAGE_KEY, JSON.stringify(panels));
-}
+// Panels were previously held in localStorage under 'ehr_pgx_panels_v1' and
+// read back through loadPgxPanels/savePgxPanels. Genetic results sitting
+// unencrypted in a browser profile are outside RLS and outside the
+// audit_phi_change trigger, and they survive sign-out on a shared workstation.
+// They now live in public.pgx_panels; the components query Supabase directly.
 
 const norm = (s: string) => s.trim().toLowerCase();
 
+/**
+ * Shape of a public.pgx_panels row, as returned by PostgREST. lab and
+ * reported_at are nullable in the table, so callers coalesce them here rather
+ * than widening PGxPanel for every consumer.
+ */
+export interface PGxPanelRow {
+  id: string;
+  patient_id: string;
+  lab: string | null;
+  reported_at: string | null;
+  results: PGxResult[] | null;
+  notes: string | null;
+  created_at?: string | null;
+}
+
+export function mapPgxPanelRow(row: PGxPanelRow): PGxPanel {
+  return {
+    id: row.id,
+    patientId: row.patient_id,
+    lab: row.lab || "Unspecified lab",
+    reportedAt: row.reported_at || row.created_at || "",
+    results: Array.isArray(row.results) ? row.results : [],
+    notes: row.notes ?? undefined,
+  };
+}
+
+/**
+ * Pick the panel that belongs to a patient, matching on the patients(id)
+ * foreign key. Exact id equality only — the previous name-based match was the
+ * source of cross-patient genotype alerts. Most recently reported panel wins
+ * when a patient has more than one on file.
+ */
 export function findPanelForPatient(
   panels: PGxPanel[],
-  patientName: string | undefined | null
+  patientId: string | undefined | null
 ): PGxPanel | undefined {
-  if (!patientName) return undefined;
-  const target = norm(patientName);
-  return panels.find((p) => norm(p.patientName) === target);
+  if (!patientId) return undefined;
+  const target = norm(patientId);
+  return panels
+    .filter((p) => norm(p.patientId) === target)
+    .sort((a, b) => reportedTime(b) - reportedTime(a))[0];
+}
+
+function reportedTime(p: PGxPanel): number {
+  const t = new Date(p.reportedAt).getTime();
+  return Number.isNaN(t) ? 0 : t;
 }
 
 /**

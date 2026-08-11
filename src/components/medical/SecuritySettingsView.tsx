@@ -39,6 +39,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useLoginHistory } from "@/hooks/useLoginHistory";
 import { useTwoFactorAuth } from "@/hooks/useTwoFactorAuth";
 import { IDLE_TIMEOUT_MINUTES, IDLE_WARNING_MINUTES } from "@/hooks/useSessionTimeout";
+import { clearLocalPhiCaches } from "@/lib/localPhi";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -185,6 +186,11 @@ export function SecuritySettingsView() {
         return;
       }
       void logEvent('logout');
+      // This path calls supabase.auth.signOut() directly rather than going
+      // through useAuth's signOut, so it has to clear the browser-local PHI
+      // caches itself. Signing out everywhere and leaving the search history
+      // behind would be a strange place to stop.
+      clearLocalPhiCaches();
       toast.success('Signed out on all devices');
       navigate('/auth');
     } finally {

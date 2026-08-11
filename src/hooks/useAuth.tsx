@@ -2,6 +2,7 @@ import { useState, useEffect, createContext, useContext, ReactNode } from 'react
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { DEMO_USER } from '@/hooks/useDemoMode';
+import { clearLocalPhiCaches } from '@/lib/localPhi';
 
 const isDemoModeActive = () => {
   if (typeof window === 'undefined') return false;
@@ -83,6 +84,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Demo mode injects a synthetic user, so it must be cleared too or the
     // app keeps treating the visitor as signed in after logout.
     try { localStorage.removeItem('demo_mode'); } catch { /* ignore */ }
+    // Signing out on a shared clinic workstation previously left the departing
+    // physician's search history — which is patient names — for whoever signed
+    // in next. None of these keys are user-scoped, so the next account simply
+    // read the previous one's.
+    clearLocalPhiCaches();
     try {
       await supabase.auth.signOut();
     } catch {

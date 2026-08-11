@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
-import { Dna, AlertTriangle, CheckCircle2, ShieldCheck } from "lucide-react";
+import { Dna, AlertTriangle, CheckCircle2, ShieldCheck, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
 import {
   checkPgxForMedication,
   findPanelForPatient,
-  loadPgxPanels,
+  mapPgxPanelRow,
   rankSeverity,
   type PGxPanel,
+  type PGxPanelRow,
   type PGxRule,
-  PGX_STORAGE_KEY,
 } from "@/utils/pgxRules";
 import type { Patient } from "@/types/medical";
 
@@ -19,27 +21,61 @@ interface Props {
   onFlagsChange?: (rules: PGxRule[]) => void;
 }
 
+type FetchStatus = "loading" | "ready" | "error";
+
 /**
  * Pharmacogenomics decision-support panel for the prescribing workflow.
- * Looks up the patient's most recent PGx panel from local storage and surfaces
- * CPIC-aligned recommendations for the medication being prescribed.
+ * Looks up the patient's most recent PGx panel from public.pgx_panels by
+ * patients(id) and surfaces CPIC-aligned recommendations for the medication
+ * being prescribed. Panels previously came from localStorage and were matched
+ * to the patient by their typed name, which put unencrypted genetic results
+ * outside RLS and the audit trail, and meant two similarly named patients
+ * could share genotype-driven prescribing alerts.
  */
 export function PgxAlertPanel({ patient, medicationName, onFlagsChange }: Props) {
-  const [panels, setPanels] = useState<PGxPanel[]>(() => loadPgxPanels());
+  const { user } = useAuth();
+  const [panel, setPanel] = useState<PGxPanel | undefined>(undefined);
+  const [status, setStatus] = useState<FetchStatus>("loading");
+  const patientId = patient?.id;
 
   useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === PGX_STORAGE_KEY) setPanels(loadPgxPanels());
+    let cancelled = false;
+    if (!user) return;
+    if (!patientId) {
+      setPanel(undefined);
+      setStatus("ready");
+      return;
+    }
+    setStatus("loading");
+    (async () => {
+      // pgx_panels is not in the generated Supabase types yet, so the query
+      // builder is cast the way other views here handle that.
+      const { data, error } = await (supabase as any)
+        .from("pgx_panels")
+        .select("*")
+        .eq("patient_id", patientId)
+        .order("reported_at", { ascending: false });
+      if (cancelled) return;
+      if (error) {
+        setPanel(undefined);
+        setStatus("error");
+        return;
+      }
+      const panels = ((data || []) as PGxPanelRow[]).map(mapPgxPanelRow);
+      setPanel(findPanelForPatient(panels, patientId));
+      setStatus("ready");
+    })();
+    return () => {
+      cancelled = true;
     };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
+  }, [patientId, user]);
 
-  const patientName = patient ? `${patient.firstName} ${patient.lastName}` : undefined;
-  const panel = useMemo(() => findPanelForPatient(panels, patientName), [panels, patientName]);
   const flags = useMemo(
-    () => checkPgxForMedication(panel, medicationName).sort((a, b) => rankSeverity(a.severity) - rankSeverity(b.severity)),
-    [panel, medicationName]
+    () =>
+      status === "ready"
+        ? checkPgxForMedication(panel, medicationName).sort((a, b) => rankSeverity(a.severity) - rankSeverity(b.severity))
+        : [],
+    [panel, medicationName, status]
   );
 
   useEffect(() => {
@@ -47,6 +83,32 @@ export function PgxAlertPanel({ patient, medicationName, onFlagsChange }: Props)
   }, [flags, onFlagsChange]);
 
   if (!medicationName) return null;
+
+  if (status === "loading") {
+    return (
+      <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3">
+        <Loader2 className="w-5 h-5 text-muted-foreground animate-spin" />
+        <div className="text-sm text-muted-foreground">Checking for a pharmacogenomic panel on file…</div>
+      </div>
+    );
+  }
+
+  // A failed lookup is not a clean result. Rendering the usual "no genetic
+  // risks found" wording here would read as a completed safety check that
+  // passed, so say plainly that the check did not run.
+  if (status === "error") {
+    return (
+      <div className="bg-warning/10 border border-warning/50 rounded-xl p-4 flex items-start gap-3">
+        <AlertTriangle className="w-5 h-5 text-warning mt-0.5" />
+        <div className="text-sm text-foreground">
+          <span className="font-medium">Pharmacogenomic check could not be completed.</span>{" "}
+          This patient's PGx panel could not be retrieved, so no gene–drug screening has been
+          performed for {medicationName}. This is not a negative result — check the panel manually
+          before prescribing.
+        </div>
+      </div>
+    );
+  }
 
   if (!panel) {
     return (
