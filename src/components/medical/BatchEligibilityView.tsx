@@ -34,7 +34,10 @@ interface PatientEligibility {
   appointmentType: string;
   payerName: string;
   memberId: string;
-  status: 'pending' | 'checking' | 'active' | 'inactive' | 'error';
+  // 'unknown' is distinct from 'inactive'. Collapsing the two told the front
+  // desk a patient had no coverage when the truth was that coverage could not
+  // be determined — a difference a patient gets billed over.
+  status: 'pending' | 'checking' | 'active' | 'inactive' | 'unknown' | 'error';
   planName?: string;
   copay?: number;
   deductibleRemaining?: number;
@@ -55,6 +58,9 @@ export function BatchEligibilityView() {
   });
   const [payerFilter, setPayerFilter] = useState<string>('all');
   const [payers, setPayers] = useState<string[]>([]);
+  // Set when any response comes back flagged as sample data, so the banner
+  // reflects what was actually returned rather than a build-time assumption.
+  const [sawSimulated, setSawSimulated] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -186,14 +192,21 @@ export function BatchEligibilityView() {
         });
 
         if (error) throw error;
+        if (data?.simulated) setSawSimulated(true);
+
+        const status =
+          data?.status === 'active' ? 'active' as const
+          : data?.status === 'inactive' ? 'inactive' as const
+          : 'unknown' as const;
 
         setEligibilityList(prev => prev.map(e => 
           e.id === item.id ? {
             ...e,
-            status: data.status === 'active' ? 'active' as const : 'inactive' as const,
+            status,
             planName: data.planName,
             copay: data.copay?.office,
             deductibleRemaining: data.deductible?.remaining,
+            errorMessage: status === 'unknown' ? data?.notice : undefined,
           } : e
         ));
 
@@ -253,6 +266,8 @@ export function BatchEligibilityView() {
         return <Badge className="bg-success"><CheckCircle2 className="w-3 h-3 mr-1" /> Active</Badge>;
       case 'inactive':
         return <Badge variant="destructive"><XCircle className="w-3 h-3 mr-1" /> Inactive</Badge>;
+      case 'unknown':
+        return <Badge variant="outline" className="text-warning"><AlertTriangle className="w-3 h-3 mr-1" /> Unknown</Badge>;
       case 'error':
         return <Badge variant="outline" className="text-destructive"><AlertTriangle className="w-3 h-3 mr-1" /> Error</Badge>;
       case 'checking':
@@ -291,6 +306,21 @@ export function BatchEligibilityView() {
           </Button>
         </div>
       </div>
+
+      {/* Shown only once a flagged response has come back, so it reflects what
+          the service actually returned rather than a guess made at build time.
+          These figures land on a worklist the front desk works from, and an
+          invented copay reaches a patient as a quoted amount. */}
+      {sawSimulated && (
+        <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+          <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-warning" />
+          <span>
+            <strong>Sample data — not payer responses.</strong> No clearinghouse is connected, so
+            plan names, copays and deductibles below are illustrative. Verify with the payer before
+            quoting or billing.
+          </span>
+        </div>
+      )}
 
       {/* Stats Cards */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
@@ -448,7 +478,7 @@ export function BatchEligibilityView() {
                   {filteredList.map(item => (
                     <TableRow 
                       key={item.id}
-                      className={item.status === 'inactive' ? 'bg-destructive/5' : undefined}
+                      className={item.status === 'inactive' ? 'bg-destructive/5' : item.status === 'unknown' ? 'bg-warning/5' : undefined}
                     >
                       <TableCell>
                         <Checkbox

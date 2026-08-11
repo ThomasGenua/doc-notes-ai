@@ -40,7 +40,10 @@ export function CCDAImportView() {
       sections,
       date: new Date().toLocaleString(),
     }]);
-    toast.success("Patient data imported (demo mode — data review only)");
+    // Previously "Patient data imported (demo mode — data review only)". The
+    // parenthetical was accurate and the headline was not, and a clinician
+    // skimming a toast reads the headline.
+    toast.success("Document parsed for review — nothing was written to the chart");
     setParsed(null);
     setRawXml("");
   };

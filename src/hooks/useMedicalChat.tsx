@@ -4,6 +4,12 @@ import { streamAi } from '@/lib/api/client';
 
 type Msg = { role: 'user' | 'assistant'; content: string };
 
+/** Optional, and explicitly chosen — see sendMessage. */
+export interface ChatPatientContext {
+  id: string;
+  name: string;
+}
+
 async function streamChat({
   history,
   message,
@@ -12,19 +18,33 @@ async function streamChat({
   onDone,
   onError,
 }: {
-  /** Prior turns only. The new message is sent separately — see below. */
+  /** Prior turns only. The new question is sent separately — see below. */
   history: Msg[];
   message: string;
-  patientContext?: { id: string } | null;
+  patientContext?: ChatPatientContext | null;
   onDelta: (deltaText: string) => void;
   onDone: () => void;
   onError: (error: string) => void;
 }) {
   try {
-    // The server composes the prompt as [system, ...messages, user], taking the
-    // new turn from `message` and the prior turns from `messages`. Sending the
-    // whole history in `messages` would repeat the latest question twice, and
-    // sending nothing in `message` fails the server's "nothing to send" check.
+    // Goes to the Express server rather than Supabase. This was the last chat
+    // path still addressing `${VITE_SUPABASE_URL}/functions/v1/medical-chat`
+    // directly, because `functions.invoke` buffers and this response is an
+    // event stream — so the shim that moved everything else could not carry it.
+    // streamAi is that missing piece: same base URL, same bearer token, same
+    // refresh-and-replay on 401 as every other call, and it hands back the raw
+    // Response so the SSE parsing below is unchanged.
+    //
+    // The bearer token is the clinician's session, not a shared key. That was
+    // already fixed once — sending the publishable key made getUser() resolve
+    // to nobody and chat answered 401 — and it stays fixed here for a second
+    // reason: the server records a PHI disclosure per turn, and a shared key
+    // cannot say who asked.
+    //
+    // The server composes the prompt as [system, ...messages, user], taking
+    // the new turn from `message` and prior turns from `messages`. Sending the
+    // whole history in `messages` would ask the question twice; sending
+    // nothing in `message` fails the server's "nothing to send" check.
     const { response: resp, error } = await streamAi('medical-chat', {
       message,
       messages: history,
@@ -32,6 +52,10 @@ async function streamChat({
     });
 
     if (error) {
+      if (error.status === 401) {
+        onError('Your session has expired. Sign in again to use the assistant.');
+        return;
+      }
       if (error.status === 429) {
         onError('Rate limit exceeded. Please wait a moment and try again.');
         return;
@@ -108,27 +132,20 @@ async function streamChat({
   }
 }
 
-export interface MedicalChatOptions {
-  /**
-   * The patient the conversation is about, when there is one.
-   *
-   * The server records a PHI disclosure for every chat turn, and this is what
-   * lets it name the patient. Deliberately not wired to the app's currently
-   * selected patient: the chat view is a general clinical assistant reached
-   * from its own tab, and a question about hypertension guidelines asked while
-   * some unrelated patient happens to be open is not a disclosure about that
-   * patient. Attributing it to them would put a false entry in their
-   * disclosure trail, which is worse than the honest null.
-   */
-  patientContext?: { id: string } | null;
-}
-
-export function useMedicalChat({ patientContext = null }: MedicalChatOptions = {}) {
+export function useMedicalChat() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const sendMessage = useCallback(async (input: string) => {
+  /**
+   * `patientContext` is passed only when the clinician has explicitly named a
+   * patient for the conversation. It is not inferred from whatever record
+   * happens to be open elsewhere: the disclosure this produces names a patient
+   * as having had their information sent to a third party, and attributing
+   * that to someone who was never discussed is worse than recording no patient
+   * at all.
+   */
+  const sendMessage = useCallback(async (input: string, patientContext?: ChatPatientContext | null) => {
     const userMsg: ChatMessage = {
       id: crypto.randomUUID(),
       role: 'user',
@@ -162,7 +179,7 @@ export function useMedicalChat({ patientContext = null }: MedicalChatOptions = {
         setIsLoading(false);
       },
     });
-  }, [messages, patientContext]);
+  }, [messages]);
 
   const clearMessages = useCallback(() => {
     setMessages([]);

@@ -12,7 +12,7 @@ audit trail does and does not capture, so nobody has to infer it from the code.
 table (`patients`, `patient_notes`, `prescriptions`, `lab_results`,
 `lab_orders`, `immunizations`, `patient_problems`, `vitals`, `appointments`,
 `portal_messages`, `behavioral_screenings`, `sdoh_screenings`,
-`patient_documents`, `patient_payments`). Because it lives in the database, it
+`patient_documents`, `patient_payments`, `pgx_panels`). Because it lives in the database, it
 records the write no matter how it arrived — the app UI, PostgREST called
 directly with a valid JWT, an edge function, or pg_cron.
 
@@ -98,6 +98,54 @@ Closing it requires one of:
    direct table access. Large refactor.
 
 Until one of those is done, treat the read record as best-effort.
+
+**Patient data held in the browser.** Several features store clinical records
+in `localStorage` rather than in the database: education assignments, letter
+drafts, saved searches, PDF export history, and search history — which in this
+app is mostly patient names. The full inventory, with what each store holds, is
+`src/lib/phiStorage.ts`.
+
+None of it is covered by anything else in this document. Those records produce
+no audit rows, are not confined by RLS, exist only in the browser that wrote
+them, and are lost when the cache is cleared. They are also readable from the
+developer console by anyone with access to the machine.
+
+`clearPhiBrowserStorage()` runs on sign-out, but it deliberately clears only
+part of this. The browser is the **sole custodian** of most of these records —
+there is no server copy — so purging them at sign-out would destroy clinical
+data outright. Losing a clinician's only record of a patient's HLA-B*5701
+status is a worse outcome than the exposure it prevents: the exposure requires
+someone with access to the machine, while the loss would happen every time
+anyone signs out.
+
+So the inventory is split, and `src/lib/phiStorage.ts` carries the reason for
+each entry:
+
+- **Purged at sign-out** — search history, PDF export history, and four stores
+  nothing writes any more: device registrations and their fabricated readings,
+  PROM responses (now `behavioral_screenings` rows), the care-gap campaign log
+  (outreach is `portal_messages` rows now, and the row is the record), and the
+  Direct messaging store, whose screen never transmitted anything. Each is
+  derived from, or a record about, data held elsewhere; losing it costs
+  convenience, not information.
+- **Superseded but not movable** — pharmacogenomic panels. New panels go to
+  `pgx_panels`, under RLS and the audit trigger above. The old
+  `ehr_pgx_panels_v1` key stays where it is and is **not** purged, because
+  neither option available is safe: purging destroys a clinician's only copy of
+  a genetic result, and importing automatically would have to match panels to
+  patients by typed name — the exact defect `pgx_panels` exists to remove, since
+  two patients whose names normalise alike would then share genotype-driven
+  prescribing alerts. Moving these needs a person to confirm each panel's
+  patient, which is a screen that does not exist yet.
+- **Retained, and still exposed** — education assignments, letter drafts, saved
+  searches. These survive sign-out and are readable from the developer console
+  on that machine.
+
+**The fix for the rest is the same move into Postgres**, where the triggers and
+RLS above already apply; each is a migration with real schema behind it, and a
+store may only leave the retained list once it has one. Until the others
+follow, treat those features as outside the audit trail entirely rather than as
+partially covered, and treat the retained set as PHI at rest on the workstation.
 
 **Actions taken with the service-role key.** `audit_logs_block_mutations()`
 permits `UPDATE`/`DELETE` for `service_role`, `supabase_admin`, and `postgres`.

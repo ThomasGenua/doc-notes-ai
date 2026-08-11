@@ -21,6 +21,9 @@ interface KPIs {
 export function RevenueDashboardView() {
   const [period, setPeriod] = useState<"30" | "90" | "180" | "365">("90");
   const [kpis, setKpis] = useState<KPIs | null>(null);
+  // Distinguishes "nothing billed yet" from "everything is zero", so an
+  // onboarding practice is told why the dashboard is empty.
+  const [hasClaims, setHasClaims] = useState(true);
   const [arAging, setArAging] = useState<Array<{ bucket: string; amount: number }>>([]);
   const [trends, setTrends] = useState<Array<{ month: string; charges: number; payments: number }>>([]);
   const [denialReasons, setDenialReasons] = useState<Array<{ reason: string; count: number }>>([]);
@@ -49,10 +52,16 @@ export function RevenueDashboardView() {
       // No mock fallback. This used to substitute invented financials
       // (`$184,320` A/R, 94.2% net collection, 8.4% denial rate) whenever the
       // claims query came back empty — which is every account on day one, and
-      // every account that never files a claim. It also masked the two wrong
-      // column names above: `total_charge` and `payment_amount` do not exist on
-      // these tables, so with real claims every figure here computed to zero
-      // and the fixtures were the only thing that ever looked plausible.
+      // every account that never files a claim. An empty claims table is
+      // precisely the state of a newly onboarded practice, so the people most
+      // likely to see those figures were the ones with no way to know they
+      // were invented.
+      //
+      // The fallback also masked the two wrong column names above:
+      // `total_charge` and `payment_amount` do not exist on these tables, so
+      // with real claims every figure computed to zero and the fixtures were
+      // the only thing that ever looked plausible. Sample data belongs in demo
+      // mode, where it is labelled.
       const k: KPIs = {
         totalAR,
         daysInAR: totalCharges > 0 ? Math.round((totalAR / (totalCharges / days)) * 10) / 10 : 0,
@@ -105,7 +114,10 @@ export function RevenueDashboardView() {
         reasons[r] = (reasons[r] || 0) + 1;
       });
       setDenialReasons(
-        Object.entries(reasons).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([reason, count]) => ({ reason, count })));
+        Object.entries(reasons).sort((a, b) => b[1] - a[1]).slice(0, 5)
+          .map(([reason, count]) => ({ reason, count })),
+      );
+      setHasClaims(claimsArr.length > 0);
     };
     load();
   }, [period]);
@@ -117,6 +129,15 @@ export function RevenueDashboardView() {
 
   return (
     <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">
+      {!hasClaims && (
+        <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm">
+          <DollarSign className="w-4 h-4 mt-0.5 flex-shrink-0 text-muted-foreground" />
+          <span>
+            No claims in this period, so every figure below is zero. Nothing is being withheld —
+            this dashboard reports only what has actually been billed.
+          </span>
+        </div>
+      )}
       <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2"><DollarSign className="w-6 h-6 text-primary" /> Revenue Dashboard</h1>

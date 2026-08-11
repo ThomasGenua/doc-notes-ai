@@ -183,6 +183,15 @@ const POLICIES: Record<string, TablePolicy> = {
     insert: or(ownedByPhysician, isOwnPortalRecord),
     update: or(ownedByPhysician, isOwnPortalRecord),
   },
+  // Read-only through the API. Care gap outreach checks which of the selected
+  // patients can actually receive a portal message before it writes any, and
+  // that check reaches the accounts of the reading physician's own patients —
+  // hence viaPatientOwnership rather than a column on this table. Provisioning
+  // and deactivation are not exposed here: no write scope exists, so the
+  // registry refuses them outright.
+  patient_portal_accounts: {
+    select: or(viaPatientOwnership, isOwnPortalRecord),
+  },
   patient_payments: {
     select: or(viaPatientOwnership, isOwnPortalRecord),
     insert: or(viaPatientOwnership, isOwnPortalRecord),

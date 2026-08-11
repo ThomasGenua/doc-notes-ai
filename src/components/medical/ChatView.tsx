@@ -2,16 +2,24 @@ import { useState, useRef, useEffect } from "react";
 import { Send, Sparkles, User, Bot, Loader2, Mic, MicOff, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { ChatMessage } from "@/types/medical";
+import { ChatMessage, Patient } from "@/types/medical";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
+import type { ChatPatientContext } from "@/hooks/useMedicalChat";
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
 interface ChatViewProps {
   messages: ChatMessage[];
-  onSendMessage: (message: string) => void;
+  onSendMessage: (message: string, patientContext?: ChatPatientContext | null) => void;
   isLoading: boolean;
   error?: string | null;
+  patients?: Patient[];
 }
+
+/** Sentinel for the Select, which cannot hold an empty string value. */
+const NO_PATIENT = "__none__";
 
 const quickPrompts = [
   "Differential diagnosis for chest pain",
@@ -20,8 +28,12 @@ const quickPrompts = [
   "Lab result interpretation",
 ];
 
-export function ChatView({ messages, onSendMessage, isLoading, error }: ChatViewProps) {
+export function ChatView({ messages, onSendMessage, isLoading, error, patients = [] }: ChatViewProps) {
   const [input, setInput] = useState("");
+  // Defaults to none, and is never inferred from a record open elsewhere in
+  // the app. Naming a patient here records a disclosure of their information
+  // to a third party, so it has to be a choice the clinician made.
+  const [patientId, setPatientId] = useState<string>(NO_PATIENT);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const { isListening, fullTranscript, isSupported, toggleListening, clearTranscript } = useVoiceDictation();
 
@@ -39,7 +51,11 @@ export function ChatView({ messages, onSendMessage, isLoading, error }: ChatView
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (input.trim() && !isLoading) {
-      onSendMessage(input.trim());
+      const patient = patients.find(p => p.id === patientId);
+      onSendMessage(
+        input.trim(),
+        patient ? { id: patient.id, name: `${patient.firstName} ${patient.lastName}` } : null,
+      );
       setInput("");
     }
   };
@@ -108,6 +124,29 @@ export function ChatView({ messages, onSendMessage, isLoading, error }: ChatView
       </div>
 
       <div className="border-t border-border bg-card p-4">
+        {/* Chart content pasted into this box is transmitted to a third-party
+            model. Naming the patient it concerns is what lets that disclosure
+            be recorded against them; leaving it unset records the disclosure
+            with no patient rather than guessing at one. */}
+        {patients.length > 0 && (
+          <div className="max-w-4xl mx-auto mb-3 flex items-center gap-2 flex-wrap">
+            <label className="text-xs text-muted-foreground">About patient</label>
+            <Select value={patientId} onValueChange={setPatientId}>
+              <SelectTrigger className="w-64 h-8 text-xs">
+                <SelectValue placeholder="Not about a specific patient" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NO_PATIENT}>Not about a specific patient</SelectItem>
+                {patients.map(p => (
+                  <SelectItem key={p.id} value={p.id}>{p.firstName} {p.lastName}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <span className="text-xs text-muted-foreground">
+              Recorded in the disclosure log when set.
+            </span>
+          </div>
+        )}
         <form onSubmit={handleSubmit} className="flex gap-3 items-end max-w-4xl mx-auto">
           <div className="flex-1 relative">
             <Textarea ref={null} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={handleKeyDown} placeholder="Ask a clinical question..." className="min-h-[52px] max-h-32 resize-none pr-4 bg-background border-border focus:border-primary" rows={1} />

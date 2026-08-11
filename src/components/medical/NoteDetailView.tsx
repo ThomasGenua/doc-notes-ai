@@ -455,6 +455,9 @@ ${formData.notes}`
       const blob = await audioResponse.blob();
 
       const { data, error } = await transcribeAudio(blob, 'recording.wav', note.patientId);
+      // See useVoiceDictation: transcription requires a real user, and
+      // transcribeAudio has already tried a refresh by the time a 401 gets here.
+      if (error?.status === 401) throw new Error('Your session has expired. Sign in again.');
       if (error) throw new Error(error.message);
       if (!data?.text?.trim()) throw new Error('The recording produced no text');
 

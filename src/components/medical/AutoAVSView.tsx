@@ -150,7 +150,9 @@ export function AutoAVSView() {
       date: format(new Date(), "MM/dd/yyyy HH:mm"),
       content: avsContent,
     }]);
-    toast.success("AVS saved to history");
+    // The list is component state and is gone on navigation, so this does
+    // not claim to have saved anything durable.
+    toast.success("Added to this session's list — print or copy it to keep it");
   };
 
   return (

@@ -8,6 +8,7 @@ import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { useMedicalChat } from "@/hooks/useMedicalChat";
 import { useSessionTimeout } from "@/hooks/useSessionTimeout";
+import { useSecurityPreferences } from "@/hooks/useSecurityPreferences";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { supabase } from "@/integrations/supabase/client";
 import { Loader2, AlertTriangle, LogIn } from "lucide-react";
@@ -168,8 +169,12 @@ export default function Index() {
   const { isDemoMode, exitDemoMode } = useDemoMode();
   const { logAction } = useAuditLog();
   const { messages, isLoading, error, sendMessage, clearMessages } = useMedicalChat();
+  // Read from the clinician's profile rather than fixed at 30. The control in
+  // Security Settings previously wrote nowhere and this value ignored it, so a
+  // shortened timeout on a shared workstation never took effect.
+  const { sessionTimeoutMinutes } = useSecurityPreferences();
   const { showWarning, remainingSeconds, extendSession, logout } = useSessionTimeout({
-    timeoutMinutes: 30,
+    timeoutMinutes: sessionTimeoutMinutes,
     warningMinutes: 2,
   });
   const [currentView, setCurrentView] = useState<ViewType>("dashboard");
@@ -550,7 +555,7 @@ export default function Index() {
             />
           )}
           {currentView === "chat" && (
-            <ChatView messages={messages} onSendMessage={sendMessage} isLoading={isLoading} error={error} />
+            <ChatView messages={messages} onSendMessage={sendMessage} isLoading={isLoading} error={error} patients={patients} />
           )}
           {currentView === "appointments" && (
             <AppointmentsListView onNewAppointment={handleNewAppointment} onSelectAppointment={handleSelectAppointment} />
@@ -714,7 +719,7 @@ export default function Index() {
           {currentView === "care-gap-outreach" && <CareGapOutreachView />}
           {currentView === "education-assignments" && <EducationAssignmentsView />}
           {currentView === "vaccine-lots" && <VaccineLotTrackerView />}
-          {currentView === "direct-messaging" && <DirectMessagingInboxView />}
+          {currentView === "direct-messaging" && <DirectMessagingInboxView onNavigate={setCurrentView} />}
           {currentView === "device-integrations" && <DeviceIntegrationsView />}
           {currentView === "pharmacogenomics" && <PharmacogenomicsView />}
           {currentView === "revenue-dashboard" && <RevenueDashboardView />}

@@ -1,0 +1,141 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+
+/**
+ * These tests used to mock supabase.auth.getSession and the global fetch,
+ * because the hook built its own request to
+ * `${VITE_SUPABASE_URL}/functions/v1/medical-chat`. It no longer does: chat
+ * goes through streamAi in the API client, alongside every other call.
+ *
+ * That moves one assertion out of this file. "Authenticates as the clinician
+ * rather than a shared key" was a property of the hand-rolled fetch, and the
+ * bug it guarded — sending the publishable key, so the function resolved to
+ * nobody and answered 401 — is no longer reachable from here, because the hook
+ * does not construct a request or choose a credential. What remains testable
+ * here, and what actually broke twice, is the hook's own share: which fields go
+ * in the body, and whether a failure is reported in terms the clinician can act
+ * on.
+ */
+const streamAi = vi.fn();
+vi.mock('@/lib/api/client', () => ({
+  streamAi: (...args: unknown[]) => streamAi(...args),
+}));
+
+const { useMedicalChat } = await import('./useMedicalChat');
+
+/** A response whose body streams a single SSE delta and closes. */
+function sseResponse(text: string) {
+  const chunks = [
+    `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n`,
+    'data: [DONE]\n',
+  ];
+  return {
+    response: {
+      body: {
+        getReader: () => {
+          let i = 0;
+          return {
+            read: async () =>
+              i < chunks.length
+                ? { done: false, value: new TextEncoder().encode(chunks[i++]) }
+                : { done: true, value: undefined },
+          };
+        },
+      },
+    },
+    error: null,
+  };
+}
+
+beforeEach(() => {
+  streamAi.mockReset();
+  streamAi.mockResolvedValue(sseResponse('Answer.'));
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+/** The body the hook handed to streamAi on its first call. */
+const sentBody = () => streamAi.mock.calls[0][1];
+
+describe('useMedicalChat', () => {
+  it('goes through the API client rather than building its own request', async () => {
+    // The regression guard that replaces the publishable-key test: what made
+    // that bug possible was this hook owning its own fetch and its own
+    // credential. It calls the shared client now, and should keep doing so.
+    const { result } = renderHook(() => useMedicalChat());
+    await act(async () => { await result.current.sendMessage('hello'); });
+
+    expect(streamAi).toHaveBeenCalledWith('medical-chat', expect.any(Object));
+  });
+
+  it('sends the new question once, separately from the history', async () => {
+    // The server composes [system, ...messages, user] and takes the new turn
+    // from `message`. Putting the whole history in `messages` would ask the
+    // question twice — the model would see it, and so would the disclosure.
+    const { result } = renderHook(() => useMedicalChat());
+    await act(async () => { await result.current.sendMessage('first'); });
+    await act(async () => { await result.current.sendMessage('second'); });
+
+    const second = streamAi.mock.calls[1][1] as { message: string; messages: unknown[] };
+    expect(second.message).toBe('second');
+    expect(second.messages).toEqual([
+      { role: 'user', content: 'first' },
+      { role: 'assistant', content: 'Answer.' },
+    ]);
+  });
+
+  it('says the session expired rather than blaming the connection', async () => {
+    // Previously a 401 fell through to "Failed to connect to AI service",
+    // which sent the clinician looking at their network.
+    streamAi.mockResolvedValue({ response: null, error: { message: 'Unauthorized', status: 401 } });
+    const { result } = renderHook(() => useMedicalChat());
+
+    await act(async () => { await result.current.sendMessage('hello'); });
+
+    expect(result.current.error).toMatch(/session has expired/i);
+  });
+
+  it('distinguishes rate limiting and exhausted credits', async () => {
+    streamAi.mockResolvedValue({ response: null, error: { message: 'nope', status: 429 } });
+    const { result } = renderHook(() => useMedicalChat());
+    await act(async () => { await result.current.sendMessage('hello'); });
+    expect(result.current.error).toMatch(/rate limit/i);
+
+    streamAi.mockResolvedValue({ response: null, error: { message: 'nope', status: 402 } });
+    await act(async () => { await result.current.sendMessage('hello'); });
+    expect(result.current.error).toMatch(/credits/i);
+  });
+
+  it('sends no patient unless one was named', async () => {
+    // A disclosure records that a patient's information went to a third party.
+    // Attributing that to someone who was never discussed is worse than
+    // recording no patient at all.
+    const { result } = renderHook(() => useMedicalChat());
+    await act(async () => { await result.current.sendMessage('general question'); });
+
+    expect((sentBody() as { patientContext?: unknown }).patientContext ?? null).toBeNull();
+  });
+
+  it('forwards the patient when the clinician names one', async () => {
+    const { result } = renderHook(() => useMedicalChat());
+    await act(async () => {
+      await result.current.sendMessage('about this patient', { id: 'pat-1', name: 'A Patient' });
+    });
+
+    expect((sentBody() as { patientContext?: unknown }).patientContext).toEqual({
+      id: 'pat-1',
+      name: 'A Patient',
+    });
+  });
+
+  it('streams the assistant reply into the transcript', async () => {
+    const { result } = renderHook(() => useMedicalChat());
+    await act(async () => { await result.current.sendMessage('hello'); });
+
+    expect(result.current.messages.map(m => m.role)).toEqual(['user', 'assistant']);
+    expect(result.current.messages[1].content).toBe('Answer.');
+  });
+});

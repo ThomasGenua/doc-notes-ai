@@ -6,8 +6,8 @@ import { useState, useEffect, createContext, useContext, ReactNode } from 'react
 // will now fail to compile here instead of reading undefined at runtime.
 import type { Session, SessionUser } from '@/lib/api/client';
 import { supabase } from '@/integrations/supabase/client';
+import { clearPhiBrowserStorage } from '@/lib/phiStorage';
 import { DEMO_USER } from '@/hooks/useDemoMode';
-import { clearLocalPhiCaches } from '@/lib/localPhi';
 
 const isDemoModeActive = () => {
   if (typeof window === 'undefined') return false;
@@ -94,11 +94,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Demo mode injects a synthetic user, so it must be cleared too or the
     // app keeps treating the visitor as signed in after logout.
     try { localStorage.removeItem('demo_mode'); } catch { /* ignore */ }
-    // Signing out on a shared clinic workstation previously left the departing
-    // physician's search history — which is patient names — for whoever signed
-    // in next. None of these keys are user-scoped, so the next account simply
-    // read the previous one's.
-    clearLocalPhiCaches();
+
+    // Several features keep clinical records in localStorage, and those
+    // outlive the session unless something removes them. On a shared clinic
+    // workstation that means the next person to sit down can read the previous
+    // clinician's patients — search history is patient names — out of the
+    // developer console. Cleared before the network call so a failing sign-out
+    // cannot skip it.
+    //
+    // Deliberately partial: `clearPhiBrowserStorage` purges only the stores
+    // that have a copy elsewhere. See src/lib/phiStorage.ts.
+    clearPhiBrowserStorage();
+
     try {
       await supabase.auth.signOut();
     } catch {

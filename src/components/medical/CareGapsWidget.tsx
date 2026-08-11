@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -13,20 +13,7 @@ import {
   ChevronRight
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
-import { format, differenceInYears, differenceInDays, subMonths, subYears } from "date-fns";
-
-interface CareGap {
-  id: string;
-  patientId: string;
-  patientName: string;
-  gapType: string;
-  description: string;
-  dueDate?: Date;
-  lastCompleted?: Date;
-  priority: 'low' | 'medium' | 'high';
-  status: 'open' | 'scheduled' | 'completed';
-}
+import { fetchCareGaps, type CareGap } from "@/lib/careGaps";
 
 interface CareGapsWidgetProps {
   onNavigate?: (view: string, patientId?: string) => void;
@@ -37,147 +24,25 @@ export function CareGapsWidget({ onNavigate, compact = false }: CareGapsWidgetPr
   const { user } = useAuth();
   const [careGaps, setCareGaps] = useState<CareGap[]>([]);
   const [loading, setLoading] = useState(true);
+  // A failed read used to leave the list empty, which this screen renders as
+  // "All patients are up to date on preventive care" — a clinical all-clear
+  // asserted from having read nothing.
+  const [failed, setFailed] = useState(false);
 
-  useEffect(() => {
-    if (user) {
-      analyzeCareGaps();
-    }
-  }, [user]);
-
-  const analyzeCareGaps = async () => {
-    if (!user) return;
+  // Keyed on the id rather than the user object: `useAuth` hands back a new
+  // object on every render, so depending on it re-runs the whole panel scan in
+  // a loop.
+  const userId = user?.id;
+  const analyzeCareGaps = useCallback(async () => {
+    if (!userId) return;
     setLoading(true);
+    const { gaps, error } = await fetchCareGaps(userId);
+    setCareGaps(gaps);
+    setFailed(Boolean(error));
+    setLoading(false);
+  }, [userId]);
 
-    try {
-      // Fetch all patients
-      const { data: patients } = await supabase
-        .from('patients')
-        .select('*')
-        .eq('physician_id', user.id);
-
-      if (!patients) return;
-
-      // Fetch recent immunizations
-      const { data: immunizations } = await supabase
-        .from('immunizations')
-        .select('*')
-        .eq('physician_id', user.id)
-        .gte('administered_date', subYears(new Date(), 2).toISOString());
-
-      // Fetch recent vitals
-      const { data: vitals } = await supabase
-        .from('vitals')
-        .select('*')
-        .eq('physician_id', user.id)
-        .gte('recorded_at', subYears(new Date(), 1).toISOString());
-
-      // Fetch recent appointments (for annual physicals)
-      const { data: appointments } = await supabase
-        .from('appointments')
-        .select('*')
-        .eq('physician_id', user.id)
-        .eq('appointment_type', 'annual-physical')
-        .eq('status', 'completed')
-        .gte('scheduled_at', subYears(new Date(), 1).toISOString());
-
-      const gaps: CareGap[] = [];
-
-      patients.forEach(patient => {
-        const patientName = `${patient.first_name} ${patient.last_name}`;
-        const age = patient.date_of_birth 
-          ? differenceInYears(new Date(), new Date(patient.date_of_birth))
-          : null;
-
-        // Check for flu vaccine (annual)
-        const hasFluVaccine = immunizations?.some(
-          i => i.patient_id === patient.id && 
-               i.vaccine_name.toLowerCase().includes('flu') &&
-               differenceInDays(new Date(), new Date(i.administered_date)) < 365
-        );
-
-        if (!hasFluVaccine) {
-          gaps.push({
-            id: `flu-${patient.id}`,
-            patientId: patient.id,
-            patientName,
-            gapType: 'immunization',
-            description: 'Annual flu vaccine due',
-            priority: 'medium',
-            status: 'open'
-          });
-        }
-
-        // Check for annual physical
-        const hasAnnualPhysical = appointments?.some(
-          a => a.patient_id === patient.id
-        );
-
-        if (!hasAnnualPhysical && age && age >= 40) {
-          gaps.push({
-            id: `annual-${patient.id}`,
-            patientId: patient.id,
-            patientName,
-            gapType: 'wellness',
-            description: 'Annual wellness visit due',
-            priority: age >= 65 ? 'high' : 'medium',
-            status: 'open'
-          });
-        }
-
-        // Check for BP check (every 6 months for patients 40+)
-        if (age && age >= 40) {
-          const hasRecentBP = vitals?.some(
-            v => v.patient_id === patient.id && 
-                 v.blood_pressure_systolic &&
-                 differenceInDays(new Date(), new Date(v.recorded_at)) < 180
-          );
-
-          if (!hasRecentBP) {
-            gaps.push({
-              id: `bp-${patient.id}`,
-              patientId: patient.id,
-              patientName,
-              gapType: 'screening',
-              description: 'Blood pressure check overdue',
-              priority: 'medium',
-              status: 'open'
-            });
-          }
-        }
-
-        // Check for COVID vaccine
-        const hasCovidVaccine = immunizations?.some(
-          i => i.patient_id === patient.id && 
-               i.vaccine_name.toLowerCase().includes('covid') &&
-               differenceInDays(new Date(), new Date(i.administered_date)) < 365
-        );
-
-        if (!hasCovidVaccine) {
-          gaps.push({
-            id: `covid-${patient.id}`,
-            patientId: patient.id,
-            patientName,
-            gapType: 'immunization',
-            description: 'COVID-19 booster recommended',
-            priority: age && age >= 65 ? 'high' : 'low',
-            status: 'open'
-          });
-        }
-      });
-
-      // Sort by priority
-      gaps.sort((a, b) => {
-        const priorityOrder = { high: 0, medium: 1, low: 2 };
-        return priorityOrder[a.priority] - priorityOrder[b.priority];
-      });
-
-      setCareGaps(gaps);
-    } catch (error) {
-      console.error('Error analyzing care gaps:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+  useEffect(() => { void analyzeCareGaps(); }, [analyzeCareGaps]);
 
   const getGapIcon = (gapType: string) => {
     switch (gapType) {
@@ -215,6 +80,11 @@ export function CareGapsWidget({ onNavigate, compact = false }: CareGapsWidgetPr
         <CardContent>
           {loading ? (
             <p className="text-sm text-muted-foreground">Loading...</p>
+          ) : failed ? (
+            <div className="flex items-center gap-2 text-sm text-destructive">
+              <AlertTriangle className="w-4 h-4" />
+              Could not check
+            </div>
           ) : careGaps.length === 0 ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <CheckCircle className="w-4 h-4 text-success" />
@@ -308,6 +178,17 @@ export function CareGapsWidget({ onNavigate, compact = false }: CareGapsWidgetPr
 
       {loading ? (
         <div className="text-center py-8 text-muted-foreground">Loading...</div>
+      ) : failed ? (
+        <Card>
+          <CardContent className="flex flex-col items-center justify-center py-12">
+            <AlertTriangle className="w-12 h-12 text-destructive mb-4" />
+            <h3 className="font-semibold text-lg">Could not read your panel</h3>
+            <p className="text-muted-foreground text-center max-w-md">
+              No gaps were computed. This is not a statement that your patients are up to date.
+            </p>
+            <Button variant="outline" className="mt-4" onClick={() => void analyzeCareGaps()}>Retry</Button>
+          </CardContent>
+        </Card>
       ) : careGaps.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12">

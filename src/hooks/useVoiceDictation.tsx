@@ -283,6 +283,14 @@ export function useVoiceDictation({
           `recording-${i + 1}.wav`,
           patientId,
         );
+        // Transcription requires a real user — it records a PHI disclosure
+        // against them before the audio leaves. transcribeAudio already tries
+        // a token refresh once, so a 401 here means the session is genuinely
+        // gone, and saying so beats reporting it as a transcription failure.
+        if (error?.status === 401) {
+          setError('Your session has expired. Sign in again to transcribe this recording.');
+          return;
+        }
         if (error) {
           throw new Error(
             segments.length > 1
