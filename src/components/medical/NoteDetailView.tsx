@@ -454,6 +454,9 @@ ${formData.notes}`
       const blob = await audioResponse.blob();
 
       const { data: { session } } = await supabase.auth.getSession();
+      // See useVoiceDictation: the publishable key is not a user token and
+      // transcribe-audio requires one.
+      if (!session?.access_token) throw new Error('Your session has expired. Sign in again.');
       const form = new FormData();
       form.append('file', blob, 'recording.wav');
       const res = await fetch(
@@ -461,7 +464,7 @@ ${formData.notes}`
         {
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${session?.access_token ?? import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+            Authorization: `Bearer ${session.access_token}`,
             apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
           },
           body: form,
