@@ -27,25 +27,15 @@ export function PharmacogenomicsView() {
   const [form, setForm] = useState({ patientName: "", lab: "Lab Genomics", notes: "", results: [] as PGxResult[] });
   const [resultDraft, setResultDraft] = useState<PGxResult>({ gene: "CYP2D6", diplotype: "*1/*4", phenotype: "Intermediate Metabolizer" });
 
+  // On an empty store this used to seed two invented panels for named patients —
+  // a CYP2C19 *2/*2 "Poor Metabolizer" call for Emily Johnson noted as "Counseled
+  // on clopidogrel alternatives", and a CYP2D6 Ultrarapid call for Michael Chen.
+  // No genetic testing was ever run: the phenotypes were written in the browser,
+  // yet they fed the CPIC rules here and the prescribing safety panel, so a
+  // fabricated result could steer a real antiplatelet or opioid choice. Panels now
+  // appear only when a clinician imports one from an actual lab report.
   useEffect(() => {
-    const existing = loadPgxPanels();
-    if (existing.length > 0) {
-      setPanels(existing);
-      return;
-    }
-    const seed: PGxPanel[] = [
-      { id: "pgx1", patientName: "Emily Johnson", lab: "OneOme RightMed", reportedAt: new Date(Date.now() - 30 * 86400e3).toISOString(), results: [
-        { gene: "CYP2D6", diplotype: "*1/*4", phenotype: "Intermediate Metabolizer" },
-        { gene: "CYP2C19", diplotype: "*2/*2", phenotype: "Poor Metabolizer" },
-        { gene: "SLCO1B1", diplotype: "*1/*5", phenotype: "Intermediate Metabolizer" },
-      ], notes: "Counseled on clopidogrel alternatives." },
-      { id: "pgx2", patientName: "Michael Chen", lab: "Genomind", reportedAt: new Date(Date.now() - 90 * 86400e3).toISOString(), results: [
-        { gene: "CYP2D6", diplotype: "*1xN/*1", phenotype: "Ultrarapid Metabolizer" },
-        { gene: "HLA-B*5701", diplotype: "Negative", phenotype: "Negative" },
-      ] },
-    ];
-    setPanels(seed);
-    savePgxPanels(seed);
+    setPanels(loadPgxPanels());
   }, []);
 
   const persist = (next: PGxPanel[]) => { setPanels(next); savePgxPanels(next); };
@@ -114,6 +104,12 @@ export function PharmacogenomicsView() {
         <Card className="lg:col-span-1">
           <CardHeader><CardTitle className="text-base">Patient Panels</CardTitle></CardHeader>
           <CardContent className="space-y-2">
+            {panels.length === 0 && (
+              <p className="text-sm text-muted-foreground">
+                No PGx panels have been imported yet. Use Import Panel to enter the genotype from
+                a patient's lab report.
+              </p>
+            )}
             {panels.map(p => (
               <div key={p.id} onClick={() => setSelected(p.id)} className={`p-3 rounded-lg border cursor-pointer transition ${selected === p.id ? "border-primary bg-primary/5" : "border-border hover:bg-accent/30"}`}>
                 <p className="font-medium text-sm">{p.patientName}</p>

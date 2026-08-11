@@ -4,8 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { 
   DollarSign, 
-  TrendingUp, 
-  TrendingDown, 
+  TrendingDown,
   Clock, 
   FileText,
   CreditCard,
@@ -62,71 +61,100 @@ export function BillingDashboardView() {
     if (!user) return;
     setLoading(true);
 
-    // Fetch superbills for billing data
-    const { data: superbills } = await supabase
-      .from('superbills')
-      .select('*')
-      .eq('physician_id', user.id)
-      .gte('service_date', format(subMonths(new Date(), 6), 'yyyy-MM-dd'));
+    const since = format(subMonths(new Date(), 6), 'yyyy-MM-dd');
 
-    if (superbills) {
-      // Calculate total revenue
-      const totalRevenue = superbills
-        .filter(s => s.status === 'paid')
-        .reduce((sum, s) => sum + (s.total_charges || 0), 0);
+    // Superbills carry the charges; claims carry the payer, the status and the
+    // age the aging report needs. Both are read for the same six months.
+    const [{ data: superbills }, { data: claims }] = await Promise.all([
+      supabase.from('superbills').select('*').eq('physician_id', user.id).gte('service_date', since),
+      supabase.from('claims').select('*').eq('physician_id', user.id).gte('service_date', since),
+    ]);
 
-      // Calculate pending and denied
-      const pendingClaims = superbills.filter(s => s.status === 'submitted' || s.status === 'pending').length;
-      const deniedClaims = superbills.filter(s => s.status === 'denied').length;
+    const claimsArr = claims || [];
 
-      // Calculate average reimbursement
-      const paidBills = superbills.filter(s => s.status === 'paid' && s.total_charges);
-      const averageReimbursement = paidBills.length > 0
-        ? paidBills.reduce((sum, s) => sum + (s.total_charges || 0), 0) / paidBills.length
-        : 0;
+    // Payer mix, as each payer's share of the amount billed to them. The
+    // claims table records payer_name and total_billed per claim, so this is
+    // the practice's actual mix.
+    //
+    // It was previously a fixed pie of Medicare 35 / Medicaid 15 / Commercial
+    // 40 / Self-Pay 10 that never changed and never touched a table. Those are
+    // US payers, which most physicians on this product do not bill at all, and
+    // the split was presented as this practice's own.
+    const billedByPayer = new Map<string, number>();
+    for (const claim of claimsArr) {
+      const name = claim.payer_name?.trim() || 'Unspecified';
+      billedByPayer.set(name, (billedByPayer.get(name) || 0) + (Number(claim.total_billed) || 0));
+    }
+    const totalBilled = Array.from(billedByPayer.values()).reduce((sum, amount) => sum + amount, 0);
+    const payerMix = totalBilled > 0
+      ? Array.from(billedByPayer.entries())
+          .map(([name, amount]) => ({ name, value: Math.round((amount / totalBilled) * 1000) / 10 }))
+          .sort((a, b) => b.value - a.value)
+      : [];
 
-      // Monthly trend (last 6 months)
-      const monthlyTrend: { month: string; amount: number }[] = [];
-      for (let i = 5; i >= 0; i--) {
-        const monthDate = subMonths(new Date(), i);
-        const monthStart = startOfMonth(monthDate);
-        const monthEnd = endOfMonth(monthDate);
-        const monthBills = superbills.filter(s => {
-          const serviceDate = new Date(s.service_date);
-          return serviceDate >= monthStart && serviceDate <= monthEnd && s.status === 'paid';
-        });
-        monthlyTrend.push({
-          month: format(monthDate, 'MMM'),
-          amount: monthBills.reduce((sum, s) => sum + (s.total_charges || 0), 0),
-        });
-      }
+    // A/R aging, bucketed by how long each unpaid claim has actually been open.
+    //
+    // The buckets used to be totalRevenue * 0.4 / 0.25 / 0.2 / 0.15, so they
+    // described nothing but revenue split by four constants: the shape was
+    // identical for every practice, and the 90+ bucket — the one a biller acts
+    // on — was populated whether or not a single claim was overdue.
+    const now = Date.now();
+    const agingBuckets = [
+      { bucket: '0-30 days', amount: 0, count: 0 },
+      { bucket: '31-60 days', amount: 0, count: 0 },
+      { bucket: '61-90 days', amount: 0, count: 0 },
+      { bucket: '90+ days', amount: 0, count: 0 },
+    ];
+    for (const claim of claimsArr) {
+      if (['paid', 'denied', 'draft'].includes(claim.status)) continue;
+      const age = (now - new Date(claim.created_at).getTime()) / 86400e3;
+      const target = age <= 30 ? agingBuckets[0] : age <= 60 ? agingBuckets[1] : age <= 90 ? agingBuckets[2] : agingBuckets[3];
+      target.amount += Number(claim.total_billed) || 0;
+      target.count += 1;
+    }
 
-      // Simulated payer mix (in a real app, this would come from claims data)
-      const payerMix = [
-        { name: 'Medicare', value: 35 },
-        { name: 'Medicaid', value: 15 },
-        { name: 'Commercial', value: 40 },
-        { name: 'Self-Pay', value: 10 },
-      ];
+    const superbillsArr = superbills || [];
 
-      // Aging buckets (simulated)
-      const agingBuckets = [
-        { bucket: '0-30 days', amount: totalRevenue * 0.4, count: Math.floor(superbills.length * 0.4) },
-        { bucket: '31-60 days', amount: totalRevenue * 0.25, count: Math.floor(superbills.length * 0.25) },
-        { bucket: '61-90 days', amount: totalRevenue * 0.2, count: Math.floor(superbills.length * 0.2) },
-        { bucket: '90+ days', amount: totalRevenue * 0.15, count: Math.floor(superbills.length * 0.15) },
-      ];
+    // Calculate total revenue
+    const totalRevenue = superbillsArr
+      .filter(s => s.status === 'paid')
+      .reduce((sum, s) => sum + (s.total_charges || 0), 0);
 
-      setStats({
-        totalRevenue,
-        pendingClaims,
-        deniedClaims,
-        averageReimbursement,
-        monthlyTrend,
-        payerMix,
-        agingBuckets,
+    // Calculate pending and denied
+    const pendingClaims = superbillsArr.filter(s => s.status === 'submitted' || s.status === 'pending').length;
+    const deniedClaims = superbillsArr.filter(s => s.status === 'denied').length;
+
+    // Calculate average reimbursement
+    const paidBills = superbillsArr.filter(s => s.status === 'paid' && s.total_charges);
+    const averageReimbursement = paidBills.length > 0
+      ? paidBills.reduce((sum, s) => sum + (s.total_charges || 0), 0) / paidBills.length
+      : 0;
+
+    // Monthly trend (last 6 months)
+    const monthlyTrend: { month: string; amount: number }[] = [];
+    for (let i = 5; i >= 0; i--) {
+      const monthDate = subMonths(new Date(), i);
+      const monthStart = startOfMonth(monthDate);
+      const monthEnd = endOfMonth(monthDate);
+      const monthBills = superbillsArr.filter(s => {
+        const serviceDate = new Date(s.service_date);
+        return serviceDate >= monthStart && serviceDate <= monthEnd && s.status === 'paid';
+      });
+      monthlyTrend.push({
+        month: format(monthDate, 'MMM'),
+        amount: monthBills.reduce((sum, s) => sum + (s.total_charges || 0), 0),
       });
     }
+
+    setStats({
+      totalRevenue,
+      pendingClaims,
+      deniedClaims,
+      averageReimbursement,
+      monthlyTrend,
+      payerMix,
+      agingBuckets,
+    });
 
     setLoading(false);
   };
@@ -162,10 +190,10 @@ export function BillingDashboardView() {
                 <DollarSign className="w-6 h-6 text-success" />
               </div>
             </div>
-            <div className="flex items-center gap-1 mt-2 text-sm text-success">
-              <TrendingUp className="w-4 h-4" />
-              <span>+12% vs last period</span>
-            </div>
+            {/* A green "+12% vs last period" sat here as a literal. It was not a
+                comparison — no prior period was ever queried — so it reported
+                growth to every practice on every load, including one whose
+                revenue had halved. */}
           </CardContent>
         </Card>
 
@@ -263,8 +291,14 @@ export function BillingDashboardView() {
           <Card>
             <CardHeader>
               <CardTitle>Payer Mix Distribution</CardTitle>
+              <p className="text-sm text-muted-foreground">Share of amount billed, last 6 months</p>
             </CardHeader>
             <CardContent>
+              {stats.payerMix.length === 0 ? (
+                <p className="text-sm text-muted-foreground py-8">
+                  No claims in the last six months, so there is no payer mix to show.
+                </p>
+              ) : (
               <div className="h-[300px] flex items-center">
                 <div className="w-1/2">
                   <ResponsiveContainer width="100%" height={300}>
@@ -301,6 +335,7 @@ export function BillingDashboardView() {
                   ))}
                 </div>
               </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
@@ -309,6 +344,7 @@ export function BillingDashboardView() {
           <Card>
             <CardHeader>
               <CardTitle>Accounts Receivable Aging</CardTitle>
+              <p className="text-sm text-muted-foreground">Open claims by days since the claim was created</p>
             </CardHeader>
             <CardContent>
               <div className="grid grid-cols-4 gap-4">
