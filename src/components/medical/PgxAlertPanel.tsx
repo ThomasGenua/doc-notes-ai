@@ -14,11 +14,26 @@ import {
 } from "@/utils/pgxRules";
 import type { Patient } from "@/types/medical";
 
+export interface PgxCheckState {
+  /** Gene-drug rules matched for this medication. Empty while loading or on failure. */
+  flags: PGxRule[];
+  /**
+   * The panel lookup did not complete, so no gene-drug screening was performed
+   * at all. Distinct from `flags: []`, which means a screening ran and found
+   * nothing. The parent must not treat the two alike: one is a clean result,
+   * the other is an absent one.
+   */
+  unavailable: boolean;
+}
+
 interface Props {
   patient?: Patient | null;
   medicationName: string;
-  /** Called whenever the matched rule set changes so parents can gate submission. */
-  onFlagsChange?: (rules: PGxRule[]) => void;
+  /**
+   * Called whenever the check result changes so parents can gate submission.
+   * Must be referentially stable (useCallback) — it is an effect dependency.
+   */
+  onCheckChange?: (state: PgxCheckState) => void;
 }
 
 type FetchStatus = "loading" | "ready" | "error";
@@ -32,7 +47,7 @@ type FetchStatus = "loading" | "ready" | "error";
  * outside RLS and the audit trail, and meant two similarly named patients
  * could share genotype-driven prescribing alerts.
  */
-export function PgxAlertPanel({ patient, medicationName, onFlagsChange }: Props) {
+export function PgxAlertPanel({ patient, medicationName, onCheckChange }: Props) {
   const { user } = useAuth();
   const [panel, setPanel] = useState<PGxPanel | undefined>(undefined);
   const [status, setStatus] = useState<FetchStatus>("loading");
@@ -78,9 +93,18 @@ export function PgxAlertPanel({ patient, medicationName, onFlagsChange }: Props)
     [panel, medicationName, status]
   );
 
+  // Memoised so the effect below fires on a real change rather than on every
+  // render. `unavailable` is reported only once the lookup has actually
+  // failed — while loading it is false, so a prescriber is not asked to
+  // acknowledge a missing check that is merely still in flight.
+  const checkState = useMemo<PgxCheckState>(
+    () => ({ flags, unavailable: status === "error" }),
+    [flags, status],
+  );
+
   useEffect(() => {
-    onFlagsChange?.(flags);
-  }, [flags, onFlagsChange]);
+    onCheckChange?.(checkState);
+  }, [checkState, onCheckChange]);
 
   if (!medicationName) return null;
 

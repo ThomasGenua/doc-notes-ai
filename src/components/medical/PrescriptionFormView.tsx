@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { ArrowLeft, Save, Pill, AlertTriangle, ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,9 +13,10 @@ import { useAuth } from '@/hooks/useAuth';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import { PatientSafetyPanel } from './PatientSafetyPanel';
 import { DrugInteractionScanPanel } from './DrugInteractionScanPanel';
-import { PgxAlertPanel } from './PgxAlertPanel';
+import { PgxAlertPanel, type PgxCheckState } from './PgxAlertPanel';
 import type { SafetyFinding } from '@/utils/doseSafety';
 import type { PGxRule } from '@/utils/pgxRules';
+import { prescribingBlocker, type PrescribingBlocker } from '@/utils/prescribingGate';
 
 interface PrescriptionFormViewProps {
   onBack: () => void;
@@ -79,9 +80,33 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
   const [safetyAck, setSafetyAck] = useState(false);
   const [pgxFlags, setPgxFlags] = useState<PGxRule[]>([]);
   const [pgxAck, setPgxAck] = useState(false);
+  // Tracked separately from pgxFlags because "screened, nothing found" and
+  // "never screened" are different facts and only one of them is reassuring.
+  const [pgxUnavailable, setPgxUnavailable] = useState(false);
+  const [pgxUnavailableAck, setPgxUnavailableAck] = useState(false);
   const selectedPatient = patients.find(p => p.id === formData.patientId) || null;
   const criticalFindings = safetyFindings.filter(f => f.severity === 'critical');
   const highPgxFlags = pgxFlags.filter(f => f.severity === 'high');
+
+  // Stable identity: PgxAlertPanel calls this from an effect, so an inline
+  // arrow would re-fire it on every render and loop through setState.
+  const handlePgxCheck = useCallback((state: PgxCheckState) => {
+    setPgxFlags(state.flags);
+    setPgxUnavailable(state.unavailable);
+  }, []);
+
+  // Acknowledgments are about one drug for one patient, so they cannot outlive
+  // either. Previously setPgxAck and setSafetyAck were written only by their
+  // own checkboxes and never reset: a prescriber could tick "I acknowledge 2
+  // high-severity pharmacogenomic alerts" for one medication, change the
+  // medication field, and submit the new one with the box still ticked and its
+  // alerts never displayed. allergyAcknowledged already reset this way, so the
+  // other two were inconsistent rather than deliberate.
+  useEffect(() => {
+    setPgxAck(false);
+    setSafetyAck(false);
+    setPgxUnavailableAck(false);
+  }, [formData.medicationName, formData.patientId]);
 
 
   // Check for drug-allergy interactions
@@ -169,33 +194,39 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
       return;
     }
 
-    // Require acknowledgment if there's an allergy warning
-    if (allergyWarning && !allergyAcknowledged) {
-      toast({
-        title: 'Allergy Acknowledgment Required',
-        description: 'Please acknowledge the allergy warning before proceeding.',
-        variant: 'destructive',
-      });
-      return;
-    }
+    // Outstanding acknowledgments, most serious first. The rule itself lives in
+    // prescribingGate.ts so it can be tested; this maps it to wording.
+    const blocker = prescribingBlocker({
+      allergyWarning: Boolean(allergyWarning),
+      allergyAcknowledged,
+      criticalFindingCount: criticalFindings.length,
+      safetyAck,
+      highPgxFlagCount: highPgxFlags.length,
+      pgxAck,
+      pgxUnavailable,
+      pgxUnavailableAck,
+    });
 
-    // Require acknowledgment for any critical safety findings
-    if (criticalFindings.length > 0 && !safetyAck) {
-      toast({
-        title: 'Safety Acknowledgment Required',
-        description: `${criticalFindings.length} critical safety alert(s) must be acknowledged.`,
-        variant: 'destructive',
-      });
-      return;
-    }
-
-    // Require acknowledgment for high-severity pharmacogenomic flags
-    if (highPgxFlags.length > 0 && !pgxAck) {
-      toast({
-        title: 'PGx Acknowledgment Required',
-        description: `${highPgxFlags.length} high-severity pharmacogenomic alert(s) must be acknowledged.`,
-        variant: 'destructive',
-      });
+    if (blocker) {
+      const message: Record<PrescribingBlocker['kind'], { title: string; description: string }> = {
+        allergy: {
+          title: 'Allergy Acknowledgment Required',
+          description: 'Please acknowledge the allergy warning before proceeding.',
+        },
+        critical_safety: {
+          title: 'Safety Acknowledgment Required',
+          description: `${criticalFindings.length} critical safety alert(s) must be acknowledged.`,
+        },
+        high_pgx: {
+          title: 'PGx Acknowledgment Required',
+          description: `${highPgxFlags.length} high-severity pharmacogenomic alert(s) must be acknowledged.`,
+        },
+        pgx_unavailable: {
+          title: 'Pharmacogenomic Check Unavailable',
+          description: 'No gene-drug screening was performed. Acknowledge to proceed.',
+        },
+      };
+      toast({ ...message[blocker.kind], variant: 'destructive' });
       return;
     }
 
@@ -414,8 +445,22 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
           <PgxAlertPanel
             patient={selectedPatient}
             medicationName={formData.medicationName}
-            onFlagsChange={setPgxFlags}
+            onCheckChange={handlePgxCheck}
           />
+
+          {pgxUnavailable && (
+            <div className="bg-warning/10 border border-warning rounded-xl p-4 flex items-center gap-3">
+              <Checkbox
+                id="pgx-unavailable-ack"
+                checked={pgxUnavailableAck}
+                onCheckedChange={(c) => setPgxUnavailableAck(c as boolean)}
+              />
+              <label htmlFor="pgx-unavailable-ack" className="text-sm text-foreground cursor-pointer">
+                I understand no pharmacogenomic screening was performed for this prescription, and
+                wish to proceed.
+              </label>
+            </div>
+          )}
 
           {highPgxFlags.length > 0 && (
             <div className="bg-destructive/10 border border-destructive rounded-xl p-4 flex items-center gap-3">
