@@ -66,8 +66,84 @@ fi
 
 OBJECTS="$(pg_restore --list "$FILE" | grep -c '^[0-9]' || true)"
 SIZE="$(du -h "$FILE" | cut -f1)"
+echo "backup: dump ok — $SIZE, $OBJECTS objects"
 
-echo "backup: ok — $SIZE, $OBJECTS objects"
+# --- Encryption ---------------------------------------------------------------
+#
+# The dump contains every chart in plaintext. Encrypting it is the difference
+# between a lost backup drive being an inconvenience and being a reportable
+# breach of every patient in the practice.
+#
+# age with a recipient public key, so the machine taking the backup cannot read
+# its own backups. That is the property worth having: a host compromise then
+# yields ciphertext, not charts. The private key belongs somewhere the backup
+# host has no access to.
+#
+# Configured-but-unavailable is a hard failure, never a silent fallback to
+# plaintext. A backup that quietly stops being encrypted is worse than one that
+# stops being taken, because only the second is noticed.
+if [[ -n "${BACKUP_AGE_RECIPIENT:-}" ]]; then
+  if ! command -v age > /dev/null 2>&1; then
+    echo "backup: FAILED — BACKUP_AGE_RECIPIENT is set but 'age' is not installed." >&2
+    echo "backup: refusing to leave an unencrypted dump. Install age or unset the variable." >&2
+    rm -f "$FILE"
+    exit 1
+  fi
+
+  echo "backup: encrypting to $BACKUP_AGE_RECIPIENT"
+  if ! age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" --output "$FILE.age" "$FILE"; then
+    echo "backup: FAILED — encryption failed" >&2
+    rm -f "$FILE" "$FILE.age"
+    exit 1
+  fi
+
+  # The plaintext goes only once the ciphertext exists and is non-empty.
+  if [[ ! -s "$FILE.age" ]]; then
+    echo "backup: FAILED — encrypted output is empty" >&2
+    rm -f "$FILE" "$FILE.age"
+    exit 1
+  fi
+  rm -f "$FILE"
+  FILE="$FILE.age"
+  echo "backup: encrypted — $(du -h "$FILE" | cut -f1)"
+else
+  echo "backup: WARNING — no BACKUP_AGE_RECIPIENT set; this dump is PLAINTEXT PHI." >&2
+fi
+
+# --- Off-machine copy ---------------------------------------------------------
+#
+# A backup on the same host as the database is not a backup. It survives a
+# dropped table; it does not survive the loss of the machine, which is the case
+# it exists for.
+#
+# Same rule as encryption: configured-but-unavailable fails loudly.
+if [[ -n "${BACKUP_S3_DEST:-}" ]]; then
+  if ! command -v aws > /dev/null 2>&1; then
+    echo "backup: FAILED — BACKUP_S3_DEST is set but the aws CLI is not installed." >&2
+    echo "backup: the local copy is at $FILE; it has NOT been shipped off-machine." >&2
+    exit 1
+  fi
+
+  DEST="${BACKUP_S3_DEST%/}/$(basename "$FILE")"
+  echo "backup: uploading to $DEST"
+  if ! aws s3 cp "$FILE" "$DEST"; then
+    echo "backup: FAILED — upload failed. Local copy retained at $FILE." >&2
+    exit 1
+  fi
+
+  # An upload that reported success but wrote nothing is the failure this
+  # catches — verified by asking S3 for the object rather than trusting the
+  # exit code of the thing that just wrote it.
+  if ! aws s3 ls "$DEST" > /dev/null 2>&1; then
+    echo "backup: FAILED — uploaded object is not listable at $DEST" >&2
+    exit 1
+  fi
+  echo "backup: off-machine copy verified"
+else
+  echo "backup: WARNING — no BACKUP_S3_DEST set; this backup exists only on this host." >&2
+fi
+
+echo "backup: ok"
 echo "$FILE"
 
 # Retention is deliberately not handled here. Deleting old backups is the kind

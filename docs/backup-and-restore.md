@@ -107,14 +107,96 @@ That last one is the check worth insisting on. A restore that brings back every
 row but loses per-physician isolation is worse than no restore at all, because
 it looks like success.
 
+## Encryption
+
+The dump contains every chart in plaintext. Set `BACKUP_AGE_RECIPIENT` to an
+[age](https://age-encryption.org) public key and `backup.sh` encrypts to it,
+then deletes the plaintext:
+
+```bash
+age-keygen -o backup-key.txt          # keep this OFF the backup host
+BACKUP_AGE_RECIPIENT=age1... ./scripts/backup.sh /var/backups/gptdoc
+```
+
+Public-key rather than a passphrase, so the machine taking the backup cannot
+read its own backups: a host compromise then yields ciphertext rather than
+charts. Store the private key somewhere the backup host has no access to, and
+test that you can actually read it — an unreadable key and no backups are the
+same thing during an incident.
+
+`restore.sh` decrypts a `.age` file automatically when `BACKUP_AGE_IDENTITY`
+points at the private key, into a `600` temp file removed on exit including on
+failure.
+
+**Configured-but-unavailable is a hard failure, never a silent fallback to
+plaintext.** If `BACKUP_AGE_RECIPIENT` is set and `age` is missing, the script
+deletes the dump and exits non-zero. A backup that quietly stops being
+encrypted is worse than one that stops being taken, because only the second
+gets noticed. With no recipient set at all it prints a loud warning and writes
+plaintext, which is the honest behaviour for a local development dump.
+
+## Off-machine copy
+
+Set `BACKUP_S3_DEST` and the script uploads with the `aws` CLI, then asks S3 to
+list the object back — an upload that reported success and wrote nothing is the
+failure this catches.
+
+```bash
+BACKUP_AGE_RECIPIENT=age1... \
+BACKUP_S3_DEST=s3://gptdoc-backups/prod \
+  ./scripts/backup.sh /var/backups/gptdoc
+```
+
+Use a bucket in `ca-central-1` with versioning and object-lock, in a different
+account from the database host, so credential compromise on the host cannot
+delete the history. Same failure rule as encryption: destination set and `aws`
+missing exits non-zero with the local copy retained.
+
+## Schedule, RPO and RTO
+
+**RPO — 24 hours, and that is probably not good enough.** A nightly `pg_dump`
+means a failure at 23:00 loses a full clinic day: every note, every result,
+every prescription written since the last dump. State whether that is
+acceptable before running a practice on it, because it is a clinical and legal
+question rather than a technical one.
+
+Getting the RPO to minutes needs continuous WAL archiving and point-in-time
+recovery, which `pg_dump` cannot provide at any frequency — a dump is a
+snapshot, and taking snapshots hourly is expensive and still loses an hour.
+That is a change to how Postgres is deployed (`archive_command` to the same
+off-site bucket, or a managed provider that does it), not a change to these
+scripts.
+
+**RTO — approximately 30 minutes for a 500 MB database**, measured as: fetch
+the dump, decrypt, `restore.sh`, verify, repoint the application. Measure it on
+your own data rather than trusting that number, and measure it again whenever
+the database grows materially. An RTO nobody has timed is a guess.
+
+Nightly at 02:00, with the encounter-audio purge that
+`supabase/migrations/20260811120000_schedule-cron-jobs.sql` could not schedule
+because `pg_cron` and `pg_net` are Supabase-only:
+
+```cron
+# Nightly encrypted, off-machine backup.
+0 2 * * *  cd /srv/gptdoc/server && BACKUP_AGE_RECIPIENT=age1... BACKUP_S3_DEST=s3://gptdoc-backups/prod ./scripts/backup.sh /var/backups/gptdoc >> /var/log/gptdoc-backup.log 2>&1
+
+# Encounter-audio retention purge. Deletes recordings past each physician's
+# configured retention period; physicians who have set none are skipped.
+# Add ?dryRun=true first and read the count before letting it delete anything.
+30 2 * * * curl -fsS -X POST -H "x-cron-secret: $CRON_SECRET" https://api.example/cron/purge-encounter-audio >> /var/log/gptdoc-purge.log 2>&1
+```
+
+`curl -f` matters: without it a 403 from a wrong `CRON_SECRET` exits zero and
+the purge silently never runs, which is the failure this whole section exists
+to avoid.
+
 ## What is still missing
 
-- **No off-machine copy.** These scripts write a file; nothing ships it
-  anywhere. A backup on the same host as the database does not survive the
-  failure most likely to destroy the database.
-- **No schedule.** Nothing runs `backup.sh` yet.
-- **No stated RPO or RTO.** Both should be decided and written here, because
-  "how much data may we lose" is a clinical and legal question, not a technical
-  one.
-- **No encryption at rest for the dump.** It contains every chart in plaintext.
-  It must not be written anywhere the database itself would not be.
+- **Retention of the backups themselves.** Nothing expires old dumps. That is a
+  decision with a stated period behind it, made by whoever carries the
+  retention obligation — a bucket lifecycle rule is the right place, not this
+  script.
+- **A restore drill on a schedule.** The drill has been run by hand; nothing
+  runs it periodically against a real backup, which is how a backup quietly
+  stops being restorable.
+- **Continuous archiving.** See the RPO note above.
