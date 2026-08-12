@@ -112,6 +112,14 @@ jobs:
           psql -v ON_ERROR_STOP=1 -d postgres <<'SQL'
           CREATE ROLE gptdoc_admin LOGIN PASSWORD 'ci' BYPASSRLS CREATEDB;
           CREATE ROLE gptdoc_api   LOGIN PASSWORD 'ci';
+          -- The migration runner sends each file as a single statement, so on a
+          -- failure Postgres echoes the whole file into the container log under
+          -- STATEMENT:. For the bootstrap that is ~400 lines, which buries the
+          -- one line that matters — the error itself — beneath the container
+          -- output the runner appends at teardown. The client still receives
+          -- and prints the error; only the server-side echo is silenced.
+          ALTER SYSTEM SET log_min_error_statement = 'panic';
+          SELECT pg_reload_conf();
           SQL
           createdb -O gptdoc_admin gptdoc_ci
 
