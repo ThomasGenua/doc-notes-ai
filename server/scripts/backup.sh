@@ -24,6 +24,39 @@ if [[ -z "$DB_URL" ]]; then
   exit 1
 fi
 
+STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+# Record the outcome in scheduled_job_runs on the way out, whatever the way out
+# is. Without this a backup that stops running is invisible: nothing anywhere
+# knows it was ever supposed to happen, which is the state issue #16 describes.
+# GET /cron/status reads these rows and reports the job overdue.
+#
+# Recorded through record_job_run() rather than an INSERT so this script does
+# not carry the table's shape, and every failure path here is `exit 1` under
+# `set -e`, so an EXIT trap is what catches them all — a call at the bottom of
+# the script would only ever record successes.
+record_run() {
+  local code=$?
+  local outcome detail
+  if [[ $code -eq 0 ]]; then outcome=success; else outcome=failure; fi
+  detail=$(printf '{"file":"%s","size":"%s","objects":"%s","encrypted":%s,"off_machine":%s}' \
+    "${FILE:-}" "${SIZE:-}" "${OBJECTS:-}" \
+    "$([[ -n "${BACKUP_AGE_RECIPIENT:-}" ]] && echo true || echo false)" \
+    "$([[ -n "${BACKUP_S3_DEST:-}" ]] && echo true || echo false)")
+
+  # Never allowed to change the outcome. A dump that succeeded and could not be
+  # recorded is still a dump; failing here would turn a working backup into a
+  # failed one, which is the wrong direction to be wrong in.
+  if ! psql "$DB_URL" -v ON_ERROR_STOP=1 -tAqc \
+      "SELECT public.record_job_run('backup', '$outcome', '$detail'::jsonb, NULL, '$STARTED_AT'::timestamptz)" \
+      > /dev/null 2>&1; then
+    echo "backup: WARNING — could not record this run in scheduled_job_runs." >&2
+    echo "        The backup itself is unaffected, but /cron/status will report it overdue." >&2
+  fi
+  exit $code
+}
+trap record_run EXIT
+
 OUT_DIR="${1:-./backups}"
 mkdir -p "$OUT_DIR"
 

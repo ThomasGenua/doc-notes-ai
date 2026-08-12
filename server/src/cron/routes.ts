@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { adminPool } from '../db.js';
 import { purgeEncounterAudio } from './purge-encounter-audio.js';
+import { schedulerStatus } from './scheduler.js';
 
 const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
 
@@ -270,6 +271,35 @@ export function cronRoutes(app: Express): void {
   // shared-secret guard as the other two: it deletes PHI across every
   // physician, so it must never be reachable by an ordinary session.
   app.post('/cron/purge-encounter-audio', requireCronSecret, purgeEncounterAudio);
+
+  // Is anything actually running? Until issue #16 nothing could answer that,
+  // which is how a system ends up with a retention policy that never applies
+  // and no backups at all — both look identical to working ones from outside.
+  //
+  // Behind the cron secret rather than open: it reports whether this deployment
+  // has backups, when they last succeeded, and what failed. That is a map of
+  // where the gaps are, and it is not information to hand to an unauthenticated
+  // caller. Same guard as the jobs themselves, so an operator who can run them
+  // can check them.
+  //
+  // Returns 503 when anything is overdue, so a monitor can watch the status
+  // code and never parse the body. An overdue backup should page someone; a
+  // 200 with a sad field in it will not.
+  app.get('/cron/status', requireCronSecret, async (req, res) => {
+    try {
+      const jobs = await schedulerStatus();
+      const overdue = jobs.filter((j) => j.overdue).map((j) => j.job);
+      res.status(overdue.length > 0 ? 503 : 200).json({
+        status: overdue.length > 0 ? 'overdue' : 'ok',
+        overdue,
+        schedulerEnabled: process.env.SCHEDULER_DISABLED !== 'true',
+        jobs,
+      });
+    } catch (err) {
+      req.log.error({ err }, 'cron-status failed');
+      res.status(500).json({ error: 'Could not read job status' });
+    }
+  });
 }
 
 /**

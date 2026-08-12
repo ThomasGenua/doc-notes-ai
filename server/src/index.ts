@@ -3,6 +3,7 @@ import { buildApp } from './app.js';
 import { config } from './config.js';
 import { pool } from './db.js';
 import { attachRealtime, closeRealtime } from './realtime/routes.js';
+import { startScheduler } from './cron/scheduler.js';
 
 const app = buildApp();
 
@@ -33,6 +34,12 @@ server.listen(config.PORT, '0.0.0.0', () => {
   console.log(`[server] listening on 0.0.0.0:${config.PORT}`);
 });
 
+// Scheduled maintenance — the encounter-audio retention purge, and warnings for
+// the jobs this process cannot run. Started after listen() so a scheduler fault
+// cannot stop the API from serving; its timers are unref'd, so it never holds
+// the process open on its own.
+const stopScheduler = startScheduler();
+
 let shuttingDown = false;
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
@@ -49,6 +56,9 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
       // which on this API means a half-written clinical record. Sockets are
       // closed first because an open WebSocket keeps the server handle alive
       // and server.close() would otherwise wait for it indefinitely.
+      // Before the pool closes: a tick that started a job would otherwise run
+      // its queries against a pool being torn down.
+      stopScheduler();
       closeRealtime();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await pool.end();
