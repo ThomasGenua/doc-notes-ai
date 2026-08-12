@@ -9,6 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Video, Copy, ExternalLink, ShieldCheck, NotebookPen, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { recordTelehealthDisclosure } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format } from "date-fns";
 
@@ -27,13 +28,42 @@ type Appt = { id: string; patient_id: string | null; patient_name: string; sched
  * says so while it is unset.
  */
 const JITSI_DOMAIN = import.meta.env.VITE_JITSI_DOMAIN || "meet.jit.si";
-
-/** The wording the clinician attests to, stored with the consent record. */
-const CONSENT_WORDING =
-  "Patient verbally consented to a telehealth visit, was informed of the limitations of " +
-  "remote assessment, and consented to the use of a third-party video platform for the " +
-  "encounter. Consent attested by the treating clinician.";
 const USING_PUBLIC_BRIDGE = JITSI_DOMAIN === "meet.jit.si";
+
+/**
+ * Whether a visit may be started on the public bridge at all.
+ *
+ * A banner used to be the whole control, and a banner is advice. The button
+ * next to it worked, so a clinician who scrolled past could hold a consultation
+ * on infrastructure nobody has an agreement with — and nothing about that
+ * decision was recorded anywhere.
+ *
+ * The default is now "no". Turning it on takes an explicit, greppable variable,
+ * which is the right shape for a decision someone should have to make on
+ * purpose: demos and local development set it, a deployment seeing patients
+ * sets VITE_JITSI_DOMAIN instead.
+ */
+const ALLOW_PUBLIC_BRIDGE = import.meta.env.VITE_ALLOW_PUBLIC_BRIDGE === "true";
+const BRIDGE_BLOCKED = USING_PUBLIC_BRIDGE && !ALLOW_PUBLIC_BRIDGE;
+
+/**
+ * The wording the clinician attests to, stored with the consent record.
+ *
+ * Names the bridge, because "a third-party video platform" is not something a
+ * patient can meaningfully consent to and not something a college could audit.
+ * The previous version was fixed text that made no distinction between a
+ * contracted provider and the public bridge.
+ */
+export function consentWording(bridge: string): string {
+  return (
+    "Patient verbally consented to a telehealth visit, was informed of the limitations of " +
+    `remote assessment, and consented to the encounter being carried over ${bridge}` +
+    (bridge === "meet.jit.si"
+      ? ", a public video service operating under no data-processing agreement with this practice"
+      : "") +
+    ". Consent attested by the treating clinician."
+  );
+}
 
 /**
  * A room name nobody can guess.
@@ -114,12 +144,38 @@ export function VideoVisitRoomView() {
       return;
     }
 
+    if (BRIDGE_BLOCKED) {
+      toast.error("Video visits are disabled while no private bridge is configured.");
+      return;
+    }
+
     if (selected?.patient_id) {
+      // A video visit transmits the patient's face and voice to a bridge run by
+      // someone else. Every other third-party transmission here records a
+      // disclosure first; this one recorded nothing, which made the largest
+      // disclosure the product makes the only one absent from the trail.
+      //
+      // Not an interlock, unlike the AI paths — the room link is shared out of
+      // band and the patient may already be in the room, so refusing to start
+      // would keep the clinician out of their own patient's consultation
+      // without stopping any data flow. Surfaced loudly instead.
+      const disclosure = await recordTelehealthDisclosure(
+        selected.patient_id,
+        room,
+        JITSI_DOMAIN,
+      );
+      if (!disclosure.recorded) {
+        toast.error(
+          `Disclosure not recorded (${disclosure.reason ?? "unknown"}) — note in the chart that ` +
+            `this visit was carried over ${JITSI_DOMAIN}.`,
+        );
+      }
+
       const { error } = await supabase.from("consent_forms").insert({
         patient_id: selected.patient_id,
         form_type: "telehealth",
         form_version: "1",
-        form_content: CONSENT_WORDING,
+        form_content: consentWording(JITSI_DOMAIN),
         signed_at: new Date().toISOString(),
         signed_by_name: selected.patient_name,
         // Verbal consent, attested by the clinician rather than signed by the
@@ -137,8 +193,12 @@ export function VideoVisitRoomView() {
         toast.success("Telehealth consent recorded on the patient's chart");
       }
     } else {
+      // No chart, so neither the consent nor the disclosure can be attached to
+      // a patient. Both are named, because "consent cannot be attached" alone
+      // would leave a clinician assuming the disclosure was still recorded.
       toast.warning(
-        "Ad-hoc room: consent cannot be attached to a chart. Document it in the visit note.",
+        "Ad-hoc room: no chart, so neither consent nor the disclosure to " +
+          `${JITSI_DOMAIN} can be recorded. Document both in the visit note.`,
       );
     }
 
@@ -173,13 +233,23 @@ export function VideoVisitRoomView() {
         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 flex gap-2 text-sm">
           <AlertTriangle className="w-4 h-4 text-destructive shrink-0 mt-0.5" />
           <div>
-            <p className="font-medium">These visits run on the public meet.jit.si bridge.</p>
+            <p className="font-medium">
+              {BRIDGE_BLOCKED
+                ? "Video visits are disabled: no private bridge is configured."
+                : "These visits run on the public meet.jit.si bridge."}
+            </p>
             <p className="text-muted-foreground">
               Anyone who obtains the room link can join the consultation — there is no account,
               lobby or password in front of it, and no data-processing agreement covering it. Set
               VITE_JITSI_DOMAIN to a private deployment, or use a contracted healthcare video
               provider, before seeing patients this way.
             </p>
+            {BRIDGE_BLOCKED && (
+              <p className="text-muted-foreground mt-1">
+                For a demo or local development, set VITE_ALLOW_PUBLIC_BRIDGE=true. Do not set it
+                on a deployment that sees patients.
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -277,17 +347,24 @@ export function VideoVisitRoomView() {
                           onCheckedChange={(v) => setConsent(v === true)}
                         />
                         <span>
-                          Patient verbally consented to a telehealth visit. They
-                          understand audio/video will not be recorded by the
-                          platform and that PHI may transit the public internet.
+                          Patient verbally consented to a telehealth visit, and
+                          understands the encounter is carried over {JITSI_DOMAIN}
+                          {USING_PUBLIC_BRIDGE
+                            ? ", a public service under no agreement with this practice"
+                            : ""}
+                          , with audio and video travelling over the public internet.
                         </span>
                       </label>
                     </div>
                   </div>
                   {!inCall ? (
-                    <Button onClick={() => void startCall()} className="w-full" disabled={!consent}>
+                    <Button
+                      onClick={() => void startCall()}
+                      className="w-full"
+                      disabled={!consent || BRIDGE_BLOCKED}
+                    >
                       <Video className="w-4 h-4 mr-2" />
-                      Start Visit
+                      {BRIDGE_BLOCKED ? "Video visits disabled" : "Start Visit"}
                     </Button>
                   ) : (
                     <Button

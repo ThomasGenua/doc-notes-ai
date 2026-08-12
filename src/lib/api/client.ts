@@ -341,6 +341,40 @@ export async function transcribeAudio(
   }
 }
 
+/**
+ * Records that a video visit is transmitting PHI to a third-party bridge.
+ *
+ * Separate from `request()` because the caller needs to distinguish "recorded"
+ * from "not recorded" and act on it, rather than getting a Result it will
+ * ignore. The visit is not blocked on this — see the comment on the server
+ * route for why refusing here would stop the clinician without stopping the
+ * data flow — but the clinician has to be told, so the failure cannot be
+ * swallowed.
+ */
+export async function recordTelehealthDisclosure(
+  patientId: string,
+  room: string,
+  bridge: string,
+): Promise<{ recorded: boolean; reason?: string }> {
+  try {
+    const headers = new Headers({ 'Content-Type': 'application/json' });
+    if (session) headers.set('Authorization', `Bearer ${session.access_token}`);
+
+    const response = await fetch(`${API_URL}/clinical/telehealth-disclosure`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ patientId, room, bridge }),
+      credentials: 'include',
+    });
+
+    if (response.ok) return { recorded: true };
+    const body = await response.json().catch(() => null);
+    return { recorded: false, reason: body?.error ?? `HTTP ${response.status}` };
+  } catch (err) {
+    return { recorded: false, reason: err instanceof Error ? err.message : 'network error' };
+  }
+}
+
 // --- query builder -----------------------------------------------------------
 
 type Row = Record<string, any>;
