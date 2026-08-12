@@ -1,0 +1,135 @@
+import { existsSync } from 'node:fs';
+import { defineConfig, devices } from '@playwright/test';
+
+/**
+ * Where to find Chromium.
+ *
+ * The development container ships browsers under PLAYWRIGHT_BROWSERS_PATH that
+ * were installed for a different Playwright release, so the version-derived
+ * lookup misses them and prints "run npx playwright install" — which the
+ * container explicitly tells you not to do. Pointing at the binary skips the
+ * lookup entirely.
+ *
+ * Absent (CI, a clean checkout) this stays undefined and Playwright resolves
+ * its own download as usual, so the config works in both places without a
+ * branch anywhere else.
+ */
+const CONTAINER_CHROMIUM = '/opt/pw-browsers/chromium-1194/chrome-linux/chrome';
+const executablePath =
+  process.env.E2E_CHROMIUM_PATH ??
+  (existsSync(CONTAINER_CHROMIUM) ? CONTAINER_CHROMIUM : undefined);
+
+const launchOptions = {
+  ...(executablePath ? { executablePath } : {}),
+  args: ['--no-sandbox', '--disable-dev-shm-usage'],
+};
+
+/**
+ * End-to-end tests: a real browser against a real server against a real
+ * Postgres.
+ *
+ * Issue #18 lists the defects that reached main past a green pipeline — count
+ * queries returning undefined so every stat tile read zero, the physician's
+ * name never rendering because the server returns `userMetadata` and the
+ * frontend reads `user_metadata`, a router guard making /cron answer 401 to its
+ * own scheduler. Each type-checked and unit-tested clean. They are all the same
+ * class: the pieces are individually correct and do not fit together.
+ *
+ * The suite is deliberately small. A broad, slow, intermittently-red E2E suite
+ * is worse than none, because it teaches people to re-run CI until it passes.
+ */
+export default defineConfig({
+  testDir: './e2e',
+
+  /**
+   * No retries, on purpose — including on CI, where one retry is the usual
+   * default.
+   *
+   * A retry is an automated version of exactly the habit that makes an E2E
+   * suite worthless: run it again and see if it goes green. If a test here is
+   * flaky, the suite should say so loudly on the first run and someone should
+   * fix or delete the test.
+   */
+  retries: 0,
+
+  /**
+   * Serial. The specs share one database and one seeded clinician, and several
+   * assert on what is on screen after a write — a parallel worker creating a
+   * patient mid-assertion is a race in the fixture, not in the app, and would
+   * produce precisely the intermittent red this suite must not have.
+   *
+   * The whole suite runs in well under a minute, so there is nothing to buy.
+   */
+  workers: 1,
+  fullyParallel: false,
+
+  // A hung test should fail, not hold the pipeline for its default timeout.
+  timeout: 45_000,
+  expect: { timeout: 10_000 },
+
+  // Fails the run if a spec is left focused, which otherwise silently reduces
+  // coverage to one test while still reporting green.
+  forbidOnly: Boolean(process.env.CI),
+
+  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
+
+  use: {
+    baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:4173',
+    // Kept only for a failure. A trace per run is large and nobody reads the
+    // green ones.
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+    video: 'off',
+  },
+
+  projects: [
+    // Signs the fixture clinicians in once. Everything else starts from the
+    // saved session; see the comment in e2e/auth.setup.ts for why that is a
+    // correctness requirement and not just a speed one.
+    {
+      name: 'setup',
+      testMatch: /auth\.setup\.ts/,
+      use: { ...devices['Desktop Chrome'], launchOptions },
+    },
+    {
+      name: 'chromium',
+      dependencies: ['setup'],
+      use: { ...devices['Desktop Chrome'], launchOptions },
+    },
+  ],
+
+  /**
+   * Both halves of the application, started by the runner.
+   *
+   * Deliberately not `vite dev`: the preview server serves the production build,
+   * which is what a deployment actually runs. A suite that only ever exercises
+   * the dev server cannot catch a defect introduced by the build — and
+   * VITE_API_URL is inlined at build time, so dev and preview genuinely differ.
+   *
+   * The API is started with the environment the shell already carries, so the
+   * database URL, signing key and RLS enforcement come from whoever invokes the
+   * suite. That matters for one reason above all: the API must connect as a
+   * role WITHOUT BYPASSRLS, or every isolation assertion here passes while
+   * testing nothing.
+   */
+  webServer: [
+    {
+      command: 'npx tsx src/index.ts',
+      cwd: 'server',
+      url: 'http://localhost:8080/ready',
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+      // The API logs a JSON line per request, which buries the test output it
+      // is interleaved with. E2E_SERVER_LOGS=1 brings it back, which is how you
+      // find out that a click did nothing because the write behind it 4xx'd.
+      stdout: process.env.E2E_SERVER_LOGS ? 'pipe' : 'ignore',
+      stderr: 'pipe',
+    },
+    {
+      command: 'npx vite preview --port 4173 --strictPort --host localhost',
+      url: 'http://localhost:4173',
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+    },
+  ],
+});

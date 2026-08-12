@@ -43,3 +43,6 @@ dist-ssr
 # against; these entries stop them coming back by accident.
 bun.lock
 bun.lockb
+e2e/.auth/
+test-results/
+playwright-report/

@@ -1,0 +1,112 @@
+/**
+ * Fixtures for the end-to-end suite.
+ *
+ * Two physicians, each with their own patients, because a suite with one
+ * clinician cannot tell "the query is scoped correctly" from "there is only one
+ * row". The isolation spec signs in as the second and asserts the first's
+ * patients are not on screen — which is only meaningful if the second has
+ * patients of their own, so an empty list would be a real result rather than
+ * an unloaded one.
+ *
+ * Accounts are created through register(), the same path the signup form uses,
+ * rather than by writing rows. A fixture that builds users differently from the
+ * application is a fixture that can pass while signup is broken — and this
+ * project has already had a bug (missing profiles row) that only appeared
+ * because registration did something the schema's trigger used to do.
+ *
+ * Idempotent: safe to re-run against a database that already has the fixtures.
+ */
+
+import { randomUUID } from 'node:crypto';
+import { register } from '../src/auth/registration.js';
+import { withoutActor } from '../src/db.js';
+
+export const E2E_PASSWORD = 'e2e-Test-Password-9animals';
+
+export const PHYSICIANS = {
+  alice: { email: 'e2e.alice@example.test', fullName: 'Alice Okonkwo' },
+  bob: { email: 'e2e.bob@example.test', fullName: 'Bob Trevalyan' },
+} as const;
+
+/** Distinctive enough that a spec asserting on a name cannot match by accident. */
+export const PATIENTS = {
+  alice: [
+    { first: 'Margaret', last: 'Adeyemi', dob: '1962-04-11' },
+    { first: 'Desmond', last: 'Fairweather', dob: '1978-09-02' },
+  ],
+  bob: [{ first: 'Priya', last: 'Ramanathan', dob: '1985-01-23' }],
+} as const;
+
+async function ensurePhysician(email: string, fullName: string): Promise<string> {
+  await register(email, E2E_PASSWORD, { full_name: fullName, country: 'CA' }).catch(() => undefined);
+
+  return withoutActor(async (tx) => {
+    // register() sends a verification email and leaves the account unconfirmed.
+    // There is no inbox here, so confirm it directly — the alternative is an
+    // E2E suite that cannot sign in, or a login path weakened to let it.
+    const { rows } = await tx.query<{ id: string }>(
+      `UPDATE public.users
+          SET email_confirmed_at = COALESCE(email_confirmed_at, now())
+        WHERE email = $1
+        RETURNING id`,
+      [email],
+    );
+    const id = rows[0]?.id;
+    if (!id) throw new Error(`seed: ${email} was not created`);
+
+    // register() writes the profile, but a re-run against a database where the
+    // account already existed would skip it. Asserted rather than assumed
+    // because the dashboard greets the clinician by name and a missing profile
+    // is exactly the shape of the bug the E2E suite exists to catch.
+    await tx.query(
+      `INSERT INTO public.profiles (user_id, full_name) VALUES ($1, $2)
+       ON CONFLICT (user_id) DO UPDATE SET full_name = EXCLUDED.full_name`,
+      [id, fullName],
+    );
+
+    return id;
+  });
+}
+
+async function ensurePatients(
+  physicianId: string,
+  patients: readonly { first: string; last: string; dob: string }[],
+): Promise<void> {
+  await withoutActor(async (tx) => {
+    for (const p of patients) {
+      const { rows } = await tx.query<{ id: string }>(
+        `SELECT id FROM public.patients
+          WHERE physician_id = $1 AND first_name = $2 AND last_name = $3`,
+        [physicianId, p.first, p.last],
+      );
+      if (rows[0]) continue;
+
+      await tx.query(
+        `INSERT INTO public.patients (id, physician_id, first_name, last_name, date_of_birth)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [randomUUID(), physicianId, p.first, p.last, p.dob],
+      );
+    }
+  });
+}
+
+export async function seed(): Promise<{ alice: string; bob: string }> {
+  const alice = await ensurePhysician(PHYSICIANS.alice.email, PHYSICIANS.alice.fullName);
+  const bob = await ensurePhysician(PHYSICIANS.bob.email, PHYSICIANS.bob.fullName);
+
+  await ensurePatients(alice, PATIENTS.alice);
+  await ensurePatients(bob, PATIENTS.bob);
+
+  return { alice, bob };
+}
+
+// Run directly: `tsx scripts/seed-e2e.ts`
+if (process.argv[1]?.endsWith('seed-e2e.ts')) {
+  const { pool } = await import('../src/db.js');
+  try {
+    const ids = await seed();
+    console.log(`seed-e2e: alice=${ids.alice} bob=${ids.bob}`);
+  } finally {
+    await pool.end();
+  }
+}

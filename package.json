@@ -9,10 +9,11 @@
     "build:dev": "vite build --mode development",
     "lint": "eslint .",
     "preview": "vite preview",
-    "// typecheck": "Points at tsconfig.app.json on purpose. The root tsconfig.json is a solution file — `files: []` plus project references — so a bare `tsc --noEmit` compiles nothing and exits 0, which reads exactly like a clean typecheck. That no-op hid three real errors until CI ran. Use this script; it is the same command the Frontend workflow job runs.",
+    "// typecheck": "Points at tsconfig.app.json on purpose. The root tsconfig.json is a solution file \u2014 `files: []` plus project references \u2014 so a bare `tsc --noEmit` compiles nothing and exits 0, which reads exactly like a clean typecheck. That no-op hid three real errors until CI ran. Use this script; it is the same command the Frontend workflow job runs.",
     "typecheck": "tsc -p tsconfig.app.json --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
@@ -71,6 +72,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.32.0",
+    "@playwright/test": "^1.62.1",
     "@tailwindcss/typography": "^0.5.16",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/react": "^16.3.2",

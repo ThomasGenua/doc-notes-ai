@@ -359,7 +359,15 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
             <p className="text-xs text-muted-foreground truncate">{user?.email}</p>
           </div>
           <ThemeToggle className="flex-shrink-0" />
-          <Button variant="ghost" size="icon" onClick={signOut} className="flex-shrink-0">
+          {/* Icon-only, so it needs a name: without one a screen reader
+              announces "button" and there is nothing for a test to select. */}
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={signOut}
+            aria-label="Sign out"
+            className="flex-shrink-0"
+          >
             <LogOut className="w-4 h-4" />
           </Button>
         </div>
