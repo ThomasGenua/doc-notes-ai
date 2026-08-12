@@ -81,10 +81,13 @@ alerts silently unwritable, and it shipped past a green build.
 
 ## Before anyone sees a patient with this
 
-- **Video visits run on the public `meet.jit.si` bridge.** Anyone with the room
-  link joins — no account, lobby, password or data-processing agreement. Set
-  `VITE_JITSI_DOMAIN` to a private deployment, or use a contracted healthcare
-  video provider.
+- **Video visits need a private bridge before anyone uses them.** The default is
+  the public `meet.jit.si`, where anyone with the room link joins — no account,
+  lobby, password or data-processing agreement. The screen now **refuses to
+  start a visit** in that state rather than warning about it; set
+  `VITE_JITSI_DOMAIN` to a private deployment or a contracted healthcare video
+  provider. `VITE_ALLOW_PUBLIC_BRIDGE=true` re-enables it for demos and must not
+  be set where patients are seen.
 - **The privacy policy has an unset contact address** and states residency and
   DPA requirements rather than facts. Someone has to supply the real values.
 - **Billing is hardcoded to US code sets** — CPT, ICD-10-CM, HCC/RAF — with no

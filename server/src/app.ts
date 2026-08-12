@@ -11,6 +11,7 @@ import { storageRoutes } from './storage/routes.js';
 import { aiRoutes } from './ai/routes.js';
 import { transcribeRoutes } from './ai/transcribe.js';
 import { preChartBriefRoutes } from './clinical/pre-chart-brief.js';
+import { telehealthRoutes } from './clinical/telehealth.js';
 import { triageMessageRoutes } from './clinical/triage-message.js';
 import { riskCalculatorRoutes } from './clinical/risk-calculator.js';
 import { eligibilityRoutes } from './clinical/eligibility.js';
@@ -108,6 +109,7 @@ export function buildApp(): Express {
   aiRoutes(app);
   transcribeRoutes(app);
   preChartBriefRoutes(app);
+  telehealthRoutes(app);
   triageMessageRoutes(app);
   riskCalculatorRoutes(app);
   eligibilityRoutes(app);
