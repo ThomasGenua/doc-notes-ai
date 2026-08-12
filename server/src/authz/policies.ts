@@ -212,6 +212,18 @@ const POLICIES: Record<string, TablePolicy> = {
     delete: ownedByPhysician,
   },
 
+  // Patient education handouts. Scoped through the patient rather than by
+  // physician_id, like the other per-patient clinical tables: whoever holds the
+  // chart sees what the patient was given, which is the point of moving it out
+  // of one clinician's browser. Mirrors
+  // 20260812050000_education-assignments-table.sql.
+  education_assignments: {
+    select: viaPatientOwnership,
+    insert: viaPatientOwnership,
+    update: viaPatientOwnership,
+    delete: viaPatientOwnership,
+  },
+
   // A clinician's saved global-search queries. Physician-scoped with no
   // practice arm: on this app a search term is usually a patient name, and
   // which patients someone looks up most often is a personal working list

@@ -99,7 +99,15 @@ export const MIGRATED_BROWSER_STORES: readonly PhiStore[] = [
     key: 'ehr_pgx_panels_v1',
     holds:
       'pharmacogenomic panels from before the move to `pgx_panels` — the only copy, and not importable ' +
-      'automatically because it carries a patient name rather than a patient id',
+      'automatically because it carries a patient name rather than a patient id. The Pharmacogenomics ' +
+      'view offers them one at a time for a clinician to import onto a chart',
+  },
+  {
+    key: 'education_assignments_v1',
+    holds:
+      'education assignments from before the move to `education_assignments` — the only copy, and not ' +
+      'importable automatically because each carries a typed patient name rather than a patient id. ' +
+      'The Patient Education view offers them one at a time for a clinician to import onto a chart',
   },
 ] as const;
 
@@ -112,7 +120,6 @@ export const MIGRATED_BROWSER_STORES: readonly PhiStore[] = [
  * PURGED_BROWSER_STORES without first giving it a home in the database.
  */
 export const RETAINED_BROWSER_STORES: readonly PhiStore[] = [
-  { key: 'education_assignments_v1', holds: 'patient names, diagnoses and assigned handouts — the only copy' },
   { key: 'letter_templates_v1', holds: 'letter drafts carrying merged patient detail — the only copy' },
 ] as const;
 

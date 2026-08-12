@@ -4293,6 +4293,45 @@ export type Database = {
         }
         Relationships: []
       }
+      education_assignments: {
+        Row: {
+          acknowledged_at: string | null
+          assigned_at: string
+          created_at: string
+          handout_code: string | null
+          handout_title: string
+          id: string
+          language: string
+          patient_id: string
+          physician_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          acknowledged_at?: string | null
+          assigned_at?: string
+          created_at?: string
+          handout_code?: string | null
+          handout_title: string
+          id?: string
+          language?: string
+          patient_id: string
+          physician_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          acknowledged_at?: string | null
+          assigned_at?: string
+          created_at?: string
+          handout_code?: string | null
+          handout_title?: string
+          id?: string
+          language?: string
+          patient_id?: string
+          physician_id?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       saved_searches: {
         Row: {
           created_at: string
