@@ -1,6 +1,6 @@
 import express, { Router, type Express } from 'express';
 import { authenticate, limiter } from '../middleware.js';
-import { withActor } from '../db.js';
+import { withActor, type Actor } from '../db.js';
 
 /**
  * Speech-to-text for dictation and re-transcription.
@@ -44,6 +44,62 @@ const MODEL = 'openai/gpt-4o-mini-transcribe';
 const MAX_BYTES = 24 * 1024 * 1024;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Caps the biasing prompt. Transcription models weight the prompt as leading
+ * context, and past a certain length it starts steering the output rather than
+ * only sharpening the vocabulary — a long list of conditions can coax the model
+ * into hearing them. Enough room for a real medication list, not enough to
+ * rewrite what was said.
+ */
+const MAX_BIAS_CHARS = 900;
+
+/**
+ * Builds a vocabulary hint from the patient's own chart.
+ *
+ * The terms most often misheard in a consultation are drug names, and the drug
+ * names most likely to be spoken are the ones already on the patient's list.
+ * Feeding them to the transcription model as leading context is what a
+ * medical-domain ASR does with a custom lexicon; this is the same idea using
+ * the chart that is already there.
+ *
+ * Read through withActor, so it is the requesting clinician's own access that
+ * decides what comes back. A physician who cannot see this patient gets nothing
+ * and the transcription proceeds unbiased, rather than the server quietly
+ * reading a chart on their behalf.
+ *
+ * Phrased as a sentence rather than a bare list because these models take the
+ * prompt as a style and vocabulary sample, not as a term list.
+ */
+async function chartVocabulary(actor: Actor, patientId: string): Promise<string> {
+  const terms = await withActor(actor, async (tx) => {
+    const { rows } = await tx.query<{ allergies: string[] | null; meds: string[] | null }>(
+      `SELECT allergies, current_medications AS meds FROM public.patients WHERE id = $1`,
+      [patientId],
+    );
+    if (rows.length === 0) return [];
+
+    const { rows: problems } = await tx.query<{ problem_name: string | null }>(
+      `SELECT problem_name FROM public.patient_problems
+        WHERE patient_id = $1 AND status = 'active' AND resolution_date IS NULL
+        ORDER BY updated_at DESC NULLS LAST
+        LIMIT 20`,
+      [patientId],
+    );
+
+    return [
+      ...(rows[0]?.meds ?? []),
+      ...(rows[0]?.allergies ?? []),
+      ...problems.map((p) => p.problem_name ?? ''),
+    ];
+  });
+
+  const unique = [...new Set(terms.map((t) => String(t ?? '').trim()).filter(Boolean))];
+  if (unique.length === 0) return '';
+
+  const prompt = `Clinical consultation. Terms that may occur: ${unique.join(', ')}.`;
+  return prompt.length > MAX_BIAS_CHARS ? `${prompt.slice(0, MAX_BIAS_CHARS - 1)}.` : prompt;
+}
 
 export function transcribeRoutes(app: Express): void {
   const router = Router();
@@ -103,6 +159,19 @@ export function transcribeRoutes(app: Express): void {
       const patientId =
         typeof rawPatientId === 'string' && UUID.test(rawPatientId) ? rawPatientId : null;
 
+      // Read before the disclosure is written, so the disclosure can record
+      // that the chart terms went out with the audio. Failure here is not fatal
+      // — transcription without biasing is the previous behaviour, not a broken
+      // request — so it degrades to an empty vocabulary.
+      let bias = '';
+      if (patientId) {
+        try {
+          bias = await chartVocabulary(request.actor, patientId);
+        } catch (err) {
+          request.log.warn({ err }, 'transcribe-audio: could not read chart vocabulary');
+        }
+      }
+
       try {
         await withActor(request.actor, async (tx) => {
           await tx.query(`SELECT public.log_phi_disclosure($1, $2, $3, $4)`, [
@@ -113,6 +182,11 @@ export function transcribeRoutes(app: Express): void {
               provider: `${MODEL} via ${new URL(TRANSCRIBE_URL).host}`,
               audio_bytes: file.size,
               content_type: file.type || 'audio/wav',
+              // The biasing prompt is itself PHI leaving the platform — the
+              // patient's medication and problem list, sent as text alongside
+              // their voice. It is a smaller disclosure than the audio it rides
+              // with, but it is a separate one and the record says so.
+              vocabulary_chars: bias.length,
             }),
           ]);
         });
@@ -126,6 +200,7 @@ export function transcribeRoutes(app: Express): void {
       const upstream = new FormData();
       upstream.append('model', MODEL);
       upstream.append('file', file, file.name || 'recording.wav');
+      if (bias) upstream.append('prompt', bias);
 
       const res = await fetch(TRANSCRIBE_URL, {
         method: 'POST',

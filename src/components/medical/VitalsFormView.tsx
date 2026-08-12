@@ -42,7 +42,11 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
     isSupported,
     toggleListening,
     clearTranscript,
-  } = useVoiceDictation();
+    // Short dictation into form fields the clinician checks on screen before
+    // saving, so browser recognition is enough and waiting for a server round
+    // trip per field would be worse. The ambient scribe and the note editor
+    // take the default and use the server transcript.
+  } = useVoiceDictation({ authoritative: 'browser' });
 
   // Append transcript to notes when it changes
   useEffect(() => {

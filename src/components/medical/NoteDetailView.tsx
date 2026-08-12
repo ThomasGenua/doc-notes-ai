@@ -23,6 +23,8 @@ import { NoteToTaskDialog } from "./NoteToTaskDialog";
 import { TreatmentSuggestionsWidget } from "./TreatmentSuggestionsWidget";
 import { NotePresenceIndicator } from "./NotePresenceIndicator";
 import { AICodingSuggestionsWidget } from "./AICodingSuggestionsWidget";
+import { NoteGroundingPanel } from "./NoteGroundingPanel";
+import { formatChartContext } from "@/lib/chartContext";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -1067,6 +1069,21 @@ ${formData.notes}`
               noteText={formData.notes}
               chiefComplaint={formData.chiefComplaint}
               diagnosis={note.diagnosis}
+            />
+          )}
+
+          {/* Only where there is a transcript to check against — a note typed
+              by hand has no source document, and offering the check on one
+              would report the clinician's own words as unsupported. */}
+          {formData.transcript.trim() && formData.notes.trim() && (
+            <NoteGroundingPanel
+              transcript={turns.length ? turnsToPrompt(turns) : formData.transcript}
+              note={formData.notes}
+              chartContext={formatChartContext({
+                allergies: patientData.allergies,
+                medications: patientData.medications,
+              })}
+              patientId={note?.patientId ?? null}
             />
           )}
 

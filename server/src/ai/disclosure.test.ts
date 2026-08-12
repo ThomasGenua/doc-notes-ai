@@ -279,6 +279,49 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
     assert.equal(received.length, 0, 'an unauthenticated upload must not reach the gateway');
   });
 
+  it('biases transcription with the patient\'s own chart terms', async () => {
+    // Drug names are what a general-purpose speech engine gets wrong, and the
+    // drug names most likely to be spoken are the ones already on this
+    // patient's list. This is the check that the vocabulary actually reaches
+    // the gateway — the SQL, the RLS-scoped read and the multipart field all
+    // have to work, and none of them fail in a way a typecheck would show.
+    received = [];
+    const db = await import('../db.js');
+    const patientId = randomUUID();
+
+    await db.withoutActor(async (tx) => {
+      await tx.query(
+        `INSERT INTO public.patients (id, physician_id, first_name, last_name, current_medications, allergies)
+         VALUES ($1, $2, 'Test', 'Patient', $3, $4)`,
+        [patientId, physicianId, ['hydrochlorothiazide 25mg'], ['amoxicillin']],
+      );
+      await tx.query(
+        `INSERT INTO public.patient_problems (physician_id, patient_id, patient_name, problem_name, status)
+         VALUES ($1, $2, 'Test Patient', 'paroxysmal atrial fibrillation', 'active')`,
+        [physicianId, patientId],
+      );
+    });
+
+    const res = await callTranscribe(patientId);
+    assert.equal(res.status, 200);
+
+    assert.equal(received.length, 1);
+    const sent = received[0]!;
+    assert.match(sent, /hydrochlorothiazide 25mg/, 'the medication should bias the transcription');
+    assert.match(sent, /amoxicillin/, 'the allergy should too');
+    assert.match(sent, /paroxysmal atrial fibrillation/, 'as should the active problem');
+  });
+
+  it('transcribes without biasing when no patient is named', async () => {
+    // Dictation from a scratchpad has no chart to read. It must still work.
+    received = [];
+    const res = await callTranscribe();
+
+    assert.equal(res.status, 200);
+    assert.equal(received.length, 1);
+    assert.doesNotMatch(received[0]!, /Terms that may occur/);
+  });
+
   it('rejects an upload with no audio in it', async () => {
     received = [];
     const form = new FormData();
