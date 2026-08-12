@@ -4293,6 +4293,36 @@ export type Database = {
         }
         Relationships: []
       }
+      saved_searches: {
+        Row: {
+          created_at: string
+          id: string
+          last_used_at: string
+          physician_id: string
+          query: string
+          updated_at: string
+          use_count: number
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          last_used_at?: string
+          physician_id: string
+          query: string
+          updated_at?: string
+          use_count?: number
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          last_used_at?: string
+          physician_id?: string
+          query?: string
+          updated_at?: string
+          use_count?: number
+        }
+        Relationships: []
+      }
       vaccine_lots: {
         Row: {
           created_at: string

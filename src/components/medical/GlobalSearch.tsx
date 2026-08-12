@@ -10,6 +10,12 @@ import {
 } from "@/components/ui/command";
 import { User, FileText, Calendar, Pill, FlaskConical, Plus, ExternalLink, History, Filter, X, Clock, Star, Bookmark } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  loadSavedSearches,
+  saveSearch as persistSavedSearch,
+  removeSavedSearch as deleteSavedSearch,
+  importLegacySavedSearches,
+} from '@/lib/savedSearches';
 import { useAuth } from "@/hooks/useAuth";
 import { ViewType } from "@/types/medical";
 import { Button } from "@/components/ui/button";
@@ -38,7 +44,6 @@ interface GlobalSearchProps {
 }
 
 const SEARCH_HISTORY_KEY = 'ehr_search_history';
-const SAVED_SEARCHES_KEY = 'ehr_saved_searches';
 
 export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPrescription }: GlobalSearchProps) {
   const { user } = useAuth();
@@ -52,14 +57,24 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
   const [dateFilter, setDateFilter] = useState<'all' | '7days' | '30days' | '90days'>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
 
-  // Load search history and saved searches
+  // Search history stays in the browser: it is purged at sign-out and is a
+  // convenience, not a record. Saved searches now live in Postgres — see
+  // src/lib/savedSearches.ts for why that mattered.
   useEffect(() => {
     const history = localStorage.getItem(SEARCH_HISTORY_KEY);
     if (history) setSearchHistory(JSON.parse(history));
-    
-    const saved = localStorage.getItem(SAVED_SEARCHES_KEY);
-    if (saved) setSavedSearches(JSON.parse(saved));
   }, []);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    void (async () => {
+      // Carries the pre-migration browser copy across before the first read, so
+      // a clinician does not open the panel to an empty list and re-save
+      // everything by hand.
+      await importLegacySavedSearches(user.id);
+      setSavedSearches(await loadSavedSearches());
+    })();
+  }, [user?.id]);
 
   // Fetch recent patients on mount
   useEffect(() => {
@@ -108,20 +123,10 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
     localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(newHistory));
   };
 
-  const saveSearch = (searchQuery: string) => {
-    const existing = savedSearches.find(s => s.query === searchQuery);
-    let newSaved: SavedSearch[];
-    if (existing) {
-      newSaved = savedSearches.map(s => 
-        s.query === searchQuery 
-          ? { ...s, count: s.count + 1, lastUsed: new Date() }
-          : s
-      );
-    } else {
-      newSaved = [...savedSearches, { query: searchQuery, count: 1, lastUsed: new Date() }];
-    }
-    setSavedSearches(newSaved);
-    localStorage.setItem(SAVED_SEARCHES_KEY, JSON.stringify(newSaved));
+  const saveSearch = async (searchQuery: string) => {
+    if (!user?.id) return;
+    await persistSavedSearch(user.id, searchQuery);
+    setSavedSearches(await loadSavedSearches());
   };
 
   const removeFromHistory = (searchQuery: string, e: React.MouseEvent) => {
@@ -131,11 +136,13 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
     localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(newHistory));
   };
 
-  const removeSavedSearch = (searchQuery: string, e: React.MouseEvent) => {
+  const removeSavedSearch = async (searchQuery: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    const newSaved = savedSearches.filter(s => s.query !== searchQuery);
-    setSavedSearches(newSaved);
-    localStorage.setItem(SAVED_SEARCHES_KEY, JSON.stringify(newSaved));
+    if (!user?.id) return;
+    // Optimistic so the chip disappears on click; the reload below reconciles.
+    setSavedSearches(prev => prev.filter(s => s.query !== searchQuery));
+    await deleteSavedSearch(user.id, searchQuery);
+    setSavedSearches(await loadSavedSearches());
   };
 
   const getDateFilterStart = (): Date | null => {

@@ -212,6 +212,17 @@ const POLICIES: Record<string, TablePolicy> = {
     delete: ownedByPhysician,
   },
 
+  // A clinician's saved global-search queries. Physician-scoped with no
+  // practice arm: on this app a search term is usually a patient name, and
+  // which patients someone looks up most often is a personal working list
+  // rather than shared clinic data.
+  saved_searches: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+
   // Practice vaccine stock. No patient is named in any row — the record of who
   // received a lot is in immunizations — so this is the one clinical-adjacent
   // table here that carries no PHI.

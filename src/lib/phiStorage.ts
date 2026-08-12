@@ -61,6 +61,13 @@ export const PURGED_BROWSER_STORES: readonly PhiStore[] = [
       'messages composed on a screen that never transmitted them, plus two fabricated inbound results. ' +
       'Nothing writes it any more; cleared for old installs',
   },
+  {
+    key: 'ehr_saved_searches',
+    holds:
+      'saved searches, which on this app are usually patient names — these are rows in saved_searches now, ' +
+      'under RLS and the audit trigger, and src/lib/savedSearches.ts imports any browser copy before the ' +
+      'first read. Cleared for old installs',
+  },
 ] as const;
 
 /**
@@ -98,7 +105,6 @@ export const MIGRATED_BROWSER_STORES: readonly PhiStore[] = [
 export const RETAINED_BROWSER_STORES: readonly PhiStore[] = [
   { key: 'education_assignments_v1', holds: 'patient names, diagnoses and assigned handouts — the only copy' },
   { key: 'letter_templates_v1', holds: 'letter drafts carrying merged patient detail — the only copy' },
-  { key: 'ehr_saved_searches', holds: 'saved searches, which may name patients — the only copy' },
 ] as const;
 
 /** Everything holding patient data, whether or not it is purged. */
