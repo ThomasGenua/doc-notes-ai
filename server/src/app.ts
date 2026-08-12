@@ -71,7 +71,48 @@ export function buildApp(): Express {
 
   // Global floor. Individual routes tighten this considerably; see the
   // per-route limiters in auth/routes.ts.
-  app.use(limiter(300, 60_000));
+  //
+  // Keyed on IP, so the number is really "requests per minute per internet
+  // connection". The end-to-end suite reaches it on a fast CI runner while
+  // passing on a slower machine, which is a useful demonstration of how little
+  // headroom 300 leaves: the suite is one browser, and a clinic is twenty.
+  app.use(limiter(config.RATE_LIMIT_MAX_PER_MINUTE, 60_000));
+
+  /**
+   * Nothing this API returns may be cached by the browser.
+   *
+   * Two separate problems, found together by the first end-to-end test that
+   * added a patient and then looked at the dashboard (issue #18).
+   *
+   * The visible one: Express sets a weak ETag from the response body, and a
+   * `count=exact&head=true` query returns the count in the Content-Range header
+   * with an EMPTY BODY. Every such response therefore has the same ETag, so
+   * after the first one the browser revalidates, gets 304, and reuses the
+   * cached headers — including the old count. The dashboard's "Total Patients"
+   * tile froze at whatever it read on the first load: three patients in the
+   * database, three in the list, and the tile still showing two. A stat tile
+   * that silently stops updating is worse than one that reads zero, because
+   * nothing about it looks wrong.
+   *
+   * The one that matters more: without this, chart data is written to the
+   * browser's HTTP cache, which is on disk and outlives the session. That is
+   * the same exposure src/lib/phiStorage.ts exists to manage for localStorage —
+   * a clinician signs out of a shared workstation and the next person can read
+   * the previous patient's data — reached through a channel nobody had looked
+   * at. `clearPhiBrowserStorage()` cannot touch it.
+   *
+   * `no-store` rather than `no-cache`: no-cache still permits storing the
+   * response and revalidating, which leaves the PHI on disk.
+   *
+   * /health and /ready are exempt. They carry nothing, and a probe hitting them
+   * every few seconds is the one place a cache directive is pointless noise.
+   */
+  app.use((req, res, next) => {
+    if (req.path !== '/health' && req.path !== '/ready') {
+      res.set('Cache-Control', 'no-store');
+    }
+    next();
+  });
 
   // Liveness: is the process up and able to answer? Deliberately touches
   // nothing external, so a restart policy keyed on this does not cycle the

@@ -167,6 +167,126 @@ jobs:
       - name: Test against the database
         run: npm test
 
+  e2e:
+    name: End-to-end
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The jobs above prove the pieces work. This one proves they fit together,
+    # which is a different claim and the one this project keeps getting wrong:
+    # a count query returning undefined so every stat tile read zero, a
+    # physician's name never rendering because the server says `userMetadata`
+    # and the frontend reads `user_metadata`. Both type-checked, both unit
+    # tested, both shipped.
+    #
+    # Its first run found two more of the same kind — patients.photo_url
+    # missing, so creating or editing any patient 500'd, and count responses
+    # frozen by an ETag on an empty body.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      DATABASE_URL: postgres://gptdoc_api:ci@localhost:5432/gptdoc_e2e
+      DATABASE_ADMIN_URL: postgres://gptdoc_admin:ci@localhost:5432/gptdoc_e2e
+      JWT_SIGNING_KEY: ci-signing-key-that-is-long-enough-to-pass-validation
+      TOTP_ENCRYPTION_KEY: ci-totp-encryption-key-for-tests-only-0123456789
+      # Must match the origin Playwright serves the build from, or every
+      # authenticated request is refused by CORS and every spec fails at login.
+      CORS_ORIGINS: http://localhost:4173
+      # Load-bearing. gptdoc_api is not BYPASSRLS, so the isolation specs
+      # exercise the policies; run this as a superuser and they pass while
+      # testing nothing.
+      ENFORCE_DATABASE_RLS: 'true'
+      # The API process the specs drive must not start purging PHI underneath
+      # them. The scheduler has its own tests.
+      SCHEDULER_DISABLED: 'true'
+      # The global per-IP limit defaults to 300/minute, and this suite exceeds
+      # it on a CI runner while passing on a slower machine — the whole run is
+      # ~845 requests, and a runner compresses them into about 90 seconds. The
+      # symptom is not an obvious 429: the browser simply renders a dashboard
+      # with no data in it, so specs fail on missing content and look flaky.
+      #
+      # Raised for the test server only. The default in server/src/config.ts is
+      # unchanged; nothing about the product's limit is relaxed here. That the
+      # suite hits it at all is worth noticing rather than papering over — one
+      # browser is not twenty clinicians, and the limit is keyed on IP. See #36.
+      RATE_LIMIT_MAX_PER_MINUTE: '5000'
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+
+      - name: Create roles and database
+        run: |
+          psql -v ON_ERROR_STOP=1 -d postgres <<'SQL'
+          CREATE ROLE gptdoc_admin LOGIN PASSWORD 'ci' BYPASSRLS CREATEDB CREATEROLE;
+          CREATE ROLE gptdoc_api   LOGIN PASSWORD 'ci';
+          ALTER SYSTEM SET log_min_error_statement = 'panic';
+          SELECT pg_reload_conf();
+          SQL
+          createdb -O gptdoc_admin gptdoc_e2e
+
+      - run: npm ci
+      - run: npm ci
+        working-directory: server
+
+      - name: Apply migrations
+        working-directory: server
+        run: npm run migrate
+
+      - name: Grant role membership
+        run: |
+          psql -v ON_ERROR_STOP=1 -d gptdoc_e2e <<'SQL'
+          GRANT authenticated, service_role TO gptdoc_api;
+          GRANT service_role TO gptdoc_admin;
+          SQL
+
+      # Two physicians with separate patients. Created through register(), the
+      # same path the signup form uses, so a fixture cannot pass while signup
+      # is broken.
+      - name: Seed fixtures
+        working-directory: server
+        run: npx tsx scripts/seed-e2e.ts
+
+      # The suite runs against the production build via `vite preview`, not the
+      # dev server: VITE_API_URL is inlined at build time, so the two genuinely
+      # differ and only one of them is what a deployment serves.
+      - name: Build the frontend
+        run: npm run build
+
+      # The development container ships browsers already; a CI runner does not.
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run end-to-end tests
+        run: npx playwright test
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
   edge-functions:
     name: Edge functions
     runs-on: ubuntu-latest

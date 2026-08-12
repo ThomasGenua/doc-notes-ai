@@ -32,6 +32,20 @@ const schema = z.object({
     .string()
     .default('')
     .transform((v) => v.split(',').map((s) => s.trim()).filter(Boolean)),
+  /**
+   * Ceiling on requests per minute from one IP address, across every route.
+   *
+   * Configurable rather than hardcoded because it is keyed on the client's IP,
+   * and "one IP" is not "one user" for the customer this product is aimed at.
+   * A family practice has a single internet connection, and one dashboard load
+   * fires a dozen or more queries — so a handful of clinicians working normally
+   * can reach a limit that was sized for one. Raising it for a busy practice is
+   * a deployment decision, not a code change.
+   *
+   * The default is unchanged at 300. This is not a relaxation; it is the same
+   * number, now visible and adjustable. See issue #36.
+   */
+  RATE_LIMIT_MAX_PER_MINUTE: z.coerce.number().int().positive().default(300),
   PORT: z.coerce.number().int().positive().default(8080),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 });

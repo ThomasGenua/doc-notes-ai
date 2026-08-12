@@ -2826,6 +2826,7 @@ export type Database = {
           marketing_opt_out: boolean | null
           medical_history: string[] | null
           phone: string | null
+          photo_url: string | null
           physician_id: string
           preferred_contact_method: string | null
           updated_at: string
@@ -2848,6 +2849,7 @@ export type Database = {
           marketing_opt_out?: boolean | null
           medical_history?: string[] | null
           phone?: string | null
+          photo_url?: string | null
           physician_id: string
           preferred_contact_method?: string | null
           updated_at?: string
@@ -2870,6 +2872,7 @@ export type Database = {
           marketing_opt_out?: boolean | null
           medical_history?: string[] | null
           phone?: string | null
+          photo_url?: string | null
           physician_id?: string
           preferred_contact_method?: string | null
           updated_at?: string

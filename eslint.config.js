@@ -23,4 +23,17 @@ export default tseslint.config(
       "@typescript-eslint/no-unused-vars": "off",
     },
   },
+  {
+    // The end-to-end suite is Node, not React. The react-hooks rules match on
+    // the *name* of a called function, and Playwright's fixture API is
+    // `async ({ ... }, use) => { await use(value) }` — so every fixture reads
+    // to the linter as a hook called outside a component. Nothing in here is
+    // React; the rules are off rather than each call being suppressed.
+    files: ["e2e/**/*.ts", "playwright.config.ts"],
+    languageOptions: { globals: globals.node },
+    rules: {
+      "react-hooks/rules-of-hooks": "off",
+      "react-refresh/only-export-components": "off",
+    },
+  },
 );
