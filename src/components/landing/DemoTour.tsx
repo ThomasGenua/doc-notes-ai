@@ -154,14 +154,24 @@ const StepSchedule = () => (
 
 const StepSecurity = () => (
   <div className="p-4 sm:p-6 space-y-3">
-    <div className="text-xs text-muted-foreground">Compliance posture</div>
+    <div className="text-xs text-muted-foreground">Safeguards built into the product</div>
     <div className="grid grid-cols-2 gap-2">
       {[
-        // "SOC 2 II — Audited" removed: no SOC 2 audit has been performed.
-        { l: "HIPAA", d: "BAA available" },
-        { l: "GDPR", d: "EU data rights" },
-        { l: "RLS", d: "Row-level access control" },
-        { l: "AES-256", d: "At rest + TLS 1.3" },
+        // Everything here is a property of the code and can be pointed at.
+        //
+        // Removed, and why: "SOC 2 II — Audited" (no audit has been performed),
+        // "HIPAA — BAA available" and "GDPR — EU data rights" (statements about
+        // contracts and process, not about the software, and neither is
+        // something this repository can evidence), and "AES-256 — At rest +
+        // TLS 1.3" (true only of a deployment configured that way — the code
+        // does not and cannot guarantee it).
+        //
+        // A compliance badge nobody can substantiate is the same defect as a
+        // screen reporting work it never did.
+        { l: "RLS", d: "Row-level access control, enforced in Postgres" },
+        { l: "Audit log", d: "Hash-chained per clinician" },
+        { l: "AI disclosure", d: "Recorded before any chart data is sent" },
+        { l: "Backups", d: "Encrypted, with a tested restore" },
       ].map((b) => (
         <div key={b.l} className="rounded-lg border border-border p-3">
           <div className="text-sm font-semibold text-foreground">{b.l}</div>
@@ -186,7 +196,7 @@ const steps: Step[] = [
   { id: "ddx", title: "AI Differential", subtitle: "Ranked diagnoses with citations", icon: Brain, render: StepDifferential },
   { id: "cds", title: "Decision Support", subtitle: "DDI, PGx, and care gap alerts", icon: ShieldCheck, render: StepCds },
   { id: "sched", title: "Smart Schedule", subtitle: "See your day at a glance", icon: Calendar, render: StepSchedule },
-  { id: "sec", title: "Security & Compliance", subtitle: "HIPAA · GDPR · PIPEDA", icon: FileText, render: StepSecurity },
+  { id: "sec", title: "Security & Compliance", subtitle: "Access control, audit trail, AI disclosure", icon: FileText, render: StepSecurity },
 ];
 
 export function DemoTour() {

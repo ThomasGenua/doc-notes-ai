@@ -4,18 +4,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>GPTDoc — AI EHR that cuts documentation time</title>
-    <meta name="description" content="GPTDoc is the AI-powered EHR that cuts documentation time, organizes patient care, and safely stores anonymized clinical data. HIPAA and GDPR compliant." />
+    <meta name="description" content="GPTDoc is an AI-assisted EHR that cuts documentation time and organizes patient care, with row-level access control and a tamper-evident audit log." />
     <meta name="author" content="GPTDoc" />
     <link rel="canonical" href="/" />
 
     <meta property="og:title" content="GPTDoc — AI EHR that cuts documentation time" />
-    <meta property="og:description" content="AI-powered EHR that reduces doctor documentation time, streamlines patient management, and safely stores anonymized data. HIPAA and GDPR compliant." />
+    <meta property="og:description" content="AI-assisted EHR that reduces documentation time and streamlines patient management, with row-level access control and a tamper-evident audit log." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="/" />
 
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="GPTDoc — AI EHR that cuts documentation time" />
-    <meta name="twitter:description" content="AI-powered EHR that reduces doctor documentation time, streamlines patient management, and safely stores anonymized data." />
+    <meta name="twitter:description" content="AI-assisted EHR that reduces documentation time and streamlines patient management." />
     <link rel="icon" type="image/png" href="/favicon.png" />
 
     <script type="application/ld+json">
@@ -23,7 +23,7 @@
         "@context": "https://schema.org",
         "@type": "Organization",
         "name": "GPTDoc",
-        "description": "AI-powered EHR that reduces doctor documentation time and safely stores anonymized clinical data.",
+        "description": "AI-assisted EHR that reduces documentation time and organizes patient care.",
         "url": "/",
         "logo": "/favicon.png"
       }
@@ -36,7 +36,7 @@
         "name": "GPTDoc",
         "applicationCategory": "HealthApplication",
         "operatingSystem": "Web",
-        "description": "AI-powered EHR with clinical documentation, decision support, scheduling, patient portal, and HIPAA/GDPR-compliant data handling.",
+        "description": "AI-assisted EHR with clinical documentation, decision support, scheduling, and a patient portal.",
         "offers": [
           { "@type": "Offer", "name": "Free", "price": "0", "priceCurrency": "USD" },
           { "@type": "Offer", "name": "Pro", "price": "44", "priceCurrency": "USD" },
@@ -57,8 +57,8 @@
           },
           {
             "@type": "Question",
-            "name": "Is GPTDoc HIPAA and GDPR compliant?",
-            "acceptedAnswer": { "@type": "Answer", "text": "Yes to both. GPTDoc signs BAAs for HIPAA-covered US customers and Data Processing Agreements for GDPR in the EU. Data is encrypted with AES-256 at rest and TLS 1.3 in transit, access is enforced with Row Level Security and role-based permissions, and every PHI action is written to a hash-chained, tamper-evident audit log." }
+            "name": "What safeguards does GPTDoc have for patient data?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Access is enforced with PostgreSQL row-level security and role-based permissions, and every action on patient data is written to a per-clinician hash-chained audit log. Encryption in transit and at rest depends on how a given deployment is configured. Compliance with HIPAA, the GDPR or PIPEDA also depends on contracts and operational controls outside the software, so GPTDoc does not claim certification against any of them." }
           },
           {
             "@type": "Question",
