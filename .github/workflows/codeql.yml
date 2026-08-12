@@ -1,0 +1,61 @@
+name: CodeQL
+
+# Static analysis for the classes of defect review and tests miss: injection,
+# unsafe deserialization, hardcoded credentials, path traversal.
+#
+# Worth having on this repository specifically because two of its own worst
+# defects were of that shape — a table matched to patients by free-text name,
+# and an object key built from user input — and neither was visible to a
+# typecheck. CodeQL would not have caught either, which is the honest limit of
+# it: this is a floor, not a substitute for the RLS and authorization tests.
+#
+# Scheduled as well as on push. A dependency or a query update can turn a clean
+# file into a finding without anyone touching the code.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Mondays, 06:00 UTC. Off-hours so a finding is waiting rather than
+    # interrupting.
+    - cron: '0 6 * * 1'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      # Required to upload results to the Security tab.
+      security-events: write
+      actions: read
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          # One language: everything here is TypeScript, including the server
+          # and the Deno edge functions.
+          languages: javascript-typescript
+          # security-extended over the default suite. The default is tuned for
+          # a low false-positive rate on a general codebase; this one stores
+          # health information, so a false positive costs a few minutes and a
+          # missed finding costs considerably more.
+          queries: security-extended
+
+      - name: Autobuild
+        uses: github/codeql-action/autobuild@v3
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: /language:javascript-typescript

@@ -1,0 +1,41 @@
+version: 2
+
+# Two npm projects with separate lockfiles, plus the actions used by CI.
+#
+# Grouped and weekly rather than per-update and daily. A dependency bot that
+# opens fifteen pull requests a week gets muted, and a muted bot is worse than
+# none — the security updates arrive in the same stream as the noise and are
+# ignored with it. Security updates are ungrouped so they arrive on their own
+# and are visible as what they are.
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      frontend-minor-and-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+    # Majors are left ungrouped: this tree pins React, Vite and Tailwind, and a
+    # major on any of them is a piece of work rather than a merge.
+    labels: [dependencies]
+
+  - package-ecosystem: npm
+    directory: /server
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      server-minor-and-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+    labels: [dependencies]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    labels: [dependencies]
