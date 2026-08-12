@@ -80,10 +80,19 @@ export const PURGED_BROWSER_STORES: readonly PhiStore[] = [
  * patient's DPYD status could suppress a fluorouracil warning on another's
  * prescription. An importer would have to do that matching to run at all.
  *
- * So this is left where it is. Purging it would destroy a clinician's only copy
- * of a genetic result; importing it automatically would attach that result to a
- * patient nobody chose. Moving these needs a person to confirm each panel's
- * patient, which is a screen that does not exist yet.
+ * So this is not purged, and it is never imported automatically. Purging it
+ * would destroy a clinician's only copy of a genetic result; importing it
+ * automatically would attach that result to a patient nobody chose.
+ *
+ * Moving these needs a person to confirm each panel's patient. That screen now
+ * exists — src/components/medical/LegacyPgxImportDialog.tsx, surfaced from the
+ * Pharmacogenomics view whenever this key still holds anything. It shows the
+ * stored name as a label, requires the clinician to search and choose the
+ * patient, and removes each panel from the browser only after its row is in
+ * `pgx_panels`. No patient is ever pre-selected from the stored name.
+ *
+ * The key stays listed here because the browser may still hold panels nobody
+ * has resolved yet, and until they are resolved the exposure is real.
  */
 export const MIGRATED_BROWSER_STORES: readonly PhiStore[] = [
   {
