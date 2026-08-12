@@ -31,6 +31,37 @@ if [[ ! -f "$DUMP" ]]; then
   exit 1
 fi
 
+# An encrypted backup that cannot be decrypted during an incident is not a
+# backup, so decryption is handled here rather than left as a step someone has
+# to remember at the worst possible moment.
+#
+# The plaintext goes to a private temp file removed on exit, including on
+# failure — the whole point of encrypting the dump is defeated by leaving a
+# decrypted copy behind on the restore host.
+DECRYPTED=""
+cleanup() { [[ -n "$DECRYPTED" ]] && rm -f "$DECRYPTED"; }
+trap cleanup EXIT
+
+if [[ "$DUMP" == *.age ]]; then
+  if [[ -z "${BACKUP_AGE_IDENTITY:-}" ]]; then
+    echo "restore: $DUMP is encrypted; set BACKUP_AGE_IDENTITY to the private key file" >&2
+    exit 1
+  fi
+  if ! command -v age > /dev/null 2>&1; then
+    echo "restore: $DUMP is encrypted but 'age' is not installed" >&2
+    exit 1
+  fi
+
+  DECRYPTED="$(mktemp -t gptdoc-restore-XXXXXX.dump)"
+  chmod 600 "$DECRYPTED"
+  echo "restore: decrypting $DUMP"
+  if ! age --decrypt --identity "$BACKUP_AGE_IDENTITY" --output "$DECRYPTED" "$DUMP"; then
+    echo "restore: decryption failed — refusing to touch $TARGET" >&2
+    exit 1
+  fi
+  DUMP="$DECRYPTED"
+fi
+
 # Refuse a dump that cannot be read before touching the target. Dropping a
 # database and then discovering the backup is corrupt is the worst possible
 # ordering.

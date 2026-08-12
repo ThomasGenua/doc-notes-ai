@@ -18,5 +18,18 @@
     "sourceMap": true
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["node_modules", "dist"]
+  // *.spec.ts is excluded because those files are not this package's tests.
+  //
+  // The citation-verification tests are written for vitest and are run by the
+  // root runner (see vitest.config.ts), which is why they carry `.spec.ts`
+  // rather than `.test.ts` — the server's own script globs `*.test.ts` and
+  // would otherwise hand vitest files to node:test. Compiling them here asks
+  // this package for `vitest` types it does not depend on and should not: a
+  // server that never invokes vitest has no business carrying it.
+  //
+  // It typechecked locally only because vitest sits in the repo root's
+  // node_modules and resolution walks up from server/. CI runs `npm ci` inside
+  // server/ alone, so there is no parent to walk to, and it failed there and
+  // nowhere else.
+  "exclude": ["node_modules", "dist", "src/**/*.spec.ts"]
 }

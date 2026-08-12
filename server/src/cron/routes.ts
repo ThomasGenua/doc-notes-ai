@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { adminPool } from '../db.js';
+import { purgeEncounterAudio } from './purge-encounter-audio.js';
 
 const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
 
@@ -263,6 +264,12 @@ export function cronRoutes(app: Express): void {
       client.release();
     }
   });
+
+  // The endpoint 20260811120000's skip message has been telling operators to
+  // call since the standalone cutover, which until now did not exist. Same
+  // shared-secret guard as the other two: it deletes PHI across every
+  // physician, so it must never be reachable by an ordinary session.
+  app.post('/cron/purge-encounter-audio', requireCronSecret, purgeEncounterAudio);
 }
 
 /**

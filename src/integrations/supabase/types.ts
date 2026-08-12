@@ -4293,6 +4293,51 @@ export type Database = {
         }
         Relationships: []
       }
+      vaccine_lots: {
+        Row: {
+          created_at: string
+          expiry_date: string
+          id: string
+          initial_quantity: number
+          location_id: string | null
+          lot_number: string
+          manufacturer: string | null
+          physician_id: string
+          practice_id: string | null
+          quantity_on_hand: number
+          updated_at: string
+          vaccine: string
+        }
+        Insert: {
+          created_at?: string
+          expiry_date: string
+          id?: string
+          initial_quantity?: number
+          location_id?: string | null
+          lot_number: string
+          manufacturer?: string | null
+          physician_id: string
+          practice_id?: string | null
+          quantity_on_hand?: number
+          updated_at?: string
+          vaccine: string
+        }
+        Update: {
+          created_at?: string
+          expiry_date?: string
+          id?: string
+          initial_quantity?: number
+          location_id?: string | null
+          lot_number?: string
+          manufacturer?: string | null
+          physician_id?: string
+          practice_id?: string | null
+          quantity_on_hand?: number
+          updated_at?: string
+          vaccine?: string
+        }
+        Relationships: []
+      }
       vitals: {
         Row: {
           blood_pressure_diastolic: number | null
