@@ -14,7 +14,52 @@
 -- missing floor beneath them.)
 
 -- ---------------------------------------------------------------------------
--- 1. Extensions
+-- 1. PostgREST roles
+-- ---------------------------------------------------------------------------
+-- 152 GRANTs target `authenticated`, 22 target `service_role`, and the RLS
+-- policies are written `TO authenticated`. A policy naming a role that does not
+-- exist is an error, so these must be present before any of them are created.
+--
+-- These come FIRST, before any GRANT in this file. They used to sit in section
+-- 2, after the extensions schema was created and granted to them, which meant
+-- this file could not run on a cluster where the roles did not already exist:
+--
+--     ERROR: role "anon" does not exist
+--
+-- That went unnoticed for the whole standalone migration because Postgres roles
+-- are cluster-wide, not per-database. Every "fresh database" this was tested
+-- against was a new database on a cluster that had already run an earlier
+-- version of this file, so the roles were always sitting there. The first
+-- genuinely empty cluster it ever met was the CI job added to catch exactly
+-- this, on its first run.
+--
+-- NOLOGIN on all three: nothing connects as them. The API server connects as
+-- its own login role and assumes one of these with SET LOCAL ROLE per
+-- transaction, alongside the request.jwt.claims GUC that auth.uid() reads.
+--
+-- The role running the migrations needs CREATEROLE (or superuser) for this
+-- block, on a cluster where these roles do not already exist. A deployment
+-- that would rather create them by hand can do so before migrating, and this
+-- block becomes a no-op.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    CREATE ROLE anon NOLOGIN NOINHERIT;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    CREATE ROLE authenticated NOLOGIN NOINHERIT;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+    -- BYPASSRLS mirrors Supabase's service_role. It is what the server uses
+    -- for the operations that have no actor to scope by — login, registration,
+    -- password reset, account deletion, cron — where there is no auth.uid()
+    -- yet and every RLS policy would therefore deny.
+    CREATE ROLE service_role NOLOGIN NOINHERIT BYPASSRLS;
+  END IF;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- 2. Extensions
 -- ---------------------------------------------------------------------------
 -- Supabase installs extensions into a dedicated `extensions` schema and
 -- 20260523015437 says `WITH SCHEMA extensions`, so the schema has to exist
@@ -54,32 +99,8 @@ EXCEPTION WHEN OTHERS THEN
 END $$;
 
 -- ---------------------------------------------------------------------------
--- 2. PostgREST roles
+-- 3. Privileges on public
 -- ---------------------------------------------------------------------------
--- 152 GRANTs target `authenticated`, 22 target `service_role`, and the RLS
--- policies are written `TO authenticated`. A policy naming a role that does not
--- exist is an error, so these must be present before any of them are created.
---
--- NOLOGIN on all three: nothing connects as them. The API server connects as
--- its own login role and assumes one of these with SET LOCAL ROLE per
--- transaction, alongside the request.jwt.claims GUC that auth.uid() reads.
-DO $$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-    CREATE ROLE anon NOLOGIN NOINHERIT;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-    CREATE ROLE authenticated NOLOGIN NOINHERIT;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-    -- BYPASSRLS mirrors Supabase's service_role. It is what the server uses
-    -- for the operations that have no actor to scope by — login, registration,
-    -- password reset, account deletion, cron — where there is no auth.uid()
-    -- yet and every RLS policy would therefore deny.
-    CREATE ROLE service_role NOLOGIN NOINHERIT BYPASSRLS;
-  END IF;
-END $$;
-
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 
 -- Table privileges. Supabase grants these at the platform level, outside the
