@@ -1953,6 +1953,36 @@ export type Database = {
           },
         ]
       }
+      letter_templates: {
+        Row: {
+          body: string
+          created_at: string
+          id: string
+          name: string
+          physician_id: string
+          subject: string
+          updated_at: string
+        }
+        Insert: {
+          body?: string
+          created_at?: string
+          id?: string
+          name: string
+          physician_id: string
+          subject?: string
+          updated_at?: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          id?: string
+          name?: string
+          physician_id?: string
+          subject?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       login_history: {
         Row: {
           created_at: string | null

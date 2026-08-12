@@ -28,11 +28,18 @@ describe('clearPhiBrowserStorage', () => {
     // Deleting a clinician's only record of a patient's HLA-B*5701 status is a
     // worse outcome than the exposure it prevents: the exposure needs someone
     // with access to the machine, the loss happens on every sign-out.
-    for (const store of RETAINED_BROWSER_STORES) localStorage.setItem(store.key, '["record"]');
+    //
+    // Asserted over both non-purged partitions rather than RETAINED alone,
+    // because RETAINED is currently empty — every store in it has been given a
+    // table — and a loop over an empty list is a test that checks nothing.
+    const custodial = [...RETAINED_BROWSER_STORES, ...MIGRATED_BROWSER_STORES];
+    expect(custodial.length, 'nothing to check: both non-purged lists are empty').toBeGreaterThan(0);
+
+    for (const store of custodial) localStorage.setItem(store.key, '["record"]');
 
     clearPhiBrowserStorage();
 
-    for (const store of RETAINED_BROWSER_STORES) {
+    for (const store of custodial) {
       expect(localStorage.getItem(store.key), `${store.key} was destroyed at sign-out`).toBe('["record"]');
     }
   });

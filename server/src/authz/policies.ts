@@ -224,6 +224,19 @@ const POLICIES: Record<string, TablePolicy> = {
     delete: viaPatientOwnership,
   },
 
+  // Reusable patient-correspondence templates. Physician-scoped with no
+  // practice arm, for the same reason as saved_searches rather than a different
+  // one: the body is free text a clinician may type patient detail into, and
+  // the application has no shared/private switch, so a practice arm would share
+  // every draft with no way to turn it off. Mirrors
+  // 20260812060000_letter-templates-table.sql.
+  letter_templates: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+
   // A clinician's saved global-search queries. Physician-scoped with no
   // practice arm: on this app a search term is usually a patient name, and
   // which patients someone looks up most often is a personal working list
