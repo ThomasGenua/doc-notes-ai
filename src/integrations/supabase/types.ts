@@ -318,9 +318,49 @@ export type Database = {
         }
         Relationships: []
       }
+      audit_chain_rebaselines: {
+        Row: {
+          applied_at: string
+          broken_links_before: number
+          forked_rows_before: number
+          id: string
+          migration: string
+          reason: string
+          rows_ordered_by_fallback: number
+          rows_rehashed: number
+          streams_affected: Json
+          streams_rehashed: number
+        }
+        Insert: {
+          applied_at?: string
+          broken_links_before: number
+          forked_rows_before: number
+          id?: string
+          migration: string
+          reason: string
+          rows_ordered_by_fallback?: number
+          rows_rehashed: number
+          streams_affected?: Json
+          streams_rehashed: number
+        }
+        Update: {
+          applied_at?: string
+          broken_links_before?: number
+          forked_rows_before?: number
+          id?: string
+          migration?: string
+          reason?: string
+          rows_ordered_by_fallback?: number
+          rows_rehashed?: number
+          streams_affected?: Json
+          streams_rehashed?: number
+        }
+        Relationships: []
+      }
       audit_logs: {
         Row: {
           action: string
+          actor_id: string | null
           created_at: string
           id: string
           new_values: Json | null
@@ -331,10 +371,12 @@ export type Database = {
           prev_hash: string | null
           record_id: string | null
           row_hash: string | null
+          seq: number
           table_name: string
         }
         Insert: {
           action: string
+          actor_id?: string | null
           created_at?: string
           id?: string
           new_values?: Json | null
@@ -345,10 +387,12 @@ export type Database = {
           prev_hash?: string | null
           record_id?: string | null
           row_hash?: string | null
+          seq?: number
           table_name: string
         }
         Update: {
           action?: string
+          actor_id?: string | null
           created_at?: string
           id?: string
           new_values?: Json | null
@@ -359,6 +403,7 @@ export type Database = {
           prev_hash?: string | null
           record_id?: string | null
           row_hash?: string | null
+          seq?: number
           table_name?: string
         }
         Relationships: []

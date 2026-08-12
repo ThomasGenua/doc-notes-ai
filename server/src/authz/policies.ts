@@ -275,6 +275,20 @@ const POLICIES: Record<string, TablePolicy> = {
     insert: ownedByPhysician,
   },
 
+  // The record of every migration that recomputed audit_logs hashes. Read-only
+  // to everyone signed in, and writable by nobody through this API: rows are
+  // written by the migration that does the rewriting, so an insert or update
+  // arriving over HTTP would be someone fabricating provenance for a chain.
+  //
+  // Readable by all authenticated users rather than scoped to a physician,
+  // because the question it answers — "was this audit trail ever rewritten,
+  // and what did the rewrite erase" — is one a clinician should be able to ask
+  // without going through the operator who would have done the rewriting.
+  // Mirrors 20260812070000_audit-chain-append-order.sql.
+  audit_chain_rebaselines: {
+    select: authenticatedOnly,
+  },
+
   // The 62 tables below were found missing from this registry by actually
   // clicking through the frontend in a real browser against a booted server —
   // every one of them 403'd with "No such resource" despite the app querying

@@ -175,6 +175,58 @@ The chain is per-physician rather than global for two reasons:
   lock concurrent inserts fork the chain, making verification fail on ordinary
   parallel traffic rather than on tampering.
 
+### The chain is ordered by `seq`, not by `created_at`
+
+This is the part to get right, and it was wrong until
+`20260812070000_audit-chain-append-order.sql`.
+
+`created_at` defaults to `now()`, which in PostgreSQL is **transaction start
+time**. Every audit row written by one transaction therefore carries an
+identical timestamp, to the microsecond — and one clinical action routinely
+writes several, because creating a patient and their first problem is two PHI
+tables in one transaction. The chain used to break ties on `id`, a random
+`gen_random_uuid()`, which has no relationship to the order rows were appended
+in.
+
+That did not merely make verification read a correct chain in the wrong order.
+The **builder** used the same ordering to find the tail, so among tied rows it
+selected the largest uuid rather than the row actually written last — chaining
+onto the wrong predecessor and orphaning the row it skipped. A development
+database showed 15 broken links across 7 of 36 streams, 6 of them containing
+such a fork.
+
+`audit_logs.seq` is an append counter drawn from a sequence **inside the
+trigger, while the advisory lock is held**, so within a stream the sequence
+order is exactly the order the trigger bodies ran in. It is immune to timestamp
+resolution, to clock adjustment, and to uuid randomness. `seq` is also inside
+the digest, so renumbering rows to reorder a stream changes every hash from that
+point forward.
+
+Anything verifying the chain must order by `seq`. Ordering by `created_at`
+reports breaks on sound data, and a check that cries wolf on ordinary traffic is
+one people learn to ignore — which costs more than not having it.
+
+Use `public.verify_audit_chain()` rather than writing the query again. It runs
+as the caller, so RLS decides scope: a physician verifies their own stream, an
+operator with `service_role` verifies every stream. It returns `broken_links`
+(a row whose `prev_hash` does not match its predecessor) and `forked_rows` (a
+predecessor claimed by more than one row); both must be zero.
+
+### When the chain is rewritten
+
+Recomputing hashes is sometimes necessary — the digest changed twice, and the
+fork damage above could not be repaired by reordering alone. But a chain that
+has been silently rewritten is worth nothing, because an auditor cannot tell
+repair from tampering.
+
+`public.audit_chain_rebaselines` records every migration that recomputed hashes:
+what it changed, why, and **how much was broken beforehand**, per stream. It is
+readable by any signed-in user and writable through the API by nobody — a row
+arriving over HTTP would be someone manufacturing provenance for a chain they
+rewrote themselves. Migration `20260728190000` re-baselined this table once
+before and left only a code comment, so what it erased is not recoverable; that
+is the gap this table exists to stop repeating.
+
 ## Columns worth knowing about
 
 - `physician_id` — the **custodian** whose record was touched, and the RLS key.
@@ -183,6 +235,8 @@ The chain is per-physician rather than global for two reasons:
   a portal patient writes (e.g. submitting a payment) and is `NULL` for
   system/cron writes. Attributing by custodian rather than actor is what keeps
   patient-initiated activity visible in the physician's review.
+- `seq` — append order within the chain, and the only correct thing to sort by.
+  See above.
 
 ## Retained encounter audio
 
