@@ -56,6 +56,97 @@ jobs:
       - name: Test
         run: npm test
 
+  database:
+    name: Database
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    # The jobs above prove the code compiles and that logic with no database
+    # behaves. Neither can see the schema, and the schema is where this project
+    # has had its most consequential defects: a foreign key to an empty
+    # compatibility table made pgx_panels — the store behind the DPYD
+    # prescribing alert — silently unwritable, and it shipped past a green
+    # typecheck and a green test run.
+    #
+    # This job builds the schema from nothing on every push and exercises it.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      DATABASE_URL: postgres://gptdoc_api:ci@localhost:5432/gptdoc_ci
+      DATABASE_ADMIN_URL: postgres://gptdoc_admin:ci@localhost:5432/gptdoc_ci
+      # Test-only values. Length is what the config schema enforces.
+      JWT_SIGNING_KEY: ci-signing-key-that-is-long-enough-to-pass-validation
+      TOTP_ENCRYPTION_KEY: ci-totp-encryption-key-for-tests-only-0123456789
+      CORS_ORIGINS: http://localhost:5173
+      ENFORCE_DATABASE_RLS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      # Two login roles, mirroring a real deployment. The split is the whole
+      # point of the job: gptdoc_api is NOT superuser and NOT BYPASSRLS, so the
+      # policies actually apply to it. Running these tests as postgres would
+      # bypass RLS entirely and every isolation assertion would pass without
+      # testing anything — a worse outcome than not having the job.
+      - name: Create roles and database
+        working-directory: .
+        run: |
+          psql -v ON_ERROR_STOP=1 -d postgres <<'SQL'
+          CREATE ROLE gptdoc_admin LOGIN PASSWORD 'ci' BYPASSRLS CREATEDB;
+          CREATE ROLE gptdoc_api   LOGIN PASSWORD 'ci';
+          SQL
+          createdb -O gptdoc_admin gptdoc_ci
+
+      - run: npm ci
+
+      # Every migration, against an empty database, in order. This is the only
+      # place that path is exercised — a developer with an existing database
+      # only ever runs the new ones.
+      - name: Apply migrations
+        run: npm run migrate
+
+      # The bootstrap migration creates anon/authenticated/service_role and
+      # grants against them; the login roles have to be members to inherit
+      # those privileges. Done after migrating because the roles do not exist
+      # until the bootstrap has run.
+      - name: Grant role membership
+        working-directory: .
+        run: |
+          psql -v ON_ERROR_STOP=1 -d gptdoc_ci <<'SQL'
+          GRANT authenticated, service_role TO gptdoc_api;
+          GRANT service_role TO gptdoc_admin;
+          SQL
+
+      # Structural invariants a diff cannot show: no foreign key to the empty
+      # auth.users shim, no RLS-enabled table left with zero policies, no
+      # patient_id/physician_id table with RLS off, no failed ledger entry.
+      - name: Check schema invariants
+        run: npm run check:schema
+
+      # The same suite the API server job runs, except the database-gated tests
+      # no longer skip: cross-tenant RLS isolation and sharing, PHI disclosure
+      # ordering against a stub gateway, GoTrue-compatible account creation.
+      - name: Test against the database
+        run: npm test
+
   edge-functions:
     name: Edge functions
     runs-on: ubuntu-latest

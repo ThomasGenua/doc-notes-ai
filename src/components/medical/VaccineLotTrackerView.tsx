@@ -8,6 +8,7 @@ import { Syringe, AlertTriangle, Plus, Minus, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { LEGACY_KEY, LEGACY_HANDLED_KEY, readLegacyLots } from "@/lib/legacyVaccineLots";
 
 /**
  * Practice vaccine stock, by lot.
@@ -68,6 +69,9 @@ export function VaccineLotTrackerView() {
   const [lots, setLots] = useState<Lot[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [practiceId, setPracticeId] = useState<string | null>(null);
+  const [pendingLegacy, setPendingLegacy] = useState(() => readLegacyLots());
+  const [importing, setImporting] = useState(false);
   const [vaccine, setVaccine] = useState(VACCINES[0].v);
   const [lotNumber, setLotNumber] = useState("");
   const [expiryDate, setExpiryDate] = useState("");
@@ -95,6 +99,83 @@ export function VaccineLotTrackerView() {
     void load();
   }, [load]);
 
+  /**
+   * Resolves the practice this clinician belongs to, so new stock is shared
+   * rather than private. A clinician with no practice row keeps working: the
+   * column stays null and they reach their own lots through physician_id.
+   */
+  useEffect(() => {
+    if (!user?.id) return;
+    void (async () => {
+      const { data } = await supabase
+        .from("practice_members")
+        .select("practice_id")
+        .eq("user_id", user.id)
+        .eq("is_active", true)
+        .limit(1)
+        .maybeSingle();
+      setPracticeId(data?.practice_id ?? null);
+    })();
+  }, [user?.id]);
+
+  /**
+   * Carries the pre-migration browser inventory into the database.
+   *
+   * Prompted rather than automatic. The legacy key is per-browser, so on a
+   * shared workstation it may hold a colleague's stock, and silently adopting
+   * another clinician's inventory under this account would be worse than
+   * leaving it. The unique index on (physician_id, vaccine, lot_number) makes
+   * running it twice harmless.
+   */
+  const importLegacy = async () => {
+    if (!user?.id || pendingLegacy.length === 0) return;
+    setImporting(true);
+
+    const { error } = await supabase.from("vaccine_lots").upsert(
+      pendingLegacy.map((l) => ({
+        physician_id: user.id,
+        practice_id: practiceId,
+        vaccine: l.vaccine,
+        manufacturer: l.manufacturer || null,
+        lot_number: l.lotNumber,
+        expiry_date: l.expiryDate,
+        quantity_on_hand: l.quantityOnHand,
+        // Older entries sometimes lack it; falling back to what is on hand
+        // keeps the "9 of 10 used" badge from reading as 9/0.
+        initial_quantity: l.initialQuantity || l.quantityOnHand,
+      })),
+    );
+    setImporting(false);
+
+    if (error) {
+      toast.error("Could not import the saved inventory — it is still in this browser");
+      return;
+    }
+
+    // Only cleared after the write succeeded. A failed import that had already
+    // wiped the source would destroy the very data this exists to rescue.
+    try {
+      localStorage.setItem(LEGACY_HANDLED_KEY, new Date().toISOString());
+      localStorage.removeItem(LEGACY_KEY);
+    } catch {
+      /* Import succeeded; failing to tidy up is not worth surfacing. */
+    }
+    setPendingLegacy([]);
+    toast.success("Saved inventory imported");
+    void load();
+  };
+
+  const dismissLegacy = () => {
+    try {
+      // The raw data is left in place. Dismissing means "not mine", not
+      // "delete it" — recovering it later should not require a backup.
+      localStorage.setItem(LEGACY_HANDLED_KEY, new Date().toISOString());
+    } catch {
+      /* Nothing to do; the banner simply reappears next time. */
+    }
+    setPendingLegacy([]);
+  };
+
   const addLot = async () => {
     if (!lotNumber.trim() || !expiryDate || !qty) {
       toast.error("Fill all fields");
@@ -112,6 +193,7 @@ export function VaccineLotTrackerView() {
       .from("vaccine_lots")
       .insert({
         physician_id: user?.id,
+        practice_id: practiceId,
         vaccine,
         manufacturer: m.m,
         lot_number: lotNumber.trim().toUpperCase(),
@@ -181,6 +263,27 @@ export function VaccineLotTrackerView() {
           Track vaccine inventory by lot number and expiration.
         </p>
       </div>
+
+      {pendingLegacy.length > 0 && (
+        <Card className="border-primary/30 bg-primary/5">
+          <CardContent className="pt-4 space-y-3">
+            <div className="text-sm">
+              <strong>{pendingLegacy.length} lot{pendingLegacy.length === 1 ? "" : "s"}</strong> from
+              this browser's saved inventory have not been moved into your account yet. Until they
+              are, they are visible only in this browser and raise no expiry warnings anywhere else.
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" onClick={() => void importLegacy()} disabled={importing}>
+                {importing ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
+                Import into my account
+              </Button>
+              <Button size="sm" variant="outline" onClick={dismissLegacy} disabled={importing}>
+                Not mine — hide
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {(expiringSoon.length > 0 || lowStock.length > 0) && (
         <Card className="border-warning/30 bg-warning/10">

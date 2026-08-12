@@ -4299,9 +4299,11 @@ export type Database = {
           expiry_date: string
           id: string
           initial_quantity: number
+          location_id: string | null
           lot_number: string
           manufacturer: string | null
           physician_id: string
+          practice_id: string | null
           quantity_on_hand: number
           updated_at: string
           vaccine: string
@@ -4311,9 +4313,11 @@ export type Database = {
           expiry_date: string
           id?: string
           initial_quantity?: number
+          location_id?: string | null
           lot_number: string
           manufacturer?: string | null
           physician_id: string
+          practice_id?: string | null
           quantity_on_hand?: number
           updated_at?: string
           vaccine: string
@@ -4323,9 +4327,11 @@ export type Database = {
           expiry_date?: string
           id?: string
           initial_quantity?: number
+          location_id?: string | null
           lot_number?: string
           manufacturer?: string | null
           physician_id?: string
+          practice_id?: string | null
           quantity_on_hand?: number
           updated_at?: string
           vaccine?: string

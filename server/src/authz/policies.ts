@@ -214,13 +214,22 @@ const POLICIES: Record<string, TablePolicy> = {
 
   // Practice vaccine stock. No patient is named in any row — the record of who
   // received a lot is in immunizations — so this is the one clinical-adjacent
-  // table here that carries no PHI. It is still physician-scoped, because the
-  // counts and expiry dates are the practice's own operational data.
+  // table here that carries no PHI.
+  //
+  // Reachable by the clinician who received the lot OR by any active member of
+  // the owning practice: a fridge is shared, and a per-clinician view of it
+  // means no number on the screen describes the actual stock. The physician_id
+  // arm is not just a fallback for solo clinicians — it is what keeps rows
+  // created before practice_id existed reachable at all.
+  //
+  // Insert is narrower on purpose: a member may add stock to their practice but
+  // may not attribute the receipt to a colleague, so physician_id is pinned to
+  // the caller. Mirrors 20260812030000_vaccine-lots-practice-scope.sql.
   vaccine_lots: {
-    select: ownedByPhysician,
+    select: or(ownedByPhysician, isPracticeMemberFor('practice_id')),
     insert: ownedByPhysician,
-    update: ownedByPhysician,
-    delete: ownedByPhysician,
+    update: or(ownedByPhysician, isPracticeMemberFor('practice_id')),
+    delete: or(ownedByPhysician, isPracticeMemberFor('practice_id')),
   },
 
   // Append-only by design: no update or delete scope exists, so the registry
