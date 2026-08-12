@@ -121,7 +121,14 @@ jobs:
       # place that path is exercised — a developer with an existing database
       # only ever runs the new ones.
       - name: Apply migrations
-        run: npm run migrate
+        run: |
+          # Probed before migrating so a connectivity or auth failure is
+          # distinguishable from a SQL failure in the log. The first run of this
+          # job failed inside a second with the error buried, which is its own
+          # small lesson about diagnosing from a tail.
+          pg_isready -h localhost -p 5432
+          psql "$DATABASE_ADMIN_URL" -c 'SELECT current_user, current_database(), version()'
+          npm run migrate
 
       # The bootstrap migration creates anon/authenticated/service_role and
       # grants against them; the login roles have to be members to inherit
