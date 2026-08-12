@@ -1,27 +1,18 @@
 # gptdoc-api
 
-Phase 2 of the migration off Supabase. See
-`docs/migration-to-standalone-postgres.md` for the full plan.
+The application's backend. Node 22 + Express + Postgres, with no Supabase
+dependency of any kind — see `docs/migration-to-standalone-postgres.md` for how
+it got here.
 
-Node 22 + Fastify + Postgres. No Supabase dependency.
+The frontend talks to this exclusively; `VITE_USE_API_SERVER=true` is set and
+there is no longer another branch to fall back to.
 
-## Do this first
-
-Before building anything on top of this, confirm the assumption the entire
-cutover rests on: that GoTrue's bcrypt hashes verify unchanged.
-
-```bash
-# In the Supabase SQL editor, for a THROWAWAY account whose password you know:
-#   SELECT encrypted_password FROM auth.users WHERE email = 'test@example.com';
-
-npm install
-GOTRUE_TEST_HASH='$2a$10$...' GOTRUE_TEST_PASSWORD='...' npm test
-```
-
-If that test fails, cutover means a forced password reset for every clinician,
-which is a different project with a different comms plan. The test skips
-silently when the env vars are absent, so a green run without them proves
-nothing.
+The bcrypt compatibility test in `src/auth/password.test.ts` predates the
+cutover: it existed to prove GoTrue's hashes would verify unchanged, so that
+migrating did not mean a forced password reset for every clinician. There is no
+Supabase project to take a hash from now, but the test is kept — this server
+still writes and verifies bcrypt, and the test pins that behaviour against a
+known-good hash from any source.
 
 ## Running
 
@@ -41,16 +32,94 @@ outright with "new row violates row-level security policy for table users",
 confirmed by actually booting the server against a real RLS-enforcing
 database.
 
-Apply migrations in order:
+## Health and readiness
 
-1. `supabase/migrations/20260729120000_*` — creates `public.users` (run first, on Supabase, app still live)
-2. `server/migrations/0002_auth_server_tables.sql` — refresh tokens, one-time tokens, login attempts
-3. `server/migrations/0003_realtime_notify_triggers.sql` — NOTIFY triggers backing the realtime subsystem
-4. `server/migrations/0004_fix_auth_table_rls.sql` — disables RLS on the three
-   tables in step 2 (they're never reached via `/data/:table`, and no
-   `auth.uid()`-based policy on them could ever be meaningful — see that
-   file's own comment for why enabling RLS on them in the first place was a
-   bug, found by actually hitting `/auth/register` on a live server)
+`GET /health` is liveness: the process is up. It touches nothing external, so a
+restart policy keyed on it does not cycle the process over a dependency
+restarting cannot fix.
+
+`GET /ready` is readiness: this instance can serve a request that needs data. It
+runs `SELECT 1` and answers 503 when it cannot.
+
+**Point the load balancer at `/ready` and the restart policy at `/health`.**
+They differ exactly when it matters. Stopping Postgres under a running server
+was verified to produce `/health 200, /ready 503` with the process staying
+alive, and both back to 200 once the database returned — no restart, and the
+LISTEN connection reconnected on its own. Keying a load balancer on `/health`
+would have kept routing traffic to an instance that could not read a chart.
+
+## Tests that need a database
+
+`npm test` runs without one and skips what cannot run. Two suites give real
+coverage only when a database is present, and both are worth running before a
+release:
+
+```bash
+DATABASE_URL=postgres://…  DATABASE_ADMIN_URL=postgres://… \
+JWT_SIGNING_KEY=…          TOTP_ENCRYPTION_KEY=… \
+npm test
+```
+
+- **`src/ai/disclosure.test.ts`** — that chart content does not reach the AI
+  subprocessor unless the disclosure was recorded first, and that when the
+  audit write fails **nothing is transmitted at all**. It asserts against a
+  stub gateway rather than against the audit table alone, because a test that
+  only checked for an audit row would pass equally well if the disclosure were
+  written *after* transmission — which is the bug it exists to catch.
+- **`src/auth/password.test.ts`** — GoTrue bcrypt compatibility, gated
+  separately on `GOTRUE_TEST_HASH` / `GOTRUE_TEST_PASSWORD`.
+
+## Building the schema
+
+```bash
+DATABASE_ADMIN_URL=postgres://…  npm run migrate
+```
+
+This builds the entire schema on an empty Postgres. There is no Supabase
+project to migrate from, so the migrations are the source of truth and the
+runner replays them in this order:
+
+1. **`server/migrations/0001_bootstrap_standalone.sql`** — the floor beneath
+   everything else. The 64 `supabase/migrations` were written against a Supabase
+   database and assume platform objects that a stock Postgres does not have: an
+   `auth` schema with `auth.uid()`, a GoTrue-shaped `auth.users`, the `anon` /
+   `authenticated` / `service_role` roles, `storage.*`, `realtime.*`, the
+   `supabase_realtime` publication, and table privileges granted outside the
+   migrations entirely. Without it the first migration fails; without the
+   grants, *every* query fails on "permission denied for table" before RLS is
+   ever consulted.
+2. **`supabase/migrations/*.sql`** in filename order — the application schema
+   and all its RLS policies, applied unmodified. They are deliberately not
+   rewritten to suit the new host; rewriting history to match the destination is
+   how the two quietly diverge.
+3. **`server/migrations/0002`–`0005`** — refresh tokens, one-time tokens and
+   login attempts (`0002`); the NOTIFY triggers backing realtime (`0003`);
+   `0004`, which disables RLS on the three tables in `0002` (they are never
+   reached via `/data/:table` and no `auth.uid()`-based policy on them could be
+   meaningful — that file's comment explains why enabling it was a bug, found by
+   hitting `/auth/register` on a live server); and `0005`, a grants sweep so the
+   result does not depend on which role ran which migration.
+
+Each file runs in its own transaction and is recorded in `schema_migrations`, so
+re-running is a no-op and a failure leaves nothing half-applied. Editing a
+migration that has already been applied is a hard error rather than a silent
+skip.
+
+**Two migrations are skipped deliberately** and recorded with
+`status = 'skipped'`: the pair that enable `pg_cron`/`pg_net` and schedule the
+encounter-audio purge through them. `pg_net` is Supabase's in-database HTTP
+client and does not exist elsewhere, and its purpose was to let the database
+call an edge function. There are no edge functions here — the server exposes
+its own `/cron` routes, gated on `CRON_SECRET`. **Point a scheduler at those or
+the encounter-audio retention purge will not run**, which is the same gap that
+existed on Supabase and is worth closing this time.
+
+Verify a build with:
+
+```sql
+SELECT count(*) FROM pg_policies WHERE schemaname = 'public';  -- expect ~315
+SELECT name FROM schema_migrations WHERE status = 'skipped';
+```
 
 ## Layout
 
@@ -58,7 +127,9 @@ Apply migrations in order:
 src/
   config.ts           env validation; throws on boot rather than at first use
   db.ts               pool + adminPool, withActor() / withoutActor()
-  app.ts              Fastify wiring, auth hook, error handler
+  app.ts              Express wiring, error handler, Postgres error mapping
+  middleware.ts       authenticate + rate limiters (own module: app.ts imports
+                      every route module, so exporting these from there cycles)
   auth/
     password.ts       bcrypt, GoTrue-compatible
     totp.ts           RFC 6238 TOTP, ported from the edge function's Web Crypto version
@@ -92,10 +163,20 @@ src/
     routes.ts          WebSocket: postgres_changes (3 tables) + presence
   storage/routes.ts   S3 pre-signed URLs
   email/mailer.ts     verification / reset / magic-link mail
+  citations/
+    citations.ts       title matching and grading (ported from the edge function)
+    lookup.ts          PubMed / Crossref resolution
+    routes.ts          POST /clinical/verify-citations
+scripts/
+  migrate.ts          builds the schema from bootstrap + supabase/ + server/
+  backup.sh           pg_dump, verified readable before it is kept
+  restore.sh          restore and verify — see docs/backup-and-restore.md
 migrations/
+  0001_bootstrap_standalone.sql   auth schema, auth.uid(), roles, grants
   0002_auth_server_tables.sql
   0003_realtime_notify_triggers.sql
   0004_fix_auth_table_rls.sql
+  0005_grant_sweep.sql
 ```
 
 The frontend switches over with `VITE_USE_API_SERVER=true` and
@@ -266,9 +347,11 @@ routes also under `clinical/`, `send-reminder` is `clinical/reminders.ts`,
      registered.
   5. Repeated query keys — `?date=gte.X&date=lt.Y`, PostgREST's own shape for
      a range filter and used throughout the app's date-range queries — 400'd
-     outright. Fastify parses a repeated key as an array; `filterClauses`/
+     outright. Fastify parsed a repeated key as an array; `filterClauses`/
      `parseFilter` only handled a single string. Fixed to AND every
-     repetition on the same column.
+     repetition on the same column. (Since the move to Express the parser is
+     pinned to `simple` in `app.ts` for exactly this reason — the shape this
+     depends on is a configuration choice there, not a framework default.)
   6. **Refresh-token reuse detection and failed-login audit logging were both
      silently inert.** `login()` and `refresh()` each ran a side effect
      (`recordAttempt()`; the family-wide revocation on detected reuse) and

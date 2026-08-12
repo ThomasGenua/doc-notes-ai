@@ -28,11 +28,21 @@ export function ClinicalAlertsWidget({ patientId, compact = false }: ClinicalAle
     generateAlerts();
   }, []);
 
+  // Both of these lookups need a fallback, and not for tidiness. severity and
+  // alert_type are plain text columns, so a value outside the handful the UI
+  // knows about is a row the database will happily store — from a future
+  // migration, another writer, or a hand-inserted row. Returning undefined
+  // renders <undefined /> and React throws "Element type is invalid", which
+  // the ErrorBoundary catches by blanking the entire dashboard, for every load,
+  // until someone deletes the row. Found by inserting an alert with an
+  // unrecognised type while testing realtime, which is a good deal luckier than
+  // finding it from a support call.
   const getSeverityIcon = (severity: ClinicalAlert['severity']) => {
     switch (severity) {
       case 'critical': return AlertCircle;
       case 'warning': return AlertTriangle;
       case 'info': return Info;
+      default: return Info;
     }
   };
 
@@ -50,6 +60,7 @@ export function ClinicalAlertsWidget({ patientId, compact = false }: ClinicalAle
       case 'overdue-immunization': return Syringe;
       case 'lab-abnormal': return FlaskConical;
       case 'drug-allergy': return Pill;
+      default: return AlertCircle;
     }
   };
 

@@ -32,7 +32,9 @@ const dictation = {
   interimTranscript: '',
   isSupported: true,
   isTranscribing: false,
-  mode: 'browser' as const,
+  mode: 'browser' as string,
+  browserSupported: true,
+  previewTranscript: '',
   audio: null as CapturedAudio | null,
   audioTooLarge: false,
   maxRetainedMinutes: 24,
@@ -215,10 +217,36 @@ describe('VoiceNoteGenerator — recording state', () => {
     expect(screen.getByText(/microphone access is blocked/i)).toBeTruthy();
   });
 
-  it('explains why nothing appears live on the server path', async () => {
-    dictation.mode = 'server' as never;
+  it('says the recording is transcribed on stop, and that the live text is a preview', async () => {
+    // Server transcription is now the path for every browser, so the old copy
+    // ("this browser has no live speech recognition") was wrong for everyone.
+    // Where recognition exists the clinician does see words appearing — they
+    // just are not what the note is generated from.
+    dictation.mode = 'server';
+    dictation.browserSupported = true;
+    const { unmount } = render(<VoiceNoteGenerator />);
+    expect(screen.getByText(/transcribed for the note when you stop/i)).toBeTruthy();
+    unmount();
+
+    dictation.browserSupported = false;
     render(<VoiceNoteGenerator />);
-    expect(screen.getByText(/no live speech recognition/i)).toBeTruthy();
-    dictation.mode = 'browser' as never;
+    expect(screen.getByText(/recorded and transcribed when you stop/i)).toBeTruthy();
+
+    dictation.mode = 'browser';
+    dictation.browserSupported = true;
+  });
+
+  it('labels the live text as a preview rather than as the transcript', async () => {
+    dictation.mode = 'server';
+    dictation.isListening = true;
+    dictation.previewTranscript = 'patient reports chest pain';
+    render(<VoiceNoteGenerator />);
+
+    expect(screen.getByText(/live preview/i)).toBeTruthy();
+    expect(screen.getByText(/patient reports chest pain/i)).toBeTruthy();
+
+    dictation.isListening = false;
+    dictation.previewTranscript = '';
+    dictation.mode = 'browser';
   });
 });

@@ -13,6 +13,8 @@ import { useLiveSoapDraft } from "@/hooks/useLiveSoapDraft";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { TranscriptTurns } from "./TranscriptTurns";
+import { NoteGroundingPanel } from "./NoteGroundingPanel";
+import { formatChartContext } from "@/lib/chartContext";
 import { extractSoapNote, formatDuration, normalizeTurns, turnsToJson, turnsToPrompt } from "@/lib/scribe";
 import type { TranscriptTurn } from "@/types/medical";
 
@@ -54,9 +56,11 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
     isListening,
     transcript: liveTranscript,
     interimTranscript,
+    previewTranscript,
     isSupported,
     isTranscribing,
     mode,
+    browserSupported,
     audio,
     audioTooLarge,
     maxRetainedMinutes,
@@ -64,7 +68,7 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
     toggleListening,
     clearTranscript,
     clearAudio,
-  } = useVoiceDictation({ retainAudio: true });
+  } = useVoiceDictation({ retainAudio: true, patientId: patientContext?.id ?? null });
 
   // Parse SOAP sections out of the generated note
   const parseSoap = (note: string) => {
@@ -417,7 +421,9 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
 
           {mode === 'server' && !isListening && (
             <p className="text-xs text-muted-foreground">
-              This browser has no live speech recognition, so audio is recorded and transcribed when you stop.
+              {browserSupported
+                ? 'Words appear as you speak, then the recording is transcribed for the note when you stop.'
+                : 'Audio is recorded and transcribed when you stop.'}
             </p>
           )}
 
@@ -438,10 +444,20 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
             </div>
           )}
 
-          {/* Live Interim */}
-          {isListening && interimTranscript && (
-            <div className="p-3 bg-primary/5 border border-primary/20 rounded-lg">
-              <p className="text-sm text-muted-foreground italic">"{interimTranscript}"</p>
+          {/* Live preview. Not the transcript — the recording is transcribed
+              server-side when the clinician stops, and that text replaces this.
+              Shown so a long consultation does not look like nothing is being
+              captured, and labelled so it is not mistaken for the note's
+              source. */}
+          {isListening && (previewTranscript || interimTranscript) && (
+            <div className="p-3 bg-primary/5 border border-primary/20 rounded-lg space-y-1">
+              <p className="text-xs text-muted-foreground">
+                Live preview — the recording is transcribed when you stop
+              </p>
+              <p className="text-sm text-muted-foreground italic">
+                {previewTranscript}
+                {interimTranscript}
+              </p>
             </div>
           )}
 
@@ -601,6 +617,18 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
             </div>
           </CardContent>
         </Card>
+      )}
+
+      {/* Immediately under the note, and above the coding suggestions: whether
+          the note says something that was never said is a question to settle
+          before anything downstream is built on it. */}
+      {generatedNote && transcript.trim() && (
+        <NoteGroundingPanel
+          transcript={transcript}
+          note={generatedNote}
+          chartContext={formatChartContext(patientContext)}
+          patientId={patientContext?.id ?? null}
+        />
       )}
 
       {(isCoding || codes) && (

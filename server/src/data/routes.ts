@@ -1,4 +1,5 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { Router, type Express, type Request } from 'express';
+import { authenticate } from '../middleware.js';
 import { withActor, type Actor } from '../db.js';
 import { ParamBuilder } from '../authz/scopes.js';
 import { isTableExposed, scopeFor, type Action } from '../authz/policies.js';
@@ -6,10 +7,10 @@ import { BadRequest, parseFilter, parseOr, parseOrder, quoteIdent, renderOrder }
 import { parseSelect, renderEmbedJoins, renderProjection } from './select.js';
 
 /** Query params that configure the request rather than filtering rows. */
-const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'or']);
+const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'or', 'count', 'head', 'on_conflict']);
 
 /**
- * Fastify's querystring parser returns an array when a key repeats — the
+ * The querystring parser returns an array when a key repeats — the
  * normal PostgREST shape for a range filter, e.g.
  * `?scheduled_at=gte.2024-01-01&scheduled_at=lt.2024-02-01`. Control params
  * (select, order, ...) are never legitimately repeated, so the first value
@@ -26,10 +27,10 @@ class Forbidden extends Error {
   readonly status = 403;
 }
 
-export async function dataRoutes(app: FastifyInstance): Promise<void> {
-  app.addHook('preHandler', app.authenticate);
+export function dataRoutes(app: Express): void {
+  const router = Router();
 
-  app.get('/data/:table', async (request, reply) => {
+  router.get('/data/:table', authenticate, async (request, response) => {
     const { table } = params(request);
     const query = request.query as RawQuery;
     const p = new ParamBuilder();
@@ -47,24 +48,68 @@ export async function dataRoutes(app: FastifyInstance): Promise<void> {
 
     let sql = `SELECT ${projection} FROM public.${quoteIdent(table)} t\n${joins}\nWHERE ${where.join(' AND ')}`;
 
+    // Snapshot before limitOffset() appends its own placeholders. The count
+    // query below references only the WHERE parameters, and Postgres rejects a
+    // bind whose parameter count does not match the statement's — passing the
+    // full list would fail every counted query at runtime while compiling
+    // perfectly.
+    const whereParams = [...p.params];
+
     const order = single(query['order']);
     if (order) sql += renderOrder(parseOrder(order), 't');
     sql += limitOffset(query, p);
 
-    const rows = await withActor(request.actor, async (tx) => {
+    // PostgREST's count/head convention, which supabase-js's
+    // .select(cols, { count: 'exact', head: true }) compiles to and which
+    // AnalyticsView, DashboardView and ReportsView all depend on. Without it
+    // the option was silently dropped: the caller got a page of rows instead
+    // of a total, `count` came back undefined, and every stat tile rendered
+    // whatever undefined formats to. `head` additionally means "do not send the
+    // rows at all" — the point of the query is the number.
+    const wantsCount = single(query['count']);
+    const headOnly = single(query['head']) === 'true';
+
+    const { rows, total } = await withActor(request.actor, async (tx) => {
+      // The count deliberately reuses `where` but not the LIMIT/OFFSET: a
+      // caller asking how many patients they have wants the total, not
+      // min(total, pageSize), which is exactly the bug that makes a paginated
+      // dashboard plateau at its page size.
+      const totalValue = wantsCount
+        ? Number(
+            (
+              await tx.query<{ n: string }>(
+                `SELECT count(*)::text AS n FROM public.${quoteIdent(table)} t\n${joins}\nWHERE ${where.join(' AND ')}`,
+                whereParams,
+              )
+            ).rows[0]?.n ?? 0,
+          )
+        : null;
+
+      if (headOnly) return { rows: [] as unknown[], total: totalValue };
+
       const result = await tx.query(sql, [...p.params]);
-      return result.rows;
+      return { rows: result.rows, total: totalValue };
     });
 
-    return reply.send(rows);
+    if (total !== null) {
+      // Same header PostgREST uses, so the client parses one format.
+      const upper = rows.length > 0 ? rows.length - 1 : 0;
+      response.setHeader('Content-Range', `0-${upper}/${total}`);
+      response.setHeader('Access-Control-Expose-Headers', 'Content-Range');
+    }
+
+    response.json(rows);
   });
 
-  app.post('/data/:table', async (request, reply) => {
+  router.post('/data/:table', authenticate, async (request, response) => {
     const { table } = params(request);
     const query = request.query as RawQuery;
     const body = request.body;
     const rows = Array.isArray(body) ? body : [body];
-    if (rows.length === 0) return reply.send([]);
+    if (rows.length === 0) {
+      response.json([]);
+      return;
+    }
 
     // Mirrors PostgREST's own upsert convention (on_conflict query param +
     // Prefer: resolution=merge-duplicates) rather than inventing a new one, so
@@ -102,10 +147,10 @@ export async function dataRoutes(app: FastifyInstance): Promise<void> {
       return out;
     });
 
-    return reply.status(201).send(inserted);
+    response.status(201).json(inserted);
   });
 
-  app.patch('/data/:table', async (request, reply) => {
+  router.patch('/data/:table', authenticate, async (request, response) => {
     const { table } = params(request);
     const query = request.query as RawQuery;
     const patch = request.body as Record<string, unknown>;
@@ -154,10 +199,10 @@ export async function dataRoutes(app: FastifyInstance): Promise<void> {
       return row.rows;
     });
 
-    return reply.send(result);
+    response.json(result);
   });
 
-  app.delete('/data/:table', async (request, reply) => {
+  router.delete('/data/:table', authenticate, async (request, response) => {
     const { table } = params(request);
     const query = request.query as RawQuery;
     const p = new ParamBuilder();
@@ -175,8 +220,10 @@ export async function dataRoutes(app: FastifyInstance): Promise<void> {
       return result.rows;
     });
 
-    return reply.send(rows);
+    response.json(rows);
   });
+
+  app.use(router);
 }
 
 type Executor = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
@@ -243,7 +290,7 @@ async function insertOne(
   return rows[0].row;
 }
 
-function params(request: FastifyRequest): { table: string } {
+function params(request: Request): { table: string } {
   const { table } = request.params as { table: string };
   if (!isTableExposed(table)) {
     // Same response whether the table is unknown or merely not exposed, so the

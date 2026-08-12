@@ -1,0 +1,221 @@
+/**
+ * Schema migration runner.
+ *
+ * package.json has referenced `tsx scripts/migrate.ts` since the server was
+ * written, but the file did not exist — the schema was expected to arrive by
+ * pg_dump from a live Supabase project rather than by running migrations. There
+ * is no such project, so the schema is now built from the migrations
+ * themselves and this is what builds it.
+ *
+ * Order is the whole game:
+ *
+ *   1. server/migrations/0001_bootstrap_standalone.sql  — the auth schema,
+ *      auth.uid(), the PostgREST roles and the extensions that the Supabase
+ *      migrations assume already exist.
+ *   2. supabase/migrations/*.sql in filename order — the application schema and
+ *      all 356 RLS policies, unmodified. They are the source of truth for the
+ *      schema and are deliberately not rewritten for the standalone database.
+ *   3. server/migrations/0002+ — the tables the standalone server adds
+ *      (refresh tokens, login attempts, one-time tokens) and its own fixes.
+ *
+ * Every file runs inside a transaction and is recorded in schema_migrations, so
+ * a re-run is a no-op and a failure leaves nothing half-applied. A file that
+ * has already been applied but whose contents have changed is a hard error
+ * rather than a silent skip: editing an applied migration means the database
+ * and the repository disagree about what the schema is, and finding that out
+ * later is worse than failing here.
+ */
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { join, dirname, basename } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Client } from 'pg';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const serverRoot = join(here, '..');
+const repoRoot = join(serverRoot, '..');
+
+const SERVER_MIGRATIONS = join(serverRoot, 'migrations');
+const SUPABASE_MIGRATIONS = join(repoRoot, 'supabase', 'migrations');
+
+/**
+ * Migrations that exist only to configure Supabase platform features, and that
+ * a standalone deployment neither can nor should run.
+ *
+ * Both of these depend on pg_net, which is Supabase's in-database HTTP client
+ * and is not available on a stock Postgres. Their purpose was to let pg_cron
+ * call an edge function over HTTP. On standalone there are no edge functions:
+ * the server exposes its own /cron routes, gated on CRON_SECRET, and they are
+ * driven by whatever scheduler runs alongside it — systemd timer, cron entry,
+ * or the hosting platform's own. Keeping both mechanisms would mean two places
+ * to look when a job does not run.
+ *
+ * Skipping is recorded explicitly rather than silently: they are written to
+ * schema_migrations with status 'skipped', so a later run does not retry them
+ * and `SELECT * FROM schema_migrations WHERE status = 'skipped'` says exactly
+ * what this database does not have.
+ */
+const PLATFORM_ONLY = new Map<string, string>([
+  [
+    'supabase/20260523015437_2ab8fb5c-38fc-46f2-a11a-193c8c29c81f.sql',
+    'Enables pg_cron and pg_net. pg_net is Supabase-only; scheduling on standalone uses the server\'s /cron routes.',
+  ],
+  [
+    'supabase/20260811120000_schedule-cron-jobs.sql',
+    'Schedules the encounter-audio purge through pg_cron + pg_net. On standalone, call POST /cron/purge-encounter-audio with the CRON_SECRET header from an external scheduler instead.',
+  ],
+]);
+
+interface Migration {
+  /** Unique key stored in schema_migrations. Prefixed so the two sets cannot collide. */
+  name: string;
+  path: string;
+  sql: string;
+  checksum: string;
+}
+
+function load(dir: string, prefix: string, filter?: (f: string) => boolean): Migration[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((f) => f.endsWith('.sql'))
+    .filter((f) => (filter ? filter(f) : true))
+    .sort()
+    .map((f) => {
+      const path = join(dir, f);
+      const sql = readFileSync(path, 'utf8');
+      return {
+        name: `${prefix}/${basename(f)}`,
+        path,
+        sql,
+        checksum: createHash('sha256').update(sql).digest('hex'),
+      };
+    });
+}
+
+/**
+ * The bootstrap has to precede the Supabase migrations and the rest of the
+ * server migrations have to follow them, so server/migrations is split rather
+ * than run as one block.
+ */
+function plan(): Migration[] {
+  const bootstrap = load(SERVER_MIGRATIONS, 'server', (f) => f.startsWith('0001_'));
+  const application = load(SUPABASE_MIGRATIONS, 'supabase');
+  const serverRest = load(SERVER_MIGRATIONS, 'server', (f) => !f.startsWith('0001_'));
+
+  if (bootstrap.length === 0) {
+    throw new Error(
+      'Missing server/migrations/0001_bootstrap_standalone.sql. The Supabase migrations ' +
+        'cannot run without it — they assume an auth schema, auth.uid() and the PostgREST roles.',
+    );
+  }
+
+  return [...bootstrap, ...application, ...serverRest];
+}
+
+async function main() {
+  const connectionString = process.env.DATABASE_ADMIN_URL || process.env.DATABASE_URL;
+  if (!connectionString) {
+    throw new Error('Set DATABASE_ADMIN_URL (preferred) or DATABASE_URL.');
+  }
+
+  // Migrations create roles, extensions and SECURITY DEFINER functions, so this
+  // wants the admin/superuser connection rather than the RLS-constrained one
+  // the API serves requests on.
+  const client = new Client({ connectionString });
+  await client.connect();
+
+  try {
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS public.schema_migrations (
+        name        text PRIMARY KEY,
+        checksum    text NOT NULL,
+        status      text NOT NULL DEFAULT 'applied',
+        applied_at  timestamptz NOT NULL DEFAULT now()
+      )
+    `);
+    // Older ledgers predate the column.
+    await client.query(
+      `ALTER TABLE public.schema_migrations ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'applied'`,
+    );
+
+    const { rows } = await client.query<{ name: string; checksum: string }>(
+      'SELECT name, checksum FROM public.schema_migrations',
+    );
+    const applied = new Map(rows.map((r) => [r.name, r.checksum]));
+
+    const migrations = plan();
+    let ran = 0;
+    const skipped: string[] = [];
+
+    for (const m of migrations) {
+      const previous = applied.get(m.name);
+
+      if (!previous && PLATFORM_ONLY.has(m.name)) {
+        await client.query(
+          `INSERT INTO public.schema_migrations (name, checksum, status) VALUES ($1, $2, 'skipped')`,
+          [m.name, m.checksum],
+        );
+        skipped.push(m.name);
+        process.stdout.write(`  skipping ${m.name} (Supabase-only)\n`);
+        continue;
+      }
+
+      if (previous) {
+        if (previous !== m.checksum) {
+          throw new Error(
+            `${m.name} has already been applied but its contents have changed.\n` +
+              `The database and this repository now disagree about the schema. Write a new ` +
+              `migration instead of editing an applied one; if this file genuinely needed to ` +
+              `change, reconcile the deployed database by hand and update its checksum in ` +
+              `public.schema_migrations.`,
+          );
+        }
+        continue;
+      }
+
+      process.stdout.write(`  applying ${m.name} … `);
+      try {
+        await client.query('BEGIN');
+        await client.query(m.sql);
+        await client.query(
+          'INSERT INTO public.schema_migrations (name, checksum) VALUES ($1, $2)',
+          [m.name, m.checksum],
+        );
+        await client.query('COMMIT');
+        ran += 1;
+        process.stdout.write('ok\n');
+      } catch (err) {
+        await client.query('ROLLBACK');
+        process.stdout.write('FAILED\n');
+        throw new Error(
+          `${m.name} failed and was rolled back.\n${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+
+    if (ran === 0) {
+      console.log(`Schema is up to date (${migrations.length} migrations already recorded).`);
+    } else {
+      console.log(`Applied ${ran} migration(s); ${migrations.length} total.`);
+    }
+
+    if (skipped.length > 0) {
+      console.log('\nSkipped as Supabase-platform-only:');
+      for (const name of skipped) {
+        console.log(`  - ${name}\n      ${PLATFORM_ONLY.get(name)}`);
+      }
+      console.log(
+        '\nScheduling is therefore not configured in the database. Point an external\n' +
+          'scheduler at the server\'s /cron routes with the CRON_SECRET header, or the\n' +
+          'encounter-audio retention purge will not run.',
+      );
+    }
+  } finally {
+    await client.end();
+  }
+}
+
+main().catch((err) => {
+  console.error(`\nmigrate: ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(1);
+});

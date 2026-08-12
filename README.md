@@ -32,9 +32,21 @@ cd <YOUR_PROJECT_NAME>
 # Step 3: Install the necessary dependencies.
 npm i
 
-# Step 4: Start the development server with auto-reloading and an instant preview.
+# Step 4: Create your local environment file.
+cp .env.example .env
+
+# Step 5: Start the development server with auto-reloading and an instant preview.
 npm run dev
 ```
+
+`.env` is not tracked, so step 4 is required — the app cannot reach Supabase
+without it. `.env.example` carries the project's public client values, so
+copying it is enough to run locally; nothing needs filling in.
+
+Every `VITE_`-prefixed variable is compiled into the browser bundle and is
+readable by anyone who opens devtools on the deployed site. Secrets belong in
+`server/.env` or the Supabase function environment, never here — see the header
+of `.env.example`.
 
 ## Running the checks
 

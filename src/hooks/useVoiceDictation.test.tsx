@@ -6,6 +6,11 @@ vi.mock('@/integrations/supabase/client', () => ({
   supabase: { auth: { getSession: async () => ({ data: { session: null } }) } },
 }));
 
+const transcribeAudio = vi.fn();
+vi.mock('@/lib/api/client', () => ({
+  transcribeAudio: (...args: unknown[]) => transcribeAudio(...args),
+}));
+
 const { useVoiceDictation } = await import('./useVoiceDictation');
 
 /**
@@ -23,7 +28,26 @@ let recognition: {
   onstart?: () => void;
   onend?: () => void;
   onerror?: (e: { error: string }) => void;
+  onresult?: (e: unknown) => void;
 } | null = null;
+/** The ScriptProcessorNode the hook attached, so tests can feed it samples. */
+let processor: { onaudioprocess: ((e: unknown) => void) | null } | null = null;
+
+/** Drives the hook's capture callback with `seconds` of silence. */
+function feedAudio(seconds: number) {
+  const samples = new Float32Array(48_000 * seconds);
+  processor?.onaudioprocess?.({ inputBuffer: { getChannelData: () => samples } });
+}
+
+/** Shapes a SpeechRecognition result list the way the hook reads it. */
+function recognitionResult(text: string, isFinal: boolean) {
+  const alternative = { transcript: text, confidence: 1 };
+  const entry = { isFinal, length: 1, 0: alternative, item: () => alternative };
+  return {
+    resultIndex: 0,
+    results: { length: 1, 0: entry, item: () => entry },
+  };
+}
 
 function installSpeechRecognition() {
   class FakeRecognition {
@@ -70,11 +94,11 @@ function installAudio(getUserMedia = vi.fn()) {
       sampleRate: 48_000,
       destination: {},
       createMediaStreamSource: () => ({ connect: () => {}, disconnect: () => {} }),
-      createScriptProcessor: () => ({
-        onaudioprocess: null,
-        connect: () => {},
-        disconnect: () => {},
-      }),
+      createScriptProcessor: () => {
+        const node = { onaudioprocess: null, connect: () => {}, disconnect: () => {} };
+        processor = node;
+        return node;
+      },
       createGain: () => ({ gain: { value: 1 }, connect: () => {}, disconnect: () => {} }),
       close: async function () { this.closed = true; },
     };
@@ -88,6 +112,9 @@ beforeEach(() => {
   tracks.length = 0;
   contexts = [];
   recognition = null;
+  processor = null;
+  transcribeAudio.mockReset();
+  transcribeAudio.mockResolvedValue({ data: { text: 'server transcript' }, error: null });
 });
 
 afterEach(() => {
@@ -97,15 +124,22 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('useVoiceDictation — browser recognition available', () => {
+/**
+ * Browser recognition as the authoritative transcript. This is now opt-in: the
+ * chat box and the vitals form ask for it because they dictate into a field the
+ * clinician reads back immediately, and a server round trip per field would be
+ * worse than the accuracy is worth.
+ */
+describe('useVoiceDictation — authoritative: browser', () => {
   beforeEach(() => installSpeechRecognition());
 
+  const browser = () => useVoiceDictation({ authoritative: 'browser' });
+
   it('does not open a capture graph when the caller does not want the audio', async () => {
-    // The chat box, vitals form and note editor all dictate short fields and
-    // offer no way to save a recording. Opening a second microphone stream and
-    // buffering audio for them would be a regression, not a feature.
+    // Opening a second microphone stream and buffering audio for a form field
+    // that offers no way to save a recording would be a regression.
     const getUserMedia = installAudio();
-    const { result } = renderHook(() => useVoiceDictation());
+    const { result } = renderHook(browser);
 
     await act(async () => { await result.current.startListening(); });
 
@@ -114,9 +148,22 @@ describe('useVoiceDictation — browser recognition available', () => {
     expect(result.current.isListening).toBe(true);
   });
 
+  it('puts recognition text straight into the transcript', async () => {
+    installAudio();
+    const { result } = renderHook(browser);
+    await act(async () => { await result.current.startListening(); });
+
+    act(() => { recognition!.onresult?.(recognitionResult('blood pressure 140 over 90', true)); });
+
+    expect(result.current.transcript).toBe('blood pressure 140 over 90');
+    expect(result.current.previewTranscript).toBe('');
+  });
+
   it('captures and retains a recording when asked to', async () => {
     const getUserMedia = installAudio();
-    const { result } = renderHook(() => useVoiceDictation({ retainAudio: true }));
+    const { result } = renderHook(() =>
+      useVoiceDictation({ retainAudio: true, authoritative: 'browser' }),
+    );
 
     await act(async () => { await result.current.startListening(); });
     expect(getUserMedia).toHaveBeenCalledTimes(1);
@@ -134,7 +181,7 @@ describe('useVoiceDictation — browser recognition available', () => {
     // an error ends it too. Neither path runs stopListening, so without the
     // teardown effect the microphone stays open for the rest of the session.
     installAudio();
-    const { result } = renderHook(() => useVoiceDictation({ retainAudio: true }));
+    const { result } = renderHook(() => useVoiceDictation({ retainAudio: true, authoritative: 'browser' }));
 
     await act(async () => { await result.current.startListening(); });
     expect(tracks[0].stopped).toBe(false);
@@ -147,7 +194,7 @@ describe('useVoiceDictation — browser recognition available', () => {
 
   it('releases the microphone when recognition errors', async () => {
     installAudio();
-    const { result } = renderHook(() => useVoiceDictation({ retainAudio: true }));
+    const { result } = renderHook(() => useVoiceDictation({ retainAudio: true, authoritative: 'browser' }));
 
     await act(async () => { await result.current.startListening(); });
     act(() => { recognition!.onerror?.({ error: 'not-allowed' }); });
@@ -161,7 +208,7 @@ describe('useVoiceDictation — browser recognition available', () => {
     // after the permission prompt resolves. A second click inside that window
     // would otherwise orphan the first capture graph and leak its stream.
     const getUserMedia = installAudio();
-    const { result } = renderHook(() => useVoiceDictation({ retainAudio: true }));
+    const { result } = renderHook(() => useVoiceDictation({ retainAudio: true, authoritative: 'browser' }));
 
     await act(async () => {
       await Promise.all([result.current.startListening(), result.current.startListening()]);
@@ -176,7 +223,7 @@ describe('useVoiceDictation — browser recognition available', () => {
     // fails, losing the recording is acceptable; losing dictation is not.
     const denied = vi.fn().mockRejectedValue(new Error('NotAllowedError'));
     installAudio(denied);
-    const { result } = renderHook(() => useVoiceDictation({ retainAudio: true }));
+    const { result } = renderHook(() => useVoiceDictation({ retainAudio: true, authoritative: 'browser' }));
 
     await act(async () => { await result.current.startListening(); });
 
@@ -186,12 +233,109 @@ describe('useVoiceDictation — browser recognition available', () => {
 
   it('releases the microphone on unmount', async () => {
     installAudio();
-    const { result, unmount } = renderHook(() => useVoiceDictation({ retainAudio: true }));
+    const { result, unmount } = renderHook(() => useVoiceDictation({ retainAudio: true, authoritative: 'browser' }));
     await act(async () => { await result.current.startListening(); });
 
     unmount();
 
     await waitFor(() => expect(tracks[0].stopped).toBe(true));
+  });
+});
+
+/**
+ * The default, and the one the ambient scribe and the note editor use: the
+ * server transcript is the note's source, and browser recognition — where the
+ * browser has it at all — runs only so the clinician can see words appearing.
+ *
+ * The invariant underneath every test here is that nothing the browser heard
+ * can end up in a clinical note. It used to be the note, on Chrome and Edge
+ * only, which is why note accuracy silently depended on the browser.
+ */
+describe('useVoiceDictation — authoritative: server, with a live preview', () => {
+  beforeEach(() => installSpeechRecognition());
+
+  it('records and previews at the same time', async () => {
+    const getUserMedia = installAudio();
+    const { result } = renderHook(() => useVoiceDictation());
+
+    await act(async () => { await result.current.startListening(); });
+
+    expect(result.current.mode).toBe('server');
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(recognition!.started).toBe(true);
+  });
+
+  it('keeps recognition text out of the transcript', async () => {
+    // The whole point. Browser text is a preview; the note is generated from
+    // `transcript`, which only ever holds what the server returned.
+    installAudio();
+    const { result } = renderHook(() => useVoiceDictation());
+    await act(async () => { await result.current.startListening(); });
+
+    act(() => { recognition!.onresult?.(recognitionResult('amoxicillin 500 milligrams', true)); });
+
+    expect(result.current.transcript).toBe('');
+    expect(result.current.previewTranscript).toBe('amoxicillin 500 milligrams');
+    // Callers that just want text still see it.
+    expect(result.current.fullTranscript).toContain('amoxicillin 500 milligrams');
+  });
+
+  it('does not stop recording when recognition ends on its own', async () => {
+    // Chrome ends recognition after a silence. In preview mode that must not
+    // end the consultation recording — and it restarts, because words simply
+    // ceasing to appear mid-encounter reads exactly like a failed recording.
+    installAudio();
+    const { result } = renderHook(() => useVoiceDictation());
+    await act(async () => { await result.current.startListening(); });
+
+    act(() => { recognition!.onend?.(); });
+
+    expect(result.current.isListening).toBe(true);
+    expect(tracks[0].stopped).toBe(false);
+    expect(recognition!.started).toBe(true);
+  });
+
+  it('does not report a preview failure as a dictation failure', async () => {
+    // The recording is still running and will still be transcribed. Saying
+    // "voice recognition error" would tell the clinician their consultation
+    // was not being captured when it was.
+    installAudio();
+    const { result } = renderHook(() => useVoiceDictation());
+    await act(async () => { await result.current.startListening(); });
+
+    act(() => { recognition!.onerror?.({ error: 'network' }); });
+
+    expect(result.current.error).toBeNull();
+    expect(result.current.isListening).toBe(true);
+  });
+
+  it('replaces the preview with the server transcript on stop', async () => {
+    installAudio();
+    const { result } = renderHook(() => useVoiceDictation({ patientId: 'pat-1' }));
+    await act(async () => { await result.current.startListening(); });
+
+    act(() => { recognition!.onresult?.(recognitionResult('amoxil 500', true)); });
+    act(() => { feedAudio(1); });
+
+    await act(async () => { result.current.stopListening(); });
+
+    await waitFor(() => expect(result.current.transcript).toBe('server transcript'));
+    // Not merged with the preview: the same speech would appear twice, once as
+    // the browser heard it and once as the server did.
+    expect(result.current.previewTranscript).toBe('');
+    expect(result.current.fullTranscript).toBe('server transcript');
+  });
+
+  it('sends the patient with the audio so the disclosure names them', async () => {
+    installAudio();
+    const { result } = renderHook(() => useVoiceDictation({ patientId: 'pat-1' }));
+    await act(async () => { await result.current.startListening(); });
+    act(() => { feedAudio(1); });
+
+    await act(async () => { result.current.stopListening(); });
+
+    await waitFor(() => expect(transcribeAudio).toHaveBeenCalled());
+    expect(transcribeAudio.mock.calls[0][2]).toBe('pat-1');
   });
 });
 

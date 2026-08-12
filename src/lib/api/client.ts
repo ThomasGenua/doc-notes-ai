@@ -38,6 +38,7 @@ const FUNCTION_ROUTES: Record<string, string> = {
   'verify-eligibility': '/clinical/verify-eligibility',
   'pre-chart-brief': '/clinical/pre-chart-brief',
   'triage-message': '/clinical/triage-messages',
+  'verify-citations': '/clinical/verify-citations',
 };
 
 export interface ApiError {
@@ -49,6 +50,11 @@ export interface ApiError {
 export interface Result<T> {
   data: T | null;
   error: ApiError | null;
+  /**
+   * Total matching rows, present only when the caller asked for it with
+   * `.select(cols, { count: 'exact' })`. Null otherwise, matching supabase-js.
+   */
+  count?: number | null;
 }
 
 // --- session -----------------------------------------------------------------
@@ -56,8 +62,27 @@ export interface Result<T> {
 export interface SessionUser {
   id: string;
   email: string;
-  user_metadata: Record<string, unknown>;
+  /**
+   * The server hands back the users.user_metadata jsonb column as it is, so the
+   * contents are genuinely open-ended. `full_name` and `country` are named
+   * because the app itself writes them at sign-up (useAuth's signUp passes them
+   * as `options.data`) and four views read `full_name` straight into JSX;
+   * typing those two as strings keeps those reads checked. Everything else
+   * stays `unknown` and has to be narrowed where it is used, which is honest —
+   * nothing validates what else ends up in that column.
+   */
+  user_metadata: { full_name?: string; country?: string; [key: string]: unknown };
+  /**
+   * Both timestamps are optional because nothing populates them today:
+   * /auth/login, /auth/refresh and /auth/me all return id, email and
+   * userMetadata and nothing else. ProfileSettingsView reads them and renders
+   * an em dash when they are missing, which is what it will do. They are
+   * declared here so that call site keeps compiling against a type that admits
+   * they may be absent, instead of against supabase-js's User, which promised
+   * both were always there.
+   */
   created_at?: string;
+  last_sign_in_at?: string;
 }
 
 export interface Session {
@@ -81,6 +106,23 @@ function emit(event: AuthEvent): void {
   for (const listener of listeners) listener(event, session);
 }
 
+/**
+ * Normalises the user object the server returns into the shape the app reads.
+ *
+ * The server sends `userMetadata`; every call site here reads `user_metadata`,
+ * which is both the column's real name and what supabase-js exposed. Without
+ * this the field was simply `undefined` after sign-in, so the physician's own
+ * name — written at registration and read straight into JSX in the profile and
+ * the sidebar — rendered as nothing. It type-checked perfectly, because the
+ * declared type said the key was there.
+ */
+function toSessionUser(raw: any): SessionUser {
+  return {
+    ...raw,
+    user_metadata: raw?.user_metadata ?? raw?.userMetadata ?? {},
+  };
+}
+
 function setSessionState(next: Session | null, event: AuthEvent): void {
   session = next;
   emit(event);
@@ -102,7 +144,7 @@ async function refreshSession(): Promise<boolean> {
       }
       const body = await response.json();
       setSessionState(
-        { access_token: body.accessToken, user: body.user },
+        { access_token: body.accessToken, user: toSessionUser(body.user) },
         session ? 'TOKEN_REFRESHED' : 'SIGNED_IN',
       );
       return true;
@@ -146,7 +188,15 @@ async function request<T>(
       if (await refreshSession()) return request<T>(path, init, false);
     }
 
-    if (response.status === 204) return { data: null, error: null };
+    // PostgREST's Content-Range carries the total when a count was requested:
+    // "0-24/1234". The server mirrors that format so there is one shape to
+    // parse rather than a bespoke envelope, which would have meant changing
+    // every response body to add a field one caller in twenty uses.
+    const range = response.headers.get('Content-Range');
+    const total = range?.includes('/') ? Number(range.split('/')[1]) : NaN;
+    const count = Number.isFinite(total) ? total : null;
+
+    if (response.status === 204) return { data: null, error: null, count };
 
     const body = await response.json().catch(() => null);
 
@@ -161,7 +211,128 @@ async function request<T>(
       };
     }
 
-    return { data: body as T, error: null };
+    return { data: body as T, error: null, count };
+  } catch (err) {
+    return {
+      data: null,
+      error: { message: err instanceof Error ? err.message : 'Network error' },
+    };
+  }
+}
+
+/**
+ * Opens a streaming AI call and hands back the raw Response for the caller to
+ * read token by token.
+ *
+ * `functions.invoke` above cannot do this: it goes through `request`, which
+ * awaits the whole body. That is why the medical chat hook had its own fetch —
+ * and why it was still pointed at `${VITE_SUPABASE_URL}/functions/v1/
+ * medical-chat`, authenticated with the anon publishable key rather than the
+ * clinician's session, long after everything else had moved. Sending a
+ * clinical question to a third-party model under a shared anonymous key means
+ * the server-side disclosure record cannot name who asked, which is the one
+ * thing that record exists to say.
+ *
+ * Returns the Response rather than parsed deltas so the caller keeps its own
+ * SSE handling; the server passes the gateway's `data:` frames through
+ * unchanged, so that parsing did not have to change.
+ */
+export async function streamAi(
+  name: string,
+  body: unknown,
+  retryOn401 = true,
+): Promise<{ response: Response | null; error: ApiError | null }> {
+  try {
+    const headers = new Headers({ 'Content-Type': 'application/json' });
+    if (session) headers.set('Authorization', `Bearer ${session.access_token}`);
+
+    const response = await fetch(`${API_URL}/ai/${name}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body ?? {}),
+      credentials: 'include',
+    });
+
+    if (response.status === 401 && retryOn401) {
+      if (await refreshSession()) return streamAi(name, body, false);
+    }
+
+    if (!response.ok) {
+      const parsed = await response.json().catch(() => null);
+      return {
+        response: null,
+        error: {
+          message: parsed?.error ?? `Request failed (${response.status})`,
+          status: response.status,
+        },
+      };
+    }
+
+    return { response, error: null };
+  } catch (err) {
+    return {
+      response: null,
+      error: { message: err instanceof Error ? err.message : 'Network error' },
+    };
+  }
+}
+
+/**
+ * Sends audio to the server for transcription.
+ *
+ * This lives here, next to `request`, rather than in the hooks that call it,
+ * because the three call sites that needed it had each built the URL by hand —
+ * `https://${VITE_SUPABASE_PROJECT_ID}.supabase.co/functions/v1/
+ * transcribe-audio` — and so were the only calls in the app that the cutover's
+ * single switch did not move. They kept pointing at Supabase after everything
+ * else stopped. Routing them through this module puts them back under the one
+ * definition of where the backend is.
+ *
+ * It cannot use `request` itself: that sets Content-Type to application/json,
+ * and a multipart body needs the browser to set it so the boundary matches the
+ * one it generated. Everything else — the base URL, the bearer token, the
+ * refresh-and-replay on 401 — is shared, since a long dictation is one of the
+ * likelier places for an access token to expire mid-request.
+ */
+export async function transcribeAudio(
+  file: Blob,
+  filename: string,
+  patientId?: string | null,
+  retryOn401 = true,
+): Promise<Result<{ text: string }>> {
+  try {
+    const form = new FormData();
+    form.append('file', file, filename);
+    // Lets the disclosure record name the patient whose voice is leaving the
+    // system, instead of logging every transcription against nobody.
+    if (patientId) form.append('patientId', patientId);
+
+    const headers = new Headers();
+    if (session) headers.set('Authorization', `Bearer ${session.access_token}`);
+
+    const response = await fetch(`${API_URL}/transcribe-audio`, {
+      method: 'POST',
+      headers,
+      body: form,
+      credentials: 'include',
+    });
+
+    if (response.status === 401 && retryOn401) {
+      if (await refreshSession()) return transcribeAudio(file, filename, patientId, false);
+    }
+
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      return {
+        data: null,
+        error: {
+          message: body?.error ?? `Transcription failed (${response.status})`,
+          status: response.status,
+        },
+      };
+    }
+
+    return { data: body as { text: string }, error: null };
   } catch (err) {
     return {
       data: null,
@@ -183,8 +354,21 @@ class QueryBuilder<T = Row[]> implements PromiseLike<Result<T>> {
 
   constructor(private readonly table: string) {}
 
-  select(columns = '*'): this {
+  /**
+   * `options` mirrors supabase-js. `count` asks the server for the total number
+   * of matching rows regardless of any limit, and `head` says the caller wants
+   * only that total and no rows at all.
+   *
+   * These were previously accepted and dropped, because the exported client is
+   * cast to supabase-js's type and the compiler checked call sites against that
+   * rather than against this class. AnalyticsView, DashboardView and
+   * ReportsView all pass them, so every stat tile they render was reading an
+   * undefined count off a full page of rows.
+   */
+  select(columns = '*', options?: { count?: 'exact' | 'planned' | 'estimated'; head?: boolean }): this {
     this.params.set('select', columns);
+    if (options?.count) this.params.set('count', options.count);
+    if (options?.head) this.params.set('head', 'true');
     return this;
   }
 
@@ -306,7 +490,9 @@ class QueryBuilder<T = Row[]> implements PromiseLike<Result<T>> {
     if (this.preferHeader) init.headers = { Prefer: this.preferHeader };
 
     const result = await request<Row[]>(path, init);
-    if (result.error) return { data: null, error: result.error };
+    if (result.error) return { data: null, error: result.error, count: null };
+
+    const count = result.count ?? null;
 
     const rows = Array.isArray(result.data) ? result.data : result.data ? [result.data] : [];
 
@@ -321,14 +507,14 @@ class QueryBuilder<T = Row[]> implements PromiseLike<Result<T>> {
           },
         };
       }
-      return { data: rows[0] as T, error: null };
+      return { data: rows[0] as T, error: null, count };
     }
 
     if (this.singleMode === 'maybe') {
-      return { data: (rows[0] ?? null) as T, error: null };
+      return { data: (rows[0] ?? null) as T, error: null, count };
     }
 
-    return { data: rows as T, error: null };
+    return { data: rows as T, error: null, count };
   }
 }
 
@@ -538,10 +724,27 @@ export const api = {
   },
 
   functions: {
-    async invoke(name: string, options?: { body?: unknown }): Promise<Result<any>> {
+    /**
+     * `headers` is part of supabase-js's invoke options and is forwarded to the
+     * request, so a call site that attaches its own header gets it on the wire
+     * rather than having it silently dropped.
+     *
+     * One caveat worth knowing before relying on it: request() sets
+     * Authorization from the live session *after* these headers are applied, so
+     * a caller-supplied Authorization only survives when there is no session.
+     * That is not a problem for the one call site that passes one today
+     * (SecuritySettingsView's delete-account, which passes the session's own
+     * access token), but a header meant to authenticate as somebody else would
+     * not do what its author expected.
+     */
+    async invoke(
+      name: string,
+      options?: { body?: unknown; headers?: Record<string, string> },
+    ): Promise<Result<any>> {
       const path = FUNCTION_ROUTES[name] ?? `/ai/${name}`;
       return request(path, {
         method: 'POST',
+        headers: options?.headers,
         body: JSON.stringify(options?.body ?? {}),
       });
     },
@@ -550,21 +753,63 @@ export const api = {
   storage: {
     from(_bucket: string) {
       return {
-        async upload(path: string, file: File) {
+        /**
+         * `file` is a Blob rather than a File because the voice recorder uploads
+         * the WAV it encodes in memory, which never was a File.
+         *
+         * Of supabase-js's upload options only `contentType` is honoured: it is
+         * what /storage/upload-url signs the PUT with, and it is the only way an
+         * in-memory Blob whose own `type` is unset can land in S3 as anything
+         * other than a generic octet-stream.
+         *
+         * `cacheControl` and `upsert` are accepted and ignored, and that is safe
+         * for reasons specific to this server rather than a shrug. `upsert` has
+         * nothing to act on: the server mints its own `<userId>/<uuid><ext>` key
+         * per request and never reuses the client's path, so no upload can
+         * collide with an existing object and neither overwriting nor failing on
+         * conflict is reachable. `cacheControl` would set the object's
+         * Cache-Control header, but every read is a presigned GET that expires
+         * in minutes (see createSignedUrl below), so a long cache lifetime on
+         * the object cannot be exercised anyway.
+         */
+        async upload(
+          path: string,
+          file: Blob,
+          options?: { contentType?: string; cacheControl?: string; upsert?: boolean },
+        ) {
+          const contentType = options?.contentType ?? file.type;
+
           const signed = await request<{ url: string; key: string }>('/storage/upload-url', {
             method: 'POST',
-            body: JSON.stringify({ fileName: path, contentType: file.type }),
+            body: JSON.stringify({ fileName: path, contentType }),
           });
           if (signed.error || !signed.data) return { data: null, error: signed.error };
 
-          const put = await fetch(signed.data.url, { method: 'PUT', body: file });
+          // The Content-Type has to be sent explicitly and has to be the same
+          // string the URL was signed with: S3 includes the signed ContentType
+          // in the signature, so letting the browser infer a different one from
+          // the Blob would fail the PUT with SignatureDoesNotMatch.
+          const put = await fetch(signed.data.url, {
+            method: 'PUT',
+            body: file,
+            headers: { 'Content-Type': contentType },
+          });
           if (!put.ok) {
             return { data: null, error: { message: 'Upload failed', status: put.status } };
           }
           return { data: { path: signed.data.key }, error: null };
         },
 
-        async createSignedUrl(key: string) {
+        /**
+         * The requested expiry is accepted for call-site compatibility and
+         * ignored, because the lifetime is not the client's to choose:
+         * server/src/storage/routes.ts signs every GET with a fixed
+         * URL_TTL_SECONDS, currently 300. A caller asking for an hour gets five
+         * minutes — long enough to open a document, start a download or begin
+         * playback, and deliberately not long enough for the URL to be worth
+         * storing. Anything persisted must be the key, signed again on demand.
+         */
+        async createSignedUrl(key: string, _expiresInSeconds?: number) {
           const result = await request<{ url: string }>('/storage/download-url', {
             method: 'POST',
             body: JSON.stringify({ key }),
@@ -573,6 +818,27 @@ export const api = {
             ? { data: null, error: result.error }
             : { data: { signedUrl: result.data!.url }, error: null };
         },
+
+        /*
+         * There is deliberately no getPublicUrl().
+         *
+         * Supabase Storage had public buckets, where an object had a stable URL
+         * that could be computed synchronously from its path and handed to an
+         * <img src> forever. This server has no such bucket: it keeps one
+         * private, encrypted, ca-central-1 bucket and hands out short-lived
+         * presigned URLs, because the objects are patient documents and patient
+         * photographs and an unauthenticated URL to one of those is exactly what
+         * must not exist. A synchronous method here could only return a guessed
+         * https://<bucket>.s3.../<key>, which the browser would load and get a
+         * 403 from — a broken image that looks like a bug in the component
+         * rather than what it is.
+         *
+         * So the method is absent rather than stubbed, and its absence is a
+         * compile error at any call site that reaches for it. That error is the
+         * intended message: reading an object is asynchronous now, so await
+         * createSignedUrl() at render time and re-sign when it expires.
+         * PatientPhotoUpload.tsx is the worked example.
+         */
 
         async remove(keys: string[]) {
           for (const key of keys) {
@@ -602,7 +868,7 @@ export const api = {
       });
       if (result.error || !result.data) return { data: { session: null }, error: result.error };
 
-      setSessionState({ access_token: result.data.accessToken, user: result.data.user }, 'SIGNED_IN');
+      setSessionState({ access_token: result.data.accessToken, user: toSessionUser(result.data.user) }, 'SIGNED_IN');
       return { data: { session }, error: null };
     },
 
@@ -613,7 +879,20 @@ export const api = {
     }: {
       email: string;
       password: string;
-      options?: { data?: Record<string, unknown> };
+      options?: {
+        /** Becomes the server's `userMetadata`, which POST /auth/register stores. */
+        data?: Record<string, unknown>;
+        /**
+         * Accepted and then dropped, deliberately. GoTrue put this URL in the
+         * verification mail so the link returned to whichever origin started
+         * the sign-up; this server builds that link itself from its own APP_URL
+         * (server/src/email/mailer.ts) and /auth/register has no field to
+         * override it. Taking the option keeps useAuth's call compiling — it
+         * does not make the redirect follow the caller, and the only way to
+         * change where the mail points is the server's APP_URL.
+         */
+        emailRedirectTo?: string;
+      };
     }) {
       const result = await request<{ user: SessionUser }>('/auth/register', {
         method: 'POST',
@@ -622,13 +901,84 @@ export const api = {
       return { data: { user: result.data?.user ?? null }, error: result.error };
     },
 
-    async signOut() {
-      await request('/auth/logout', { method: 'POST' });
+    /**
+     * `scope` mirrors supabase-js, and the two scopes that differ take
+     * different routes because the server distinguishes them.
+     *
+     * 'local' posts /auth/logout, which revokes the whole token family of the
+     * refresh cookie it is handed (logout() in server/src/auth/service.ts). A
+     * family is one device's session lineage rather than the account: login()
+     * and createSessionFor() mint a fresh family_id per sign-in and refresh()
+     * rotates within one. So this ends the current device and leaves the others
+     * alone, which is what 'local' means.
+     *
+     * 'global' posts /auth/logout-all, which calls revokeAllSessions() for the
+     * authenticated user — every refresh token on every device, this one
+     * included. Reaching for /auth/logout here instead would end only the
+     * current device while SecuritySettingsView told the user that the laptop
+     * they just lost had been signed out.
+     *
+     * 'others' has no equivalent: revokeAllSessions() takes the whole account
+     * and there is no way to exempt the calling session, and re-minting one
+     * afterwards would need credentials this layer does not hold. It gets an
+     * explicit error rather than the nearest-looking behaviour, since both
+     * neighbours ('global' signs this device out too, 'local' leaves the other
+     * devices alone) are wrong in the direction that matters. Nothing calls it
+     * today.
+     */
+    async signOut(options?: { scope?: 'global' | 'local' | 'others' }): Promise<{
+      error: ApiError | null;
+    }> {
+      const scope = options?.scope ?? 'local';
+
+      if (scope === 'others') {
+        return {
+          error: {
+            message:
+              'Signing out other devices while staying signed in here is not supported. Sign out everywhere instead — it ends this session too.',
+            code: 'scope_not_supported',
+          },
+        };
+      }
+
+      const result = await request(scope === 'global' ? '/auth/logout-all' : '/auth/logout', {
+        method: 'POST',
+      });
+
+      // The local session is dropped even when the request failed, because the
+      // user asked to be signed out: keeping a live access token in memory
+      // after that would be the more dangerous of the two mistakes. The error
+      // is still returned so a caller that promised "all devices" can say the
+      // revoke did not go through.
       setSessionState(null, 'SIGNED_OUT');
-      return { error: null };
+      return { error: result.error };
     },
 
-    async updateUser(attributes: { password?: string; data?: Record<string, unknown> }) {
+    async updateUser(attributes: {
+      password?: string;
+      email?: string;
+      data?: Record<string, unknown>;
+    }): Promise<{ data: { user: SessionUser | null }; error: ApiError | null }> {
+      // PATCH /auth/user reads `password` and `data` and nothing else (see
+      // server/src/auth/routes.ts). There is no email-change path on the server
+      // at all: no re-verification mail, no write to public.users.email. Sending
+      // the field anyway would get a 200 back with the address unchanged, and
+      // ProfileSettingsView would tell the physician a verification mail was on
+      // its way to an address the server never recorded — the same silent no-op
+      // this cutover exists to remove. Refuse instead, and refuse before doing
+      // anything else, so a caller that mixed email with a password change is
+      // not left guessing which half took effect.
+      if (attributes.email !== undefined) {
+        return {
+          data: { user: null },
+          error: {
+            message:
+              'Changing your account email address is not supported yet. Ask an administrator to change the address on file.',
+            code: 'email_change_unsupported',
+          },
+        };
+      }
+
       const result = await request<{ user: SessionUser }>('/auth/user', {
         method: 'PATCH',
         body: JSON.stringify(attributes),
@@ -644,7 +994,25 @@ export const api = {
       return { data: {}, error: result.error };
     },
 
-    async signInWithOtp({ email }: { email: string }) {
+    async signInWithOtp({
+      email,
+      options,
+    }: {
+      email: string;
+      options?: {
+        /**
+         * Accepted and dropped, for the same reason as signUp's: the magic-link
+         * mail is composed by server/src/email/mailer.ts and always points at
+         * the server's own APP_URL + /auth?mode=magic, and POST /auth/magic-link
+         * takes an email and nothing else. MagicLinkButton passes
+         * `${origin}/app`; the link in the mail will land on /auth instead,
+         * which then consumes the token and routes onward. Naming the option
+         * here documents that it has no effect rather than implying the caller
+         * chose the destination.
+         */
+        emailRedirectTo?: string;
+      };
+    }) {
       const result = await request('/auth/magic-link', {
         method: 'POST',
         body: JSON.stringify({ email }),
@@ -667,7 +1035,7 @@ export const api = {
       });
       if (result.error || !result.data) return { data: { session: null }, error: result.error };
 
-      setSessionState({ access_token, user: result.data.user }, 'SIGNED_IN');
+      setSessionState({ access_token, user: toSessionUser(result.data.user) }, 'SIGNED_IN');
       return { data: { session }, error: null };
     },
 

@@ -1,4 +1,5 @@
-import type { FastifyInstance } from 'fastify';
+import type { Express } from 'express';
+import { authenticate } from '../middleware.js';
 import { withActor } from '../db.js';
 
 /**
@@ -15,17 +16,15 @@ import { withActor } from '../db.js';
  * provider (e.g. Postmark, Twilio) is a separate piece of work; this route
  * does not claim otherwise.
  */
-export async function reminderRoutes(app: FastifyInstance): Promise<void> {
-  app.addHook('preHandler', app.authenticate);
+export function reminderRoutes(app: Express): void {
+  app.post('/clinical/send-reminder', authenticate, async (req, res) => {
+    const { reminderId } = (req.body ?? {}) as { reminderId?: string };
+    if (!reminderId) return res.status(400).json({ error: 'reminderId is required' });
 
-  app.post('/clinical/send-reminder', async (request, reply) => {
-    const { reminderId } = (request.body ?? {}) as { reminderId?: string };
-    if (!reminderId) return reply.status(400).send({ error: 'reminderId is required' });
-
-    const result = await withActor(request.actor, async (tx) => {
+    const result = await withActor(req.actor, async (tx) => {
       const { rows } = await tx.query(
         `SELECT * FROM public.appointment_reminders WHERE id = $1 AND physician_id = $2`,
-        [reminderId, request.actor.userId],
+        [reminderId, req.actor.userId],
       );
       const reminder = rows[0];
       if (!reminder) return { status: 404 as const, body: { error: 'Reminder not found' } };
@@ -48,10 +47,10 @@ export async function reminderRoutes(app: FastifyInstance): Promise<void> {
         [reminderId],
       );
 
-      request.log.info(`Reminder sent to ${reminder.patient_name} via ${reminder.channel}`);
+      req.log.info(`Reminder sent to ${reminder.patient_name} via ${reminder.channel}`);
       return { status: 200 as const, body: { success: true } };
     });
 
-    return reply.status(result.status).send(result.body);
+    return res.status(result.status).json(result.body);
   });
 }

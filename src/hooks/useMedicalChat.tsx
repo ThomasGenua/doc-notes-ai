@@ -1,14 +1,6 @@
 import { useState, useCallback } from 'react';
 import { ChatMessage } from '@/types/medical';
-import { supabase } from '@/integrations/supabase/client';
-
-/**
- * Called directly rather than through the client shim because the response is
- * a server-sent event stream and `functions.invoke` buffers. That means chat
- * addresses Supabase specifically and does not follow the standalone API
- * server; see docs/migration-to-standalone-postgres.md.
- */
-const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/medical-chat`;
+import { streamAi } from '@/lib/api/client';
 
 type Msg = { role: 'user' | 'assistant'; content: string };
 
@@ -19,54 +11,63 @@ export interface ChatPatientContext {
 }
 
 async function streamChat({
-  messages,
+  history,
+  message,
   patientContext,
   onDelta,
   onDone,
   onError,
 }: {
-  messages: Msg[];
+  /** Prior turns only. The new question is sent separately — see below. */
+  history: Msg[];
+  message: string;
   patientContext?: ChatPatientContext | null;
   onDelta: (deltaText: string) => void;
   onDone: () => void;
   onError: (error: string) => void;
 }) {
   try {
-    // The publishable key used to be sent here as the bearer token. It is not
-    // a user token, so medical-chat's getUser() resolved to nobody and the
-    // function answered 401 — which surfaced as "Failed to connect to AI
-    // service." Chat has been returning that since authentication was added
-    // to the PHI-processing functions.
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session?.access_token) {
-      onError('Your session has expired. Sign in again to use the assistant.');
-      return;
-    }
-
-    const resp = await fetch(CHAT_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${session.access_token}`,
-        apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-      },
-      body: JSON.stringify({ messages, patientContext }),
+    // Goes to the Express server rather than Supabase. This was the last chat
+    // path still addressing `${VITE_SUPABASE_URL}/functions/v1/medical-chat`
+    // directly, because `functions.invoke` buffers and this response is an
+    // event stream — so the shim that moved everything else could not carry it.
+    // streamAi is that missing piece: same base URL, same bearer token, same
+    // refresh-and-replay on 401 as every other call, and it hands back the raw
+    // Response so the SSE parsing below is unchanged.
+    //
+    // The bearer token is the clinician's session, not a shared key. That was
+    // already fixed once — sending the publishable key made getUser() resolve
+    // to nobody and chat answered 401 — and it stays fixed here for a second
+    // reason: the server records a PHI disclosure per turn, and a shared key
+    // cannot say who asked.
+    //
+    // The server composes the prompt as [system, ...messages, user], taking
+    // the new turn from `message` and prior turns from `messages`. Sending the
+    // whole history in `messages` would ask the question twice; sending
+    // nothing in `message` fails the server's "nothing to send" check.
+    const { response: resp, error } = await streamAi('medical-chat', {
+      message,
+      messages: history,
+      ...(patientContext ? { patientContext } : {}),
     });
 
-    if (resp.status === 401) {
-      onError('Your session has expired. Sign in again to use the assistant.');
+    if (error) {
+      if (error.status === 401) {
+        onError('Your session has expired. Sign in again to use the assistant.');
+        return;
+      }
+      if (error.status === 429) {
+        onError('Rate limit exceeded. Please wait a moment and try again.');
+        return;
+      }
+      if (error.status === 402) {
+        onError('AI credits depleted. Please contact your administrator.');
+        return;
+      }
+      onError(error.message || 'Failed to connect to AI service.');
       return;
     }
-
-    if (resp.status === 429) {
-      onError('Rate limit exceeded. Please wait a moment and try again.');
-      return;
-    }
-    if (resp.status === 402) {
-      onError('AI credits depleted. Please contact your administrator.');
-      return;
-    }
-    if (!resp.ok || !resp.body) {
+    if (!resp?.body) {
       onError('Failed to connect to AI service.');
       return;
     }
@@ -167,10 +168,9 @@ export function useMedicalChat() {
       });
     };
 
-    const apiMessages = [...messages, userMsg].map(m => ({ role: m.role, content: m.content }));
-
     await streamChat({
-      messages: apiMessages,
+      history: messages.map(m => ({ role: m.role, content: m.content })),
+      message: input,
       patientContext,
       onDelta: (chunk) => upsertAssistant(chunk),
       onDone: () => setIsLoading(false),

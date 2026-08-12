@@ -86,7 +86,12 @@ export function FeeScheduleView() {
       setFeeSchedules((data || []).map(f => ({
         id: f.id,
         payerId: f.payer_id || undefined,
-        payerName: (f.payers as any)?.name || 'Default',
+        // The embedded payer is not in the generated row types: those describe
+        // the table's own columns, and `select('*, payers(name)')` returns a
+        // nested object PostgREST synthesises per query. supabase-js recovered
+        // this with generics over the select string; the adapter does not, so
+        // the shape is stated here instead of inferred.
+        payerName: (f as unknown as { payers?: { name?: string } }).payers?.name || 'Default',
         cptCode: f.cpt_code,
         description: f.description || undefined,
         contractedRate: parseFloat(String(f.contracted_rate)),

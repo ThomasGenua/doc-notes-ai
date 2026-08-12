@@ -1,4 +1,5 @@
-import type { FastifyInstance } from 'fastify';
+import type { Express } from 'express';
+import { authenticate } from '../middleware.js';
 
 /**
  * Mock eligibility checker, ported verbatim from verify-eligibility/index.ts.
@@ -70,15 +71,13 @@ const MOCK_RESPONSES: Record<string, Partial<EligibilityResponse>> = {
   },
 };
 
-export async function eligibilityRoutes(app: FastifyInstance): Promise<void> {
-  app.addHook('preHandler', app.authenticate);
-
-  app.post('/clinical/verify-eligibility', async (request, reply) => {
-    const body = (request.body ?? {}) as EligibilityRequest;
+export function eligibilityRoutes(app: Express): void {
+  app.post('/clinical/verify-eligibility', authenticate, async (req, res) => {
+    const body = (req.body ?? {}) as EligibilityRequest;
     if (!body.payerId || !body.memberId) {
-      return reply
+      return res
         .status(400)
-        .send({ success: false, status: 'unknown', error: 'Payer ID and Member ID are required' });
+        .json({ success: false, status: 'unknown', error: 'Payer ID and Member ID are required' });
     }
 
     const FALLBACK: Partial<EligibilityResponse> = {
@@ -105,7 +104,7 @@ export async function eligibilityRoutes(app: FastifyInstance): Promise<void> {
     // optional — even fields no actual mock entry sets, like effectiveDate —
     // because TypeScript widens by declared type, not by which literals are
     // reachable at runtime.
-    return reply.send({
+    return res.json({
       ...mock,
       success: true,
       status: mock.status ?? 'active',

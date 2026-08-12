@@ -153,6 +153,17 @@ const POLICIES: Record<string, TablePolicy> = {
     update: ownedByPhysician,
     delete: ownedByPhysician,
   },
+  // Pharmacogenomic panels. Physician-only on every action, deliberately not
+  // reachable through the portal the way screenings are: returning a raw
+  // genotype to a patient is a counselling decision, not a display one, and
+  // nothing here supports that conversation. Mirrors the RLS policies in
+  // supabase/migrations/20260811130000_pgx-panels-table.sql.
+  pgx_panels: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
   sdoh_factors: {
     select: viaPatientOwnership,
     insert: viaPatientOwnership,
@@ -187,17 +198,6 @@ const POLICIES: Record<string, TablePolicy> = {
     update: viaPatientOwnership,
   },
   patient_documents: {
-    select: ownedByPhysician,
-    insert: ownedByPhysician,
-    update: ownedByPhysician,
-    delete: ownedByPhysician,
-  },
-  // Genetic results. Physician-only in both directions: unlike labs and
-  // immunizations there is no `isOwnPortalRecord` read here, because nothing
-  // in the portal surfaces a PGx panel and a diplotype released without
-  // counselling is not a result a patient should meet on a web page. Mirrors
-  // the RLS in 20260804180000_pgx-panels-table.sql.
-  pgx_panels: {
     select: ownedByPhysician,
     insert: ownedByPhysician,
     update: ownedByPhysician,

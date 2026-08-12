@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { transcribeAudio } from '@/lib/api/client';
 import {
   BYTES_PER_SECOND,
   downsampleToInt16,
@@ -91,9 +91,47 @@ export interface VoiceDictationOptions {
    * there the recording is the input.
    */
   retainAudio?: boolean;
+
+  /**
+   * The patient the dictation is about, when the caller knows.
+   *
+   * Sending audio for transcription is a disclosure of PHI to a third-party
+   * processor, and the server records one before the audio leaves. Passing the
+   * patient here is what lets that record name them; without it the disclosure
+   * is still logged, but against nobody, which is a much weaker answer to
+   * "what left the platform about this patient". Optional because the chat box
+   * and the vitals form genuinely have no patient in scope.
+   */
+  patientId?: string | null;
+
+  /**
+   * Which transcript is the real one.
+   *
+   * 'server' (the default) always records and always transcribes server-side.
+   * Browser recognition, where it exists, still runs — but only to show words
+   * appearing as they are spoken. Its output is a preview and is discarded when
+   * the server transcript arrives.
+   *
+   * This used to be decided by the browser: Chrome and Edge used their built-in
+   * SpeechRecognition, Firefox and iOS Safari fell back to the server. That is
+   * a consumer dictation engine with no clinical vocabulary, so the accuracy of
+   * a clinical note — drug names, doses, laterality — depended on which browser
+   * the clinician happened to open, and nothing anywhere said so. Server
+   * transcription also takes a vocabulary hint built from the patient's own
+   * chart, which the browser API has no equivalent for.
+   *
+   * 'browser' opts out, for dictation into a short field where a round trip is
+   * not worth it and the text is read back immediately anyway. It is a
+   * deliberate choice per call site, not a property of the browser.
+   */
+  authoritative?: 'server' | 'browser';
 }
 
-export function useVoiceDictation({ retainAudio = false }: VoiceDictationOptions = {}) {
+export function useVoiceDictation({
+  retainAudio = false,
+  patientId = null,
+  authoritative = 'server',
+}: VoiceDictationOptions = {}) {
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState('');
   const [interimTranscript, setInterimTranscript] = useState('');
@@ -103,6 +141,29 @@ export function useVoiceDictation({ retainAudio = false }: VoiceDictationOptions
   const [audio, setAudio] = useState<CapturedAudio | null>(null);
   const [audioTooLarge, setAudioTooLarge] = useState(false);
   const recognitionRef = useRef<SpeechRecognition | null>(null);
+
+  /**
+   * Browser recognition's output while it is only a preview.
+   *
+   * Kept apart from `transcript` so the authoritative server text can replace
+   * it wholesale. Merging the two would be worse than either alone: the same
+   * sentence would appear twice, once as the browser heard it and once as the
+   * server did, and the clinician would have to reconcile them.
+   */
+  const [preview, setPreview] = useState('');
+
+  /**
+   * True while recognition is running purely for display.
+   *
+   * A ref because the recognition event handlers are installed once on mount
+   * and would otherwise close over the value from the first render. They have
+   * to consult it on every event: in preview mode recognition ending must not
+   * end the recording, and a recognition error must not surface as a dictation
+   * failure when the recording is still running fine.
+   */
+  const previewOnlyRef = useRef(false);
+  /** Lets the preview restart itself without re-reading stale state. */
+  const listeningRef = useRef(false);
 
   // Capture runs on every path, not just the server fallback. Browser
   // recognition consumes the microphone without ever handing back audio, so
@@ -142,13 +203,22 @@ export function useVoiceDictation({ retainAudio = false }: VoiceDictationOptions
         }
 
         if (final) {
-          setTranscript(prev => prev + final);
+          // In preview mode this text is thrown away when the server transcript
+          // lands, so it must not reach `transcript`.
+          if (previewOnlyRef.current) setPreview(prev => prev + final);
+          else setTranscript(prev => prev + final);
         }
         setInterimTranscript(interim);
       };
 
       recognitionRef.current.onerror = (event) => {
         console.error('Speech recognition error:', event.error);
+        // A preview failure is not a dictation failure — the recording is still
+        // running and will still be transcribed. Saying "voice recognition
+        // error" here would tell the clinician their consultation was not being
+        // captured when it was.
+        if (previewOnlyRef.current) return;
+
         setError(
           event.error === 'not-allowed'
             ? 'Microphone access is blocked. Allow it in your browser settings to dictate.'
@@ -158,11 +228,27 @@ export function useVoiceDictation({ retainAudio = false }: VoiceDictationOptions
       };
 
       recognitionRef.current.onend = () => {
-        setIsListening(false);
         setInterimTranscript('');
+        if (!previewOnlyRef.current) {
+          setIsListening(false);
+          return;
+        }
+
+        // Browsers stop recognition on their own after a stretch of silence.
+        // In preview mode that must not stop the recording — and without a
+        // restart the words would simply stop appearing mid-consultation,
+        // which reads exactly like the recording having failed.
+        if (listeningRef.current) {
+          try {
+            recognitionRef.current?.start();
+          } catch {
+            /* Already starting, or unavailable. The recording is unaffected. */
+          }
+        }
       };
 
       recognitionRef.current.onstart = () => {
+        if (previewOnlyRef.current) return;
         setIsListening(true);
         setError(null);
       };
@@ -175,9 +261,14 @@ export function useVoiceDictation({ retainAudio = false }: VoiceDictationOptions
     };
   }, []);
 
-  // Browsers without SpeechRecognition (Firefox, iOS Safari) record audio and
-  // have it transcribed server-side instead of losing dictation entirely.
-  const mode: DictationMode = browserSupported ? 'browser' : 'server';
+  // Which transcript is authoritative. Server unless a call site opted out, and
+  // server regardless on browsers with no SpeechRecognition at all.
+  const mode: DictationMode = authoritative === 'server' || !browserSupported ? 'server' : 'browser';
+
+  // Recognition runs alongside the recording purely to show words as they are
+  // spoken. Without it a server-transcribed consultation shows nothing at all
+  // until the clinician stops talking.
+  const livePreview = browserSupported && mode === 'server';
 
   const cleanupRecorder = useCallback(() => {
     nodeRef.current?.disconnect();
@@ -260,51 +351,48 @@ export function useVoiceDictation({ retainAudio = false }: VoiceDictationOptions
     const segments = segmentForTranscription(chunks, MAX_SEGMENT_SECONDS);
     setIsTranscribing(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      // transcribe-audio requires a real user. Falling back to the publishable
-      // key here would send a token that can only ever produce a 401, reported
-      // as a transcription failure — the shape of bug that left the AI chat
-      // dead for as long as it was.
-      if (!session?.access_token) {
-        setError('Your session has expired. Sign in again to transcribe this recording.');
-        return;
-      }
       const pieces: string[] = [];
 
       for (let i = 0; i < segments.length; i++) {
-        const form = new FormData();
-        form.append('file', segments[i], `recording-${i + 1}.wav`);
-        const res = await fetch(
-          `https://${import.meta.env.VITE_SUPABASE_PROJECT_ID}.supabase.co/functions/v1/transcribe-audio`,
-          {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${session.access_token}`,
-              apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-            },
-            body: form,
-          },
+        const { data, error } = await transcribeAudio(
+          segments[i],
+          `recording-${i + 1}.wav`,
+          patientId,
         );
-        const payload = await res.json().catch(() => ({}));
-        if (!res.ok) {
+        // Transcription requires a real user — it records a PHI disclosure
+        // against them before the audio leaves. transcribeAudio already tries
+        // a token refresh once, so a 401 here means the session is genuinely
+        // gone, and saying so beats reporting it as a transcription failure.
+        if (error?.status === 401) {
+          setError('Your session has expired. Sign in again to transcribe this recording.');
+          return;
+        }
+        if (error) {
           throw new Error(
-            payload.error ||
-              (segments.length > 1
-                ? `Transcription failed on part ${i + 1} of ${segments.length} (${res.status})`
-                : `Transcription failed (${res.status})`),
+            segments.length > 1
+              ? `${error.message} (part ${i + 1} of ${segments.length})`
+              : error.message,
           );
         }
-        if (payload.text) pieces.push(payload.text);
+        if (data?.text) pieces.push(data.text);
       }
 
       const text = pieces.join(' ').trim();
-      if (text) setTranscript(prev => (prev ? prev + ' ' : '') + text);
+      if (text) {
+        setTranscript(prev => (prev ? prev + ' ' : '') + text);
+        // The preview described the same speech, less accurately. Keeping it
+        // would duplicate the whole segment.
+        setPreview('');
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Transcription failed');
     } finally {
       setIsTranscribing(false);
     }
-  }, []);
+    // patientId is a real dependency: an empty array would freeze the value
+    // from the first render, and on a note view that is null before the note
+    // loads — so every transcription would be logged against no patient.
+  }, [patientId]);
 
   // The server path must record — the recording is what gets transcribed. The
   // browser path records only when the caller wants to keep it.
@@ -325,13 +413,27 @@ export function useVoiceDictation({ retainAudio = false }: VoiceDictationOptions
           setError('Microphone access is needed to record. Allow it and try again.');
           return;
         }
+        setPreview('');
         setIsListening(true);
+        listeningRef.current = true;
+
+        if (livePreview && recognitionRef.current) {
+          previewOnlyRef.current = true;
+          try {
+            recognitionRef.current.start();
+          } catch {
+            // The preview is optional. The recording — which is what actually
+            // becomes the transcript — has already started.
+          }
+        }
         return;
       }
 
+      previewOnlyRef.current = false;
       if (!recognitionRef.current) return;
       try {
         recognitionRef.current.start();
+        listeningRef.current = true;
       } catch (e) {
         console.error('Failed to start speech recognition:', e);
         setError('Failed to start voice recognition');
@@ -340,12 +442,19 @@ export function useVoiceDictation({ retainAudio = false }: VoiceDictationOptions
     } finally {
       startingRef.current = false;
     }
-  }, [capturing, cleanupRecorder, isListening, mode, startCapture]);
+  }, [capturing, cleanupRecorder, isListening, livePreview, mode, startCapture]);
 
   const stopListening = useCallback(() => {
     if (!isListening) return;
 
     if (mode === 'server') {
+      // Cleared first so onend does not restart the preview we are stopping.
+      listeningRef.current = false;
+      if (previewOnlyRef.current) {
+        recognitionRef.current?.stop();
+        previewOnlyRef.current = false;
+      }
+
       const chunks = pcmRef.current;
       const recording = finishCapture();
       if (recording && retainAudio) setAudio(recording);
@@ -354,6 +463,8 @@ export function useVoiceDictation({ retainAudio = false }: VoiceDictationOptions
       pcmRef.current = [];
       return;
     }
+
+    listeningRef.current = false;
 
     // Recognition's onend clears isListening; capture is torn down here so the
     // recording is available as soon as the button is released.
@@ -392,6 +503,7 @@ export function useVoiceDictation({ retainAudio = false }: VoiceDictationOptions
   const clearTranscript = useCallback(() => {
     setTranscript('');
     setInterimTranscript('');
+    setPreview('');
   }, []);
 
   const clearAudio = useCallback(() => {
@@ -399,14 +511,30 @@ export function useVoiceDictation({ retainAudio = false }: VoiceDictationOptions
     setAudioTooLarge(false);
   }, []);
 
+  /**
+   * Everything to show right now: the confirmed transcript, plus whatever the
+   * preview has heard for the segment still being recorded.
+   *
+   * Callers that consume dictation as text (the chat box, the vitals form) read
+   * this, so it has to include the preview or a browser-mode call site would
+   * see nothing until the server replied. Callers that generate a clinical note
+   * read `transcript` instead, which only ever holds authoritative text.
+   */
   const getFullTranscript = useCallback(() => {
-    return transcript + interimTranscript;
-  }, [transcript, interimTranscript]);
+    return [transcript, preview + interimTranscript].filter(Boolean).join(' ');
+  }, [transcript, preview, interimTranscript]);
 
   return {
     isListening,
+    /** Authoritative text only. Empty until server transcription returns. */
     transcript,
     interimTranscript,
+    /**
+     * What browser recognition has heard for the segment being recorded, before
+     * the server transcript replaces it. Display only — never save it, and
+     * never generate a note from it.
+     */
+    previewTranscript: preview,
     fullTranscript: getFullTranscript(),
     error,
     // Dictation is now available everywhere: browser recognition where it

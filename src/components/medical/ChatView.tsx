@@ -35,7 +35,11 @@ export function ChatView({ messages, onSendMessage, isLoading, error, patients =
   // to a third party, so it has to be a choice the clinician made.
   const [patientId, setPatientId] = useState<string>(NO_PATIENT);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const { isListening, fullTranscript, isSupported, toggleListening, clearTranscript } = useVoiceDictation();
+  // Browser recognition is enough here and a round trip is not worth it: this
+  // dictates a question into a text box the clinician reads back before
+  // sending, and nothing it produces becomes part of a clinical record.
+  const { isListening, fullTranscript, isSupported, toggleListening, clearTranscript } =
+    useVoiceDictation({ authoritative: 'browser' });
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });

@@ -303,6 +303,79 @@ Rules:
     buildUserMessage: (b) => `Transcript:\n\n${b.transcript ?? ''}`,
     patientIdFrom: (b) => b.patientId ?? null,
   },
+
+  /**
+   * Checks a generated note against the transcript it was generated from.
+   *
+   * voice-to-note is instructed to write "Not documented" rather than invent,
+   * and nothing ever checked whether it complied. That instruction is a
+   * request, not a control — the same gap verify-citations was built to close
+   * for references, except a fabricated finding in a SOAP note is worse than a
+   * fabricated citation: the note is the legal record of the encounter, it gets
+   * signed, and downstream coding and care decisions read it as fact.
+   *
+   * The classification has four values rather than a supported/unsupported
+   * boolean because a SOAP note legitimately contains material the transcript
+   * does not:
+   *
+   *   supported    — stated in the transcript.
+   *   chart        — not said aloud, but present in the patient context that
+   *                  was injected into generation (allergies, medications,
+   *                  problems). Correct content; flagging it would train the
+   *                  clinician to dismiss the whole panel.
+   *   unsupported  — in neither. The model produced it.
+   *   contradicted — the transcript says something materially different. Rarer
+   *                  than unsupported and much worse, so it is ranked first.
+   *
+   * Advisory, like citation verification. It runs on the model's own reading of
+   * the transcript, so it can miss things and can flag a correct paraphrase; it
+   * is a prompt to re-read a specific line before signing, not a gate.
+   */
+  'verify-note-grounding': {
+    model: PRO,
+    json: true,
+    systemPrompt: `You are a clinical documentation auditor. You are given the transcript of an encounter, the chart context available when the note was written, and a generated SOAP note. Determine which assertions in the note are supported by those sources.
+
+Return ONLY: { "claims": [ { "text": "...", "section": "subjective|objective|assessment|plan|other", "status": "supported|chart|unsupported|contradicted", "evidence": "..." } ] }
+
+Method:
+- Extract every clinically meaningful assertion in the note: symptoms, findings, measurements, diagnoses, medications, doses, instructions, follow-up intervals.
+- Classify each one:
+  - "supported": the transcript states it, including as an obvious paraphrase.
+  - "chart": the transcript does not state it, but the chart context does.
+  - "unsupported": neither source contains it.
+  - "contradicted": a source states something materially different — a different dose, side, duration, negation, or number.
+- "evidence" must be a VERBATIM quote from the transcript or chart context for "supported", "chart" and "contradicted". For "unsupported" set it to "".
+
+Rules:
+- Never quote text that does not appear in the sources. If you cannot find a quote, the status is "unsupported".
+- Do not report section headings, "Not documented" placeholders, or boilerplate as claims.
+- A clinical negation is an assertion: "no chest pain" is supported only if absence was actually discussed.
+- Numbers, doses, frequencies, laterality and durations are where transcription and generation errors land. Check them literally rather than for plausibility.
+- Report every unsupported and contradicted assertion you find. Omitting one defeats the purpose of the check; a false positive only costs the clinician a glance.`,
+    buildUserMessage: (b) => {
+      // Both sources are required. Returning '' routes this through the
+      // handler's existing "Nothing to send" check rather than asking the model
+      // to audit a note against an empty transcript, which would classify the
+      // entire note as unsupported and read as a catastrophic result.
+      const transcript = String(b.transcript ?? '').trim();
+      const note = String(b.note ?? '').trim();
+      if (!transcript || !note) return '';
+
+      const chart = String(b.chartContext ?? '').trim();
+      return [
+        'TRANSCRIPT:',
+        transcript,
+        '',
+        'CHART CONTEXT AVAILABLE WHEN THE NOTE WAS WRITTEN:',
+        chart || '(none supplied)',
+        '',
+        'GENERATED NOTE:',
+        note,
+      ].join('\n');
+    },
+    patientIdFrom: (b) => b.patientId ?? null,
+  },
 };
 
 /**

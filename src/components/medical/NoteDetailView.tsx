@@ -13,6 +13,7 @@ import { NoteStatus, PatientNote, NoteTemplate, ViewType } from "@/types/medical
 import { MedReconciliationBanner } from "./MedReconciliationBanner";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
+import { transcribeAudio } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
@@ -22,6 +23,8 @@ import { NoteToTaskDialog } from "./NoteToTaskDialog";
 import { TreatmentSuggestionsWidget } from "./TreatmentSuggestionsWidget";
 import { NotePresenceIndicator } from "./NotePresenceIndicator";
 import { AICodingSuggestionsWidget } from "./AICodingSuggestionsWidget";
+import { NoteGroundingPanel } from "./NoteGroundingPanel";
+import { formatChartContext } from "@/lib/chartContext";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -274,7 +277,7 @@ ${formData.notes}`
     isSupported,
     toggleListening,
     clearTranscript,
-  } = useVoiceDictation();
+  } = useVoiceDictation({ patientId: note?.patientId });
 
   // Append transcript to notes when it changes
   useEffect(() => {
@@ -453,28 +456,14 @@ ${formData.notes}`
       if (!audioResponse.ok) throw new Error('Could not download the stored recording');
       const blob = await audioResponse.blob();
 
-      const { data: { session } } = await supabase.auth.getSession();
-      // See useVoiceDictation: the publishable key is not a user token and
-      // transcribe-audio requires one.
-      if (!session?.access_token) throw new Error('Your session has expired. Sign in again.');
-      const form = new FormData();
-      form.append('file', blob, 'recording.wav');
-      const res = await fetch(
-        `https://${import.meta.env.VITE_SUPABASE_PROJECT_ID}.supabase.co/functions/v1/transcribe-audio`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${session.access_token}`,
-            apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-          },
-          body: form,
-        },
-      );
-      const payload = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(payload.error || `Transcription failed (${res.status})`);
-      if (!payload.text?.trim()) throw new Error('The recording produced no text');
+      const { data, error } = await transcribeAudio(blob, 'recording.wav', note.patientId);
+      // See useVoiceDictation: transcription requires a real user, and
+      // transcribeAudio has already tried a refresh by the time a 401 gets here.
+      if (error?.status === 401) throw new Error('Your session has expired. Sign in again.');
+      if (error) throw new Error(error.message);
+      if (!data?.text?.trim()) throw new Error('The recording produced no text');
 
-      setFormData((prev) => ({ ...prev, transcript: payload.text.trim() }));
+      setFormData((prev) => ({ ...prev, transcript: data.text.trim() }));
       // The old turns described the old transcript.
       setTurns([]);
       toast({
@@ -1080,6 +1069,21 @@ ${formData.notes}`
               noteText={formData.notes}
               chiefComplaint={formData.chiefComplaint}
               diagnosis={note.diagnosis}
+            />
+          )}
+
+          {/* Only where there is a transcript to check against — a note typed
+              by hand has no source document, and offering the check on one
+              would report the clinician's own words as unsupported. */}
+          {formData.transcript.trim() && formData.notes.trim() && (
+            <NoteGroundingPanel
+              transcript={turns.length ? turnsToPrompt(turns) : formData.transcript}
+              note={formData.notes}
+              chartContext={formatChartContext({
+                allergies: patientData.allergies,
+                medications: patientData.medications,
+              })}
+              patientId={note?.patientId ?? null}
             />
           )}
 

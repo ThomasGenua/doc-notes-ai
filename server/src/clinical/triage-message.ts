@@ -1,4 +1,5 @@
-import type { FastifyInstance } from 'fastify';
+import type { Express } from 'express';
+import { authenticate } from '../middleware.js';
 import { withActor } from '../db.js';
 
 const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
@@ -49,22 +50,20 @@ const TOOL = {
  * gateway response for one message doesn't hold a database connection open
  * for the whole batch.
  */
-export async function triageMessageRoutes(app: FastifyInstance): Promise<void> {
-  app.addHook('preHandler', app.authenticate);
-
-  app.post('/clinical/triage-messages', async (request, reply) => {
-    const { messageIds } = (request.body ?? {}) as { messageIds?: string[] };
+export function triageMessageRoutes(app: Express): void {
+  app.post('/clinical/triage-messages', authenticate, async (req, res) => {
+    const { messageIds } = (req.body ?? {}) as { messageIds?: string[] };
     const apiKey = process.env.AI_GATEWAY_API_KEY;
-    if (!apiKey) return reply.status(503).send({ error: 'AI service is not configured' });
+    if (!apiKey) return res.status(503).json({ error: 'AI service is not configured' });
 
-    const messages = await withActor(request.actor, (tx) =>
+    const messages = await withActor(req.actor, (tx) =>
       Array.isArray(messageIds) && messageIds.length > 0
         ? tx
             .query(
               `SELECT id, subject, content, patient_id FROM public.portal_messages
                 WHERE physician_id = $1 AND sender_type = 'patient' AND triaged_at IS NULL
                   AND id = ANY($2)`,
-              [request.actor.userId, messageIds],
+              [req.actor.userId, messageIds],
             )
             .then((r) => r.rows)
         : tx
@@ -72,7 +71,7 @@ export async function triageMessageRoutes(app: FastifyInstance): Promise<void> {
               `SELECT id, subject, content, patient_id FROM public.portal_messages
                 WHERE physician_id = $1 AND sender_type = 'patient' AND triaged_at IS NULL
                 LIMIT 20`,
-              [request.actor.userId],
+              [req.actor.userId],
             )
             .then((r) => r.rows),
     );
@@ -90,16 +89,16 @@ export async function triageMessageRoutes(app: FastifyInstance): Promise<void> {
         // call, one per message in this loop. See pre-chart-brief.ts for the
         // same fix and ai/routes.ts for the shape both now follow.
         try {
-          await withActor(request.actor, (tx) =>
+          await withActor(req.actor, (tx) =>
             tx.query(`SELECT public.log_phi_disclosure($1, $2, $3, $4)`, [
-              request.actor.userId,
+              req.actor.userId,
               m.patient_id,
               'ai:triage-message',
               JSON.stringify({ provider: `google/gemini-2.5-flash via ${new URL(GATEWAY).host}` }),
             ]),
           );
         } catch (err) {
-          request.log.error({ err, messageId: m.id }, 'triage-message: disclosure audit failed, skipping');
+          req.log.error({ err, messageId: m.id }, 'triage-message: disclosure audit failed, skipping');
           return false;
         }
 
@@ -118,7 +117,7 @@ export async function triageMessageRoutes(app: FastifyInstance): Promise<void> {
         });
 
         if (!resp.ok) {
-          request.log.error({ status: resp.status, messageId: m.id }, 'triage-message: gateway error');
+          req.log.error({ status: resp.status, messageId: m.id }, 'triage-message: gateway error');
           return false;
         }
 
@@ -127,7 +126,7 @@ export async function triageMessageRoutes(app: FastifyInstance): Promise<void> {
         if (!args) return false;
 
         const parsed = JSON.parse(args);
-        await withActor(request.actor, (tx) =>
+        await withActor(req.actor, (tx) =>
           tx.query(
             `UPDATE public.portal_messages
                 SET category = $1, urgency = $2, suggested_reply = $3, triaged_at = now()
@@ -137,13 +136,13 @@ export async function triageMessageRoutes(app: FastifyInstance): Promise<void> {
         );
         return true;
       })().catch((err) => {
-        request.log.error({ err, messageId: m.id }, 'triage-message: unexpected error, skipping');
+        req.log.error({ err, messageId: m.id }, 'triage-message: unexpected error, skipping');
         return false;
       });
 
       if (ok) processed++;
     }
 
-    return reply.send({ processed });
+    return res.json({ processed });
   });
 }

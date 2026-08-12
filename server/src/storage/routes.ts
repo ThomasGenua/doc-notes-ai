@@ -1,4 +1,5 @@
-import type { FastifyInstance } from 'fastify';
+import { Router, type Express } from 'express';
+import { authenticate } from '../middleware.js';
 import { randomUUID } from 'node:crypto';
 import { S3Client, DeleteObjectCommand, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -23,10 +24,10 @@ const s3 = new S3Client({ region: REGION });
  * The bucket must be private, in a Canadian region, and encrypted at rest. The
  * privacy policy commits to ca-central-1 for Canadian customer data.
  */
-export async function storageRoutes(app: FastifyInstance): Promise<void> {
-  app.addHook('preHandler', app.authenticate);
+export function storageRoutes(app: Express): void {
+  const router = Router();
 
-  app.post('/storage/upload-url', async (request, reply) => {
+  router.post('/storage/upload-url', authenticate, async (request, response) => {
     const { fileName, contentType, patientId } = (request.body ?? {}) as {
       fileName?: string;
       contentType?: string;
@@ -34,7 +35,7 @@ export async function storageRoutes(app: FastifyInstance): Promise<void> {
     };
 
     if (!fileName || !contentType) {
-      return reply.status(400).send({ error: 'fileName and contentType are required' });
+      return void response.status(400).json({ error: 'fileName and contentType are required' });
     }
 
     // The physician must own the patient the document is being filed against.
@@ -48,7 +49,7 @@ export async function storageRoutes(app: FastifyInstance): Promise<void> {
         );
         return rows.length > 0;
       });
-      if (!owns) return reply.status(403).send({ error: 'Unknown patient' });
+      if (!owns) return void response.status(403).json({ error: 'Unknown patient' });
     }
 
     // Client-supplied names are never used as keys — they carry traversal
@@ -66,35 +67,38 @@ export async function storageRoutes(app: FastifyInstance): Promise<void> {
       { expiresIn: URL_TTL_SECONDS },
     );
 
-    return reply.send({ url, key, expiresIn: URL_TTL_SECONDS });
+    return void response.json({ url, key, expiresIn: URL_TTL_SECONDS });
   });
 
-  app.post('/storage/download-url', async (request, reply) => {
+  router.post('/storage/download-url', authenticate, async (request, response) => {
     const { key } = (request.body ?? {}) as { key?: string };
-    if (!key) return reply.status(400).send({ error: 'key is required' });
+    if (!key) return void response.status(400).json({ error: 'key is required' });
 
     if (!ownsKey(key, request.actor.userId)) {
-      return reply.status(403).send({ error: 'Not your document' });
+      return void response.status(403).json({ error: 'Not your document' });
     }
 
     const url = await getSignedUrl(s3, new GetObjectCommand({ Bucket: BUCKET, Key: key }), {
       expiresIn: URL_TTL_SECONDS,
     });
 
-    return reply.send({ url, expiresIn: URL_TTL_SECONDS });
+    return void response.json({ url, expiresIn: URL_TTL_SECONDS });
   });
 
-  app.delete('/storage/object', async (request, reply) => {
+  router.delete('/storage/object', authenticate, async (request, response) => {
     const { key } = (request.query ?? {}) as { key?: string };
-    if (!key) return reply.status(400).send({ error: 'key is required' });
+    if (!key) return void response.status(400).json({ error: 'key is required' });
 
     if (!ownsKey(key, request.actor.userId)) {
-      return reply.status(403).send({ error: 'Not your document' });
+      return void response.status(403).json({ error: 'Not your document' });
     }
 
     await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
-    return reply.status(204).send();
+    response.status(204).end();
+      return;;
   });
+
+  app.use(router);
 }
 
 /**

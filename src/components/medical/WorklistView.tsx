@@ -173,6 +173,10 @@ export function WorklistView({ onNavigate }: WorklistViewProps) {
       case 'pending-lab': return FlaskConical;
       case 'message': return Mail;
       case 'task': return CheckSquare;
+      // Same reasoning as ClinicalAlertsWidget: the value comes from data, and
+      // returning undefined here renders <undefined /> and takes the screen
+      // down through the ErrorBoundary rather than showing one odd-looking row.
+      default: return FileText;
     }
   };
 
