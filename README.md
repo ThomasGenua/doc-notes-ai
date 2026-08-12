@@ -1,105 +1,104 @@
-# Welcome to your Lovable project
+# GPTDoc
 
-## Project info
+An AI-assisted EHR: clinical documentation, an ambient scribe, decision support,
+scheduling and a patient portal, over a self-hosted PostgreSQL database.
 
-**URL**: https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID
+**This is not production software.** It handles personal health information and
+several things a deployment needs are unresolved — see [Before anyone sees a
+patient with this](#before-anyone-sees-a-patient-with-this).
 
-## How can I edit this code?
+## Layout
 
-There are several ways of editing your application.
-
-**Use Lovable**
-
-Simply visit the [Lovable Project](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and start prompting.
-
-Changes made via Lovable will be committed automatically to this repo.
-
-**Use your preferred IDE**
-
-If you want to work locally using your own IDE, you can clone this repo and push changes. Pushed changes will also be reflected in Lovable.
-
-The only requirement is having Node.js & npm installed - [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating)
-
-Follow these steps:
-
-```sh
-# Step 1: Clone the repository using the project's Git URL.
-git clone <YOUR_GIT_URL>
-
-# Step 2: Navigate to the project directory.
-cd <YOUR_PROJECT_NAME>
-
-# Step 3: Install the necessary dependencies.
-npm i
-
-# Step 4: Create your local environment file.
-cp .env.example .env
-
-# Step 5: Start the development server with auto-reloading and an instant preview.
-npm run dev
+```
+src/                 Vite + React frontend
+server/              Express API — auth, data, storage, realtime, AI, cron
+supabase/migrations/ The schema. 74 migrations, replayed by server/scripts/migrate.ts
+docs/                Audit trail, backup/restore, the standalone migration
 ```
 
-`.env` is not tracked, so step 4 is required — the app cannot reach Supabase
-without it. `.env.example` carries the project's public client values, so
-copying it is enough to run locally; nothing needs filling in.
+`supabase/migrations` keeps its name for a reason: it is the schema's source of
+truth and the runner replays it by path, so renaming the directory would make an
+already-migrated database re-run all 74. There is no Supabase project — the name
+is history, not a dependency.
 
-Every `VITE_`-prefixed variable is compiled into the browser bundle and is
-readable by anyone who opens devtools on the deployed site. Secrets belong in
-`server/.env` or the Supabase function environment, never here — see the header
-of `.env.example`.
+## Running it
 
-## Running the checks
+Postgres 16, Node 22, and **npm** — not bun. Two stale bun lockfiles were
+removed because CI resolves with `npm ci`, so a tree installed by bun was a tree
+nobody tested.
 
-```sh
-npm test                          # vitest: frontend + edge function shared modules
-npm run test:watch                # the same, in watch mode
-npx tsc -p tsconfig.app.json --noEmit
-npm run lint
+```bash
+# Database. The migrating role needs CREATEROLE on a cluster where the
+# anon/authenticated/service_role roles do not already exist, or create them
+# yourself first.
+createdb gptdoc
+cd server && cp .env.example .env    # set DATABASE_URL, DATABASE_ADMIN_URL, JWT_SIGNING_KEY
+npm ci && npm run migrate
 
-cd server && npm test             # API server (node --test)
-deno check supabase/functions/*/index.ts   # edge functions, needs Deno
+# API
+npm run dev                          # :8080
+
+# Frontend
+cd .. && cp .env.example .env        # set VITE_API_URL
+npm ci && npm run dev                # :5173
 ```
 
-`npm test` covers the pure logic under `src/lib` and
-`supabase/functions/_shared` — audio resampling, citation title matching,
-registry response parsing, and PHI disclosure records. The edge functions
-themselves are Deno programs, so only `deno check` resolves the remote
-`https://` and `npm:` imports their handlers use.
+`DATABASE_URL` must be a role that is **not** BYPASSRLS. Row-level security is
+the backstop under the application's own authorization, and a superuser
+connection silently removes it — every isolation test would pass while testing
+nothing.
 
-All of this runs on every pull request; see `.github/workflows/ci.yml`.
+## Checks
 
-**Edit a file directly in GitHub**
+| Command | What it covers |
+| --- | --- |
+| `npm run typecheck` | Frontend. Points at `tsconfig.app.json`; a bare `tsc --noEmit` at the root compiles **nothing**, because the root config is a solution file with `"files": []` |
+| `npm test` | 274 frontend tests |
+| `cd server && npm test` | 38 server tests; the database-backed ones skip without `DATABASE_URL` |
+| `cd server && npm run check:schema` | Structural invariants: no foreign key to the empty `auth.users` shim, no RLS-enabled table without policies, no PHI-shaped table with RLS off |
+| `cd server && npm run eval` | Scores generated SOAP notes against fixtures. Needs `AI_GATEWAY_API_KEY` |
 
-- Navigate to the desired file(s).
-- Click the "Edit" button (pencil icon) at the top right of the file view.
-- Make your changes and commit the changes.
+CI runs all of these plus a **Database** job that builds the schema from nothing
+against a real Postgres on every push. That job exists because the worst defects
+here have been schema-shaped and invisible to a typecheck — a foreign key
+pointing at an empty table made the store behind the pharmacogenomic prescribing
+alerts silently unwritable, and it shipped past a green build.
 
-**Use GitHub Codespaces**
+## Things worth knowing before changing anything
 
-- Navigate to the main page of your repository.
-- Click on the "Code" button (green button) near the top right.
-- Select the "Codespaces" tab.
-- Click on "New codespace" to launch a new Codespace environment.
-- Edit files directly within the Codespace and commit and push your changes once you're done.
+- **PHI disclosure is recorded before it leaves.** Every AI call writes an audit
+  row naming the patient before any chart content reaches the gateway, and if
+  the record cannot be written the request is refused. `server/src/ai/` — do not
+  add an outbound path that skips it.
+- **The audit log is hash-chained per clinician.** `audit_logs.prev_hash` /
+  `row_hash`. Tables holding patient data opt into the trigger explicitly; one
+  added without it is silently unaudited.
+- **Authorization is enforced twice.** `server/src/authz/policies.ts` in the
+  application, RLS in the database. A new table needs an entry in both, and a
+  test asserts the registry covers every table the frontend queries.
+- **Some clinical data is still in browser localStorage.** `src/lib/phiStorage.ts`
+  is the inventory: what is purged at sign-out, what is not, and why.
 
-## What technologies are used for this project?
+## Before anyone sees a patient with this
 
-This project is built with:
+- **Video visits run on the public `meet.jit.si` bridge.** Anyone with the room
+  link joins — no account, lobby, password or data-processing agreement. Set
+  `VITE_JITSI_DOMAIN` to a private deployment, or use a contracted healthcare
+  video provider.
+- **The privacy policy has an unset contact address** and states residency and
+  DPA requirements rather than facts. Someone has to supply the real values.
+- **Billing is hardcoded to US code sets** — CPT, ICD-10-CM, HCC/RAF — with no
+  jurisdiction concept, while the policy claims HIPAA, GDPR *and* PIPEDA.
+- **Backups have no schedule and no off-machine target configured.** The scripts
+  support encrypted, verified, off-machine backups; nothing runs them. RPO is
+  documented as 24 hours and probably insufficient. See
+  [docs/backup-and-restore.md](docs/backup-and-restore.md).
+- **The encounter-audio retention purge needs an external scheduler** pointed at
+  `POST /cron/purge-encounter-audio`; `pg_cron` is Supabase-only and is skipped.
 
-- Vite
-- TypeScript
-- React
-- shadcn-ui
-- Tailwind CSS
+## Docs
 
-## How can I deploy this project?
-
-Simply open [Lovable](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and click on Share -> Publish.
-
-## Can I connect a custom domain to my Lovable project?
-
-Yes, you can!
-
-To connect a domain, navigate to Project > Settings > Domains and click Connect Domain.
-
-Read more here: [Setting up a custom domain](https://docs.lovable.dev/features/custom-domain#custom-domain)
+- [docs/audit-trail.md](docs/audit-trail.md) — what is audited, and what is not
+- [docs/backup-and-restore.md](docs/backup-and-restore.md) — encryption, RPO/RTO, the restore drill
+- [docs/migration-to-standalone-postgres.md](docs/migration-to-standalone-postgres.md) — how the Supabase dependency was removed
+- [SECURITY.md](SECURITY.md) — reporting a vulnerability

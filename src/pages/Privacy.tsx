@@ -4,6 +4,34 @@ import { ArrowLeft } from "lucide-react";
 import { useLanguage } from "@/hooks/useLanguage";
 import { LanguageToggle } from "@/components/LanguageToggle";
 
+/**
+ * The date this policy was actually last revised.
+ *
+ * It used to be `new Date()`, so every visitor was told the policy had been
+ * updated the day they read it. On a privacy policy that is not a cosmetic
+ * bug: the date is how a reader — or a regulator — knows whether the terms
+ * they agreed to have changed, and a policy that claims to be revised daily
+ * while its text sits untouched destroys exactly the signal it exists to give.
+ *
+ * Update this by hand when the text below changes, and only then.
+ */
+const LAST_UPDATED = new Date("2026-08-12T00:00:00Z");
+
+/**
+ * Where data-subject requests go.
+ *
+ * Deliberately not a plausible-looking address. This was "privacy@gptdoc" in
+ * six places — no top-level domain, so undeliverable — and an undeliverable
+ * contact on a privacy policy is a compliance defect in itself: PIPEDA and the
+ * GDPR both require a reachable route for access, correction and erasure
+ * requests, and the app has no configured domain to derive one from.
+ *
+ * Rendered as an obvious blank rather than quietly fixed to something invented,
+ * because the right value is a business fact nobody has supplied yet. It must
+ * be set before this page is served to anyone.
+ */
+const PRIVACY_CONTACT = "[privacy contact not yet configured]";
+
 const Privacy = () => {
   const { language } = useLanguage();
   const isFr = language === "fr";
@@ -22,7 +50,7 @@ const Privacy = () => {
       <article className="max-w-3xl mx-auto px-4 py-12 prose dark:prose-invert prose-headings:text-foreground prose-p:text-muted-foreground prose-li:text-muted-foreground prose-strong:text-foreground">
         <h1>{isFr ? "Politique de confidentialité" : "Privacy Policy"}</h1>
         <p className="text-sm text-muted-foreground">
-          {isFr ? "Dernière mise à jour :" : "Last updated:"} {new Date().toLocaleDateString(isFr ? "fr-FR" : "en-US", { year: "numeric", month: "long", day: "numeric" })}
+          {isFr ? "Dernière mise à jour :" : "Last updated:"} {LAST_UPDATED.toLocaleDateString(isFr ? "fr-FR" : "en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" })}
         </p>
 
         {isFr ? (
@@ -53,18 +81,19 @@ const Privacy = () => {
             <h2>5. Conformité canadienne (LPRPDE et lois provinciales sur les renseignements de santé)</h2>
             <p>Pour les clients canadiens, GPTDoc est conçu pour se conformer à la <em>Loi sur la protection des renseignements personnels et les documents électroniques</em> (LPRPDE) fédérale et, le cas échéant, aux lois provinciales spécifiques aux renseignements de santé (p. ex. la <em>Loi sur la protection des renseignements personnels sur la santé</em> de l'Ontario, la <em>Health Information Act</em> de l'Alberta, ou les lois équivalentes du Manitoba et de la Nouvelle-Écosse).</p>
             <p>Lorsque GPTDoc traite des renseignements personnels sur la santé pour le compte d'un médecin ou d'une clinique, ce dernier demeure le dépositaire des renseignements de santé (ou l'équivalent) responsable de ces renseignements; GPTDoc agit comme fournisseur de services de gestion de l'information / mandataire, lié par contrat à n'utiliser ces renseignements que pour fournir le service.</p>
-            <p>Nous appliquons les 10 principes relatifs à l'équité dans le traitement de l'information de la LPRPDE, notamment la responsabilisation, la détermination des fins, la limitation de la collecte/utilisation/conservation, le consentement, l'exactitude, les mesures de sécurité, la transparence, l'accès aux renseignements personnels et la possibilité de contester notre conformité. Notre responsable désigné de la protection de la vie privée au Canada peut être joint à <strong>privacy@gptdoc</strong>.</p>
+            <p>Nous appliquons les 10 principes relatifs à l'équité dans le traitement de l'information de la LPRPDE, notamment la responsabilisation, la détermination des fins, la limitation de la collecte/utilisation/conservation, le consentement, l'exactitude, les mesures de sécurité, la transparence, l'accès aux renseignements personnels et la possibilité de contester notre conformité. Notre responsable désigné de la protection de la vie privée au Canada peut être joint à <strong>{PRIVACY_CONTACT}</strong>.</p>
 
             <h2>6. Sous-traitants</h2>
-            <p>Nous faisons appel aux catégories de sous-traitants suivantes, chacune liée par des accords de confidentialité et de traitement des données :</p>
+            <p>Nous faisons appel aux sous-traitants suivants. Un accord de traitement des données doit être en place avec chacun d'eux avant tout traitement de renseignements de santé en production :</p>
             <ul>
-              <li><strong>Hébergement et base de données :</strong> Supabase (hébergement PostgreSQL; les données des clients canadiens sont hébergées dans la région canadienne de Supabase (ca-central-1)).</li>
-              <li><strong>Inférence IA :</strong> Google (modèles Gemini), via la passerelle IA de Lovable, utilisée pour la documentation clinique, le clavardage, l'OCR et les fonctions d'aide à la décision. Les invites et toute donnée patient qu'elles contiennent ne sont pas utilisées pour entraîner des modèles tiers et sont assujetties à des conditions de rétention nulle / DPA avec le fournisseur.</li>
-              <li><strong>Analytique et communications :</strong> tel que divulgué dans notre liste de sous-traitants, disponible sur demande.</li>
+              <li><strong>Base de données :</strong> PostgreSQL auto-hébergé, exploité par GPTDoc. Les données des clients canadiens doivent résider dans une région canadienne (ca-central-1).</li>
+              <li><strong>Stockage de fichiers :</strong> stockage d'objets compatible S3, pour les documents téléversés et les enregistrements audio des consultations.</li>
+              <li><strong>Inférence IA :</strong> Google (modèles Gemini), via la passerelle IA de Lovable, utilisée pour la documentation clinique, le clavardage, l'OCR, la transcription et les fonctions d'aide à la décision.</li>
+              <li><strong>Vidéoconsultation :</strong> Jitsi Meet, pour les rendez-vous vidéo.</li>
             </ul>
 
             <h2>7. Vos droits</h2>
-            <p>Vous disposez des droits d'accès, de rectification, d'effacement, de portabilité et d'opposition. Les personnes au Canada peuvent également demander l'accès à leurs renseignements personnels et leur correction en vertu de la LPRPDE et des lois provinciales applicables. Contactez privacy@gptdoc pour exercer ces droits.</p>
+            <p>Vous disposez des droits d'accès, de rectification, d'effacement, de portabilité et d'opposition. Les personnes au Canada peuvent également demander l'accès à leurs renseignements personnels et leur correction en vertu de la LPRPDE et des lois provinciales applicables. Contactez {PRIVACY_CONTACT} pour exercer ces droits.</p>
 
             <h2>8. Conservation</h2>
             <p>Les PHI sont conservées conformément aux exigences légales de tenue de dossiers applicables pendant que votre compte est actif (généralement 6 à 10 ans, selon votre juridiction et les exigences réglementaires de votre profession). Si vous fermez votre compte, les dossiers cliniques associés sont supprimés de façon permanente de nos systèmes; il incombe aux titulaires de compte de conserver toute copie requise par leurs propres obligations professionnelles de tenue de dossiers avant de fermer leur compte.</p>
@@ -76,7 +105,7 @@ const Privacy = () => {
             <p>En cas d'atteinte aux mesures de sécurité touchant des renseignements personnels et présentant un risque réel de préjudice grave, nous aviserons les personnes touchées ainsi que le Commissariat à la protection de la vie privée du Canada (et tout autre organisme de réglementation requis), conformément à la LPRPDE et aux lois provinciales applicables, et conserverons un registre de ces atteintes pendant la période exigée par la loi.</p>
 
             <h2>11. Contact</h2>
-            <p>Pour toute question : <strong>privacy@gptdoc</strong></p>
+            <p>Pour toute question : <strong>{PRIVACY_CONTACT}</strong></p>
           </>
         ) : (
           <>
@@ -106,18 +135,19 @@ const Privacy = () => {
             <h2>5. Canadian privacy compliance (PIPEDA and provincial health information laws)</h2>
             <p>For Canadian customers, GPTDoc is designed to comply with the federal <em>Personal Information Protection and Electronic Documents Act</em> (PIPEDA) and, where applicable, provincial health-specific privacy legislation (e.g., Ontario's <em>Personal Health Information Protection Act</em>, Alberta's <em>Health Information Act</em>, and the equivalent statutes in Manitoba and Nova Scotia).</p>
             <p>Where GPTDoc processes personal health information on behalf of a physician or clinic, that physician or clinic remains the health information custodian (or equivalent) responsible for the information; GPTDoc acts as their information management service provider / agent, contractually bound to use the information only to provide the service.</p>
-            <p>We follow PIPEDA's 10 fair information principles, including accountability, identifying purposes, limiting collection/use/disclosure/retention, consent, accuracy, safeguards, openness, individual access, and the ability to challenge our compliance. Our designated Canadian Privacy Officer can be reached at <strong>privacy@gptdoc</strong>.</p>
+            <p>We follow PIPEDA's 10 fair information principles, including accountability, identifying purposes, limiting collection/use/disclosure/retention, consent, accuracy, safeguards, openness, individual access, and the ability to challenge our compliance. Our designated Canadian Privacy Officer can be reached at <strong>{PRIVACY_CONTACT}</strong>.</p>
 
             <h2>6. Subprocessors</h2>
-            <p>We use the following categories of subprocessors, each bound by confidentiality and data-processing agreements:</p>
+            <p>We use the following subprocessors. A data-processing agreement must be in place with each of them before any production processing of health information:</p>
             <ul>
-              <li><strong>Hosting and database:</strong> Supabase (PostgreSQL hosting; Canadian customer data is hosted in Supabase's Canada (ca-central-1) region).</li>
-              <li><strong>AI inference:</strong> Google (Gemini models), accessed through Lovable's AI gateway, used for clinical documentation, chat, OCR, and decision-support features. Prompts and any patient data included in them are not used to train third-party models and are subject to zero-retention / DPA terms with the provider.</li>
-              <li><strong>Analytics and communications:</strong> as disclosed in our subprocessor list, available on request.</li>
+              <li><strong>Database:</strong> self-hosted PostgreSQL, operated by GPTDoc. Canadian customer data must reside in a Canadian region (ca-central-1).</li>
+              <li><strong>File storage:</strong> S3-compatible object storage, for uploaded documents and encounter audio recordings.</li>
+              <li><strong>AI inference:</strong> Google (Gemini models), accessed through Lovable's AI gateway, used for clinical documentation, chat, OCR, transcription, and decision-support features.</li>
+              <li><strong>Video visits:</strong> Jitsi Meet, for video appointments.</li>
             </ul>
 
             <h2>7. Your rights</h2>
-            <p>You have the right to access, rectify, erase, port, and object to processing of your personal data. Individuals in Canada may also request access to and correction of their personal information under PIPEDA and applicable provincial law. Contact privacy@gptdoc to exercise these rights.</p>
+            <p>You have the right to access, rectify, erase, port, and object to processing of your personal data. Individuals in Canada may also request access to and correction of their personal information under PIPEDA and applicable provincial law. Contact {PRIVACY_CONTACT} to exercise these rights.</p>
 
             <h2>8. Data retention</h2>
             <p>PHI is retained per applicable legal record-keeping requirements while your account is active (typically 6–10 years, depending on your jurisdiction and profession's regulatory requirements). If you close your account, associated clinical records are permanently deleted from our systems; account owners are responsible for retaining any copies required by their own professional record-keeping obligations before closing an account.</p>
@@ -129,7 +159,7 @@ const Privacy = () => {
             <p>In the event of a breach of security safeguards involving personal information that creates a real risk of significant harm, we will notify affected individuals and the Office of the Privacy Commissioner of Canada (and any other required regulator) as required by PIPEDA and applicable provincial law, and will maintain records of all such breaches for the legally required period.</p>
 
             <h2>11. Contact</h2>
-            <p>Questions? Email <strong>privacy@gptdoc</strong>.</p>
+            <p>Questions? Email <strong>{PRIVACY_CONTACT}</strong>.</p>
           </>
         )}
       </article>

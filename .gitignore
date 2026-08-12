@@ -36,3 +36,10 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# npm is the package manager here: CI resolves with `npm ci` and
+# package-lock.json is the lockfile under test. Two stale bun lockfiles were
+# removed because a tree installed by bun is a tree nobody ran the tests
+# against; these entries stop them coming back by accident.
+bun.lock
+bun.lockb
