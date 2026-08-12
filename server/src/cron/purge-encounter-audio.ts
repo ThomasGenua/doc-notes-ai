@@ -33,17 +33,36 @@ interface ExpiredNote {
   audio_path: string;
 }
 
-export async function purgeEncounterAudio(req: Request, res: Response): Promise<void> {
+export interface PurgeResult {
+  purged: number;
+  failed: number;
+  physicians: number;
+  dryRun: boolean;
+  errors: string[];
+  note?: string;
+}
+
+/**
+ * The purge itself, with no HTTP in it.
+ *
+ * Split out from the route so the in-process scheduler can call the same code
+ * the endpoint does. A scheduler that reimplemented this — or that called its
+ * own server over HTTP to reach it — would be a second copy of a job that
+ * deletes PHI, and the two would drift.
+ */
+export async function runEncounterAudioPurge(
+  options: { dryRun?: boolean } = {},
+): Promise<PurgeResult> {
   // Reports what would be removed without removing it. This job destroys PHI,
   // so there has to be a way to see its effect before trusting it — and the
   // first run on a real practice is exactly when that matters.
-  const dryRun = req.query.dryRun === 'true';
+  const dryRun = options.dryRun ?? false;
 
   let purged = 0;
   let failed = 0;
   const errors: string[] = [];
 
-  try {
+  {
     // Only physicians who have chosen a period. NULL is not a default waiting
     // to be filled in, it is an explicit "keep indefinitely" — destroying PHI
     // on a number nobody chose would be worse than keeping it.
@@ -57,8 +76,7 @@ export async function purgeEncounterAudio(req: Request, res: Response): Promise<
     });
 
     if (physicians.length === 0) {
-      res.json({ purged: 0, physicians: 0, dryRun, note: 'No retention periods configured.' });
-      return;
+      return { purged: 0, failed: 0, physicians: 0, dryRun, errors: [], note: 'No retention periods configured.' };
     }
 
     for (const physician of physicians) {
@@ -110,24 +128,31 @@ export async function purgeEncounterAudio(req: Request, res: Response): Promise<
       }
     }
 
-    req.log.info(
-      `cron-purge-encounter-audio: ${dryRun ? 'would purge' : 'purged'} ${purged}, failed ${failed}`,
-    );
-
     // The transcript and the note are untouched. Those are the clinical record;
     // the recording is the working material that produced it, and the point of
     // a retention period is that the working material can go once the note is
     // settled.
-    res.json({
+    return {
       purged,
       failed,
       physicians: physicians.length,
       dryRun,
       // Truncated: a broken bucket would otherwise return one line per note.
       errors: errors.slice(0, 20),
-    });
+    };
+  }
+}
+
+/** HTTP wrapper. The work is in runEncounterAudioPurge(). */
+export async function purgeEncounterAudio(req: Request, res: Response): Promise<void> {
+  try {
+    const result = await runEncounterAudioPurge({ dryRun: req.query.dryRun === 'true' });
+    req.log.info(
+      `cron-purge-encounter-audio: ${result.dryRun ? 'would purge' : 'purged'} ${result.purged}, failed ${result.failed}`,
+    );
+    res.json(result);
   } catch (err) {
     req.log.error({ err }, 'cron-purge-encounter-audio failed');
-    res.status(500).json({ error: 'Purge failed', purged, failed });
+    res.status(500).json({ error: 'Purge failed' });
   }
 }

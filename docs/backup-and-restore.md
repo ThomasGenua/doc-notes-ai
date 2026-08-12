@@ -172,31 +172,73 @@ the dump, decrypt, `restore.sh`, verify, repoint the application. Measure it on
 your own data rather than trusting that number, and measure it again whenever
 the database grows materially. An RTO nobody has timed is a guess.
 
-Nightly at 02:00, with the encounter-audio purge that
-`supabase/migrations/20260811120000_schedule-cron-jobs.sql` could not schedule
-because `pg_cron` and `pg_net` are Supabase-only:
+### The encounter-audio purge runs itself
+
+It no longer needs a crontab. The API process runs it daily in-process — see
+`server/src/cron/scheduler.ts` — because the previous answer ("point a scheduler
+at the endpoint") was a real answer that had not happened on any host, and a
+retention policy that depends on someone installing a crontab is a retention
+policy that is not running.
+
+The scheduler computes due-ness from the last recorded run rather than from a
+`setInterval`, so it survives restarts, and takes a Postgres advisory lock per
+job, so two API instances do not both purge. `SCHEDULER_DISABLED=true` turns it
+off if you would rather drive it externally; `POST /cron/purge-encounter-audio`
+still works either way. Run it with `?dryRun=true` first and read the count
+before letting it delete anything.
+
+### The backup still needs a crontab
+
+Nothing in this repository can take a backup on a schedule — there is no
+deployment host to install this on, and no off-machine bucket to write to:
 
 ```cron
 # Nightly encrypted, off-machine backup.
 0 2 * * *  cd /srv/gptdoc/server && BACKUP_AGE_RECIPIENT=age1... BACKUP_S3_DEST=s3://gptdoc-backups/prod ./scripts/backup.sh /var/backups/gptdoc >> /var/log/gptdoc-backup.log 2>&1
-
-# Encounter-audio retention purge. Deletes recordings past each physician's
-# configured retention period; physicians who have set none are skipped.
-# Add ?dryRun=true first and read the count before letting it delete anything.
-30 2 * * * curl -fsS -X POST -H "x-cron-secret: $CRON_SECRET" https://api.example/cron/purge-encounter-audio >> /var/log/gptdoc-purge.log 2>&1
 ```
 
-`curl -f` matters: without it a 403 from a wrong `CRON_SECRET` exits zero and
-the purge silently never runs, which is the failure this whole section exists
-to avoid.
+If you drive the purge externally instead of in-process, `curl -f` matters:
+without it a 403 from a wrong `CRON_SECRET` exits zero and the purge silently
+never runs, which is the failure this whole section exists to avoid.
+
+## Knowing whether any of it ran
+
+`GET /cron/status`, behind the same `X-Cron-Secret` as the jobs, reports every
+job in `server/src/cron/jobs.ts` with its last success, its age, and whether it
+is overdue. **It returns 503 when anything is overdue**, so a monitor can watch
+the status code without parsing the body — an overdue backup should page
+someone, and a 200 with a sad field in it will not.
+
+```
+curl -fsS -H "x-cron-secret: $CRON_SECRET" https://api.example/cron/status
+```
+
+`backup.sh` records itself on the way out, success or failure, including whether
+the dump was encrypted and whether it reached an off-machine target. So a backup
+that has been running nightly and silently writing plaintext to the local disk
+shows up as `"encrypted": false` rather than as a green tick.
+
+Every job is listed there whether or not this process can run it. That is the
+point: **a job nothing has ever run reports as overdue, not as absent.** On a
+fresh deployment `backup` and `restore-drill` are overdue from the first
+request, and they stay that way until something records a run.
 
 ## What is still missing
 
-- **Retention of the backups themselves.** Nothing expires old dumps. That is a
-  decision with a stated period behind it, made by whoever carries the
-  retention obligation — a bucket lifecycle rule is the right place, not this
-  script.
-- **A restore drill on a schedule.** The drill has been run by hand; nothing
-  runs it periodically against a real backup, which is how a backup quietly
-  stops being restorable.
-- **Continuous archiving.** See the RPO note above.
+These need infrastructure or a decision, not code:
+
+- **An `age` keypair.** `BACKUP_AGE_RECIPIENT` is unset, so backups are
+  plaintext PHI. The private key must live somewhere the backup host cannot
+  reach, which is why it is not generated here.
+- **An off-machine bucket.** `ca-central-1`, versioned, object-locked, and in a
+  **different account** from the database host so credential compromise there
+  cannot delete the history.
+- **Retention of the backups themselves.** Nothing expires old dumps. A bucket
+  lifecycle rule is the right place — a decision with a stated period behind it,
+  made by whoever carries the retention obligation, not a default this script
+  invented.
+- **A restore drill on a schedule.** The drill has been run by hand. It is
+  tracked as the `restore-drill` job, so it reports overdue, but nothing runs
+  it — which is how a backup quietly stops being restorable.
+- **Continuous archiving.** See the RPO note above; the 24-hour RPO is a
+  clinical and legal decision, not a technical one.
