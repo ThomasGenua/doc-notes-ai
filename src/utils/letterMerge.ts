@@ -61,25 +61,10 @@ export const AVAILABLE_TOKENS = [
   "practice.name",
 ];
 
-export interface LetterTemplate {
-  id: string;
-  name: string;
-  subject: string;
-  body: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-const STORAGE_KEY = "letter_templates_v1";
-
-export function loadLetterTemplates(): LetterTemplate[] {
-  try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-  } catch {
-    return [];
-  }
-}
-
-export function saveLetterTemplates(t: LetterTemplate[]) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(t));
-}
+// Templates themselves live in public.letter_templates now — see
+// src/lib/letterTemplates.ts, which also owns the LetterTemplate type and the
+// one-time import of what this file used to keep in localStorage.
+//
+// This module is left with the merge alone, which is what it was named for:
+// substitution against a patient chosen on the screen, producing text that is
+// handed to the clinician and never written back to storage.

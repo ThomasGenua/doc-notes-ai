@@ -9,16 +9,18 @@
  * developer console by whoever sits down next.
  *
  * Clearing at sign-out closes that, but only for stores the browser is not the
- * sole custodian of. **For most of these it is.** Deleting a clinician's only
- * record of a patient's HLA-B*5701 status is a worse outcome than the exposure
- * it prevents: the exposure needs someone with access to the machine, while
- * the loss happens every time anyone signs out. So the two cases are separated
- * here and only one of them is purged.
+ * sole custodian of. Deleting a clinician's only record of a patient's
+ * HLA-B*5701 status is a worse outcome than the exposure it prevents: the
+ * exposure needs someone with access to the machine, while the loss happens
+ * every time anyone signs out. So the cases are separated here and only one of
+ * them is purged.
  *
- * The real fix for the rest is to move them into Postgres, where the audit
- * triggers and RLS already are; each is a migration with schema behind it.
- * Until a store has been migrated it stays in RETAINED, exposed and honest
- * about it. `docs/audit-trail.md` records the same thing in prose.
+ * The real fix is to move a store into Postgres, where the audit triggers and
+ * RLS already are; each is a migration with schema behind it. Every store that
+ * needed that now has one, so RETAINED is empty and what remains in MIGRATED is
+ * the tail: browser copies waiting on an importer to drain them. Those are
+ * still exposed until it runs, which is why they are listed rather than assumed
+ * gone. `docs/audit-trail.md` records the same thing in prose.
  */
 
 interface PhiStore {
@@ -109,19 +111,32 @@ export const MIGRATED_BROWSER_STORES: readonly PhiStore[] = [
       'importable automatically because each carries a typed patient name rather than a patient id. ' +
       'The Patient Education view offers them one at a time for a clinician to import onto a chart',
   },
+  {
+    key: 'letter_templates_v1',
+    holds:
+      'letter templates from before the move to `letter_templates` — the only copy. Unlike the two above ' +
+      'these name no patient, so src/lib/letterTemplates.ts imports them automatically and clears the key, ' +
+      'on the first open of the Letter Templates view. Listed here rather than purged because a clinician ' +
+      'who never opens that view still holds the only copy',
+  },
 ] as const;
 
 /**
- * Exposed, and deliberately **not** deleted at sign-out.
+ * Exposed, deliberately **not** deleted at sign-out, and with no table behind
+ * them at all.
  *
- * The browser is the only custodian of these. Purging them would destroy
- * clinical records with no copy anywhere else, which is why the entries carry
- * the reason as well as the contents — nobody should move one of these into
+ * **Currently empty.** Every store that was here has been given a home in
+ * Postgres and moved to MIGRATED_BROWSER_STORES, where an importer drains it.
+ * The list stays because the category has not gone away: the next feature that
+ * decides to keep clinical records in localStorage belongs here, named, until
+ * someone migrates it.
+ *
+ * The bar for an entry is that the browser is the only custodian and nothing
+ * can move the data — so purging would destroy a record with no copy anywhere.
+ * Entries carry the reason as well as the contents; nobody should move one into
  * PURGED_BROWSER_STORES without first giving it a home in the database.
  */
-export const RETAINED_BROWSER_STORES: readonly PhiStore[] = [
-  { key: 'letter_templates_v1', holds: 'letter drafts carrying merged patient detail — the only copy' },
-] as const;
+export const RETAINED_BROWSER_STORES: readonly PhiStore[] = [] as const;
 
 /** Everything holding patient data, whether or not it is purged. */
 export const PHI_BROWSER_STORES: readonly PhiStore[] = [

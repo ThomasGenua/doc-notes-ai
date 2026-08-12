@@ -19,18 +19,28 @@ import {
   TabsTrigger,
 } from "@/components/ui/tabs";
 import { FileText, Plus, Trash2, Download, Mail } from "lucide-react";
+import { AVAILABLE_TOKENS, mergeLetter } from "@/utils/letterMerge";
 import {
-  AVAILABLE_TOKENS,
+  createLetterTemplate,
+  deleteLetterTemplate,
+  importLegacyLetterTemplates,
   loadLetterTemplates,
-  saveLetterTemplates,
-  mergeLetter,
+  updateLetterTemplate,
   type LetterTemplate,
-} from "@/utils/letterMerge";
+} from "@/lib/letterTemplates";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import type { Patient } from "@/types/medical";
 import { useToast } from "@/hooks/use-toast";
 
+/**
+ * Examples, offered on request rather than seeded.
+ *
+ * The previous version wrote these into localStorage whenever the list came
+ * back empty, which meant a clinician who deleted both starters got them back
+ * the next time they opened the screen. Now they arrive only when someone asks
+ * for them, and deleting one deletes it.
+ */
 const STARTER: Omit<LetterTemplate, "id" | "createdAt" | "updatedAt">[] = [
   {
     name: "Recall — Annual Physical",
@@ -55,24 +65,34 @@ export function LetterTemplatesView() {
     new Set()
   );
   const [practiceName, setPracticeName] = useState("Our Practice");
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    let t = loadLetterTemplates();
-    if (t.length === 0) {
-      t = STARTER.map((s) => ({
-        ...s,
-        id: crypto.randomUUID(),
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      }));
-      saveLetterTemplates(t);
-    }
-    setTemplates(t);
-    if (t[0]) {
-      setActiveId(t[0].id);
-      setDraft(t[0]);
-    }
-  }, []);
+    if (!user) return;
+    let cancelled = false;
+
+    (async () => {
+      // Drains the pre-migration browser copy before the first read, so a
+      // clinician upgrading never sees an empty list while their letters are
+      // still sitting in localStorage. It clears the key itself, and only once
+      // the rows are in Postgres.
+      await importLegacyLetterTemplates(user.id);
+
+      const rows = await loadLetterTemplates();
+      if (cancelled) return;
+
+      setTemplates(rows);
+      if (rows[0]) {
+        setActiveId(rows[0].id);
+        setDraft(rows[0]);
+      }
+      setLoading(false);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   useEffect(() => {
     if (!user) return;
@@ -101,37 +121,76 @@ export function LetterTemplatesView() {
       });
   }, [user]);
 
-  const persist = (next: LetterTemplate[]) => {
-    setTemplates(next);
-    saveLetterTemplates(next);
-  };
-
-  const addNew = () => {
-    const t: LetterTemplate = {
-      id: crypto.randomUUID(),
+  const addNew = async () => {
+    if (!user) return;
+    const created = await createLetterTemplate(user.id, {
       name: "Untitled letter",
       subject: "",
       body: "",
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    persist([t, ...templates]);
-    setActiveId(t.id);
-    setDraft(t);
+    });
+    if (!created) {
+      toast({
+        title: "Could not create template",
+        description: "Nothing was saved. Check your connection and try again.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setTemplates([created, ...templates]);
+    setActiveId(created.id);
+    setDraft(created);
   };
 
-  const saveDraft = () => {
+  const addStarters = async () => {
+    if (!user) return;
+    const created: LetterTemplate[] = [];
+    for (const s of STARTER) {
+      const row = await createLetterTemplate(user.id, s);
+      if (row) created.push(row);
+    }
+    if (created.length === 0) {
+      toast({ title: "Could not add examples", variant: "destructive" });
+      return;
+    }
+    setTemplates([...created, ...templates]);
+    setActiveId(created[0].id);
+    setDraft(created[0]);
+  };
+
+  const saveDraft = async () => {
     if (!draft) return;
-    const next = templates.map((t) =>
-      t.id === draft.id ? { ...draft, updatedAt: new Date().toISOString() } : t
+    const ok = await updateLetterTemplate(draft.id, {
+      name: draft.name,
+      subject: draft.subject,
+      body: draft.body,
+    });
+    // The old version wrote to localStorage and said "Template saved"
+    // unconditionally. Over a network that claim can be false, and a clinician
+    // who believes it closes the tab on an unsaved letter.
+    if (!ok) {
+      toast({
+        title: "Template not saved",
+        description: "Your changes are still on screen. Try again.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setTemplates(
+      templates.map((t) =>
+        t.id === draft.id ? { ...draft, updatedAt: new Date().toISOString() } : t
+      )
     );
-    persist(next);
     toast({ title: "Template saved" });
   };
 
-  const removeTemplate = (id: string) => {
+  const removeTemplate = async (id: string) => {
+    const ok = await deleteLetterTemplate(id);
+    if (!ok) {
+      toast({ title: "Could not delete template", variant: "destructive" });
+      return;
+    }
     const next = templates.filter((t) => t.id !== id);
-    persist(next);
+    setTemplates(next);
     if (activeId === id) {
       setActiveId(next[0]?.id ?? null);
       setDraft(next[0] ?? null);
@@ -141,7 +200,8 @@ export function LetterTemplatesView() {
   const toggle = (id: string) => {
     setSelectedPatientIds((prev) => {
       const n = new Set(prev);
-      n.has(id) ? n.delete(id) : n.add(id);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
       return n;
     });
   };
@@ -232,9 +292,21 @@ export function LetterTemplatesView() {
                 </div>
               ))}
               {templates.length === 0 && (
-                <p className="text-xs text-muted-foreground p-2">
-                  No templates yet.
-                </p>
+                <div className="p-2 space-y-2">
+                  <p className="text-xs text-muted-foreground">
+                    {loading ? "Loading…" : "No templates yet."}
+                  </p>
+                  {!loading && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="w-full"
+                      onClick={addStarters}
+                    >
+                      Add example templates
+                    </Button>
+                  )}
+                </div>
               )}
             </CardContent>
           </Card>

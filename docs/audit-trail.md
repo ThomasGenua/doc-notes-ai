@@ -125,27 +125,33 @@ each entry:
   nothing writes any more: device registrations and their fabricated readings,
   PROM responses (now `behavioral_screenings` rows), the care-gap campaign log
   (outreach is `portal_messages` rows now, and the row is the record), and the
-  Direct messaging store, whose screen never transmitted anything. Each is
-  derived from, or a record about, data held elsewhere; losing it costs
+  Direct messaging store, whose screen never transmitted anything; plus saved
+  searches, now `saved_searches` rows with an automatic import behind them. Each
+  is derived from, or a record about, data held elsewhere; losing it costs
   convenience, not information.
-- **Superseded but not movable** — pharmacogenomic panels. New panels go to
-  `pgx_panels`, under RLS and the audit trigger above. The old
-  `ehr_pgx_panels_v1` key stays where it is and is **not** purged, because
-  neither option available is safe: purging destroys a clinician's only copy of
-  a genetic result, and importing automatically would have to match panels to
-  patients by typed name — the exact defect `pgx_panels` exists to remove, since
-  two patients whose names normalise alike would then share genotype-driven
-  prescribing alerts. Moving these needs a person to confirm each panel's
-  patient, which is a screen that does not exist yet.
-- **Retained, and still exposed** — education assignments, letter drafts, saved
-  searches. These survive sign-out and are readable from the developer console
-  on that machine.
+- **Superseded, with an importer still to run** — pharmacogenomic panels,
+  education assignments, letter templates. All three have tables now
+  (`pgx_panels`, `education_assignments`, `letter_templates`), under RLS and the
+  audit trigger above. The browser keys are **not** purged at sign-out, because
+  a clinician who has not yet opened the relevant screen still holds the only
+  copy; each importer clears its own key once the rows are in Postgres.
 
-**The fix for the rest is the same move into Postgres**, where the triggers and
-RLS above already apply; each is a migration with real schema behind it, and a
-store may only leave the retained list once it has one. Until the others
-follow, treat those features as outside the audit trail entirely rather than as
-partially covered, and treat the retained set as PHI at rest on the workstation.
+  The three differ in how much a person has to decide. Panels and education
+  assignments carry a typed patient *name* while the tables key on
+  `patients(id)`, so importing means matching by name — the exact defect
+  `pgx_panels` exists to remove, since two patients whose names normalise alike
+  would share genotype-driven prescribing alerts. Those two are imported one
+  record at a time, with a clinician confirming the patient and no patient ever
+  pre-selected from the stored name. Letter templates name no patient, so they
+  import automatically.
+- **Retained, and still exposed** — nothing. This list is currently empty: every
+  store that was on it has a table. The category stays in `phiStorage.ts`
+  because the next feature that decides to keep records in localStorage belongs
+  there, named, until someone migrates it.
+
+Until an importer has run on a given workstation, treat the store it drains as
+PHI at rest on that machine and outside the audit trail entirely, rather than as
+partially covered.
 
 **Actions taken with the service-role key.** `audit_logs_block_mutations()`
 permits `UPDATE`/`DELETE` for `service_role`, `supabase_admin`, and `postgres`.
