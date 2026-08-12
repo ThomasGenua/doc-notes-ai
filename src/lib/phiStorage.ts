@@ -61,6 +61,13 @@ export const PURGED_BROWSER_STORES: readonly PhiStore[] = [
       'messages composed on a screen that never transmitted them, plus two fabricated inbound results. ' +
       'Nothing writes it any more; cleared for old installs',
   },
+  {
+    key: 'ehr_saved_searches',
+    holds:
+      'saved searches, which on this app are usually patient names — these are rows in saved_searches now, ' +
+      'under RLS and the audit trigger, and src/lib/savedSearches.ts imports any browser copy before the ' +
+      'first read. Cleared for old installs',
+  },
 ] as const;
 
 /**
@@ -73,10 +80,19 @@ export const PURGED_BROWSER_STORES: readonly PhiStore[] = [
  * patient's DPYD status could suppress a fluorouracil warning on another's
  * prescription. An importer would have to do that matching to run at all.
  *
- * So this is left where it is. Purging it would destroy a clinician's only copy
- * of a genetic result; importing it automatically would attach that result to a
- * patient nobody chose. Moving these needs a person to confirm each panel's
- * patient, which is a screen that does not exist yet.
+ * So this is not purged, and it is never imported automatically. Purging it
+ * would destroy a clinician's only copy of a genetic result; importing it
+ * automatically would attach that result to a patient nobody chose.
+ *
+ * Moving these needs a person to confirm each panel's patient. That screen now
+ * exists — src/components/medical/LegacyPgxImportDialog.tsx, surfaced from the
+ * Pharmacogenomics view whenever this key still holds anything. It shows the
+ * stored name as a label, requires the clinician to search and choose the
+ * patient, and removes each panel from the browser only after its row is in
+ * `pgx_panels`. No patient is ever pre-selected from the stored name.
+ *
+ * The key stays listed here because the browser may still hold panels nobody
+ * has resolved yet, and until they are resolved the exposure is real.
  */
 export const MIGRATED_BROWSER_STORES: readonly PhiStore[] = [
   {
@@ -98,7 +114,6 @@ export const MIGRATED_BROWSER_STORES: readonly PhiStore[] = [
 export const RETAINED_BROWSER_STORES: readonly PhiStore[] = [
   { key: 'education_assignments_v1', holds: 'patient names, diagnoses and assigned handouts — the only copy' },
   { key: 'letter_templates_v1', holds: 'letter drafts carrying merged patient detail — the only copy' },
-  { key: 'ehr_saved_searches', holds: 'saved searches, which may name patients — the only copy' },
 ] as const;
 
 /** Everything holding patient data, whether or not it is purged. */

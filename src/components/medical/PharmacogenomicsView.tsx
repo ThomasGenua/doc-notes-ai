@@ -10,6 +10,8 @@ import { Dna, AlertTriangle, CheckCircle, Upload, Plus, Loader2, Trash2 } from "
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { LegacyPgxImportDialog } from "./LegacyPgxImportDialog";
+import { readLegacyPgxPanels } from "@/lib/legacyPgxPanels";
 import {
   PGX_RULES as RULES,
   mapPgxPanelRow,
@@ -28,6 +30,10 @@ interface PatientOption {
 
 export function PharmacogenomicsView() {
   const { user } = useAuth();
+  const [showLegacyImport, setShowLegacyImport] = useState(false);
+  const [legacyCount, setLegacyCount] = useState(0);
+
+  useEffect(() => { setLegacyCount(readLegacyPgxPanels().length); }, []);
   const [panels, setPanels] = useState<PGxPanel[]>([]);
   const [patients, setPatients] = useState<PatientOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -131,6 +137,30 @@ export function PharmacogenomicsView() {
         </div>
         <Button onClick={() => setShowForm(!showForm)}><Upload className="w-4 h-4 mr-1" /> Import Panel</Button>
       </div>
+
+      {/* Only shown when there is something stranded in this browser. Genetic
+          results outside the database are outside RLS and outside the audit
+          trigger, and they survive sign-out on a shared workstation — so this
+          is surfaced rather than left for someone to find. */}
+      {legacyCount > 0 && (
+        <Card className="border-warning/40 bg-warning/10">
+          <CardContent className="pt-4 flex flex-wrap items-center gap-3">
+            <AlertTriangle className="w-4 h-4 text-warning shrink-0" />
+            <div className="text-sm flex-1 min-w-[16rem]">
+              <strong>{legacyCount} pharmacogenomic panel{legacyCount === 1 ? "" : "s"}</strong> from an
+              earlier version are still stored in this browser. They are not on any chart, raise no
+              prescribing alerts, and are readable by anyone who uses this machine.
+            </div>
+            <Button size="sm" onClick={() => setShowLegacyImport(true)}>Review and import</Button>
+          </CardContent>
+        </Card>
+      )}
+
+      <LegacyPgxImportDialog
+        open={showLegacyImport}
+        onOpenChange={setShowLegacyImport}
+        onImported={() => { setLegacyCount(readLegacyPgxPanels().length); void fetchData(); }}
+      />
 
       {showForm && (
         <Card>
