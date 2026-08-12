@@ -212,6 +212,17 @@ const POLICIES: Record<string, TablePolicy> = {
     delete: ownedByPhysician,
   },
 
+  // Practice vaccine stock. No patient is named in any row — the record of who
+  // received a lot is in immunizations — so this is the one clinical-adjacent
+  // table here that carries no PHI. It is still physician-scoped, because the
+  // counts and expiry dates are the practice's own operational data.
+  vaccine_lots: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+
   // Append-only by design: no update or delete scope exists, so the registry
   // itself refuses those actions rather than relying on a trigger alone.
   audit_logs: {
