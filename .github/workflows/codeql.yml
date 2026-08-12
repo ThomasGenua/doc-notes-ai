@@ -55,7 +55,31 @@ jobs:
       - name: Autobuild
         uses: github/codeql-action/autobuild@v3
 
+      # `upload: never` because code scanning is not enabled on this repository.
+      # With the default (upload to the code scanning API) the action fails with
+      # "Code scanning is not enabled for this repository", so the job would be
+      # red on every push until someone flips a settings toggle — which is the
+      # muted-bot failure the dependabot config next door argues against, and it
+      # would train people to ignore a red pipeline.
+      #
+      # The analysis still runs; the results go to a build artifact instead of
+      # the Security tab. That is strictly worse — findings in an artifact are
+      # findings nobody reads — so it is a stopgap, not the destination.
+      #
+      # Once code scanning is enabled (Settings → Code security → Code scanning),
+      # delete `upload`, `output` and the artifact step below and the results
+      # appear in the Security tab with alerts and PR annotations. Tracked as an
+      # issue on this repository.
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@v3
         with:
           category: /language:javascript-typescript
+          upload: never
+          output: codeql-results
+
+      - name: Upload results
+        uses: actions/upload-artifact@v4
+        with:
+          name: codeql-sarif
+          path: codeql-results
+          retention-days: 14
