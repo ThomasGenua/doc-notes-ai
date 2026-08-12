@@ -185,15 +185,22 @@ SELECT '  ' || t || ' = ' || n
 
 \echo '--- audit chain: each physician stream is hash-linked, so a break here means'
 \echo '    rows were lost or reordered in transit, which a row count alone would miss ---'
-WITH chained AS (
-  SELECT physician_id,
-         prev_hash,
-         lag(row_hash) OVER (PARTITION BY physician_id ORDER BY created_at, id) AS expected
-    FROM public.audit_logs
-)
-SELECT '  broken links: ' || count(*)
-  FROM chained
- WHERE expected IS NOT NULL AND prev_hash IS DISTINCT FROM expected;
+-- verify_audit_chain() rather than a query written out here. This check used to
+-- carry its own copy, ordered by (created_at, id), and that ordering was itself
+-- the bug behind issue #15 — created_at is transaction start time and ties for
+-- every row one transaction writes. A restore drill reporting phantom breaks
+-- trains the operator to ignore the number, which is worse than not printing it.
+SELECT '  broken links: ' || COALESCE(sum(broken_links), 0) ||
+       ', forked rows: ' || COALESCE(sum(forked_rows), 0) ||
+       '  (both must be 0, across ' || count(*) || ' streams)'
+  FROM public.verify_audit_chain();
+
+\echo '--- audit chain rebaselines: any row here is a migration that recomputed'
+\echo '    hashes. Expected and legitimate, but a chain is only as good as the'
+\echo '    record of who rewrote it and why ---'
+SELECT '  ' || applied_at::date || '  ' || migration ||
+       '  (' || rows_rehashed || ' rows, ' || broken_links_before || ' breaks before)'
+  FROM public.audit_chain_rebaselines ORDER BY applied_at;
 SQL
 
 echo
