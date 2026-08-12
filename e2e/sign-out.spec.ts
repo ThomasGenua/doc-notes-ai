@@ -84,7 +84,17 @@ test.describe('sign out', () => {
     // Going back to the app must not restore the session from whatever is left
     // in the browser. Clearing PHI while leaving the credentials behind would
     // be the wrong half of a sign-out.
-    await page.goto('/app');
+    //
+    // `waitUntil: 'commit'` because the app bounces an unauthenticated visitor
+    // straight to /auth, and a default goto() waits for a load that its own
+    // redirect then interrupts — which rejects with "Navigation is interrupted
+    // by another navigation". That redirect is the behaviour under test, so the
+    // assertion is on where the browser ends up rather than on the navigation
+    // completing.
+    await page.goto('/app', { waitUntil: 'commit' });
+    await expect(page.getByRole('button', { name: 'Sign In', exact: true })).toBeVisible({
+      timeout: 20_000,
+    });
     await expect(page.getByText('Welcome back')).toHaveCount(0);
   });
 });

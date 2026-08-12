@@ -71,7 +71,12 @@ export function buildApp(): Express {
 
   // Global floor. Individual routes tighten this considerably; see the
   // per-route limiters in auth/routes.ts.
-  app.use(limiter(300, 60_000));
+  //
+  // Keyed on IP, so the number is really "requests per minute per internet
+  // connection". The end-to-end suite reaches it on a fast CI runner while
+  // passing on a slower machine, which is a useful demonstration of how little
+  // headroom 300 leaves: the suite is one browser, and a clinic is twenty.
+  app.use(limiter(config.RATE_LIMIT_MAX_PER_MINUTE, 60_000));
 
   /**
    * Nothing this API returns may be cached by the browser.

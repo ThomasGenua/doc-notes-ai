@@ -211,6 +211,17 @@ jobs:
       # The API process the specs drive must not start purging PHI underneath
       # them. The scheduler has its own tests.
       SCHEDULER_DISABLED: 'true'
+      # The global per-IP limit defaults to 300/minute, and this suite exceeds
+      # it on a CI runner while passing on a slower machine — the whole run is
+      # ~845 requests, and a runner compresses them into about 90 seconds. The
+      # symptom is not an obvious 429: the browser simply renders a dashboard
+      # with no data in it, so specs fail on missing content and look flaky.
+      #
+      # Raised for the test server only. The default in server/src/config.ts is
+      # unchanged; nothing about the product's limit is relaxed here. That the
+      # suite hits it at all is worth noticing rather than papering over — one
+      # browser is not twenty clinicians, and the limit is keyed on IP. See #36.
+      RATE_LIMIT_MAX_PER_MINUTE: '5000'
       CI: 'true'
     steps:
       - uses: actions/checkout@v4
