@@ -82,7 +82,13 @@ export function ReferralTrackingView() {
   };
 
   const updateStatus = async (id: string, status: string) => {
-    await supabase.from("referrals").update({ status }).eq("id", id);
+    const { error } = await supabase.from("referrals").update({ status }).eq("id", id);
+    if (error) {
+      toast.error("Status not updated", { description: error.message });
+      return;
+    }
+    // Worth being clear about what this does and does not mean: marking a
+    // referral "sent" records that a human sent it. Nothing here transmits.
     toast.success(`Status updated to ${status}`);
     fetchReferrals();
   };
