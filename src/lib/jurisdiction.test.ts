@@ -1,0 +1,96 @@
+import { describe, it, expect } from 'vitest';
+import {
+  DEFAULT_JURISDICTION,
+  JURISDICTIONS,
+  hasModule,
+  hiddenViews,
+  jurisdictionOf,
+  viewAvailable,
+} from './jurisdiction';
+
+/**
+ * Jurisdiction decides what exists, not what things are called.
+ *
+ * The setting it replaces changed units and labels while leaving MIPS, EDI 837
+ * and CPT lookup on screen — so a Canadian practice was shown a US revenue
+ * cycle and told the system was configured for Canada. These tests are mostly
+ * about absence, because absence is the whole point.
+ */
+describe('jurisdiction', () => {
+  it('defaults to Canada, which is what the product says it is for', () => {
+    // The landing page says "Built for Canadian family practice", the privacy
+    // policy is written around PIPEDA, and signup defaults to CA. The previous
+    // default of 'US' contradicted all three.
+    expect(DEFAULT_JURISDICTION).toBe('CA');
+    expect(jurisdictionOf(undefined).code).toBe('CA');
+    expect(jurisdictionOf(null).code).toBe('CA');
+    expect(jurisdictionOf('nonsense').code).toBe('CA');
+  });
+
+  it('is case-insensitive about the stored code', () => {
+    expect(jurisdictionOf('ca').code).toBe('CA');
+    expect(jurisdictionOf('us').code).toBe('US');
+  });
+
+  it('hides the X12 revenue cycle in Canada', () => {
+    // There is no clearinghouse between a Canadian physician and their
+    // provincial plan, so an 837 has nowhere to go.
+    for (const view of ['edi-export', 'era-import', 'payer-management', 'claim-scrubber']) {
+      expect(viewAvailable('CA', view), `${view} must be hidden in Canada`).toBe(false);
+      expect(viewAvailable('US', view), `${view} must be available in the US`).toBe(true);
+    }
+  });
+
+  it('hides CPT and CMS quality programmes in Canada', () => {
+    expect(viewAvailable('CA', 'mips-dashboard')).toBe(false);
+    expect(viewAvailable('CA', 'superbills')).toBe(false);
+    expect(viewAvailable('US', 'mips-dashboard')).toBe(true);
+  });
+
+  it('hides US fee schedules in Canada and vice versa', () => {
+    // Symmetric: a US practice has no provincial fee schedule either.
+    expect(viewAvailable('CA', 'fee-schedules')).toBe(true);
+    expect(viewAvailable('US', 'fee-schedules')).toBe(false);
+  });
+
+  it('leaves clinical screens alone in both', () => {
+    // Jurisdiction gates billing and regulatory reporting. A chart is a chart.
+    for (const view of ['patients', 'notes', 'labs', 'prescriptions', 'immunizations']) {
+      expect(viewAvailable('CA', view)).toBe(true);
+      expect(viewAvailable('US', view)).toBe(true);
+    }
+  });
+
+  it('names the right coding systems and currency', () => {
+    expect(JURISDICTIONS.CA.diagnosisSystem).toBe('ICD-10-CA');
+    expect(JURISDICTIONS.CA.currency).toBe('CAD');
+    expect(JURISDICTIONS.US.diagnosisSystem).toBe('ICD-10-CM');
+    expect(JURISDICTIONS.US.currency).toBe('USD');
+  });
+
+  it('calls a province a province', () => {
+    // Small, and the kind of thing a clinician notices immediately when it is
+    // wrong: "State" on a Canadian practice form.
+    expect(JURISDICTIONS.CA.subdivisionLabel).toBe('Province or territory');
+    expect(JURISDICTIONS.US.subdivisionLabel).toBe('State');
+  });
+
+  it('gives Canada no US billing module at all', () => {
+    for (const module of [
+      'x12_revenue_cycle',
+      'cpt_procedure_coding',
+      'cms_quality_programs',
+      'commercial_payer_eligibility',
+    ] as const) {
+      expect(hasModule('CA', module), module).toBe(false);
+    }
+  });
+
+  it('hides a substantial part of the navigation in Canada', () => {
+    // A sanity floor rather than an exact number: if a change quietly emptied
+    // the mapping, every US screen would reappear and the tests above would
+    // still pass one by one.
+    expect(hiddenViews('CA').length).toBeGreaterThanOrEqual(10);
+    expect(hiddenViews('US')).toEqual(['fee-schedules']);
+  });
+});

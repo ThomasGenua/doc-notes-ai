@@ -62,6 +62,8 @@ import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { CountrySelector } from "@/components/medical/CountrySelector";
+import { usePracticeJurisdiction } from "@/hooks/usePracticeJurisdiction";
+import { viewAvailable } from "@/lib/jurisdiction";
 
 interface SidebarProps {
   currentView: ViewType;
@@ -90,6 +92,8 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
       setToolsExpanded(true);
     }
   }, [currentView]);
+
+  const { code: jurisdictionCode } = usePracticeJurisdiction();
 
   const mainNavItems = [
     { id: "dashboard" as ViewType, label: "Dashboard", icon: LayoutDashboard },
@@ -218,8 +222,15 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "break-glass" as ViewType, label: "Break-Glass Log", icon: Shield },
   ];
 
-  const filteredMainNavItems = mainNavItems.filter(item => canAccessView(item.id));
-  const filteredToolsNavItems = toolsNavItems.filter(item => canAccessView(item.id));
+  // Two independent filters. Roles decide what this person may reach;
+  // jurisdiction decides what exists for this practice at all — a Canadian
+  // clinic has no EDI 837, no MIPS and no CPT superbills regardless of who is
+  // signed in, and showing them invites someone to submit a claim into a
+  // revenue cycle that has no relationship with them. See src/lib/jurisdiction.ts.
+  const available = (id: ViewType) => canAccessView(id) && viewAvailable(jurisdictionCode, id);
+
+  const filteredMainNavItems = mainNavItems.filter(item => available(item.id));
+  const filteredToolsNavItems = toolsNavItems.filter(item => available(item.id));
 
   const isActiveView = (itemId: ViewType) => {
     if (currentView === itemId) return true;
