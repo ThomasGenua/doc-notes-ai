@@ -15,6 +15,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { TranscriptTurns } from "./TranscriptTurns";
 import { NoteGroundingPanel } from "./NoteGroundingPanel";
 import { ScribeSettings } from "./ScribeSettings";
+import { NoteRefineDialog } from "./NoteRefineDialog";
 import { useScribePreferences } from "@/hooks/useScribePreferences";
 import { formatChartContext } from "@/lib/chartContext";
 import { extractSoapNote, formatDuration, normalizeTurns, turnsToJson, turnsToPrompt } from "@/lib/scribe";
@@ -64,6 +65,7 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
    * found nothing to say.
    */
   const [structureIgnored, setStructureIgnored] = useState(false);
+  const [refineOpen, setRefineOpen] = useState(false);
   const wasListeningRef = useRef(false);
   const pendingAmbientRef = useRef(false);
 
@@ -705,6 +707,17 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
                   )}
                   {attachedId ? "Attached" : "Attach to encounter"}
                 </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setRefineOpen(true)}
+                  disabled={isDraft || busy}
+                  className="gap-1"
+                  title={isDraft ? "Finalise the note before revising it" : undefined}
+                >
+                  <Sparkles className="w-4 h-4" />
+                  Revise
+                </Button>
                 <Button variant="outline" size="sm" onClick={handleCopy}>
                   {copied ? (
                     <>
@@ -746,6 +759,29 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
                 {generatedNote}
               </pre>
             </div>
+            <NoteRefineDialog
+              open={refineOpen}
+              onOpenChange={setRefineOpen}
+              note={generatedNote}
+              transcript={transcript}
+              sections={activeSections}
+              noteLanguage={preferences.noteLanguage}
+              patientId={patientContext?.id ?? null}
+              onApply={(revised) => {
+                // A revision replaces an attached note's text on screen only —
+                // it does not rewrite the stored row, so the note has to be
+                // attached again deliberately rather than silently diverging
+                // from what is in the chart.
+                setGeneratedNote(revised);
+                setAttachedId(null);
+                setStructureIgnored(
+                  Object.keys(
+                    splitByHeadings(revised, activeSections.map((s) => s.heading)).sections,
+                  ).length === 0,
+                );
+                onNoteGenerated?.(revised);
+              }}
+            />
           </CardContent>
         </Card>
       )}

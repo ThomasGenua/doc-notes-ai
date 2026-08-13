@@ -7,10 +7,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Plus, Edit2, Trash2, FileText, Star, StarOff } from "lucide-react";
+import { Plus, Edit2, Trash2, FileText, Star, StarOff, ArrowDown, ArrowUp, Sparkles, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { NoteTemplate } from "@/types/medical";
+import {
+  MAX_SECTIONS, SECTION_ROLES, parseSections, sectionsToJson, validateSections,
+  type SectionRole, type TemplateSection,
+} from "@/lib/noteTemplate";
 import { toast } from "sonner";
 import { TableSkeleton } from "@/components/TableSkeleton";
 
@@ -36,6 +40,15 @@ export function TemplateManagementView() {
     assessment: "",
     plan: "",
   });
+  /**
+   * The headings this template asks the scribe for.
+   *
+   * Empty means a fill-in template — the four boxes above are boilerplate the
+   * editor pastes in, which is all a template could do before. Adding a section
+   * here is what makes the template reach the model.
+   */
+  const [sections, setSections] = useState<TemplateSection[]>([]);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (user) fetchTemplates();
@@ -63,6 +76,7 @@ export function TemplateManagementView() {
         assessment: t.assessment || undefined,
         plan: t.plan || undefined,
         isDefault: t.is_default,
+        sections: parseSections((t as { sections?: unknown }).sections) ?? undefined,
         createdAt: new Date(t.created_at),
         updatedAt: new Date(t.updated_at),
       })));
@@ -81,6 +95,7 @@ export function TemplateManagementView() {
         assessment: template.assessment || "",
         plan: template.plan || "",
       });
+      setSections(template.sections ? template.sections.map((x) => ({ ...x })) : []);
     } else {
       setEditingTemplate(null);
       setFormData({
@@ -91,14 +106,48 @@ export function TemplateManagementView() {
         assessment: "",
         plan: "",
       });
+      setSections([]);
     }
     setModalOpen(true);
+  };
+
+  const updateSection = (index: number, patch: Partial<TemplateSection>) => {
+    setSections((prev) => prev.map((s, i) => (i === index ? { ...s, ...patch } : s)));
+  };
+
+  const moveSection = (index: number, delta: number) => {
+    const target = index + delta;
+    if (target < 0 || target >= sections.length) return;
+    setSections((prev) => {
+      const next = [...prev];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
   };
 
   const handleSave = async () => {
     if (!user || !formData.name.trim()) {
       toast.error("Please enter a template name");
       return;
+    }
+
+    // Trailing blank rows are how a half-filled section editor usually looks,
+    // and they are not an error worth stopping on — but a section with no
+    // heading cannot be asked for or parsed, so it does not get saved either.
+    const cleaned = sections
+      .map((s) => ({
+        heading: s.heading.trim(),
+        instruction: s.instruction?.trim() || undefined,
+        role: s.role,
+      }))
+      .filter((s) => s.heading);
+
+    if (cleaned.length > 0) {
+      const problems = validateSections(cleaned);
+      if (problems.length > 0) {
+        toast.error(problems[0]);
+        return;
+      }
     }
 
     const templateData = {
@@ -109,42 +158,64 @@ export function TemplateManagementView() {
       objective: formData.objective || null,
       assessment: formData.assessment || null,
       plan: formData.plan || null,
+      // Null rather than [] for a fill-in template: the reader on the other
+      // side treats an empty array as "no sections" anyway, and null is what
+      // every row written before this column existed holds.
+      sections: cleaned.length > 0 ? sectionsToJson(cleaned) : null,
     };
 
-    try {
-      if (editingTemplate) {
-        await supabase.from('note_templates').update(templateData).eq('id', editingTemplate.id);
-        toast.success("Template updated");
-      } else {
-        await supabase.from('note_templates').insert(templateData);
-        toast.success("Template created");
-      }
-      setModalOpen(false);
-      fetchTemplates();
-    } catch (error) {
-      toast.error("Failed to save template");
+    setSaving(true);
+    // Checked, all four of them. These used to be awaited and discarded, so a
+    // failed save showed "Template created" and the template was not there —
+    // and on the next visit the clinician would find their sections gone with
+    // no indication anything had failed.
+    const { error } = editingTemplate
+      ? await supabase.from('note_templates').update(templateData).eq('id', editingTemplate.id)
+      : await supabase.from('note_templates').insert(templateData);
+    setSaving(false);
+
+    if (error) {
+      toast.error(`Could not save the template: ${error.message}`);
+      return;
     }
+
+    toast.success(editingTemplate ? "Template updated" : "Template created");
+    setModalOpen(false);
+    fetchTemplates();
   };
 
   const handleDelete = async (id: string) => {
-    await supabase.from('note_templates').delete().eq('id', id);
+    const { error } = await supabase.from('note_templates').delete().eq('id', id);
+    if (error) {
+      toast.error(`Could not delete the template: ${error.message}`);
+      return;
+    }
     toast.success("Template deleted");
     fetchTemplates();
   };
 
   const handleSetDefault = async (id: string, isDefault: boolean) => {
     if (!isDefault) {
-      // Clear other defaults first
-      await supabase
+      // Clear other defaults first. If this fails the second write would leave
+      // two templates both marked default, so it stops here instead.
+      const { error } = await supabase
         .from('note_templates')
         .update({ is_default: false })
         .eq('physician_id', user?.id);
+      if (error) {
+        toast.error(`Could not update the default: ${error.message}`);
+        return;
+      }
     }
-    await supabase
+    const { error } = await supabase
       .from('note_templates')
       .update({ is_default: !isDefault })
       .eq('id', id);
-    
+    if (error) {
+      toast.error(`Could not update the default: ${error.message}`);
+      return;
+    }
+
     toast.success(isDefault ? "Default removed" : "Set as default");
     fetchTemplates();
   };
@@ -159,7 +230,7 @@ export function TemplateManagementView() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Note Templates</h1>
-          <p className="text-muted-foreground">Create and manage your SOAP note templates</p>
+          <p className="text-muted-foreground">Create and manage your note templates, and the sections the scribe writes</p>
         </div>
         <Button variant="medical" onClick={() => handleOpenModal()}>
           <Plus className="w-4 h-4 mr-2" />
@@ -194,9 +265,20 @@ export function TemplateManagementView() {
                           <Star className="w-4 h-4 text-warning fill-amber-500" />
                         )}
                       </CardTitle>
-                      <Badge variant="secondary" className="mt-1 text-xs">
-                        {getTypeLabel(template.templateType)}
-                      </Badge>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        <Badge variant="secondary" className="text-xs">
+                          {getTypeLabel(template.templateType)}
+                        </Badge>
+                        {/* Which templates the scribe can actually use. Without
+                            this the two kinds are indistinguishable in the list
+                            and the picker's omissions look like a bug. */}
+                        {template.sections?.length ? (
+                          <Badge className="text-xs gap-1">
+                            <Sparkles className="w-3 h-3" />
+                            {template.sections.length} AI sections
+                          </Badge>
+                        ) : null}
+                      </div>
                     </div>
                     <div className="flex gap-1">
                       <Button
@@ -232,6 +314,9 @@ export function TemplateManagementView() {
                   </div>
                 </CardHeader>
                 <CardContent className="text-sm text-muted-foreground space-y-1">
+                  {template.sections?.length ? (
+                    <p className="truncate">{template.sections.map((s) => s.heading).join(" · ")}</p>
+                  ) : null}
                   {template.subjective && <p className="truncate"><strong>S:</strong> {template.subjective}</p>}
                   {template.objective && <p className="truncate"><strong>O:</strong> {template.objective}</p>}
                   {template.assessment && <p className="truncate"><strong>A:</strong> {template.assessment}</p>}
@@ -277,6 +362,88 @@ export function TemplateManagementView() {
               </div>
             </div>
 
+            {/* AI section structure.
+                Above this line the template is boilerplate for a human to type
+                over. Below it, the template reaches the model: these headings
+                are what the scribe is asked to produce and what its answer is
+                split on. A template with no sections behaves exactly as it did
+                before, which is what every existing template does. */}
+            <div className="space-y-3 rounded-lg border p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <Label className="flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4" />
+                    Sections the scribe writes
+                  </Label>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Leave empty to keep this as a fill-in template. Add sections and the ambient
+                    scribe will use these headings instead of SOAP.
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={sections.length >= MAX_SECTIONS}
+                  onClick={() => setSections((prev) => [...prev, { heading: "" }])}
+                >
+                  <Plus className="w-4 h-4 mr-1" />
+                  Add section
+                </Button>
+              </div>
+
+              {sections.map((section, index) => (
+                <div key={index} className="grid gap-2 rounded-md bg-muted/50 p-2 sm:grid-cols-[1fr_1fr_auto]">
+                  <Input
+                    placeholder="Heading, e.g. Impression"
+                    value={section.heading}
+                    onChange={(e) => updateSection(index, { heading: e.target.value })}
+                  />
+                  <Input
+                    placeholder="What belongs here (optional)"
+                    value={section.instruction ?? ""}
+                    onChange={(e) => updateSection(index, { instruction: e.target.value })}
+                  />
+                  <div className="flex items-center gap-1">
+                    <Select
+                      value={section.role ?? "none"}
+                      onValueChange={(v) =>
+                        updateSection(index, { role: v === "none" ? undefined : (v as SectionRole) })
+                      }
+                    >
+                      <SelectTrigger className="w-[130px]">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {/* An untagged section is kept in full but feeds no
+                            structured field. Guessing that "Impression" means
+                            assessment is how the wrong text reaches a claim. */}
+                        <SelectItem value="none">No field</SelectItem>
+                        {SECTION_ROLES.map((role) => (
+                          <SelectItem key={role} value={role}>
+                            {role[0].toUpperCase() + role.slice(1)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Button variant="ghost" size="icon" className="h-8 w-8"
+                      onClick={() => moveSection(index, -1)} disabled={index === 0} title="Move up">
+                      <ArrowUp className="w-4 h-4" />
+                    </Button>
+                    <Button variant="ghost" size="icon" className="h-8 w-8"
+                      onClick={() => moveSection(index, 1)} disabled={index === sections.length - 1}
+                      title="Move down">
+                      <ArrowDown className="w-4 h-4" />
+                    </Button>
+                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive"
+                      onClick={() => setSections((prev) => prev.filter((_, i) => i !== index))}
+                      title="Remove section">
+                      <X className="w-4 h-4" />
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
             <div className="space-y-2">
               <Label>Subjective</Label>
               <Textarea
@@ -319,8 +486,8 @@ export function TemplateManagementView() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setModalOpen(false)}>Cancel</Button>
-            <Button variant="medical" onClick={handleSave}>
-              {editingTemplate ? "Save Changes" : "Create Template"}
+            <Button variant="medical" onClick={handleSave} disabled={saving}>
+              {saving ? "Saving…" : editingTemplate ? "Save Changes" : "Create Template"}
             </Button>
           </DialogFooter>
         </DialogContent>
