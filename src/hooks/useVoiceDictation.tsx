@@ -125,12 +125,24 @@ export interface VoiceDictationOptions {
    * deliberate choice per call site, not a property of the browser.
    */
   authoritative?: 'server' | 'browser';
+
+  /**
+   * The language being spoken, when the clinician has said what it is.
+   *
+   * Null — the default — leaves the model to detect it, which is what happened
+   * before this existed. Declaring it matters most for the languages that are
+   * easily confused with a neighbour, and for code-switching consultations
+   * where a detector settles on whichever language the first sentence was in
+   * and then transcribes the rest through it.
+   */
+  language?: string | null;
 }
 
 export function useVoiceDictation({
   retainAudio = false,
   patientId = null,
   authoritative = 'server',
+  language = null,
 }: VoiceDictationOptions = {}) {
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState('');
@@ -358,6 +370,7 @@ export function useVoiceDictation({
           segments[i],
           `recording-${i + 1}.wav`,
           patientId,
+          language,
         );
         // Transcription requires a real user — it records a PHI disclosure
         // against them before the audio leaves. transcribeAudio already tries
@@ -391,8 +404,10 @@ export function useVoiceDictation({
     }
     // patientId is a real dependency: an empty array would freeze the value
     // from the first render, and on a note view that is null before the note
-    // loads — so every transcription would be logged against no patient.
-  }, [patientId]);
+    // loads — so every transcription would be logged against no patient. The
+    // same applies to language: frozen at first render it would keep sending
+    // whatever was selected when the screen opened.
+  }, [patientId, language]);
 
   // The server path must record — the recording is what gets transcribed. The
   // browser path records only when the caller wants to keep it.

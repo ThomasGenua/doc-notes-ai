@@ -12,11 +12,29 @@ import type { CapturedAudio } from '@/hooks/useVoiceDictation';
  */
 
 const invoke = vi.fn();
+/** Rows handed to patient_notes.insert, so a test can assert what was stored. */
+const inserted: unknown[] = [];
+/** Templates the component will find. Set per test. */
+let templateRows: unknown[] = [];
+/** How many times the template list was fetched, to catch a re-fetch loop. */
+let templateFetches = 0;
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     functions: { invoke: (...args: unknown[]) => invoke(...args) },
-    from: () => ({
-      insert: () => ({ select: () => ({ single: async () => ({ data: { id: 'note-1' }, error: null }) }) }),
+    from: (table: string) => ({
+      insert: (row: unknown) => {
+        inserted.push(row);
+        return { select: () => ({ single: async () => ({ data: { id: 'note-1' }, error: null }) }) };
+      },
+      // The component reads note_templates on mount to populate the template
+      // picker. Returning no rows leaves the SOAP default selected, which is
+      // what these tests assert against.
+      select: () => ({
+        eq: async () => {
+          if (table === 'note_templates') templateFetches++;
+          return { data: table === 'note_templates' ? templateRows : null, error: null };
+        },
+      }),
     }),
     storage: { from: () => ({ upload: async () => ({ data: { path: 'p' }, error: null }) }) },
   },
@@ -72,6 +90,12 @@ function resetDictation() {
 beforeEach(() => {
   invoke.mockReset();
   resetDictation();
+  inserted.length = 0;
+  templateRows = [];
+  templateFetches = 0;
+  // Preferences persist across mounts by design, so one test's template
+  // selection would otherwise be in force for every test after it.
+  localStorage.clear();
   invoke.mockImplementation(async (name: string) => {
     if (name === 'diarize-transcript') {
       return {
@@ -248,5 +272,126 @@ describe('VoiceNoteGenerator — recording state', () => {
     dictation.isListening = false;
     dictation.previewTranscript = '';
     dictation.mode = 'browser';
+  });
+});
+
+describe('VoiceNoteGenerator — templates and language', () => {
+  const PHYSIO_ROW = {
+    id: 'tpl-1',
+    name: 'Physiotherapy assessment',
+    template_type: 'general',
+    is_default: false,
+    sections: [
+      { heading: 'History', role: 'subjective' },
+      { heading: 'Impression', role: 'assessment' },
+      { heading: 'Management Plan', role: 'plan' },
+    ],
+  };
+
+  it('reads the template list once, however many times it re-renders', async () => {
+    // Keyed on the user object rather than the id, this effect re-runs on every
+    // render and each run sets a new array, which causes the next render — an
+    // unbounded fetch loop against the database that looks, from the screen,
+    // like the page is merely slow.
+    const { rerender } = render(<VoiceNoteGenerator />);
+    for (let i = 0; i < 5; i++) {
+      await act(async () => { rerender(<VoiceNoteGenerator />); });
+    }
+    expect(templateFetches).toBe(1);
+  });
+
+  it('sends the selected template and language, and splits the answer on its headings', async () => {
+    // Selected through the stored preference rather than by driving the
+    // Radix select, because that is the path a clinician takes on every visit
+    // after the first — and it exercises the same read.
+    localStorage.setItem(
+      'scribe_preferences_v1',
+      JSON.stringify({ templateId: 'tpl-1', encounterLanguage: 'ar', noteLanguage: 'fr' }),
+    );
+    templateRows = [PHYSIO_ROW];
+    invoke.mockImplementation(async (name: string) => {
+      if (name === 'voice-to-note') {
+        return {
+          data: {
+            soapNote:
+              'History:\nDeux semaines de douleur.\n\n' +
+              'Impression:\nTendinopathie de la coiffe.\n\n' +
+              'Management Plan:\nRenforcement excentrique.',
+          },
+          error: null,
+        };
+      }
+      return { data: {}, error: null };
+    });
+
+    const { rerender } = render(<VoiceNoteGenerator />);
+    await waitFor(() => expect(templateFetches).toBe(1));
+    rerender(<VoiceNoteGenerator />);
+
+    await act(async () => {
+      fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
+        target: { value: 'patient reports two weeks of shoulder pain' },
+      });
+    });
+    rerender(<VoiceNoteGenerator />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /generate .* note/i }));
+    });
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-to-note', expect.anything()));
+    const body = (invoke.mock.calls.find((c) => c[0] === 'voice-to-note')![1] as any).body;
+
+    // The template's headings, not SOAP. This is the whole gap being closed:
+    // before, these three names could not reach the model at all.
+    expect(body.sections.map((s: { heading: string }) => s.heading)).toEqual([
+      'History', 'Impression', 'Management Plan',
+    ]);
+    expect(body.noteLanguage).toBe('fr');
+
+    // And the answer is split on those same headings, so the roles the
+    // template declared reach the structured fields.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /attach to encounter/i }));
+    });
+    await waitFor(() => expect(inserted.length).toBe(1));
+    const row = inserted[0] as any;
+    expect(row.sections.map((s: { heading: string }) => s.heading)).toEqual([
+      'History', 'Impression', 'Management Plan',
+    ]);
+    expect(row.diagnosis).toContain('Tendinopathie de la coiffe.');
+    expect(row.treatment_plan).toBe('Renforcement excentrique.');
+    expect(row.template_name).toBe('Physiotherapy assessment');
+    expect(row.encounter_language).toBe('ar');
+    expect(row.note_language).toBe('fr');
+  });
+
+  it('warns rather than showing empty sections when the model ignores the structure', async () => {
+    invoke.mockImplementation(async (name: string) =>
+      name === 'voice-to-note'
+        ? { data: { soapNote: 'The patient is well and needs no follow-up.' }, error: null }
+        : { data: {}, error: null },
+    );
+
+    const { rerender } = render(<VoiceNoteGenerator />);
+    await act(async () => {
+      fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
+        target: { value: 'patient is well' },
+      });
+    });
+    rerender(<VoiceNoteGenerator />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /generate .* note/i }));
+    });
+
+    // The text still appears — it is what the model wrote about this encounter
+    // — but it must not be presented as a completed structured note, and the
+    // warning has to outlast a toast.
+    await waitFor(() =>
+      expect(screen.getByText(/patient is well and needs no follow-up/i)).toBeTruthy(),
+    );
+    expect(screen.getByText(/did not use the/i)).toBeTruthy();
+    expect(screen.getByText(/has not been split into sections/i)).toBeTruthy();
   });
 });
