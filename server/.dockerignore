@@ -1,0 +1,7 @@
+# Keeps host state out of the image, and out of the build cache key.
+node_modules
+dist
+.env
+.env.*
+*.log
+backups
