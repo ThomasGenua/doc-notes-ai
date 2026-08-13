@@ -92,6 +92,9 @@ alerts silently unwritable, and it shipped past a green build.
   DPA requirements rather than facts. Someone has to supply the real values.
 - **Billing is hardcoded to US code sets** — CPT, ICD-10-CM, HCC/RAF — with no
   jurisdiction concept, while the policy claims HIPAA, GDPR *and* PIPEDA.
+- **There is no deployment.** `docs/deployment.md`, `server/Dockerfile` and
+  `Dockerfile.frontend` exist and are explicitly marked as never having been
+  built — read the banners before trusting any of it.
 - **Backups have no schedule and no off-machine target configured.** The scripts
   support encrypted, verified, off-machine backups; nothing runs them. RPO is
   documented as 24 hours and probably insufficient. See

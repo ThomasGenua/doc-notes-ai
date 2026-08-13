@@ -12,6 +12,12 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
+import {
+  assessClaimReadiness,
+  diagnosisCodeOf,
+  procedureCodeOf,
+  relationshipCode,
+} from '@/lib/edi/claimReadiness';
 import { useAuth } from '@/hooks/useAuth';
 import { format as formatDate } from 'date-fns';
 import { Patient } from '@/types/medical';
@@ -150,100 +156,119 @@ export function EDIExportView({ patients }: EDIExportViewProps) {
     }
   };
 
-  const buildEDIClaimData = (claim: ClaimForExport): EDI837ClaimData | null => {
-    const patient = patients.find(p => p.id === claim.patientId);
-    const insurance = insurances.find(i => i.patient_id === claim.patientId && i.is_primary);
-    const payer = payers.find(p => p.name === claim.payerName || (insurance && p.id === insurance.payer_id));
+  /**
+   * Checks whether a claim can be represented honestly, without substituting
+   * anything. Returns the problems rather than a claim.
+   */
+  const readinessOf = (claim: ClaimForExport) =>
+    assessClaimReadiness({
+      claim: {
+        id: claim.id,
+        patientId: claim.patientId,
+        patientName: claim.patientName,
+        payerName: claim.payerName,
+        totalBilled: claim.totalBilled,
+        serviceDate: claim.serviceDate,
+        claimData: claim.claimData,
+      },
+      patient: patients.find((p) => p.id === claim.patientId) ?? null,
+      insurance: insurances.find((i) => i.patient_id === claim.patientId && i.is_primary) ?? null,
+      payer:
+        payers.find(
+          (p) =>
+            p.name === claim.payerName ||
+            insurances.some((i) => i.patient_id === claim.patientId && i.payer_id === p.id),
+        ) ?? null,
+      practice: practiceInfo ?? null,
+    });
 
-    // Build the EDI claim data structure
-    const ediData: EDI837ClaimData = {
+  /**
+   * Builds the 837 payload, or returns null when the claim is not ready.
+   *
+   * Every `|| 'SENDER'`, `|| 'RECEIVER'`, `|| new Date('1980-01-01')`,
+   * `|| [{ code: 'Z00.00' }]` and `|| '99213'` that used to live here is gone.
+   * A claim is a statement to an insurer that a named patient received a named
+   * service for a named reason; completing that statement with a plausible
+   * value is not a formatting default, and Z00.00 plus 99213 is a specific
+   * clinical assertion nobody made. If anything required is missing the claim
+   * is refused and the operator is told which field.
+   */
+  const buildEDIClaimData = (claim: ClaimForExport): EDI837ClaimData | null => {
+    if (!readinessOf(claim).isValid) return null;
+
+    const patient = patients.find((p) => p.id === claim.patientId)!;
+    const insurance = insurances.find((i) => i.patient_id === claim.patientId && i.is_primary)!;
+    const payer = payers.find(
+      (p) =>
+        p.name === claim.payerName ||
+        insurances.some((i) => i.patient_id === claim.patientId && i.payer_id === p.id),
+    )!;
+
+    return {
       interchange: {
-        senderId: practiceInfo?.npi || 'SENDER',
+        senderId: practiceInfo!.npi!,
         senderQualifier: 'ZZ',
-        receiverId: payer?.electronic_payer_id || 'RECEIVER',
+        receiverId: payer.electronic_payer_id!,
         receiverQualifier: 'ZZ',
         controlNumber: generateControlNumber(),
         date: new Date(),
       },
       submitter: {
-        name: practiceInfo?.name || 'Practice',
-        npi: practiceInfo?.npi || '',
-        taxId: practiceInfo?.tax_id || '',
-        address: {
-          street: practiceInfo?.address || '',
-          city: '',
-          state: '',
-          zip: '',
-        },
+        name: practiceInfo!.name!,
+        npi: practiceInfo!.npi!,
+        taxId: practiceInfo!.tax_id!,
+        address: { street: practiceInfo!.address!, city: '', state: '', zip: '' },
         phone: practiceInfo?.phone || '',
-        contactName: practiceInfo?.name || '',
+        contactName: practiceInfo!.name!,
       },
       receiver: {
-        name: payer?.name || claim.payerName || 'Payer',
-        electronicPayerId: payer?.electronic_payer_id || '',
+        name: payer.name || claim.payerName || '',
+        electronicPayerId: payer.electronic_payer_id!,
       },
       billingProvider: {
-        name: practiceInfo?.name || 'Practice',
-        npi: practiceInfo?.npi || '',
-        taxId: practiceInfo?.tax_id || '',
-        address: {
-          street: practiceInfo?.address || '',
-          city: '',
-          state: '',
-          zip: '',
-        },
+        name: practiceInfo!.name!,
+        npi: practiceInfo!.npi!,
+        taxId: practiceInfo!.tax_id!,
+        address: { street: practiceInfo!.address!, city: '', state: '', zip: '' },
         phone: practiceInfo?.phone || '',
       },
       subscriber: {
-        firstName: patient?.firstName || claim.patientName.split(' ')[0] || '',
-        lastName: patient?.lastName || claim.patientName.split(' ').slice(1).join(' ') || '',
-        memberId: insurance?.member_id || '',
-        groupNumber: insurance?.group_number || '',
-        dateOfBirth: patient?.dateOfBirth || new Date('1980-01-01'),
-        gender: (patient?.gender?.charAt(0).toUpperCase() as 'M' | 'F') || 'U',
-        address: {
-          street: patient?.address || '',
-          city: '',
-          state: '',
-          zip: '',
-        },
-        relationshipCode: insurance?.relationship_to_patient === 'self' ? '18' : '18',
-        payerResponsibilityCode: insurance?.is_primary ? 'P' : 'S',
+        firstName: patient.firstName,
+        lastName: patient.lastName,
+        memberId: insurance.member_id!,
+        groupNumber: insurance.group_number || '',
+        dateOfBirth: patient.dateOfBirth!,
+        gender: (patient.gender?.charAt(0).toUpperCase() as 'M' | 'F') || 'U',
+        address: { street: patient.address || '', city: '', state: '', zip: '' },
+        // Was `=== 'self' ? '18' : '18'` — identical branches, so every claim
+        // asserted the subscriber was the patient regardless of the chart.
+        relationshipCode: relationshipCode(insurance.relationship_to_patient),
+        payerResponsibilityCode: insurance.is_primary ? 'P' : 'S',
       },
       claim: {
         claimId: claim.id.substring(0, 20),
         totalCharge: claim.totalBilled,
         serviceDate: claim.serviceDate,
-        placeOfService: '11', // Office
-        frequencyCode: '1', // Original
+        placeOfService: '11',
+        frequencyCode: '1',
         providerSignatureOnFile: true,
         releaseInfoCode: 'Y',
         assignmentAccepted: 'Y',
       },
-      diagnoses: claim.claimData?.diagnoses?.map((d: any) => ({
-        code: d.code || d,
+      diagnoses: (claim.claimData?.diagnoses ?? []).map((d: unknown) => ({
+        code: diagnosisCodeOf(d)!,
         qualifier: 'ABK' as const,
-      })) || [{ code: 'Z00.00', qualifier: 'ABK' as const }],
-      serviceLines: claim.claimData?.serviceLines?.map((sl: any, idx: number) => ({
+      })),
+      serviceLines: (claim.claimData?.serviceLines ?? []).map((sl: any, idx: number) => ({
         lineNumber: idx + 1,
-        cptCode: sl.cptCode || sl.code || '99213',
-        charge: sl.charge || claim.totalBilled,
+        cptCode: procedureCodeOf(sl)!,
+        charge: sl.charge ?? claim.totalBilled,
         units: sl.units || 1,
         serviceDate: claim.serviceDate,
         diagnosisPointers: [1],
         placeOfService: '11',
-      })) || [{
-        lineNumber: 1,
-        cptCode: '99213',
-        charge: claim.totalBilled,
-        units: 1,
-        serviceDate: claim.serviceDate,
-        diagnosisPointers: [1],
-        placeOfService: '11',
-      }],
+      })),
     };
-
-    return ediData;
   };
 
   const validateSelectedClaims = async () => {
@@ -253,6 +278,20 @@ export function EDIExportView({ patients }: EDIExportViewProps) {
     for (const claimId of selectedClaims) {
       const claim = claims.find(c => c.id === claimId);
       if (!claim) continue;
+
+      // Readiness first: it names the missing field, where the old path could
+      // only say "Failed to build claim data" — which told an operator nothing
+      // about which of a dozen values was absent.
+      const readiness = readinessOf(claim);
+      if (!readiness.isValid) {
+        results.set(claimId, {
+          claimId,
+          isValid: false,
+          errors: readiness.errors,
+          warnings: readiness.warnings,
+        });
+        continue;
+      }
 
       const ediData = buildEDIClaimData(claim);
       if (!ediData) {
@@ -315,50 +354,78 @@ export function EDIExportView({ patients }: EDIExportViewProps) {
             setShowValidationDialog(true);
           }
         } else {
-          // Batch export
-          const batchData = {
-            interchange: {
-              senderId: practiceInfo?.npi || 'SENDER',
-              senderQualifier: 'ZZ',
-              receiverId: 'CLEARINGHOUSE',
-              receiverQualifier: 'ZZ',
-              controlNumber: generateControlNumber(),
-              date: new Date(),
-            },
-            submitter: {
-              name: practiceInfo?.name || 'Practice',
-              npi: practiceInfo?.npi || '',
-              taxId: practiceInfo?.tax_id || '',
-              address: { street: practiceInfo?.address || '', city: '', state: '', zip: '' },
-              phone: practiceInfo?.phone || '',
-            },
-            receiver: {
-              name: 'Clearinghouse',
-              electronicPayerId: 'CLRH',
-            },
-            claims: selectedClaimData.map(claim => {
-              const edi = buildEDIClaimData(claim);
-              return {
-                billingProvider: edi!.billingProvider,
-                subscriber: edi!.subscriber,
-                claim: edi!.claim,
-                diagnoses: edi!.diagnoses,
-                serviceLines: edi!.serviceLines,
-              };
-            }),
-          };
+          // Batch export.
+          //
+          // This used to address the interchange to the literal strings
+          // 'CLEARINGHOUSE' and 'CLRH', with 'SENDER' as a fallback sender.
+          // Those are not identifiers — a file addressed with them is either
+          // rejected or, worse, routed somewhere by coincidence. There is no
+          // configured clearinghouse in this schema, so a batch cannot honestly
+          // be addressed at all and the export is refused rather than sent
+          // somewhere invented.
+          const unready = selectedClaimData
+            .map((claim) => ({ claim, readiness: readinessOf(claim) }))
+            .filter((r) => !r.readiness.isValid);
 
-          const result = generateBatchEDI837P(batchData);
-          if (result.success && result.content) {
-            downloadFile(result.content, result.filename || '837P_BATCH.edi', 'text/plain');
-            toast({ title: 'Export Successful', description: `Downloaded ${result.claimCount} claims` });
-          } else {
-            setCurrentValidationErrors(result.errors?.map(e => ({ field: '', message: e, severity: 'error' as const })) || []);
+          if (unready.length > 0) {
+            setCurrentValidationErrors(
+              unready.flatMap(({ claim, readiness }) =>
+                readiness.errors.map((e) => ({
+                  ...e,
+                  message: `${claim.patientName}: ${e.message}`,
+                })),
+              ),
+            );
             setShowValidationDialog(true);
+            return;
           }
+
+          if (!practiceInfo?.npi) {
+            setCurrentValidationErrors([
+              {
+                field: 'practice.npi',
+                message: 'Practice NPI is required as the interchange sender ID',
+                severity: 'error',
+              },
+            ]);
+            setShowValidationDialog(true);
+            return;
+          }
+
+          setCurrentValidationErrors([
+            {
+              field: 'clearinghouse',
+              message:
+                'Batch export needs a configured clearinghouse (trading partner ID and receiver ID). ' +
+                'None is configured, and the previous behaviour — addressing the file to "CLEARINGHOUSE"/"CLRH" — ' +
+                'sent a claim file to an identifier that does not exist. Export claims individually to a matched ' +
+                'payer, or configure a clearinghouse first.',
+              severity: 'error',
+            },
+          ]);
+          setShowValidationDialog(true);
+          return;
+
         }
       } else {
-        // JSON export
+        // JSON export. Refuses the same claims the EDI path refuses — otherwise
+        // this becomes a way to get an unvalidated claim out of the system, and
+        // buildEDIClaimData returns null for those, so the file would contain
+        // `null` entries a reader would have to notice.
+        const unready = selectedClaimData
+          .map((claim) => ({ claim, readiness: readinessOf(claim) }))
+          .filter((r) => !r.readiness.isValid);
+
+        if (unready.length > 0) {
+          setCurrentValidationErrors(
+            unready.flatMap(({ claim, readiness }) =>
+              readiness.errors.map((e) => ({ ...e, message: `${claim.patientName}: ${e.message}` })),
+            ),
+          );
+          setShowValidationDialog(true);
+          return;
+        }
+
         const exportData = selectedClaimData.map(claim => buildEDIClaimData(claim));
         const content = JSON.stringify(exportData, null, 2);
         downloadFile(content, `837P_export_${formatDate(new Date(), 'yyyyMMdd')}.json`, 'application/json');

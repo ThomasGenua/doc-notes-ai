@@ -1,7 +1,7 @@
 import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
 import { authenticate, limiter } from '../middleware.js';
-import { isProduction } from '../config.js';
+import { config, isProduction } from '../config.js';
 import { withoutActor } from '../db.js';
 import {
   AuthError,
@@ -51,7 +51,17 @@ const registerSchema = z.object({
 });
 
 export function authRoutes(app: Express): void {
-  app.post('/auth/login', limiter(10, 15 * 60_000), async (req, res) => {
+  // Two controls, doing different jobs.
+  //
+  // This limiter counts REQUESTS and is not the brute-force defence — login()
+  // counts failures, per account and per source address, from login_attempts.
+  // It used to be 10 per 15 minutes keyed on IP, which on one clinic
+  // connection meant ten sign-ins per quarter hour for everybody, and staff
+  // arriving together locked each other out by succeeding. Sizing it per
+  // minute leaves it doing the one thing it is good for — bounding how fast
+  // one address can make the server hash passwords — without standing in for
+  // a control that already exists. See issue #36.
+  app.post('/auth/login', limiter(config.LOGIN_REQUESTS_PER_MINUTE, 60_000), async (req, res) => {
     const parsed = credentialsSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: 'Email and password are required' });
@@ -241,6 +251,19 @@ function contextOf(request: Request): RequestContext {
 
 function sendAuthError(res: Response, err: unknown) {
   if (err instanceof AuthError) {
+    // Retry-After whenever the error knows when it lifts, so a refused client
+    // can say how long rather than guessing. Duplicated in the body because a
+    // browser only sees the header when CORS exposes it (app.ts does), and a
+    // client behind a misconfigured deployment should still be able to tell
+    // the user something true.
+    if (err.retryAfterSeconds !== undefined) {
+      res.set('Retry-After', String(err.retryAfterSeconds));
+      return res.status(err.status).json({
+        error: err.message,
+        code: err.code,
+        retryAfterSeconds: err.retryAfterSeconds,
+      });
+    }
     return res.status(err.status).json({ error: err.message, code: err.code });
   }
   console.error('[auth] unexpected error', err);

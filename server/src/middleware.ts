@@ -76,6 +76,36 @@ export function limiter(max: number, windowMs: number) {
     windowMs,
     standardHeaders: true,
     legacyHeaders: false,
-    message: { error: 'Rate limit exceeded, try again later' },
+    /**
+     * One 429 shape for every limiter, with Retry-After always set.
+     *
+     * The default handler sends the `message` body and leaves the client to
+     * guess when to come back. That guess is what produced issue #36's worst
+     * symptom: the browser had no idea it had been refused for a reason it
+     * could wait out, so it rendered a page with no data in it and said
+     * nothing. A chart missing its allergies with no error on screen is a
+     * clinical hazard, not a networking inconvenience.
+     *
+     * `code` lets the client distinguish this from any other 4xx without
+     * matching on prose, and `retryAfterSeconds` duplicates the header in the
+     * body because fetch() in a browser cannot read Retry-After on an opaque
+     * or CORS-restricted response unless the server exposes it — which is why
+     * it is also in Access-Control-Expose-Headers below.
+     */
+    handler: (req, res) => {
+      const resetAt = (req as Request & { rateLimit?: { resetTime?: Date } }).rateLimit?.resetTime;
+      const retryAfterSeconds = resetAt
+        ? Math.max(1, Math.ceil((resetAt.getTime() - Date.now()) / 1000))
+        : Math.ceil(windowMs / 1000);
+
+      res
+        .status(429)
+        .set('Retry-After', String(retryAfterSeconds))
+        .json({
+          error: 'Too many requests. Please wait a moment and try again.',
+          code: 'rate_limited',
+          retryAfterSeconds,
+        });
+    },
   });
 }
