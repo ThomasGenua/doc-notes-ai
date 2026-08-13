@@ -144,7 +144,13 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
   }).length;
 
   const handleSaveNote = async (labId: string) => {
-    await supabase.from('lab_results').update({ physician_notes: noteText }).eq('id', labId);
+    const { error } = await supabase.from('lab_results').update({ physician_notes: noteText }).eq('id', labId);
+    if (error) {
+      // The editor stays open and the text stays on screen, so the note is not
+      // lost along with the confirmation that it was saved.
+      toast.error('Note not saved', { description: error.message });
+      return;
+    }
     toast.success('Note saved');
     setEditingNote(null);
     setNoteText('');

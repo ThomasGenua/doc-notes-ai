@@ -263,8 +263,12 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
     });
 
     // If there was an allergy warning, create a clinical alert
+    // This row IS the record that a prescriber was warned about a drug-allergy
+    // interaction and prescribed anyway. The prescription's own insert is
+    // checked; this one was not, so the drug could reach the patient while the
+    // evidence that the risk was acknowledged silently failed to exist.
     if (allergyWarning && formData.patientId) {
-      await supabase.from('clinical_alerts').insert({
+      const { error: alertError } = await supabase.from('clinical_alerts').insert({
         physician_id: user.id,
         patient_id: formData.patientId,
         patient_name: formData.patientName.trim(),
@@ -273,6 +277,17 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
         title: 'Drug-Allergy Interaction Acknowledged',
         description: `${formData.medicationName} prescribed despite allergy. Physician acknowledged risk.`,
       });
+
+      if (alertError) {
+        // Not fatal to the prescription, which is already written — but the
+        // clinician has to know, because the chart now shows the drug without
+        // the record of why it was given anyway.
+        toast({
+          title: 'Allergy override not recorded',
+          description: 'The prescription was saved, but the record of the acknowledged allergy risk was not. Document it in the note.',
+          variant: 'destructive',
+        });
+      }
     }
 
     // Log each safety finding to cds_rule_fires (override audit trail)
@@ -290,7 +305,16 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
         dismissed_by: f.severity === 'critical' ? user.id : null,
         dismissed_at: f.severity === 'critical' ? new Date().toISOString() : null,
       }));
-      await supabase.from('cds_rule_fires').insert(fires);
+      // Same reasoning: this is the audit trail for prescribing alerts that
+      // fired and were overridden.
+      const { error: firesError } = await supabase.from('cds_rule_fires').insert(fires);
+      if (firesError) {
+        toast({
+          title: 'Prescribing alerts not recorded',
+          description: 'The prescription was saved, but the record of which safety alerts fired was not.',
+          variant: 'destructive',
+        });
+      }
     }
 
 

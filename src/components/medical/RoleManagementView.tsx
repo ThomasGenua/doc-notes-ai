@@ -71,12 +71,25 @@ export function RoleManagementView() {
 
   const togglePermission = async (role: string, permission: string) => {
     const existing = permissions.find(p => p.role === role && p.permission === permission);
+    // Both branches reported success unconditionally while updating local state
+    // optimistically, so a failed write left the screen showing a permission as
+    // granted or revoked while the database disagreed. For an access control
+    // that is the worst direction to be wrong in: someone believes they removed
+    // access and it is still there.
     if (existing) {
-      await supabase.from("role_permissions").delete().eq("id", existing.id);
+      const { error } = await supabase.from("role_permissions").delete().eq("id", existing.id);
+      if (error) {
+        toast({ title: "Permission not changed", description: error.message, variant: "destructive" });
+        return;
+      }
       setPermissions(prev => prev.filter(p => p.id !== existing.id));
     } else {
-      const { data } = await supabase.from("role_permissions").insert({ role, permission }).select().single();
-      if (data) setPermissions(prev => [...prev, data as RolePermission]);
+      const { data, error } = await supabase.from("role_permissions").insert({ role, permission }).select().single();
+      if (error || !data) {
+        toast({ title: "Permission not changed", description: error?.message, variant: "destructive" });
+        return;
+      }
+      setPermissions(prev => [...prev, data as RolePermission]);
     }
     toast({ title: "Permission updated" });
   };
@@ -85,7 +98,11 @@ export function RoleManagementView() {
     permissions.some(p => p.role === role && p.permission === permission);
 
   const removeRole = async (id: string) => {
-    await supabase.from("user_roles").delete().eq("id", id);
+    const { error } = await supabase.from("user_roles").delete().eq("id", id);
+    if (error) {
+      toast({ title: "Role not removed", description: error.message, variant: "destructive" });
+      return;
+    }
     setUserRoles(prev => prev.filter(r => r.id !== id));
     toast({ title: "Role removed" });
   };

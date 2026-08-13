@@ -156,17 +156,39 @@ export function MedicationReconciliationView() {
       .filter(item => item.action === 'continue' || item.action === 'add')
       .map(item => item.medication);
 
-    await supabase
+    // The med list itself. Unchecked, a failure here left the clinician
+    // believing the reconciliation was applied while the chart still carried
+    // the old medications — including any the reconciliation was meant to stop.
+    const { error: listError } = await supabase
       .from('patients')
       .update({ current_medications: finalMeds })
       .eq('id', selectedPatient.id);
 
-    await supabase.from('medication_reconciliations').insert({
+    if (listError) {
+      toast({
+        title: 'Medication list not updated',
+        description: `${listError.message} — the chart still shows the previous medications.`,
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    const { error: snapshotError } = await supabase.from('medication_reconciliations').insert({
       physician_id: user.id,
       patient_id: selectedPatient.id,
       reconciled_by: user.id,
       snapshot: reconciliation as any,
     });
+
+    if (snapshotError) {
+      // The list is already updated, so this is a record-keeping failure rather
+      // than a clinical one — said plainly rather than folded into success.
+      toast({
+        title: 'Reconciliation saved, but not recorded',
+        description: 'The medication list was updated; the reconciliation snapshot was not stored.',
+        variant: 'destructive',
+      });
+    }
 
     toast({
       title: 'Reconciliation Saved',
