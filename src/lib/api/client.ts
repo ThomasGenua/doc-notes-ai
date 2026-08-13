@@ -166,6 +166,52 @@ export async function restoreSession(): Promise<Session | null> {
 
 // --- transport ---------------------------------------------------------------
 
+/**
+ * Fires whenever the server refuses a request for rate limiting.
+ *
+ * This exists because of how a 429 fails on this app rather than because of the
+ * status code itself. Almost every call site destructures `{ data }` and
+ * ignores `error` — `const { count } = await supabase.from('patients')...` —
+ * so a refused request renders as an empty list, a zero tile, a chart with no
+ * medications on it. Nothing on screen says the data is missing rather than
+ * absent, which in a clinical record is the difference between "this patient
+ * has no allergies" and "we could not ask".
+ *
+ * Fixing every call site is not the answer: there are hundreds, and the next
+ * one written would have the same hole. One signal, surfaced once, prominently.
+ */
+type RateLimitListener = (info: { retryAfterSeconds: number; path: string }) => void;
+const rateLimitListeners = new Set<RateLimitListener>();
+
+/** Returns an unsubscribe function, so a React effect can clean up. */
+export function onRateLimited(listener: RateLimitListener): () => void {
+  rateLimitListeners.add(listener);
+  return () => rateLimitListeners.delete(listener);
+}
+
+function announceRateLimit(response: Response, body: unknown, path: string): void {
+  // The header is authoritative; the body duplicates it because a browser can
+  // only read Retry-After when the server exposes it via CORS, and a
+  // misconfigured deployment should still be able to say *something*.
+  const header = Number(response.headers.get('Retry-After'));
+  const fromBody = Number((body as { retryAfterSeconds?: number } | null)?.retryAfterSeconds);
+  const retryAfterSeconds =
+    Number.isFinite(header) && header > 0
+      ? header
+      : Number.isFinite(fromBody) && fromBody > 0
+        ? fromBody
+        : 60;
+
+  for (const listener of rateLimitListeners) {
+    try {
+      listener({ retryAfterSeconds, path });
+    } catch {
+      // A broken listener must not turn a rate limit into an unhandled
+      // rejection inside whatever request happened to trip it.
+    }
+  }
+}
+
 async function request<T>(
   path: string,
   init: RequestInit = {},
@@ -201,6 +247,10 @@ async function request<T>(
     const body = await response.json().catch(() => null);
 
     if (!response.ok) {
+      // Announced before returning, so the notice appears even though the
+      // caller is about to discard this error — which almost all of them do.
+      if (response.status === 429) announceRateLimit(response, body, path);
+
       return {
         data: null,
         error: {

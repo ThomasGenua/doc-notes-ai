@@ -59,6 +59,11 @@ export function buildApp(): Express {
     cors({
       origin: config.CORS_ORIGINS,
       credentials: true,
+      // Without this the browser hides Retry-After from fetch() on a
+      // cross-origin response, so the client cannot tell the user how long to
+      // wait — see the 429 handler in middleware.ts. The RateLimit-* headers
+      // are exposed for the same reason.
+      exposedHeaders: ['Retry-After', 'RateLimit-Limit', 'RateLimit-Remaining', 'RateLimit-Reset'],
     }),
   );
 

@@ -46,6 +46,35 @@ const schema = z.object({
    * number, now visible and adjustable. See issue #36.
    */
   RATE_LIMIT_MAX_PER_MINUTE: z.coerce.number().int().positive().default(300),
+
+  /**
+   * Requests per minute per IP allowed on /auth/login before the cheap
+   * in-memory limiter refuses.
+   *
+   * Not the brute-force defence — login() counts failures per account and per
+   * source address from login_attempts, and that is what stops guessing. This
+   * only bounds how fast one address can make the server hash passwords, so it
+   * is sized for a busy clinic rather than for one person.
+   *
+   * It replaces a limit of 10 requests per 15 minutes, which on a single clinic
+   * connection meant ten sign-ins per quarter hour for the whole practice. See
+   * issue #36.
+   */
+  LOGIN_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(60),
+
+  /**
+   * Failed sign-ins from one address, within the lockout window, before that
+   * address is refused.
+   *
+   * Catches credential spraying, which the per-account lockout cannot see: the
+   * attacker never gives any single email enough failures to trip it.
+   *
+   * Configurable because the right number depends on how many people share the
+   * connection, which is the whole lesson of issue #36. 100 failures in fifteen
+   * minutes is an incident for a small practice and unremarkable for a large
+   * one, and only the operator knows which they are.
+   */
+  LOGIN_IP_FAILURE_THRESHOLD: z.coerce.number().int().positive().default(100),
   PORT: z.coerce.number().int().positive().default(8080),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 });
