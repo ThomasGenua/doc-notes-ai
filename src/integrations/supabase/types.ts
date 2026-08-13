@@ -2191,6 +2191,7 @@ export type Database = {
           objective: string | null
           physician_id: string
           plan: string | null
+          sections: Json | null
           subjective: string | null
           template_type: string
           updated_at: string
@@ -2204,6 +2205,7 @@ export type Database = {
           objective?: string | null
           physician_id: string
           plan?: string | null
+          sections?: Json | null
           subjective?: string | null
           template_type?: string
           updated_at?: string
@@ -2217,6 +2219,7 @@ export type Database = {
           objective?: string | null
           physician_id?: string
           plan?: string | null
+          sections?: Json | null
           subjective?: string | null
           template_type?: string
           updated_at?: string
@@ -2553,15 +2556,19 @@ export type Database = {
           chief_complaint: string | null
           created_at: string
           diagnosis: string | null
+          encounter_language: string | null
           follow_up_date: string | null
           id: string
           notes: string | null
+          note_language: string | null
           patient_id: string | null
           patient_name: string
           physician_id: string
           regenerated_at: string | null
           rejection_reason: string | null
+          sections: Json | null
           status: string
+          template_name: string | null
           transcript: string | null
           transcript_turns: Json | null
           treatment_plan: string | null
@@ -2573,15 +2580,19 @@ export type Database = {
           chief_complaint?: string | null
           created_at?: string
           diagnosis?: string | null
+          encounter_language?: string | null
           follow_up_date?: string | null
           id?: string
           notes?: string | null
+          note_language?: string | null
           patient_id?: string | null
           patient_name: string
           physician_id: string
           regenerated_at?: string | null
           rejection_reason?: string | null
+          sections?: Json | null
           status?: string
+          template_name?: string | null
           transcript?: string | null
           transcript_turns?: Json | null
           treatment_plan?: string | null
@@ -2593,15 +2604,19 @@ export type Database = {
           chief_complaint?: string | null
           created_at?: string
           diagnosis?: string | null
+          encounter_language?: string | null
           follow_up_date?: string | null
           id?: string
           notes?: string | null
+          note_language?: string | null
           patient_id?: string | null
           patient_name?: string
           physician_id?: string
           regenerated_at?: string | null
           rejection_reason?: string | null
+          sections?: Json | null
           status?: string
+          template_name?: string | null
           transcript?: string | null
           transcript_turns?: Json | null
           treatment_plan?: string | null
@@ -3722,6 +3737,7 @@ export type Database = {
       }
       referrals: {
         Row: {
+          acknowledged_at: string | null
           created_at: string
           icd_code: string | null
           id: string
@@ -3732,7 +3748,11 @@ export type Database = {
           physician_id: string
           reason: string
           referring_provider: string | null
+          report_document_id: string | null
+          report_received_at: string | null
+          report_summary: string | null
           scheduled_date: string | null
+          sent_at: string | null
           specialist_name: string
           specialty: string
           status: string | null
@@ -3740,6 +3760,7 @@ export type Database = {
           urgency: string | null
         }
         Insert: {
+          acknowledged_at?: string | null
           created_at?: string
           icd_code?: string | null
           id?: string
@@ -3750,7 +3771,11 @@ export type Database = {
           physician_id: string
           reason: string
           referring_provider?: string | null
+          report_document_id?: string | null
+          report_received_at?: string | null
+          report_summary?: string | null
           scheduled_date?: string | null
+          sent_at?: string | null
           specialist_name: string
           specialty: string
           status?: string | null
@@ -3758,6 +3783,7 @@ export type Database = {
           urgency?: string | null
         }
         Update: {
+          acknowledged_at?: string | null
           created_at?: string
           icd_code?: string | null
           id?: string
@@ -3768,14 +3794,26 @@ export type Database = {
           physician_id?: string
           reason?: string
           referring_provider?: string | null
+          report_document_id?: string | null
+          report_received_at?: string | null
+          report_summary?: string | null
           scheduled_date?: string | null
+          sent_at?: string | null
           specialist_name?: string
           specialty?: string
           status?: string | null
           updated_at?: string
           urgency?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "referrals_report_document_id_fkey"
+            columns: ["report_document_id"]
+            isOneToOne: false
+            referencedRelation: "patient_documents"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       role_permissions: {
         Row: {

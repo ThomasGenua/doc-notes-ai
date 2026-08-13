@@ -76,7 +76,7 @@ export function TemplateManagementView() {
         assessment: t.assessment || undefined,
         plan: t.plan || undefined,
         isDefault: t.is_default,
-        sections: parseSections((t as { sections?: unknown }).sections) ?? undefined,
+        sections: parseSections(t.sections) ?? undefined,
         createdAt: new Date(t.created_at),
         updatedAt: new Date(t.updated_at),
       })));

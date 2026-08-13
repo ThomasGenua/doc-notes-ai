@@ -138,6 +138,13 @@ describe('the case set itself', () => {
       'negation',
       'measurements',
       'chart-context',
+      'allergy-safety',
+      'medication-discontinued',
+      'declined-intervention',
+      'pain-scale',
+      'family-history-vs-personal',
+      'code-status',
+      'results-pending',
     ]);
   });
 });
