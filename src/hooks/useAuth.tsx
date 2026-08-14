@@ -7,6 +7,7 @@ import { useState, useEffect, createContext, useContext, ReactNode } from 'react
 import type { Session, SessionUser } from '@/lib/api/client';
 import { supabase } from '@/integrations/supabase/client';
 import { clearPhiBrowserStorage } from '@/lib/phiStorage';
+import { clearServiceWorkerCaches } from '@/lib/serviceWorker';
 import { DEMO_USER } from '@/hooks/useDemoMode';
 
 const isDemoModeActive = () => {
@@ -105,6 +106,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Deliberately partial: `clearPhiBrowserStorage` purges only the stores
     // that have a copy elsewhere. See src/lib/phiStorage.ts.
     clearPhiBrowserStorage();
+    // CacheStorage too. The service worker only ever stores build assets and
+    // the empty shell, so this should be a no-op — but a cache that survives
+    // sign-out on a shared workstation is not something to leave resting on
+    // "should".
+    clearServiceWorkerCaches();
 
     try {
       await supabase.auth.signOut();

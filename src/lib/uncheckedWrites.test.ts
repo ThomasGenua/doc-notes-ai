@@ -23,6 +23,10 @@ import { readFileSync, globSync } from 'node:fs';
  *   * MedicationReconciliationView wrote the reconciled medication list
  *     unchecked, so a failure left the old medications on the chart.
  *   * LabFormView, LabResultsView, ReferralTrackingView.
+ *   * TemplateManagementView saved, deleted and re-defaulted templates without
+ *     checking any of the four. A failed save reported "Template created" and
+ *     the clinician found the template — and the AI sections they had just
+ *     built — missing on their next visit, with nothing saying why.
  *
  * This test holds the line at the rest. The allowlist below is the inventory of
  * sites not yet fixed, exactly as src/lib/phiStorage.ts inventories browser
@@ -60,7 +64,6 @@ const KNOWN_UNCHECKED: Readonly<Record<string, number>> = {
   'components/medical/RecallManagementView.tsx': 2,
   'components/medical/RiskStratificationView.tsx': 1,
   'components/medical/TelehealthView.tsx': 1,
-  'components/medical/TemplateManagementView.tsx': 4,
   'components/medical/WaitlistView.tsx': 1,
   'components/portal/PatientIntakeForms.tsx': 1,
 };

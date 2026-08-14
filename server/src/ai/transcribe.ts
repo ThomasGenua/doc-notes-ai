@@ -1,6 +1,7 @@
 import express, { Router, type Express } from 'express';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor, type Actor } from '../db.js';
+import { readLanguage } from './language.js';
 
 /**
  * Speech-to-text for dictation and re-transcription.
@@ -159,6 +160,17 @@ export function transcribeRoutes(app: Express): void {
       const patientId =
         typeof rawPatientId === 'string' && UUID.test(rawPatientId) ? rawPatientId : null;
 
+      // The spoken language, when the clinician has said what it is. Absent is
+      // the default and stays the default — the model detects it, which is
+      // what happened before. A wrong hint is worse than none, because it makes
+      // the model transcribe confidently into the wrong language instead of
+      // working it out from the audio, so an unrecognised code is refused
+      // rather than dropped.
+      const { code: language, error: languageError } = readLanguage(form.get('language'));
+      if (languageError) {
+        return void response.status(400).json({ error: languageError });
+      }
+
       // Read before the disclosure is written, so the disclosure can record
       // that the chart terms went out with the audio. Failure here is not fatal
       // — transcription without biasing is the previous behaviour, not a broken
@@ -201,6 +213,7 @@ export function transcribeRoutes(app: Express): void {
       upstream.append('model', MODEL);
       upstream.append('file', file, file.name || 'recording.wav');
       if (bias) upstream.append('prompt', bias);
+      if (language) upstream.append('language', language);
 
       const res = await fetch(TRANSCRIBE_URL, {
         method: 'POST',

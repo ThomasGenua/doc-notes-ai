@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
-import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare, Users, AudioLines } from "lucide-react";
+import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare, Users, AudioLines, Sparkles } from "lucide-react";
 import { SoapDiffDialog } from "./SoapDiffDialog";
+import { NoteRefineDialog } from "./NoteRefineDialog";
 import { TranscriptTurns } from "./TranscriptTurns";
 import { extractSoapNote, formatDuration, normalizeTurns, turnsToPrompt } from "@/lib/scribe";
 import type { TranscriptTurn } from "@/types/medical";
@@ -123,6 +124,7 @@ export function NoteDetailView({
   const [rejectDraft, setRejectDraft] = useState("");
   const [previousSoap, setPreviousSoap] = useState<string | null>(null);
   const [showDiffDialog, setShowDiffDialog] = useState(false);
+  const [showRefineDialog, setShowRefineDialog] = useState(false);
   const [turns, setTurns] = useState<TranscriptTurn[]>([]);
   const [diarizing, setDiarizing] = useState(false);
   const [showTurns, setShowTurns] = useState(false);
@@ -493,6 +495,12 @@ ${formData.notes}`
           patientName: formData.patientName,
           chiefComplaint: formData.chiefComplaint,
           patientId: note?.patientId ?? null,
+          // Regenerate in the shape and language the note was written in.
+          // Without these a note built from a physiotherapy template comes back
+          // as SOAP in English, and the diff reads as though the whole note was
+          // rewritten when only the structure was thrown away.
+          sections: note?.sections?.map((section) => ({ heading: section.heading })),
+          noteLanguage: note?.noteLanguage ?? null,
         },
       });
       if (error) throw error;
@@ -855,6 +863,20 @@ ${formData.notes}`
                   {regenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
                   Regenerate SOAP
                 </Button>
+                {/* Regenerate throws the note away and writes a new one from
+                    the transcript. Revise keeps it and changes what you ask
+                    for — which is the difference between "that came out wrong"
+                    and "that is nearly right". */}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowRefineDialog(true)}
+                  disabled={!formData.notes.trim()}
+                  className="gap-2"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  Revise
+                </Button>
               </div>
             </div>
 
@@ -971,6 +993,23 @@ ${formData.notes}`
               </div>
             </DialogContent>
           </Dialog>
+
+          <NoteRefineDialog
+            open={showRefineDialog}
+            onOpenChange={setShowRefineDialog}
+            note={formData.notes}
+            transcript={formData.transcript}
+            sections={note?.sections?.map((s) => ({ heading: s.heading }))}
+            noteLanguage={note?.noteLanguage ?? null}
+            patientId={note?.patientId ?? null}
+            onApply={(revised) => {
+              // Held in the form, not written. The clinician still has to save,
+              // which keeps a revision on the same footing as anything else
+              // they type into the note.
+              setPreviousSoap(formData.notes);
+              setFormData((prev) => ({ ...prev, notes: revised }));
+            }}
+          />
 
           <SoapDiffDialog
             open={showDiffDialog}

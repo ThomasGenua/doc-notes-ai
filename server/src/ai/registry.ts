@@ -9,6 +9,9 @@
  * audit row names them. Functions that genuinely have no patient in scope
  * return null and are logged with a null patient rather than not logged.
  */
+import { SOAP_SECTIONS, readSections, sectionsToPrompt } from './sections.js';
+import { languageSpec, validateLanguageBody } from './language.js';
+
 /** A gateway "content" value: plain text, or vision blocks for image input. */
 export type MessageContent =
   | string
@@ -34,10 +37,34 @@ export interface AiFunctionSpec {
   json?: boolean;
   /** Use a tool call rather than free-text/JSON-object output. */
   tool?: { name: string; description: string; parameters: Record<string, any> };
+  /**
+   * Rejects a malformed body before anything is sent, returning the reason.
+   *
+   * Exists so a bad note template fails loudly. Falling back to the default
+   * shape would return a valid-looking SOAP note to a clinician who selected a
+   * different template, and nothing in the result would say so.
+   */
+  validate?: (body: Record<string, any>) => string | null;
 }
 
 const FLASH = 'google/gemini-2.5-flash';
 const PRO = 'google/gemini-2.5-pro';
+
+/**
+ * The section list a note-generating request asked for, or the SOAP default.
+ *
+ * Callers that send nothing get exactly the shape the prompt used to hardcode,
+ * so a client that has not been updated behaves as it always did.
+ */
+function sectionSpec(body: Record<string, any>): string {
+  const { sections } = readSections(body.sections);
+  return sectionsToPrompt(sections ?? SOAP_SECTIONS);
+}
+
+/** Shared by every spec that accepts a template and an output language. */
+function validateNoteBody(body: Record<string, any>): string | null {
+  return readSections(body.sections).error ?? validateLanguageBody(body);
+}
 
 export const AI_FUNCTIONS: Record<string, AiFunctionSpec> = {
   'medical-chat': {
@@ -58,21 +85,32 @@ Your responses are clinical decision support only. The treating physician is res
     patientIdFrom: (b) => b.patientContext?.id ?? null,
   },
 
+  /**
+   * The section structure is no longer fixed here.
+   *
+   * It used to name SUBJECTIVE/OBJECTIVE/ASSESSMENT/PLAN in the system prompt,
+   * which meant a physiotherapist, a psychiatrist and a surgeon all received
+   * the same four headings whatever note template they had chosen — the
+   * templates only pre-filled the editor and the scribe never saw them. The
+   * shape now comes from the request, defaulting to the same SOAP wording, and
+   * the client splits the answer on the headings it asked for.
+   */
   'voice-to-note': {
     model: FLASH,
-    systemPrompt: `You are a medical transcription AI. Convert the physician's encounter transcript into a structured SOAP note with SUBJECTIVE, OBJECTIVE, ASSESSMENT and PLAN sections.
+    systemPrompt: `You are a medical transcription AI. Convert the physician's encounter transcript into a structured clinical note using the section structure given in the user message.
 
 - Extract all clinically relevant information from the transcript
 - Use standard medical abbreviations
-- Where information for a section is absent, write "Not documented" rather than inventing it
+- Never invent findings, vitals or diagnoses that are not stated or clearly implied
 - Include pertinent positives and negatives
-- Add ICD-10 codes in ASSESSMENT where you are confident of them`,
+- Add ICD-10 codes only where you are confident of them, and only in a section about impression or diagnosis`,
+    validate: validateNoteBody,
     buildUserMessage: (b) => {
       const ctx = b.patientContext;
       const header = ctx
         ? `Patient Context:\n- Name: ${ctx.name ?? 'Unknown'}\n- Age: ${ctx.age ?? 'Unknown'}\n- Known Allergies: ${ctx.allergies?.join(', ') || 'None documented'}\n- Current Medications: ${ctx.medications?.join(', ') || 'None documented'}\n- Active Problems: ${ctx.problems?.join(', ') || 'None documented'}\n\n`
         : '';
-      return `${header}Convert the following transcript into a SOAP note:\n\n${b.transcript}`;
+      return `${header}${sectionSpec(b)}${languageSpec(b)}\n\nTranscript:\n\n${b.transcript}`;
     },
     patientIdFrom: (b) => b.patientContext?.id ?? null,
   },
@@ -265,15 +303,56 @@ Return ONLY a JSON object: { "answer": "markdown with inline [1][2] citations", 
 
   'regenerate-soap-from-transcript': {
     model: FLASH,
-    systemPrompt: `You are a clinical documentation assistant. Convert the provided visit transcript into a structured SOAP note.
-Use these sections in order, each on its own line prefixed with the header:
-Subjective:
-Objective:
-Assessment:
-Plan:
+    systemPrompt: `You are a clinical documentation assistant. Convert the provided visit transcript into a structured clinical note, using the section structure given in the user message.
 Keep language clinical, concise, and faithful to the transcript. Do NOT invent findings, vitals, or diagnoses that are not stated or clearly implied.`,
+    validate: validateNoteBody,
     buildUserMessage: (b) =>
-      `Patient: ${b.patientName || 'Unknown'}\nChief Complaint: ${b.chiefComplaint || 'Not specified'}\n\nTranscript:\n${b.transcript}`,
+      `Patient: ${b.patientName || 'Unknown'}\nChief Complaint: ${b.chiefComplaint || 'Not specified'}\n\n` +
+      `${sectionSpec(b)}${languageSpec(b)}\n\nTranscript:\n${b.transcript}`,
+    patientIdFrom: (b) => b.patientId ?? null,
+  },
+
+  /**
+   * Revise a finished note against a free-text instruction.
+   *
+   * The gap this fills: you could regenerate a note from scratch, but you could
+   * not steer it. "Shorten the history", "put the differential in the
+   * impression", "add return precautions" all meant re-recording or editing by
+   * hand.
+   *
+   * Two things keep this from becoming a way to write fiction into a chart.
+   * The transcript is sent alongside the note, so the model is asked to revise
+   * against the source rather than against itself — otherwise each round drifts
+   * further from what was said. And the result is never applied silently: the
+   * client shows a diff and the clinician approves it, which is also why the
+   * whole note comes back rather than a patch.
+   */
+  'refine-note': {
+    model: FLASH,
+    systemPrompt: `You are a clinical documentation assistant. You are given a clinical note, the transcript it was written from, and an instruction from the clinician. Return the complete revised note.
+
+Rules:
+- Apply the instruction. Change nothing the instruction does not ask you to change.
+- Every clinical statement must be supported by the transcript or already present in the note. If the instruction asks for something the source does not support, leave it out and add a final line starting "NOT APPLIED:" saying what you could not do and why.
+- Keep the note's existing section headings and their order unless the instruction asks otherwise.
+- Return the note itself. No preamble, no explanation, no code fences.`,
+    validate: (b) => {
+      if (typeof b.instruction !== 'string' || !b.instruction.trim()) {
+        return 'an instruction is required';
+      }
+      if (b.instruction.length > 1000) return 'instruction is too long';
+      if (typeof b.note !== 'string' || !b.note.trim()) return 'a note is required';
+      return validateNoteBody(b);
+    },
+    buildUserMessage: (b) => {
+      const transcript = typeof b.transcript === 'string' && b.transcript.trim()
+        ? `Transcript the note was written from:\n${b.transcript}\n\n`
+        : 'No transcript is available. Revise only within what the note already states.\n\n';
+      return (
+        `${transcript}Current note:\n${b.note}\n\n` +
+        `Instruction:\n${b.instruction}${languageSpec(b)}`
+      );
+    },
     patientIdFrom: (b) => b.patientId ?? null,
   },
 

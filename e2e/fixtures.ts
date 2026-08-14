@@ -19,7 +19,10 @@ export type Who = keyof typeof PHYSICIANS;
 
 export const PATIENTS = {
   alice: [
+    // Carries a documented Penicillin allergy — the gate
+    // e2e/prescribing-safety.spec.ts exercises.
     { first: 'Margaret', last: 'Adeyemi' },
+    // No allergies. The same spec's control case: the gate must stay quiet.
     { first: 'Desmond', last: 'Fairweather' },
   ],
   bob: [{ first: 'Priya', last: 'Ramanathan' }],

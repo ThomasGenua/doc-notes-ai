@@ -33,6 +33,16 @@ export function aiRoutes(app: Express): void {
 
       const body = (request.body ?? {}) as Record<string, any>;
       const spec = resolveSpec(name, body);
+
+      // Rejected before the disclosure is recorded, because nothing has been
+      // disclosed: a body this malformed never reaches the gateway. Falling
+      // back to a default shape instead would hand back a plausible note that
+      // silently ignored the template or language the clinician chose.
+      const invalid = spec.validate?.(body);
+      if (invalid) {
+        return void response.status(400).json({ error: invalid });
+      }
+
       const userMessage = spec.buildUserMessage(body);
 
       if (isEmptyContent(userMessage)) {

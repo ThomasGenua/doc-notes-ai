@@ -1,6 +1,10 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+// One diff implementation, shared with the refinement flow. Two renderings of
+// "what changed in this note" would be worse than one: a clinician approving a
+// change needs the same reading every time, whatever produced the change.
+import { diffLines, diffStat } from "@/lib/diff";
 
 interface SoapDiffDialogProps {
   open: boolean;
@@ -11,43 +15,9 @@ interface SoapDiffDialogProps {
   onRevert: () => void;
 }
 
-type DiffOp = { type: "same" | "add" | "del"; text: string };
-
-// Simple LCS-based line diff
-function diffLines(a: string, b: string): DiffOp[] {
-  const aLines = a.split("\n");
-  const bLines = b.split("\n");
-  const m = aLines.length;
-  const n = bLines.length;
-  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
-  for (let i = m - 1; i >= 0; i--) {
-    for (let j = n - 1; j >= 0; j--) {
-      dp[i][j] = aLines[i] === bLines[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-    }
-  }
-  const ops: DiffOp[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < m && j < n) {
-    if (aLines[i] === bLines[j]) {
-      ops.push({ type: "same", text: aLines[i] });
-      i++;
-      j++;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-      ops.push({ type: "del", text: aLines[i++] });
-    } else {
-      ops.push({ type: "add", text: bLines[j++] });
-    }
-  }
-  while (i < m) ops.push({ type: "del", text: aLines[i++] });
-  while (j < n) ops.push({ type: "add", text: bLines[j++] });
-  return ops;
-}
-
 export function SoapDiffDialog({ open, onOpenChange, previous, next, onKeepNew, onRevert }: SoapDiffDialogProps) {
   const ops = diffLines(previous || "", next || "");
-  const added = ops.filter((o) => o.type === "add").length;
-  const removed = ops.filter((o) => o.type === "del").length;
+  const { added, removed } = diffStat(ops);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

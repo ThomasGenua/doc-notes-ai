@@ -1,3 +1,7 @@
+import type { TemplateSection } from '@/lib/noteTemplate';
+
+export type { TemplateSection };
+
 export interface PatientContext {
   id: string;
   name: string;
@@ -58,6 +62,14 @@ export interface PatientNote {
   audioDurationSeconds?: number;
   rejectionReason?: string;
   regeneratedAt?: Date;
+  /** Section text in template order, for a note generated from a non-SOAP template. */
+  sections?: Array<{ heading: string; text: string }>;
+  /** Name of the template used, kept for provenance rather than as a live link. */
+  templateName?: string;
+  /** Language spoken, when the clinician declared it. Undefined means the model detected it. */
+  encounterLanguage?: string;
+  /** Language the note is written in, which need not match the language spoken. */
+  noteLanguage?: string;
 }
 
 export interface Patient {
@@ -125,6 +137,14 @@ export interface NoteTemplate {
   isDefault: boolean;
   createdAt: Date;
   updatedAt: Date;
+  /**
+   * Ordered headings that drive AI generation.
+   *
+   * Undefined means this is a fill-in template — the four fields above are
+   * boilerplate pasted into the editor, which is what every template was
+   * before. See src/lib/noteTemplate.ts.
+   */
+  sections?: TemplateSection[];
 }
 
 export interface LabResult {

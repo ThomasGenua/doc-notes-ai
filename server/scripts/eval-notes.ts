@@ -18,10 +18,13 @@
  * Two honest limits:
  *
  * The cases are synthetic. They were written against the failure modes that
- * matter — doses, laterality, negation, numbers, invented objective findings —
- * but a set of five short encounters is a smoke test, not a measurement of how
- * this performs on real consultations. Growing it from real (de-identified)
- * transcripts is the obvious next step and cannot be done from here.
+ * matter — doses, laterality, negation, numbers, invented objective findings,
+ * allergy safety, discontinued medications, declined interventions, pain-scale
+ * precision, family-history conflation, code status, and results reported
+ * before they exist — but a dozen short encounters is a smoke test, not a
+ * measurement of how this performs on real consultations. Growing it from real
+ * (de-identified) transcripts is the obvious next step and cannot be done from
+ * here.
  *
  * Scoring is substring matching, so it under-credits paraphrase. A falling
  * recall number is worth investigating; it is not proof the note got worse.

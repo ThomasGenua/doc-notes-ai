@@ -348,6 +348,7 @@ export async function transcribeAudio(
   file: Blob,
   filename: string,
   patientId?: string | null,
+  language?: string | null,
   retryOn401 = true,
 ): Promise<Result<{ text: string }>> {
   try {
@@ -356,6 +357,10 @@ export async function transcribeAudio(
     // Lets the disclosure record name the patient whose voice is leaving the
     // system, instead of logging every transcription against nobody.
     if (patientId) form.append('patientId', patientId);
+    // Omitted means "detect it", which stays the default. Sending a language
+    // the clinician did not choose is worse than sending none: the model then
+    // transcribes confidently into the wrong one instead of working it out.
+    if (language) form.append('language', language);
 
     const headers = new Headers();
     if (session) headers.set('Authorization', `Bearer ${session.access_token}`);
@@ -368,7 +373,7 @@ export async function transcribeAudio(
     });
 
     if (response.status === 401 && retryOn401) {
-      if (await refreshSession()) return transcribeAudio(file, filename, patientId, false);
+      if (await refreshSession()) return transcribeAudio(file, filename, patientId, language, false);
     }
 
     const body = await response.json().catch(() => null);
