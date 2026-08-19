@@ -161,6 +161,20 @@ jobs:
       - name: Check schema invariants
         run: npm run check:schema
 
+      # types.ts is generated from the applied schema, so a hand edit — or a
+      # migration landing without one — is a diff, and a diff here is a build
+      # failure rather than a runtime 500 three screens deep.
+      - name: Check generated types match the schema
+        run: npm run check:types
+
+      # The type checker cannot see through `(supabase as any)`, and dozens of
+      # call sites use it. This reads the syntax instead, so every table and
+      # column the frontend names is held against the schema that was just
+      # built. `practices.owner_id` — queried from four screens, never a real
+      # column — is the defect this exists to have caught.
+      - name: Check queries against the schema
+        run: npm run check:queries
+
       # The same suite the API server job runs, except the database-gated tests
       # no longer skip: cross-tenant RLS isolation and sharing, PHI disclosure
       # ordering against a stub gateway, GoTrue-compatible account creation.

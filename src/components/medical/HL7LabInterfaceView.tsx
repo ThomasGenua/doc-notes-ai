@@ -24,7 +24,11 @@ export function HL7LabInterfaceView() {
     const ackText = buildAck(validation);
     setAck({ result: validation, text: ackText });
     if (user) {
-      await supabase.from("hl7_message_log").insert({
+      // Checked. This write was refused for every user — the table had no
+      // entry in the server's authz registry — and because the error was
+      // discarded, the screen reported a parsed message and a generated ACK
+      // while no record of either was kept.
+      const { error: logError } = await supabase.from("hl7_message_log").insert({
         physician_id: user.id,
         message_id: validation.messageId || null,
         message_type: validation.messageType || null,
@@ -33,6 +37,11 @@ export function HL7LabInterfaceView() {
         ack_message: validation.issues.map(i => i.message).join("; ") || null,
         raw_excerpt: rawMessage.substring(0, 500),
       });
+      if (logError) {
+        toast.error("Message processed, but not logged", {
+          description: `The ACK trail for this message was not recorded: ${logError.message}`,
+        });
+      }
     }
     const result = parseHL7(rawMessage);
     if (!result || validation.ackCode === "AR") {

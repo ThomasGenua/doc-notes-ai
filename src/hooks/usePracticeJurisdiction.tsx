@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { currentPracticeId } from "@/lib/practice";
 import {
   DEFAULT_JURISDICTION,
   jurisdictionOf,
@@ -33,32 +34,55 @@ export function usePracticeJurisdiction(): {
   const [code, setCode] = useState<JurisdictionCode>(DEFAULT_JURISDICTION);
   const [loading, setLoading] = useState(true);
 
+  // Keyed on the id, not the user object: a provider that returns a fresh
+  // object per render would otherwise re-run this on every render.
+  const userId = user?.id ?? null;
+
   useEffect(() => {
-    if (!user) {
+    if (!userId) {
       setLoading(false);
       return;
     }
 
     let cancelled = false;
-    void supabase
-      .from("practices")
-      .select("country")
-      .eq("owner_id", user.id)
-      .limit(1)
-      .then(({ data }) => {
-        if (cancelled) return;
-        // No practice row yet, or the read failed: the default stands. It is
-        // the safer direction — the modules it withholds are the ones whose
-        // output leaves the building.
-        const row = data?.[0] as { country?: string } | undefined;
-        setCode(jurisdictionOf(row?.country).code);
+
+    void (async () => {
+      // Through practice_members, which is how the schema actually links a
+      // user to a practice. This used to filter `practices.owner_id`, a column
+      // that has never existed — so the read returned a 500 every time, the
+      // catch below turned it into the default, and no practice on any
+      // deployment has ever had a jurisdiction other than the default.
+      const practiceId = await currentPracticeId(userId);
+      if (cancelled) return;
+
+      if (!practiceId) {
+        setCode(DEFAULT_JURISDICTION);
         setLoading(false);
-      });
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from("practices")
+        .select("country")
+        .eq("id", practiceId)
+        .limit(1);
+      if (cancelled) return;
+
+      // The default still stands when the read fails — it is the safer
+      // direction, since the modules it withholds are the ones whose output
+      // leaves the building. But the failure is logged rather than discarded:
+      // silently defaulting forever is exactly how the broken query above
+      // survived unnoticed.
+      if (error) console.error("could not read the practice jurisdiction", error);
+
+      setCode(jurisdictionOf(data?.[0]?.country).code);
+      setLoading(false);
+    })();
 
     return () => {
       cancelled = true;
     };
-  }, [user]);
+  }, [userId]);
 
   return { code, jurisdiction: jurisdictionOf(code), loading };
 }

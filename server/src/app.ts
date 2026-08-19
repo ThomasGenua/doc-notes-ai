@@ -7,6 +7,7 @@ import { authRoutes } from './auth/routes.js';
 import { oauthRoutes } from './auth/oauth.js';
 import { twoFactorRoutes } from './auth/two-factor.js';
 import { dataRoutes } from './data/routes.js';
+import { rpcRoutes } from './data/rpc.js';
 import { storageRoutes } from './storage/routes.js';
 import { aiRoutes } from './ai/routes.js';
 import { transcribeRoutes } from './ai/transcribe.js';
@@ -151,6 +152,7 @@ export function buildApp(): Express {
   oauthRoutes(app);
   twoFactorRoutes(app);
   dataRoutes(app);
+  rpcRoutes(app);
   storageRoutes(app);
   aiRoutes(app);
   transcribeRoutes(app);
@@ -243,6 +245,10 @@ function pgStatus(code: string | undefined): number | undefined {
     case '23502': // not_null_violation
     case '23514': // check_violation
     case '22P02': // invalid_text_representation, e.g. a malformed uuid
+    // invalid_parameter_value — what the allowlisted database functions raise
+    // when they reject an argument (see create_practice). Without this a
+    // function validating its own input reported the refusal as a 500.
+    case '22023':
       return 400;
     default:
       return undefined;
@@ -261,5 +267,6 @@ const PG_MESSAGES: Record<string, string> = {
   '23503': 'That change references a record that does not exist',
   '23502': 'A required field is missing',
   '23514': 'That value is not allowed',
+  '22023': 'That value is not allowed',
   '22P02': 'Malformed value in request',
 };

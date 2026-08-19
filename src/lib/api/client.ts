@@ -807,9 +807,20 @@ export const api = {
     return [...activeChannels];
   },
 
-  /** RPC is unused by the frontend today; present so a call site fails loudly. */
-  rpc(name: string, args?: Row) {
-    return request(`/rpc/${name}`, { method: 'POST', body: JSON.stringify(args ?? {}) });
+  /**
+   * Calls one of the server's allowlisted database functions.
+   *
+   * Used where a write is several rows that must all happen or none — creating
+   * a practice and its owner membership is the case that forced it, because as
+   * two requests there is no transaction across them and a failure between
+   * leaves an orphan.
+   *
+   * The server exposes a fixed list (server/src/data/rpc.ts), not the schema's
+   * functions at large, so a name absent from that list is a 404 whether the
+   * function exists or not.
+   */
+  rpc<T = unknown>(name: string, args?: Row): Promise<Result<T>> {
+    return request<T>(`/rpc/${name}`, { method: 'POST', body: JSON.stringify(args ?? {}) });
   },
 
   functions: {

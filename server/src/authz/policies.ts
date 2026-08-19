@@ -275,6 +275,20 @@ const POLICIES: Record<string, TablePolicy> = {
     insert: ownedByPhysician,
   },
 
+  // The ACK trail for inbound HL7 messages. Append-only for the same reason
+  // audit_logs is: it records what arrived and what was answered.
+  //
+  // Absent from this registry until now, which meant every write from
+  // HL7LabInterfaceView was refused with "No such resource" — and that write
+  // did not check its error, so the screen reported a parsed message and
+  // generated an ACK while the log of it silently never existed. The database
+  // has had an RLS policy for this table the whole time; only the application
+  // layer had never heard of it.
+  hl7_message_log: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+  },
+
   // The record of every migration that recomputed audit_logs hashes. Read-only
   // to everyone signed in, and writable by nobody through this API: rows are
   // written by the migration that does the rewriting, so an insert or update
@@ -629,8 +643,11 @@ const POLICIES: Record<string, TablePolicy> = {
 
   // --- Practice / multi-tenant -------------------------------------------------
   practices: {
-    select: isPracticeMemberFor('id'),
-    insert: authenticatedOnly,
+    // Creator OR member, matching the RLS policy. The creator branch is what
+    // lets INSERT ... RETURNING see the row it just wrote, before the owner
+    // practice_members row exists — see migration 20260814093000.
+    select: or(ownedByColumn('created_by'), isPracticeMemberFor('id')),
+    insert: ownedByColumn('created_by'),
     update: isPracticeAdminFor('id'),
     delete: isPracticeOwner,
   },

@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { Building2, Plus, Users, UserPlus, Crown, Shield, User, Trash2, Settings } from 'lucide-react';
+import { DEFAULT_JURISDICTION, JURISDICTIONS, type JurisdictionCode } from '@/lib/jurisdiction';
 import { format } from 'date-fns';
 import { TableSkeleton } from "@/components/TableSkeleton";
 
@@ -42,6 +43,11 @@ export default function PracticeManagementView() {
   const [newPracticeAddress, setNewPracticeAddress] = useState('');
   const [newPracticePhone, setNewPracticePhone] = useState('');
   const [newPracticeEmail, setNewPracticeEmail] = useState('');
+  // Defaults to CA, matching DEFAULT_JURISDICTION and the product's stated
+  // position. This is the field the whole jurisdiction feature turns on — and
+  // until this change there was nowhere in the application to set it.
+  const [newPracticeCountry, setNewPracticeCountry] = useState<JurisdictionCode>(DEFAULT_JURISDICTION);
+  const [newPracticeSubdivision, setNewPracticeSubdivision] = useState('');
   const [newMemberEmail, setNewMemberEmail] = useState('');
   const [newMemberRole, setNewMemberRole] = useState('provider');
   const { toast } = useToast();
@@ -100,38 +106,27 @@ export default function PracticeManagementView() {
       return;
     }
 
-    // Create practice
-    const { data: practice, error: practiceError } = await supabase
-      .from('practices')
-      .insert({
-        name: newPracticeName,
-        address: newPracticeAddress || null,
-        phone: newPracticePhone || null,
-        email: newPracticeEmail || null,
-      })
-      .select()
-      .single();
+    // One call, one transaction. This used to be two requests — insert the
+    // practice, then insert the owner membership — and there is no transaction
+    // across two requests, so a failure between them left a practice nobody
+    // was a member of: unadministrable, and invisible to everyone but its
+    // creator. See supabase/migrations/20260814100000.
+    const { data: practice, error: practiceError } = await supabase.rpc<Practice>('create_practice', {
+      p_name: newPracticeName,
+      p_country: newPracticeCountry,
+      p_subdivision: newPracticeSubdivision || null,
+      p_address: newPracticeAddress || null,
+      p_phone: newPracticePhone || null,
+      p_email: newPracticeEmail || null,
+    });
 
-    if (practiceError) {
+    if (practiceError || !practice) {
       toast({
-        title: "Error",
-        description: "Failed to create practice",
+        title: "Could not create the practice",
+        description: practiceError?.message ?? "The server returned nothing.",
         variant: "destructive",
       });
       return;
-    }
-
-    // Add creator as owner
-    const { error: memberError } = await supabase
-      .from('practice_members')
-      .insert({
-        practice_id: practice.id,
-        user_id: user!.id,
-        role: 'owner',
-      });
-
-    if (memberError) {
-      console.error('Error adding owner:', memberError);
     }
 
     toast({
@@ -143,6 +138,8 @@ export default function PracticeManagementView() {
     setNewPracticeAddress('');
     setNewPracticePhone('');
     setNewPracticeEmail('');
+    setNewPracticeCountry(DEFAULT_JURISDICTION);
+    setNewPracticeSubdivision('');
     setIsCreating(false);
     fetchPractices();
   };
@@ -279,6 +276,35 @@ export default function PracticeManagementView() {
                     value={newPracticeEmail}
                     onChange={(e) => setNewPracticeEmail(e.target.value)}
                     placeholder="office@practice.com"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="country">Billing country</Label>
+                  <Select
+                    value={newPracticeCountry}
+                    onValueChange={(v) => setNewPracticeCountry(v as JurisdictionCode)}
+                  >
+                    <SelectTrigger id="country"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {Object.values(JURISDICTIONS).map((j) => (
+                        <SelectItem key={j.code} value={j.code}>{j.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    Decides which billing modules exist for this practice, not just what they are
+                    called.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="subdivision">
+                    {JURISDICTIONS[newPracticeCountry].subdivisionLabel}
+                  </Label>
+                  <Input
+                    id="subdivision"
+                    value={newPracticeSubdivision}
+                    onChange={(e) => setNewPracticeSubdivision(e.target.value)}
+                    placeholder={newPracticeCountry === 'CA' ? 'Ontario' : 'California'}
                   />
                 </div>
               </div>

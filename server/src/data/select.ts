@@ -28,6 +28,8 @@ export interface ParsedSelect {
  */
 const ALLOWED_EMBEDS: Record<string, { localColumn: string; foreignColumn: string }> = {
   patients: { localColumn: 'patient_id', foreignColumn: 'id' },
+  payers: { localColumn: 'payer_id', foreignColumn: 'id' },
+  claims: { localColumn: 'claim_id', foreignColumn: 'id' },
 };
 
 /** Parses `*`, `a,b,c`, or `*,patients(first_name,last_name)`. */
@@ -52,7 +54,14 @@ export function parseSelect(raw: string | undefined): ParsedSelect {
 
     if (!part.endsWith(')')) throw new BadRequest(`Malformed embed: ${part}`);
 
-    let name = part.slice(0, openParen);
+    // Trimmed because the frontend writes these across several lines:
+    //   select(`*,
+    //     payers (name)
+    //   `)
+    // splitTopLevel trims the part, but the space between the relation name and
+    // its parenthesis is inside the part, so `payers (name)` looked up the
+    // embed under the name "payers " and was rejected as not permitted.
+    let name = part.slice(0, openParen).trim();
     const inner = name.endsWith('!inner');
     if (inner) name = name.slice(0, -'!inner'.length);
 
