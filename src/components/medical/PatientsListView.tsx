@@ -119,10 +119,17 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
     e.stopPropagation();
     if (!user) return;
     
+    // Both branches update local state and report success. Unchecked, a failed
+    // write left the pin showing as changed until the next reload, so a
+    // clinician curating their patient list watched it silently revert.
     if (pinnedPatientIds.has(patientId)) {
-      await supabase.from('pinned_patients').delete()
+      const { error } = await supabase.from('pinned_patients').delete()
         .eq('physician_id', user.id)
         .eq('patient_id', patientId);
+      if (error) {
+        toast.error('Could not unpin this patient');
+        return;
+      }
       setPinnedPatientIds(prev => {
         const next = new Set(prev);
         next.delete(patientId);
@@ -130,10 +137,14 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
       });
       toast.success('Patient unpinned');
     } else {
-      await supabase.from('pinned_patients').insert({
+      const { error } = await supabase.from('pinned_patients').insert({
         physician_id: user.id,
         patient_id: patientId,
       });
+      if (error) {
+        toast.error('Could not pin this patient');
+        return;
+      }
       setPinnedPatientIds(prev => new Set(prev).add(patientId));
       toast.success('Patient pinned');
     }

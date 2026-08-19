@@ -235,10 +235,16 @@ export default function PortalMessagesView() {
 
     // Clear suggested_reply once an AI-drafted reply has been sent so it isn't re-offered
     if (source === 'ai-draft' && selectedMessage.suggested_reply) {
-      await supabase
+      // Housekeeping after a reply that has already been sent successfully, so
+      // a failure costs a stale draft being offered again rather than anything
+      // reaching the patient twice. Logged rather than surfaced.
+      const { error: clearError } = await supabase
         .from('portal_messages')
         .update({ suggested_reply: null })
         .eq('id', selectedMessage.id);
+      if (clearError) {
+        console.error('could not clear the used AI draft', clearError);
+      }
     }
 
     toast({

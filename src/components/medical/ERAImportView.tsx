@@ -242,7 +242,16 @@ export function ERAImportView() {
       }
 
       if (batchRow?.id) {
-        await supabase.from('era_batches').update({ claims_posted: posted }).eq('id', batchRow.id);
+        // The batch's own record of how many claims it posted. Unchecked, a
+        // reconciliation against the ERA reads a count that was never stored.
+        const { error } = await supabase.from('era_batches').update({ claims_posted: posted }).eq('id', batchRow.id);
+        if (error) {
+          toast({
+            title: "Payments posted, but the batch total did not save",
+            description: `${error.message}. The claims are updated; this batch will not reconcile.`,
+            variant: "destructive",
+          });
+        }
       }
 
       toast({

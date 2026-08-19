@@ -78,14 +78,19 @@ export function FHIRSubscriptionsView() {
   };
 
   const remove = async (id: string) => {
-    await supabase.from("fhir_subscriptions").delete().eq("id", id);
+    // A subscription is an outbound feed of clinical data. Reporting it removed
+    // while it still exists means data keeps leaving after someone believes
+    // they stopped it.
+    const { error } = await supabase.from("fhir_subscriptions").delete().eq("id", id);
+    if (error) { toast.error(`Could not remove the subscription: ${error.message}`); return; }
     toast.success("Subscription removed");
     loadSubs();
   };
 
   const toggleStatus = async (s: Subscription) => {
     const next = s.status === "active" ? "paused" : "active";
-    await supabase.from("fhir_subscriptions").update({ status: next }).eq("id", s.id);
+    const { error } = await supabase.from("fhir_subscriptions").update({ status: next }).eq("id", s.id);
+    if (error) { toast.error(`Could not ${next === "paused" ? "pause" : "resume"} the subscription: ${error.message}`); return; }
     loadSubs();
   };
 

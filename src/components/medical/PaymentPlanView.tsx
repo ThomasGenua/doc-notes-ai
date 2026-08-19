@@ -42,12 +42,13 @@ export function PaymentPlanView() {
     const monthly = Math.round((total / installments) * 100) / 100;
     const startDate = new Date(form.start_date);
 
-    await supabase.from("payment_plans").insert({
+    const { error } = await supabase.from("payment_plans").insert({
       physician_id: user.id, patient_name: form.patient_name,
       total_amount: total, monthly_amount: monthly, remaining_balance: total,
       start_date: form.start_date, num_installments: installments,
       next_payment_date: form.start_date, notes: form.notes || null,
     });
+    if (error) { toast.error(`Could not create the payment plan: ${error.message}`); return; }
     toast.success("Payment plan created");
     setDialogOpen(false);
     setForm({ patient_name: "", total_amount: "", num_installments: "6", start_date: format(new Date(), "yyyy-MM-dd"), notes: "" });
@@ -60,10 +61,13 @@ export function PaymentPlanView() {
     const isComplete = newPaid >= plan.num_installments;
     const nextDate = isComplete ? null : format(addMonths(new Date(plan.next_payment_date), 1), "yyyy-MM-dd");
 
-    await supabase.from("payment_plans").update({
+    // A payment the patient made. Reported as recorded while the balance stays
+    // where it was, they get chased for money they have already paid.
+    const { error } = await supabase.from("payment_plans").update({
       installments_paid: newPaid, remaining_balance: newBalance,
       next_payment_date: nextDate, status: isComplete ? "completed" : "active",
     }).eq("id", plan.id);
+    if (error) { toast.error(`Could not record the payment: ${error.message}`); return; }
     toast.success("Payment recorded");
     fetchPlans();
   };

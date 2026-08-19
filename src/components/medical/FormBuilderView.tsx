@@ -97,7 +97,7 @@ export function FormBuilderView() {
 
   const duplicateForm = async (form: CustomForm) => {
     if (!user) return;
-    await supabase.from("custom_forms").insert({
+    const { error } = await supabase.from("custom_forms").insert({
       physician_id: user.id,
       form_name: `${form.form_name} (Copy)`,
       description: form.description,
@@ -105,12 +105,14 @@ export function FormBuilderView() {
       fields: form.fields as any,
       is_active: true,
     });
+    if (error) { toast.error(`Could not duplicate the form: ${error.message}`); return; }
     toast.success("Form duplicated");
     fetchForms();
   };
 
   const deleteForm = async (id: string) => {
-    await supabase.from("custom_forms").delete().eq("id", id);
+    const { error } = await supabase.from("custom_forms").delete().eq("id", id);
+    if (error) { toast.error(`Could not delete the form: ${error.message}`); return; }
     toast.success("Form deleted");
     fetchForms();
   };
@@ -126,11 +128,16 @@ export function FormBuilderView() {
       is_active: true,
     };
 
+    // A failed save used to report success and return to the list, where the
+    // form was simply absent or unchanged — the builder's contents, which can
+    // be a long form, were gone with no way to recover them.
     if (currentForm) {
-      await supabase.from("custom_forms").update(payload).eq("id", currentForm.id);
+      const { error } = await supabase.from("custom_forms").update(payload).eq("id", currentForm.id);
+      if (error) { toast.error(`Could not save the form: ${error.message}`); return; }
       toast.success("Form updated");
     } else {
-      await supabase.from("custom_forms").insert(payload);
+      const { error } = await supabase.from("custom_forms").insert(payload);
+      if (error) { toast.error(`Could not create the form: ${error.message}`); return; }
       toast.success("Form created");
     }
     setMode("list");

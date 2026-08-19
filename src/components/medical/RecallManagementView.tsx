@@ -52,25 +52,32 @@ export function RecallManagementView() {
     fetchRecalls();
   };
 
+  // A recall list is the record of who is overdue for care and who has been
+  // chased. Every one of these reported success unchecked, so a patient could
+  // be marked contacted, scheduled or dismissed in a staff member's mind while
+  // the list still said otherwise — or, worse, the reverse.
   const markContacted = async (id: string) => {
     const recall = recalls.find(r => r.id === id);
-    await supabase.from("recall_list").update({
+    const { error } = await supabase.from("recall_list").update({
       attempts: (recall?.attempts || 0) + 1,
       last_contact_date: new Date().toISOString(),
       status: "contacted",
     }).eq("id", id);
+    if (error) { toast.error(`Could not mark this recall as contacted: ${error.message}`); return; }
     toast.success("Marked as contacted");
     fetchRecalls();
   };
 
   const markScheduled = async (id: string) => {
-    await supabase.from("recall_list").update({ status: "scheduled" }).eq("id", id);
+    const { error } = await supabase.from("recall_list").update({ status: "scheduled" }).eq("id", id);
+    if (error) { toast.error(`Could not mark this recall as scheduled: ${error.message}`); return; }
     toast.success("Marked as scheduled");
     fetchRecalls();
   };
 
   const dismiss = async (id: string) => {
-    await supabase.from("recall_list").update({ status: "dismissed" }).eq("id", id);
+    const { error } = await supabase.from("recall_list").update({ status: "dismissed" }).eq("id", id);
+    if (error) { toast.error(`Could not dismiss this recall: ${error.message}`); return; }
     fetchRecalls();
   };
 
