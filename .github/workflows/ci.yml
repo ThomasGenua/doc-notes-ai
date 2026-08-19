@@ -282,8 +282,21 @@ jobs:
       # The suite runs against the production build via `vite preview`, not the
       # dev server: VITE_API_URL is inlined at build time, so the two genuinely
       # differ and only one of them is what a deployment serves.
+      #
+      # VITE_ENABLE_ALL_VIEWS is set here so this build has the whole view
+      # surface. The pilot gate is off by default in a real build, and
+      # prescribing-safety.spec.ts reaches the prescription form through the
+      # sidebar — a screen the pilot does not ship. Gating it out of the E2E
+      # build would delete a drug-allergy interaction test, which is not a
+      # trade worth making to avoid a flag.
+      #
+      # What that costs: nothing in a browser proves the gate hides anything.
+      # It is a build-time constant over a static registry, so the assertions
+      # live in src/lib/viewReadiness.test.ts instead — including that the
+      # default refuses every non-pilot view and that an unknown key is
+      # refused rather than allowed through.
       - name: Build the frontend
-        run: npm run build
+        run: VITE_ENABLE_ALL_VIEWS=1 npm run build
 
       # The development container ships browsers already; a CI runner does not.
       - name: Install Chromium
