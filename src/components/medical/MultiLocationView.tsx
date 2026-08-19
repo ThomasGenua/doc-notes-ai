@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
+import { currentPracticeId } from "@/lib/practice";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { Building2, Plus, MapPin, Phone } from "lucide-react";
@@ -27,10 +28,12 @@ export function MultiLocationView() {
   const fetchLocations = async () => {
     if (!user) return;
     setLoading(true);
-    const res = await (supabase as any).from("practices").select("id").eq("owner_id", user.id).limit(1);
-    const practiceList = (res.data || []) as any[];
-    if (practiceList.length > 0) {
-      const locRes = await (supabase as any).from("practice_locations").select("*").eq("practice_id", practiceList[0].id);
+    // Through practice_members. This used to filter `practices.owner_id`,
+    // which does not exist — the read 500'd and the locations list was empty
+    // for everyone, which looks identical to a practice with no locations.
+    const practiceId = await currentPracticeId(user.id);
+    if (practiceId) {
+      const locRes = await (supabase as any).from("practice_locations").select("*").eq("practice_id", practiceId);
       setLocations((locRes.data || []) as any[]);
     }
     setLoading(false);
@@ -38,12 +41,11 @@ export function MultiLocationView() {
 
   const handleAdd = async () => {
     if (!user || !form.name) return;
-    const res = await (supabase as any).from("practices").select("id").eq("owner_id", user.id).limit(1);
-    const practiceList = (res.data || []) as any[];
-    if (practiceList.length === 0) { toast.error("No practice found"); return; }
+    const practiceId = await currentPracticeId(user.id);
+    if (!practiceId) { toast.error("No practice found"); return; }
 
     const insertData: any = {
-      practice_id: practiceList[0].id,
+      practice_id: practiceId,
       name: form.name,
       address: form.address || null,
       phone: form.phone || null,

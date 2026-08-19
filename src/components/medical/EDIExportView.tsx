@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
+import { currentPracticeId } from '@/lib/practice';
 import {
   assessClaimReadiness,
   diagnosisCodeOf,
@@ -92,12 +93,19 @@ export function EDIExportView({ patients }: EDIExportViewProps) {
       .in('status', ['submitted', 'pending', 'draft'])
       .order('created_at', { ascending: false });
 
+    // Through practice_members. This used to filter `practices.owner_id`,
+    // which does not exist — so the read 500'd and practiceData was always
+    // undefined, leaving the exporter with no sender identity at all. That is
+    // the input to the very validation that must refuse to invent one.
+    const practiceId = await currentPracticeId(user.id);
     // @ts-ignore - Supabase types can be too deep
-    const { data: practiceData } = await supabase
-      .from('practices')
-      .select('name, npi, tax_id, address, phone')
-      .eq('owner_id', user.id)
-      .limit(1);
+    const { data: practiceData } = practiceId
+      ? await supabase
+          .from('practices')
+          .select('name, npi, tax_id, address, phone')
+          .eq('id', practiceId)
+          .limit(1)
+      : { data: null };
 
     const { data: payersData } = await supabase
       .from('payers')

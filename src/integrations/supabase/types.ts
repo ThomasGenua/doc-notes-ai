@@ -3187,11 +3187,8 @@ export type Database = {
           name: string
           npi: string | null
           country: string
+          created_by: string | null
           subdivision: string | null
-          currency: string
-          diagnosis_system: string
-          procedure_system: string
-          fee_schedule: string | null
           phone: string | null
           tax_id: string | null
           updated_at: string
@@ -3205,11 +3202,8 @@ export type Database = {
           name: string
           npi?: string | null
           country?: string
+          created_by?: string | null
           subdivision?: string | null
-          currency?: string
-          diagnosis_system?: string
-          procedure_system?: string
-          fee_schedule?: string | null
           phone?: string | null
           tax_id?: string | null
           updated_at?: string
@@ -3223,11 +3217,8 @@ export type Database = {
           name?: string
           npi?: string | null
           country?: string
+          created_by?: string | null
           subdivision?: string | null
-          currency?: string
-          diagnosis_system?: string
-          procedure_system?: string
-          fee_schedule?: string | null
           phone?: string | null
           tax_id?: string | null
           updated_at?: string

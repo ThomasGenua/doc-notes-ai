@@ -89,6 +89,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
           .insert({
             name: formData.practiceName,
             npi: formData.npi || null,
+            created_by: user!.id,
           })
           .select()
           .single();

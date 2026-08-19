@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { Building2, Plus, Users, UserPlus, Crown, Shield, User, Trash2, Settings } from 'lucide-react';
+import { DEFAULT_JURISDICTION, JURISDICTIONS, type JurisdictionCode } from '@/lib/jurisdiction';
 import { format } from 'date-fns';
 import { TableSkeleton } from "@/components/TableSkeleton";
 
@@ -42,6 +43,11 @@ export default function PracticeManagementView() {
   const [newPracticeAddress, setNewPracticeAddress] = useState('');
   const [newPracticePhone, setNewPracticePhone] = useState('');
   const [newPracticeEmail, setNewPracticeEmail] = useState('');
+  // Defaults to CA, matching DEFAULT_JURISDICTION and the product's stated
+  // position. This is the field the whole jurisdiction feature turns on — and
+  // until this change there was nowhere in the application to set it.
+  const [newPracticeCountry, setNewPracticeCountry] = useState<JurisdictionCode>(DEFAULT_JURISDICTION);
+  const [newPracticeSubdivision, setNewPracticeSubdivision] = useState('');
   const [newMemberEmail, setNewMemberEmail] = useState('');
   const [newMemberRole, setNewMemberRole] = useState('provider');
   const { toast } = useToast();
@@ -108,6 +114,9 @@ export default function PracticeManagementView() {
         address: newPracticeAddress || null,
         phone: newPracticePhone || null,
         email: newPracticeEmail || null,
+        country: newPracticeCountry,
+        created_by: user!.id,
+        subdivision: newPracticeSubdivision || null,
       })
       .select()
       .single();
@@ -131,7 +140,19 @@ export default function PracticeManagementView() {
       });
 
     if (memberError) {
-      console.error('Error adding owner:', memberError);
+      // Not a console line. Without this row the practice has no members: it
+      // cannot be administered, no jurisdiction can be read from it, and the
+      // creator is the only person who can see it at all. Reporting "created
+      // successfully" over the top of that is how an orphaned practice gets
+      // left behind with nobody aware of it.
+      toast({
+        title: "Practice created without you as its owner",
+        description: `${practice.name} exists but your owner record could not be saved: ${memberError.message}. Ask an administrator to add you before using it.`,
+        variant: "destructive",
+      });
+      setIsCreating(false);
+      fetchPractices();
+      return;
     }
 
     toast({
@@ -143,6 +164,8 @@ export default function PracticeManagementView() {
     setNewPracticeAddress('');
     setNewPracticePhone('');
     setNewPracticeEmail('');
+    setNewPracticeCountry(DEFAULT_JURISDICTION);
+    setNewPracticeSubdivision('');
     setIsCreating(false);
     fetchPractices();
   };
@@ -279,6 +302,35 @@ export default function PracticeManagementView() {
                     value={newPracticeEmail}
                     onChange={(e) => setNewPracticeEmail(e.target.value)}
                     placeholder="office@practice.com"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="country">Billing country</Label>
+                  <Select
+                    value={newPracticeCountry}
+                    onValueChange={(v) => setNewPracticeCountry(v as JurisdictionCode)}
+                  >
+                    <SelectTrigger id="country"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {Object.values(JURISDICTIONS).map((j) => (
+                        <SelectItem key={j.code} value={j.code}>{j.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    Decides which billing modules exist for this practice, not just what they are
+                    called.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="subdivision">
+                    {JURISDICTIONS[newPracticeCountry].subdivisionLabel}
+                  </Label>
+                  <Input
+                    id="subdivision"
+                    value={newPracticeSubdivision}
+                    onChange={(e) => setNewPracticeSubdivision(e.target.value)}
+                    placeholder={newPracticeCountry === 'CA' ? 'Ontario' : 'California'}
                   />
                 </div>
               </div>

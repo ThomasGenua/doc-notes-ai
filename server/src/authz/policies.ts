@@ -629,8 +629,11 @@ const POLICIES: Record<string, TablePolicy> = {
 
   // --- Practice / multi-tenant -------------------------------------------------
   practices: {
-    select: isPracticeMemberFor('id'),
-    insert: authenticatedOnly,
+    // Creator OR member, matching the RLS policy. The creator branch is what
+    // lets INSERT ... RETURNING see the row it just wrote, before the owner
+    // practice_members row exists — see migration 20260814093000.
+    select: or(ownedByColumn('created_by'), isPracticeMemberFor('id')),
+    insert: ownedByColumn('created_by'),
     update: isPracticeAdminFor('id'),
     delete: isPracticeOwner,
   },
