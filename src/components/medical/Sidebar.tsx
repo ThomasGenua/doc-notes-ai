@@ -58,6 +58,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { useAuth } from "@/hooks/useAuth";
 import { useTheme } from "next-themes";
 import { useRoleAccess, VIEW_PERMISSIONS } from "@/hooks/useRoleAccess";
+import { isViewEnabled } from "@/lib/viewReadiness";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -80,8 +81,20 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
   const isToolsView = (view: ViewType) => toolsNavItems.some(item => item.id === view);
   const [toolsExpanded, setToolsExpanded] = useState(false);
 
-  // Filter nav items by user permissions
+  // Filter nav items by readiness first, then by user permissions.
+  //
+  // Readiness comes first because it is not a question about this user: a
+  // screen outside the pilot is off for everyone, and listing it only to
+  // render "not part of the pilot" when clicked is a worse experience than
+  // not listing it.
+  //
+  // Note that neither of these is an access control. Both hide a LINK;
+  // Index.tsx decides what actually renders, and the server's row-level
+  // policies decide what data can be read. A missing VIEW_PERMISSIONS entry
+  // has always meant "allowed" here, which is why the readiness gate is
+  // enforced at dispatch rather than trusted to this function.
   const canAccessView = (viewId: string) => {
+    if (!isViewEnabled(viewId)) return false;
     const requiredPerms = VIEW_PERMISSIONS[viewId];
     if (!requiredPerms || requiredPerms.length === 0) return true;
     return requiredPerms.some(p => permissions.includes(p));

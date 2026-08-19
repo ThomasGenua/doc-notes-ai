@@ -2,6 +2,8 @@ import { useState, useCallback, useEffect, lazy, Suspense } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization, TranscriptTurn } from "@/types/medical";
 import { normalizeTurns } from "@/lib/scribe";
+import { isViewEnabled } from "@/lib/viewReadiness";
+import { ViewNotInPilot } from "@/components/medical/ViewNotInPilot";
 import { toDbStatus, fromDbStatus } from "@/lib/noteStatus";
 import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
@@ -545,6 +547,12 @@ export default function Index() {
           <TwoFactorNudge currentView={currentView} onNavigate={setCurrentView} />
         </Suspense>
         <Suspense fallback={<ViewLoader />}>
+          {/* Gated where views are dispatched, not only where they are listed.
+              The sidebar filters its own links, which hides a route without
+              refusing it — a dashboard widget, the global search or any in-app
+              button sets currentView directly. */}
+          {!isViewEnabled(currentView) && <ViewNotInPilot viewKey={currentView} />}
+          {isViewEnabled(currentView) && (<>
           {currentView === "dashboard" && (
             <DashboardView 
               onNavigate={setCurrentView} 
@@ -739,6 +747,7 @@ export default function Index() {
               onNavigate={(view) => setCurrentView(view)}
             />
           )}
+          </>)}
         </Suspense>
       </main>
       <Suspense fallback={null}>
