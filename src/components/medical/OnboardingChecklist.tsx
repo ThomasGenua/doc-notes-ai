@@ -113,14 +113,19 @@ export function OnboardingChecklist({ onNavigate }: OnboardingChecklistProps) {
         .single();
       if (error) throw error;
 
-      await supabase.from("patient_notes").insert({
+      // `patient_notes` has no title/content — the note body is `notes` and the
+      // heading is `chief_complaint`. Writing the wrong two columns failed the
+      // whole insert, and nothing checked the error, so onboarding created the
+      // sample patient and silently no sample note.
+      const { error: noteError } = await supabase.from("patient_notes").insert({
         physician_id: user.id,
         patient_id: patient.id,
         patient_name: "Sample Patient",
-        title: "Welcome visit — sample note",
-        content: "S: Patient presents for routine follow-up.\nO: Vitals stable.\nA: Well-controlled HTN.\nP: Continue current regimen; recheck in 3 months.",
+        chief_complaint: "Routine follow-up",
+        notes: "S: Patient presents for routine follow-up.\nO: Vitals stable.\nA: Well-controlled HTN.\nP: Continue current regimen; recheck in 3 months.",
         status: "draft",
       });
+      if (noteError) throw noteError;
 
       setSeededPatientId(patient.id);
       const next = { ...completed, patient: true };

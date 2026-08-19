@@ -74,36 +74,6 @@ export type Database = {
         }
         Relationships: []
       }
-      appointment_briefs: {
-        Row: {
-          appointment_id: string
-          brief: string
-          created_at: string
-          generated_at: string
-          id: string
-          patient_id: string
-          physician_id: string
-        }
-        Insert: {
-          appointment_id: string
-          brief: string
-          created_at?: string
-          generated_at?: string
-          id?: string
-          patient_id: string
-          physician_id: string
-        }
-        Update: {
-          appointment_id?: string
-          brief?: string
-          created_at?: string
-          generated_at?: string
-          id?: string
-          patient_id?: string
-          physician_id?: string
-        }
-        Relationships: []
-      }
       appointment_reminders: {
         Row: {
           appointment_id: string | null
@@ -285,39 +255,6 @@ export type Database = {
           },
         ]
       }
-      audit_log_reviews: {
-        Row: {
-          audit_log_id: string
-          created_at: string
-          id: string
-          note: string | null
-          reviewed_at: string
-          reviewer_id: string
-          status: string
-          updated_at: string
-        }
-        Insert: {
-          audit_log_id: string
-          created_at?: string
-          id?: string
-          note?: string | null
-          reviewed_at?: string
-          reviewer_id: string
-          status?: string
-          updated_at?: string
-        }
-        Update: {
-          audit_log_id?: string
-          created_at?: string
-          id?: string
-          note?: string | null
-          reviewed_at?: string
-          reviewer_id?: string
-          status?: string
-          updated_at?: string
-        }
-        Relationships: []
-      }
       audit_chain_rebaselines: {
         Row: {
           applied_at: string
@@ -357,6 +294,39 @@ export type Database = {
         }
         Relationships: []
       }
+      audit_log_reviews: {
+        Row: {
+          audit_log_id: string
+          created_at: string
+          id: string
+          note: string | null
+          reviewed_at: string
+          reviewer_id: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          audit_log_id: string
+          created_at?: string
+          id?: string
+          note?: string | null
+          reviewed_at?: string
+          reviewer_id: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          audit_log_id?: string
+          created_at?: string
+          id?: string
+          note?: string | null
+          reviewed_at?: string
+          reviewer_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       audit_logs: {
         Row: {
           action: string
@@ -387,7 +357,7 @@ export type Database = {
           prev_hash?: string | null
           record_id?: string | null
           row_hash?: string | null
-          seq?: number
+          seq: number
           table_name: string
         }
         Update: {
@@ -459,6 +429,13 @@ export type Database = {
             referencedRelation: "patients"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "behavioral_screenings_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
         ]
       }
       bhm_caseload: {
@@ -509,10 +486,24 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "bhm_caseload_care_manager_id_fkey"
+            columns: ["care_manager_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "bhm_caseload_patient_id_fkey"
             columns: ["patient_id"]
             isOneToOne: false
             referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bhm_caseload_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
             referencedColumns: ["id"]
           },
         ]
@@ -721,7 +712,15 @@ export type Database = {
           title?: string | null
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "chat_conversations_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       chat_messages: {
         Row: {
@@ -1158,47 +1157,6 @@ export type Database = {
           },
         ]
       }
-      custom_form_submissions: {
-        Row: {
-          created_at: string
-          form_id: string | null
-          id: string
-          patient_id: string | null
-          patient_name: string | null
-          physician_id: string
-          responses: Json
-          submitted_at: string
-        }
-        Insert: {
-          created_at?: string
-          form_id?: string | null
-          id?: string
-          patient_id?: string | null
-          patient_name?: string | null
-          physician_id: string
-          responses?: Json
-          submitted_at?: string
-        }
-        Update: {
-          created_at?: string
-          form_id?: string | null
-          id?: string
-          patient_id?: string | null
-          patient_name?: string | null
-          physician_id?: string
-          responses?: Json
-          submitted_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "custom_form_submissions_form_id_fkey"
-            columns: ["form_id"]
-            isOneToOne: false
-            referencedRelation: "custom_forms"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       custom_forms: {
         Row: {
           category: string | null
@@ -1273,6 +1231,60 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      education_assignments: {
+        Row: {
+          acknowledged_at: string | null
+          assigned_at: string
+          created_at: string
+          handout_code: string | null
+          handout_title: string
+          id: string
+          language: string
+          patient_id: string
+          physician_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          acknowledged_at?: string | null
+          assigned_at?: string
+          created_at?: string
+          handout_code?: string | null
+          handout_title: string
+          id?: string
+          language?: string
+          patient_id: string
+          physician_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          acknowledged_at?: string | null
+          assigned_at?: string
+          created_at?: string
+          handout_code?: string | null
+          handout_title?: string
+          id?: string
+          language?: string
+          patient_id?: string
+          physician_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "education_assignments_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "education_assignments_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       era_batches: {
         Row: {
@@ -1446,6 +1458,13 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "fhir_subscription_deliveries_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "fhir_subscription_deliveries_subscription_id_fkey"
             columns: ["subscription_id"]
             isOneToOne: false
@@ -1497,7 +1516,15 @@ export type Database = {
           status?: string
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "fhir_subscriptions_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       hl7_message_log: {
         Row: {
@@ -1533,7 +1560,15 @@ export type Database = {
           received_at?: string
           sending_facility?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "hl7_message_log_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       immunizations: {
         Row: {
@@ -1706,7 +1741,15 @@ export type Database = {
           title?: string
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "intake_forms_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       intake_responses: {
         Row: {
@@ -2026,7 +2069,15 @@ export type Database = {
           subject?: string
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "letter_templates_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       login_history: {
         Row: {
@@ -2251,7 +2302,15 @@ export type Database = {
           updated_at?: string
           user_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "onboarding_progress_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       order_set_fires: {
         Row: {
@@ -2559,8 +2618,8 @@ export type Database = {
           encounter_language: string | null
           follow_up_date: string | null
           id: string
-          notes: string | null
           note_language: string | null
+          notes: string | null
           patient_id: string | null
           patient_name: string
           physician_id: string
@@ -2583,8 +2642,8 @@ export type Database = {
           encounter_language?: string | null
           follow_up_date?: string | null
           id?: string
-          notes?: string | null
           note_language?: string | null
+          notes?: string | null
           patient_id?: string | null
           patient_name: string
           physician_id: string
@@ -2607,8 +2666,8 @@ export type Database = {
           encounter_language?: string | null
           follow_up_date?: string | null
           id?: string
-          notes?: string | null
           note_language?: string | null
+          notes?: string | null
           patient_id?: string | null
           patient_name?: string
           physician_id?: string
@@ -2628,6 +2687,13 @@ export type Database = {
             columns: ["patient_id"]
             isOneToOne: false
             referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "patient_notes_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
             referencedColumns: ["id"]
           },
         ]
@@ -2892,7 +2958,15 @@ export type Database = {
           preferred_contact_method?: string | null
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "patients_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       payers: {
         Row: {
@@ -2998,6 +3072,57 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      pgx_panels: {
+        Row: {
+          created_at: string
+          id: string
+          lab: string | null
+          notes: string | null
+          patient_id: string
+          physician_id: string | null
+          reported_at: string | null
+          results: Json
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          lab?: string | null
+          notes?: string | null
+          patient_id: string
+          physician_id?: string | null
+          reported_at?: string | null
+          results?: Json
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          lab?: string | null
+          notes?: string | null
+          patient_id?: string
+          physician_id?: string | null
+          reported_at?: string | null
+          results?: Json
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pgx_panels_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pgx_panels_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       pinned_patients: {
         Row: {
@@ -3181,45 +3306,57 @@ export type Database = {
       practices: {
         Row: {
           address: string | null
+          country: string
           created_at: string
+          created_by: string | null
+          currency: string
+          diagnosis_system: string
           email: string | null
+          fee_schedule: string | null
           id: string
           name: string
           npi: string | null
-          country: string
-          created_by: string | null
-          subdivision: string | null
           phone: string | null
+          procedure_system: string
+          subdivision: string | null
           tax_id: string | null
           updated_at: string
           website: string | null
         }
         Insert: {
           address?: string | null
+          country?: string
           created_at?: string
+          created_by?: string | null
+          currency?: string
+          diagnosis_system?: string
           email?: string | null
+          fee_schedule?: string | null
           id?: string
           name: string
           npi?: string | null
-          country?: string
-          created_by?: string | null
-          subdivision?: string | null
           phone?: string | null
+          procedure_system?: string
+          subdivision?: string | null
           tax_id?: string | null
           updated_at?: string
           website?: string | null
         }
         Update: {
           address?: string | null
+          country?: string
           created_at?: string
+          created_by?: string | null
+          currency?: string
+          diagnosis_system?: string
           email?: string | null
+          fee_schedule?: string | null
           id?: string
           name?: string
           npi?: string | null
-          country?: string
-          created_by?: string | null
-          subdivision?: string | null
           phone?: string | null
+          procedure_system?: string
+          subdivision?: string | null
           tax_id?: string | null
           updated_at?: string
           website?: string | null
@@ -3292,6 +3429,13 @@ export type Database = {
             referencedRelation: "patients"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "prescriptions_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
         ]
       }
       prior_authorizations: {
@@ -3345,53 +3489,6 @@ export type Database = {
         }
         Relationships: []
       }
-      pgx_panels: {
-        Row: {
-          created_at: string
-          id: string
-          lab: string
-          notes: string | null
-          patient_id: string | null
-          patient_name: string
-          physician_id: string
-          reported_at: string
-          results: Json
-          updated_at: string
-        }
-        Insert: {
-          created_at?: string
-          id?: string
-          lab: string
-          notes?: string | null
-          patient_id?: string | null
-          patient_name: string
-          physician_id: string
-          reported_at?: string
-          results?: Json
-          updated_at?: string
-        }
-        Update: {
-          created_at?: string
-          id?: string
-          lab?: string
-          notes?: string | null
-          patient_id?: string | null
-          patient_name?: string
-          physician_id?: string
-          reported_at?: string
-          results?: Json
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "pgx_panels_patient_id_fkey"
-            columns: ["patient_id"]
-            isOneToOne: false
-            referencedRelation: "patients"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       profiles: {
         Row: {
           backup_codes: string[] | null
@@ -3444,7 +3541,15 @@ export type Database = {
           updated_at?: string
           user_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "profiles_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       provider_credentials: {
         Row: {
@@ -3667,10 +3772,24 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "psych_consult_reviews_consultant_id_fkey"
+            columns: ["consultant_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "psych_consult_reviews_patient_id_fkey"
             columns: ["patient_id"]
             isOneToOne: false
             referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "psych_consult_reviews_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
             referencedColumns: ["id"]
           },
         ]
@@ -3941,6 +4060,13 @@ export type Database = {
             referencedRelation: "patients"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "rpm_enrollments_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
         ]
       }
       rpm_readings: {
@@ -4005,6 +4131,44 @@ export type Database = {
             columns: ["patient_id"]
             isOneToOne: false
             referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      saved_searches: {
+        Row: {
+          created_at: string
+          id: string
+          last_used_at: string
+          physician_id: string
+          query: string
+          updated_at: string
+          use_count: number
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          last_used_at?: string
+          physician_id: string
+          query: string
+          updated_at?: string
+          use_count?: number
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          last_used_at?: string
+          physician_id?: string
+          query?: string
+          updated_at?: string
+          use_count?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "saved_searches_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
             referencedColumns: ["id"]
           },
         ]
@@ -4108,6 +4272,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "sdoh_referrals_referred_by_fkey"
+            columns: ["referred_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "sdoh_referrals_resource_id_fkey"
             columns: ["resource_id"]
             isOneToOne: false
@@ -4162,6 +4333,13 @@ export type Database = {
             columns: ["patient_id"]
             isOneToOne: false
             referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sdoh_screenings_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
             referencedColumns: ["id"]
           },
         ]
@@ -4282,62 +4460,6 @@ export type Database = {
           },
         ]
       }
-      task_templates: {
-        Row: {
-          category: string | null
-          created_at: string
-          created_by: string
-          default_due_days: number | null
-          default_priority: string | null
-          description: string | null
-          id: string
-          is_active: boolean | null
-          is_recurring: boolean | null
-          name: string
-          practice_id: string | null
-          recurrence_pattern: string | null
-          updated_at: string
-        }
-        Insert: {
-          category?: string | null
-          created_at?: string
-          created_by: string
-          default_due_days?: number | null
-          default_priority?: string | null
-          description?: string | null
-          id?: string
-          is_active?: boolean | null
-          is_recurring?: boolean | null
-          name: string
-          practice_id?: string | null
-          recurrence_pattern?: string | null
-          updated_at?: string
-        }
-        Update: {
-          category?: string | null
-          created_at?: string
-          created_by?: string
-          default_due_days?: number | null
-          default_priority?: string | null
-          description?: string | null
-          id?: string
-          is_active?: boolean | null
-          is_recurring?: boolean | null
-          name?: string
-          practice_id?: string | null
-          recurrence_pattern?: string | null
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "task_templates_practice_id_fkey"
-            columns: ["practice_id"]
-            isOneToOne: false
-            referencedRelation: "practices"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       tasks: {
         Row: {
           completed_at: string | null
@@ -4418,75 +4540,6 @@ export type Database = {
         }
         Relationships: []
       }
-      education_assignments: {
-        Row: {
-          acknowledged_at: string | null
-          assigned_at: string
-          created_at: string
-          handout_code: string | null
-          handout_title: string
-          id: string
-          language: string
-          patient_id: string
-          physician_id: string | null
-          updated_at: string
-        }
-        Insert: {
-          acknowledged_at?: string | null
-          assigned_at?: string
-          created_at?: string
-          handout_code?: string | null
-          handout_title: string
-          id?: string
-          language?: string
-          patient_id: string
-          physician_id?: string | null
-          updated_at?: string
-        }
-        Update: {
-          acknowledged_at?: string | null
-          assigned_at?: string
-          created_at?: string
-          handout_code?: string | null
-          handout_title?: string
-          id?: string
-          language?: string
-          patient_id?: string
-          physician_id?: string | null
-          updated_at?: string
-        }
-        Relationships: []
-      }
-      saved_searches: {
-        Row: {
-          created_at: string
-          id: string
-          last_used_at: string
-          physician_id: string
-          query: string
-          updated_at: string
-          use_count: number
-        }
-        Insert: {
-          created_at?: string
-          id?: string
-          last_used_at?: string
-          physician_id: string
-          query: string
-          updated_at?: string
-          use_count?: number
-        }
-        Update: {
-          created_at?: string
-          id?: string
-          last_used_at?: string
-          physician_id?: string
-          query?: string
-          updated_at?: string
-          use_count?: number
-        }
-        Relationships: []
-      }
       vaccine_lots: {
         Row: {
           created_at: string
@@ -4530,7 +4583,29 @@ export type Database = {
           updated_at?: string
           vaccine?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "vaccine_lots_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "practice_locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vaccine_lots_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vaccine_lots_practice_id_fkey"
+            columns: ["practice_id"]
+            isOneToOne: false
+            referencedRelation: "practices"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       vitals: {
         Row: {

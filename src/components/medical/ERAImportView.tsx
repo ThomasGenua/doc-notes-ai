@@ -226,13 +226,14 @@ export function ERAImportView() {
         // Auto-create patient bill for outstanding responsibility
         const patientId = patientByClaim.get(claim.matchedClaimId!);
         if (patientId && claim.patientResponsibility > 0) {
+          // Same three nonexistent columns as the denial workqueue: this table
+          // is scoped through the patient, and records a date via created_at.
           const { error: billErr } = await supabase.from('patient_payments').insert({
-            physician_id: user.id,
             patient_id: patientId,
+            claim_id: claim.matchedClaimId!,
             amount: claim.patientResponsibility,
-            payment_type: 'patient_responsibility',
-            payment_date: parsedData.paymentDate || new Date().toISOString().split('T')[0],
-            notes: `Auto-billed from ERA ${parsedData.traceNumber} (${parsedData.payerName})`,
+            status: 'pending',
+            notes: `Patient responsibility — auto-billed from ERA ${parsedData.traceNumber} (${parsedData.payerName})`,
           });
           if (!billErr) patientBillsCreated++;
         }

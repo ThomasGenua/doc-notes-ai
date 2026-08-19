@@ -184,6 +184,35 @@ const note = (check: string, rows: string[], explain: string) => {
   }
 }
 
+/**
+ * 6. A practice with no members is a practice nobody can reach.
+ *
+ * Every update and delete policy on `practices` requires an admin or owner
+ * membership, the jurisdiction is read through membership, and the SELECT
+ * policy only shows it to members or its creator. So a practice with no
+ * members cannot be administered and is invisible to everyone but one person.
+ *
+ * They were produced two ways, both fixed: the owner membership insert was
+ * refused by RLS while the UI only logged the failure, and the practice and
+ * membership were two separate requests with no transaction across them.
+ * 20260814101000 adopts the ones that record a creator; this reports whatever
+ * is left, because an unreachable practice should be visible rather than
+ * merely tolerated.
+ */
+{
+  const { rows } = await client.query<{ id: string; name: string }>(`
+    SELECT p.id::text, p.name
+      FROM public.practices p
+     WHERE NOT EXISTS (SELECT 1 FROM public.practice_members pm WHERE pm.practice_id = p.id)
+     ORDER BY p.name`);
+  note(
+    'PRACTICE WITH NO MEMBERS',
+    rows.map((r) => `${r.name} (${r.id})`),
+    'Nobody can administer or see this practice. If it records a created_by, ' +
+      're-run the adoption migration; if not, someone has to decide who owns it.',
+  );
+}
+
 await client.end();
 
 if (failures.length > 0) {

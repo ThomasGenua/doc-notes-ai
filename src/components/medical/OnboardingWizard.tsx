@@ -84,25 +84,15 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
       // setup finished. PracticeManagementView.handleCreatePractice has always
       // done both halves; this path simply omitted the second.
       if (formData.practiceName) {
-        const { data: practice, error: practiceError } = await supabase
-          .from('practices')
-          .insert({
-            name: formData.practiceName,
-            npi: formData.npi || null,
-            created_by: user!.id,
-          })
-          .select()
-          .single();
-
-        if (practiceError) throw practiceError;
-
-        const { error: memberError } = await supabase.from('practice_members').insert({
-          practice_id: practice.id,
-          user_id: user.id,
-          role: 'owner',
+        // One call, one transaction: the practice and the owner membership are
+        // written together or not at all. As two requests, a failure between
+        // them left a practice nobody was a member of.
+        const { error: practiceError } = await supabase.rpc('create_practice', {
+          p_name: formData.practiceName,
+          p_npi: formData.npi || null,
         });
 
-        if (memberError) throw memberError;
+        if (practiceError) throw practiceError;
       }
 
       // Add sample data if selected

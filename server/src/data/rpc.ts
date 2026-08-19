@@ -1,0 +1,96 @@
+import { Router, type Express } from 'express';
+import { authenticate, limiter } from '../middleware.js';
+import { withActor } from '../db.js';
+
+/**
+ * A narrow, allowlisted RPC surface.
+ *
+ * The client has always exposed `supabase.rpc(name, args)` — it POSTs to
+ * `/rpc/<name>` — and the server had no such route, so every call would have
+ * 404'd. Nothing called it, which is the only reason that went unnoticed.
+ *
+ * It exists now for one reason: some writes are two rows that must both happen
+ * or neither. Creating a practice is the example that forced it. The client did
+ * it as two HTTP requests — insert the practice, then insert the owner
+ * membership — and when the second failed the first had already committed,
+ * leaving a practice nobody was a member of: unadministrable, and invisible to
+ * everyone but its creator. Two requests cannot be one transaction; a function
+ * can.
+ *
+ * ALLOWLISTED, NOT GENERIC. PostgREST exposes every function in the schema and
+ * relies on GRANT to decide what may be called. That is a large surface to get
+ * right on a database that carries PHI, and this server does not need it: the
+ * set of functions the frontend legitimately calls is small enough to enumerate
+ * and review. A function absent from the map below is a 404 whether it exists
+ * or not.
+ *
+ * Arguments are passed by NAME, from the names declared here rather than from
+ * the request, so a caller cannot reach a parameter this file does not list.
+ * Values are bound as parameters, never interpolated.
+ *
+ * Calls run through withActor, so `auth.uid()` inside the function is the
+ * caller and RLS applies exactly as it does to a direct write. The functions
+ * are deliberately SECURITY INVOKER for that reason — a SECURITY DEFINER
+ * function here would quietly remove the row-level checks that are the whole
+ * point of the standalone server enforcing RLS.
+ */
+
+interface RpcSpec {
+  /** Parameter names, exactly as the SQL function declares them. */
+  params: readonly string[];
+  /** Names the caller must supply. Everything else falls back to the SQL default. */
+  required?: readonly string[];
+}
+
+/**
+ * Exported so scripts/check-queries.ts can hold the frontend's `supabase.rpc()`
+ * call sites to this list — a call to a function absent from it is a 404, and
+ * that should be a build failure rather than a runtime one.
+ */
+export const FUNCTIONS: Record<string, RpcSpec> = {
+  create_practice: {
+    params: ['p_name', 'p_country', 'p_subdivision', 'p_address', 'p_phone', 'p_email', 'p_npi'],
+    required: ['p_name'],
+  },
+};
+
+export function rpcRoutes(app: Express): void {
+  const router = Router();
+
+  router.post('/rpc/:function', authenticate, limiter(60, 60_000), async (request, response) => {
+    const { function: name } = request.params as { function: string };
+    const spec = FUNCTIONS[name];
+    if (!spec) {
+      // Same answer whether the function is unknown or merely not exposed, so
+      // the API does not confirm what exists in the schema.
+      return void response.status(404).json({ error: 'No such function' });
+    }
+
+    const body = (request.body ?? {}) as Record<string, unknown>;
+
+    for (const required of spec.required ?? []) {
+      if (body[required] === undefined || body[required] === null) {
+        return void response.status(400).json({ error: `${required} is required` });
+      }
+    }
+
+    // Only parameters this file declares, in this file's order, and only those
+    // the caller actually supplied — so an omitted argument gets the function's
+    // own default rather than a null that would override it.
+    const supplied = spec.params.filter((p) => body[p] !== undefined);
+    const args = supplied.map((p, i) => `${p} => $${i + 1}`).join(', ');
+    const values = supplied.map((p) => body[p]);
+
+    const result = await withActor(request.actor, async (tx) => {
+      const { rows } = await tx.query<{ row: unknown }>(
+        `SELECT to_jsonb(f) AS row FROM public.${name}(${args}) AS f`,
+        values,
+      );
+      return rows[0]?.row ?? null;
+    });
+
+    return void response.json(result);
+  });
+
+  app.use(router);
+}

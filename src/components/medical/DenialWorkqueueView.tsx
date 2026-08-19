@@ -72,13 +72,16 @@ export function DenialWorkqueueView() {
       ? row.patient_responsibility!
       : (row.total_billed - (row.total_paid ?? 0));
     if (amount <= 0) { toast.error("No outstanding amount"); return; }
+    // patient_payments carries no physician_id — it is scoped through the
+    // patient's own physician — and has neither payment_type nor payment_date.
+    // Writing all three failed every one of these bills; `claim_id` and
+    // `status` are the columns that actually record what this is.
     const { error } = await supabase.from("patient_payments").insert({
-      physician_id: user!.id,
       patient_id: row.patient_id,
+      claim_id: row.id,
       amount,
-      payment_type: "patient_responsibility",
-      payment_date: new Date().toISOString().split("T")[0],
-      notes: `Auto-billed from denied claim ${row.claim_number ?? row.id.slice(0, 8)}`,
+      status: "pending",
+      notes: `Patient responsibility — auto-billed from denied claim ${row.claim_number ?? row.id.slice(0, 8)}`,
     });
     if (error) { toast.error(error.message); return; }
     await updateAction(row.id, "patient_bill");

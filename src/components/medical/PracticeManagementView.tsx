@@ -106,52 +106,26 @@ export default function PracticeManagementView() {
       return;
     }
 
-    // Create practice
-    const { data: practice, error: practiceError } = await supabase
-      .from('practices')
-      .insert({
-        name: newPracticeName,
-        address: newPracticeAddress || null,
-        phone: newPracticePhone || null,
-        email: newPracticeEmail || null,
-        country: newPracticeCountry,
-        created_by: user!.id,
-        subdivision: newPracticeSubdivision || null,
-      })
-      .select()
-      .single();
+    // One call, one transaction. This used to be two requests — insert the
+    // practice, then insert the owner membership — and there is no transaction
+    // across two requests, so a failure between them left a practice nobody
+    // was a member of: unadministrable, and invisible to everyone but its
+    // creator. See supabase/migrations/20260814100000.
+    const { data: practice, error: practiceError } = await supabase.rpc<Practice>('create_practice', {
+      p_name: newPracticeName,
+      p_country: newPracticeCountry,
+      p_subdivision: newPracticeSubdivision || null,
+      p_address: newPracticeAddress || null,
+      p_phone: newPracticePhone || null,
+      p_email: newPracticeEmail || null,
+    });
 
-    if (practiceError) {
+    if (practiceError || !practice) {
       toast({
-        title: "Error",
-        description: "Failed to create practice",
+        title: "Could not create the practice",
+        description: practiceError?.message ?? "The server returned nothing.",
         variant: "destructive",
       });
-      return;
-    }
-
-    // Add creator as owner
-    const { error: memberError } = await supabase
-      .from('practice_members')
-      .insert({
-        practice_id: practice.id,
-        user_id: user!.id,
-        role: 'owner',
-      });
-
-    if (memberError) {
-      // Not a console line. Without this row the practice has no members: it
-      // cannot be administered, no jurisdiction can be read from it, and the
-      // creator is the only person who can see it at all. Reporting "created
-      // successfully" over the top of that is how an orphaned practice gets
-      // left behind with nobody aware of it.
-      toast({
-        title: "Practice created without you as its owner",
-        description: `${practice.name} exists but your owner record could not be saved: ${memberError.message}. Ask an administrator to add you before using it.`,
-        variant: "destructive",
-      });
-      setIsCreating(false);
-      fetchPractices();
       return;
     }
 

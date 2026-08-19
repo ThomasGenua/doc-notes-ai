@@ -59,7 +59,6 @@ const KNOWN_UNCHECKED: Readonly<Record<string, number>> = {
   'components/medical/PaymentPlanView.tsx': 2,
   'components/medical/PaymentPostingView.tsx': 1,
   'components/medical/PortalMessagesView.tsx': 1,
-  'components/medical/PriorAuthView.tsx': 1,
   'components/medical/PsychConsultsView.tsx': 1,
   'components/medical/RecallManagementView.tsx': 2,
   'components/medical/RiskStratificationView.tsx': 1,

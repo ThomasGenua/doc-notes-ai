@@ -150,6 +150,65 @@ describe('creating a practice', { skip: !HAS_DB }, () => {
     assert.equal(row.is_active, true);
   });
 
+  it('creates the practice and its owner membership in one call', async () => {
+    // The atomic path. As two requests there is no transaction across them, so
+    // a failure after the first left a practice nobody was a member of.
+    const response = await fetch(`${baseUrl}/rpc/create_practice`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${alice.token}` },
+      body: JSON.stringify({ p_name: '  Atomic Clinic  ', p_country: 'US', p_subdivision: 'Ohio' }),
+    });
+    const text = await response.text();
+    assert.equal(response.status, 200, text);
+    const row = JSON.parse(text) as { id: string; name: string; country: string; created_by: string };
+    created.push(row.id);
+
+    assert.equal(row.name, 'Atomic Clinic', 'the name is trimmed by the function');
+    assert.equal(row.country, 'US');
+    assert.equal(row.created_by, alice.id, 'created_by comes from auth.uid(), not the request body');
+
+    // The membership the two-request version could fail to write.
+    const members = await fetch(
+      `${baseUrl}/data/practice_members?select=*&practice_id=eq.${row.id}`,
+      { headers: { authorization: `Bearer ${alice.token}` } },
+    );
+    const rows = (await members.json()) as Array<{ user_id: string; role: string }>;
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]!.user_id, alice.id);
+    assert.equal(rows[0]!.role, 'owner');
+  });
+
+  it('writes neither row when the practice is rejected', async () => {
+    // Atomicity is the whole point, so it is asserted rather than assumed: a
+    // blank name is refused by the function after nothing has been written,
+    // and no stray membership is left behind.
+    const before = await db.withoutActor(async (tx) =>
+      (await tx.query<{ n: string }>(`SELECT count(*) AS n FROM public.practice_members`)).rows[0]!.n,
+    );
+
+    const response = await fetch(`${baseUrl}/rpc/create_practice`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${alice.token}` },
+      body: JSON.stringify({ p_name: '   ' }),
+    });
+    assert.equal(response.status, 400, await response.text());
+
+    const after = await db.withoutActor(async (tx) =>
+      (await tx.query<{ n: string }>(`SELECT count(*) AS n FROM public.practice_members`)).rows[0]!.n,
+    );
+    assert.equal(after, before, 'a rejected create must leave no membership behind');
+  });
+
+  it('exposes only the allowlisted functions', async () => {
+    // The RPC surface is a fixed list, not the schema's functions at large.
+    const response = await fetch(`${baseUrl}/rpc/is_practice_admin`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${alice.token}` },
+      body: JSON.stringify({}),
+    });
+    assert.equal(response.status, 404);
+  });
+
   it('refuses to let one clinician create a practice in another name', async () => {
     // The insert policy tightened from "any authenticated user" to "the row
     // must name you", so this is the check that the tightening is real rather
