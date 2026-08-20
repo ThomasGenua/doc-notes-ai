@@ -37,7 +37,18 @@ function uniqueDosage() {
   return `500mg-e2e-${Math.random().toString(36).slice(2, 9)}`;
 }
 
-test.describe('drug-allergy prescribing gate', () => {
+/**
+ * Tagged @full-surface because prescribing is not part of the pilot.
+ *
+ * The suite runs twice: once against the build a clinic receives, where the
+ * view gate is on and most screens are absent, and once against a build with
+ * VITE_ENABLE_ALL_VIEWS set. This spec reaches the prescription form through
+ * the sidebar, so it belongs to the second run. Gating it out of the E2E
+ * entirely would have deleted a drug-allergy interaction test, which is not a
+ * trade worth making; running the whole suite against the full surface, which
+ * is what happened before, meant nothing ever exercised what ships.
+ */
+test.describe('drug-allergy prescribing gate @full-surface', () => {
   test('warns, blocks the save, then records the override once acknowledged', async ({ alicePage: page }) => {
     await openApp(page);
     await openNewPrescription(page);
