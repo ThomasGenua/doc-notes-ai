@@ -86,6 +86,15 @@ that Canadian customer data stays in `ca-central-1` — a commitment repeated in
 object storage may well be in `ca-central-1`; the AI path is not, and the AI
 path carries the consultation itself.
 
+**Now enforced in code** (`server/src/ai/boundary.ts`): in production, every
+AI and transcription call answers 503 until the deployment sets
+`AI_DATA_BOUNDARY_ACKNOWLEDGED=true` — the operator's recorded statement that
+the questions below have been answered for the configured gateway. The default
+is refusal, so a deployment cannot reach a pilot with this section unread. The
+clinical-function boundary is likewise enforced: functions that diagnose or
+recommend treatment answer 403 unless `AI_CLINICAL_FUNCTIONS_ENABLED=true`
+(`server/src/ai/clinical-boundary.test.ts` holds both).
+
 **NEEDS INPUT, and this is the blocking one:**
 
 1. What does the privacy policy currently say about cross-border transfer and
@@ -126,24 +135,28 @@ path carries the consultation itself.
 
 ## Retention
 
-`encounter_audio_retention_days` is nullable and has **no default**. The purge
-job selects only physicians who have set a value:
+**Resolved for new accounts** (migration
+`20260820200000_audio-retention-default.sql`): `encounter_audio_retention_days`
+now defaults to **30 days**. The rationale is that the audio is working
+material rather than the record — the note is the record, it is reviewed
+against its transcript, and both are retained under the chart's own schedule —
+so a bounded audio retention is compatible with College record-keeping
+requirements, which attach to the record.
 
-```sql
--- server/src/cron/purge-encounter-audio.ts
-WHERE encounter_audio_retention_days IS NOT NULL
-```
+Two residual states, both deliberate and both visible in the settings screen:
 
-So **a recording belonging to a physician who never chose a retention period is
-kept indefinitely.** The code says why — deleting clinical records on a number
-nobody chose would be worse — and that is a defensible engineering instinct.
-It is still a policy gap: indefinite retention of consultation audio is not a
-position a PIA can leave unstated.
+- A physician may still choose **"keep indefinitely"** (stored as NULL). That
+  is now an explicit choice rather than a default.
+- Accounts created **before** the migration keep whatever state they had,
+  because the pre-existing NULL cannot be distinguished from an explicit
+  indefinite choice, and resolving that ambiguity in the delete direction is
+  not acceptable for clinical audio. A deployment with pre-migration accounts
+  should have those clinicians confirm their setting once.
 
-**NEEDS INPUT:** a default retention period for encounter audio, and retention
-schedules for the record generally. Note the interaction with PHIPA's records
-retention expectations and with provincial College requirements for medical
-records, which are longer and separate.
+**NEEDS INPUT:** confirmation that 30 days suits the practice's own retention
+policy, and retention schedules for the record generally — PHIPA expectations
+and provincial College requirements for medical records are longer and
+separate, and attach to the note rather than the audio.
 
 ## Breach
 

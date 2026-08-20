@@ -319,6 +319,14 @@ jobs:
         run: VITE_ENABLE_ALL_VIEWS=1 npm run build
 
       - name: Run end-to-end tests that need the full surface
+        # The full-surface build pairs with the full function set: this run
+        # exists to exercise screens the pilot does not ship, and some of them
+        # call AI functions behind the clinical gate. Each playwright
+        # invocation starts its own API server, so the flag scopes to this
+        # step; the shipped-build run above keeps the default, which is the
+        # boundary.
+        env:
+          AI_CLINICAL_FUNCTIONS_ENABLED: 'true'
         run: npx playwright test --grep @full-surface
 
       - uses: actions/upload-artifact@v4

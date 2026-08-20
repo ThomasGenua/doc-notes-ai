@@ -47,19 +47,8 @@ async function openNote(page: import('@playwright/test').Page, id: string) {
   await page.getByRole('button').filter({ hasText: id }).first().click();
 }
 
-/**
- * Opens the scribe.
- *
- * By way of the Tools drawer, which starts collapsed — the scribe is not in the
- * main nav. That is worth noticing rather than working around silently: the
- * pilot ships seven screens and this is the one it is built on, and a clinician
- * has to open a collapsed drawer to reach it.
- */
+/** Opens the scribe — now a main-nav entry, as the pilot's central screen should be. */
 async function openScribe(page: import('@playwright/test').Page) {
-  const tools = page.getByRole('button', { name: 'Tools' }).first();
-  if (await tools.isVisible().catch(() => false)) {
-    await tools.click();
-  }
   await page.getByRole('button', { name: 'Voice Notes' }).first().click();
   await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({ timeout: 15_000 });
 }

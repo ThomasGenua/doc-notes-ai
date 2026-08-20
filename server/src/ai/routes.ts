@@ -1,4 +1,6 @@
 import { Router, type Express } from 'express';
+import { config } from '../config.js';
+import { dataBoundaryRefusal } from './boundary.js';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
 import { isAiFunction, resolveSpec, type MessageContent } from './registry.js';
@@ -25,6 +27,11 @@ export function aiRoutes(app: Express): void {
         return void response.status(404).json({ error: 'No such function' });
       }
 
+      const boundary = dataBoundaryRefusal();
+      if (boundary) {
+        return void response.status(503).json({ error: boundary });
+      }
+
       const apiKey = process.env.AI_GATEWAY_API_KEY;
       if (!apiKey) {
         request.log.error('AI_GATEWAY_API_KEY is not configured');
@@ -33,6 +40,17 @@ export function aiRoutes(app: Express): void {
 
       const body = (request.body ?? {}) as Record<string, any>;
       const spec = resolveSpec(name, body);
+
+      // The boundary, enforced where it counts. The pilot gate hides screens;
+      // this refuses the call itself, because every /ai function is reachable
+      // with nothing but a session token whatever the UI shows. Refused before
+      // the disclosure is recorded — nothing is disclosed by a refusal.
+      if (spec.clinical && !config.AI_CLINICAL_FUNCTIONS_ENABLED) {
+        return void response.status(403).json({
+          error:
+            'This deployment drafts documentation only. Clinical decision functions are disabled (AI_CLINICAL_FUNCTIONS_ENABLED).',
+        });
+      }
 
       // Rejected before the disclosure is recorded, because nothing has been
       // disclosed: a body this malformed never reaches the gateway. Falling
