@@ -8,13 +8,16 @@
  * saved, and stored it nowhere.
  *
  * So this file is the inventory, and `isViewEnabled` is the consequence: the
- * pilot ships the scribe workflow and nothing else, because that is the part
- * that has been carried end to end.
+ * pilot ships the scribe workflow, plus the two screens a clinician cannot work
+ * without — their profile and their own account security — and nothing else,
+ * because that is the part that has been carried end to end.
  *
  * THE STATUSES, AND WHAT EVIDENCE EACH ONE REQUIRED
  *
  *   pilot       In the workflow the pilot sells — record, draft, edit,
- *               approve, export — and exercised by the end-to-end specs.
+ *               approve, export — and exercised by the end-to-end specs. Plus
+ *               the two screens a clinician cannot work without: their profile,
+ *               and their own account security.
  *   ready       Verified to do what it says. The three here read no table
  *               because they correctly have none to read: two render their
  *               own static content, one renders the in-browser error tracker.
@@ -34,12 +37,14 @@
  *
  * `unreviewed` is the honest majority and it is deliberately not called
  * "ready". It grew when the unchecked writes were fixed, which is the right
- * direction: those screens no longer have a known defect, and "no known
- * defect" is not the same claim as "verified to work". Marking a screen ready because it compiles and issues a query is
- * the exact move that produced four screens filtering on `practices.owner_id`,
- * a column that has never existed. A status here is a claim, and a claim needs
- * evidence; "nobody has checked" is a real answer and the only defensible one
- * for most of this surface.
+ * direction: those screens no longer have a known defect, and "no known defect"
+ * is not the same claim as "verified to work".
+ *
+ * Marking a screen ready because it compiles and issues a query is the exact
+ * move that produced four screens filtering on `practices.owner_id`, a column
+ * that has never existed. A status here is a claim, and a claim needs evidence;
+ * "nobody has checked" is a real answer and the only defensible one for most of
+ * this surface.
  *
  * HOW THE CLASSIFICATION WAS MADE. Every entry below is derived from evidence
  * rather than impression: whether the view's whole component tree issues any
@@ -172,7 +177,7 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
   'rpm-dashboard': { status: 'unreviewed', component: 'RpmDashboardView', note: "Queries real tables (8 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'sdoh-resources': { status: 'unreviewed', component: 'CommunityResourcesView', note: "Queries real tables (3 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'sdoh-screenings': { status: 'unreviewed', component: 'SdohScreeningView', note: "Queries real tables (8 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
-  'security-settings': { status: 'unreviewed', component: 'SecuritySettingsView', note: "Queries real tables (6 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
+  'security-settings': { status: 'pilot', component: 'SecuritySettingsView', note: "Where a clinician changes their password, turns on two-factor, reviews their sessions and login history, and sets recording retention. In the pilot because a build with no way to enable 2FA is not shippable for health records — the nudge prompting for it led here and the gate was refusing it." },
   'settings': { status: 'pilot', component: 'ProfileSettingsView', note: "Profile and preferences. A clinician cannot work without it." },
   'staff-schedule': { status: 'unreviewed', component: 'StaffScheduleView', note: "Queries real tables (6 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'superbills': { status: 'unreviewed', component: 'SuperbillView', note: "Queries real tables (5 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
