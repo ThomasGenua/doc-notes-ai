@@ -13,7 +13,9 @@ import type { CapturedAudio } from '@/hooks/useVoiceDictation';
 
 const invoke = vi.fn();
 /** Rows handed to patient_notes.insert, so a test can assert what was stored. */
-const inserted: unknown[] = [];
+// Every insert, tagged with its table: the attach writes patient_notes, and
+// the pilot metrics write pilot_metric_events through the same client.
+const inserted: Array<{ table: string; row: unknown }> = [];
 /** Templates the component will find. Set per test. */
 let templateRows: unknown[] = [];
 /** How many times the template list was fetched, to catch a re-fetch loop. */
@@ -23,8 +25,14 @@ vi.mock('@/integrations/supabase/client', () => ({
     functions: { invoke: (...args: unknown[]) => invoke(...args) },
     from: (table: string) => ({
       insert: (row: unknown) => {
-        inserted.push(row);
-        return { select: () => ({ single: async () => ({ data: { id: 'note-1' }, error: null }) }) };
+        inserted.push({ table, row });
+        return {
+          select: () => ({ single: async () => ({ data: { id: 'note-1' }, error: null }) }),
+          // The metric emitter awaits the insert directly (fire-and-forget,
+          // checking only the error), so the builder must be thenable the way
+          // the real client is.
+          then: (resolve: (v: { error: null }) => void) => resolve({ error: null }),
+        };
       },
       // The component reads note_templates on mount to populate the template
       // picker. Returning no rows leaves the SOAP default selected, which is
@@ -354,8 +362,20 @@ describe('VoiceNoteGenerator — templates and language', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /attach to encounter/i }));
     });
-    await waitFor(() => expect(inserted.length).toBe(1));
-    const row = inserted[0] as any;
+    const noteInserts = () => inserted.filter((i) => i.table === 'patient_notes');
+    await waitFor(() => expect(noteInserts().length).toBe(1));
+    const row = noteInserts()[0]!.row as any;
+
+    // The pilot instrumentation rode along: a drafted event when the note was
+    // generated, an attached event carrying the new note's id, and the AI
+    // draft preserved verbatim on the note for the acceptance diff at
+    // approval. Asserted here so removing the instrumentation is a visible
+    // decision rather than an accident.
+    const metricEvents = inserted
+      .filter((i) => i.table === 'pilot_metric_events')
+      .map((i) => (i.row as { event: string }).event);
+    expect(metricEvents).toEqual(['note_drafted', 'note_attached']);
+    expect(row.ai_draft).toBeTruthy();
     expect(row.sections.map((s: { heading: string }) => s.heading)).toEqual([
       'History', 'Impression', 'Management Plan',
     ]);

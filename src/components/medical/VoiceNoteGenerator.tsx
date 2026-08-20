@@ -17,6 +17,7 @@ import { NoteGroundingPanel } from "./NoteGroundingPanel";
 import { ScribeSettings } from "./ScribeSettings";
 import { NoteRefineDialog } from "./NoteRefineDialog";
 import { useScribePreferences } from "@/hooks/useScribePreferences";
+import { emitPilotMetric, newMetricSession, type PilotErrorCode } from "@/lib/pilotMetrics";
 import { formatChartContext } from "@/lib/chartContext";
 import { extractSoapNote, formatDuration, normalizeTurns, turnsToJson, turnsToPrompt } from "@/lib/scribe";
 import {
@@ -68,6 +69,15 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
   const [refineOpen, setRefineOpen] = useState(false);
   const wasListeningRef = useRef(false);
   const pendingAmbientRef = useRef(false);
+
+  /**
+   * One id per scribe session, created lazily at the first recording and kept
+   * through draft and attach, so documentation time per encounter can be
+   * computed from the events' own timestamps. Cleared on Clear, because that
+   * is the clinician saying "next encounter".
+   */
+  const metricSessionRef = useRef<string | null>(null);
+  const metricSession = () => (metricSessionRef.current ??= newMetricSession());
 
   const { preferences, update: updatePreferences } = useScribePreferences();
 
@@ -131,6 +141,17 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
     retainAudio: true,
     patientId: patientContext?.id ?? null,
     language: preferences.encounterLanguage,
+    onLifecycle: (event, reason) => {
+      emitPilotMetric(user?.id, event, {
+        sessionId: metricSession(),
+        errorCode:
+          event === 'recording_failed'
+            ? ((reason ?? 'other') as PilotErrorCode)
+            : event === 'transcription_failed'
+              ? 'transcription_failed'
+              : null,
+      });
+    },
   });
 
   /**
@@ -220,10 +241,20 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
         // against its transcript.
         encounter_language: preferences.encounterLanguage,
         note_language: preferences.noteLanguage,
+        // The model's output exactly as attached, before any human edit.
+        // Preserved for accountability — "what did the AI write and what did
+        // the clinician change" — and it is what the acceptance ratio diffs
+        // against at approval, so the metric event can carry only a number.
+        ai_draft: generatedNote,
       }).select("id").single();
       if (error) throw error;
       setAttachedId(data.id);
       onAttached?.(data.id);
+      emitPilotMetric(user.id, 'note_attached', {
+        sessionId: metricSession(),
+        noteId: data.id,
+        chars: generatedNote.length,
+      });
       toast({
         title: "Attached to encounter",
         description: audio && !uploaded
@@ -327,6 +358,10 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
         setIsDraft(false);
         setAttachedId(null);
         onNoteGenerated?.(soapNote);
+        emitPilotMetric(user?.id, 'note_drafted', {
+          sessionId: metricSession(),
+          chars: soapNote.length,
+        });
         toast({
           title: ignored ? "Note generated without its sections" : "Note generated",
           description: ignored
@@ -421,6 +456,7 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
   };
 
   const handleClear = () => {
+    metricSessionRef.current = null;
     setTranscript("");
     setGeneratedNote("");
     setCodes(null);

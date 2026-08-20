@@ -264,6 +264,7 @@ export default function Index() {
         audioDurationSeconds: n.audio_duration_seconds ?? undefined,
         rejectionReason: n.rejection_reason || undefined,
         regeneratedAt: n.regenerated_at ? new Date(n.regenerated_at) : undefined,
+        aiDraft: n.ai_draft || undefined,
       })));
     }
   };

@@ -18,7 +18,8 @@
     "check:schema": "tsx --env-file-if-exists=.env scripts/check-schema.ts",
     "generate:types": "tsx --env-file-if-exists=.env scripts/generate-types.ts",
     "check:types": "tsx --env-file-if-exists=.env scripts/generate-types.ts --check",
-    "check:queries": "tsx --env-file-if-exists=.env scripts/check-queries.ts"
+    "check:queries": "tsx --env-file-if-exists=.env scripts/check-queries.ts",
+    "pilot:report": "tsx --env-file-if-exists=.env scripts/pilot-report.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.723.0",
