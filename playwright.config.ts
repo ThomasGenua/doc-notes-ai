@@ -131,5 +131,16 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
     },
+    // Stands in for the model gateway so the scribe workflow can be exercised
+    // without calling a paid third party. Only the model is replaced: the API's
+    // /ai route, the disclosure written before transmission, and the note
+    // insert are all the real ones. AI_GATEWAY_URL must point the API at this
+    // port — see the E2E job in .github/workflows/ci.yml.
+    {
+      command: 'node e2e/stub-gateway.mjs',
+      url: 'http://127.0.0.1:8788/health',
+      reuseExistingServer: !process.env.CI,
+      timeout: 30_000,
+    },
   ],
 });
