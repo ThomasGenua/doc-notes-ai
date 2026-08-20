@@ -2610,6 +2610,7 @@ export type Database = {
       }
       patient_notes: {
         Row: {
+          ai_draft: string | null
           audio_duration_seconds: number | null
           audio_path: string | null
           chief_complaint: string | null
@@ -2634,6 +2635,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          ai_draft?: string | null
           audio_duration_seconds?: number | null
           audio_path?: string | null
           chief_complaint?: string | null
@@ -2658,6 +2660,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          ai_draft?: string | null
           audio_duration_seconds?: number | null
           audio_path?: string | null
           chief_complaint?: string | null
@@ -3117,6 +3120,53 @@ export type Database = {
           },
           {
             foreignKeyName: "pgx_panels_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      pilot_metric_events: {
+        Row: {
+          chars: number | null
+          created_at: string
+          duration_ms: number | null
+          error_code: string | null
+          event: string
+          id: string
+          note_id: string | null
+          physician_id: string
+          retained_ratio: number | null
+          session_id: string | null
+        }
+        Insert: {
+          chars?: number | null
+          created_at?: string
+          duration_ms?: number | null
+          error_code?: string | null
+          event: string
+          id?: string
+          note_id?: string | null
+          physician_id: string
+          retained_ratio?: number | null
+          session_id?: string | null
+        }
+        Update: {
+          chars?: number | null
+          created_at?: string
+          duration_ms?: number | null
+          error_code?: string | null
+          event?: string
+          id?: string
+          note_id?: string | null
+          physician_id?: string
+          retained_ratio?: number | null
+          session_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pilot_metric_events_physician_id_fkey"
             columns: ["physician_id"]
             isOneToOne: false
             referencedRelation: "users"

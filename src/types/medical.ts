@@ -58,6 +58,8 @@ export interface PatientNote {
   status?: NoteStatus;
   transcript?: string;
   transcriptTurns?: TranscriptTurn[];
+  /** The AI-generated note exactly as attached, before any human edit. Absent for hand-written notes. */
+  aiDraft?: string;
   audioPath?: string;
   audioDurationSeconds?: number;
   rejectionReason?: string;

@@ -164,6 +164,13 @@ const POLICIES: Record<string, TablePolicy> = {
     update: ownedByPhysician,
     delete: ownedByPhysician,
   },
+  pilot_metric_events: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    // No update or delete, matching the SQL policies: a metric a clinician can
+    // edit after the fact is not a measurement. The absence here is the API
+    // refusing before RLS ever has to.
+  },
   sdoh_factors: {
     select: viaPatientOwnership,
     insert: viaPatientOwnership,

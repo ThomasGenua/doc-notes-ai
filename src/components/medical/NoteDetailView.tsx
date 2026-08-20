@@ -16,6 +16,7 @@ import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { transcribeAudio } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
+import { emitPilotMetric, retainedRatio } from "@/lib/pilotMetrics";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { printContent } from "@/utils/printUtils";
@@ -549,6 +550,15 @@ ${formData.notes}`
   const handleApprove = () => {
     setFormData((prev) => ({ ...prev, status: "approved", rejectionReason: "" }));
     onSave(buildSaveNote({ status: "approved", rejectionReason: undefined }));
+    // Acceptance is computed here, in the browser, between two texts the
+    // client already holds — the AI draft preserved at attach and the note as
+    // approved. Only the ratio leaves; null for a note with no AI draft, which
+    // is what marks it hand-written in the metrics.
+    emitPilotMetric(user?.id, 'note_approved', {
+      noteId: note?.id ?? null,
+      chars: formData.notes.length,
+      retainedRatio: note?.aiDraft ? retainedRatio(note.aiDraft, formData.notes) : null,
+    });
     toast({ title: "Note approved", description: "Marked as approved and saved." });
   };
 
@@ -559,6 +569,9 @@ ${formData.notes}`
     }
     setFormData((prev) => ({ ...prev, status: "rejected", rejectionReason: rejectDraft.trim() }));
     onSave(buildSaveNote({ status: "rejected", rejectionReason: rejectDraft.trim() }));
+    // The explicit "this draft is wrong" signal — the pilot's critical-
+    // corrections metric. The reason itself stays on the note, not here.
+    emitPilotMetric(user?.id, 'note_rejected', { noteId: note?.id ?? null });
     setShowRejectDialog(false);
     toast({ title: "Note rejected", description: "Reason saved with the note." });
   };

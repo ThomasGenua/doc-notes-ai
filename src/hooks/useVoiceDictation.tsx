@@ -136,6 +136,18 @@ export interface VoiceDictationOptions {
    * and then transcribes the rest through it.
    */
   language?: string | null;
+
+  /**
+   * Recording lifecycle, reported as it happens.
+   *
+   * The hook stays ignorant of what the caller does with these — the scribe
+   * feeds them to the pilot metrics, a future caller might not — so the
+   * vocabulary here is the hook's own, not the metrics schema's.
+   */
+  onLifecycle?: (
+    event: 'recording_started' | 'recording_failed' | 'transcription_failed',
+    reason?: 'mic_permission_denied' | 'other',
+  ) => void;
 }
 
 export function useVoiceDictation({
@@ -143,6 +155,7 @@ export function useVoiceDictation({
   patientId = null,
   authoritative = 'server',
   language = null,
+  onLifecycle,
 }: VoiceDictationOptions = {}) {
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState('');
@@ -378,6 +391,9 @@ export function useVoiceDictation({
         // gone, and saying so beats reporting it as a transcription failure.
         if (error?.status === 401) {
           setError('Your session has expired. Sign in again to transcribe this recording.');
+          // Still a failed transcription session from the pilot's point of
+          // view: the encounter was recorded and no transcript came back.
+          onLifecycle?.('transcription_failed');
           return;
         }
         if (error) {
@@ -399,6 +415,7 @@ export function useVoiceDictation({
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Transcription failed');
+      onLifecycle?.('transcription_failed');
     } finally {
       setIsTranscribing(false);
     }
@@ -407,7 +424,7 @@ export function useVoiceDictation({
     // loads — so every transcription would be logged against no patient. The
     // same applies to language: frozen at first render it would keep sending
     // whatever was selected when the screen opened.
-  }, [patientId, language]);
+  }, [patientId, language, onLifecycle]);
 
   // The server path must record — the recording is what gets transcribed. The
   // browser path records only when the caller wants to keep it.
@@ -426,10 +443,12 @@ export function useVoiceDictation({
       if (mode === 'server') {
         if (!captured) {
           setError('Microphone access is needed to record. Allow it and try again.');
+          onLifecycle?.('recording_failed', 'mic_permission_denied');
           return;
         }
         setPreview('');
         setIsListening(true);
+        onLifecycle?.('recording_started');
         listeningRef.current = true;
 
         if (livePreview && recognitionRef.current) {
@@ -457,7 +476,7 @@ export function useVoiceDictation({
     } finally {
       startingRef.current = false;
     }
-  }, [capturing, cleanupRecorder, isListening, livePreview, mode, startCapture]);
+  }, [capturing, cleanupRecorder, isListening, livePreview, mode, onLifecycle, startCapture]);
 
   const stopListening = useCallback(() => {
     if (!isListening) return;
