@@ -83,6 +83,17 @@ test.describe('the scribe workflow', () => {
   test('a transcript becomes a note that is stored, reviewable and approvable', async ({
     alicePage: page,
   }) => {
+    // The whole workflow in one test: generate, attach, two reloads, approve,
+    // export. It runs well past the 45s the rest of the suite is held to, and
+    // that ceiling is right for the others — a single-screen assertion taking
+    // 45 seconds is a hang, not a slow test. Raised here rather than globally
+    // so the loose bound applies only to the test that has earned it.
+    //
+    // It was previously finishing in ~43s, which is a fragile place to sit: the
+    // export step pushed it over and the whole suite went red, including two
+    // tests with nothing wrong with them.
+    test.setTimeout(150_000);
+
     const id = caseMarker();
     const spoken = `Doctor: any chest pain. Patient: none at all. Ongoing cough, ${id}.`;
 
@@ -132,6 +143,24 @@ test.describe('the scribe workflow', () => {
     await page.getByRole('button', { name: 'Patient Notes' }).first().click();
     await openNote(page, id);
     await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
+
+    // Export, the last step of the workflow and the one that puts a chart on
+    // somebody's disk. The download event is the assertion: the dialog closing
+    // and a history row appearing would both happen if the file were never
+    // produced.
+    //
+    // It also exercises the ordering the export now depends on — the
+    // disclosure is recorded first and the file is only generated if that
+    // succeeded, so a download arriving at all means the audit row was written.
+    await page.getByRole('button', { name: 'Download Note PDF' }).click();
+    await expect(page.getByText('Choose PDF format')).toBeVisible({ timeout: 10_000 });
+
+    const download = await Promise.all([
+      page.waitForEvent('download', { timeout: 30_000 }),
+      page.getByRole('button').filter({ hasText: /Clinical Note Summary/ }).first().click(),
+    ]).then(([d]) => d);
+
+    expect(download.suggestedFilename()).toMatch(/\.pdf$/);
   });
 
   test('warns when the model ignores the template it was given', async ({ alicePage: page }) => {
