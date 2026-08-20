@@ -56,12 +56,23 @@ export function DenialWorkqueueView() {
   };
 
   const updateAction = async (id: string, action: SuggestedAction) => {
-    await supabase.from("claims").update({ suggested_action: action }).eq("id", id);
+    const { error } = await supabase.from("claims").update({ suggested_action: action }).eq("id", id);
+    if (error) {
+      toast.error(`Could not update this claim: ${error.message}`);
+      return;
+    }
     setRows(prev => prev.map(r => r.id === id ? { ...r, suggested_action: action } : r));
   };
 
   const writeOff = async (row: DenialRow) => {
-    await supabase.from("claims").update({ status: "closed", suggested_action: "writeoff", notes: `Written off${row.denial_code ? ` — CARC ${row.denial_code}` : ""}` }).eq("id", row.id);
+    // Writing a claim off is a decision not to pursue money owed. Reported as
+    // done while the claim stayed open, it drops out of the workqueue view the
+    // biller is working from and nobody chases it.
+    const { error } = await supabase.from("claims").update({ status: "closed", suggested_action: "writeoff", notes: `Written off${row.denial_code ? ` — CARC ${row.denial_code}` : ""}` }).eq("id", row.id);
+    if (error) {
+      toast.error(`Could not write off this claim: ${error.message}`);
+      return;
+    }
     toast.success("Claim written off");
     load();
   };

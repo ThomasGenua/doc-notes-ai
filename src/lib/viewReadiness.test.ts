@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { VIEW_READINESS, PILOT_VIEWS, isViewEnabled } from './viewReadiness';
+import { VIEW_PERMISSIONS, hasViewPermission } from '@/hooks/useRoleAccess';
 
 /**
  * The registry has to describe the application that exists, not the one it
@@ -106,5 +107,50 @@ describe('the pilot gate', () => {
     vi.stubEnv('VITE_ENABLE_ALL_VIEWS', '1');
     expect(isViewEnabled('prescriptions')).toBe(true);
     expect(isViewEnabled('patient-kiosk')).toBe(true);
+  });
+});
+
+/**
+ * The permission table now fails CLOSED — a view with no entry is refused.
+ *
+ * That is only safe because of the first test below. Without it, forgetting an
+ * entry stops being a silent "allowed" and becomes a screen nobody can open,
+ * which is a worse failure and just as quiet. The rule and its coverage have to
+ * ship together.
+ */
+describe('view permissions', () => {
+  const dispatched = dispatchedViews(index);
+
+  it('gives every dispatched view a rule', () => {
+    const missing = dispatched.filter((key) => !(key in VIEW_PERMISSIONS));
+    expect(
+      missing,
+      'View(s) with no VIEW_PERMISSIONS entry. Absent means DENIED, so this ' +
+        'would be a screen nobody can reach. Use [] for "open to any signed-in user".',
+    ).toEqual([]);
+  });
+
+  it('denies a view it has never heard of', () => {
+    expect(hasViewPermission('not-a-real-view', ['view_patients'])).toBe(false);
+  });
+
+  it('treats an empty requirement as open, and a listed one as required', () => {
+    expect(hasViewPermission('dashboard', [])).toBe(true);
+    expect(hasViewPermission('patients', [])).toBe(false);
+    expect(hasViewPermission('patients', ['view_patients'])).toBe(true);
+    // Any-of, not all-of.
+    expect(hasViewPermission('patients', ['view_patients', 'something_else'])).toBe(true);
+  });
+
+  it('gates the chart, the note and prescribing — the ones that had no rule at all', () => {
+    // Named explicitly because these eleven were the gap: absent meant allowed,
+    // so the permission model did not apply to the chart or the note.
+    expect(hasViewPermission('patient-detail', [])).toBe(false);
+    expect(hasViewPermission('patient-detail', ['view_patients'])).toBe(true);
+    expect(hasViewPermission('note-detail', [])).toBe(false);
+    expect(hasViewPermission('note-detail', ['view_notes'])).toBe(true);
+    // Creating a prescription needs more than being allowed to read them.
+    expect(hasViewPermission('prescription-form', ['view_prescriptions'])).toBe(false);
+    expect(hasViewPermission('prescription-form', ['edit_prescriptions'])).toBe(true);
   });
 });

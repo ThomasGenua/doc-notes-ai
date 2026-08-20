@@ -236,13 +236,16 @@ export function RiskStratificationView() {
   };
 
   const deleteRiskScore = async (id: string) => {
-    try {
-      await supabase.from('patient_risk_scores').delete().eq('id', id);
-      setRiskScores(prev => prev.filter(r => r.id !== id));
-      toast({ title: 'Risk score deleted' });
-    } catch (error) {
-      console.error('Error deleting:', error);
+    // The try/catch here caught nothing: the client returns { error } rather
+    // than throwing, so a refused delete fell straight through to removing the
+    // row from the screen and reporting success.
+    const { error } = await supabase.from('patient_risk_scores').delete().eq('id', id);
+    if (error) {
+      toast({ title: 'Could not delete this risk score', description: error.message, variant: 'destructive' });
+      return;
     }
+    setRiskScores(prev => prev.filter(r => r.id !== id));
+    toast({ title: 'Risk score deleted' });
   };
 
   // Group scores by patient

@@ -180,21 +180,41 @@ export function NoteDetailView({
 
   const handleDownloadPdf = async (format: ClinicalNotePdfFormat, avsOverride?: string) => {
     const currentNote = buildCurrentNote();
-    const record = generateClinicalNotePdf({ note: currentNote, format, avsContent: avsOverride });
-    await logAction({
+
+    // Recorded BEFORE the file is produced, not after.
+    //
+    // generateClinicalNotePdf calls doc.save() synchronously, so the PDF has
+    // already left the browser by the time anything downstream runs — a chart
+    // on a clinician's disk, ready to be attached to an email. Logging
+    // afterwards meant a failed audit write left no record that it had gone,
+    // and the write was failing silently anyway. The AI route takes the same
+    // position for the same reason: no disclosure record, no disclosure.
+    const recorded = await logAction({
       action: "export",
       tableName: "patient_notes",
       recordId: currentNote.id,
       patientId: currentNote.patientId,
       patientName: currentNote.patientName,
       newValues: {
-        template: record.template,
-        templateLabel: record.templateLabel,
-        fileName: record.fileName,
-        exportedAt: record.exportedAt,
+        format,
+        exportedAt: new Date().toISOString(),
         source: avsOverride ? "note-detail-avs" : "note-detail",
       },
     });
+
+    if (!recorded) {
+      toast({
+        title: "Export cancelled",
+        description:
+          "The disclosure could not be recorded, so the note has not been exported. " +
+          "Exports of patient information have to leave an audit trail.",
+        variant: "destructive",
+      });
+      setShowPdfFormatDialog(false);
+      return;
+    }
+
+    const record = generateClinicalNotePdf({ note: currentNote, format, avsContent: avsOverride });
     setPdfExportHistory(prev => {
       const next = [record, ...prev].slice(0, 8);
       localStorage.setItem("pdf_export_history", JSON.stringify(next));

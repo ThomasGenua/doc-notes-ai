@@ -133,11 +133,16 @@ export function MedicationFavoritesView({ onSelectFavorite, selectionMode = fals
       warnings: formData.warnings.split(',').map(w => w.trim()).filter(Boolean),
     };
 
+    // These carry a dose, a quantity and warnings that get copied straight into
+    // a prescription. A save that silently did nothing left the prescriber
+    // believing a corrected default had been stored.
     if (editingFavorite) {
-      await supabase.from('medication_favorites').update(favoriteData).eq('id', editingFavorite.id);
+      const { error } = await supabase.from('medication_favorites').update(favoriteData).eq('id', editingFavorite.id);
+      if (error) { toast.error(`Could not update this favourite: ${error.message}`); return; }
       toast.success('Favorite updated');
     } else {
-      await supabase.from('medication_favorites').insert(favoriteData);
+      const { error } = await supabase.from('medication_favorites').insert(favoriteData);
+      if (error) { toast.error(`Could not add this favourite: ${error.message}`); return; }
       toast.success('Favorite added');
     }
 
@@ -146,7 +151,8 @@ export function MedicationFavoritesView({ onSelectFavorite, selectionMode = fals
   };
 
   const handleDelete = async (id: string) => {
-    await supabase.from('medication_favorites').delete().eq('id', id);
+    const { error } = await supabase.from('medication_favorites').delete().eq('id', id);
+    if (error) { toast.error(`Could not remove this favourite: ${error.message}`); return; }
     toast.success('Favorite removed');
     fetchFavorites();
   };

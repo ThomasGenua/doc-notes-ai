@@ -107,14 +107,34 @@ export function BhmCaseloadView() {
 
   async function escalate(row: CaseloadRow) {
     if (!user) return;
-    await supabase.from("psych_consult_reviews").insert({
+    // A care manager escalating a patient to psychiatry was told it worked
+    // whether or not either write landed. Both are checked now, and the flag is
+    // only set once the referral itself exists — the reverse order would mark
+    // the caseload row as escalated with no consult behind it.
+    const { error: reviewError } = await supabase.from("psych_consult_reviews").insert({
       patient_id: row.patient_id,
       physician_id: user.id,
       caseload_id: row.id,
       status: "pending",
       recommendation: "Care manager escalation",
     } as any);
-    await supabase.from("bhm_caseload").update({ psychiatric_consult_needed: true }).eq("id", row.id);
+    if (reviewError) {
+      toast({ title: "Could not escalate", description: reviewError.message, variant: "destructive" });
+      return;
+    }
+    const { error: flagError } = await supabase
+      .from("bhm_caseload")
+      .update({ psychiatric_consult_needed: true })
+      .eq("id", row.id);
+    if (flagError) {
+      toast({
+        title: "Consult requested, but the caseload flag did not save",
+        description: `${flagError.message}. The referral exists; this patient will not show as awaiting a consult.`,
+        variant: "destructive",
+      });
+      fetchData();
+      return;
+    }
     toast({ title: "Escalated to psychiatric consult" });
     fetchData();
   }
@@ -122,13 +142,17 @@ export function BhmCaseloadView() {
   async function scheduleFollowUp(row: CaseloadRow, days: number) {
     const next = new Date();
     next.setDate(next.getDate() + days);
-    await supabase
+    const { error } = await supabase
       .from("bhm_caseload")
       .update({
         next_contact_due: next.toISOString(),
         last_contact_date: new Date().toISOString(),
       })
       .eq("id", row.id);
+    if (error) {
+      toast({ title: "Could not schedule the follow-up", description: error.message, variant: "destructive" });
+      return;
+    }
     toast({ title: "Follow-up scheduled", description: format(next, "PPP") });
     fetchData();
   }

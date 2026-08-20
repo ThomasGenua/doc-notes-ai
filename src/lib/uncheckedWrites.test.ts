@@ -28,10 +28,10 @@ import { readFileSync, globSync } from 'node:fs';
  *     the clinician found the template — and the AI sections they had just
  *     built — missing on their next visit, with nothing saying why.
  *
- * This test holds the line at the rest. The allowlist below is the inventory of
- * sites not yet fixed, exactly as src/lib/phiStorage.ts inventories browser
- * storage: it may only shrink. A new unchecked write fails the build, and the
- * fix is to check the error rather than to add a line here.
+ * The allowlist below is now EMPTY: every write in the tree checks its error.
+ * It is kept rather than deleted because the two tests it feeds are what hold
+ * that line — any new unchecked write fails the build, and the fix is to check
+ * the error rather than to add a line here.
  */
 
 /**
@@ -43,28 +43,23 @@ import { readFileSync, globSync } from 'node:fs';
  * done.
  */
 const KNOWN_UNCHECKED: Readonly<Record<string, number>> = {
-  'components/medical/AppointmentRemindersView.tsx': 1,
-  'components/medical/BehavioralHealthView.tsx': 1,
-  'components/medical/BhmCaseloadView.tsx': 3,
-  'components/medical/DenialWorkqueueView.tsx': 1,
-  'components/medical/ERAImportView.tsx': 1,
-  'components/medical/EvidenceView.tsx': 1,
-  'components/medical/FHIRSubscriptionsView.tsx': 1,
-  'components/medical/FormBuilderView.tsx': 4,
-  'components/medical/InventoryManagementView.tsx': 2,
-  'components/medical/MedicationFavoritesView.tsx': 3,
-  'components/medical/NotificationCenter.tsx': 1,
-  'components/medical/OnboardingChecklist.tsx': 1,
-  'components/medical/PatientsListView.tsx': 2,
-  'components/medical/PaymentPlanView.tsx': 2,
-  'components/medical/PaymentPostingView.tsx': 1,
-  'components/medical/PortalMessagesView.tsx': 1,
-  'components/medical/PsychConsultsView.tsx': 1,
-  'components/medical/RecallManagementView.tsx': 2,
-  'components/medical/RiskStratificationView.tsx': 1,
-  'components/medical/TelehealthView.tsx': 1,
-  'components/medical/WaitlistView.tsx': 1,
-  'components/portal/PatientIntakeForms.tsx': 1,
+  // Empty, and it must stay that way. Every write in the tree now checks
+  // whether it succeeded before telling anyone it did.
+  //
+  // Reaching zero mattered most in three places. A patient filling in their own
+  // intake — history, allergies, medications — was told it had been submitted
+  // while nothing was stored, so they arrived believing the clinic held
+  // information it had never seen and the clinician saw an empty intake with no
+  // reason to ask again. Two separate screens escalated a patient to
+  // psychiatric consult and reported it sent without checking either of the two
+  // writes involved. And a recall list — the record of who is overdue for care
+  // and who has been chased — accepted "contacted", "scheduled" and "dismissed"
+  // unchecked on every one.
+  //
+  // The rest were workflow and billing: forms whose builder contents vanished
+  // on a failed save, stock counts that stayed high after supplies were used,
+  // claims written off while still open, payments recorded against a balance
+  // that never moved.
 };
 
 const WRITE = /await supabase\s*\n?\s*\.from\([^)]*\)\s*\n?\s*\.(update|insert|delete|upsert)\(/g;

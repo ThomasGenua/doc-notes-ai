@@ -66,10 +66,22 @@ export function PsychConsultsView() {
       })
       .eq("id", row.id);
     if (row.caseload_id) {
-      await supabase
+      // Clears the "awaiting consult" flag the caseload view sorts on. Silently
+      // failing leaves a reviewed patient sitting in the escalation queue, which
+      // is the safer direction but still wrong to report as saved.
+      const { error } = await supabase
         .from("bhm_caseload")
         .update({ psychiatric_consult_needed: false })
         .eq("id", row.caseload_id);
+      if (error) {
+        toast({
+          title: "Review saved, but the caseload flag did not clear",
+          description: `${error.message}. This patient will still show as awaiting a consult.`,
+          variant: "destructive",
+        });
+        fetchData();
+        return;
+      }
     }
     toast({ title: "Consult review saved" });
     fetchData();

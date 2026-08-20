@@ -3,6 +3,8 @@ import { Link, Navigate } from "react-router-dom";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization, TranscriptTurn } from "@/types/medical";
 import { normalizeTurns } from "@/lib/scribe";
 import { isViewEnabled } from "@/lib/viewReadiness";
+import { hasViewPermission, useRoleAccess } from "@/hooks/useRoleAccess";
+import { ViewNotPermitted } from "@/components/medical/ViewNotPermitted";
 import { ViewNotInPilot } from "@/components/medical/ViewNotInPilot";
 import { toDbStatus, fromDbStatus } from "@/lib/noteStatus";
 import { useAuth } from "@/hooks/useAuth";
@@ -169,6 +171,7 @@ function turnsOrUndefined(raw: unknown): TranscriptTurn[] | undefined {
 export default function Index() {
   const { user, loading: authLoading } = useAuth();
   const { isDemoMode, exitDemoMode } = useDemoMode();
+  const { permissions, loading: rolesLoading } = useRoleAccess();
   const { logAction } = useAuditLog();
   const { messages, isLoading, error, sendMessage, clearMessages } = useMedicalChat();
   // Read from the clinician's profile rather than fixed at 30. The control in
@@ -552,7 +555,14 @@ export default function Index() {
               refusing it — a dashboard widget, the global search or any in-app
               button sets currentView directly. */}
           {!isViewEnabled(currentView) && <ViewNotInPilot viewKey={currentView} />}
-          {isViewEnabled(currentView) && (<>
+          {/* Permissions are decided here as well as in the sidebar, because
+              only this refuses to render. Held until the role has loaded:
+              permissions start empty, so deciding early would flash "not
+              permitted" at everyone on every boot. */}
+          {isViewEnabled(currentView) && !rolesLoading && !hasViewPermission(currentView, permissions) && (
+            <ViewNotPermitted />
+          )}
+          {isViewEnabled(currentView) && !rolesLoading && hasViewPermission(currentView, permissions) && (<>
           {currentView === "dashboard" && (
             <DashboardView 
               onNavigate={setCurrentView} 

@@ -162,13 +162,22 @@ export function PaymentPostingView() {
         .reduce((sum, p) => sum + p.amount, 0);
       const newTotal = currentPaid + parseFloat(formData.amount);
 
-      await supabase
+      // The payment row is already written; this is the claim's running total.
+      // Unchecked, a claim shows as unpaid after the money has been posted.
+      const { error } = await supabase
         .from('claims')
         .update({ 
           total_paid: newTotal,
           status: newTotal >= claim.totalBilled ? 'paid' : 'pending'
         })
         .eq('id', formData.claimId);
+      if (error) {
+        toast({
+          title: "Payment posted, but the claim total did not update",
+          description: `${error.message}. The payment is recorded; this claim still reads as unpaid.`,
+          variant: "destructive",
+        });
+      }
     }
 
     toast({ title: 'Payment Posted', description: 'Payment has been recorded' });

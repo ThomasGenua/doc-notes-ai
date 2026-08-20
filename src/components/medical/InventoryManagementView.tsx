@@ -109,9 +109,17 @@ export function InventoryManagementView() {
       notes: usageNotes || null,
     });
 
-    // Update quantity
+    // Update quantity. The usage row above is already written, so a failure
+    // here leaves stock counted higher than it is — which is how a clinic runs
+    // out of something the screen says it has.
     const newQty = Math.max(0, selectedItem.current_quantity - qty);
-    await supabase.from("inventory_items").update({ current_quantity: newQty }).eq("id", selectedItem.id);
+    const { error } = await supabase.from("inventory_items").update({ current_quantity: newQty }).eq("id", selectedItem.id);
+    if (error) {
+      toast.error(`Usage recorded, but the stock count did not update: ${error.message}`);
+      setUsageDialogOpen(false);
+      fetchItems();
+      return;
+    }
 
     toast.success(`Recorded usage of ${qty} ${selectedItem.unit}`);
     setUsageDialogOpen(false);
@@ -121,7 +129,8 @@ export function InventoryManagementView() {
   };
 
   const handleDeleteItem = async (id: string) => {
-    await supabase.from("inventory_items").delete().eq("id", id);
+    const { error } = await supabase.from("inventory_items").delete().eq("id", id);
+    if (error) { toast.error(`Could not delete this item: ${error.message}`); return; }
     toast.success("Item deleted");
     fetchItems();
   };

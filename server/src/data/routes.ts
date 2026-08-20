@@ -4,6 +4,7 @@ import { withActor, type Actor } from '../db.js';
 import { ParamBuilder } from '../authz/scopes.js';
 import { isTableExposed, scopeFor, type Action } from '../authz/policies.js';
 import { BadRequest, parseFilter, parseOr, parseOrder, quoteIdent, renderOrder } from './filters.js';
+import { encodeJson, jsonColumns } from './column-types.js';
 import { parseSelect, renderEmbedJoins, renderProjection } from './select.js';
 
 /** Query params that configure the request rather than filtering rows. */
@@ -157,9 +158,11 @@ export function dataRoutes(app: Express): void {
     const columns = Object.keys(patch);
     if (columns.length === 0) throw new BadRequest('Empty update');
 
+    const encoded = encodeJson(table, patch, await jsonColumns());
+
     const p = new ParamBuilder();
     const assignments = columns
-      .map((c) => `${quoteIdent(c)} = ${p.add(patch[c])}`)
+      .map((c) => `${quoteIdent(c)} = ${p.add(encoded[c])}`)
       .join(', ');
 
     const usingScope = scopeFor(table, 'update', 't', request.actor, p);
@@ -252,8 +255,12 @@ async function insertOne(
   const columns = Object.keys(row);
   if (columns.length === 0) throw new BadRequest('Empty insert');
 
+  // jsonb columns must be bound as JSON text: node-pg turns a JS array into a
+  // Postgres array literal, which is right for `text[]` and is not JSON.
+  const encoded = encodeJson(table, row, await jsonColumns());
+
   const p = new ParamBuilder();
-  const placeholders = columns.map((c) => p.add(row[c]));
+  const placeholders = columns.map((c) => p.add(encoded[c]));
   const scope = scopeFor(table, 'insert', 'i', actor, p);
 
   let conflictClause = '';

@@ -198,18 +198,27 @@ export function NotificationCenter() {
   };
 
   const dismissNotification = async (notification: Notification) => {
+    // Dismissal removes the row from the list immediately. Unchecked, a
+    // clinical alert the clinician believes they have cleared reappears on the
+    // next load — or worse, they stop looking for it while it is still open.
+    let error = null;
     if (notification.sourceTable === 'clinical_alerts') {
-      await supabase
+      ({ error } = await supabase
         .from('clinical_alerts')
         .update({ is_dismissed: true, dismissed_at: new Date().toISOString() })
-        .eq('id', notification.sourceId);
+        .eq('id', notification.sourceId));
     } else if (notification.sourceTable === 'portal_messages') {
-      await supabase
+      ({ error } = await supabase
         .from('portal_messages')
         .update({ is_read: true, read_at: new Date().toISOString() })
-        .eq('id', notification.sourceId);
+        .eq('id', notification.sourceId));
     }
-    
+
+    if (error) {
+      toast.error(`Could not dismiss this notification: ${error.message}`);
+      return;
+    }
+
     setNotifications(prev => prev.filter(n => n.id !== notification.id));
     toast.success('Notification dismissed');
   };

@@ -143,7 +143,18 @@ export function OnboardingChecklist({ onNavigate }: OnboardingChecklistProps) {
     if (!user || !seededPatientId) return;
     setSeeding(true);
     try {
-      await supabase.from("patients").delete().eq("id", seededPatientId).eq("physician_id", user.id);
+      // Unchecked, a refused delete still cleared seeded_patient_id and reported
+      // removal — so the sample patient stayed in the list with nothing left
+      // pointing at it, and the checklist could never offer to remove it again.
+      const { error } = await supabase
+        .from("patients")
+        .delete()
+        .eq("id", seededPatientId)
+        .eq("physician_id", user.id);
+      if (error) {
+        toast({ title: "Could not remove the sample patient", description: error.message, variant: "destructive" });
+        return;
+      }
       setSeededPatientId(null);
       await persist({ seeded_patient_id: null });
       toast({ title: "Sample patient removed" });

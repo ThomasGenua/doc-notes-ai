@@ -57,7 +57,7 @@ import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useAuth } from "@/hooks/useAuth";
 import { useTheme } from "next-themes";
-import { useRoleAccess, VIEW_PERMISSIONS } from "@/hooks/useRoleAccess";
+import { useRoleAccess, hasViewPermission } from "@/hooks/useRoleAccess";
 import { isViewEnabled } from "@/lib/viewReadiness";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -95,9 +95,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
   // enforced at dispatch rather than trusted to this function.
   const canAccessView = (viewId: string) => {
     if (!isViewEnabled(viewId)) return false;
-    const requiredPerms = VIEW_PERMISSIONS[viewId];
-    if (!requiredPerms || requiredPerms.length === 0) return true;
-    return requiredPerms.some(p => permissions.includes(p));
+    return hasViewPermission(viewId, permissions);
   };
 
   useEffect(() => {

@@ -236,6 +236,19 @@ jobs:
       # suite hits it at all is worth noticing rather than papering over — one
       # browser is not twenty clinicians, and the limit is keyed on IP. See #36.
       RATE_LIMIT_MAX_PER_MINUTE: '5000'
+      # Points the API at e2e/stub-gateway.mjs, which Playwright starts
+      # alongside the API and the preview server. Only the MODEL is replaced:
+      # the /ai route, the PHI disclosure written before transmission, and the
+      # note insert are all the real ones, so the scribe workflow — the thing
+      # this product sells — is exercised end to end without calling a paid
+      # third party or depending on a network the runner may not have.
+      #
+      # The key is a placeholder because the stub never reads it. It has to be
+      # SET, though: the route refuses with 503 when it is absent, which is the
+      # correct behaviour and would otherwise fail every scribe spec with a
+      # misleading error.
+      AI_GATEWAY_URL: http://127.0.0.1:8788/v1/chat/completions
+      AI_GATEWAY_API_KEY: stub-key-not-used-by-the-stub-gateway
       CI: 'true'
     steps:
       - uses: actions/checkout@v4

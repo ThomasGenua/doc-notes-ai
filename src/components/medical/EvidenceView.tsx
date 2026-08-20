@@ -275,10 +275,16 @@ export function EvidenceView({
             // Persist the verdicts so reopening from history does not re-spend
             // the rate-limit budget re-deriving what is already known.
             if (savedId) {
-              await supabase
+              // Best-effort cache write: the verdicts are already on screen, so
+              // a failure costs a re-derivation later and nothing else. Logged
+              // rather than surfaced, but no longer silently discarded.
+              const { error } = await supabase
                 .from("evidence_queries")
                 .update({ citations: citationsToJson(verified) })
                 .eq("id", savedId);
+              if (error) {
+                console.error("could not cache citation verdicts", error);
+              }
             }
           })();
         }
