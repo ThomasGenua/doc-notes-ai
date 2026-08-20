@@ -39,6 +39,18 @@ const launchOptions = {
  * End-to-end tests: a real browser against a real server against a real
  * Postgres.
  *
+ * RUN TWICE, AGAINST TWO BUILDS. The view gate (src/lib/viewReadiness.ts) is a
+ * build-time constant, so one build has one view surface. Everything used to
+ * run against a build with VITE_ENABLE_ALL_VIEWS set — which meant the suite
+ * never once exercised the build a clinic actually receives, and the gate that
+ * defines the product was verified only by unit tests.
+ *
+ * So: the default run uses the SHIPPED build with the gate on, and the specs
+ * tagged @full-surface get their own run against a build with the flag set.
+ * Only prescribing-safety is tagged, because it reaches a screen the pilot does
+ * not ship and deleting a drug-allergy interaction test to avoid that would be
+ * the wrong trade. See the End-to-end job in .github/workflows/ci.yml.
+ *
  * Issue #18 lists the defects that reached main past a green pipeline — count
  * queries returning undefined so every stat tile read zero, the physician's
  * name never rendering because the server returns `userMetadata` and the

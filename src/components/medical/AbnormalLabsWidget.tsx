@@ -6,6 +6,7 @@ import { FlaskConical, AlertTriangle } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format, subDays } from "date-fns";
+import { isViewEnabled } from "@/lib/viewReadiness";
 
 interface AbnormalLab {
   id: string;
@@ -21,6 +22,12 @@ interface AbnormalLabsWidgetProps {
 }
 
 export function AbnormalLabsWidget({ onNavigate }: AbnormalLabsWidgetProps) {
+  // Not rendered when `labs` is not in this build. The whole widget is a way into the labs screen: it lists abnormal results
+  // and every row opens them.
+  // Guarded here rather than by the dashboard that renders it, so the
+  // widget cannot be dropped somewhere else without the check.
+  if (!isViewEnabled('labs')) return null;
+
   const { user } = useAuth();
   const [abnormalLabs, setAbnormalLabs] = useState<AbnormalLab[]>([]);
 
