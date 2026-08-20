@@ -1,5 +1,24 @@
 import { useEffect, useCallback } from 'react';
 import { ViewType } from '@/types/medical';
+import { isViewEnabled } from '@/lib/viewReadiness';
+
+/**
+ * Navigate, unless the build does not ship that screen.
+ *
+ * Six of the nine navigation shortcuts pointed at views outside the pilot, so
+ * pressing `4` or `g p` opened "not part of the pilot". A shortcut for a screen
+ * this build does not have should do nothing at all, the same way its sidebar
+ * entry is simply absent — the alternative is teaching a clinician that the
+ * keyboard is unreliable.
+ *
+ * Every navigating shortcut goes through here rather than each being guarded,
+ * because there are sixteen of them and the seventeenth would have been added
+ * without the check.
+ */
+function go(config: KeyboardShortcutsConfig, view: ViewType): void {
+  if (!isViewEnabled(view)) return;
+  config.onNavigate(view);
+}
 
 interface KeyboardShortcutsConfig {
   onNavigate: (view: ViewType) => void;
@@ -56,31 +75,31 @@ export function useKeyboardShortcuts(config: KeyboardShortcutsConfig) {
     if (!e.shiftKey && !e.altKey) {
       switch (e.key) {
         case '1':
-          config.onNavigate('dashboard');
+          go(config, 'dashboard');
           break;
         case '2':
-          config.onNavigate('chat');
+          go(config, 'chat');
           break;
         case '3':
-          config.onNavigate('appointments');
+          go(config, 'appointments');
           break;
         case '4':
-          config.onNavigate('patients');
+          go(config, 'patients');
           break;
         case '5':
-          config.onNavigate('prescriptions');
+          go(config, 'prescriptions');
           break;
         case '6':
-          config.onNavigate('labs');
+          go(config, 'labs');
           break;
         case '7':
-          config.onNavigate('notes');
+          go(config, 'notes');
           break;
         case '8':
-          config.onNavigate('tasks');
+          go(config, 'tasks');
           break;
         case '9':
-          config.onNavigate('calculators');
+          go(config, 'calculators');
           break;
         case '?':
           config.onShowHelp();
@@ -93,31 +112,31 @@ export function useKeyboardShortcuts(config: KeyboardShortcutsConfig) {
             switch (nextE.key.toLowerCase()) {
               case 'p':
                 nextE.preventDefault();
-                config.onNavigate('patients');
+                go(config, 'patients');
                 break;
               case 'n':
                 nextE.preventDefault();
-                config.onNavigate('notes');
+                go(config, 'notes');
                 break;
               case 't':
                 nextE.preventDefault();
-                config.onNavigate('tasks');
+                go(config, 'tasks');
                 break;
               case 'a':
                 nextE.preventDefault();
-                config.onNavigate('appointments');
+                go(config, 'appointments');
                 break;
               case 'd':
                 nextE.preventDefault();
-                config.onNavigate('dashboard');
+                go(config, 'dashboard');
                 break;
               case 'l':
                 nextE.preventDefault();
-                config.onNavigate('labs');
+                go(config, 'labs');
                 break;
               case 'r':
                 nextE.preventDefault();
-                config.onNavigate('prescriptions');
+                go(config, 'prescriptions');
                 break;
             }
           }, { once: true });

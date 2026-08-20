@@ -6,6 +6,7 @@ import { Pill, RefreshCw, AlertCircle, Calendar } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format, addDays, isBefore } from "date-fns";
+import { isViewEnabled } from "@/lib/viewReadiness";
 
 interface RenewalItem {
   id: string;
@@ -22,6 +23,11 @@ interface PrescriptionRenewalQueueProps {
 }
 
 export function PrescriptionRenewalQueue({ onNavigate }: PrescriptionRenewalQueueProps) {
+  // Not rendered when `prescriptions` is not in this build. Every row here opens the prescriptions screen to act on a renewal.
+  // Guarded here rather than by the dashboard that renders it, so the
+  // widget cannot be dropped somewhere else without the check.
+  if (!isViewEnabled('prescriptions')) return null;
+
   const { user } = useAuth();
   const [renewalItems, setRenewalItems] = useState<RenewalItem[]>([]);
 
