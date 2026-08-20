@@ -242,37 +242,26 @@ export function NoteDetailView({
     setShowAVSDialog(true);
     
     try {
-      const { data, error } = await supabase.functions.invoke('medical-chat', {
+      // A dedicated documentation function, not the open-ended chat. The
+      // prompt lives server-side with every other function's, and medical-chat
+      // itself is behind the clinical gate — an after-visit summary restates
+      // what the clinician wrote and must keep working in a
+      // documentation-only deployment.
+      const { data, error } = await supabase.functions.invoke('after-visit-summary', {
         body: {
-          messages: [{
-            role: 'user',
-            content: `Generate a patient-friendly after-visit summary from the following clinical note. Use simple language, avoid medical jargon, and format it clearly with sections for: Visit Summary, Diagnosis, Treatment Plan, Medications, and Follow-up Instructions. Keep it concise and easy to understand.
-
-Patient: ${formData.patientName}
-Chief Complaint: ${formData.chiefComplaint}
-
-Clinical Notes:
-${formData.notes}`
-          }]
+          patientId: note.patientId ?? null,
+          patientName: formData.patientName,
+          chiefComplaint: formData.chiefComplaint,
+          noteText: formData.notes,
         },
       });
 
       if (error) throw error;
 
-      // Parse SSE response
-      const text = typeof data === 'string' ? data : '';
-      const lines = text.split('\n');
-      let content = '';
-      
-      for (const line of lines) {
-        if (line.startsWith('data: ') && line !== 'data: [DONE]') {
-          try {
-            const json = JSON.parse(line.slice(6));
-            content += json.choices?.[0]?.delta?.content || '';
-          } catch {}
-        }
-      }
-      
+      const content = typeof (data as { content?: unknown })?.content === 'string'
+        ? (data as { content: string }).content
+        : '';
+
       setAvsContent(content || "After-Visit Summary could not be generated. Please try again.");
     } catch (error) {
       console.error('AVS generation error:', error);

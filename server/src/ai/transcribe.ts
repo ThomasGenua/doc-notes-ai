@@ -1,4 +1,5 @@
 import express, { Router, type Express } from 'express';
+import { dataBoundaryRefusal } from './boundary.js';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor, type Actor } from '../db.js';
 import { readLanguage } from './language.js';
@@ -120,6 +121,14 @@ export function transcribeRoutes(app: Express): void {
     // an oversized upload is refused while it is still arriving.
     express.raw({ type: 'multipart/form-data', limit: MAX_BYTES }),
     async (request, response) => {
+      // The audio being uploaded is the patient's own voice, which makes this
+      // the most identifying transfer in the system — it is gated exactly as
+      // the text functions are.
+      const boundary = dataBoundaryRefusal();
+      if (boundary) {
+        return void response.status(503).json({ error: boundary });
+      }
+
       const apiKey = process.env.AI_GATEWAY_API_KEY;
       if (!apiKey) {
         request.log.error('AI_GATEWAY_API_KEY is not configured');

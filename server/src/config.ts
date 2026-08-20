@@ -28,6 +28,26 @@ const schema = z.object({
     .enum(['true', 'false'])
     .default('true')
     .transform((v) => v === 'true'),
+  // The product's declared boundary is that it drafts documentation and does
+  // not diagnose or recommend treatment. Default-off IS the boundary; turning
+  // this on is a deliberate regulatory decision (see docs/regulatory/), not a
+  // feature toggle.
+  AI_CLINICAL_FUNCTIONS_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  // Identifiable health information — and the consultation audio itself —
+  // leaves the platform on every AI call, bound for whatever AI_GATEWAY_URL
+  // points at. The privacy assessment (docs/regulatory/) requires that flow to
+  // be assessed for the configured gateway BEFORE a pilot, and the default
+  // gateway is not in Canada. Setting this to true is the operator's statement
+  // that the assessment is done for their gateway. In production the AI and
+  // transcription routes refuse until it is; outside production nothing
+  // changes, so development and CI are unaffected.
+  AI_DATA_BOUNDARY_ACKNOWLEDGED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   CORS_ORIGINS: z
     .string()
     .default('')

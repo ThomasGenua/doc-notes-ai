@@ -117,6 +117,11 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "telehealth" as ViewType, label: "Telehealth", icon: Video },
     { id: "appointment-calendar" as ViewType, label: "Calendar", icon: Calendar },
     { id: "tasks" as ViewType, label: "Tasks", icon: CheckSquare },
+    // Main nav, not the Tools drawer: this is the screen the pilot is built
+    // on, and it was reachable only through a collapsed drawer — the one
+    // screen being sold took the most clicks to find. (The drawer entry is
+    // gone; ids are unique across both lists.)
+    { id: "voice-notes" as ViewType, label: "Voice Notes", icon: Mic },
     { id: "notes" as ViewType, label: "Patient Notes", icon: FileText },
     { id: "patients" as ViewType, label: "Patients", icon: Users },
     { id: "care-gaps" as ViewType, label: "Care Gaps", icon: AlertTriangle },
@@ -158,7 +163,6 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "disease-registry" as ViewType, label: "Disease Registry", icon: Activity },
     { id: "prior-auth" as ViewType, label: "Prior Auth", icon: FileText },
     { id: "med-reconciliation" as ViewType, label: "Med Reconciliation", icon: Pill },
-    { id: "voice-notes" as ViewType, label: "Voice Notes", icon: Mic },
     { id: "patient-education" as ViewType, label: "Patient Education", icon: BookOpen },
     { id: "portal-messages" as ViewType, label: "Patient Messages", icon: Mail },
     { id: "message-templates" as ViewType, label: "Message Templates", icon: Mail },

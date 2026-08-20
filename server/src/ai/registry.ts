@@ -45,6 +45,17 @@ export interface AiFunctionSpec {
    * different template, and nothing in the result would say so.
    */
   validate?: (body: Record<string, any>) => string | null;
+  /**
+   * True for functions that diagnose, recommend treatment, or answer open
+   * clinical questions — the ones on the far side of the product's declared
+   * boundary ("drafts documentation, does not diagnose or recommend
+   * treatment"). Refused with 403 unless AI_CLINICAL_FUNCTIONS_ENABLED=true,
+   * because Health Canada distinguishes workflow software from clinical
+   * software that drives diagnosis or treatment, and a boundary the server
+   * does not enforce is a claim, not a boundary: every /ai function is
+   * callable with nothing but a session token, whatever the UI hides.
+   */
+  clinical?: boolean;
 }
 
 const FLASH = 'google/gemini-2.5-flash';
@@ -68,6 +79,7 @@ function validateNoteBody(body: Record<string, any>): string | null {
 
 export const AI_FUNCTIONS: Record<string, AiFunctionSpec> = {
   'medical-chat': {
+    clinical: true,
     model: FLASH,
     stream: true,
     systemPrompt: `You are an AI clinical assistant for physicians, providing evidence-based information to support clinical decision-making.
@@ -116,6 +128,7 @@ Your responses are clinical decision support only. The treating physician is res
   },
 
   'differential-diagnosis': {
+    clinical: true,
     model: FLASH,
     json: true,
     systemPrompt: `You are a clinical decision support system for physicians. Generate differential diagnoses from the presented symptoms and patient context.
@@ -136,6 +149,7 @@ Provide 3-5 diagnoses ranked by probability, including at least one "can't miss"
   },
 
   'treatment-suggestions': {
+    clinical: true,
     model: FLASH,
     json: true,
     systemPrompt: `You are a clinical decision support AI. Produce evidence-based treatment suggestions for the patient described.
@@ -165,6 +179,7 @@ ${b.extraContext ? `Additional context from clinician:\n${b.extraContext}` : ''}
   },
 
   'clinical-decision-support': {
+    clinical: true,
     model: FLASH,
     json: true,
     systemPrompt: `You are a clinical decision support assistant. Given a patient's context, provide evidence-based guideline recommendations grouped under: Screening & Prevention, Medication Management, Monitoring & Follow-up, Patient Education.
@@ -212,6 +227,7 @@ Return ONLY: { "icd10_codes": [ { "code","description","confidence","rationale" 
   },
 
   'drug-interaction': {
+    clinical: true,
     model: FLASH,
     json: true,
     systemPrompt: `You are a clinical pharmacist. Check for interactions between the listed drugs and be accurate about severity.
@@ -248,6 +264,7 @@ Return ONLY: { "noInteractions": boolean, "interactions": [ { "drugs": ["a","b"]
   },
 
   'evidence-search': {
+    clinical: true,
     model: PRO,
     json: true,
     systemPrompt: `You are an evidence-based clinical literature assistant for licensed physicians. Answer clinical questions with concise, guideline-anchored synthesis.
@@ -297,6 +314,25 @@ Return ONLY a JSON object: { "answer": "markdown with inline [1][2] citations", 
         ? `Patient context:\n${b.patientContext}\n\nClinical question: ${b.question}`
         : `Clinical question: ${b.question}`;
       return base + filterBlock;
+    },
+    patientIdFrom: (b) => b.patientId ?? null,
+  },
+
+  /**
+   * Rewrites an approved note in patient-friendly language. This existed as a
+   * medical-chat call with the prompt assembled in NoteDetailView; it is a
+   * function of its own for two reasons. The prompt belongs server-side like
+   * every other function's, and — the reason that forced it — medical-chat is
+   * an open-ended clinical assistant and sits behind the clinical gate, while
+   * an after-visit summary is documentation: it restates what the clinician
+   * already wrote, decides nothing, and is reviewed before it is printed.
+   */
+  'after-visit-summary': {
+    model: FLASH,
+    systemPrompt: `You rewrite clinical notes as patient-friendly after-visit summaries. Use simple language, avoid medical jargon, and format clearly with sections for: Visit Summary, Diagnosis, Treatment Plan, Medications, and Follow-up Instructions. Keep it concise. Restate only what the note says — never add advice, diagnoses or instructions the note does not contain.`,
+    buildUserMessage: (b) => {
+      if (!b.noteText) return '';
+      return `Patient: ${b.patientName ?? 'Unknown'}\nChief Complaint: ${b.chiefComplaint ?? 'Not documented'}\n\nClinical Notes:\n${b.noteText}`;
     },
     patientIdFrom: (b) => b.patientId ?? null,
   },

@@ -22,6 +22,11 @@
 
 Issue #17.
 
+A parse-validated (never executed — see the banner) `docker-compose.yml` sits
+at the repo root, with the first-boot role split in `deploy/initdb/`. It
+encodes the sequencing this document describes; migrations still run from a
+checkout, which is the path CI verifies from an empty database on every push.
+
 ## What runs
 
 Three processes and one database.
@@ -114,6 +119,23 @@ Rules that follow from the code rather than from taste:
   more length.
 - Mount secrets as files or inject them at runtime; do not bake them into an
   image layer, where they persist in the image history.
+
+## Rate-limit sizing for a clinic (issue #36)
+
+Every request ceiling is keyed on the client's public IP, and a clinic has
+ONE: every workstation shares it. The failure-counting controls (per-account
+lockout, per-address failure ceiling) are the brute-force defence and need no
+tuning. The REQUEST ceilings are capacity numbers, and the defaults assume a
+small practice:
+
+| Variable | Default | Sized for | Guidance |
+|---|---|---|---|
+| `RATE_LIMIT_MAX_PER_MINUTE` | 300 | ~20 page loads/min per clinic | ~15 × concurrent staff; a dashboard load is a dozen queries |
+| `LOGIN_REQUESTS_PER_MINUTE` | per-minute since #37 | a Monday-morning arrival wave | raise only if a real clinic hits it while signing in normally |
+
+Failure counters live in Postgres and mean the same thing behind any number of
+API instances; the request ceilings are per-process, so N instances allow ~N×
+the number. Run one instance, or divide the target by instance count.
 
 ## Monitoring
 
