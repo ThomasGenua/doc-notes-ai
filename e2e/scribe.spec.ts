@@ -65,12 +65,25 @@ async function draftFrom(page: import('@playwright/test').Page, transcript: stri
 }
 
 test.describe('the scribe workflow', () => {
-  test('a transcript becomes a note that survives a reload', async ({ alicePage: page }) => {
+  /**
+   * One journey rather than four tests.
+   *
+   * Each scribe test costs a sign-in, a generation and several authenticated
+   * reads, and splitting the assertions across separate tests re-pays that cost
+   * to assert one more thing about the same note. It is also how a clinician
+   * actually uses this: they do not draft a note, leave, and come back to
+   * approve a different one. Splitting it was making the suite slower and less
+   * like the thing it models, for no extra coverage.
+   */
+  test('a transcript becomes a note that is stored, reviewable and approvable', async ({
+    alicePage: page,
+  }) => {
     const id = caseMarker();
+    const spoken = `Doctor: any chest pain. Patient: none at all. Ongoing cough, ${id}.`;
 
     await openApp(page);
     await openScribe(page);
-    await draftFrom(page, `Doctor: what brings you in today. Patient: ongoing cough, ${id}.`);
+    await draftFrom(page, spoken);
 
     // The marker came out of the transcript, so its presence here means the
     // text reached the model path rather than a default note being rendered.
@@ -91,6 +104,29 @@ test.describe('the scribe workflow', () => {
     await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button', { name: 'Patient Notes' }).first().click();
     await expect(page.getByText(id).first()).toBeVisible({ timeout: 20_000 });
+
+    await openNote(page, id);
+
+    // A drafted note that cannot be checked against what was said is not
+    // reviewable — the clinician would be attesting to a summary with no
+    // source. The transcript is stored with the note for exactly that reason.
+    // It renders in a textarea, so it is a VALUE, not text content.
+    await expect(page.getByPlaceholder(/visit transcript/i)).toHaveValue(/any chest pain/, {
+      timeout: 20_000,
+    });
+
+    // Exact, because the Approve BUTTON satisfies a substring match for
+    // "Approve" and the assertion would pass without the status ever changing.
+    await page.getByRole('button', { name: 'Approve', exact: true }).click();
+    await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
+
+    // Approval is a clinical attestation. Held only in React state it would
+    // read as approved to whoever clicked and as a draft to everyone else.
+    await page.reload();
+    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await openNote(page, id);
+    await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
   });
 
   test('warns when the model ignores the template it was given', async ({ alicePage: page }) => {
@@ -103,56 +139,8 @@ test.describe('the scribe workflow', () => {
 
     // Presenting unstructured prose as though it were the clinician's chosen
     // template is the quiet failure worth guarding: they would file it
-    // believing it has the sections they asked for.
-    await expect(page.getByText(/without its sections/i)).toBeVisible({ timeout: 30_000 });
-  });
-
-  test('a drafted note can be approved, and the approval persists', async ({ alicePage: page }) => {
-    const id = caseMarker();
-
-    await openApp(page);
-    await openScribe(page);
-    await draftFrom(page, `Doctor: follow-up visit. Patient: much improved, ${id}.`);
-    await expect(page.getByText(`Working impression for ${id}`)).toBeVisible({ timeout: 30_000 });
-    await page.getByRole('button', { name: 'Attach to encounter' }).click();
-    await expect(page.getByRole('button', { name: 'Attached' })).toBeVisible({ timeout: 20_000 });
-
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
-    await openNote(page, id);
-
-    await page.getByRole('button', { name: 'Approve', exact: true }).click();
-    // Exact, because the Approve BUTTON would satisfy a substring match and the
-    // test would pass without the status ever changing.
-    await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
-
-    // Approval is a clinical attestation. If it only ever lived in React state,
-    // the note would read as approved to the person who clicked and as a draft
-    // to everyone else — including on the next load of the same screen.
-    await page.reload();
-    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
-    await openNote(page, id);
-    await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
-  });
-
-  test('the note carries the transcript it was drafted from', async ({ alicePage: page }) => {
-    const id = caseMarker();
-    const spoken = `Doctor: any chest pain. Patient: none at all, ${id}.`;
-
-    await openApp(page);
-    await openScribe(page);
-    await draftFrom(page, spoken);
-    await expect(page.getByText(`Working impression for ${id}`)).toBeVisible({ timeout: 30_000 });
-    await page.getByRole('button', { name: 'Attach to encounter' }).click();
-    await expect(page.getByRole('button', { name: 'Attached' })).toBeVisible({ timeout: 20_000 });
-
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
-    await openNote(page, id);
-
-    // A drafted note that cannot be checked against what was actually said is
-    // not reviewable — the clinician is attesting to a summary with no source.
-    // Stored alongside the note for exactly that reason, so it is asserted here
-    // rather than assumed.
-    await expect(page.getByText('any chest pain', { exact: false }).first()).toBeVisible({ timeout: 20_000 });
+    // believing it has the sections they asked for. The toast puts the phrase
+    // in both its title and its body, hence first().
+    await expect(page.getByText(/without its sections/i).first()).toBeVisible({ timeout: 30_000 });
   });
 });
