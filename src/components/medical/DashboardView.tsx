@@ -22,6 +22,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { format, isPast, isToday } from "date-fns";
 import { ViewType, Task, Patient } from "@/types/medical";
+import { isViewEnabled } from "@/lib/viewReadiness";
 import { ClinicalAlertsWidget } from "./ClinicalAlertsWidget";
 import { PrescriptionRenewalQueue } from "./PrescriptionRenewalQueue";
 import { FollowUpRemindersWidget } from "./FollowUpRemindersWidget";
@@ -219,9 +220,15 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
     }
   };
 
+  // Each tile and action declares the view it leads to, so the same rule the
+  // sidebar applies can be applied here: do not offer a route the build will
+  // refuse. Without this the landing screen is mostly dead ends — a clinician
+  // clicks "Today's Appointments" and lands on "not part of the pilot", which
+  // is a worse first impression than the tile not being there.
   const statCards = [
     {
       title: "Today's Appointments",
+      view: 'appointments' as ViewType,
       value: stats.todayAppointments,
       icon: Calendar,
       color: "text-primary",
@@ -230,6 +237,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
     },
     {
       title: "Total Patients",
+      view: 'patients' as ViewType,
       value: stats.totalPatients,
       icon: Users,
       color: "text-info",
@@ -238,6 +246,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
     },
     {
       title: "Notes This Week",
+      view: 'notes' as ViewType,
       value: stats.pendingNotes,
       icon: FileText,
       color: "text-warning",
@@ -246,20 +255,24 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
     },
     {
       title: "Prescriptions (30d)",
+      view: 'prescriptions' as ViewType,
       value: stats.recentPrescriptions,
       icon: Pill,
       color: "text-info",
       bgColor: "bg-info/10",
       onClick: () => onNavigate('prescriptions'),
     },
-  ];
+  ].filter((card) => isViewEnabled(card.view));
 
   const quickActions = [
-    { label: "New Appointment", icon: Calendar, onClick: onNewAppointment },
-    { label: "New Note", icon: FileText, onClick: onNewNote },
-    { label: "New Task", icon: CheckSquare, onClick: onNewTask },
-    { label: "AI Assistant", icon: Activity, onClick: () => onNavigate('chat') },
-  ];
+    // The handlers navigate rather than open a dialog, so each names its
+    // destination: handleNewAppointment goes to appointment-form,
+    // handleNewNote to note-detail, handleNewTask to task-form (Index.tsx).
+    { label: "New Appointment", view: 'appointment-form' as ViewType, icon: Calendar, onClick: onNewAppointment },
+    { label: "New Note", view: 'note-detail' as ViewType, icon: FileText, onClick: onNewNote },
+    { label: "New Task", view: 'task-form' as ViewType, icon: CheckSquare, onClick: onNewTask },
+    { label: "AI Assistant", view: 'chat' as ViewType, icon: Activity, onClick: () => onNavigate('chat') },
+  ].filter((action) => isViewEnabled(action.view));
 
   const getActivityIcon = (type: string) => {
     switch (type) {
@@ -330,8 +343,10 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
 
         </Card>
 
-        {/* Pending Tasks */}
-        <Card>
+        {/* Pending Tasks. Hidden entirely when the tasks view is gated: a
+            preview of a screen the build will not open is a list whose rows
+            all dead-end. */}
+        {isViewEnabled('tasks') && <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-lg flex items-center gap-2">
               <CheckSquare className="w-5 h-5" />
@@ -390,7 +405,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
               </div>
             )}
           </CardContent>
-        </Card>
+        </Card>}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -408,8 +423,8 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
       <PrescriptionRenewalQueue onNavigate={onNavigate} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Upcoming Appointments */}
-        <Card>
+        {/* Upcoming Appointments. Same reasoning as the task list above. */}
+        {isViewEnabled('appointments') && <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-lg">Upcoming Appointments</CardTitle>
             <Button variant="ghost" size="sm" onClick={() => onNavigate('appointments')}>
@@ -459,7 +474,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
               </div>
             )}
           </CardContent>
-        </Card>
+        </Card>}
 
         {briefApptId && (
           <PreChartBriefDialog
