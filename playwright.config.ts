@@ -21,7 +21,18 @@ const executablePath =
 
 const launchOptions = {
   ...(executablePath ? { executablePath } : {}),
-  args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  args: [
+    '--no-sandbox',
+    '--disable-dev-shm-usage',
+    // A synthetic microphone, so the scribe's recording path can be exercised
+    // rather than only the half downstream of it. Chromium answers
+    // getUserMedia with a generated tone instead of prompting, which is enough
+    // for MediaRecorder to produce real audio frames — what is being tested is
+    // that a recording is captured, encoded, uploaded and transcribed, not what
+    // the audio contains.
+    '--use-fake-ui-for-media-stream',
+    '--use-fake-device-for-media-stream',
+  ],
 };
 
 /**
@@ -75,6 +86,9 @@ export default defineConfig({
 
   use: {
     baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:4173',
+    // Granted rather than clicked: the fake-device flag stops Chromium
+    // prompting, and this stops it refusing.
+    permissions: ['microphone'],
     // Kept only for a failure. A trace per run is large and nobody reads the
     // green ones.
     trace: 'retain-on-failure',

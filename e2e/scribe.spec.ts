@@ -24,11 +24,16 @@ import { test, expect, openApp } from './fixtures';
  * clinically good is what server/src/ai/evals measures; this asks only whether
  * the pipe carries what was put in it.
  *
- * MICROPHONE CAPTURE IS NOT COVERED, and saying so is the honest version of
- * this file. The transcript is typed into the box the UI already offers for it,
- * so what runs here is everything downstream of audio: drafting, attaching,
- * review and export. Real MediaRecorder capture through Chromium's fake-device
- * flags is a separate piece of work and is not pretended at below.
+ * MICROPHONE CAPTURE is exercised by the recording test, through Chromium's
+ * synthetic audio device: getUserMedia is answered with a generated tone, so
+ * MediaRecorder produces real frames that are encoded, uploaded and sent for
+ * transcription by the real code. What the audio CONTAINS is not the point and
+ * nothing asserts on it — the stub returns fixed text, and the claim under test
+ * is that a recording made in the browser reaches the transcript box at all.
+ *
+ * The drafting tests type into the transcript box instead, deliberately: they
+ * are about what happens to a transcript, and routing them through the
+ * recorder would make them slower and would fail for two unrelated reasons.
  */
 
 function caseMarker() {
@@ -142,5 +147,39 @@ test.describe('the scribe workflow', () => {
     // believing it has the sections they asked for. The toast puts the phrase
     // in both its title and its body, hence first().
     await expect(page.getByText(/without its sections/i).first()).toBeVisible({ timeout: 30_000 });
+  });
+
+  test('a recording is captured and transcribed into the transcript box', async ({
+    alicePage: page,
+  }) => {
+    await openApp(page);
+    await openScribe(page);
+
+    // Nothing typed: whatever ends up in the box has to have come from the
+    // recorder, or this test proves nothing.
+    await expect(page.locator('#transcript')).toHaveValue('');
+
+    await page.getByRole('button', { name: 'Start Recording' }).click();
+    // The button flipping is the app's own confirmation that getUserMedia was
+    // answered — without the fake device it would still be asking, or refused.
+    await expect(page.getByRole('button', { name: 'Stop Recording' })).toBeVisible({
+      timeout: 20_000,
+    });
+
+    // Long enough for MediaRecorder to emit frames worth encoding. An empty
+    // recording would upload and transcribe just as happily and assert nothing.
+    await expect(page.getByText('Recording...')).toBeVisible();
+    await page.waitForTimeout(3_000);
+
+    await page.getByRole('button', { name: 'Stop Recording' }).click();
+
+    // Server-side transcription is the authoritative path — see
+    // useVoiceDictation, where browser recognition is a preview that is
+    // discarded when the server transcript arrives. The stub gateway answers
+    // /audio/transcriptions with fixed text, so this asserts the round trip:
+    // captured in the browser, uploaded, transcribed, rendered.
+    await expect(page.locator('#transcript')).toHaveValue(/stub transcription/i, {
+      timeout: 45_000,
+    });
   });
 });
