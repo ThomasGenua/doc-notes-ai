@@ -57,6 +57,11 @@ describe('the view readiness inventory', () => {
       'notes',
       'patient-detail',
       'patients',
+      // Not part of the documentation workflow, but a build that ships no way
+      // to enable two-factor authentication or change a password is not a
+      // product for health records. The nudge that prompts for 2FA pointed at
+      // a screen the gate was refusing.
+      'security-settings',
       'settings',
       'voice-notes',
     ]);

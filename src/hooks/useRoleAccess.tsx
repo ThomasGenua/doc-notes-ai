@@ -109,7 +109,17 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "referral-letter": ["view_patients"],
   templates: ["manage_templates"],
   waitlist: ["view_appointments"],
-  "security-settings": ["admin_settings"],
+  // Open to every signed-in user, because everything on this screen is about
+  // THEIR OWN account: change password, enable two-factor, review active
+  // sessions and login history, set encounter-recording retention, delete the
+  // account. It operates entirely through supabase.auth on the current session
+  // and cannot reach another user.
+  //
+  // It was gated on admin_settings, which meant a non-admin clinician could not
+  // change their own password, could not see who had signed in as them, and
+  // could not turn on two-factor authentication. Those are the controls every
+  // user of a system holding health records needs most.
+  "security-settings": [],
   "audit-log": ["view_audit_log"],
   "break-glass": ["view_audit_log"],
   "denial-workqueue": ["manage_billing"],
