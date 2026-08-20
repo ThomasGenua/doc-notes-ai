@@ -18,6 +18,7 @@ import {
 } from '@/lib/savedSearches';
 import { useAuth } from "@/hooks/useAuth";
 import { ViewType } from "@/types/medical";
+import { isViewEnabled } from "@/lib/viewReadiness";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { format, subDays } from "date-fns";
@@ -29,6 +30,28 @@ interface SearchResult {
   subtitle: string;
   date?: Date;
 }
+
+/**
+ * Where each kind of result opens.
+ *
+ * A table rather than a switch so the set of destinations can be filtered.
+ * Search reaches across the whole record — prescriptions, labs, immunizations,
+ * documents — and most of those screens are not in the pilot, so a result that
+ * looked like a way into the chart opened "not part of the pilot" instead.
+ * Results that cannot be opened are no longer returned.
+ */
+const VIEW_FOR_RESULT: Record<SearchResult['type'], ViewType> = {
+  patient: 'patient-detail',
+  note: 'note-detail',
+  appointment: 'appointment-form',
+  prescription: 'prescriptions',
+  lab: 'labs',
+  immunization: 'immunizations',
+  document: 'documents',
+};
+
+/** The three that open a specific record rather than a list. */
+const RESULT_CARRIES_ID = new Set<SearchResult['type']>(['patient', 'note', 'appointment']);
 
 interface SavedSearch {
   query: string;
@@ -343,7 +366,12 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
       }
     }
 
-    setResults(allResults);
+    // Dropped rather than shown-and-refused. A search result is a promise that
+    // clicking it goes somewhere, and offering one that lands on "not part of
+    // the pilot" is worse than not finding it: the clinician concludes the
+    // record exists and that they were blocked, when the screen is simply not
+    // in this build.
+    setResults(allResults.filter((r) => isViewEnabled(VIEW_FOR_RESULT[r.type])));
   }, [user, dateFilter, typeFilter]);
 
   useEffect(() => {
@@ -359,29 +387,8 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
     setOpen(false);
     setQuery("");
     
-    switch (result.type) {
-      case 'patient':
-        onNavigate('patient-detail', result.id);
-        break;
-      case 'note':
-        onNavigate('note-detail', result.id);
-        break;
-      case 'appointment':
-        onNavigate('appointment-form', result.id);
-        break;
-      case 'prescription':
-        onNavigate('prescriptions');
-        break;
-      case 'lab':
-        onNavigate('labs');
-        break;
-      case 'immunization':
-        onNavigate('immunizations');
-        break;
-      case 'document':
-        onNavigate('documents');
-        break;
-    }
+    const view = VIEW_FOR_RESULT[result.type];
+    onNavigate(view, RESULT_CARRIES_ID.has(result.type) ? result.id : undefined);
   };
 
   const getIcon = (type: string) => {
