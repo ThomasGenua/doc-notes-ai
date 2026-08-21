@@ -325,7 +325,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
         {/* Quick Actions */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Quick Actions</CardTitle>
+            <CardTitle as="h2" className="text-lg">Quick Actions</CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {quickActions.map((action) => (
@@ -348,7 +348,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
             all dead-end. */}
         {isViewEnabled('tasks') && <Card>
           <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-lg flex items-center gap-2">
+            <CardTitle as="h2" className="text-lg flex items-center gap-2">
               <CheckSquare className="w-5 h-5" />
               Tasks
             </CardTitle>
@@ -426,7 +426,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
         {/* Upcoming Appointments. Same reasoning as the task list above. */}
         {isViewEnabled('appointments') && <Card>
           <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-lg">Upcoming Appointments</CardTitle>
+            <CardTitle as="h2" className="text-lg">Upcoming Appointments</CardTitle>
             <Button variant="ghost" size="sm" onClick={() => onNavigate('appointments')}>
               View all
             </Button>
@@ -488,7 +488,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
         {/* Recent Activity */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Recent Activity</CardTitle>
+            <CardTitle as="h2" className="text-lg">Recent Activity</CardTitle>
           </CardHeader>
           <CardContent>
             {recentActivity.length === 0 ? (
