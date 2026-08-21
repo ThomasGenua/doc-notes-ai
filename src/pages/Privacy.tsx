@@ -173,6 +173,7 @@ const Privacy = () => {
         )}
       </article>
     </div>
+    </>
   );
 };
 
