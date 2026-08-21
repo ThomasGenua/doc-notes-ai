@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://id-preview--42ccaa39-d906-4f75-9f46-99f2dfc8c8c3.lovable.app/</loc>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://id-preview--42ccaa39-d906-4f75-9f46-99f2dfc8c8c3.lovable.app/landing</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://id-preview--42ccaa39-d906-4f75-9f46-99f2dfc8c8c3.lovable.app/terms</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.3</priority>
+  </url>
+  <url>
+    <loc>https://id-preview--42ccaa39-d906-4f75-9f46-99f2dfc8c8c3.lovable.app/privacy</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.3</priority>
+  </url>
+</urlset>
