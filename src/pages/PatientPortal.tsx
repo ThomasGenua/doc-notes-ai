@@ -316,5 +316,6 @@ export default function PatientPortal() {
         </Tabs>
       </main>
     </div>
+    </>
   );
 }
