@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Helmet } from "react-helmet-async";
 import { DemoTour } from "@/components/landing/DemoTour";
 import { Link, useNavigate } from "react-router-dom";
 import { LanguageToggle } from "@/components/LanguageToggle";
