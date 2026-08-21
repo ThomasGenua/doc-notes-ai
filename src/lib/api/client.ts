@@ -797,9 +797,12 @@ export const api = {
    * TableName` alone still gives every real call site (which all pass an
    * actual table name literal) the same inferred row type.
    */
-  from<T extends TableName>(table: T): QueryBuilder<Tables[T]['Row'][]> {
-    return new QueryBuilder(table);
+  from<T extends TableName | string>(
+    table: T,
+  ): T extends TableName ? QueryBuilder<LooseRow<Tables[T]['Row']>[]> : QueryBuilder<Row[]> {
+    return new QueryBuilder(table) as any;
   },
+
 
   channel(name: string, opts?: { config?: { presence?: { key: string } } }) {
     return new RealtimeChannel(name, opts);
