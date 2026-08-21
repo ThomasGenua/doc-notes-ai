@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Helmet } from "react-helmet-async";
 import { Navigate, Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { useAuth, Country } from '@/hooks/useAuth';
 import { useDemoMode } from '@/hooks/useDemoMode';
@@ -420,7 +421,7 @@ export default function Auth() {
           <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
             <Check className="w-8 h-8 text-primary-foreground" />
           </div>
-          <h1 className="text-2xl font-bold text-foreground">Password Updated!</h1>
+          <h1 className="text-2xl font-bold text-foreground">GPTDoc — Password Updated</h1>
           <p className="text-muted-foreground">
             Your password has been successfully changed. You can now sign in with your new password.
           </p>
@@ -441,7 +442,7 @@ export default function Auth() {
             <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
               <Stethoscope className="w-8 h-8 text-primary-foreground" />
             </div>
-            <h1 className="text-2xl font-bold text-foreground">Set New Password</h1>
+            <h1 className="text-2xl font-bold text-foreground">GPTDoc — Set New Password</h1>
             <p className="text-muted-foreground mt-2">
               Enter your new password below
             </p>
@@ -496,7 +497,7 @@ export default function Auth() {
           <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
             <Stethoscope className="w-8 h-8 text-primary-foreground" />
           </div>
-          <h1 className="text-2xl font-bold text-foreground">Check Your Email</h1>
+          <h1 className="text-2xl font-bold text-foreground">GPTDoc — Check Your Email</h1>
           <p className="text-muted-foreground">
             We've sent a password reset link to <strong>{formData.email}</strong>
           </p>
@@ -518,7 +519,7 @@ export default function Auth() {
             <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
               <Stethoscope className="w-8 h-8 text-primary-foreground" />
             </div>
-            <h1 className="text-2xl font-bold text-foreground">Reset Password</h1>
+            <h1 className="text-2xl font-bold text-foreground">GPTDoc — Reset Password</h1>
             <p className="text-muted-foreground mt-2">
               Enter your email to receive a reset link
             </p>
@@ -562,7 +563,15 @@ export default function Auth() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
+    <>
+      <Helmet>
+        <title>{mode === 'signup' ? 'Create account' : 'Sign in'} — GPTDoc</title>
+        <meta name="description" content="Sign in or create your GPTDoc physician account. Try demo mode without credentials." />
+        <link rel="canonical" href="https://id-preview--42ccaa39-d906-4f75-9f46-99f2dfc8c8c3.lovable.app/auth" />
+        <meta property="og:title" content="Sign in — GPTDoc" />
+        <meta property="og:url" content="https://id-preview--42ccaa39-d906-4f75-9f46-99f2dfc8c8c3.lovable.app/auth" />
+      </Helmet>
+      <div className="min-h-screen flex items-center justify-center bg-background p-4">
       <div className="w-full max-w-md space-y-6 animate-fade-in">
         {/* Back to Home */}
         <Link to="/" className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors">
@@ -575,7 +584,7 @@ export default function Auth() {
           <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
             <Stethoscope className="w-8 h-8 text-primary-foreground" />
           </div>
-          <h1 className="text-2xl font-bold text-foreground">gptdoc</h1>
+          <h1 className="text-2xl font-bold text-foreground">GPTDoc — Physician Login</h1>
           <p className="text-muted-foreground mt-2">
             {mode === 'signup' ? 'Create your physician account' : 'Sign in to your account'}
           </p>
@@ -749,5 +758,6 @@ export default function Auth() {
         </div>
       </div>
     </div>
+    </>
   );
 }

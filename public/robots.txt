@@ -12,3 +12,5 @@ Allow: /
 
 User-agent: *
 Allow: /
+
+Sitemap: https://id-preview--42ccaa39-d906-4f75-9f46-99f2dfc8c8c3.lovable.app/sitemap.xml

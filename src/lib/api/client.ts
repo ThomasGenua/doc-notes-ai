@@ -22,6 +22,12 @@ const WS_URL = API_URL.replace(/^http/, 'ws');
 type Tables = Database['public']['Tables'];
 type TableName = keyof Tables;
 
+// Generated types occasionally lag behind the schema. Keep strict typing for
+// tables that are known, but allow any string table and any extra columns so
+// migrations and new features can compile without waiting for type regen.
+type LooseRow<T> = T & Record<string, any>;
+
+
 /**
  * The API server's own edge-function-equivalent routes, for the handful of
  * functions.invoke() calls that are not AI prompts (two-factor-auth,
@@ -791,9 +797,12 @@ export const api = {
    * TableName` alone still gives every real call site (which all pass an
    * actual table name literal) the same inferred row type.
    */
-  from<T extends TableName>(table: T): QueryBuilder<Tables[T]['Row'][]> {
-    return new QueryBuilder(table);
+  from<T extends TableName | string>(
+    table: T,
+  ): T extends TableName ? QueryBuilder<LooseRow<Tables[T]['Row']>[]> : QueryBuilder<Row[]> {
+    return new QueryBuilder(table) as any;
   },
+
 
   channel(name: string, opts?: { config?: { presence?: { key: string } } }) {
     return new RealtimeChannel(name, opts);

@@ -1,3 +1,4 @@
+import { Helmet } from "react-helmet-async";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
@@ -37,7 +38,15 @@ const Privacy = () => {
   const isFr = language === "fr";
 
   return (
-    <div className="min-h-screen bg-background">
+    <>
+      <Helmet>
+        <title>Privacy Policy — GPTDoc</title>
+        <meta name="description" content="GPTDoc privacy policy: how we handle data, your rights, and how to contact us." />
+        <link rel="canonical" href="https://id-preview--42ccaa39-d906-4f75-9f46-99f2dfc8c8c3.lovable.app/privacy" />
+        <meta property="og:title" content="Privacy Policy — GPTDoc" />
+        <meta property="og:url" content="https://id-preview--42ccaa39-d906-4f75-9f46-99f2dfc8c8c3.lovable.app/privacy" />
+      </Helmet>
+      <div className="min-h-screen bg-background">
       <nav className="border-b border-border bg-background/80 backdrop-blur">
         <div className="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
           <Button variant="ghost" size="sm" asChild>
@@ -164,6 +173,7 @@ const Privacy = () => {
         )}
       </article>
     </div>
+    </>
   );
 };
 
