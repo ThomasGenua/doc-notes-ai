@@ -563,7 +563,15 @@ export default function Auth() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
+    <>
+      <Helmet>
+        <title>{mode === 'signup' ? 'Create account' : mode === 'forgot' ? 'Reset password' : 'Sign in'} — GPTDoc</title>
+        <meta name="description" content="Sign in or create your GPTDoc physician account. Try demo mode without credentials." />
+        <link rel="canonical" href="https://id-preview--42ccaa39-d906-4f75-9f46-99f2dfc8c8c3.lovable.app/auth" />
+        <meta property="og:title" content="Sign in — GPTDoc" />
+        <meta property="og:url" content="https://id-preview--42ccaa39-d906-4f75-9f46-99f2dfc8c8c3.lovable.app/auth" />
+      </Helmet>
+      <div className="min-h-screen flex items-center justify-center bg-background p-4">
       <div className="w-full max-w-md space-y-6 animate-fade-in">
         {/* Back to Home */}
         <Link to="/" className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors">
