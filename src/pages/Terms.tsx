@@ -10,7 +10,15 @@ const Terms = () => {
   const isFr = language === "fr";
 
   return (
-    <div className="min-h-screen bg-background">
+    <>
+      <Helmet>
+        <title>Terms of Service — GPTDoc</title>
+        <meta name="description" content="GPTDoc terms of service for clinicians and patients using our AI-assisted EHR." />
+        <link rel="canonical" href="https://id-preview--42ccaa39-d906-4f75-9f46-99f2dfc8c8c3.lovable.app/terms" />
+        <meta property="og:title" content="Terms of Service — GPTDoc" />
+        <meta property="og:url" content="https://id-preview--42ccaa39-d906-4f75-9f46-99f2dfc8c8c3.lovable.app/terms" />
+      </Helmet>
+      <div className="min-h-screen bg-background">
       <nav className="border-b border-border bg-background/80 backdrop-blur">
         <div className="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
           <Button variant="ghost" size="sm" asChild>
