@@ -533,7 +533,13 @@ export default function Index() {
   }
 
   return (
-    <div className={`flex h-screen bg-background ${isDemoMode ? "pt-10" : ""}`}>
+    <>
+      <Helmet>
+        <title>Dashboard — GPTDoc</title>
+        <meta name="description" content="Your GPTDoc dashboard: patients, notes, appointments, tasks, and clinical tools." />
+        <meta name="robots" content="noindex, nofollow" />
+      </Helmet>
+      <div className={`flex h-screen bg-background ${isDemoMode ? "pt-10" : ""}`}>
       <DemoBanner />
       <Suspense fallback={null}>
         <GlobalSearch onNavigate={handleGlobalSearch} />
