@@ -187,7 +187,15 @@ export default function PatientPortal() {
 
   // Patient portal dashboard
   return (
-    <div className="min-h-screen bg-background">
+    <>
+      <Helmet>
+        <title>Patient Portal — GPTDoc</title>
+        <meta name="description" content="View your records, appointments, messages, lab results and complete screenings in the GPTDoc patient portal." />
+        <link rel="canonical" href="https://id-preview--42ccaa39-d906-4f75-9f46-99f2dfc8c8c3.lovable.app/portal" />
+        <meta property="og:title" content="Patient Portal — GPTDoc" />
+        <meta property="og:url" content="https://id-preview--42ccaa39-d906-4f75-9f46-99f2dfc8c8c3.lovable.app/portal" />
+      </Helmet>
+      <div className="min-h-screen bg-background">
       {/* Header */}
       <header className="border-b bg-card">
         <div className="container mx-auto px-4 py-4 flex items-center justify-between">
