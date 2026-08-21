@@ -190,7 +190,7 @@ export function ReferralTrackingView() {
     if (!user) return;
     const { data } = await supabase.from("referrals").select("*")
       .eq("physician_id", user.id).order("created_at", { ascending: false });
-    setReferrals((data as Referral[]) || []);
+    setReferrals(((data as unknown) as Referral[]) || []);
     setLoading(false);
   };
 
