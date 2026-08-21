@@ -22,6 +22,12 @@ const WS_URL = API_URL.replace(/^http/, 'ws');
 type Tables = Database['public']['Tables'];
 type TableName = keyof Tables;
 
+// Generated types occasionally lag behind the schema. Keep strict typing for
+// tables that are known, but allow any string table and any extra columns so
+// migrations and new features can compile without waiting for type regen.
+type LooseRow<T> = T & Record<string, any>;
+
+
 /**
  * The API server's own edge-function-equivalent routes, for the handful of
  * functions.invoke() calls that are not AI prompts (two-factor-auth,
