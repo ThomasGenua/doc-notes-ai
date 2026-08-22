@@ -168,6 +168,10 @@ const Landing = () => {
         <meta property="og:title" content="GPTDoc — AI EHR that cuts documentation time" />
         <meta property="og:description" content="AI-assisted EHR with documentation, scheduling, billing, and a patient portal." />
         <meta property="og:url" content="https://id-preview--42ccaa39-d906-4f75-9f46-99f2dfc8c8c3.lovable.app/" />
+        <meta property="og:type" content="website" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="GPTDoc — AI EHR that cuts documentation time" />
+        <meta name="twitter:description" content="AI-assisted EHR with documentation, scheduling, billing, and a patient portal." />
       </Helmet>
     <div className="min-h-screen bg-background">
       {/* Navigation */}
