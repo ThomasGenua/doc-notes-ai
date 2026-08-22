@@ -16,22 +16,19 @@ import { LanguageToggle } from "@/components/LanguageToggle";
  *
  * Update this by hand when the text below changes, and only then.
  */
-const LAST_UPDATED = new Date("2026-08-12T00:00:00Z");
+const LAST_UPDATED = new Date("2026-08-22T00:00:00Z");
 
 /**
  * Where data-subject requests go.
  *
- * Deliberately not a plausible-looking address. This was "privacy@gptdoc" in
- * six places — no top-level domain, so undeliverable — and an undeliverable
- * contact on a privacy policy is a compliance defect in itself: PIPEDA and the
- * GDPR both require a reachable route for access, correction and erasure
- * requests, and the app has no configured domain to derive one from.
- *
- * Rendered as an obvious blank rather than quietly fixed to something invented,
- * because the right value is a business fact nobody has supplied yet. It must
- * be set before this page is served to anyone.
+ * Compiled in at build time (VITE_PRIVACY_CONTACT). An undeliverable contact
+ * on a privacy policy is a compliance defect: PIPEDA requires a reachable
+ * route for access, correction and erasure requests. The compose example
+ * sets this to the operator of this repository. Override per deployment.
  */
-const PRIVACY_CONTACT = "[privacy contact not yet configured]";
+const PRIVACY_CONTACT =
+  (import.meta.env.VITE_PRIVACY_CONTACT as string | undefined)?.trim() ||
+  "[privacy contact not yet configured]";
 
 const Privacy = () => {
   const { language } = useLanguage();
@@ -42,9 +39,9 @@ const Privacy = () => {
       <Helmet>
         <title>Privacy Policy — GPTDoc</title>
         <meta name="description" content="GPTDoc privacy policy: how we handle data, your rights, and how to contact us." />
-        <link rel="canonical" href="https://id-preview--42ccaa39-d906-4f75-9f46-99f2dfc8c8c3.lovable.app/privacy" />
+        <link rel="canonical" href="/privacy" />
         <meta property="og:title" content="Privacy Policy — GPTDoc" />
-        <meta property="og:url" content="https://id-preview--42ccaa39-d906-4f75-9f46-99f2dfc8c8c3.lovable.app/privacy" />
+        <meta property="og:url" content="/privacy" />
       </Helmet>
       <div className="min-h-screen bg-background">
       <nav className="border-b border-border bg-background/80 backdrop-blur">
@@ -79,13 +76,13 @@ const Privacy = () => {
               <li>Assurer la sécurité, la détection des fraudes et la conformité réglementaire.</li>
               <li>Fournir un support client.</li>
             </ul>
-            <p>Nous <strong>n'entraînons jamais</strong> de modèles d'IA sur vos données patient. Les fonctions d'IA sont exécutées via des fournisseurs sans rétention, sous accord de traitement des données (BAA / DPA).</p>
+            <p>Nous <strong>n'entraînons jamais</strong> de modèles d'IA sur vos données patient. La passerelle par défaut envoie toutefois le contenu de la consultation — y compris l'enregistrement audio — à un sous-traitant d'inférence à l'extérieur du Canada. Un déploiement peut pointer <code>AI_GATEWAY_URL</code> vers un service résidant au Canada; jusqu'à ce que ce soit le cas, le transfert transfrontalier est le comportement réel, et le scribe exige un consentement exprès avant d'enregistrer.</p>
 
             <h2>3. Base légale (RGPD)</h2>
             <p>Nous traitons les données personnelles sur les bases légales suivantes : exécution du contrat, obligations légales, intérêts légitimes (sécurité), et consentement lorsque requis.</p>
 
-            <h2>4. Conformité HIPAA</h2>
-            <p>Pour les clients américains couverts par HIPAA, GPTDoc agit en tant qu'associé commercial (Business Associate) et signe un accord d'associé commercial (BAA). Toutes les PHI sont chiffrées au repos (AES-256) et en transit (TLS 1.3), avec RLS et journaux d'audit inviolables.</p>
+            <h2>4. HIPAA</h2>
+            <p>Ce logiciel ne revendique pas la conformité HIPAA. Un déploiement américain exigerait un accord d'associé commercial, un hébergeur et des contrôles opérationnels qui ne font pas partie de ce dépôt.</p>
 
             <h2>5. Conformité canadienne (LPRPDE et lois provinciales sur les renseignements de santé)</h2>
             <p>Pour les clients canadiens, GPTDoc est conçu pour se conformer à la <em>Loi sur la protection des renseignements personnels et les documents électroniques</em> (LPRPDE) fédérale et, le cas échéant, aux lois provinciales spécifiques aux renseignements de santé (p. ex. la <em>Loi sur la protection des renseignements personnels sur la santé</em> de l'Ontario, la <em>Health Information Act</em> de l'Alberta, ou les lois équivalentes du Manitoba et de la Nouvelle-Écosse).</p>
@@ -97,7 +94,7 @@ const Privacy = () => {
             <ul>
               <li><strong>Base de données :</strong> PostgreSQL auto-hébergé, exploité par GPTDoc. Les données des clients canadiens doivent résider dans une région canadienne (ca-central-1).</li>
               <li><strong>Stockage de fichiers :</strong> stockage d'objets compatible S3, pour les documents téléversés et les enregistrements audio des consultations.</li>
-              <li><strong>Inférence IA :</strong> Google (modèles Gemini), via la passerelle IA de Lovable, utilisée pour la documentation clinique, le clavardage, l'OCR, la transcription et les fonctions d'aide à la décision.</li>
+              <li><strong>Inférence IA :</strong> l'hôte indiqué par <code>AI_GATEWAY_URL</code>. La valeur par défaut est la passerelle Lovable (<code>ai.gateway.lovable.dev</code>), qui sert les modèles Gemini de Google et la transcription OpenAI, et qui n'est pas au Canada.</li>
               <li><strong>Vidéoconsultation :</strong> Jitsi Meet, pour les rendez-vous vidéo.</li>
             </ul>
 
@@ -108,7 +105,7 @@ const Privacy = () => {
             <p>Les PHI sont conservées conformément aux exigences légales de tenue de dossiers applicables pendant que votre compte est actif (généralement 6 à 10 ans, selon votre juridiction et les exigences réglementaires de votre profession). Si vous fermez votre compte, les dossiers cliniques associés sont supprimés de façon permanente de nos systèmes; il incombe aux titulaires de compte de conserver toute copie requise par leurs propres obligations professionnelles de tenue de dossiers avant de fermer leur compte.</p>
 
             <h2>9. Transferts internationaux de données</h2>
-            <p>Les données des clients de l'UE sont stockées par défaut dans des régions de l'UE. Les données des clients canadiens sont stockées dans la région canadienne de Supabase. Certaines fonctionnalités — notamment la documentation assistée par IA, le clavardage, l'OCR et l'aide à la décision clinique — envoient les données pertinentes à notre sous-traitant IA à des fins de traitement, ce qui peut impliquer un transfert de données à l'extérieur du Canada. Nous nous appuyons sur des garanties contractuelles (y compris des clauses contractuelles types, le cas échéant) avec tous les sous-traitants qui traitent des données à l'extérieur de leur région d'origine.</p>
+            <p>Il n'y a pas de service multi-régions dans ce dépôt. La base et le stockage d'objets sont là où l'exploitant les place; pour une clinique canadienne, l'évaluation de la vie privée exige le Canada. Indépendamment de cela, le chemin IA par défaut envoie le contenu identifiable de la consultation — y compris l'audio — à une passerelle hors du Canada. En production, ce transfert est refusé jusqu'à ce que l'exploitant consigne une évaluation de la frontière des données, et le scribe n'enregistre pas tant que le clinicien n'a pas confirmé le consentement du patient.</p>
 
             <h2>10. Avis en cas d'atteinte</h2>
             <p>En cas d'atteinte aux mesures de sécurité touchant des renseignements personnels et présentant un risque réel de préjudice grave, nous aviserons les personnes touchées ainsi que le Commissariat à la protection de la vie privée du Canada (et tout autre organisme de réglementation requis), conformément à la LPRPDE et aux lois provinciales applicables, et conserverons un registre de ces atteintes pendant la période exigée par la loi.</p>
@@ -133,13 +130,13 @@ const Privacy = () => {
               <li>To ensure security, fraud detection, and regulatory compliance.</li>
               <li>To provide customer support.</li>
             </ul>
-            <p>We <strong>never</strong> train AI models on your patient data. AI features run through zero-retention providers operating under a Business Associate Agreement (BAA) or Data Processing Agreement (DPA).</p>
+            <p>We <strong>never</strong> train AI models on your patient data. The default gateway does send encounter content — including the audio recording — to an inference subprocessor outside Canada. A deployment can point <code>AI_GATEWAY_URL</code> at a Canadian-resident service; until it does, the cross-border transfer is what actually happens, and the scribe requires express consent before recording.</p>
 
             <h2>3. Legal basis (GDPR)</h2>
             <p>We process personal data on the following legal bases: performance of contract, legal obligations, legitimate interests (security), and consent where required.</p>
 
-            <h2>4. HIPAA compliance</h2>
-            <p>For US customers covered by HIPAA, GPTDoc acts as a Business Associate and signs a BAA. All PHI is encrypted at rest (AES-256) and in transit (TLS 1.3), with Row-Level Security and tamper-evident audit logs.</p>
+            <h2>4. HIPAA</h2>
+            <p>This software does not claim HIPAA compliance. A US deployment would need a Business Associate Agreement, a host, and operational controls that are not part of this repository. Encryption in transit and row-level security exist in the code; they are not a certification.</p>
 
             <h2>5. Canadian privacy compliance (PIPEDA and provincial health information laws)</h2>
             <p>For Canadian customers, GPTDoc is designed to comply with the federal <em>Personal Information Protection and Electronic Documents Act</em> (PIPEDA) and, where applicable, provincial health-specific privacy legislation (e.g., Ontario's <em>Personal Health Information Protection Act</em>, Alberta's <em>Health Information Act</em>, and the equivalent statutes in Manitoba and Nova Scotia).</p>
@@ -151,7 +148,7 @@ const Privacy = () => {
             <ul>
               <li><strong>Database:</strong> self-hosted PostgreSQL, operated by GPTDoc. Canadian customer data must reside in a Canadian region (ca-central-1).</li>
               <li><strong>File storage:</strong> S3-compatible object storage, for uploaded documents and encounter audio recordings.</li>
-              <li><strong>AI inference:</strong> Google (Gemini models), accessed through Lovable's AI gateway, used for clinical documentation, chat, OCR, transcription, and decision-support features.</li>
+              <li><strong>AI inference:</strong> whatever host <code>AI_GATEWAY_URL</code> points at. The default is Lovable's gateway (<code>ai.gateway.lovable.dev</code>), which serves Google Gemini and OpenAI transcription models and is not in Canada. A Canadian-resident or self-hosted URL replaces this.</li>
               <li><strong>Video visits:</strong> Jitsi Meet, for video appointments.</li>
             </ul>
 
@@ -162,7 +159,7 @@ const Privacy = () => {
             <p>PHI is retained per applicable legal record-keeping requirements while your account is active (typically 6–10 years, depending on your jurisdiction and profession's regulatory requirements). If you close your account, associated clinical records are permanently deleted from our systems; account owners are responsible for retaining any copies required by their own professional record-keeping obligations before closing an account.</p>
 
             <h2>9. International data transfers</h2>
-            <p>EU customer data is stored in EU regions by default. Canadian customer data is stored in Supabase's Canadian region. Certain features — specifically AI-assisted documentation, chat, OCR, and clinical decision support — send the relevant data to our AI subprocessor for processing, which may involve a transfer of data outside Canada. We rely on contractual safeguards (including Standard Contractual Clauses where applicable) with all subprocessors that process data outside its region of origin.</p>
+            <p>There is no hosted multi-region service in this repository. The database and object store are wherever the operator puts them; the privacy assessment requires those to be in Canada for a Canadian clinic. Independently of that, the default AI path sends identifiable encounter content — including the consultation audio — to a gateway outside Canada. That transfer is refused in production until the operator records a data-boundary assessment, and the scribe will not record until the clinician confirms the patient's consent. Pointing <code>AI_GATEWAY_URL</code> at a Canadian-resident service, and setting <code>AI_GATEWAY_RESIDES_IN_CANADA=true</code>, is how inference stays in Canada.</p>
 
             <h2>10. Breach notification</h2>
             <p>In the event of a breach of security safeguards involving personal information that creates a real risk of significant harm, we will notify affected individuals and the Office of the Privacy Commissioner of Canada (and any other required regulator) as required by PIPEDA and applicable provincial law, and will maintain records of all such breaches for the legally required period.</p>

@@ -80,7 +80,25 @@ vi.mock('@/hooks/useLiveSoapDraft', () => ({
   useLiveSoapDraft: () => ({ isDrafting: false, reset: vi.fn() }),
 }));
 
+vi.mock('@/lib/api/client', () => ({
+  fetchAiBoundary: async () => ({
+    data: {
+      gatewayHost: 'ai.gateway.lovable.dev',
+      residesInCanada: false,
+      acknowledged: true,
+      defaultGateway: true,
+    },
+    error: null,
+  }),
+}));
+
 const { VoiceNoteGenerator } = await import('./VoiceNoteGenerator');
+
+async function acceptConsent() {
+  await act(async () => {
+    fireEvent.click(screen.getByRole('checkbox', { name: /I have obtained/i }));
+  });
+}
 
 function resetDictation() {
   Object.assign(dictation, {
@@ -148,6 +166,7 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     // the recording state alone would generate a note from an empty transcript.
     dictation.mode = 'server' as never;
     const { rerender } = render(<VoiceNoteGenerator />);
+    await acceptConsent();
     const enableAmbient = () => rerender(<VoiceNoteGenerator />);
 
     // Ambient mode on, then record and stop while transcription is pending.
@@ -170,6 +189,7 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
 
   it('identifies speakers before generating, and generates from the turns', async () => {
     const { rerender } = render(<VoiceNoteGenerator />);
+    await acceptConsent();
     const update = () => rerender(<VoiceNoteGenerator />);
 
     await act(async () => { fireEvent.click(screen.getByRole('switch')); });
@@ -203,6 +223,7 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     });
 
     const { rerender } = render(<VoiceNoteGenerator />);
+    await acceptConsent();
     const update = () => rerender(<VoiceNoteGenerator />);
 
     await act(async () => { fireEvent.click(screen.getByRole('switch')); });
@@ -216,6 +237,7 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
 
   it('generates once, not once per render', async () => {
     const { rerender } = render(<VoiceNoteGenerator />);
+    await acceptConsent();
     const update = () => rerender(<VoiceNoteGenerator />);
 
     await act(async () => { fireEvent.click(screen.getByRole('switch')); });
@@ -234,6 +256,12 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
 });
 
 describe('VoiceNoteGenerator — recording state', () => {
+  it('will not start a recording until consent is recorded', () => {
+    render(<VoiceNoteGenerator />);
+    expect((screen.getByRole('button', { name: /Start Recording/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('checkbox', { name: /I have obtained/i })).toBeTruthy();
+  });
+
   it('warns when a recording was too long to keep', async () => {
     const { rerender } = render(<VoiceNoteGenerator />);
     await applyDictation({ audioTooLarge: true }, () => rerender(<VoiceNoteGenerator />));
@@ -334,6 +362,7 @@ describe('VoiceNoteGenerator — templates and language', () => {
 
     const { rerender } = render(<VoiceNoteGenerator />);
     await waitFor(() => expect(templateFetches).toBe(1));
+    await acceptConsent();
     rerender(<VoiceNoteGenerator />);
 
     await act(async () => {
@@ -394,6 +423,7 @@ describe('VoiceNoteGenerator — templates and language', () => {
     );
 
     const { rerender } = render(<VoiceNoteGenerator />);
+    await acceptConsent();
     await act(async () => {
       fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
         target: { value: 'patient is well' },

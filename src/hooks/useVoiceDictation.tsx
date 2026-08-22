@@ -138,6 +138,13 @@ export interface VoiceDictationOptions {
   language?: string | null;
 
   /**
+   * The clinician has recorded the patient's consent for this recording to
+   * be sent to the AI transcription processor. Required by the server; the
+   * hook just forwards it. The scribe checkbox is what sets it.
+   */
+  aiConsent?: boolean;
+
+  /**
    * Recording lifecycle, reported as it happens.
    *
    * The hook stays ignorant of what the caller does with these — the scribe
@@ -155,6 +162,7 @@ export function useVoiceDictation({
   patientId = null,
   authoritative = 'server',
   language = null,
+  aiConsent = false,
   onLifecycle,
 }: VoiceDictationOptions = {}) {
   const [isListening, setIsListening] = useState(false);
@@ -384,6 +392,7 @@ export function useVoiceDictation({
           `recording-${i + 1}.wav`,
           patientId,
           language,
+          aiConsent,
         );
         // Transcription requires a real user — it records a PHI disclosure
         // against them before the audio leaves. transcribeAudio already tries
@@ -424,7 +433,7 @@ export function useVoiceDictation({
     // loads — so every transcription would be logged against no patient. The
     // same applies to language: frozen at first render it would keep sending
     // whatever was selected when the screen opened.
-  }, [patientId, language, onLifecycle]);
+  }, [patientId, language, aiConsent, onLifecycle]);
 
   // The server path must record — the recording is what gets transcribed. The
   // browser path records only when the caller wants to keep it.

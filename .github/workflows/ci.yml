@@ -338,6 +338,25 @@ jobs:
             test-results/
           retention-days: 7
 
+  images:
+    name: Container images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The Dockerfiles used to ship with a "never built" banner. This job
+      # is what retires that: if the images do not assemble, the deploy
+      # path is still fiction.
+      - name: Build the API image
+        run: docker build -f server/Dockerfile -t gptdoc-api .
+      - name: Build the frontend image
+        run: docker build -f Dockerfile.frontend --build-arg VITE_API_URL=http://localhost:8080 -t gptdoc-web .
+      - name: Validate compose
+        run: |
+          cp deploy/compose.env.example .env
+          # Compose requires these to be non-empty; dummy values only.
+          printf '\nJWT_SIGNING_KEY=ci-signing-key-that-is-long-enough-to-pass-validation\nTOTP_ENCRYPTION_KEY=ci-totp-encryption-key-for-tests-only-0123456789\n' >> .env
+          docker compose config >/dev/null
+
   edge-functions:
     name: Edge functions
     runs-on: ubuntu-latest

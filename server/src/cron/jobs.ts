@@ -1,4 +1,5 @@
 import { runEncounterAudioPurge } from './purge-encounter-audio.js';
+import { runBackup } from './run-backup.js';
 
 /**
  * What is supposed to run, how often, and who runs it.
@@ -6,9 +7,9 @@ import { runEncounterAudioPurge } from './purge-encounter-audio.js';
  * One list rather than a scheduler here and a crontab there, because the point
  * of issue #16 is that nobody could answer "is this running?" — and a list that
  * only contains the jobs this process happens to run would answer it wrongly
- * for exactly the jobs that matter most. The backup and the restore drill are
- * declared here with no runner: this codebase cannot schedule them, so their
- * job is to be visibly overdue.
+ * for the restore drill, which still cannot run itself (it drops a database).
+ * The backup now has a runner; the drill stays tracked and visibly overdue
+ * until an operator actually restores one.
  */
 
 const MINUTE = 60_000;
@@ -56,16 +57,21 @@ export const JOBS: readonly JobDefinition[] = [
   },
   {
     name: 'backup',
-    // No runner, and that is the honest state of it. server/scripts/backup.sh
-    // works and is drill-verified; nothing schedules it, because there is no
-    // deployment host to install a crontab on and no off-machine bucket to
-    // write to. Declaring it here means an operator who has not set that up
-    // sees an overdue job instead of nothing at all.
     description:
-      'Encrypted off-machine database dump (server/scripts/backup.sh). Run by the host\'s ' +
-      'scheduler, not by this process; the script records itself through record_job_run().',
+      'Encrypted database dump (server/scripts/backup.sh). Runs in-process daily. ' +
+      'Production refuses plaintext: set BACKUP_AGE_RECIPIENT (private key off this host) ' +
+      'or BACKUP_ALLOW_PLAINTEXT=true as a documented exception. Off-machine copy when ' +
+      'BACKUP_S3_DEST is set.',
     intervalMs: DAY,
     graceMs: 6 * HOUR,
+    run: async () => {
+      // Tests that drive the scheduler do not need a real dump; the runner is
+      // still attached so status reports runsInProcess: true.
+      if (process.env.BACKUP_DISABLED === 'true') {
+        return { detail: { skipped: true, reason: 'BACKUP_DISABLED' } };
+      }
+      return runBackup();
+    },
   },
   {
     name: 'restore-drill',

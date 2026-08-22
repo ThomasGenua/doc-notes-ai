@@ -56,6 +56,14 @@ export interface AiFunctionSpec {
    * callable with nothing but a session token, whatever the UI hides.
    */
   clinical?: boolean;
+  /**
+   * True for functions that send an encounter — the recording, the
+   * transcript, or a note derived from them — to the gateway. Refused unless
+   * the request carries `aiConsent: true`, and, when a patient is named,
+   * unless that patient has a recorded consent timestamp. Recording a
+   * consultation for automated processing is not implied by opening a chart.
+   */
+  requiresEncounterConsent?: boolean;
 }
 
 const FLASH = 'google/gemini-2.5-flash';
@@ -108,6 +116,7 @@ Your responses are clinical decision support only. The treating physician is res
    * the client splits the answer on the headings it asked for.
    */
   'voice-to-note': {
+    requiresEncounterConsent: true,
     model: FLASH,
     systemPrompt: `You are a medical transcription AI. Convert the physician's encounter transcript into a structured clinical note using the section structure given in the user message.
 
@@ -338,6 +347,7 @@ Return ONLY a JSON object: { "answer": "markdown with inline [1][2] citations", 
   },
 
   'regenerate-soap-from-transcript': {
+    requiresEncounterConsent: true,
     model: FLASH,
     systemPrompt: `You are a clinical documentation assistant. Convert the provided visit transcript into a structured clinical note, using the section structure given in the user message.
 Keep language clinical, concise, and faithful to the transcript. Do NOT invent findings, vitals, or diagnoses that are not stated or clearly implied.`,
@@ -364,6 +374,7 @@ Keep language clinical, concise, and faithful to the transcript. Do NOT invent f
    * whole note comes back rather than a patch.
    */
   'refine-note': {
+    requiresEncounterConsent: true,
     model: FLASH,
     systemPrompt: `You are a clinical documentation assistant. You are given a clinical note, the transcript it was written from, and an instruction from the clinician. Return the complete revised note.
 
@@ -399,6 +410,7 @@ Rules:
    * text and the UI presents them as approximate.
    */
   'diarize-transcript': {
+    requiresEncounterConsent: true,
     model: FLASH,
     json: true,
     systemPrompt: `You are a medical transcription editor. You are given the raw transcript of a clinical encounter, captured from a single microphone with no speaker separation.

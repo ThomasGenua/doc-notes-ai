@@ -1,5 +1,6 @@
 import express, { Router, type Express } from 'express';
 import { dataBoundaryRefusal } from './boundary.js';
+import { patientConsentRefusal, transcribeConsentRefusal } from './consent.js';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor, type Actor } from '../db.js';
 import { readLanguage } from './language.js';
@@ -168,6 +169,15 @@ export function transcribeRoutes(app: Express): void {
       const rawPatientId = form.get('patientId');
       const patientId =
         typeof rawPatientId === 'string' && UUID.test(rawPatientId) ? rawPatientId : null;
+
+      const missingConsent = transcribeConsentRefusal(form);
+      if (missingConsent) {
+        return void response.status(403).json({ error: missingConsent });
+      }
+      const patientMissing = await patientConsentRefusal(request.actor, patientId);
+      if (patientMissing) {
+        return void response.status(403).json({ error: patientMissing });
+      }
 
       // The spoken language, when the clinician has said what it is. Absent is
       // the default and stays the default — the model detects it, which is

@@ -95,9 +95,10 @@ alerts silently unwritable, and it shipped past a green build.
 - **There is no deployment.** `docs/deployment.md`, `server/Dockerfile` and
   `Dockerfile.frontend` exist and are explicitly marked as never having been
   built — read the banners before trusting any of it.
-- **Backups have no schedule and no off-machine target configured.** The scripts
-  support encrypted, verified, off-machine backups; nothing runs them. RPO is
-  documented as 24 hours and probably insufficient. See
+- **Backups run in-process but still need an age key and an off-machine target.**
+  Production refuses a plaintext dump. Generate a keypair off the host
+  (`age-keygen`), set `BACKUP_AGE_RECIPIENT`, and point `BACKUP_S3_DEST` at a
+  second-account bucket. RPO is 24 hours and probably insufficient. See
   [docs/backup-and-restore.md](docs/backup-and-restore.md).
 - **The encounter-audio retention purge needs an external scheduler** pointed at
   `POST /cron/purge-encounter-audio`; `pg_cron` is Supabase-only and is skipped.

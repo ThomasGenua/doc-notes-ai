@@ -350,16 +350,30 @@ export async function streamAi(
  * refresh-and-replay on 401 — is shared, since a long dictation is one of the
  * likelier places for an access token to expire mid-request.
  */
+export type AiBoundary = {
+  gatewayHost: string;
+  residesInCanada: boolean;
+  acknowledged: boolean;
+  defaultGateway: boolean;
+};
+
+/** Where inference actually goes — the scribe uses this to name the transfer. */
+export function fetchAiBoundary(): Promise<Result<AiBoundary>> {
+  return request<AiBoundary>('/ai/boundary');
+}
+
 export async function transcribeAudio(
   file: Blob,
   filename: string,
   patientId?: string | null,
   language?: string | null,
+  aiConsent = false,
   retryOn401 = true,
 ): Promise<Result<{ text: string }>> {
   try {
     const form = new FormData();
     form.append('file', file, filename);
+    if (aiConsent) form.append('aiConsent', 'true');
     // Lets the disclosure record name the patient whose voice is leaving the
     // system, instead of logging every transcription against nobody.
     if (patientId) form.append('patientId', patientId);
@@ -379,7 +393,7 @@ export async function transcribeAudio(
     });
 
     if (response.status === 401 && retryOn401) {
-      if (await refreshSession()) return transcribeAudio(file, filename, patientId, language, false);
+      if (await refreshSession()) return transcribeAudio(file, filename, patientId, language, aiConsent, false);
     }
 
     const body = await response.json().catch(() => null);

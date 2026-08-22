@@ -187,10 +187,15 @@ off if you would rather drive it externally; `POST /cron/purge-encounter-audio`
 still works either way. Run it with `?dryRun=true` first and read the count
 before letting it delete anything.
 
-### The backup still needs a crontab
+### The backup runs in-process
 
-Nothing in this repository can take a backup on a schedule — there is no
-deployment host to install this on, and no off-machine bucket to write to:
+The API process runs `backup.sh` daily, the same way it runs the encounter-audio
+purge. Set `BACKUP_AGE_RECIPIENT` (and `BACKUP_S3_DEST` for the off-machine
+copy). Production **refuses a plaintext dump** unless
+`BACKUP_ALLOW_PLAINTEXT=true` is set as a documented exception.
+
+`SCHEDULER_DISABLED=true` turns the in-process runner off if you would rather
+drive it from cron:
 
 ```cron
 # Nightly encrypted, off-machine backup.
@@ -220,8 +225,9 @@ shows up as `"encrypted": false` rather than as a green tick.
 
 Every job is listed there whether or not this process can run it. That is the
 point: **a job nothing has ever run reports as overdue, not as absent.** On a
-fresh deployment `backup` and `restore-drill` are overdue from the first
-request, and they stay that way until something records a run.
+fresh deployment `restore-drill` is overdue from the first request (nothing
+here drops a database to verify a dump). `backup` runs itself; it reports
+overdue only if it has never succeeded.
 
 ## What is still missing
 

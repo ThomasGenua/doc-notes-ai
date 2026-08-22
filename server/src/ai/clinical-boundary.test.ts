@@ -128,6 +128,23 @@ describe('clinical function boundary', { skip: !HAS_DB }, () => {
     assert.equal(received.length, 0);
   });
 
+  it('refuses a scribe function without encounter consent, and nothing reaches the gateway', async () => {
+    received = [];
+    const refused = await call('voice-to-note', { transcript: 'patient is well', patientId: null });
+    assert.equal(refused.status, 403);
+    assert.match(((await refused.json()) as { error?: string }).error ?? '', /aiConsent/);
+    assert.equal(received.length, 0);
+
+    received = [];
+    const allowed = await call('voice-to-note', {
+      transcript: 'patient is well',
+      patientId: null,
+      aiConsent: true,
+    });
+    assert.equal(allowed.status, 200);
+    assert.equal(received.length, 1);
+  });
+
   it('documentation functions still work — the boundary is a line, not a wall', async () => {
     received = [];
     const response = await call('after-visit-summary', {

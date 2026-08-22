@@ -95,6 +95,13 @@ clinical-function boundary is likewise enforced: functions that diagnose or
 recommend treatment answer 403 unless `AI_CLINICAL_FUNCTIONS_ENABLED=true`
 (`server/src/ai/clinical-boundary.test.ts` holds both).
 
+The scribe additionally requires **express consent** before a recording or
+transcript leaves: `aiConsent` on the request, and, when a patient is named,
+`patients.ai_processing_consented_at`. `AI_GATEWAY_RESIDES_IN_CANADA=true` is
+honoured only for a host that is not the default Lovable gateway; the UI
+names the transfer accordingly. This is the consent model, not the DPA or
+the Canadian-resident inference option — those remain procurement.
+
 **NEEDS INPUT, and this is the blocking one:**
 
 1. What does the privacy policy currently say about cross-border transfer and

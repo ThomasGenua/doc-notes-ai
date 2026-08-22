@@ -1,5 +1,42 @@
 import { config } from '../config.js';
 
+const DEFAULT_GATEWAY = 'https://ai.gateway.lovable.dev/v1/chat/completions';
+
+/**
+ * Hosts that are known not to keep inference in Canada.
+ *
+ * The default gateway is on this list. Setting AI_GATEWAY_RESIDES_IN_CANADA
+ * against one of these is ignored rather than believed: a flag that can
+ * contradict the URL is how a deployment claims residency it does not have.
+ */
+const KNOWN_NON_CANADIAN_HOSTS = new Set(['ai.gateway.lovable.dev']);
+
+export function gatewayUrl(): string {
+  return process.env.AI_GATEWAY_URL || DEFAULT_GATEWAY;
+}
+
+export function gatewayHost(): string {
+  try {
+    return new URL(gatewayUrl()).host;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Whether this deployment's inference is in Canada.
+ *
+ * The operator's statement is necessary but not sufficient. The default
+ * Lovable gateway processes outside Canada (see the PHIPA draft), and
+ * claiming otherwise is the contradiction that document exists to catch.
+ */
+export function gatewayResidesInCanada(): boolean {
+  if (!config.AI_GATEWAY_RESIDES_IN_CANADA) return false;
+  const host = gatewayHost();
+  if (!host || KNOWN_NON_CANADIAN_HOSTS.has(host)) return false;
+  return true;
+}
+
 /**
  * The cross-border gate for PHI-carrying AI calls.
  *
@@ -28,4 +65,20 @@ export function dataBoundaryRefusal(): string | null {
     'assessment for its AI gateway. Complete docs/regulatory/phipa-privacy-impact-assessment.md ' +
     'for the configured AI_GATEWAY_URL, then set AI_DATA_BOUNDARY_ACKNOWLEDGED=true.'
   );
+}
+
+/** What the scribe UI needs to name the transfer honestly. */
+export function boundaryPublicState(): {
+  gatewayHost: string;
+  residesInCanada: boolean;
+  acknowledged: boolean;
+  defaultGateway: boolean;
+} {
+  const host = gatewayHost();
+  return {
+    gatewayHost: host,
+    residesInCanada: gatewayResidesInCanada(),
+    acknowledged: config.NODE_ENV !== 'production' || config.AI_DATA_BOUNDARY_ACKNOWLEDGED,
+    defaultGateway: KNOWN_NON_CANADIAN_HOSTS.has(host),
+  };
 }

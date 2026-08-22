@@ -1,31 +1,16 @@
 # Deploying this
 
-> ⚠️ **The container images here have never been built**, and no deployment
-> target exists. `docker build` has not run once; the migration sequencing
-> below has never been exercised against two versions of the application at
-> once.
->
-> A few things underneath were checked natively rather than assumed: the server
-> compiles to `dist/index.js` and boots from it under `NODE_ENV=production`,
-> `/ready` answers 200, the `HEALTHCHECK` command in `server/Dockerfile` exits 0
-> verbatim, and every migration applies from an empty database with the schema
-> invariants passing. What is unverified is everything about the images
-> themselves and everything about a real deploy.
->
-> The rest of this repository is careful about the difference between verified
-> and assumed — the CI job that builds the schema from nothing, the restore
-> drill, the end-to-end suite that found two defects on its first run. This
-> document is on the other side of that line, and labelling it is the only
-> honest thing to do with it. Expect to fix something on the first build.
->
-> Whoever runs it first: delete this banner, and record what was wrong.
+> The images are built on every push (CI **Container images**). Compose
+> `config` is validated there too. A full `docker compose up` against a real
+> host — TLS, secrets, an off-machine backup bucket — has still not been
+> done; the first person to do that should record what was wrong.
 
 Issue #17.
 
-A parse-validated (never executed — see the banner) `docker-compose.yml` sits
-at the repo root, with the first-boot role split in `deploy/initdb/`. It
-encodes the sequencing this document describes; migrations still run from a
-checkout, which is the path CI verifies from an empty database on every push.
+`docker-compose.yml` at the repo root, with the first-boot role split in
+`deploy/initdb/` and a one-shot `migrate` service that applies every
+migration then grants `gptdoc_api` membership of `authenticated` /
+`service_role`. Copy `deploy/compose.env.example` to `.env` first.
 
 ## What runs
 

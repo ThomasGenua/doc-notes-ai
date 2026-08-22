@@ -221,6 +221,7 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
   const callTranscribe = (patientId?: string) => {
     const form = new FormData();
     form.append('file', new Blob([WAV], { type: 'audio/wav' }), 'recording.wav');
+    form.append('aiConsent', 'true');
     if (patientId) form.append('patientId', patientId);
     return fetch(`${baseUrl}/transcribe-audio`, {
       method: 'POST',
@@ -291,8 +292,8 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
 
     await db.withoutActor(async (tx) => {
       await tx.query(
-        `INSERT INTO public.patients (id, physician_id, first_name, last_name, current_medications, allergies)
-         VALUES ($1, $2, 'Test', 'Patient', $3, $4)`,
+        `INSERT INTO public.patients (id, physician_id, first_name, last_name, current_medications, allergies, ai_processing_consented_at)
+         VALUES ($1, $2, 'Test', 'Patient', $3, $4, now())`,
         [patientId, physicianId, ['hydrochlorothiazide 25mg'], ['amoxicillin']],
       );
       await tx.query(
