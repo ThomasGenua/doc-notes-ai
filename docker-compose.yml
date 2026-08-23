@@ -5,7 +5,7 @@
 #   3. the API starts as gptdoc_api (NOT BYPASSRLS); /ready holds it out until SELECT 1 works
 #   4. the frontend nginx serves the Vite build
 #
-# Copy deploy/compose.env.example to .env and fill the secrets first.
+# Generate .env first: ./deploy/bootstrap-env.sh
 #
 # The role split is load-bearing: run the API as a BYPASSRLS role and every
 # row-level policy silently stops applying. See docs/deployment.md.

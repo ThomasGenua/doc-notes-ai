@@ -22,6 +22,7 @@ import { PatientCommunicationLog } from './PatientCommunicationLog';
 import { PatientInsuranceView } from './PatientInsuranceView';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { generatePatientSummaryPdf } from '@/utils/pdfGenerator';
+import { PatientAiConsent } from './PatientAiConsent';
 
 interface PatientDetailViewProps {
   patient: Patient | null;
@@ -438,6 +439,8 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
                   <Input id="address" value={formData.address} onChange={(e) => setFormData({ ...formData, address: e.target.value })} />
                 </div>
               </div>
+
+              {!isNew && patient && <PatientAiConsent patientId={patient.id} />}
 
               {/* Allergies */}
               <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">

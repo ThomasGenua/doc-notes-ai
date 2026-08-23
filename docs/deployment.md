@@ -10,7 +10,17 @@ Issue #17.
 `docker-compose.yml` at the repo root, with the first-boot role split in
 `deploy/initdb/` and a one-shot `migrate` service that applies every
 migration then grants `gptdoc_api` membership of `authenticated` /
-`service_role`. Copy `deploy/compose.env.example` to `.env` first.
+`service_role`. Generate `.env` first:
+
+```
+./deploy/bootstrap-env.sh
+```
+
+That copies `deploy/compose.env.example` and fills the passwords, JWT,
+TOTP and cron secrets. It will not overwrite an existing `.env` unless
+you pass `--force`. Review `AI_GATEWAY_*` and `BACKUP_*` before `docker
+compose up` — the example leaves `BACKUP_ALLOW_PLAINTEXT=true` for demo
+only.
 
 ## What runs
 
@@ -104,6 +114,9 @@ Rules that follow from the code rather than from taste:
   more length.
 - Mount secrets as files or inject them at runtime; do not bake them into an
   image layer, where they persist in the image history.
+- `./deploy/bootstrap-env.sh` is how a first boot gets values into `.env`.
+  It is not a secret store — copy the file off the machine or replace it
+  with whatever injects secrets in this environment.
 
 ## Rate-limit sizing for a clinic (issue #36)
 

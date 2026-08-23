@@ -8,16 +8,17 @@
  * saved, and stored it nowhere.
  *
  * So this file is the inventory, and `isViewEnabled` is the consequence: the
- * pilot ships the scribe workflow, plus the two screens a clinician cannot work
- * without — their profile and their own account security — and nothing else,
- * because that is the part that has been carried end to end.
+ * pilot ships the scribe workflow, the day's schedule (book and check in),
+ * vitals, plus the two screens a clinician cannot work without — their profile
+ * and their own account security — and nothing else, because that is the part
+ * that has been carried end to end.
  *
  * THE STATUSES, AND WHAT EVIDENCE EACH ONE REQUIRED
  *
  *   pilot       In the workflow the pilot sells — record, draft, edit,
- *               approve, export — and exercised by the end-to-end specs. Plus
- *               the two screens a clinician cannot work without: their profile,
- *               and their own account security.
+ *               approve, export — plus today's schedule, vitals, and the two
+ *               screens a clinician cannot work without: their profile, and
+ *               their own account security. Exercised by the end-to-end specs.
  *   ready       Verified to do what it says. The three here read no table
  *               because they correctly have none to read: two render their
  *               own static content, one renders the in-browser error tracker.
@@ -33,7 +34,7 @@
  *   disabled    Deliberately turned off, with an explanation on the screen
  *               itself rather than a blank panel.
  *   unreviewed  Queries real tables, every write in it checks its error, and
- *               nothing verifies it end to end. This is 108 of the 125.
+ *               nothing verifies it end to end. This is 105 of the 125.
  *
  * `unreviewed` is the honest majority and it is deliberately not called
  * "ready". It grew when the unchecked writes were fixed, which is the right
@@ -101,7 +102,7 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
   'compliance-tracker': { status: 'unreviewed', component: 'ComplianceTrackerView', note: "Queries real tables (5 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'consent-forms': { status: 'unreviewed', component: 'ConsentFormView', note: "Queries real tables (5 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'credentialing': { status: 'unreviewed', component: 'CredentialingTrackerView', note: "Queries real tables (4 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
-  'daily-schedule': { status: 'unreviewed', component: 'DailyScheduleView', note: "Queries real tables (5 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
+  'daily-schedule': { status: 'pilot', component: 'DailyScheduleView', note: "Today's book and check-in. Booked and checked in end-to-end; the row survives a reload. The full appointment form is still unreviewed and is not reached from here." },
   'dashboard': { status: 'pilot', component: 'DashboardView', note: "Landing screen. Covered by the sign-in and patients end-to-end specs." },
   'data-export': { status: 'unreviewed', component: 'DataExportView', note: "Queries real tables (10 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'demographics-analytics': { status: 'unreviewed', component: 'DemographicsAnalyticsView', note: "Queries real tables (4 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
@@ -187,8 +188,8 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
   'templates': { status: 'unreviewed', component: 'TemplateManagementView', note: "Queries real tables (8 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'vaccine-lots': { status: 'unreviewed', component: 'VaccineLotTrackerView', note: "Queries real tables (7 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'video-visit-room': { status: 'unreviewed', component: 'VideoVisitRoomView', note: "Queries real tables (5 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
-  'vitals': { status: 'unreviewed', component: 'VitalsView', note: "Queries real tables (3 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
-  'vitals-form': { status: 'unreviewed', component: 'VitalsFormView', note: "Queries real tables (4 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
+  'vitals': { status: 'pilot', component: 'VitalsView', note: "The vitals list. A recording that lands here is covered end-to-end and survives a reload." },
+  'vitals-form': { status: 'pilot', component: 'VitalsFormView', note: "Record vitals against a named patient. Covered end-to-end with the list." },
   'voice-notes': { status: 'pilot', component: 'VoiceNotesView', note: "The scribe: records the encounter and drafts the note." },
   'waitlist': { status: 'unreviewed', component: 'WaitlistView', note: "Queries real tables (6 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'worklist': { status: 'unreviewed', component: 'WorklistView', note: "Queries real tables (6 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
