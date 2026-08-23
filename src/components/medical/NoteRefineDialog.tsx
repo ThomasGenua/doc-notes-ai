@@ -89,6 +89,7 @@ export function NoteRefineDialog({
           sections: sections?.map((s) => ({ heading: s.heading, instruction: s.instruction })),
           noteLanguage,
           patientId,
+          aiConsent: true,
         },
       });
       if (invokeError) throw invokeError;

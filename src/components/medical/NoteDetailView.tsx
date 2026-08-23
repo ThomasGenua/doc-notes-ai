@@ -468,7 +468,7 @@ export function NoteDetailView({
       if (!audioResponse.ok) throw new Error('Could not download the stored recording');
       const blob = await audioResponse.blob();
 
-      const { data, error } = await transcribeAudio(blob, 'recording.wav', note.patientId);
+      const { data, error } = await transcribeAudio(blob, 'recording.wav', note.patientId, null, true);
       // See useVoiceDictation: transcription requires a real user, and
       // transcribeAudio has already tried a refresh by the time a 401 gets here.
       if (error?.status === 401) throw new Error('Your session has expired. Sign in again.');
@@ -511,6 +511,7 @@ export function NoteDetailView({
           // rewritten when only the structure was thrown away.
           sections: note?.sections?.map((section) => ({ heading: section.heading })),
           noteLanguage: note?.noteLanguage ?? null,
+          aiConsent: true,
         },
       });
       if (error) throw error;

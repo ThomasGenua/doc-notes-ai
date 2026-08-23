@@ -37,6 +37,11 @@ STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # the script would only ever record successes.
 record_run() {
   local code=$?
+  # The in-process scheduler records the run. Skip the ledger write so a
+  # success is one row, not two.
+  if [[ "${BACKUP_SKIP_RECORD:-}" == "1" ]]; then
+    exit $code
+  fi
   local outcome detail
   if [[ $code -eq 0 ]]; then outcome=success; else outcome=failure; fi
   detail=$(printf '{"file":"%s","size":"%s","objects":"%s","encrypted":%s,"off_machine":%s}' \
@@ -140,6 +145,12 @@ if [[ -n "${BACKUP_AGE_RECIPIENT:-}" ]]; then
   FILE="$FILE.age"
   echo "backup: encrypted — $(du -h "$FILE" | cut -f1)"
 else
+  if [[ "${NODE_ENV:-}" == "production" && "${BACKUP_ALLOW_PLAINTEXT:-}" != "true" ]]; then
+    echo "backup: FAILED — refusing plaintext PHI in production." >&2
+    echo "backup: set BACKUP_AGE_RECIPIENT or BACKUP_ALLOW_PLAINTEXT=true." >&2
+    rm -f "$FILE"
+    exit 1
+  fi
   echo "backup: WARNING — no BACKUP_AGE_RECIPIENT set; this dump is PLAINTEXT PHI." >&2
 fi
 

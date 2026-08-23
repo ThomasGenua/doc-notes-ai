@@ -48,6 +48,14 @@ const schema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  // Operator statement that the configured AI_GATEWAY_URL processes in Canada.
+  // Insufficient on its own: the default Lovable gateway is not in Canada, and
+  // gatewayResidesInCanada() refuses to honour this flag for that host. A
+  // Canadian-resident or self-hosted URL plus this flag is the honest path.
+  AI_GATEWAY_RESIDES_IN_CANADA: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   CORS_ORIGINS: z
     .string()
     .default('')

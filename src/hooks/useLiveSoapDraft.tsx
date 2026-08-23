@@ -108,6 +108,7 @@ export function useLiveSoapDraft({
             patientContext: contextRef.current,
             sections: shapeRef.current.sections,
             noteLanguage: shapeRef.current.noteLanguage,
+            aiConsent: true,
           },
         });
         if (error) throw error;

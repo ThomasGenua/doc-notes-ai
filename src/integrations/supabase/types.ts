@@ -2726,6 +2726,8 @@ export type Database = {
       patients: {
         Row: {
           address: string | null
+          ai_processing_consent_kind: string | null
+          ai_processing_consented_at: string | null
           allergies: string[] | null
           contact_time_preference: string | null
           created_at: string
@@ -2748,6 +2750,8 @@ export type Database = {
         }
         Insert: {
           address?: string | null
+          ai_processing_consent_kind?: string | null
+          ai_processing_consented_at?: string | null
           allergies?: string[] | null
           contact_time_preference?: string | null
           created_at?: string
@@ -2770,6 +2774,8 @@ export type Database = {
         }
         Update: {
           address?: string | null
+          ai_processing_consent_kind?: string | null
+          ai_processing_consented_at?: string | null
           allergies?: string[] | null
           contact_time_preference?: string | null
           created_at?: string

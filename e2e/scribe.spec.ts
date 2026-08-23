@@ -51,6 +51,8 @@ async function openNote(page: import('@playwright/test').Page, id: string) {
 async function openScribe(page: import('@playwright/test').Page) {
   await page.getByRole('button', { name: 'Voice Notes' }).first().click();
   await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({ timeout: 15_000 });
+  // The server refuses transcribe / voice-to-note without this.
+  await page.getByRole('checkbox', { name: /I have obtained/i }).check();
 }
 
 async function draftFrom(page: import('@playwright/test').Page, transcript: string) {
