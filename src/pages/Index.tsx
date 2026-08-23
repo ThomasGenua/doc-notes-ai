@@ -575,7 +575,6 @@ export default function Index() {
             <DashboardView 
               onNavigate={setCurrentView} 
               onNewNote={handleNewNote} 
-              onNewAppointment={handleNewAppointment} 
               onNewTask={handleNewTask}
               onSelectPatient={handleSelectPatient}
             />
@@ -667,7 +666,7 @@ export default function Index() {
               }
             }} />
           )}
-          {currentView === "daily-schedule" && <DailyScheduleView onSelectAppointment={handleSelectAppointment} onNewAppointment={handleNewAppointment} />}
+          {currentView === "daily-schedule" && <DailyScheduleView patients={patients} />}
           {currentView === "message-templates" && <MessageTemplatesView />}
           {currentView === "superbills" && <SuperbillView patients={patients} />}
           {currentView === "risk-stratification" && <RiskStratificationView />}

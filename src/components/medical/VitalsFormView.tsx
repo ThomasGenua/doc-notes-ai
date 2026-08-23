@@ -150,10 +150,10 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
           <CardContent className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>Select Existing Patient</Label>
+                <Label htmlFor="vitals-patient">Select Existing Patient</Label>
                 <Select onValueChange={handlePatientSelect}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Choose patient..." />
+                  <SelectTrigger id="vitals-patient">
+                    <SelectValue placeholder="Choose a patient..." />
                   </SelectTrigger>
                   <SelectContent>
                     {patients.map((patient) => (
@@ -187,9 +187,10 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
           <CardContent className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>Blood Pressure (Systolic)</Label>
+                <Label htmlFor="bloodPressureSystolic">Blood Pressure (Systolic)</Label>
                 <div className="relative">
                   <Input
+                    id="bloodPressureSystolic"
                     type="number"
                     placeholder="120"
                     value={formData.bloodPressureSystolic}
@@ -199,9 +200,10 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
                 </div>
               </div>
               <div className="space-y-2">
-                <Label>Blood Pressure (Diastolic)</Label>
+                <Label htmlFor="bloodPressureDiastolic">Blood Pressure (Diastolic)</Label>
                 <div className="relative">
                   <Input
+                    id="bloodPressureDiastolic"
                     type="number"
                     placeholder="80"
                     value={formData.bloodPressureDiastolic}
@@ -214,9 +216,10 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>Heart Rate</Label>
+                <Label htmlFor="heartRate">Heart Rate</Label>
                 <div className="relative">
                   <Input
+                    id="heartRate"
                     type="number"
                     placeholder="72"
                     value={formData.heartRate}

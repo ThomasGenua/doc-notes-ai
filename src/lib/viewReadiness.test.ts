@@ -52,6 +52,7 @@ describe('the view readiness inventory', () => {
     // about what the product sells and it should be visible in a diff here
     // rather than only in the registry.
     expect([...PILOT_VIEWS].sort()).toEqual([
+      'daily-schedule',
       'dashboard',
       'note-detail',
       'notes',
@@ -63,6 +64,8 @@ describe('the view readiness inventory', () => {
       // a screen the gate was refusing.
       'security-settings',
       'settings',
+      'vitals',
+      'vitals-form',
       'voice-notes',
     ]);
   });

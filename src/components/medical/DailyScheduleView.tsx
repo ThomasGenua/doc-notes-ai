@@ -22,22 +22,23 @@ import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { format, addDays, subDays, startOfDay, endOfDay, isSameDay, setHours, setMinutes } from "date-fns";
 import { cn } from "@/lib/utils";
-import { Appointment } from "@/types/medical";
+import { Appointment, Patient } from "@/types/medical";
 import { CheckInDialog } from "./CheckInDialog";
+import { BookAppointmentDialog } from "./BookAppointmentDialog";
 import { useToast } from "@/hooks/use-toast";
 
 interface DailyScheduleViewProps {
-  onSelectAppointment: (appointment: Appointment) => void;
-  onNewAppointment: () => void;
+  patients: Patient[];
 }
 
-export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: DailyScheduleViewProps) {
+export function DailyScheduleView({ patients }: DailyScheduleViewProps) {
   const { user } = useAuth();
   const { toast } = useToast();
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [loading, setLoading] = useState(true);
   const [checkInDialogOpen, setCheckInDialogOpen] = useState(false);
+  const [bookDialogOpen, setBookDialogOpen] = useState(false);
   const [selectedAppointmentForCheckIn, setSelectedAppointmentForCheckIn] = useState<Appointment | null>(null);
 
   // Generate time slots from 7 AM to 7 PM
@@ -86,7 +87,7 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
       const dayStart = startOfDay(selectedDate);
       const dayEnd = endOfDay(selectedDate);
 
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('appointments')
         .select('*')
         .eq('physician_id', user.id)
@@ -94,6 +95,16 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
         .lte('scheduled_at', dayEnd.toISOString())
         .neq('status', 'cancelled')
         .order('scheduled_at');
+
+      if (error) {
+        console.error('Error fetching appointments:', error);
+        toast({
+          title: "Error",
+          description: "Failed to load today's appointments.",
+          variant: "destructive",
+        });
+        return;
+      }
 
       if (data) {
         setAppointments(data.map(a => ({
@@ -141,6 +152,7 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
         title: "Patient Checked In",
         description: `${selectedAppointmentForCheckIn.patientName} has been checked in.`,
       });
+      await fetchAppointments();
     } catch (error) {
       console.error('Check-in error:', error);
       toast({
@@ -167,20 +179,18 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
         title: "Status Updated",
         description: `Appointment status changed to ${newStatus}.`,
       });
+      await fetchAppointments();
     } catch (error) {
       console.error('Status update error:', error);
     }
   };
 
-  const getAppointmentForSlot = (slotTime: Date) => {
-    return appointments.find(apt => {
-      const aptStart = apt.scheduledAt;
-      const aptEnd = new Date(aptStart.getTime() + apt.durationMinutes * 60000);
-      const slotHour = slotTime.getHours();
-      const slotMinutes = slotTime.getMinutes();
-      const aptHour = aptStart.getHours();
-      const aptMinutes = aptStart.getMinutes();
-      
+  const getAppointmentsForSlot = (slotTime: Date) => {
+    const slotHour = slotTime.getHours();
+    const slotMinutes = slotTime.getMinutes();
+    return appointments.filter(apt => {
+      const aptHour = apt.scheduledAt.getHours();
+      const aptMinutes = apt.scheduledAt.getMinutes();
       return aptHour === slotHour && aptMinutes === slotMinutes;
     });
   };
@@ -298,7 +308,7 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
           <Button variant="outline" size="icon" onClick={() => setSelectedDate(addDays(selectedDate, 1))}>
             <ChevronRight className="w-4 h-4" />
           </Button>
-          <Button onClick={onNewAppointment}>
+          <Button onClick={() => setBookDialogOpen(true)}>
             New Appointment
           </Button>
         </div>
@@ -366,15 +376,14 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
           <ScrollArea className="h-[calc(100vh-380px)]">
             <div className="divide-y divide-border">
               {timeSlots.map((slot, index) => {
-                const appointment = getAppointmentForSlot(slot);
-                const Icon = appointment ? getTypeIcon(appointment.appointmentType) : null;
-                
+                const slotAppointments = getAppointmentsForSlot(slot);
+
                 return (
                   <div 
                     key={index}
                     className={cn(
                       "flex items-stretch min-h-[60px]",
-                      appointment && "bg-accent/30"
+                      slotAppointments.length > 0 && "bg-accent/30"
                     )}
                   >
                     {/* Time Column */}
@@ -383,9 +392,12 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
                     </div>
                     
                     {/* Content Column */}
-                    <div className="flex-1 p-2">
-                      {appointment ? (
-                        <div 
+                    <div className="flex-1 p-2 space-y-2">
+                      {slotAppointments.length > 0 ? slotAppointments.map((appointment) => {
+                        const Icon = getTypeIcon(appointment.appointmentType);
+                        return (
+                        <div
+                          key={appointment.id}
                           className={cn(
                             "p-3 rounded-lg transition-colors",
                             appointment.status === 'completed' ? 'bg-muted' :
@@ -396,10 +408,7 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
                           )}
                         >
                           <div className="flex items-start justify-between">
-                            <div 
-                              className="flex items-center gap-2 cursor-pointer hover:opacity-70"
-                              onClick={() => onSelectAppointment(appointment)}
-                            >
+                            <div className="flex items-center gap-2">
                               {Icon && <Icon className="w-4 h-4" />}
                               <span className="font-medium">{appointment.patientName}</span>
                             </div>
@@ -422,10 +431,7 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
                                 <Button 
                                   size="sm" 
                                   variant="outline"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleCheckIn(appointment);
-                                  }}
+                                  onClick={() => handleCheckIn(appointment)}
                                 >
                                   <UserCheck className="w-3 h-3 mr-1" />
                                   Check In
@@ -435,8 +441,7 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
                                 <Button
                                   size="sm"
                                   variant="secondary"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
+                                  onClick={() => {
                                     const nextStatus = getNextStatus(appointment.status);
                                     if (nextStatus) updateStatus(appointment.id, nextStatus);
                                   }}
@@ -451,7 +456,8 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
                             </div>
                           </div>
                         </div>
-                      ) : (
+                        );
+                      }) : (
                         <div className="h-full flex items-center justify-center text-muted-foreground/50 text-sm">
                           {/* Empty slot */}
                         </div>
@@ -475,6 +481,14 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
           onConfirm={confirmCheckIn}
         />
       )}
+
+      <BookAppointmentDialog
+        open={bookDialogOpen}
+        onOpenChange={setBookDialogOpen}
+        patients={patients}
+        selectedDate={selectedDate}
+        onBooked={() => void fetchAppointments()}
+      />
     </div>
   );
 }
