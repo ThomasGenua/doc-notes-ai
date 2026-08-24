@@ -1,9 +1,10 @@
 # Deploying this
 
-> The images are built on every push (CI **Container images**). Compose
-> `config` is validated there too. A full `docker compose up` against a real
-> host — TLS, secrets, an off-machine backup bucket — has still not been
-> done; the first person to do that should record what was wrong.
+> The images are built on every push (CI **Container images**), and both Compose
+> files are validated there. The repository now includes automatic TLS,
+> fail-closed production preflight and a live qualification drill. A real host
+> is not approved until `./deploy/qualify-production.sh --run` passes and the
+> sign-offs in `pilot-acceptance.md` are complete.
 
 Issue #17.
 
@@ -21,6 +22,20 @@ TOTP and cron secrets. It will not overwrite an existing `.env` unless
 you pass `--force`. Review `AI_GATEWAY_*` and `BACKUP_*` before `docker
 compose up` — the example leaves `BACKUP_ALLOW_PLAINTEXT=true` for demo
 only.
+
+Production uses the TLS overlay:
+
+```
+./deploy/qualify-production.sh
+./deploy/qualify-production.sh --run
+```
+
+The first command refuses placeholder secrets, plaintext/local-only backups,
+the default non-Canadian gateway, incomplete boundary acknowledgement, missing
+DNS/TLS values, or an unsafe tenancy claim. `--run` builds and starts
+`compose.production.yml`, waits for public TLS/readiness, takes and verifies an
+encrypted object-locked off-machine backup, restarts the API, and requires a
+current successful restore drill.
 
 ## What runs
 
@@ -57,6 +72,19 @@ that reason.
 `DATABASE_ADMIN_URL` points at `gptdoc_admin` and is used only where there is
 no user to scope by: login, registration, password reset, and the scheduled
 jobs that span every physician.
+
+## Pilot tenancy is deliberately solo-clinician
+
+Core chart tables (`patients`, notes, appointments, vitals and prescriptions)
+are owned by `physician_id`. Practice membership exists for administrative
+modules, but it does not grant a nurse or front-desk account shared access to
+those chart rows. Pretending otherwise would produce a clinic where staff see
+empty lists rather than the clinician's record.
+
+`PILOT_TENANCY_MODE=solo-clinician` is therefore the only server-accepted mode.
+Each clinician account is an isolated chart owner. Do not sell or configure a
+shared-practice workflow until practice-scoped RLS and matching application
+authorization cover the entire clinical record.
 
 ## Migration sequencing
 
@@ -154,13 +182,27 @@ And one that is not a probe:
   overdue from the first request and stay that way until something records a
   run — that is the correct answer, not a bug.
 
-Point an external monitor at all three. `/ready` from inside the network,
-`/cron/status` on a slower interval with the secret, and alert on the 503.
+Run `deploy/monitor.sh` from outside the deployment. It checks the frontend,
+health, readiness, TLS expiry, `/ops/status`, and optionally host disk pressure;
+it exits non-zero and can post a PHI-free message to `ALERT_WEBHOOK_URL`.
+`/ops/status` adds database size and redacted failed-login counts to the
+scheduled-job state without exposing addresses or account names.
 
-What is missing: logs and metrics go to stdout and nowhere else
-(`server/src/observability/routes.ts` writes client-reported errors to the same
-place). Shipping them somewhere durable is unfinished work, and a log line is
-not an alert.
+Compose uses Docker's `local` logging driver with bounded rotation, so logs
+survive process/container restarts without filling the disk. The production
+operator must still collect the Docker host's log store off-host according to
+its retention policy; a webhook alert is not a log archive.
+
+Example external schedule (put secrets in a mode-0600 environment file, not
+the crontab):
+
+```cron
+*/5 * * * * . /etc/gptdoc-monitor.env && /srv/gptdoc/deploy/monitor.sh
+```
+
+Force one failure before sign-off (for example, temporarily use a wrong API
+host) and confirm the named responder actually receives the page. A configured
+webhook nobody has seen fire is not monitoring.
 
 ## Backups
 

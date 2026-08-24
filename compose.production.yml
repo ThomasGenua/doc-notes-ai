@@ -1,0 +1,41 @@
+# Production edge overlay:
+#   docker compose -f docker-compose.yml -f compose.production.yml up -d --build
+#
+# The base API/frontend ports bind only to loopback. Caddy is the only public
+# listener and obtains/renews certificates for APP_DOMAIN and API_DOMAIN.
+
+services:
+  frontend:
+    build:
+      args:
+        VITE_API_URL: https://${API_DOMAIN:?set API_DOMAIN in .env}
+
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?set APP_DOMAIN in .env}
+      API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN in .env}
+      TLS_EMAIL: ${TLS_EMAIL:?set TLS_EMAIL in .env}
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      frontend:
+        condition: service_started
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: 20m
+        max-file: '10'
+
+volumes:
+  caddy_data:
+  caddy_config:
