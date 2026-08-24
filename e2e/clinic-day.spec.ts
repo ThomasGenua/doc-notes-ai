@@ -131,6 +131,71 @@ test.describe('daily schedule', () => {
     await page.getByRole('button', { name: 'Cancel Appointment' }).click();
     await expect(page.getByText(secondName)).toHaveCount(0);
   });
+
+  test('a checked-in visit can be scribed, approved, and shows as completed', async ({
+    alicePage: page,
+  }) => {
+    // Book → check-in → Start Encounter → draft → attach → approve → Completed.
+    // One UI loop is enough; the ten-visit dry run lives in the database suite
+    // because ten browser loops would dominate the pipeline for the same claim.
+    test.setTimeout(150_000);
+    const patient = uniquePatient('Visit');
+    const displayName = `${patient.first} ${patient.last}`;
+    const id = `CASE-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+
+    await openApp(page);
+    await createPatient(page, patient);
+
+    await page.getByRole('button', { name: 'Daily Schedule' }).first().click();
+    await expect(page.getByRole('heading', { name: 'Daily Schedule' })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'New Appointment' }).click();
+    await selectOption(page, 'Choose a patient...', listName(patient));
+    await selectBookTime(page, '4:00 PM');
+    await page.getByRole('button', { name: 'Book Appointment' }).click();
+    await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
+
+    await page
+      .locator('div')
+      .filter({ hasText: displayName })
+      .getByRole('button', { name: 'Check In' })
+      .first()
+      .click();
+    await page.getByRole('button', { name: 'Confirm Check-In' }).click();
+    await expect(page.getByText('Checked In').first()).toBeVisible({ timeout: 15_000 });
+
+    await page
+      .locator('div')
+      .filter({ hasText: displayName })
+      .getByRole('button', { name: 'Start Encounter' })
+      .first()
+      .click();
+    await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('checkbox', { name: /I have obtained/i }).check();
+    await page.locator('#transcript').fill(
+      `Doctor: any chest pain. Patient: none at all. Ongoing cough, ${id}.`,
+    );
+    await page.getByRole('button', { name: /Generate .* Note/ }).click();
+    await expect(page.getByText(`Working impression for ${id}`)).toBeVisible({ timeout: 30_000 });
+
+    await page.getByRole('button', { name: 'Attach to encounter' }).click();
+    await expect(page.getByRole('button', { name: 'Attached' })).toBeVisible({ timeout: 20_000 });
+
+    // Same claim as the scribe spec: the list after a save is component state;
+    // surviving a reload is Postgres. Index does not refetch notes on attach.
+    await page.reload();
+    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await expect(page.getByText(id).first()).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button').filter({ hasText: id }).first().click();
+    await page.getByRole('button', { name: 'Approve', exact: true }).click();
+    await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
+
+    await page.getByRole('button', { name: 'Daily Schedule' }).first().click();
+    await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page.locator('div').filter({ hasText: displayName }).getByText('Completed').first(),
+    ).toBeVisible();
+  });
 });
 
 test.describe('vitals', () => {

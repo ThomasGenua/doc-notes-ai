@@ -27,12 +27,14 @@ import { CheckInDialog } from "./CheckInDialog";
 import { BookAppointmentDialog } from "./BookAppointmentDialog";
 import { useToast } from "@/hooks/use-toast";
 import { clinicDayRange, clinicToday, CLINIC_TIME_ZONE, formatClinicTime } from "@/lib/clinicTime";
+import { canStartEncounter } from "@/lib/appointmentStatus";
 
 interface DailyScheduleViewProps {
   patients: Patient[];
+  onStartEncounter?: (appointment: Appointment) => void;
 }
 
-export function DailyScheduleView({ patients }: DailyScheduleViewProps) {
+export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleViewProps) {
   const { user } = useAuth();
   const { toast } = useToast();
   const [selectedDate, setSelectedDate] = useState<Date>(() => clinicToday());
@@ -89,6 +91,8 @@ export function DailyScheduleView({ patients }: DailyScheduleViewProps) {
           durationMinutes: a.duration_minutes,
           status: a.status as Appointment['status'],
           checkInStatus: a.check_in_status || undefined,
+          checkedInAt: a.checked_in_at ? new Date(a.checked_in_at) : undefined,
+          lastEventReason: a.last_event_reason || undefined,
           notes: a.notes || undefined,
           overlapOverride: a.overlap_override,
           createdAt: new Date(a.created_at),
@@ -141,6 +145,7 @@ export function DailyScheduleView({ patients }: DailyScheduleViewProps) {
         .update({ 
           check_in_status: 'checked-in',
           status: 'checked-in',
+          last_event_reason: notes ? `Checked in: ${notes}` : 'Checked in',
           notes: notes ? `${selectedAppointmentForCheckIn.notes || ''}\nCheck-in: ${notes}`.trim() : selectedAppointmentForCheckIn.notes
         })
         .eq('id', selectedAppointmentForCheckIn.id);
@@ -162,13 +167,44 @@ export function DailyScheduleView({ patients }: DailyScheduleViewProps) {
     }
   };
 
+  const startEncounter = async (appointment: Appointment) => {
+    if (!appointment.patientId) {
+      toast({
+        title: "Patient record required",
+        description: "This visit is not linked to a patient chart.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (appointment.status === 'checked-in' || appointment.status === 'in-room') {
+      const { error } = await supabase
+        .from('appointments')
+        .update({
+          status: 'with-provider',
+          check_in_status: 'with-provider',
+          last_event_reason: 'Encounter started',
+        })
+        .eq('id', appointment.id);
+      if (error) {
+        toast({
+          title: "Error",
+          description: "Could not start the encounter.",
+          variant: "destructive",
+        });
+        return;
+      }
+    }
+    onStartEncounter?.(appointment);
+  };
+
   const updateStatus = async (appointmentId: string, newStatus: string) => {
     try {
       const { error } = await supabase
         .from('appointments')
         .update({ 
           status: newStatus,
-          check_in_status: newStatus
+          check_in_status: newStatus,
+          last_event_reason: `Status changed to ${newStatus}`,
         })
         .eq('id', appointmentId);
 
@@ -441,6 +477,15 @@ export function DailyScheduleView({ patients }: DailyScheduleViewProps) {
                                 >
                                   <UserCheck className="w-3 h-3 mr-1" />
                                   Check In
+                                </Button>
+                              )}
+                              {canStartEncounter(appointment.status) && (
+                                <Button
+                                  size="sm"
+                                  onClick={() => void startEncounter(appointment)}
+                                >
+                                  <Stethoscope className="w-3 h-3 mr-1" />
+                                  Start Encounter
                                 </Button>
                               )}
                               {getNextStatus(appointment.status) && appointment.status !== 'scheduled' && appointment.status !== 'confirmed' && (

@@ -1,4 +1,4 @@
-import { test, expect, openApp } from './fixtures';
+import { test, expect, openApp, listName, PATIENTS } from './fixtures';
 
 /**
  * The workflow this product sells: record an encounter, have a note drafted
@@ -102,6 +102,8 @@ test.describe('the scribe workflow', () => {
       await expect(page.getByText(heading, { exact: false }).first()).toBeVisible();
     }
 
+    await page.getByText('Choose a patient...', { exact: true }).click();
+    await page.getByRole('option', { name: listName(PATIENTS.alice[0]) }).click();
     await page.getByRole('button', { name: 'Attach to encounter' }).click();
     await expect(page.getByRole('button', { name: 'Attached' })).toBeVisible({ timeout: 20_000 });
 

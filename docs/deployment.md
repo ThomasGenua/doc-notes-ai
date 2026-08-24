@@ -32,7 +32,8 @@ Production uses the TLS overlay:
 
 The first command refuses placeholder secrets, plaintext/local-only backups,
 the default non-Canadian gateway, incomplete boundary acknowledgement, missing
-DNS/TLS values, or an unsafe tenancy claim. `--run` builds and starts
+DNS/TLS values, an unsafe tenancy claim, missing outbound mail, or a clinical
+object bucket that is the same as the backup destination. `--run` builds and starts
 `compose.production.yml`, waits for public TLS/readiness, takes and verifies an
 encrypted object-locked off-machine backup, restarts the API, and requires a
 current successful restore drill.
@@ -132,6 +133,14 @@ Nothing in this repository holds one, and nothing should.
 | `AI_GATEWAY_API_KEY` | AI features return 503, which is the intended degraded state |
 | `BACKUP_AGE_RECIPIENT` | **Backups are written as plaintext PHI** |
 | `BACKUP_S3_DEST` | Backups exist only on the machine that made them |
+| `RESEND_API_KEY` / `MAIL_FROM` | Production refuses to drop password-reset mail |
+| `APP_URL` | Reset and verify links point at the wrong origin |
+| `S3_BUCKET` / `S3_EXPECTED_BUCKET_OWNER` | Clinical uploads refuse in production |
+
+`S3_BUCKET` and `BACKUP_S3_DEST` must be different buckets. Encounter audio and
+age-encrypted dumps do not share lock or lifecycle rules; qualification
+refuses a shared bucket, and the API refuses a clinical upload into the backup
+destination.
 
 Rules that follow from the code rather than from taste:
 

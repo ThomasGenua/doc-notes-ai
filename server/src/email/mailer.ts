@@ -1,3 +1,5 @@
+import { writeFile, mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { isProduction } from '../config.js';
 
 /**
@@ -16,15 +18,27 @@ export interface Mail {
 
 const FROM = process.env.MAIL_FROM ?? 'GPTDoc <no-reply@gptdoc.example>';
 const RESEND_KEY = process.env.RESEND_API_KEY;
+const CAPTURE_DIR = process.env.MAIL_CAPTURE_DIR;
 
 export async function send(mail: Mail): Promise<void> {
+  if (CAPTURE_DIR) {
+    await mkdir(CAPTURE_DIR, { recursive: true });
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    await writeFile(
+      join(CAPTURE_DIR, `${stamp}.json`),
+      JSON.stringify({ ...mail, sentAt: new Date().toISOString() }),
+    );
+  }
+
   if (!RESEND_KEY) {
-    if (isProduction) {
+    if (isProduction && !CAPTURE_DIR) {
       // Failing loudly beats a silent no-op: a password reset that never
       // arrives looks identical to one that was never requested.
       throw new Error('RESEND_API_KEY is not configured; refusing to drop mail in production');
     }
-    console.info(`\n--- mail (dev) ---\nTo: ${mail.to}\nSubject: ${mail.subject}\n\n${mail.text}\n---\n`);
+    if (!CAPTURE_DIR) {
+      console.info(`\n--- mail (dev) ---\nTo: ${mail.to}\nSubject: ${mail.subject}\n\n${mail.text}\n---\n`);
+    }
     return;
   }
 

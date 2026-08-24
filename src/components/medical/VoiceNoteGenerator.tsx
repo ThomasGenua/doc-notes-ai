@@ -26,7 +26,9 @@ import {
   SOAP_SECTIONS, orderedSections, parseSections, sectionsToJson, splitByHeadings, textForRole,
 } from "@/lib/noteTemplate";
 import { languageLabel } from "@/lib/languages";
-import type { NoteTemplate, TemplateSection, TranscriptTurn } from "@/types/medical";
+import { toDbStatus } from "@/lib/noteStatus";
+import type { NoteTemplate, Patient, TemplateSection, TranscriptTurn } from "@/types/medical";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 interface PatientContext {
   id?: string;
@@ -38,12 +40,20 @@ interface PatientContext {
 }
 
 interface VoiceNoteGeneratorProps {
+  patients?: Patient[];
+  appointmentId?: string;
   patientContext?: PatientContext;
   onNoteGenerated?: (note: string) => void;
   onAttached?: (noteId: string) => void;
 }
 
-export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached }: VoiceNoteGeneratorProps) {
+export function VoiceNoteGenerator({
+  patients = [],
+  appointmentId,
+  patientContext,
+  onNoteGenerated,
+  onAttached,
+}: VoiceNoteGeneratorProps) {
   const { toast } = useToast();
   const { user } = useAuth();
   const [transcript, setTranscript] = useState("");
@@ -55,6 +65,11 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
   const [isCoding, setIsCoding] = useState(false);
   const [isAttaching, setIsAttaching] = useState(false);
   const [attachedId, setAttachedId] = useState<string | null>(null);
+  const [selectedPatientId, setSelectedPatientId] = useState(patientContext?.id ?? "");
+
+  useEffect(() => {
+    if (patientContext?.id) setSelectedPatientId(patientContext.id);
+  }, [patientContext?.id]);
   const [turns, setTurns] = useState<TranscriptTurn[]>([]);
   const [isDiarizing, setIsDiarizing] = useState(false);
   /** True while the visible note came from a mid-encounter draft rather than a final pass. */
@@ -203,6 +218,19 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
 
   const handleAttach = async () => {
     if (!user || !generatedNote) return;
+    const selectedPatient = patients.find((patient) => patient.id === selectedPatientId);
+    const patientId = selectedPatient?.id ?? patientContext?.id;
+    const patientName = selectedPatient
+      ? `${selectedPatient.firstName} ${selectedPatient.lastName}`
+      : patientContext?.name;
+    if (!patientId || !patientName) {
+      toast({
+        title: "Select a patient",
+        description: "A note has to be attached to a named patient on the chart.",
+        variant: "destructive",
+      });
+      return;
+    }
     setIsAttaching(true);
     try {
       // Only sections the template tagged with a role feed the structured
@@ -223,8 +251,10 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
 
       const { data, error } = await supabase.from("patient_notes").insert({
         physician_id: user.id,
-        patient_id: patientContext?.id ?? null,
-        patient_name: patientContext?.name ?? "Voice encounter",
+        patient_id: patientId,
+        appointment_id: appointmentId ?? null,
+        patient_name: patientName,
+        status: toDbStatus("pending_review"),
         chief_complaint: subjective.split("\n")[0]?.slice(0, 200) ?? null,
         notes: generatedNote,
         diagnosis: (assessment + icdSummary + cptSummary).trim() || null,
@@ -511,13 +541,30 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
           {/* Patient Context */}
           {patientContext?.name && (
             <div className="p-3 bg-muted rounded-lg text-sm">
-              <span className="font-medium">Patient Context:</span> {patientContext.name}
+              <span className="font-medium">Encounter:</span> {patientContext.name}
               {patientContext.age && ` (${patientContext.age}y)`}
+              {appointmentId && " · started from the daily schedule"}
             </div>
           )}
 
+          <div className="space-y-2">
+            <Label htmlFor="scribe-patient">Patient</Label>
+            <Select value={selectedPatientId} onValueChange={setSelectedPatientId}>
+              <SelectTrigger id="scribe-patient">
+                <SelectValue placeholder="Choose a patient..." />
+              </SelectTrigger>
+              <SelectContent>
+                {patients.map((patient) => (
+                  <SelectItem key={patient.id} value={patient.id}>
+                    {patient.lastName}, {patient.firstName}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
           <ScribeConsent
-            patientId={patientContext?.id ?? null}
+            patientId={selectedPatientId || patientContext?.id || null}
             consented={aiConsented}
             disabled={isListening || busy}
             onConsented={(value, kind) => {
@@ -766,7 +813,7 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
                   variant="medical"
                   size="sm"
                   onClick={handleAttach}
-                  disabled={isAttaching || !!attachedId || !user || isDraft}
+                  disabled={isAttaching || !!attachedId || !user || isDraft || !selectedPatientId}
                   className="gap-1"
                 >
                   {isAttaching ? (

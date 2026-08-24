@@ -136,6 +136,11 @@ const POLICIES: Record<string, TablePolicy> = {
     update: ownedByPhysician,
     delete: ownedByPhysician,
   },
+  appointment_events: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    // No update or delete: history is append-only, matching the SQL policies.
+  },
 
   // --- Screenings -----------------------------------------------------------
   // Historically the most dangerous tables in this schema: they carried a
