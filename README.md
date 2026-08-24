@@ -92,20 +92,26 @@ alerts silently unwritable, and it shipped past a green build.
   DPA requirements rather than facts. Someone has to supply the real values.
 - **Billing is hardcoded to US code sets** — CPT, ICD-10-CM, HCC/RAF — with no
   jurisdiction concept, while the policy claims HIPAA, GDPR *and* PIPEDA.
-- **There is no deployment.** `docs/deployment.md`, `server/Dockerfile` and
-  `Dockerfile.frontend` exist and are explicitly marked as never having been
-  built — read the banners before trusting any of it.
+- **The deployment is code-complete, not operationally approved.**
+  `docker-compose.yml` plus `compose.production.yml` provide Postgres,
+  migrations, API, frontend and automatic TLS. CI builds the images.
+  `deploy/qualify-production.sh --run` must still pass on the real host, and
+  DNS, credentials and the sign-offs in `docs/pilot-acceptance.md` are external
+  prerequisites.
 - **Backups run in-process but still need an age key and an off-machine target.**
   Production refuses a plaintext dump. Generate a keypair off the host
   (`age-keygen`), set `BACKUP_AGE_RECIPIENT`, and point `BACKUP_S3_DEST` at a
   second-account bucket. RPO is 24 hours and probably insufficient. See
   [docs/backup-and-restore.md](docs/backup-and-restore.md).
-- **The encounter-audio retention purge needs an external scheduler** pointed at
-  `POST /cron/purge-encounter-audio`; `pg_cron` is Supabase-only and is skipped.
+- **The scheduler runs in-process.** It purges expired encounter audio and takes
+  the daily backup. `/ops/status` stays degraded until the separate recovery
+  host has completed and recorded a current restore drill.
 
 ## Docs
 
 - [docs/audit-trail.md](docs/audit-trail.md) — what is audited, and what is not
 - [docs/backup-and-restore.md](docs/backup-and-restore.md) — encryption, RPO/RTO, the restore drill
+- [docs/incident-response.md](docs/incident-response.md) — breach containment, evidence and recovery
+- [docs/pilot-acceptance.md](docs/pilot-acceptance.md) — ten-encounter clinic dry run and sign-off
 - [docs/migration-to-standalone-postgres.md](docs/migration-to-standalone-postgres.md) — how the Supabase dependency was removed
 - [SECURITY.md](SECURITY.md) — reporting a vulnerability

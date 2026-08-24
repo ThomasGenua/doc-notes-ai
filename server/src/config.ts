@@ -103,6 +103,12 @@ const schema = z.object({
    * one, and only the operator knows which they are.
    */
   LOGIN_IP_FAILURE_THRESHOLD: z.coerce.number().int().positive().default(100),
+  // Core clinical rows are owned by physician_id. Practice membership exists
+  // for administrative modules, but it does not make a nurse/front-desk user
+  // a shared-chart collaborator. The pilot therefore supports one independent
+  // clinician chart per account, not shared-practice tenancy. No other value
+  // is accepted until shared-practice RLS exists across the clinical record.
+  PILOT_TENANCY_MODE: z.literal('solo-clinician').default('solo-clinician'),
   PORT: z.coerce.number().int().positive().default(8080),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 });

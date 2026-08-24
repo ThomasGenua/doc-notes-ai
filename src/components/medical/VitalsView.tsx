@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useCallback, useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -21,11 +21,7 @@ export function VitalsView({ onNewVitals }: VitalsViewProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedPatient, setSelectedPatient] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (user) fetchVitals();
-  }, [user]);
-
-  const fetchVitals = async () => {
+  const fetchVitals = useCallback(async () => {
     if (!user) return;
     const { data } = await supabase
       .from('vitals')
@@ -47,12 +43,18 @@ export function VitalsView({ onNewVitals }: VitalsViewProps) {
         oxygenSaturation: v.oxygen_saturation || undefined,
         respiratoryRate: v.respiratory_rate || undefined,
         recordedAt: new Date(v.recorded_at),
+        measurementSource: (v.measurement_source || 'manual') as Vitals['measurementSource'],
+        criticalWarningAcknowledged: v.critical_warning_acknowledged,
         notes: v.notes || undefined,
         createdAt: new Date(v.created_at),
         updatedAt: new Date(v.updated_at),
       })));
     }
-  };
+  }, [user]);
+
+  useEffect(() => {
+    if (user) void fetchVitals();
+  }, [fetchVitals, user]);
 
   const filteredVitals = vitals.filter(v =>
     v.patientName.toLowerCase().includes(searchTerm.toLowerCase())
@@ -138,12 +140,13 @@ export function VitalsView({ onNewVitals }: VitalsViewProps) {
                       <div>
                         <h3 className="font-semibold text-foreground">{vital.patientName}</h3>
                         <p className="text-sm text-muted-foreground">
-                          {format(vital.recordedAt, 'MMM dd, yyyy h:mm a')}
+                          {format(vital.recordedAt, 'MMM dd, yyyy h:mm a')} · {vital.measurementSource}
                         </p>
                       </div>
                       {issues.length > 0 && (
                         <span className="px-2 py-1 text-xs font-medium rounded-full bg-destructive/10 text-destructive">
                           {issues.join(', ')}
+                          {vital.criticalWarningAcknowledged ? ' · verified' : ''}
                         </span>
                       )}
                     </div>

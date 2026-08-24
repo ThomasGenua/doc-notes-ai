@@ -1,4 +1,10 @@
 import { withActor, type Actor } from '../db.js';
+import { gatewayResidesInCanada } from './boundary.js';
+import type { ConsentKind } from './consent-copy.js';
+
+export function consentKindForCurrentGateway(): ConsentKind {
+  return gatewayResidesInCanada() ? 'in-canada' : 'cross-border';
+}
 
 /**
  * Encounter-content functions: the recording, the transcript, or a note
@@ -29,23 +35,41 @@ export function transcribeConsentRefusal(form: FormData): string | null {
 }
 
 /**
- * A named patient must have a stored consent timestamp, not just a flag on
- * this request. The flag can be forged; the column is written through RLS
- * as the clinician and is audited.
+ * A named patient must have an active append-only grant, not just a flag on
+ * this request. The newest event is authoritative: a withdrawal supersedes a
+ * grant, and a notice for a different processing boundary is not silently
+ * reused after the deployment changes gateways.
  */
 export async function patientConsentRefusal(
   actor: Actor,
   patientId: string | null,
 ): Promise<string | null> {
   if (!patientId) return null;
-  const consented = await withActor(actor, async (tx) => {
-    const { rows } = await tx.query<{ at: Date | null }>(
-      `SELECT ai_processing_consented_at AS at FROM public.patients WHERE id = $1`,
+  const latest = await withActor(actor, async (tx) => {
+    const { rows } = await tx.query<{ action: string; consent_kind: string | null }>(
+      `SELECT action, consent_kind
+         FROM public.patient_ai_consent_events
+        WHERE patient_id = $1
+        ORDER BY occurred_at DESC, created_at DESC, id DESC
+        LIMIT 1`,
       [patientId],
     );
-    return rows[0]?.at ?? null;
+    return rows[0] ?? null;
   });
-  if (consented) return null;
+  const requiredKind = consentKindForCurrentGateway();
+  if (latest?.action === 'granted' && latest.consent_kind === requiredKind) return null;
+  if (latest?.action === 'withdrawn') {
+    return (
+      'This patient withdrew consent for AI processing of their encounter. ' +
+      'Record a new grant on the chart before sending audio or a transcript to the gateway.'
+    );
+  }
+  if (latest?.action === 'granted') {
+    return (
+      'The recorded AI consent does not match this deployment\'s current processing boundary. ' +
+      'Show the current notice and record a new grant before sending encounter content.'
+    );
+  }
   return (
     'This patient has no recorded consent for AI processing of their encounter. ' +
     'Record it on the chart before sending audio or a transcript to the gateway.'

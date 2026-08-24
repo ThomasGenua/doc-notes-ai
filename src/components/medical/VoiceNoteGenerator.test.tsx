@@ -87,9 +87,14 @@ vi.mock('@/lib/api/client', () => ({
       residesInCanada: false,
       acknowledged: true,
       defaultGateway: true,
+      consentKind: 'cross-border',
+      consentNotice:
+        "I have obtained the patient's consent to record this encounter and send the recording — the patient's voice and what was said — to an AI service that processes data outside Canada, for transcription and note drafting.",
+      consentNoticeVersion: '2026-08-24',
     },
     error: null,
   }),
+  recordPatientAiConsent: async () => ({ data: { id: 'consent-event' }, error: null }),
 }));
 
 const { VoiceNoteGenerator } = await import('./VoiceNoteGenerator');

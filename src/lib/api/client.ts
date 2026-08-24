@@ -355,11 +355,56 @@ export type AiBoundary = {
   residesInCanada: boolean;
   acknowledged: boolean;
   defaultGateway: boolean;
+  consentKind: 'in-canada' | 'cross-border';
+  consentNotice: string;
+  consentNoticeVersion: string;
 };
 
 /** Where inference actually goes — the scribe uses this to name the transfer. */
 export function fetchAiBoundary(): Promise<Result<AiBoundary>> {
   return request<AiBoundary>('/ai/boundary');
+}
+
+export type PatientAiConsentEvent = {
+  id: string;
+  patient_id: string;
+  recorded_by: string | null;
+  action: 'granted' | 'withdrawn';
+  consent_kind: 'in-canada' | 'cross-border' | null;
+  notice_version: string;
+  notice_text: string;
+  gateway_host: string | null;
+  boundary_acknowledged: boolean;
+  source: 'clinician-attestation' | 'legacy-patient-column';
+  occurred_at: string;
+};
+
+export type PatientAiConsentStatus = {
+  active: boolean;
+  requiredKind: 'in-canada' | 'cross-border';
+  latest: PatientAiConsentEvent | null;
+  history: PatientAiConsentEvent[];
+};
+
+export function fetchPatientAiConsent(
+  patientId: string,
+): Promise<Result<PatientAiConsentStatus>> {
+  return request<PatientAiConsentStatus>(`/patients/${encodeURIComponent(patientId)}/ai-consent`);
+}
+
+export function recordPatientAiConsent(
+  patientId: string,
+  action: 'granted' | 'withdrawn',
+  currentNotice?: Pick<AiBoundary, 'consentKind' | 'consentNoticeVersion'>,
+): Promise<Result<PatientAiConsentEvent>> {
+  return request<PatientAiConsentEvent>(`/patients/${encodeURIComponent(patientId)}/ai-consent`, {
+    method: 'POST',
+    body: JSON.stringify({
+      action,
+      expectedKind: currentNotice?.consentKind,
+      expectedNoticeVersion: currentNotice?.consentNoticeVersion,
+    }),
+  });
 }
 
 export async function transcribeAudio(

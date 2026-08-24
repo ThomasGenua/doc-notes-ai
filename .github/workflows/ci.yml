@@ -354,8 +354,28 @@ jobs:
         run: |
           cp deploy/compose.env.example .env
           # Compose requires these to be non-empty; dummy values only.
-          printf '\nJWT_SIGNING_KEY=ci-signing-key-that-is-long-enough-to-pass-validation\nTOTP_ENCRYPTION_KEY=ci-totp-encryption-key-for-tests-only-0123456789\n' >> .env
+          cat >> .env <<'ENV'
+          JWT_SIGNING_KEY=ci-signing-key-that-is-long-enough-to-pass-validation
+          TOTP_ENCRYPTION_KEY=ci-totp-encryption-key-for-tests-only-0123456789
+          APP_DOMAIN=app.example.test
+          API_DOMAIN=api.example.test
+          TLS_EMAIL=ops@example.test
+          VITE_API_URL=https://api.example.test
+          CORS_ORIGINS=https://app.example.test
+          ENV
           docker compose config >/dev/null
+          docker compose -f docker-compose.yml -f compose.production.yml config >/dev/null
+          docker run --rm \
+            -e APP_DOMAIN=app.example.test \
+            -e API_DOMAIN=api.example.test \
+            -e TLS_EMAIL=ops@example.test \
+            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+      - name: Validate operations scripts
+        run: |
+          bash -n deploy/*.sh server/scripts/*.sh
+          node --check server/scripts/s3-upload.mjs
+          node --check server/scripts/s3-download.mjs
 
   edge-functions:
     name: Edge functions

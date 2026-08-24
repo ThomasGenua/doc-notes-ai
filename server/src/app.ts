@@ -10,6 +10,7 @@ import { dataRoutes } from './data/routes.js';
 import { rpcRoutes } from './data/rpc.js';
 import { storageRoutes } from './storage/routes.js';
 import { aiRoutes } from './ai/routes.js';
+import { aiConsentRoutes } from './ai/consent-routes.js';
 import { transcribeRoutes } from './ai/transcribe.js';
 import { preChartBriefRoutes } from './clinical/pre-chart-brief.js';
 import { telehealthRoutes } from './clinical/telehealth.js';
@@ -50,7 +51,16 @@ export function buildApp(): Express {
       // Request bodies on this API routinely contain PHI. Never let the
       // framework log them, and keep credentials out of the log even in dev.
       redact: {
-        paths: ['req.headers.authorization', 'req.headers.cookie', 'req.body', 'res.body'],
+        paths: [
+          'req.headers.authorization',
+          'req.headers.cookie',
+          'req.body',
+          'req.url',
+          'req.originalUrl',
+          'req.query',
+          'req.params',
+          'res.body',
+        ],
         remove: true,
       },
     }),
@@ -154,6 +164,7 @@ export function buildApp(): Express {
   dataRoutes(app);
   rpcRoutes(app);
   storageRoutes(app);
+  aiConsentRoutes(app);
   aiRoutes(app);
   transcribeRoutes(app);
   preChartBriefRoutes(app);
@@ -240,6 +251,8 @@ function pgStatus(code: string | undefined): number | undefined {
       return 403;
     case '23505': // unique_violation
       return 409;
+    case '23P01': // exclusion_violation — used by the appointment conflict trigger
+      return 409;
     case '23503': // foreign_key_violation
       return 409;
     case '23502': // not_null_violation
@@ -264,6 +277,7 @@ function pgStatus(code: string | undefined): number | undefined {
 const PG_MESSAGES: Record<string, string> = {
   '42501': 'You are not permitted to perform this action',
   '23505': 'That record already exists',
+  '23P01': 'That time overlaps another active appointment',
   '23503': 'That change references a record that does not exist',
   '23502': 'A required field is missing',
   '23514': 'That value is not allowed',
