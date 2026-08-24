@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
-import { supabase } from '@/integrations/supabase/client';
-import { fetchAiBoundary, type AiBoundary } from '@/lib/api/client';
+import {
+  fetchAiBoundary,
+  recordPatientAiConsent,
+  type AiBoundary,
+} from '@/lib/api/client';
 import { consentKindOf, consentNotice, type ConsentKind } from '@/lib/aiConsent';
+import { toast } from 'sonner';
 
 interface ScribeConsentProps {
   patientId?: string | null;
@@ -22,36 +26,50 @@ interface ScribeConsentProps {
  */
 export function ScribeConsent({ patientId, consented, onConsented, disabled }: ScribeConsentProps) {
   const [boundary, setBoundary] = useState<AiBoundary | null>(null);
+  const [boundaryFailed, setBoundaryFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    void fetchAiBoundary().then(({ data }) => {
-      if (!cancelled && data) setBoundary(data);
+    void fetchAiBoundary().then(({ data, error }) => {
+      if (cancelled) return;
+      if (data) setBoundary(data);
+      setBoundaryFailed(Boolean(error || !data));
     });
     return () => {
       cancelled = true;
     };
   }, []);
 
-  const kind = consentKindOf(boundary);
-  const notice = consentNotice(kind);
+  const kind = boundary?.consentKind ?? consentKindOf(boundary);
+  const notice = boundary?.consentNotice ?? consentNotice(kind);
 
   const persist = async (next: boolean) => {
-    onConsented(next, kind);
-    if (!next || !patientId) return;
-    const { error } = await supabase
-      .from('patients')
-      .update({
-        ai_processing_consented_at: new Date().toISOString(),
-        ai_processing_consent_kind: kind,
-      })
-      .eq('id', patientId);
-    if (error) {
-      // The server will refuse the named-patient call if this did not land.
-      // Leave the box checked so the clinician sees the later error rather
-      // than a checkbox that silently unchecks.
-      console.error('scribe consent: could not record on the patient', error);
+    if (!next) {
+      // This checkbox confirms the current encounter. Withdrawal of an
+      // existing standing consent is a separate, explicit action on the chart.
+      onConsented(false, kind);
+      return;
     }
+    if (!patientId) {
+      onConsented(true, kind);
+      return;
+    }
+    if (!boundary) {
+      toast.error('Could not load the current AI processing notice');
+      return;
+    }
+
+    setSaving(true);
+    const { error } = await recordPatientAiConsent(patientId, 'granted', boundary);
+    setSaving(false);
+    if (error) {
+      console.error('scribe consent: could not append patient consent', error);
+      toast.error(error.message || 'Could not record AI processing consent');
+      onConsented(false, kind);
+      return;
+    }
+    onConsented(true, kind);
   };
 
   return (
@@ -60,7 +78,7 @@ export function ScribeConsent({ patientId, consented, onConsented, disabled }: S
         <Checkbox
           id="scribe-ai-consent"
           checked={consented}
-          disabled={disabled}
+          disabled={disabled || saving || Boolean(patientId && (!boundary || boundaryFailed))}
           onCheckedChange={(v) => void persist(v === true)}
         />
         <Label htmlFor="scribe-ai-consent" className="text-sm font-normal leading-snug cursor-pointer">
@@ -72,6 +90,11 @@ export function ScribeConsent({ patientId, consented, onConsented, disabled }: S
           The default AI gateway processes outside Canada. Point{' '}
           <code>AI_GATEWAY_URL</code> at a Canadian-resident or self-hosted
           service to change this notice.
+        </p>
+      )}
+      {boundaryFailed && (
+        <p className="mt-2 text-xs text-destructive pl-7">
+          The current processing boundary could not be verified. Consent cannot be recorded.
         </p>
       )}
     </div>
