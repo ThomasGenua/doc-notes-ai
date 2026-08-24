@@ -33,6 +33,19 @@ async function selectBookTime(page: Page, label: string) {
   await page.getByRole('option', { name: label, exact: true }).click();
 }
 
+/** Leftover visits from earlier runs sit on today's grid. Confirm the overlap so the book still lands. */
+async function bookEvenIfOverlap(page: Page) {
+  await page.getByRole('button', { name: 'Book Appointment' }).click();
+  const conflict = page.getByText('Scheduling conflict');
+  try {
+    await conflict.waitFor({ state: 'visible', timeout: 2_000 });
+    await page.getByRole('checkbox', { name: 'Allow this intentional overlap' }).check();
+    await page.getByRole('button', { name: 'Book Appointment' }).click();
+  } catch {
+    // No conflict — the insert already succeeded.
+  }
+}
+
 test.describe('daily schedule', () => {
   test('a booked visit is on the day, check-in sticks, and both survive a reload', async ({
     alicePage: page,
@@ -49,7 +62,7 @@ test.describe('daily schedule', () => {
 
     await page.getByRole('button', { name: 'New Appointment' }).click();
     await selectOption(page, 'Choose a patient...', listName(patient));
-    await page.getByRole('button', { name: 'Book Appointment' }).click();
+    await bookEvenIfOverlap(page);
 
     await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
 
@@ -84,7 +97,7 @@ test.describe('daily schedule', () => {
     await alicePage.getByRole('button', { name: 'New Appointment' }).click();
     await selectOption(alicePage, 'Choose a patient...', listName(patient));
     await selectBookTime(alicePage, '11:00 AM');
-    await alicePage.getByRole('button', { name: 'Book Appointment' }).click();
+    await bookEvenIfOverlap(alicePage);
     await expect(alicePage.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
 
     await openApp(bobPage);
@@ -109,7 +122,7 @@ test.describe('daily schedule', () => {
     await page.getByRole('button', { name: 'New Appointment' }).click();
     await selectOption(page, 'Choose a patient...', listName(first));
     await selectBookTime(page, '1:00 PM');
-    await page.getByRole('button', { name: 'Book Appointment' }).click();
+    await bookEvenIfOverlap(page);
     await expect(page.getByText(`${first.first} ${first.last}`).first()).toBeVisible({ timeout: 15_000 });
 
     await page.getByRole('button', { name: 'New Appointment' }).click();
@@ -151,7 +164,7 @@ test.describe('daily schedule', () => {
     await page.getByRole('button', { name: 'New Appointment' }).click();
     await selectOption(page, 'Choose a patient...', listName(patient));
     await selectBookTime(page, '4:00 PM');
-    await page.getByRole('button', { name: 'Book Appointment' }).click();
+    await bookEvenIfOverlap(page);
     await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
 
     await page

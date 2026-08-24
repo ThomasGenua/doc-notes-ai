@@ -23,7 +23,10 @@ async function waitForCapturedMail(to: string): Promise<{ to: string; text: stri
         to: string;
         text: string;
       };
-      if (payload.to === to) return payload;
+      // Signup also captures a verification message to the same address.
+      if (payload.to === to && payload.text.includes('/auth?mode=reset&token=')) {
+        return payload;
+      }
     }
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
