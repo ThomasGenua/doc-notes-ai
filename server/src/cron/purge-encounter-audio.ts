@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { S3Client, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { withoutActor } from '../db.js';
+import { clinicalObject } from '../storage/config.js';
 
 /**
  * Deletes encounter recordings past their physician's retention period.
@@ -21,7 +22,6 @@ import { withoutActor } from '../db.js';
  * its two ordering decisions intact.
  */
 
-const BUCKET = process.env.S3_BUCKET ?? 'patient-documents';
 const REGION = process.env.AWS_REGION ?? 'ca-central-1';
 const s3 = new S3Client({ region: REGION });
 
@@ -107,7 +107,7 @@ export async function runEncounterAudioPurge(
           // forever; this way a failure leaves a row pointing at audio that is
           // already gone, which the next run retries and playback treats as a
           // missing object.
-          await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: note.audio_path }));
+          await s3.send(new DeleteObjectCommand(clinicalObject(note.audio_path)));
 
           // Nulling audio_path writes an audit row naming the physician and
           // patient, because patient_notes is covered by audit_phi_change().

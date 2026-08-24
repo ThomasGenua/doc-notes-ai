@@ -70,6 +70,12 @@ export function BookAppointmentDialog({
   const [overlapAcknowledged, setOverlapAcknowledged] = useState(false);
   const [hasConflict, setHasConflict] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [events, setEvents] = useState<Array<{
+    id: string;
+    event_type: string;
+    reason: string | null;
+    created_at: string;
+  }>>([]);
 
   const patient = patients.find((p) => p.id === patientId);
   const patientName = patient
@@ -84,6 +90,16 @@ export function BookAppointmentDialog({
     setDurationMinutes(String(appointment?.durationMinutes ?? 30));
     setOverlapAcknowledged(Boolean((appointment as Appointment & { overlapOverride?: boolean } | null)?.overlapOverride));
     setHasConflict(false);
+    setEvents([]);
+    if (!appointment) return;
+    void supabase
+      .from("appointment_events")
+      .select("id, event_type, reason, created_at")
+      .eq("appointment_id", appointment.id)
+      .order("created_at", { ascending: true })
+      .then(({ data }) => {
+        if (data) setEvents(data);
+      });
   }, [open, appointment]);
 
   const reset = () => {
@@ -93,6 +109,7 @@ export function BookAppointmentDialog({
     setDurationMinutes("30");
     setOverlapAcknowledged(false);
     setHasConflict(false);
+    setEvents([]);
   };
 
   const handleBook = async () => {
@@ -115,6 +132,7 @@ export function BookAppointmentDialog({
       duration_minutes: Number(durationMinutes),
       status: appointment?.status ?? "scheduled",
       overlap_override: overlapAcknowledged,
+      last_event_reason: appointment ? "Rescheduled" : "Booked",
     };
 
     const query = appointment
@@ -156,7 +174,11 @@ export function BookAppointmentDialog({
     setSaving(true);
     const { error } = await supabase
       .from("appointments")
-      .update({ status: "cancelled", check_in_status: "cancelled" })
+      .update({
+        status: "cancelled",
+        check_in_status: "cancelled",
+        last_event_reason: "Cancelled",
+      })
       .eq("id", appointment.id);
     setSaving(false);
     if (error) {
@@ -263,6 +285,19 @@ export function BookAppointmentDialog({
               </SelectContent>
             </Select>
           </div>
+          {appointment && events.length > 0 && (
+            <div className="space-y-2">
+              <Label>History</Label>
+              <ul className="text-sm text-muted-foreground space-y-1 max-h-32 overflow-y-auto">
+                {events.map((event) => (
+                  <li key={event.id}>
+                    {format(new Date(event.created_at), "MMM d, h:mm a")} · {event.event_type.replace(/_/g, " ")}
+                    {event.reason ? ` — ${event.reason}` : ""}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {hasConflict && (
             <Alert variant="destructive">
               <AlertTitle>Scheduling conflict</AlertTitle>

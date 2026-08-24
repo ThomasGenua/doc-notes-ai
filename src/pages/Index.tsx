@@ -1,13 +1,14 @@
 import { useState, useCallback, useEffect, lazy, Suspense } from "react";
 import { Helmet } from "react-helmet-async";
 import { Link, Navigate } from "react-router-dom";
-import { PatientNote, Patient, ViewType, Appointment, Task, Immunization, TranscriptTurn } from "@/types/medical";
+import { PatientNote, Patient, ViewType, Appointment, Task, Immunization, TranscriptTurn, Vitals } from "@/types/medical";
 import { normalizeTurns } from "@/lib/scribe";
 import { isViewEnabled } from "@/lib/viewReadiness";
 import { hasViewPermission, useRoleAccess } from "@/hooks/useRoleAccess";
 import { ViewNotPermitted } from "@/components/medical/ViewNotPermitted";
 import { ViewNotInPilot } from "@/components/medical/ViewNotInPilot";
 import { toDbStatus, fromDbStatus } from "@/lib/noteStatus";
+import { ageInYears } from "@/lib/appointmentStatus";
 import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { useAuditLog } from "@/hooks/useAuditLog";
@@ -203,6 +204,11 @@ export default function Index() {
     patientLabel: string | null;
     question: string | null;
   } | null>(null);
+  const [activeEncounter, setActiveEncounter] = useState<{
+    appointmentId: string;
+    patient: Patient;
+  } | null>(null);
+  const [correctingVital, setCorrectingVital] = useState<Vitals | null>(null);
 
   // Effective user for demo mode
   const effectiveUser = isDemoMode ? DEMO_USER : user;
@@ -246,6 +252,7 @@ export default function Index() {
       setNotes(data.map(n => ({
         id: n.id,
         patientId: n.patient_id || undefined,
+        appointmentId: n.appointment_id || undefined,
         patientName: n.patient_name,
         chiefComplaint: n.chief_complaint || '',
         notes: n.notes || '',
@@ -320,6 +327,8 @@ export default function Index() {
     if (!user) return;
     const noteData: any = {
       physician_id: user.id,
+      patient_id: note.patientId || null,
+      appointment_id: note.appointmentId || null,
       patient_name: note.patientName,
       chief_complaint: note.chiefComplaint,
       notes: note.notes,
@@ -354,6 +363,16 @@ export default function Index() {
         patientName: note.patientName,
         newValues: noteData,
       });
+    }
+    if (note.appointmentId && toDbStatus(note.status) === 'approved') {
+      await supabase
+        .from('appointments')
+        .update({
+          status: 'completed',
+          last_event_reason: 'Note approved',
+        })
+        .eq('id', note.appointmentId);
+      setActiveEncounter(null);
     }
     fetchNotes();
     setCurrentView("notes");
@@ -444,12 +463,26 @@ export default function Index() {
   }, []);
 
   const handleNewVitals = useCallback(() => {
+    setCorrectingVital(null);
+    setCurrentView("vitals-form");
+  }, []);
+
+  const handleCorrectVitals = useCallback((vital: Vitals) => {
+    setCorrectingVital(vital);
     setCurrentView("vitals-form");
   }, []);
 
   const handleBackFromVitals = useCallback(() => {
+    setCorrectingVital(null);
     setCurrentView("vitals");
   }, []);
+
+  const handleStartEncounter = useCallback((appointment: Appointment) => {
+    const patient = patients.find((p) => p.id === appointment.patientId);
+    if (!patient) return;
+    setActiveEncounter({ appointmentId: appointment.id, patient });
+    setCurrentView("voice-notes");
+  }, [patients]);
 
   const handleNewTask = useCallback(() => {
     setSelectedTask(null);
@@ -621,8 +654,16 @@ export default function Index() {
             <LabFormView patients={patients} onBack={handleBackFromLab} />
           )}
           {currentView === "calculators" && <CalculatorsView />}
-          {currentView === "vitals" && <VitalsView onNewVitals={handleNewVitals} />}
-          {currentView === "vitals-form" && <VitalsFormView patients={patients} onBack={handleBackFromVitals} />}
+          {currentView === "vitals" && (
+            <VitalsView onNewVitals={handleNewVitals} onCorrectVitals={handleCorrectVitals} />
+          )}
+          {currentView === "vitals-form" && (
+            <VitalsFormView
+              patients={patients}
+              onBack={handleBackFromVitals}
+              correcting={correctingVital}
+            />
+          )}
           {currentView === "code-lookup" && <CodeLookupView />}
           {currentView === "drug-interactions" && <DrugInteractionView />}
           {currentView === "referral-letter" && <ReferralLetterView />}
@@ -666,11 +707,26 @@ export default function Index() {
               }
             }} />
           )}
-          {currentView === "daily-schedule" && <DailyScheduleView patients={patients} />}
+          {currentView === "daily-schedule" && (
+            <DailyScheduleView patients={patients} onStartEncounter={handleStartEncounter} />
+          )}
           {currentView === "message-templates" && <MessageTemplatesView />}
           {currentView === "superbills" && <SuperbillView patients={patients} />}
           {currentView === "risk-stratification" && <RiskStratificationView />}
-          {currentView === "voice-notes" && <VoiceNotesView />}
+          {currentView === "voice-notes" && (
+            <VoiceNotesView
+              patients={patients}
+              appointmentId={activeEncounter?.appointmentId}
+              patientContext={activeEncounter ? {
+                id: activeEncounter.patient.id,
+                name: `${activeEncounter.patient.firstName} ${activeEncounter.patient.lastName}`,
+                age: ageInYears(activeEncounter.patient.dateOfBirth),
+                allergies: activeEncounter.patient.allergies,
+                medications: activeEncounter.patient.currentMedications,
+                problems: activeEncounter.patient.medicalHistory,
+              } : undefined}
+            />
+          )}
           {currentView === "quality-measures" && <QualityMeasuresView />}
           {currentView === "patient-education" && <PatientEducationView />}
           {currentView === "prior-auth" && <PriorAuthView />}

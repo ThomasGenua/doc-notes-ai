@@ -16,8 +16,12 @@ For ten separate synthetic visits:
    the scribe refuses; then record a new grant using the current notice.
 4. Record vitals. Exercise one impossible value (must block) and one possible
    critical value (must warn and require acknowledgement).
-5. Record or enter the encounter transcript, draft the note, review it against
-   the source, edit it, approve it and export it.
+5. From the checked-in visit, start the encounter. That opens the scribe with
+   the named patient and the appointment already attached. Draft the note,
+   review it against the source, edit it, approve it and export it. Approving
+   the note completes the visit — the daily schedule must then read Completed.
+   Automated coverage: one browser loop in `e2e/clinic-day.spec.ts`, and ten
+   non-overlapping visits in `server/src/authz/clinic-day-safety.test.ts`.
 6. Reload the browser after every saved record and confirm it came back from
    Postgres rather than component state.
 7. Sign out and confirm protected pages and browser PHI storage are unavailable.
@@ -32,7 +36,11 @@ Include:
 
 ## Operational acceptance
 
-- `deploy/qualify-production.sh --run` passes.
+- `deploy/qualify-production.sh --run` passes, including production mail
+  (`RESEND_API_KEY`, `MAIL_FROM`, `APP_URL=https://APP_DOMAIN`) and a clinical
+  `S3_BUCKET` that is not the backup bucket.
+- A clinician can complete the password-reset mail loop (capture in CI,
+  Resend on the host) and sign in with the new password.
 - External `deploy/monitor.sh` is scheduled and a forced failure pages the named
   on-call contact.
 - An encrypted object-locked backup is visible in the second account.

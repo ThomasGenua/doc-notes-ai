@@ -168,6 +168,7 @@ export function NoteDetailView({
     return {
       id: note?.id || crypto.randomUUID(),
       patientId: note?.patientId,
+      appointmentId: note?.appointmentId,
       patientName: formData.patientName.trim() || "Unnamed Patient",
       chiefComplaint: formData.chiefComplaint.trim() || "Not specified",
       notes: formData.notes.trim() || "No clinical notes entered.",
@@ -397,6 +398,7 @@ export function NoteDetailView({
     return {
       id: note?.id || crypto.randomUUID(),
       patientId: note?.patientId,
+      appointmentId: note?.appointmentId,
       patientName: formData.patientName.trim() || "Unnamed Patient",
       chiefComplaint: formData.chiefComplaint.trim() || "Not specified",
       notes: formData.notes.trim(),
@@ -581,6 +583,7 @@ export function NoteDetailView({
     const savedNote: PatientNote = {
       id: note?.id || crypto.randomUUID(),
       patientId: note?.patientId,
+      appointmentId: note?.appointmentId,
       patientName: formData.patientName.trim(),
       chiefComplaint: formData.chiefComplaint.trim(),
       notes: formData.notes.trim(),

@@ -187,10 +187,12 @@ export type Database = {
         Row: {
           appointment_type: string
           check_in_status: string | null
+          checked_in_at: string | null
           created_at: string
           duration_minutes: number
           id: string
           is_recurring: boolean | null
+          last_event_reason: string | null
           notes: string | null
           overlap_override: boolean
           parent_appointment_id: string | null
@@ -206,10 +208,12 @@ export type Database = {
         Insert: {
           appointment_type?: string
           check_in_status?: string | null
+          checked_in_at?: string | null
           created_at?: string
           duration_minutes?: number
           id?: string
           is_recurring?: boolean | null
+          last_event_reason?: string | null
           notes?: string | null
           overlap_override?: boolean
           parent_appointment_id?: string | null
@@ -225,10 +229,12 @@ export type Database = {
         Update: {
           appointment_type?: string
           check_in_status?: string | null
+          checked_in_at?: string | null
           created_at?: string
           duration_minutes?: number
           id?: string
           is_recurring?: boolean | null
+          last_event_reason?: string | null
           notes?: string | null
           overlap_override?: boolean
           parent_appointment_id?: string | null
@@ -254,6 +260,53 @@ export type Database = {
             columns: ["patient_id"]
             isOneToOne: false
             referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      appointment_events: {
+        Row: {
+          appointment_id: string
+          created_at: string
+          event_type: string
+          from_scheduled_at: string | null
+          from_status: string | null
+          id: string
+          physician_id: string
+          reason: string | null
+          to_scheduled_at: string | null
+          to_status: string | null
+        }
+        Insert: {
+          appointment_id: string
+          created_at?: string
+          event_type: string
+          from_scheduled_at?: string | null
+          from_status?: string | null
+          id?: string
+          physician_id: string
+          reason?: string | null
+          to_scheduled_at?: string | null
+          to_status?: string | null
+        }
+        Update: {
+          appointment_id?: string
+          created_at?: string
+          event_type?: string
+          from_scheduled_at?: string | null
+          from_status?: string | null
+          id?: string
+          physician_id?: string
+          reason?: string | null
+          to_scheduled_at?: string | null
+          to_status?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "appointment_events_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: false
+            referencedRelation: "appointments"
             referencedColumns: ["id"]
           },
         ]
@@ -2614,6 +2667,7 @@ export type Database = {
       patient_notes: {
         Row: {
           ai_draft: string | null
+          appointment_id: string | null
           audio_duration_seconds: number | null
           audio_path: string | null
           chief_complaint: string | null
@@ -2639,6 +2693,7 @@ export type Database = {
         }
         Insert: {
           ai_draft?: string | null
+          appointment_id?: string | null
           audio_duration_seconds?: number | null
           audio_path?: string | null
           chief_complaint?: string | null
@@ -2664,6 +2719,7 @@ export type Database = {
         }
         Update: {
           ai_draft?: string | null
+          appointment_id?: string | null
           audio_duration_seconds?: number | null
           audio_path?: string | null
           chief_complaint?: string | null
@@ -2688,6 +2744,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "patient_notes_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: false
+            referencedRelation: "appointments"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "patient_notes_patient_id_fkey"
             columns: ["patient_id"]
@@ -4683,6 +4746,8 @@ export type Database = {
           physician_id: string
           recorded_at: string
           respiratory_rate: number | null
+          supersedes_id: string | null
+          correction_reason: string | null
           temperature: number | null
           updated_at: string | null
           weight: number | null
@@ -4703,6 +4768,8 @@ export type Database = {
           physician_id: string
           recorded_at?: string
           respiratory_rate?: number | null
+          supersedes_id?: string | null
+          correction_reason?: string | null
           temperature?: number | null
           updated_at?: string | null
           weight?: number | null
@@ -4723,6 +4790,8 @@ export type Database = {
           physician_id?: string
           recorded_at?: string
           respiratory_rate?: number | null
+          supersedes_id?: string | null
+          correction_reason?: string | null
           temperature?: number | null
           updated_at?: string | null
           weight?: number | null
@@ -4733,6 +4802,13 @@ export type Database = {
             columns: ["patient_id"]
             isOneToOne: false
             referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vitals_supersedes_id_fkey"
+            columns: ["supersedes_id"]
+            isOneToOne: false
+            referencedRelation: "vitals"
             referencedColumns: ["id"]
           },
         ]

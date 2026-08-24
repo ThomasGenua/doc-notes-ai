@@ -41,6 +41,7 @@ for (const key of [
   'APP_DOMAIN', 'API_DOMAIN', 'TLS_EMAIL', 'VITE_PRIVACY_CONTACT',
   'AI_GATEWAY_URL', 'AI_GATEWAY_API_KEY', 'BACKUP_AGE_RECIPIENT', 'BACKUP_S3_DEST',
   'BACKUP_S3_EXPECTED_BUCKET_OWNER',
+  'RESEND_API_KEY', 'MAIL_FROM', 'APP_URL', 'S3_BUCKET', 'S3_EXPECTED_BUCKET_OWNER',
 ]) required(key);
 
 for (const key of ['POSTGRES_SUPERUSER_PASSWORD', 'GPTDOC_ADMIN_PASSWORD', 'GPTDOC_API_PASSWORD']) {
@@ -82,6 +83,16 @@ if (values.VITE_API_URL !== `https://${values.API_DOMAIN}`) {
 }
 if (!(values.CORS_ORIGINS ?? '').split(',').includes(`https://${values.APP_DOMAIN}`)) {
   errors.push('CORS_ORIGINS must include https://APP_DOMAIN');
+}
+if (values.APP_URL !== `https://${values.APP_DOMAIN}`) {
+  errors.push('APP_URL must be https://APP_DOMAIN');
+}
+if (!/^\d{12}$/.test(values.S3_EXPECTED_BUCKET_OWNER ?? '')) {
+  errors.push('S3_EXPECTED_BUCKET_OWNER must be a twelve-digit AWS account id');
+}
+const backupBucket = (values.BACKUP_S3_DEST ?? '').replace(/^s3:\/\//, '').split('/')[0];
+if (backupBucket && values.S3_BUCKET === backupBucket) {
+  errors.push('S3_BUCKET must not be the same bucket as BACKUP_S3_DEST');
 }
 
 for (const key of ['APP_DOMAIN', 'API_DOMAIN']) {

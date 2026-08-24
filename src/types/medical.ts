@@ -47,6 +47,7 @@ export interface TranscriptTurn {
 export interface PatientNote {
   id: string;
   patientId?: string;
+  appointmentId?: string;
   patientName: string;
   chiefComplaint: string;
   notes: string;
@@ -135,6 +136,8 @@ export interface Appointment {
   parentAppointmentId?: string;
   overlapOverride?: boolean;
   checkInStatus?: string;
+  checkedInAt?: Date;
+  lastEventReason?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -194,6 +197,8 @@ export interface Vitals {
   measurementSource?: 'manual' | 'device' | 'imported';
   criticalWarningAcknowledged?: boolean;
   notes?: string;
+  supersedesId?: string;
+  correctionReason?: string;
   createdAt: Date;
   updatedAt: Date;
 }

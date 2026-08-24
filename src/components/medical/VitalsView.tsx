@@ -2,7 +2,7 @@ import { useCallback, useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Plus, Search, Activity, Heart, Thermometer, Weight, Wind, Droplets, Download } from "lucide-react";
+import { Plus, Search, Activity, Heart, Thermometer, Weight, Wind, Droplets, Download, Pencil } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Vitals } from "@/types/medical";
@@ -13,22 +13,30 @@ import { toast } from "sonner";
 
 interface VitalsViewProps {
   onNewVitals: () => void;
+  onCorrectVitals?: (vital: Vitals) => void;
 }
 
-export function VitalsView({ onNewVitals }: VitalsViewProps) {
+export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
   const { user } = useAuth();
   const [vitals, setVitals] = useState<Vitals[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedPatient, setSelectedPatient] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const fetchVitals = useCallback(async () => {
     if (!user) return;
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('vitals')
       .select('*')
       .eq('physician_id', user.id)
       .order('recorded_at', { ascending: false });
 
+    if (error) {
+      setLoadError(error.message || "Couldn't load vitals");
+      setVitals([]);
+      return;
+    }
+    setLoadError(null);
     if (data) {
       setVitals(data.map(v => ({
         id: v.id,
@@ -46,6 +54,8 @@ export function VitalsView({ onNewVitals }: VitalsViewProps) {
         measurementSource: (v.measurement_source || 'manual') as Vitals['measurementSource'],
         criticalWarningAcknowledged: v.critical_warning_acknowledged,
         notes: v.notes || undefined,
+        supersedesId: v.supersedes_id || undefined,
+        correctionReason: v.correction_reason || undefined,
         createdAt: new Date(v.created_at),
         updatedAt: new Date(v.updated_at),
       })));
@@ -141,14 +151,30 @@ export function VitalsView({ onNewVitals }: VitalsViewProps) {
                         <h3 className="font-semibold text-foreground">{vital.patientName}</h3>
                         <p className="text-sm text-muted-foreground">
                           {format(vital.recordedAt, 'MMM dd, yyyy h:mm a')} · {vital.measurementSource}
+                          {vital.supersedesId ? ' · correction' : ''}
                         </p>
                       </div>
-                      {issues.length > 0 && (
-                        <span className="px-2 py-1 text-xs font-medium rounded-full bg-destructive/10 text-destructive">
-                          {issues.join(', ')}
-                          {vital.criticalWarningAcknowledged ? ' · verified' : ''}
-                        </span>
-                      )}
+                      <div className="flex items-center gap-2">
+                        {issues.length > 0 && (
+                          <span className="px-2 py-1 text-xs font-medium rounded-full bg-destructive/10 text-destructive">
+                            {issues.join(', ')}
+                            {vital.criticalWarningAcknowledged ? ' · verified' : ''}
+                          </span>
+                        )}
+                        {onCorrectVitals && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onCorrectVitals(vital);
+                            }}
+                          >
+                            <Pencil className="w-3 h-3 mr-1" />
+                            Correct
+                          </Button>
+                        )}
+                      </div>
                     </div>
                     <div className="grid grid-cols-3 gap-3 text-sm">
                       {vital.bloodPressureSystolic && (
@@ -192,7 +218,13 @@ export function VitalsView({ onNewVitals }: VitalsViewProps) {
                 </Card>
               );
             })}
-            {filteredVitals.length === 0 && (
+            {loadError ? (
+              <div className="text-center py-12 text-destructive">
+                <Activity className="w-12 h-12 mx-auto mb-4 opacity-50" />
+                <p>Couldn't load vitals</p>
+                <p className="text-sm text-muted-foreground mt-1">{loadError}</p>
+              </div>
+            ) : filteredVitals.length === 0 && (
               <div className="text-center py-12 text-muted-foreground">
                 <Activity className="w-12 h-12 mx-auto mb-4 opacity-50" />
                 <p>No vitals recorded yet</p>

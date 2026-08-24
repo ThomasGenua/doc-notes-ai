@@ -1,5 +1,8 @@
 import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
+
+const MAIL_CAPTURE_DIR = path.resolve('e2e/.mail-capture');
 
 /**
  * Where to find Chromium.
@@ -145,6 +148,16 @@ export default defineConfig({
       url: 'http://localhost:8080/ready',
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
+      // Playwright replaces the process environment when `env` is set. Spread
+      // the shell so DATABASE_URL, the signing key and RLS enforcement still
+      // reach the API; then pin capture + APP_URL so password-reset mail is
+      // written where the spec can read it and links point at the preview
+      // origin, not Vite's default 5173.
+      env: {
+        ...process.env,
+        MAIL_CAPTURE_DIR,
+        APP_URL: 'http://localhost:4173',
+      },
       // The API logs a JSON line per request, which buries the test output it
       // is interleaved with. E2E_SERVER_LOGS=1 brings it back, which is how you
       // find out that a click did nothing because the write behind it 4xx'd.

@@ -12,13 +12,14 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
-import { Patient } from "@/types/medical";
+import { Patient, Vitals } from "@/types/medical";
 import { toast } from "sonner";
 import { validateVitals, type VitalValues } from "@/lib/vitalsValidation";
 
 interface VitalsFormViewProps {
   patients: Patient[];
   onBack: () => void;
+  correcting?: Vitals | null;
 }
 
 function localDateTimeValue(date = new Date()): string {
@@ -26,12 +27,12 @@ function localDateTimeValue(date = new Date()): string {
   return new Date(date.getTime() - offset).toISOString().slice(0, 16);
 }
 
-export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
+export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFormViewProps) {
   const { user } = useAuth();
   const { logAction } = useAuditLog();
   const [formData, setFormData] = useState({
-    patientId: "",
-    patientName: "",
+    patientId: correcting?.patientId ?? "",
+    patientName: correcting?.patientName ?? "",
     bloodPressureSystolic: "",
     bloodPressureDiastolic: "",
     heartRate: "",
@@ -41,11 +42,32 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
     oxygenSaturation: "",
     respiratoryRate: "",
     notes: "",
-    recordedAt: localDateTimeValue(),
-    measurementSource: "manual",
+    recordedAt: correcting ? localDateTimeValue(correcting.recordedAt) : localDateTimeValue(),
+    measurementSource: correcting?.measurementSource ?? "manual",
+    correctionReason: "",
   });
   const [warningAcknowledged, setWarningAcknowledged] = useState(false);
   const [attemptedSave, setAttemptedSave] = useState(false);
+
+  useEffect(() => {
+    if (!correcting) return;
+    setFormData((prev) => ({
+      ...prev,
+      patientId: correcting.patientId ?? "",
+      patientName: correcting.patientName,
+      bloodPressureSystolic: correcting.bloodPressureSystolic?.toString() ?? "",
+      bloodPressureDiastolic: correcting.bloodPressureDiastolic?.toString() ?? "",
+      heartRate: correcting.heartRate?.toString() ?? "",
+      temperature: correcting.temperature?.toString() ?? "",
+      weight: correcting.weight?.toString() ?? "",
+      height: correcting.height?.toString() ?? "",
+      oxygenSaturation: correcting.oxygenSaturation?.toString() ?? "",
+      respiratoryRate: correcting.respiratoryRate?.toString() ?? "",
+      notes: correcting.notes ?? "",
+      recordedAt: localDateTimeValue(correcting.recordedAt),
+      measurementSource: correcting.measurementSource ?? "manual",
+    }));
+  }, [correcting]);
 
   const {
     isListening,
@@ -114,8 +136,12 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
   const handleSave = async () => {
     if (!user) return;
     setAttemptedSave(true);
-    if (!formData.patientName) {
-      toast.error("Please enter or select a patient name");
+    if (!formData.patientId || !formData.patientName) {
+      toast.error("Select a patient");
+      return;
+    }
+    if (correcting && !formData.correctionReason.trim()) {
+      toast.error("Enter why this reading is being corrected");
       return;
     }
     if (!formData.recordedAt || Number.isNaN(new Date(formData.recordedAt).getTime())) {
@@ -133,7 +159,7 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
 
     const vitalsData = {
       physician_id: user.id,
-      patient_id: formData.patientId || null,
+      patient_id: formData.patientId,
       patient_name: formData.patientName,
       blood_pressure_systolic: vitalValues.bloodPressureSystolic,
       blood_pressure_diastolic: vitalValues.bloodPressureDiastolic,
@@ -148,6 +174,8 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
       measurement_source: formData.measurementSource,
       critical_warning_acknowledged:
         validation.warnings.length > 0 && warningAcknowledged,
+      supersedes_id: correcting?.id ?? null,
+      correction_reason: correcting ? formData.correctionReason.trim() : null,
     };
 
     const { data, error } = await supabase.from('vitals').insert(vitalsData).select().single();
@@ -181,7 +209,9 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
           </Button>
           <div>
             <h1 className="text-2xl font-bold text-foreground">Record Vitals</h1>
-            <p className="text-muted-foreground">Enter patient vital signs</p>
+            <p className="text-muted-foreground">
+              {correcting ? "File a correction; the earlier reading is kept" : "Enter patient vital signs"}
+            </p>
           </div>
         </div>
         <Button variant="medical" onClick={handleSave}>
@@ -229,31 +259,33 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
             <CardTitle className="text-lg">Patient Information</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="vitals-patient">Patient</Label>
+              <Select value={formData.patientId || undefined} onValueChange={handlePatientSelect} disabled={Boolean(correcting)}>
+                <SelectTrigger id="vitals-patient">
+                  <SelectValue placeholder="Choose a patient..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {patients.map((patient) => (
+                    <SelectItem key={patient.id} value={patient.id}>
+                      {patient.firstName} {patient.lastName}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {correcting && (
               <div className="space-y-2">
-                <Label htmlFor="vitals-patient">Select Existing Patient</Label>
-                <Select onValueChange={handlePatientSelect}>
-                  <SelectTrigger id="vitals-patient">
-                    <SelectValue placeholder="Choose a patient..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {patients.map((patient) => (
-                      <SelectItem key={patient.id} value={patient.id}>
-                        {patient.firstName} {patient.lastName}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>Or Enter Name</Label>
-                <Input
-                  placeholder="Patient name"
-                  value={formData.patientName}
-                  onChange={(e) => setFormData(prev => ({ ...prev, patientName: e.target.value }))}
+                <Label htmlFor="vitals-correction-reason">Correction reason</Label>
+                <Textarea
+                  id="vitals-correction-reason"
+                  placeholder="Why the earlier reading was wrong"
+                  value={formData.correctionReason}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, correctionReason: e.target.value }))}
+                  rows={2}
                 />
               </div>
-            </div>
+            )}
           </CardContent>
         </Card>
 
@@ -275,7 +307,12 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
               <Label htmlFor="vitals-source">Source</Label>
               <Select
                 value={formData.measurementSource}
-                onValueChange={(value) => setFormData((prev) => ({ ...prev, measurementSource: value }))}
+                onValueChange={(value) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    measurementSource: value as typeof prev.measurementSource,
+                  }))
+                }
               >
                 <SelectTrigger id="vitals-source">
                   <SelectValue />
