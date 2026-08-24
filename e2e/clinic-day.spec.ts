@@ -28,6 +28,11 @@ async function selectOption(page: Page, placeholder: string, option: string) {
   await page.getByRole('option', { name: option }).click();
 }
 
+async function selectBookTime(page: Page, label: string) {
+  await page.locator('#book-time').click();
+  await page.getByRole('option', { name: label, exact: true }).click();
+}
+
 test.describe('daily schedule', () => {
   test('a booked visit is on the day, check-in sticks, and both survive a reload', async ({
     alicePage: page,
@@ -78,6 +83,7 @@ test.describe('daily schedule', () => {
     await expect(alicePage.getByRole('heading', { name: 'Daily Schedule' })).toBeVisible({ timeout: 15_000 });
     await alicePage.getByRole('button', { name: 'New Appointment' }).click();
     await selectOption(alicePage, 'Choose a patient...', listName(patient));
+    await selectBookTime(alicePage, '11:00 AM');
     await alicePage.getByRole('button', { name: 'Book Appointment' }).click();
     await expect(alicePage.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
 
@@ -85,6 +91,45 @@ test.describe('daily schedule', () => {
     await bobPage.getByRole('button', { name: 'Daily Schedule' }).first().click();
     await expect(bobPage.getByRole('heading', { name: 'Daily Schedule' })).toBeVisible({ timeout: 15_000 });
     await expect(bobPage.getByText(displayName), `${displayName} is not Bob's appointment`).toHaveCount(0);
+  });
+
+  test('warns on overlap, allows an explicit overbook, reschedules and cancels', async ({
+    alicePage: page,
+  }) => {
+    test.setTimeout(90_000);
+    const first = uniquePatient('ConflictA');
+    const second = uniquePatient('ConflictB');
+    const secondName = `${second.first} ${second.last}`;
+
+    await openApp(page);
+    await createPatient(page, first);
+    await createPatient(page, second);
+    await page.getByRole('button', { name: 'Daily Schedule' }).first().click();
+
+    await page.getByRole('button', { name: 'New Appointment' }).click();
+    await selectOption(page, 'Choose a patient...', listName(first));
+    await selectBookTime(page, '1:00 PM');
+    await page.getByRole('button', { name: 'Book Appointment' }).click();
+    await expect(page.getByText(`${first.first} ${first.last}`).first()).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('button', { name: 'New Appointment' }).click();
+    await selectOption(page, 'Choose a patient...', listName(second));
+    await selectBookTime(page, '1:00 PM');
+    await page.getByRole('button', { name: 'Book Appointment' }).click();
+    await expect(page.getByText('Scheduling conflict')).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('checkbox', { name: 'Allow this intentional overlap' }).check();
+    await page.getByRole('button', { name: 'Book Appointment' }).click();
+    await expect(page.getByText(secondName).first()).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('button', { name: secondName }).click();
+    await expect(page.getByRole('heading', { name: 'Manage Appointment' })).toBeVisible();
+    await selectBookTime(page, '1:30 PM');
+    await page.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(page.getByText(secondName).first()).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('button', { name: secondName }).click();
+    await page.getByRole('button', { name: 'Cancel Appointment' }).click();
+    await expect(page.getByText(secondName)).toHaveCount(0);
   });
 });
 
@@ -106,6 +151,13 @@ test.describe('vitals', () => {
     await page.locator('#bloodPressureSystolic').fill('128');
     await page.locator('#bloodPressureDiastolic').fill('76');
     await page.locator('#heartRate').fill('72');
+    await page.getByLabel('Oxygen Saturation').fill('120');
+    await page.getByRole('button', { name: 'Save Vitals' }).click();
+    await expect(page.getByText('Oxygen saturation must be between 50 and 100%.')).toBeVisible();
+
+    await page.getByLabel('Oxygen Saturation').fill('88');
+    await expect(page.getByText('Oxygen saturation is in a critical range.')).toBeVisible();
+    await page.getByRole('checkbox', { name: /I verified these values/ }).check();
     await page.getByRole('button', { name: 'Save Vitals' }).click();
 
     await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
@@ -130,12 +182,20 @@ test.describe('chart AI consent', () => {
     await expect(page.getByText('No AI processing consent on file')).toBeVisible({ timeout: 15_000 });
 
     await page.getByRole('checkbox', { name: /I have obtained/i }).check();
-    await expect(page.getByText(/Consent recorded/)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/Active consent recorded/)).toBeVisible({ timeout: 15_000 });
 
     await page.reload();
     await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button', { name: 'Patients' }).first().click();
     await page.getByText(listName(patient)).first().click();
-    await expect(page.getByText(/Consent recorded/)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/Active consent recorded/)).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('button', { name: 'Withdraw AI processing consent' }).click();
+    await expect(page.getByText(/Consent withdrawn/)).toBeVisible({ timeout: 15_000 });
+    await page.reload();
+    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Patients' }).first().click();
+    await page.getByText(listName(patient)).first().click();
+    await expect(page.getByText(/Consent withdrawn/)).toBeVisible({ timeout: 15_000 });
   });
 });

@@ -5,6 +5,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ArrowLeft, Save, Activity, Mic, MicOff } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -12,10 +14,16 @@ import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { Patient } from "@/types/medical";
 import { toast } from "sonner";
+import { validateVitals, type VitalValues } from "@/lib/vitalsValidation";
 
 interface VitalsFormViewProps {
   patients: Patient[];
   onBack: () => void;
+}
+
+function localDateTimeValue(date = new Date()): string {
+  const offset = date.getTimezoneOffset() * 60_000;
+  return new Date(date.getTime() - offset).toISOString().slice(0, 16);
 }
 
 export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
@@ -33,7 +41,11 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
     oxygenSaturation: "",
     respiratoryRate: "",
     notes: "",
+    recordedAt: localDateTimeValue(),
+    measurementSource: "manual",
   });
+  const [warningAcknowledged, setWarningAcknowledged] = useState(false);
+  const [attemptedSave, setAttemptedSave] = useState(false);
 
   const {
     isListening,
@@ -79,10 +91,43 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
     return null;
   };
 
+  const numberOrNull = (value: string): number | null =>
+    value.trim() === "" ? null : Number(value);
+
+  const vitalValues: VitalValues = {
+    bloodPressureSystolic: numberOrNull(formData.bloodPressureSystolic),
+    bloodPressureDiastolic: numberOrNull(formData.bloodPressureDiastolic),
+    heartRate: numberOrNull(formData.heartRate),
+    temperature: numberOrNull(formData.temperature),
+    weight: numberOrNull(formData.weight),
+    height: numberOrNull(formData.height),
+    oxygenSaturation: numberOrNull(formData.oxygenSaturation),
+    respiratoryRate: numberOrNull(formData.respiratoryRate),
+  };
+  const validation = validateVitals(vitalValues);
+  const measurementFingerprint = JSON.stringify(vitalValues);
+
+  useEffect(() => {
+    setWarningAcknowledged(false);
+  }, [measurementFingerprint]);
+
   const handleSave = async () => {
     if (!user) return;
+    setAttemptedSave(true);
     if (!formData.patientName) {
       toast.error("Please enter or select a patient name");
+      return;
+    }
+    if (!formData.recordedAt || Number.isNaN(new Date(formData.recordedAt).getTime())) {
+      toast.error("Enter when the measurements were taken");
+      return;
+    }
+    if (validation.errors.length > 0) {
+      toast.error(validation.errors[0]);
+      return;
+    }
+    if (validation.warnings.length > 0 && !warningAcknowledged) {
+      toast.error("Review and acknowledge the critical-range warning");
       return;
     }
 
@@ -90,15 +135,19 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
       physician_id: user.id,
       patient_id: formData.patientId || null,
       patient_name: formData.patientName,
-      blood_pressure_systolic: formData.bloodPressureSystolic ? parseInt(formData.bloodPressureSystolic) : null,
-      blood_pressure_diastolic: formData.bloodPressureDiastolic ? parseInt(formData.bloodPressureDiastolic) : null,
-      heart_rate: formData.heartRate ? parseInt(formData.heartRate) : null,
-      temperature: formData.temperature ? parseFloat(formData.temperature) : null,
-      weight: formData.weight ? parseFloat(formData.weight) : null,
-      height: formData.height ? parseFloat(formData.height) : null,
-      oxygen_saturation: formData.oxygenSaturation ? parseInt(formData.oxygenSaturation) : null,
-      respiratory_rate: formData.respiratoryRate ? parseInt(formData.respiratoryRate) : null,
+      blood_pressure_systolic: vitalValues.bloodPressureSystolic,
+      blood_pressure_diastolic: vitalValues.bloodPressureDiastolic,
+      heart_rate: vitalValues.heartRate,
+      temperature: vitalValues.temperature,
+      weight: vitalValues.weight,
+      height: vitalValues.height,
+      oxygen_saturation: vitalValues.oxygenSaturation,
+      respiratory_rate: vitalValues.respiratoryRate,
       notes: formData.notes || null,
+      recorded_at: new Date(formData.recordedAt).toISOString(),
+      measurement_source: formData.measurementSource,
+      critical_warning_acknowledged:
+        validation.warnings.length > 0 && warningAcknowledged,
     };
 
     const { data, error } = await supabase.from('vitals').insert(vitalsData).select().single();
@@ -142,6 +191,38 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
       </div>
 
       <div className="max-w-3xl space-y-6">
+        {attemptedSave && validation.errors.length > 0 && (
+          <Alert variant="destructive">
+            <AlertTitle>Correct these measurements</AlertTitle>
+            <AlertDescription>
+              <ul className="list-disc pl-5">
+                {validation.errors.map((error) => <li key={error}>{error}</li>)}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {validation.warnings.length > 0 && (
+          <Alert variant="destructive">
+            <AlertTitle>Critical-range measurement</AlertTitle>
+            <AlertDescription className="space-y-3">
+              <ul className="list-disc pl-5">
+                {validation.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+              </ul>
+              <div className="flex items-start gap-2">
+                <Checkbox
+                  id="acknowledge-vitals-warning"
+                  checked={warningAcknowledged}
+                  onCheckedChange={(value) => setWarningAcknowledged(value === true)}
+                />
+                <Label htmlFor="acknowledge-vitals-warning" className="font-normal">
+                  I verified these values and will follow the clinic&apos;s escalation protocol.
+                </Label>
+              </div>
+            </AlertDescription>
+          </Alert>
+        )}
+
         {/* Patient Selection */}
         <Card>
           <CardHeader>
@@ -172,6 +253,39 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
                   onChange={(e) => setFormData(prev => ({ ...prev, patientName: e.target.value }))}
                 />
               </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">Measurement Details</CardTitle>
+          </CardHeader>
+          <CardContent className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="vitals-recorded-at">Measured at</Label>
+              <Input
+                id="vitals-recorded-at"
+                type="datetime-local"
+                value={formData.recordedAt}
+                onChange={(e) => setFormData((prev) => ({ ...prev, recordedAt: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="vitals-source">Source</Label>
+              <Select
+                value={formData.measurementSource}
+                onValueChange={(value) => setFormData((prev) => ({ ...prev, measurementSource: value }))}
+              >
+                <SelectTrigger id="vitals-source">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="manual">Entered manually</SelectItem>
+                  <SelectItem value="device">Connected device</SelectItem>
+                  <SelectItem value="imported">Imported record</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
           </CardContent>
         </Card>
@@ -229,9 +343,10 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
                 </div>
               </div>
               <div className="space-y-2">
-                <Label>Temperature</Label>
+                <Label htmlFor="temperature">Temperature</Label>
                 <div className="relative">
                   <Input
+                    id="temperature"
                     type="number"
                     step="0.1"
                     placeholder="36.5"
@@ -245,9 +360,10 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>Oxygen Saturation</Label>
+                <Label htmlFor="oxygenSaturation">Oxygen Saturation</Label>
                 <div className="relative">
                   <Input
+                    id="oxygenSaturation"
                     type="number"
                     placeholder="98"
                     value={formData.oxygenSaturation}
@@ -257,9 +373,10 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
                 </div>
               </div>
               <div className="space-y-2">
-                <Label>Respiratory Rate</Label>
+                <Label htmlFor="respiratoryRate">Respiratory Rate</Label>
                 <div className="relative">
                   <Input
+                    id="respiratoryRate"
                     type="number"
                     placeholder="16"
                     value={formData.respiratoryRate}
@@ -280,9 +397,10 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
           <CardContent className="space-y-4">
             <div className="grid grid-cols-3 gap-4">
               <div className="space-y-2">
-                <Label>Weight</Label>
+                <Label htmlFor="weight">Weight</Label>
                 <div className="relative">
                   <Input
+                    id="weight"
                     type="number"
                     step="0.1"
                     placeholder="70"
@@ -293,9 +411,10 @@ export function VitalsFormView({ patients, onBack }: VitalsFormViewProps) {
                 </div>
               </div>
               <div className="space-y-2">
-                <Label>Height</Label>
+                <Label htmlFor="height">Height</Label>
                 <div className="relative">
                   <Input
+                    id="height"
                     type="number"
                     step="0.1"
                     placeholder="170"

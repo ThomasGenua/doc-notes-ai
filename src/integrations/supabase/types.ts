@@ -165,6 +165,7 @@ export type Database = {
           appointment_type: string | null
           created_at: string | null
           id: string
+          measurement_source: string
           notes: string | null
           patient_id: string | null
           patient_name: string
@@ -179,6 +180,7 @@ export type Database = {
           appointment_type?: string | null
           created_at?: string | null
           id?: string
+          measurement_source?: string
           notes?: string | null
           patient_id?: string | null
           patient_name: string
@@ -193,6 +195,7 @@ export type Database = {
           appointment_type?: string | null
           created_at?: string | null
           id?: string
+          measurement_source?: string
           notes?: string | null
           patient_id?: string | null
           patient_name?: string
@@ -222,6 +225,7 @@ export type Database = {
           id: string
           is_recurring: boolean | null
           notes: string | null
+          overlap_override: boolean
           parent_appointment_id: string | null
           patient_id: string | null
           patient_name: string
@@ -240,6 +244,7 @@ export type Database = {
           id?: string
           is_recurring?: boolean | null
           notes?: string | null
+          overlap_override?: boolean
           parent_appointment_id?: string | null
           patient_id?: string | null
           patient_name: string
@@ -258,6 +263,7 @@ export type Database = {
           id?: string
           is_recurring?: boolean | null
           notes?: string | null
+          overlap_override?: boolean
           parent_appointment_id?: string | null
           patient_id?: string | null
           patient_name?: string
@@ -2265,6 +2271,62 @@ export type Database = {
         }
         Relationships: []
       }
+      patient_ai_consent_events: {
+        Row: {
+          action: string
+          boundary_acknowledged: boolean
+          consent_kind: string | null
+          created_at: string
+          gateway_host: string | null
+          id: string
+          notice_text: string
+          notice_version: string
+          occurred_at: string
+          patient_id: string
+          physician_id: string
+          recorded_by: string | null
+          source: string
+        }
+        Insert: {
+          action: string
+          boundary_acknowledged?: boolean
+          consent_kind?: string | null
+          created_at?: string
+          gateway_host?: string | null
+          id?: string
+          notice_text: string
+          notice_version: string
+          occurred_at?: string
+          patient_id: string
+          physician_id: string
+          recorded_by?: string | null
+          source?: string
+        }
+        Update: {
+          action?: string
+          boundary_acknowledged?: boolean
+          consent_kind?: string | null
+          created_at?: string
+          gateway_host?: string | null
+          id?: string
+          notice_text?: string
+          notice_version?: string
+          occurred_at?: string
+          patient_id?: string
+          physician_id?: string
+          recorded_by?: string | null
+          source?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "patient_ai_consent_events_recorded_by_fkey"
+            columns: ["recorded_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       patient_documents: {
         Row: {
           category: string | null
@@ -4242,6 +4304,7 @@ export type Database = {
           blood_pressure_diastolic: number | null
           blood_pressure_systolic: number | null
           created_at: string | null
+          critical_warning_acknowledged: boolean
           heart_rate: number | null
           height: number | null
           id: string
@@ -4260,6 +4323,7 @@ export type Database = {
           blood_pressure_diastolic?: number | null
           blood_pressure_systolic?: number | null
           created_at?: string | null
+          critical_warning_acknowledged?: boolean
           heart_rate?: number | null
           height?: number | null
           id?: string
@@ -4278,6 +4342,7 @@ export type Database = {
           blood_pressure_diastolic?: number | null
           blood_pressure_systolic?: number | null
           created_at?: string | null
+          critical_warning_acknowledged?: boolean
           heart_rate?: number | null
           height?: number | null
           id?: string

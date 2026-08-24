@@ -118,12 +118,23 @@ export interface Appointment {
   appointmentType: 'new-patient' | 'follow-up' | 'urgent' | 'telehealth' | 'annual-physical';
   scheduledAt: Date;
   durationMinutes: number;
-  status: 'scheduled' | 'confirmed' | 'completed' | 'cancelled' | 'no-show';
+  status:
+    | 'scheduled'
+    | 'confirmed'
+    | 'checked-in'
+    | 'in-room'
+    | 'with-provider'
+    | 'checkout'
+    | 'completed'
+    | 'cancelled'
+    | 'no-show';
   notes?: string;
   isRecurring?: boolean;
   recurrencePattern?: 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'annual';
   recurrenceEndDate?: Date;
   parentAppointmentId?: string;
+  overlapOverride?: boolean;
+  checkInStatus?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -180,6 +191,8 @@ export interface Vitals {
   oxygenSaturation?: number;
   respiratoryRate?: number;
   recordedAt: Date;
+  measurementSource?: 'manual' | 'device' | 'imported';
+  criticalWarningAcknowledged?: boolean;
   notes?: string;
   createdAt: Date;
   updatedAt: Date;
