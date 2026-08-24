@@ -28,6 +28,11 @@ export function ScribeConsent({ patientId, consented, onConsented, disabled }: S
   const [boundary, setBoundary] = useState<AiBoundary | null>(null);
   const [boundaryFailed, setBoundaryFailed] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [visualChecked, setVisualChecked] = useState(consented);
+
+  useEffect(() => {
+    setVisualChecked(consented);
+  }, [consented]);
 
   useEffect(() => {
     let cancelled = false;
@@ -48,14 +53,17 @@ export function ScribeConsent({ patientId, consented, onConsented, disabled }: S
     if (!next) {
       // This checkbox confirms the current encounter. Withdrawal of an
       // existing standing consent is a separate, explicit action on the chart.
+      setVisualChecked(false);
       onConsented(false, kind);
       return;
     }
+    setVisualChecked(true);
     if (!patientId) {
       onConsented(true, kind);
       return;
     }
     if (!boundary) {
+      setVisualChecked(false);
       toast.error('Could not load the current AI processing notice');
       return;
     }
@@ -66,6 +74,7 @@ export function ScribeConsent({ patientId, consented, onConsented, disabled }: S
     if (error) {
       console.error('scribe consent: could not append patient consent', error);
       toast.error(error.message || 'Could not record AI processing consent');
+      setVisualChecked(false);
       onConsented(false, kind);
       return;
     }
@@ -77,7 +86,7 @@ export function ScribeConsent({ patientId, consented, onConsented, disabled }: S
       <div className="flex items-start gap-3">
         <Checkbox
           id="scribe-ai-consent"
-          checked={consented}
+          checked={visualChecked}
           disabled={disabled || saving || Boolean(patientId && (!boundary || boundaryFailed))}
           onCheckedChange={(v) => void persist(v === true)}
         />

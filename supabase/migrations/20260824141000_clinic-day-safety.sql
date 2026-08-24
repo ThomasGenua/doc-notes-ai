@@ -125,8 +125,3 @@ CREATE TRIGGER enforce_appointment_conflict_on_write
 COMMENT ON COLUMN public.appointments.overlap_override IS
   'True only when the clinician explicitly acknowledged an intentional overlapping appointment.';
 
--- `/ops/status` groups the recent failures without exposing their addresses.
--- Keep that 15-minute security check off the 90-day login-attempt heap.
-CREATE INDEX IF NOT EXISTS login_attempts_failed_time_address_idx
-  ON public.login_attempts (created_at DESC, ip_address)
-  WHERE succeeded = false;
