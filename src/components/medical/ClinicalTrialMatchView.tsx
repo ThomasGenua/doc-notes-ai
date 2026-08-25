@@ -128,7 +128,7 @@ export function ClinicalTrialMatchView() {
       const hits = await searchTrials(condition.trim(), patientMeta.age, patientMeta.gender);
       setResults(hits);
       if (hits.length === 0) toast.info("No recruiting trials matched");
-    } catch (e: any) {
+    } catch (e) {
       toast.error(e.message || "Search failed");
     } finally {
       setLoading(false);

@@ -33,7 +33,7 @@ export function MultiLocationView() {
     // for everyone, which looks identical to a practice with no locations.
     const practiceId = await currentPracticeId(user.id);
     if (practiceId) {
-      const locRes = await (supabase as any).from("practice_locations").select("*").eq("practice_id", practiceId);
+      const locRes = await supabase.from("practice_locations").select("*").eq("practice_id", practiceId);
       setLocations((locRes.data || []) as any[]);
     }
     setLoading(false);
@@ -52,7 +52,7 @@ export function MultiLocationView() {
       fax: form.fax || null,
       is_primary: form.is_primary,
     };
-    const { error }: any = await (supabase as any).from("practice_locations").insert(insertData);
+    const { error }: any = await supabase.from("practice_locations").insert(insertData);
     if (error) { toast.error("Failed to add location"); return; }
     toast.success("Location added");
     setShowDialog(false);

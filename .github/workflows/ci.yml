@@ -4,10 +4,11 @@ name: CI
 # could only be caught by someone running the commands locally and
 # remembering to.
 #
-# Lint is deliberately absent as a gate: the tree carries a few hundred
-# pre-existing eslint errors (mostly no-explicit-any), so a blocking lint job
-# would fail on every pull request and be ignored or removed within a week.
-# Worth turning on once that backlog is paid down.
+# Lint IS a gate now, in two parts. `npx eslint .` fails on any error — the
+# backlog that kept this off was paid down to zero errors, and the pile
+# included eight real rules-of-hooks violations. The remaining `any` warnings
+# are a counted ledger (scripts/lint-debt.mjs) whose ceiling may only move
+# down, the same only-shrinks pattern as the unchecked-writes inventory.
 
 on:
   push:
@@ -30,6 +31,10 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - name: Lint
+        run: npx eslint .
+      - name: Lint debt ledger
+        run: node scripts/lint-debt.mjs
       - name: Typecheck
         run: npx tsc -p tsconfig.app.json --noEmit
       - name: Test

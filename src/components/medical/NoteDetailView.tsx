@@ -569,7 +569,7 @@ export function NoteDetailView({
         title: "Re-transcribed",
         description: "Transcript replaced from the recording. Regenerate the SOAP note to apply it.",
       });
-    } catch (e: any) {
+    } catch (e) {
       toast({ title: "Re-transcription failed", description: e?.message || "Unknown error", variant: "destructive" });
     } finally {
       setRetranscribing(false);
@@ -611,7 +611,7 @@ export function NoteDetailView({
       setFormData((prev) => ({ ...prev, notes: soap, status: "pending_review", rejectionReason: "" }));
       setShowDiffDialog(true);
       toast({ title: "SOAP regenerated", description: "Review the diff before approving." });
-    } catch (e: any) {
+    } catch (e) {
       toast({ title: "Regeneration failed", description: e?.message || "Unknown error", variant: "destructive" });
     } finally {
       setRegenerating(false);

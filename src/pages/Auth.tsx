@@ -254,7 +254,7 @@ export default function Auth() {
       }
 
       return { success: false, error: data?.error || 'Invalid code' };
-    } catch (err: any) {
+    } catch (err) {
       return { success: false, error: err.message || 'Verification failed' };
     }
   };

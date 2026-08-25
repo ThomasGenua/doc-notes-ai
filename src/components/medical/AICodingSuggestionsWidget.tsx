@@ -46,7 +46,7 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
       setIcd10Codes(data.icd10_codes || []);
       setCptCodes(data.cpt_codes || []);
       setLoaded(true);
-    } catch (e: any) {
+    } catch (e) {
       toast({ title: "Error", description: e.message || "Failed to get suggestions.", variant: "destructive" });
     }
     setLoading(false);

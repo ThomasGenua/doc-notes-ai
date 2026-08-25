@@ -210,7 +210,7 @@ export function BatchEligibilityView() {
           } : e
         ));
 
-      } catch (error: any) {
+      } catch (error) {
         setEligibilityList(prev => prev.map(e => 
           e.id === item.id ? {
             ...e,

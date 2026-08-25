@@ -65,7 +65,7 @@ export function ERAImportView() {
         title: "File Parsed Successfully",
         description: `Found ${parsed.claims.length} claims in remittance`,
       });
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error parsing ERA file:', error);
       toast({
         title: "Parse Error",

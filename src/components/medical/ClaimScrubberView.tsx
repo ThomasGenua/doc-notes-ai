@@ -48,7 +48,7 @@ export function ClaimScrubberView() {
       });
       if (error) throw error;
       setClaims(prev => prev.map(c => c.id === claimId ? { ...c, aiFix: data, aiLoading: false } : c));
-    } catch (e: any) {
+    } catch (e) {
       toast.error(e?.message || 'AI fix failed');
       setClaims(prev => prev.map(c => c.id === claimId ? { ...c, aiLoading: false } : c));
     }

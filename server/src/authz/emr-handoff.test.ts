@@ -57,7 +57,7 @@ describe('EMR handoff ledger', { skip: !HAS_DB }, () => {
         [physicianId, patientId],
       ),
     );
-    const noteId = rows[0].id;
+    const noteId = rows[0]!.id;
     await db.withActor(actor, (tx) =>
       tx.query(`UPDATE public.patient_notes SET status = 'approved' WHERE id = $1`, [noteId]),
     );
@@ -89,7 +89,7 @@ describe('EMR handoff ledger', { skip: !HAS_DB }, () => {
         `SELECT to_jsonb(f) AS row FROM public.record_emr_export_attempt($1, $2, $3, $4, $5) AS f`,
         [noteId, 'Oscar', 'download', null, null],
       );
-      return rows[0].row;
+      return rows[0]!.row;
     });
     assert.equal(attempted.status, 'export_attempted');
     assert.equal(attempted.retry_count, 0);
@@ -99,7 +99,7 @@ describe('EMR handoff ledger', { skip: !HAS_DB }, () => {
         `SELECT to_jsonb(f) AS row FROM public.record_emr_export_attempt($1, $2, $3, $4, $5) AS f`,
         [noteId, 'Oscar', 'manual', null, 'timeout'],
       );
-      return rows[0].row;
+      return rows[0]!.row;
     });
     assert.equal(retried.retry_count, 1);
     assert.equal(retried.failure_code, 'timeout');
@@ -109,7 +109,7 @@ describe('EMR handoff ledger', { skip: !HAS_DB }, () => {
         `SELECT to_jsonb(f) AS row FROM public.confirm_emr_export($1, $2, $3, $4) AS f`,
         [noteId, 'Oscar', 'manual', null],
       );
-      return rows[0].row;
+      return rows[0]!.row;
     });
     assert.equal(confirmed.status, 'export_confirmed');
     assert.equal(confirmed.destination, 'Oscar');
