@@ -52,6 +52,7 @@ export function accountRoutes(app: Express): void {
     const client = await adminPool.connect();
     try {
       await client.query('BEGIN');
+      await client.query(`SELECT set_config('app.allow_destructive_purge', 'on', true)`);
 
       // A single failed statement aborts the rest of a Postgres transaction —
       // every later statement errors with "current transaction is aborted"

@@ -12,13 +12,13 @@ patient with this](#before-anyone-sees-a-patient-with-this).
 ```
 src/                 Vite + React frontend
 server/              Express API — auth, data, storage, realtime, AI, cron
-supabase/migrations/ The schema. 74 migrations, replayed by server/scripts/migrate.ts
+supabase/migrations/ The schema. Replay count is the number of `*.sql` files in this directory (currently 94), applied by server/scripts/migrate.ts
 docs/                Audit trail, backup/restore, the standalone migration
 ```
 
 `supabase/migrations` keeps its name for a reason: it is the schema's source of
 truth and the runner replays it by path, so renaming the directory would make an
-already-migrated database re-run all 74. There is no Supabase project — the name
+already-migrated database re-run every file. There is no Supabase project — the name
 is history, not a dependency.
 
 ## Running it
@@ -90,8 +90,10 @@ alerts silently unwritable, and it shipped past a green build.
   be set where patients are seen.
 - **The privacy policy has an unset contact address** and states residency and
   DPA requirements rather than facts. Someone has to supply the real values.
-- **Billing is hardcoded to US code sets** — CPT, ICD-10-CM, HCC/RAF — with no
-  jurisdiction concept, while the policy claims HIPAA, GDPR *and* PIPEDA.
+- **Billing modules follow the practice jurisdiction.** Canada is the default
+  (`src/lib/jurisdiction.ts`): X12/ERA/CPT screens are hidden unless the
+  practice is set to US. The privacy policy is written around PIPEDA and
+  provincial health-information acts, not a HIPAA-only product.
 - **The deployment is code-complete, not operationally approved.**
   `docker-compose.yml` plus `compose.production.yml` provide Postgres,
   migrations, API, frontend and automatic TLS. CI builds the images.

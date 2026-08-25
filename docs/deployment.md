@@ -235,7 +235,9 @@ That is a clinical and legal decision — see the RPO note in
 
 ## Staging
 
-There is no staging environment. When there is one, the thing worth insisting
+There is no staging environment, and a green **Container images** CI job is
+not a staging deploy — it only proves the images build. When there is a
+staging host, the thing worth insisting
 on is that it uses **the same role split and the same `ENFORCE_DATABASE_RLS`
 setting as production** — a staging database where the API connects as a
 superuser tests a different security model from the one that ships, and will

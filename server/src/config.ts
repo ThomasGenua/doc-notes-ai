@@ -109,6 +109,12 @@ const schema = z.object({
   // clinician chart per account, not shared-practice tenancy. No other value
   // is accepted until shared-practice RLS exists across the clinical record.
   PILOT_TENANCY_MODE: z.literal('solo-clinician').default('solo-clinician'),
+  // Outbound HL7 ORM destination. Unset means lab orders stay queued and
+  // the send route returns 503 rather than pretending the message left.
+  LAB_INTERFACE_URL: z.string().optional(),
+  // Shared secret a lab system may send as X-Lab-Interface-Key instead of a
+  // clinician JWT. Unset disables that path; clinician auth still works.
+  LAB_INTERFACE_KEY: z.string().optional(),
   PORT: z.coerce.number().int().positive().default(8080),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 });

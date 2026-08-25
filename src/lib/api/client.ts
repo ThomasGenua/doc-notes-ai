@@ -891,6 +891,10 @@ export const api = {
     return request<T>(`/rpc/${name}`, { method: 'POST', body: JSON.stringify(args ?? {}) });
   },
 
+  sendLabOrder(orderId: string) {
+    return request(`/interop/lab-orders/${encodeURIComponent(orderId)}/send`, { method: 'POST' });
+  },
+
   functions: {
     /**
      * `headers` is part of supabase-js's invoke options and is forwarded to the

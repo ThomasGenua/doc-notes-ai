@@ -74,6 +74,53 @@ export type Database = {
         }
         Relationships: []
       }
+      appointment_events: {
+        Row: {
+          appointment_id: string
+          created_at: string
+          event_type: string
+          from_scheduled_at: string | null
+          from_status: string | null
+          id: string
+          physician_id: string
+          reason: string | null
+          to_scheduled_at: string | null
+          to_status: string | null
+        }
+        Insert: {
+          appointment_id: string
+          created_at?: string
+          event_type: string
+          from_scheduled_at?: string | null
+          from_status?: string | null
+          id?: string
+          physician_id: string
+          reason?: string | null
+          to_scheduled_at?: string | null
+          to_status?: string | null
+        }
+        Update: {
+          appointment_id?: string
+          created_at?: string
+          event_type?: string
+          from_scheduled_at?: string | null
+          from_status?: string | null
+          id?: string
+          physician_id?: string
+          reason?: string | null
+          to_scheduled_at?: string | null
+          to_status?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "appointment_events_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: false
+            referencedRelation: "appointments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       appointment_reminders: {
         Row: {
           appointment_id: string | null
@@ -260,53 +307,6 @@ export type Database = {
             columns: ["patient_id"]
             isOneToOne: false
             referencedRelation: "patients"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      appointment_events: {
-        Row: {
-          appointment_id: string
-          created_at: string
-          event_type: string
-          from_scheduled_at: string | null
-          from_status: string | null
-          id: string
-          physician_id: string
-          reason: string | null
-          to_scheduled_at: string | null
-          to_status: string | null
-        }
-        Insert: {
-          appointment_id: string
-          created_at?: string
-          event_type: string
-          from_scheduled_at?: string | null
-          from_status?: string | null
-          id?: string
-          physician_id: string
-          reason?: string | null
-          to_scheduled_at?: string | null
-          to_status?: string | null
-        }
-        Update: {
-          appointment_id?: string
-          created_at?: string
-          event_type?: string
-          from_scheduled_at?: string | null
-          from_status?: string | null
-          id?: string
-          physician_id?: string
-          reason?: string | null
-          to_scheduled_at?: string | null
-          to_status?: string | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "appointment_events_appointment_id_fkey"
-            columns: ["appointment_id"]
-            isOneToOne: false
-            referencedRelation: "appointments"
             referencedColumns: ["id"]
           },
         ]
@@ -1862,6 +1862,66 @@ export type Database = {
           },
         ]
       }
+      interop_messages: {
+        Row: {
+          ack: string | null
+          control_id: string
+          created_at: string
+          direction: string
+          error_message: string | null
+          id: string
+          kind: string
+          lab_order_id: string | null
+          patient_id: string | null
+          payload: string
+          physician_id: string
+          status: string
+        }
+        Insert: {
+          ack?: string | null
+          control_id: string
+          created_at?: string
+          direction: string
+          error_message?: string | null
+          id?: string
+          kind: string
+          lab_order_id?: string | null
+          patient_id?: string | null
+          payload: string
+          physician_id: string
+          status?: string
+        }
+        Update: {
+          ack?: string | null
+          control_id?: string
+          created_at?: string
+          direction?: string
+          error_message?: string | null
+          id?: string
+          kind?: string
+          lab_order_id?: string | null
+          patient_id?: string | null
+          payload?: string
+          physician_id?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "interop_messages_lab_order_id_fkey"
+            columns: ["lab_order_id"]
+            isOneToOne: false
+            referencedRelation: "lab_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "interop_messages_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       inventory_items: {
         Row: {
           category: string
@@ -1965,6 +2025,7 @@ export type Database = {
       }
       lab_orders: {
         Row: {
+          control_id: string | null
           created_at: string
           id: string
           notes: string | null
@@ -1979,9 +2040,11 @@ export type Database = {
           status: string | null
           test_code: string | null
           test_name: string
+          transmitted_at: string | null
           updated_at: string
         }
         Insert: {
+          control_id?: string | null
           created_at?: string
           id?: string
           notes?: string | null
@@ -1996,9 +2059,11 @@ export type Database = {
           status?: string | null
           test_code?: string | null
           test_name: string
+          transmitted_at?: string | null
           updated_at?: string
         }
         Update: {
+          control_id?: string | null
           created_at?: string
           id?: string
           notes?: string | null
@@ -2013,6 +2078,7 @@ export type Database = {
           status?: string | null
           test_code?: string | null
           test_name?: string
+          transmitted_at?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -2287,6 +2353,111 @@ export type Database = {
           use_count?: number | null
         }
         Relationships: []
+      }
+      note_addenda: {
+        Row: {
+          body: string
+          created_at: string
+          id: string
+          note_id: string
+          physician_id: string
+          reason: string
+        }
+        Insert: {
+          body: string
+          created_at?: string
+          id?: string
+          note_id: string
+          physician_id: string
+          reason: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          id?: string
+          note_id?: string
+          physician_id?: string
+          reason?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "note_addenda_note_id_fkey"
+            columns: ["note_id"]
+            isOneToOne: false
+            referencedRelation: "patient_notes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      note_cosignatures: {
+        Row: {
+          attested_by: string
+          id: string
+          note_id: string
+          physician_id: string
+          signed_at: string
+        }
+        Insert: {
+          attested_by: string
+          id?: string
+          note_id: string
+          physician_id: string
+          signed_at?: string
+        }
+        Update: {
+          attested_by?: string
+          id?: string
+          note_id?: string
+          physician_id?: string
+          signed_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "note_cosignatures_note_id_fkey"
+            columns: ["note_id"]
+            isOneToOne: false
+            referencedRelation: "patient_notes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      note_revisions: {
+        Row: {
+          action: string
+          created_at: string
+          id: string
+          note_id: string
+          physician_id: string
+          snapshot: Json
+          version: number
+        }
+        Insert: {
+          action: string
+          created_at?: string
+          id?: string
+          note_id: string
+          physician_id: string
+          snapshot: Json
+          version: number
+        }
+        Update: {
+          action?: string
+          created_at?: string
+          id?: string
+          note_id?: string
+          physician_id?: string
+          snapshot?: Json
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "note_revisions_note_id_fkey"
+            columns: ["note_id"]
+            isOneToOne: false
+            referencedRelation: "patient_notes"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       note_templates: {
         Row: {
@@ -2671,6 +2842,7 @@ export type Database = {
           audio_duration_seconds: number | null
           audio_path: string | null
           chief_complaint: string | null
+          content_hash: string | null
           created_at: string
           diagnosis: string | null
           encounter_language: string | null
@@ -2684,12 +2856,15 @@ export type Database = {
           regenerated_at: string | null
           rejection_reason: string | null
           sections: Json | null
+          signed_at: string | null
+          signed_by: string | null
           status: string
           template_name: string | null
           transcript: string | null
           transcript_turns: Json | null
           treatment_plan: string | null
           updated_at: string
+          version: number
         }
         Insert: {
           ai_draft?: string | null
@@ -2697,6 +2872,7 @@ export type Database = {
           audio_duration_seconds?: number | null
           audio_path?: string | null
           chief_complaint?: string | null
+          content_hash?: string | null
           created_at?: string
           diagnosis?: string | null
           encounter_language?: string | null
@@ -2710,12 +2886,15 @@ export type Database = {
           regenerated_at?: string | null
           rejection_reason?: string | null
           sections?: Json | null
+          signed_at?: string | null
+          signed_by?: string | null
           status?: string
           template_name?: string | null
           transcript?: string | null
           transcript_turns?: Json | null
           treatment_plan?: string | null
           updated_at?: string
+          version?: number
         }
         Update: {
           ai_draft?: string | null
@@ -2723,6 +2902,7 @@ export type Database = {
           audio_duration_seconds?: number | null
           audio_path?: string | null
           chief_complaint?: string | null
+          content_hash?: string | null
           created_at?: string
           diagnosis?: string | null
           encounter_language?: string | null
@@ -2736,12 +2916,15 @@ export type Database = {
           regenerated_at?: string | null
           rejection_reason?: string | null
           sections?: Json | null
+          signed_at?: string | null
+          signed_by?: string | null
           status?: string
           template_name?: string | null
           transcript?: string | null
           transcript_turns?: Json | null
           treatment_plan?: string | null
           updated_at?: string
+          version?: number
         }
         Relationships: [
           {
@@ -2761,6 +2944,13 @@ export type Database = {
           {
             foreignKeyName: "patient_notes_physician_id_fkey"
             columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "patient_notes_signed_by_fkey"
+            columns: ["signed_by"]
             isOneToOne: false
             referencedRelation: "users"
             referencedColumns: ["id"]
@@ -2963,6 +3153,9 @@ export type Database = {
           ai_processing_consent_kind: string | null
           ai_processing_consented_at: string | null
           allergies: string[] | null
+          archive_reason: string | null
+          archived_at: string | null
+          archived_by: string | null
           contact_time_preference: string | null
           created_at: string
           current_medications: string[] | null
@@ -2975,12 +3168,14 @@ export type Database = {
           id: string
           language_preference: string | null
           last_name: string
+          legal_hold: boolean
           marketing_opt_out: boolean | null
           medical_history: string[] | null
           phone: string | null
           photo_url: string | null
           physician_id: string
           preferred_contact_method: string | null
+          retention_until: string | null
           updated_at: string
         }
         Insert: {
@@ -2988,6 +3183,9 @@ export type Database = {
           ai_processing_consent_kind?: string | null
           ai_processing_consented_at?: string | null
           allergies?: string[] | null
+          archive_reason?: string | null
+          archived_at?: string | null
+          archived_by?: string | null
           contact_time_preference?: string | null
           created_at?: string
           current_medications?: string[] | null
@@ -3000,12 +3198,14 @@ export type Database = {
           id?: string
           language_preference?: string | null
           last_name: string
+          legal_hold?: boolean
           marketing_opt_out?: boolean | null
           medical_history?: string[] | null
           phone?: string | null
           photo_url?: string | null
           physician_id: string
           preferred_contact_method?: string | null
+          retention_until?: string | null
           updated_at?: string
         }
         Update: {
@@ -3013,6 +3213,9 @@ export type Database = {
           ai_processing_consent_kind?: string | null
           ai_processing_consented_at?: string | null
           allergies?: string[] | null
+          archive_reason?: string | null
+          archived_at?: string | null
+          archived_by?: string | null
           contact_time_preference?: string | null
           created_at?: string
           current_medications?: string[] | null
@@ -3025,15 +3228,24 @@ export type Database = {
           id?: string
           language_preference?: string | null
           last_name?: string
+          legal_hold?: boolean
           marketing_opt_out?: boolean | null
           medical_history?: string[] | null
           phone?: string | null
           photo_url?: string | null
           physician_id?: string
           preferred_contact_method?: string | null
+          retention_until?: string | null
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "patients_archived_by_fkey"
+            columns: ["archived_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "patients_physician_id_fkey"
             columns: ["physician_id"]
@@ -4733,6 +4945,7 @@ export type Database = {
         Row: {
           blood_pressure_diastolic: number | null
           blood_pressure_systolic: number | null
+          correction_reason: string | null
           created_at: string | null
           critical_warning_acknowledged: boolean
           heart_rate: number | null
@@ -4747,7 +4960,6 @@ export type Database = {
           recorded_at: string
           respiratory_rate: number | null
           supersedes_id: string | null
-          correction_reason: string | null
           temperature: number | null
           updated_at: string | null
           weight: number | null
@@ -4755,6 +4967,7 @@ export type Database = {
         Insert: {
           blood_pressure_diastolic?: number | null
           blood_pressure_systolic?: number | null
+          correction_reason?: string | null
           created_at?: string | null
           critical_warning_acknowledged?: boolean
           heart_rate?: number | null
@@ -4769,7 +4982,6 @@ export type Database = {
           recorded_at?: string
           respiratory_rate?: number | null
           supersedes_id?: string | null
-          correction_reason?: string | null
           temperature?: number | null
           updated_at?: string | null
           weight?: number | null
@@ -4777,6 +4989,7 @@ export type Database = {
         Update: {
           blood_pressure_diastolic?: number | null
           blood_pressure_systolic?: number | null
+          correction_reason?: string | null
           created_at?: string | null
           critical_warning_acknowledged?: boolean
           heart_rate?: number | null
@@ -4791,7 +5004,6 @@ export type Database = {
           recorded_at?: string
           respiratory_rate?: number | null
           supersedes_id?: string | null
-          correction_reason?: string | null
           temperature?: number | null
           updated_at?: string | null
           weight?: number | null

@@ -80,13 +80,34 @@ const POLICIES: Record<string, TablePolicy> = {
     select: or(ownedByPhysician, isOwnPatientSelf),
     insert: ownedByPhysician,
     update: ownedByPhysician,
-    delete: ownedByPhysician,
+    // Archive via RPC. A DELETE here would still be refused by the
+    // retention trigger; denying it in the registry means the API 403s
+    // before the trigger has to.
+    delete: denyAll,
   },
   patient_notes: {
     select: ownedByPhysician,
     insert: ownedByPhysician,
     update: ownedByPhysician,
+    // Unsigned drafts may be deleted. Signed notes are refused by trigger.
     delete: ownedByPhysician,
+  },
+  note_addenda: {
+    select: viaJoin('patient_notes', 'note_id'),
+    insert: ownedByPhysician,
+  },
+  note_revisions: {
+    select: or(ownedByPhysician, viaJoin('patient_notes', 'note_id')),
+    insert: ownedByPhysician,
+  },
+  note_cosignatures: {
+    select: or(ownedByPhysician, ownedByColumn('attested_by'), viaJoin('patient_notes', 'note_id')),
+    insert: ownedByColumn('attested_by'),
+  },
+  interop_messages: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
   },
   prescriptions: {
     select: or(ownedByPhysician, isOwnPortalRecord),

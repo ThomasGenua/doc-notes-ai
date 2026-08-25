@@ -49,6 +49,7 @@ vi.mock('@/integrations/supabase/client', () => ({
     // build their own query, and stubbing them individually would make the
     // test a transcript of unrelated components.
     from: () => query(),
+    rpc: async () => ({ data: null, error: null }),
   },
 }));
 
@@ -194,5 +195,31 @@ describe('NoteDetailView — regeneration', () => {
       await waitFor(() => expect(screen.getByText(/soap diff/i)).toBeTruthy());
       cleanup();
     }
+  });
+});
+
+describe('NoteDetailView — signed lock', () => {
+  it('does not offer edit actions on a signed note', () => {
+    render(
+      <NoteDetailView
+        note={{
+          ...baseNote,
+          status: 'approved',
+          signedAt: new Date('2026-01-02'),
+          signedBy: 'phys-1',
+          version: 2,
+        }}
+        onBack={noop}
+        onSave={noop}
+        onDelete={noop}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: /save note/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /regenerate soap/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^approve$/i })).toBeNull();
+    expect(screen.getByText(/signed and cannot be edited/i)).toBeTruthy();
+    expect(screen.getByText('Approved')).toBeTruthy();
+    expect(screen.getByTitle('Download Note PDF')).toBeTruthy();
   });
 });

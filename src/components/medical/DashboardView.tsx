@@ -106,7 +106,8 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
     const { count: patientCount } = await supabase
       .from('patients')
       .select('*', { count: 'exact', head: true })
-      .eq('physician_id', effectiveUser.id);
+      .eq('physician_id', effectiveUser.id)
+      .is('archived_at', null);
 
     // Fetch recent notes count (last 7 days)
     const weekAgo = new Date();

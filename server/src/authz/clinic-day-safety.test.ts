@@ -27,6 +27,7 @@ describe('clinic-day database safety', { skip: !HAS_DB }, () => {
 
   after(async () => {
     await db.withoutActor(async (tx) => {
+      await tx.query(`SELECT set_config('app.allow_destructive_purge', 'on', true)`);
       await tx.query(`DELETE FROM public.patient_notes WHERE physician_id = $1`, [physicianId]);
       await tx.query(`DELETE FROM public.appointments WHERE physician_id = $1`, [physicianId]);
       await tx.query(`DELETE FROM public.vitals WHERE physician_id = $1`, [physicianId]);

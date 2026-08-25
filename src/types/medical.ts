@@ -73,6 +73,12 @@ export interface PatientNote {
   encounterLanguage?: string;
   /** Language the note is written in, which need not match the language spoken. */
   noteLanguage?: string;
+  /** Set when the note was approved. Clinical columns cannot change after this. */
+  signedAt?: Date;
+  signedBy?: string;
+  contentHash?: string;
+  /** Optimistic concurrency token. Updates must predicate on this version. */
+  version?: number;
 }
 
 export interface Patient {
@@ -91,6 +97,10 @@ export interface Patient {
   emergencyContactPhone?: string;
   createdAt: Date;
   updatedAt: Date;
+  archivedAt?: Date;
+  archiveReason?: string;
+  legalHold?: boolean;
+  retentionUntil?: Date;
 }
 
 export interface Prescription {

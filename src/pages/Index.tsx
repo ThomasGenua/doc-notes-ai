@@ -17,6 +17,7 @@ import { useSessionTimeout } from "@/hooks/useSessionTimeout";
 import { useSecurityPreferences } from "@/hooks/useSecurityPreferences";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { supabase } from "@/integrations/supabase/client";
+import { useToast } from "@/hooks/use-toast";
 import { Loader2, AlertTriangle, LogIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DemoBanner } from "@/components/DemoBanner";
@@ -175,6 +176,7 @@ export default function Index() {
   const { isDemoMode, exitDemoMode } = useDemoMode();
   const { permissions, loading: rolesLoading } = useRoleAccess();
   const { logAction } = useAuditLog();
+  const { toast } = useToast();
   const { messages, isLoading, error, sendMessage, clearMessages } = useMedicalChat();
   // Read from the clinician's profile rather than fixed at 30. The control in
   // Security Settings previously wrote nowhere and this value ignored it, so a
@@ -273,6 +275,10 @@ export default function Index() {
         rejectionReason: n.rejection_reason || undefined,
         regeneratedAt: n.regenerated_at ? new Date(n.regenerated_at) : undefined,
         aiDraft: n.ai_draft || undefined,
+        signedAt: n.signed_at ? new Date(n.signed_at) : undefined,
+        signedBy: n.signed_by || undefined,
+        contentHash: n.content_hash || undefined,
+        version: n.version ?? undefined,
       })));
     }
   };
@@ -283,6 +289,7 @@ export default function Index() {
       .from('patients')
       .select('*')
       .eq('physician_id', effectiveUser.id)
+      .is('archived_at', null)
       .order('last_name');
     
     if (data) {
@@ -302,6 +309,10 @@ export default function Index() {
         emergencyContactPhone: p.emergency_contact_phone || undefined,
         createdAt: new Date(p.created_at),
         updatedAt: new Date(p.updated_at),
+        archivedAt: p.archived_at ? new Date(p.archived_at) : undefined,
+        archiveReason: p.archive_reason || undefined,
+        legalHold: Boolean(p.legal_hold),
+        retentionUntil: p.retention_until ? new Date(p.retention_until) : undefined,
       })));
     }
   };
@@ -323,8 +334,8 @@ export default function Index() {
     setCurrentView("note-detail");
   }, []);
 
-  const handleSaveNote = useCallback(async (note: PatientNote) => {
-    if (!user) return;
+  const handleSaveNote = useCallback(async (note: PatientNote): Promise<boolean> => {
+    if (!user) return false;
     const noteData: any = {
       physician_id: user.id,
       patient_id: note.patientId || null,
@@ -344,7 +355,11 @@ export default function Index() {
     };
 
     if (isNewNote) {
-      const { data } = await supabase.from('patient_notes').insert(noteData).select().single();
+      const { data, error } = await supabase.from('patient_notes').insert(noteData).select().single();
+      if (error) {
+        toast({ title: 'Could not save note', description: error.message, variant: 'destructive' });
+        return false;
+      }
       await logAction({
         action: 'create',
         tableName: 'patient_notes',
@@ -354,7 +369,21 @@ export default function Index() {
         newValues: noteData,
       });
     } else {
-      await supabase.from('patient_notes').update(noteData).eq('id', note.id);
+      let q = supabase.from('patient_notes').update(noteData).eq('id', note.id);
+      if (note.version != null) q = q.eq('version', note.version);
+      const { data, error } = await q.select('id').maybeSingle();
+      if (error) {
+        toast({ title: 'Could not save note', description: error.message, variant: 'destructive' });
+        return false;
+      }
+      if (!data) {
+        toast({
+          title: 'This note was changed by someone else',
+          description: 'Reload the note and try again.',
+          variant: 'destructive',
+        });
+        return false;
+      }
       await logAction({
         action: 'update',
         tableName: 'patient_notes',
@@ -365,30 +394,51 @@ export default function Index() {
       });
     }
     if (note.appointmentId && toDbStatus(note.status) === 'approved') {
-      await supabase
+      const { error: apptError } = await supabase
         .from('appointments')
         .update({
           status: 'completed',
           last_event_reason: 'Note approved',
         })
         .eq('id', note.appointmentId);
-      setActiveEncounter(null);
+      if (apptError) {
+        toast({
+          title: 'Note saved, but the visit could not be marked complete',
+          description: apptError.message,
+          variant: 'destructive',
+        });
+      } else {
+        setActiveEncounter(null);
+      }
     }
-    fetchNotes();
+    await fetchNotes();
     setCurrentView("notes");
-  }, [user, isNewNote, logAction]);
+    return true;
+  }, [user, isNewNote, logAction, toast]);
 
-  const handleDeleteNote = useCallback(async (noteId: string) => {
+  const handleDeleteNote = useCallback(async (noteId: string): Promise<boolean> => {
     const note = notes.find(n => n.id === noteId);
-    await supabase.from('patient_notes').delete().eq('id', noteId);
+    if (note?.signedAt || note?.status === 'approved') {
+      toast({
+        title: 'Signed notes cannot be deleted',
+        description: 'Add an addendum if the record needs a correction.',
+        variant: 'destructive',
+      });
+      return false;
+    }
+    const { error } = await supabase.from('patient_notes').delete().eq('id', noteId);
+    if (error) {
+      toast({ title: 'Could not delete note', description: error.message, variant: 'destructive' });
+      return false;
+    }
 
     // The recording has no row of its own, so deleting the note is the only
     // thing that can clean it up. A failure here is logged rather than
     // surfaced: the clinical record is already gone and there is nothing the
     // clinician can do about an orphaned object.
     if (note?.audioPath) {
-      const { error } = await supabase.storage.from('patient-documents').remove([note.audioPath]);
-      if (error) console.error('could not delete encounter audio', error);
+      const { error: audioError } = await supabase.storage.from('patient-documents').remove([note.audioPath]);
+      if (audioError) console.error('could not delete encounter audio', audioError);
     }
 
     if (note) {
@@ -400,8 +450,9 @@ export default function Index() {
         patientName: note.patientName,
       });
     }
-    fetchNotes();
-  }, [notes, logAction]);
+    await fetchNotes();
+    return true;
+  }, [notes, logAction, toast]);
 
   const handleBackFromNote = useCallback(() => {
     setSelectedNote(null);
