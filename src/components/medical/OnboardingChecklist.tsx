@@ -132,7 +132,7 @@ export function OnboardingChecklist({ onNavigate }: OnboardingChecklistProps) {
       setCompleted(next);
       await persist({ completed: next, seeded_patient_id: patient.id });
       toast({ title: "Sample patient added", description: "Sample Patient is now in your list." });
-    } catch (e: any) {
+    } catch (e) {
       toast({ title: "Could not add sample", description: e.message, variant: "destructive" });
     } finally {
       setSeeding(false);

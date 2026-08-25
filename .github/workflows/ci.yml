@@ -4,10 +4,11 @@ name: CI
 # could only be caught by someone running the commands locally and
 # remembering to.
 #
-# Lint is deliberately absent as a gate: the tree carries a few hundred
-# pre-existing eslint errors (mostly no-explicit-any), so a blocking lint job
-# would fail on every pull request and be ignored or removed within a week.
-# Worth turning on once that backlog is paid down.
+# Lint IS a gate now, in two parts. `npx eslint .` fails on any error — the
+# backlog that kept this off was paid down to zero errors, and the pile
+# included eight real rules-of-hooks violations. The remaining `any` warnings
+# are a counted ledger (scripts/lint-debt.mjs) whose ceiling may only move
+# down, the same only-shrinks pattern as the unchecked-writes inventory.
 
 on:
   push:
@@ -30,6 +31,10 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - name: Lint
+        run: npx eslint .
+      - name: Lint debt ledger
+        run: node scripts/lint-debt.mjs
       - name: Typecheck
         run: npx tsc -p tsconfig.app.json --noEmit
       - name: Test
@@ -317,6 +322,17 @@ jobs:
       # build would be the wrong trade, so it gets a build of its own.
       - name: Rebuild with the whole view surface
         run: VITE_ENABLE_ALL_VIEWS=1 npm run build
+
+      # Both playwright runs share one database, and the shipped-build run
+      # ARCHIVES a named seed patient (record-integrity.spec.ts exercises the
+      # archive flow on PATIENTS.alice[0]) — so the full-surface run's
+      # prescribing spec, which selects that patient by name, timed out on an
+      # empty dropdown. The seed script restores archived fixtures in place;
+      # that re-seed path exists for exactly this, and this step is what
+      # actually invokes it between the runs.
+      - name: Restore fixtures the first run consumed
+        working-directory: server
+        run: npx tsx scripts/seed-e2e.ts
 
       - name: Run end-to-end tests that need the full surface
         # The full-surface build pairs with the full function set: this run

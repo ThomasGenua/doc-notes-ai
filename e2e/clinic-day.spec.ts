@@ -233,10 +233,18 @@ test.describe('vitals', () => {
     await page.locator('#heartRate').fill('72');
     await page.getByLabel('Oxygen Saturation').fill('120');
     await page.getByRole('button', { name: 'Save Vitals' }).click();
-    await expect(page.getByText('Oxygen saturation must be between 50 and 100%.')).toBeVisible();
+    // Scoped to main: the refusal renders twice — an inline list item and a
+    // transient toast — and a bare getByText matches both, which strict mode
+    // rightly refuses. The inline copy in the form is the durable one, and
+    // asserting on it rather than the toast also survives toast timing.
+    await expect(
+      page.getByRole('main').getByText('Oxygen saturation must be between 50 and 100%.'),
+    ).toBeVisible();
 
     await page.getByLabel('Oxygen Saturation').fill('88');
-    await expect(page.getByText('Oxygen saturation is in a critical range.')).toBeVisible();
+    await expect(
+      page.getByRole('main').getByText('Oxygen saturation is in a critical range.'),
+    ).toBeVisible();
     await page.getByRole('checkbox', { name: /I verified these values/ }).check();
     await page.getByRole('button', { name: 'Save Vitals' }).click();
 

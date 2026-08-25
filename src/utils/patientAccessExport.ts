@@ -71,12 +71,10 @@ export async function buildPatientAccessBundle(
 
   await Promise.all(
     TABLE_QUERIES.map(async ({ key, table }) => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data } = await (supabase as any)
+      const { data } = await supabase
         .from(table)
         .select("*")
         .eq("patient_id", patientId);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (bundle as any)[key] = data ?? [];
     })
   );
