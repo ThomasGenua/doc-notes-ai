@@ -1,7 +1,9 @@
 import { writeFileSync } from "fs";
 import { resolve } from "path";
 
-const BASE_URL = "https://id-preview--42ccaa39-d906-4f75-9f46-99f2dfc8c8c3.lovable.app";
+import { DEFAULT_PUBLIC_SITE_ORIGIN, publicSiteOrigin } from "../src/lib/publicSite";
+
+const BASE_URL = publicSiteOrigin() || DEFAULT_PUBLIC_SITE_ORIGIN;
 
 interface SitemapEntry {
   path: string;

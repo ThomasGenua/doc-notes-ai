@@ -242,45 +242,46 @@ export default function Index() {
     }
   }, [effectiveUser?.id]);
 
-  const fetchNotes = async () => {
-    if (!effectiveUser) return;
+  const fetchNotes = async (): Promise<PatientNote[]> => {
+    if (!effectiveUser) return [];
     const { data } = await supabase
       .from('patient_notes')
       .select('*')
       .eq('physician_id', effectiveUser.id)
       .order('updated_at', { ascending: false });
-    
-    if (data) {
-      setNotes(data.map(n => ({
-        id: n.id,
-        patientId: n.patient_id || undefined,
-        appointmentId: n.appointment_id || undefined,
-        patientName: n.patient_name,
-        chiefComplaint: n.chief_complaint || '',
-        notes: n.notes || '',
-        diagnosis: n.diagnosis || undefined,
-        treatmentPlan: n.treatment_plan || undefined,
-        followUpDate: n.follow_up_date ? new Date(n.follow_up_date) : undefined,
-        createdAt: new Date(n.created_at),
-        updatedAt: new Date(n.updated_at),
-        // These were read through `as any` because the generated types
-        // predated the transcript/approval migration. They are declared now,
-        // so the casts are gone and a column rename would fail the build
-        // instead of silently reading undefined.
-        status: fromDbStatus(n.status),
-        transcript: n.transcript || undefined,
-        transcriptTurns: turnsOrUndefined(n.transcript_turns),
-        audioPath: n.audio_path || undefined,
-        audioDurationSeconds: n.audio_duration_seconds ?? undefined,
-        rejectionReason: n.rejection_reason || undefined,
-        regeneratedAt: n.regenerated_at ? new Date(n.regenerated_at) : undefined,
-        aiDraft: n.ai_draft || undefined,
-        signedAt: n.signed_at ? new Date(n.signed_at) : undefined,
-        signedBy: n.signed_by || undefined,
-        contentHash: n.content_hash || undefined,
-        version: n.version ?? undefined,
-      })));
-    }
+
+    if (!data) return [];
+    const mapped = data.map(n => ({
+      id: n.id,
+      patientId: n.patient_id || undefined,
+      appointmentId: n.appointment_id || undefined,
+      patientName: n.patient_name,
+      chiefComplaint: n.chief_complaint || '',
+      notes: n.notes || '',
+      diagnosis: n.diagnosis || undefined,
+      treatmentPlan: n.treatment_plan || undefined,
+      followUpDate: n.follow_up_date ? new Date(n.follow_up_date) : undefined,
+      createdAt: new Date(n.created_at),
+      updatedAt: new Date(n.updated_at),
+      // These were read through `as any` because the generated types
+      // predated the transcript/approval migration. They are declared now,
+      // so the casts are gone and a column rename would fail the build
+      // instead of silently reading undefined.
+      status: fromDbStatus(n.status),
+      transcript: n.transcript || undefined,
+      transcriptTurns: turnsOrUndefined(n.transcript_turns),
+      audioPath: n.audio_path || undefined,
+      audioDurationSeconds: n.audio_duration_seconds ?? undefined,
+      rejectionReason: n.rejection_reason || undefined,
+      regeneratedAt: n.regenerated_at ? new Date(n.regenerated_at) : undefined,
+      aiDraft: n.ai_draft || undefined,
+      signedAt: n.signed_at ? new Date(n.signed_at) : undefined,
+      signedBy: n.signed_by || undefined,
+      contentHash: n.content_hash || undefined,
+      version: n.version ?? undefined,
+    }));
+    setNotes(mapped);
+    return mapped;
   };
 
   const fetchPatients = async () => {
@@ -354,16 +355,18 @@ export default function Index() {
       regenerated_at: note.regeneratedAt ? note.regeneratedAt.toISOString() : null,
     };
 
+    let persistedId = isNewNote ? '' : note.id;
     if (isNewNote) {
-      const { data, error } = await supabase.from('patient_notes').insert(noteData).select().single();
+      const { data, error } = await supabase.from('patient_notes').insert(noteData).select('id').single();
       if (error) {
         toast({ title: 'Could not save note', description: error.message, variant: 'destructive' });
         return false;
       }
+      persistedId = data.id;
       await logAction({
         action: 'create',
         tableName: 'patient_notes',
-        recordId: data?.id,
+        recordId: data.id,
         patientId: note.patientId,
         patientName: note.patientName,
         newValues: noteData,
@@ -384,6 +387,7 @@ export default function Index() {
         });
         return false;
       }
+      persistedId = data.id;
       await logAction({
         action: 'update',
         tableName: 'patient_notes',
@@ -411,8 +415,20 @@ export default function Index() {
         setActiveEncounter(null);
       }
     }
-    await fetchNotes();
-    setCurrentView("notes");
+    const latest = await fetchNotes();
+    // Stay on the signed note so the EMR handoff ledger is the next step.
+    // Approval completed the visit; it did not file the document in the EMR.
+    // Re-select the persisted row so `signedAt` / `contentHash` lock the
+    // editor and the ledger can query by the real note id.
+    if (toDbStatus(note.status) === 'approved') {
+      const persisted = latest.find((row) => row.id === persistedId);
+      if (persisted) {
+        setSelectedNote(persisted);
+        setIsNewNote(false);
+      }
+    } else {
+      setCurrentView("notes");
+    }
     return true;
   }, [user, isNewNote, logAction, toast]);
 

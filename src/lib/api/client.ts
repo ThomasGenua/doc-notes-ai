@@ -137,8 +137,53 @@ function setSessionState(next: Session | null, event: AuthEvent): void {
 /** Deduplicates concurrent refreshes so a burst of 401s triggers one exchange. */
 let refreshInFlight: Promise<boolean> | null = null;
 
+const AUTH_LOCK = 'gptdoc-refresh';
+const AUTH_CHANNEL = 'gptdoc-auth';
+
+let authChannel: BroadcastChannel | null = null;
+
+function authBus(): BroadcastChannel | null {
+  if (typeof BroadcastChannel === 'undefined') return null;
+  authChannel ??= new BroadcastChannel(AUTH_CHANNEL);
+  return authChannel;
+}
+
+function bindAuthBus(): void {
+  const bus = authBus();
+  if (!bus || (bus as BroadcastChannel & { __gptdocBound?: boolean }).__gptdocBound) return;
+  (bus as BroadcastChannel & { __gptdocBound?: boolean }).__gptdocBound = true;
+  bus.addEventListener('message', (event: MessageEvent) => {
+    const data = event.data as
+      | { type: 'signed_out' }
+      | { type: 'session'; accessToken: string; user: SessionUser }
+      | undefined;
+    if (!data) return;
+    if (data.type === 'signed_out') {
+      if (session) setSessionState(null, 'SIGNED_OUT');
+      return;
+    }
+    if (data.type === 'session' && data.accessToken && data.user) {
+      setSessionState(
+        { access_token: data.accessToken, user: toSessionUser(data.user) },
+        session ? 'TOKEN_REFRESHED' : 'SIGNED_IN',
+      );
+    }
+  });
+}
+
+bindAuthBus();
+
+async function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  if (!locks?.request) return fn();
+  return locks.request(AUTH_LOCK, fn);
+}
+
 async function refreshSession(): Promise<boolean> {
-  refreshInFlight ??= (async () => {
+  // In-tab single-flight plus a Web Lock so two tabs of the same profile
+  // do not POST the same cookie at once. The server also has a short reuse
+  // grace; this is the client half of that defect.
+  refreshInFlight ??= withRefreshLock(async () => {
     try {
       const response = await fetch(`${API_URL}/auth/refresh`, {
         method: 'POST',
@@ -146,20 +191,24 @@ async function refreshSession(): Promise<boolean> {
       });
       if (!response.ok) {
         setSessionState(null, 'SIGNED_OUT');
+        authBus()?.postMessage({ type: 'signed_out' });
         return false;
       }
       const body = await response.json();
-      setSessionState(
-        { access_token: body.accessToken, user: toSessionUser(body.user) },
-        session ? 'TOKEN_REFRESHED' : 'SIGNED_IN',
-      );
+      const next = { access_token: body.accessToken, user: toSessionUser(body.user) };
+      setSessionState(next, session ? 'TOKEN_REFRESHED' : 'SIGNED_IN');
+      authBus()?.postMessage({
+        type: 'session',
+        accessToken: next.access_token,
+        user: next.user,
+      });
       return true;
     } catch {
       return false;
     } finally {
       refreshInFlight = null;
     }
-  })();
+  });
 
   return refreshInFlight;
 }

@@ -202,6 +202,8 @@ test.describe('daily schedule', () => {
     await page.getByRole('button').filter({ hasText: id }).first().click();
     await page.getByRole('button', { name: 'Approve', exact: true }).click();
     await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('Awaiting EMR handoff')).toBeVisible();
+    await expect(page.getByText(/certified EMR is the system of record/i)).toBeVisible();
 
     await page.getByRole('button', { name: 'Daily Schedule' }).first().click();
     await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });

@@ -1,6 +1,17 @@
+process.env.DATABASE_URL ??= 'postgres://gptdoc_api@localhost:5432/gptdoc';
+process.env.JWT_SIGNING_KEY ??= 'test-signing-key-that-is-long-enough';
+
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { clinicalBucket } from './config.js';
+
+/**
+ * `./config.js` imports the process-wide boot schema. That schema refuses to
+ * load without DATABASE_URL and a 32-byte JWT_SIGNING_KEY, so those have to
+ * be in the environment before the config module is evaluated. A static
+ * import would run first (ESM hoists it above the assignments above) and is
+ * what turned this file into a red suite of its own in CI.
+ */
+const { clinicalBucket } = await import('./config.js');
 
 describe('clinical object storage', () => {
   const previous = {

@@ -24,6 +24,19 @@ const schema = z.object({
     .min(32, 'JWT_SIGNING_KEY must be at least 32 bytes of entropy'),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
+  /**
+   * How long a just-rotated refresh token may be presented again before the
+   * family is revoked.
+   *
+   * Reuse detection is still the theft response: a token that has already been
+   * exchanged, presented after this window, revokes the whole session family.
+   * Inside the window we treat it as a concurrent retry — a second browser tab,
+   * a lost POST that the browser replayed, Playwright opening a new page
+   * against the same cookie jar — and issue a successor instead of signing the
+   * clinician out. Zero disables the grace and restores fail-closed reuse
+   * detection for tests that want that.
+   */
+  REFRESH_REUSE_GRACE_SECONDS: z.coerce.number().int().nonnegative().default(15),
   ENFORCE_DATABASE_RLS: z
     .enum(['true', 'false'])
     .default('true')

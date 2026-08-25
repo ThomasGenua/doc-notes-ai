@@ -1342,6 +1342,153 @@ export type Database = {
           },
         ]
       }
+      emr_handoff_events: {
+        Row: {
+          created_at: string
+          destination: string | null
+          document_hash: string | null
+          failure_code: string | null
+          handoff_id: string
+          id: string
+          method: string | null
+          physician_id: string
+          status: string
+        }
+        Insert: {
+          created_at?: string
+          destination?: string | null
+          document_hash?: string | null
+          failure_code?: string | null
+          handoff_id: string
+          id?: string
+          method?: string | null
+          physician_id: string
+          status: string
+        }
+        Update: {
+          created_at?: string
+          destination?: string | null
+          document_hash?: string | null
+          failure_code?: string | null
+          handoff_id?: string
+          id?: string
+          method?: string | null
+          physician_id?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "emr_handoff_events_handoff_id_fkey"
+            columns: ["handoff_id"]
+            isOneToOne: false
+            referencedRelation: "emr_handoffs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "emr_handoff_events_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      emr_handoffs: {
+        Row: {
+          appointment_id: string | null
+          attempted_at: string | null
+          attempted_by: string | null
+          confirmed_at: string | null
+          confirmed_by: string | null
+          created_at: string
+          destination: string
+          document_hash: string | null
+          failure_code: string | null
+          id: string
+          method: string | null
+          note_id: string
+          patient_id: string | null
+          physician_id: string
+          retry_count: number
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          appointment_id?: string | null
+          attempted_at?: string | null
+          attempted_by?: string | null
+          confirmed_at?: string | null
+          confirmed_by?: string | null
+          created_at?: string
+          destination?: string
+          document_hash?: string | null
+          failure_code?: string | null
+          id?: string
+          method?: string | null
+          note_id: string
+          patient_id?: string | null
+          physician_id: string
+          retry_count?: number
+          status: string
+          updated_at?: string
+        }
+        Update: {
+          appointment_id?: string | null
+          attempted_at?: string | null
+          attempted_by?: string | null
+          confirmed_at?: string | null
+          confirmed_by?: string | null
+          created_at?: string
+          destination?: string
+          document_hash?: string | null
+          failure_code?: string | null
+          id?: string
+          method?: string | null
+          note_id?: string
+          patient_id?: string | null
+          physician_id?: string
+          retry_count?: number
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "emr_handoffs_attempted_by_fkey"
+            columns: ["attempted_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "emr_handoffs_confirmed_by_fkey"
+            columns: ["confirmed_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "emr_handoffs_note_id_fkey"
+            columns: ["note_id"]
+            isOneToOne: true
+            referencedRelation: "patient_notes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "emr_handoffs_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "emr_handoffs_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       era_batches: {
         Row: {
           claims_matched: number

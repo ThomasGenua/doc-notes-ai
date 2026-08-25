@@ -9,6 +9,7 @@ services:
     build:
       args:
         VITE_API_URL: https://${API_DOMAIN:?set API_DOMAIN in .env}
+        VITE_PUBLIC_SITE_URL: https://${APP_DOMAIN:?set APP_DOMAIN in .env}
 
   caddy:
     image: caddy:2-alpine

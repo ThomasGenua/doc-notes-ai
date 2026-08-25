@@ -26,6 +26,8 @@ import { TreatmentSuggestionsWidget } from "./TreatmentSuggestionsWidget";
 import { NotePresenceIndicator } from "./NotePresenceIndicator";
 import { AICodingSuggestionsWidget } from "./AICodingSuggestionsWidget";
 import { NoteGroundingPanel } from "./NoteGroundingPanel";
+import { EmrHandoffCard } from "./EmrHandoffCard";
+import { recordEmrExportAttempt } from "@/lib/emrHandoff";
 import { formatChartContext } from "@/lib/chartContext";
 import {
   DropdownMenu,
@@ -191,6 +193,13 @@ export function NoteDetailView({
       ${note?.createdAt ? `<p style="margin-top: 24px; font-size: 12px; color: #666;">Created: ${note.createdAt.toLocaleString()}</p>` : ''}
     `;
     printContent('Clinical Note', noteContent);
+    if (isLocked && note?.id) {
+      void recordEmrExportAttempt({
+        noteId: note.id,
+        method: 'print',
+        documentHash: note.contentHash ?? null,
+      });
+    }
   };
 
   const buildCurrentNote = (): PatientNote => {
@@ -257,6 +266,13 @@ export function NoteDetailView({
       title: "PDF downloaded",
       description: `${record.templateLabel} has been exported.`,
     });
+    if (isLocked && note?.id) {
+      void recordEmrExportAttempt({
+        noteId: note.id,
+        method: 'download',
+        documentHash: note.contentHash ?? currentNote.contentHash ?? null,
+      });
+    }
   };
 
   const generateAVS = async () => {
@@ -810,6 +826,10 @@ export function NoteDetailView({
           )}
         </div>
       </div>
+
+      {isLocked && note?.id && (
+        <EmrHandoffCard noteId={note.id} documentHash={note.contentHash} />
+      )}
 
       {/* Note to Task Dialog */}
       {note && (

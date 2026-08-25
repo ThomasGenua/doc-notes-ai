@@ -1,19 +1,21 @@
 # GPTDoc
 
-An AI-assisted EHR: clinical documentation, an ambient scribe, decision support,
-scheduling and a patient portal, over a self-hosted PostgreSQL database.
+Ontario-first ambient documentation companion for independent clinicians.
+Scribing-focused, solo-clinician, clinical AI off by default. Not a
+replacement EMR and not operationally certified.
 
-**This is not production software.** It handles personal health information and
-several things a deployment needs are unresolved — see [Before anyone sees a
-patient with this](#before-anyone-sees-a-patient-with-this).
+**This is not production software.** `main` is not currently pilot-ready.
+See [docs/release-candidate.md](docs/release-candidate.md) for the sequence
+that has to pass before real patients, and [Before anyone sees a patient with
+this](#before-anyone-sees-a-patient-with-this) for the operational list.
 
 ## Layout
 
 ```
 src/                 Vite + React frontend
 server/              Express API — auth, data, storage, realtime, AI, cron
-supabase/migrations/ The schema. Replay count is the number of `*.sql` files in this directory (currently 94), applied by server/scripts/migrate.ts
-docs/                Audit trail, backup/restore, the standalone migration
+supabase/migrations/ The schema. Replay count is the number of `*.sql` files in this directory (currently 95), applied by server/scripts/migrate.ts
+docs/                Pilot acceptance, audit trail, backup/restore, legal sign-off
 ```
 
 `supabase/migrations` keeps its name for a reason: it is the schema's source of
@@ -53,8 +55,8 @@ nothing.
 | Command | What it covers |
 | --- | --- |
 | `npm run typecheck` | Frontend. Points at `tsconfig.app.json`; a bare `tsc --noEmit` at the root compiles **nothing**, because the root config is a solution file with `"files": []` |
-| `npm test` | 458 frontend tests |
-| `cd server && npm test` | 162 server tests; the database-backed ones skip without `DATABASE_URL` |
+| `npm test` | 464 frontend tests |
+| `cd server && npm test` | 169 server tests; the database-backed ones skip without `DATABASE_URL` |
 | `cd server && npm run check:schema` | Structural invariants: no foreign key to the empty `auth.users` shim, no RLS-enabled table without policies, no PHI-shaped table with RLS off |
 | `cd server && npm run eval` | Scores generated SOAP notes against fixtures. Needs `AI_GATEWAY_API_KEY` |
 
@@ -111,9 +113,15 @@ alerts silently unwritable, and it shipped past a green build.
 
 ## Docs
 
+- [docs/release-candidate.md](docs/release-candidate.md) — stop adding features; the sequence that has to pass
+- [docs/tracker.md](docs/tracker.md) — issue #10/#36 resolved; #16/#17 operational; #12 gated; #20 Security tab
+- [docs/protect-main.md](docs/protect-main.md) — required branch protection (this agent cannot apply it)
+- [docs/legal-signoff.md](docs/legal-signoff.md) — PHIPA, AI agreements, Health Canada, PIA
+- [docs/pilot-acceptance.md](docs/pilot-acceptance.md) — ten-encounter dry run, EMR handoff, numeric gates, sign-off
+- [docs/ops/deployment-checklist.md](docs/ops/deployment-checklist.md) — tracker #16
+- [docs/ops/cron-jobs.md](docs/ops/cron-jobs.md) — tracker #17
 - [docs/audit-trail.md](docs/audit-trail.md) — what is audited, and what is not
 - [docs/backup-and-restore.md](docs/backup-and-restore.md) — encryption, RPO/RTO, the restore drill
 - [docs/incident-response.md](docs/incident-response.md) — breach containment, evidence and recovery
-- [docs/pilot-acceptance.md](docs/pilot-acceptance.md) — ten-encounter clinic dry run and sign-off
 - [docs/migration-to-standalone-postgres.md](docs/migration-to-standalone-postgres.md) — how the Supabase dependency was removed
 - [SECURITY.md](SECURITY.md) — reporting a vulnerability

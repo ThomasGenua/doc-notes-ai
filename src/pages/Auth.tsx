@@ -19,6 +19,7 @@ import { PasswordStrengthIndicator } from '@/components/auth/PasswordStrengthInd
 import { MagicLinkButton } from '@/components/auth/MagicLinkButton';
 import { TwoFactorVerify } from '@/components/auth/TwoFactorVerify';
 import { validatePassword, PASSWORD_MIN_LENGTH } from '@/lib/passwordPolicy';
+import { publicSiteUrl } from '@/lib/publicSite';
 
 type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset-sent' | 'update-password' | 'password-updated' | 'verify-email' | 'verify-2fa';
 
@@ -567,9 +568,9 @@ export default function Auth() {
       <Helmet>
         <title>{mode === 'signup' ? 'Create account' : 'Sign in'} — GPTDoc</title>
         <meta name="description" content="Sign in or create your GPTDoc physician account. Try demo mode without credentials." />
-        <link rel="canonical" href="https://id-preview--42ccaa39-d906-4f75-9f46-99f2dfc8c8c3.lovable.app/auth" />
+        <link rel="canonical" href={publicSiteUrl('/auth')} />
         <meta property="og:title" content="Sign in — GPTDoc" />
-        <meta property="og:url" content="https://id-preview--42ccaa39-d906-4f75-9f46-99f2dfc8c8c3.lovable.app/auth" />
+        <meta property="og:url" content={publicSiteUrl('/auth')} />
       </Helmet>
       <div className="min-h-screen flex items-center justify-center bg-background p-4">
       <div className="w-full max-w-md space-y-6 animate-fade-in">
