@@ -92,6 +92,14 @@ export const FUNCTIONS: Record<string, RpcSpec> = {
     params: ['p_referral_id', 'p_idempotency_key'],
     required: ['p_referral_id'],
   },
+  record_emr_export_attempt: {
+    params: ['p_note_id', 'p_destination', 'p_method', 'p_document_hash', 'p_failure_code'],
+    required: ['p_note_id', 'p_destination', 'p_method'],
+  },
+  confirm_emr_export: {
+    params: ['p_note_id', 'p_destination', 'p_method', 'p_document_hash'],
+    required: ['p_note_id'],
+  },
 };
 
 export function rpcRoutes(app: Express): void {

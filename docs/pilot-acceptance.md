@@ -4,6 +4,27 @@ Do this on the production candidate with synthetic patients, then repeat the
 workflow with the clinic lead before any real encounter. Record build SHA,
 deployment URL, date, clinician, observer, browser/device and every deviation.
 
+A cloud-agent VM is **not** that host. Operational qualification has to run on
+a real Canadian deployment (`deploy/qualify-production.sh --run`). Legal
+decisions are in [legal-signoff.md](./legal-signoff.md).
+
+Numeric gates for recruiting the next clinician live in
+`src/lib/pilotAcceptance.ts` and are printed by `npx tsx server/scripts/pilot-report.ts`.
+
+| Metric | Pass |
+| --- | --- |
+| Documentation time (recording → note attached) | median ≤ 10 min, p90 ≤ 20 min |
+| Explicit critical corrections | ≤ 10% of drafted notes |
+| Mean AI-draft acceptance | ≥ 70% |
+| EMR export confirmed (approved notes, same clinic day) | ≥ 95% |
+| Session failures (recording/transcription) | ≤ 5% of recordings started |
+| Clinician retention (week-over-week) | ≥ 80% |
+| Synthetic encounters before live partners | 10 |
+| Design partners after synthetics pass | 3–5 |
+
+Do not recruit live partners until the ten synthetic encounters pass **and**
+the operational and legal rows below are signed.
+
 ## Ten-encounter dry run
 
 For ten separate synthetic visits:
@@ -18,9 +39,13 @@ For ten separate synthetic visits:
    critical value (must warn and require acknowledgement).
 5. From the checked-in visit, start the encounter. That opens the scribe with
    the named patient and the appointment already attached. Draft the note,
-   review it against the source, edit it, approve it and export it. Approving
-   the note completes the visit — the daily schedule must then read Completed.
-   Automated coverage: one browser loop in `e2e/clinic-day.spec.ts`, and ten
+   review it against the source, edit it, and approve it. Approving the note
+   completes the visit — the daily schedule must then read Completed. Approval
+   is **not** proof the note reached the clinic EMR. Record an export attempt
+   (destination, method, document hash) and confirm receipt. The certified EMR
+   remains the system of record.
+   Automated coverage: one browser loop in `e2e/clinic-day.spec.ts`, the
+   handoff ledger in `server/src/authz/emr-handoff.test.ts`, and ten
    non-overlapping visits in `server/src/authz/clinic-day-safety.test.ts`.
 6. Reload the browser after every saved record and confirm it came back from
    Postgres rather than component state.
@@ -36,6 +61,14 @@ Include:
 
 ## Operational acceptance
 
+Must run on a **real Canadian host**, not this repository's CI VM.
+
+- Production DNS and TLS for `APP_DOMAIN` / `API_DOMAIN`.
+- Canadian Postgres and clinical object storage (`AWS_REGION=ca-central-1` or
+  equivalent).
+- Canadian or self-hosted AI, **or** an approved cross-border processing
+  agreement. Clinical AI stays off (`AI_CLINICAL_FUNCTIONS_ENABLED=false`)
+  unless a regulatory decision turns it on.
 - `deploy/qualify-production.sh --run` passes, including production mail
   (`RESEND_API_KEY`, `MAIL_FROM`, `APP_URL=https://APP_DOMAIN`) and a clinical
   `S3_BUCKET` that is not the backup bucket.
@@ -43,11 +76,15 @@ Include:
   Resend on the host) and sign in with the new password.
 - External `deploy/monitor.sh` is scheduled and a forced failure pages the named
   on-call contact.
-- An encrypted object-locked backup is visible in the second account.
+- An encrypted object-locked backup is visible in a **second account**.
 - `server/scripts/restore-drill.sh` succeeds on the separate recovery host and
   `/ops/status` is green afterward.
+- Named privacy, incident, legal and deployment owners in `deploy/ops-owners.env`.
 - The incident-response contact table is complete and a tabletop exercise was
   performed.
+
+See [ops/deployment-checklist.md](./ops/deployment-checklist.md) and
+[ops/cron-jobs.md](./ops/cron-jobs.md).
 
 ## Sign-off
 

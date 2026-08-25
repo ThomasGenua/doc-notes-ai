@@ -140,7 +140,7 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
   'mips-dashboard': { status: 'disabled', component: 'MIPSDashboardView', note: "Turned off deliberately: a US CMS program, unimplemented, and the screen says so." },
   'multi-location': { status: 'unreviewed', component: 'MultiLocationView', note: "Queries real tables (5 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'no-show-risk': { status: 'unreviewed', component: 'NoShowRiskView', note: "Queries real tables (4 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
-  'note-detail': { status: 'pilot', component: 'NoteDetailView', note: "Edit, approve or reject, and export the note as PDF. Covered end-to-end." },
+  'note-detail': { status: 'pilot', component: 'NoteDetailView', note: "Edit, approve or reject, export the note as PDF, and record the EMR handoff (approved → export attempted → export confirmed). Covered end-to-end." },
   'notes': { status: 'pilot', component: 'NotesListView', note: "Note list. Covered end-to-end." },
   'notifications': { status: 'unreviewed', component: 'NotificationCenter', note: "Queries real tables (8 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'ocr-chart-import': { status: 'unreviewed', component: 'OCRChartImportView', note: "Queries real tables (1 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },

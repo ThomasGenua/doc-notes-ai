@@ -104,6 +104,18 @@ const POLICIES: Record<string, TablePolicy> = {
     select: or(ownedByPhysician, ownedByColumn('attested_by'), viaJoin('patient_notes', 'note_id')),
     insert: ownedByColumn('attested_by'),
   },
+  // Approval is not proof the note reached the clinic EMR. The certified EMR
+  // remains the system of record; these rows only track the handoff.
+  emr_handoffs: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+  },
+  emr_handoff_events: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    // Append-only, matching the SQL policies.
+  },
   interop_messages: {
     select: ownedByPhysician,
     insert: ownedByPhysician,
