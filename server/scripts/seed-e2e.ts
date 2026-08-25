@@ -87,14 +87,18 @@ async function ensurePatients(
         [physicianId, p.first, p.last],
       );
       if (rows[0]) {
-        // Re-run against a database seeded before `allergies` was added to
-        // this fixture: update it in place rather than leaving the row stale,
-        // so the prescribing-safety spec has a real gate to exercise
-        // regardless of when the database was first seeded.
-        await tx.query(`UPDATE public.patients SET allergies = $2 WHERE id = $1`, [
-          rows[0].id,
-          p.allergies,
-        ]);
+        // Re-run against a database seeded before `allergies` was added, or
+        // where a previous suite archived the fixture: restore it in place
+        // rather than leaving the row stale or invisible. The scribe and
+        // prescribing-safety specs attach these named patients.
+        await tx.query(
+          `UPDATE public.patients
+              SET allergies = $2,
+                  archived_at = NULL,
+                  archive_reason = NULL
+            WHERE id = $1`,
+          [rows[0].id, p.allergies],
+        );
         continue;
       }
 
