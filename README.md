@@ -53,8 +53,8 @@ nothing.
 | Command | What it covers |
 | --- | --- |
 | `npm run typecheck` | Frontend. Points at `tsconfig.app.json`; a bare `tsc --noEmit` at the root compiles **nothing**, because the root config is a solution file with `"files": []` |
-| `npm test` | 274 frontend tests |
-| `cd server && npm test` | 38 server tests; the database-backed ones skip without `DATABASE_URL` |
+| `npm test` | 458 frontend tests |
+| `cd server && npm test` | 162 server tests; the database-backed ones skip without `DATABASE_URL` |
 | `cd server && npm run check:schema` | Structural invariants: no foreign key to the empty `auth.users` shim, no RLS-enabled table without policies, no PHI-shaped table with RLS off |
 | `cd server && npm run eval` | Scores generated SOAP notes against fixtures. Needs `AI_GATEWAY_API_KEY` |
 
