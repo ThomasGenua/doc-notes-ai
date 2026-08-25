@@ -163,6 +163,7 @@ export function NoteDetailView({
   const [addendumReason, setAddendumReason] = useState("");
   const [cosignerId, setCosignerId] = useState("");
   const [recordBusy, setRecordBusy] = useState(false);
+  const [handoffRefreshKey, setHandoffRefreshKey] = useState(0);
 
   const isLocked = Boolean(note?.signedAt) || (!isNew && note?.status === "approved");
 
@@ -198,6 +199,8 @@ export function NoteDetailView({
         noteId: note.id,
         method: 'print',
         documentHash: note.contentHash ?? null,
+      }).then(({ data }) => {
+        if (data) setHandoffRefreshKey((n) => n + 1);
       });
     }
   };
@@ -271,6 +274,8 @@ export function NoteDetailView({
         noteId: note.id,
         method: 'download',
         documentHash: note.contentHash ?? currentNote.contentHash ?? null,
+      }).then(({ data }) => {
+        if (data) setHandoffRefreshKey((n) => n + 1);
       });
     }
   };
@@ -828,7 +833,11 @@ export function NoteDetailView({
       </div>
 
       {isLocked && note?.id && (
-        <EmrHandoffCard noteId={note.id} documentHash={note.contentHash} />
+        <EmrHandoffCard
+          noteId={note.id}
+          documentHash={note.contentHash}
+          refreshKey={handoffRefreshKey}
+        />
       )}
 
       {/* Note to Task Dialog */}
