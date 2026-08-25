@@ -323,6 +323,17 @@ jobs:
       - name: Rebuild with the whole view surface
         run: VITE_ENABLE_ALL_VIEWS=1 npm run build
 
+      # Both playwright runs share one database, and the shipped-build run
+      # ARCHIVES a named seed patient (record-integrity.spec.ts exercises the
+      # archive flow on PATIENTS.alice[0]) — so the full-surface run's
+      # prescribing spec, which selects that patient by name, timed out on an
+      # empty dropdown. The seed script restores archived fixtures in place;
+      # that re-seed path exists for exactly this, and this step is what
+      # actually invokes it between the runs.
+      - name: Restore fixtures the first run consumed
+        working-directory: server
+        run: npx tsx scripts/seed-e2e.ts
+
       - name: Run end-to-end tests that need the full surface
         # The full-surface build pairs with the full function set: this run
         # exists to exercise screens the pilot does not ship, and some of them
