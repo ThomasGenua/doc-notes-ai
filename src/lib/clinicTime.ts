@@ -60,6 +60,33 @@ export function clinicToday(now = new Date()): Date {
  * tomorrow in UTC — rendering it in whatever zone the browser happens to be in
  * prints the wrong day for every late-afternoon appointment.
  */
-export function formatDocumentDate(date: Date): string {
-  return formatClinicTime(date, 'MMMM d, yyyy');
+export function formatDocumentDate(instant: Date): string {
+  return formatClinicTime(instant, 'MMMM d, yyyy');
+}
+
+/**
+ * The same, for a value that is a calendar date rather than an instant.
+ *
+ * A date of birth and a follow-up date are `date` columns. They name a day,
+ * not a moment, and they have no timezone to be converted between — so the
+ * clinic-zone treatment above is wrong for them, in a way that is easy to miss
+ * because it looks more correct than what it replaces.
+ *
+ * The API sends them as 'YYYY-MM-DD', and `new Date('1980-03-04')` is parsed
+ * as UTC midnight. Rendering that instant in any zone west of Greenwich lands
+ * on the evening BEFORE, so a date of birth prints a day early — which is
+ * exactly what this application was already doing, and what routing these
+ * through the clinic zone would have preserved while appearing to fix it.
+ *
+ * Reading the value back in UTC recovers the day that was actually stored.
+ * Strings are taken verbatim rather than round-tripped through Date at all,
+ * because the only thing a parse can do here is reintroduce the problem.
+ */
+export function formatDocumentCalendarDate(value: Date | string): string {
+  if (typeof value === 'string') {
+    const [y, m, d] = value.slice(0, 10).split('-').map(Number);
+    if (!y || !m || !d) return '';
+    return formatInTimeZone(new Date(Date.UTC(y, m - 1, d)), 'UTC', 'MMMM d, yyyy');
+  }
+  return formatInTimeZone(value, 'UTC', 'MMMM d, yyyy');
 }

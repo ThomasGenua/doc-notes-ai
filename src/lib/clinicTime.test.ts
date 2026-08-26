@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { clinicDateTime, clinicDayRange, formatClinicTime, formatDocumentDate } from './clinicTime';
+import {
+  clinicDateTime,
+  clinicDayRange,
+  formatClinicTime,
+  formatDocumentCalendarDate,
+  formatDocumentDate,
+} from './clinicTime';
 
 describe('clinic timezone', () => {
   it('stores a clinic wall-clock time as the correct UTC instant', () => {
@@ -23,6 +29,25 @@ describe('dates on documents that leave the clinic', () => {
     expect(rendered).toBe('March 4, 2026');
     // The point of the change: no reader has to know which convention was used.
     expect(rendered).not.toMatch(/\d{2}\/\d{2}\/\d{4}/);
+  });
+
+  /**
+   * These pin the distinction that made the first version of this change
+   * wrong. A visit time is an instant and belongs in the clinic's zone; a date
+   * of birth is a calendar date with no zone at all, and putting it through
+   * the same conversion moves it a day earlier while looking like a fix.
+   */
+  it('does not shift a date of birth to the day before', () => {
+    // 'YYYY-MM-DD' parses as UTC midnight, which is the previous evening in
+    // every Canadian timezone. This is the bug the clinic-zone helper would
+    // have preserved.
+    expect(formatDocumentCalendarDate(new Date('1980-03-04'))).toBe('March 4, 1980');
+    expect(formatDocumentDate(new Date('1980-03-04'))).toBe('March 3, 1980');
+  });
+
+  it('takes a calendar date straight from its stored string', () => {
+    expect(formatDocumentCalendarDate('1980-03-04')).toBe('March 4, 1980');
+    expect(formatDocumentCalendarDate('2026-12-31')).toBe('December 31, 2026');
   });
 
   it('prints the clinic-day of a late appointment, not the browser-day', () => {

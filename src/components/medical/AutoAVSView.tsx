@@ -10,7 +10,7 @@ import { useAuditLog } from "@/hooks/useAuditLog";
 import { toast } from "sonner";
 import { FileDown, FileText, Printer, CheckCircle } from "lucide-react";
 import { format } from "date-fns";
-import { formatDocumentDate } from "@/lib/clinicTime";
+import { formatDocumentCalendarDate, formatDocumentDate } from "@/lib/clinicTime";
 import { generateClinicalNotePdf } from "@/utils/pdfGenerator";
 import { PatientNote } from "@/types/medical";
 
@@ -85,7 +85,7 @@ export function AutoAVSView() {
       avs += `No pending orders.\n`;
     }
     avs += `\n--- FOLLOW-UP ---\n`;
-    avs += note.follow_up_date ? `Follow-up: ${formatDocumentDate(new Date(note.follow_up_date))}\n` : `As directed by your provider.\n`;
+    avs += note.follow_up_date ? `Follow-up: ${formatDocumentCalendarDate(note.follow_up_date)}\n` : `As directed by your provider.\n`;
     avs += `\n--- PATIENT INSTRUCTIONS ---\n`;
     avs += `If you have questions or concerns, please contact our office.\nFor emergencies, call 911.\n`;
 
