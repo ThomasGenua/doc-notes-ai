@@ -103,7 +103,7 @@ export function LegacyPgxImportDialog({ open, onOpenChange, onImported }: Legacy
       reported_at: panel.reportedAt || null,
       results: panel.results,
       notes: panel.notes ?? null,
-    } as any);
+    });
     setImporting(null);
 
     if (error) {

@@ -181,7 +181,7 @@ export function PediatricGrowthChartsView() {
     Object.entries(patientPoints).forEach(([age, val]) => {
       const ageNum = Number(age);
       if (!refPoints.find(r => r.age === ageNum)) {
-        merged.push({ age: ageNum, p3: 0, p10: 0, p25: 0, p50: 0, p75: 0, p90: 0, p97: 0, patient: val } as any);
+        merged.push({ age: ageNum, p3: 0, p10: 0, p25: 0, p50: 0, p75: 0, p90: 0, p97: 0, patient: val });
       }
     });
 

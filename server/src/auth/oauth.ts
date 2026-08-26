@@ -60,7 +60,7 @@ export function oauthRoutes(app: Express): void {
     const clientId = process.env.GOOGLE_CLIENT_ID;
     if (!clientId) return res.status(503).json({ error: 'Google sign-in is not configured' });
 
-    const redirectTo = normalizeRedirect((req.query as any)?.redirect);
+    const redirectTo = normalizeRedirect((req.query)?.redirect);
     const state = await signState(redirectTo);
 
     const params = new URLSearchParams({

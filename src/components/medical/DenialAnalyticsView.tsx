@@ -123,11 +123,11 @@ export function DenialAnalyticsView() {
         patientName: c.patient_name,
         serviceDate: c.service_date,
         denialReason: c.denial_reason || 'Not specified',
-        denialCode: (c as any).denial_code,
+        denialCode: (c).denial_code,
         totalBilled: c.total_billed,
         payerName: c.payer_name || 'Unknown',
         submittedAt: c.submitted_at || c.created_at,
-        appealedAt: (c as any).appealed_at,
+        appealedAt: (c).appealed_at,
         appealNotes: c.appeal_notes,
         status: c.status,
       }));
@@ -168,7 +168,7 @@ export function DenialAnalyticsView() {
       }
 
       allClaims?.forEach(c => {
-        const month = format(new Date((c as any).created_at || new Date()), 'MMM yyyy');
+        const month = format(new Date((c).created_at || new Date()), 'MMM yyyy');
         if (monthlyData.has(month)) {
           const data = monthlyData.get(month)!;
           data.total++;
