@@ -156,7 +156,7 @@ export default function PatientIntakeForms({ patientId }: PatientIntakeFormsProp
             ))}
           </RadioGroup>
         );
-      case 'checkbox':
+      case 'checkbox': {
         const selectedOptions = value ? (Array.isArray(value) ? value : [value]) : [];
         return (
           <div className="space-y-2">
@@ -177,6 +177,7 @@ export default function PatientIntakeForms({ patientId }: PatientIntakeFormsProp
             ))}
           </div>
         );
+      }
       default:
         return (
           <Input

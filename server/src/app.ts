@@ -262,10 +262,10 @@ function pgStatus(code: string | undefined): number | undefined {
     case '23502': // not_null_violation
     case '23514': // check_violation
     case '22P02': // invalid_text_representation, e.g. a malformed uuid
-    // invalid_parameter_value — what the allowlisted database functions raise
-    // when they reject an argument (see create_practice). Without this a
-    // function validating its own input reported the refusal as a 500.
     case '22023':
+      // invalid_parameter_value — what the allowlisted database functions raise
+      // when they reject an argument (see create_practice). Without this a
+      // function validating its own input reported the refusal as a 500.
       return 400;
     default:
       return undefined;

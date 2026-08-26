@@ -125,7 +125,7 @@ export function FHIRSubscriptionsView() {
       });
       httpStatus = res.status;
       if (!res.ok) status = "failed";
-    } catch (e: any) {
+    } catch (e) {
       status = "failed";
       errorMessage = e?.message || "Network error (CORS or unreachable)";
     }

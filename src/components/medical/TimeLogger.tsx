@@ -58,7 +58,7 @@ export function TimeLogger({
     const addMinutes = Math.max(1, Math.round(elapsedSec / 60));
     setSaving(true);
     const newTotal = (currentMinutes || 0) + addMinutes;
-    const { error } = await (supabase as any)
+    const { error } = await supabase
       .from(table)
       .update({ [minutesColumn]: newTotal })
       .eq("id", rowId);
