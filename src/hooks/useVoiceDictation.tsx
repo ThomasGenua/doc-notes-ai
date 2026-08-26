@@ -152,7 +152,11 @@ export interface VoiceDictationOptions {
    * vocabulary here is the hook's own, not the metrics schema's.
    */
   onLifecycle?: (
-    event: 'recording_started' | 'recording_failed' | 'transcription_failed',
+    event:
+      | 'recording_started'
+      | 'recording_failed'
+      | 'transcription_failed'
+      | 'transcription_recovered',
     reason?: 'mic_permission_denied' | 'other',
   ) => void;
 }
@@ -173,6 +177,22 @@ export function useVoiceDictation({
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [audio, setAudio] = useState<CapturedAudio | null>(null);
   const [audioTooLarge, setAudioTooLarge] = useState(false);
+  /**
+   * The recording whose transcription failed, kept so it can be sent again.
+   *
+   * Before this existed, a failed transcription was the end of the encounter:
+   * the captured samples were a local variable inside the stop handler, so the
+   * moment the upload threw they were unreachable and the clinician's only
+   * option was to record the visit a second time — which, for a consultation
+   * that has already happened, means it is simply gone. A dropped connection
+   * is the ordinary case here, not the exotic one, so the audio outlives the
+   * attempt and `retryTranscription` sends the same samples again.
+   *
+   * A ref, not state: the samples are large (~38 MB for twenty minutes) and
+   * nothing renders them. Only `canRetryTranscription` needs to reach the UI.
+   */
+  const failedChunksRef = useRef<Int16Array[] | null>(null);
+  const [canRetry, setCanRetry] = useState(false);
   const recognitionRef = useRef<SpeechRecognition | null>(null);
 
   /**
@@ -368,13 +388,25 @@ export function useVoiceDictation({
     return { blob: encodeWav(chunks), durationSeconds: seconds };
   }, [cleanupRecorder]);
 
+  /** Holds a failed recording's samples so the upload can be attempted again. */
+  const keepForRetry = useCallback((chunks: Int16Array[]) => {
+    failedChunksRef.current = chunks;
+    setCanRetry(true);
+  }, []);
+
+  /** Releases a retained recording once it is transcribed or abandoned. */
+  const discardRetry = useCallback(() => {
+    failedChunksRef.current = null;
+    setCanRetry(false);
+  }, []);
+
   /**
    * Sends captured audio for transcription, in segments when the recording is
    * long enough to exceed the request limit. Text is appended in order; a
    * failed segment aborts the rest rather than silently stitching a transcript
    * with a hole in it.
    */
-  const transcribeCaptured = useCallback(async (chunks: Int16Array[]) => {
+  const transcribeCaptured = useCallback(async (chunks: Int16Array[], isRetry = false) => {
     const totalBytes = chunks.reduce((n, c) => n + c.length * 2, 0);
     if (totalBytes < 2048) {
       setError('That recording was empty — please try again.');
@@ -399,7 +431,10 @@ export function useVoiceDictation({
         // a token refresh once, so a 401 here means the session is genuinely
         // gone, and saying so beats reporting it as a transcription failure.
         if (error?.status === 401) {
-          setError('Your session has expired. Sign in again to transcribe this recording.');
+          setError('Your session has expired. Sign in again, then retry this recording.');
+          // The audio is kept: signing back in and pressing retry is the whole
+          // recovery, and it only works if the samples survived the refusal.
+          keepForRetry(chunks);
           // Still a failed transcription session from the pilot's point of
           // view: the encounter was recorded and no transcript came back.
           onLifecycle?.('transcription_failed');
@@ -422,8 +457,18 @@ export function useVoiceDictation({
         // would duplicate the whole segment.
         setPreview('');
       }
+      // Transcribed, so there is nothing left to recover. Dropping the samples
+      // here also keeps a long encounter from sitting in memory after it has
+      // already produced its text.
+      discardRetry();
+      // Recorded distinctly from the failure it follows. Without the pair, a
+      // rescued encounter and a lost one look identical in the pilot data, and
+      // whether retaining the audio actually saves consultations is precisely
+      // what the pilot needs to find out.
+      if (isRetry) onLifecycle?.('transcription_recovered');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Transcription failed');
+      keepForRetry(chunks);
       onLifecycle?.('transcription_failed');
     } finally {
       setIsTranscribing(false);
@@ -433,7 +478,21 @@ export function useVoiceDictation({
     // loads — so every transcription would be logged against no patient. The
     // same applies to language: frozen at first render it would keep sending
     // whatever was selected when the screen opened.
-  }, [patientId, language, aiConsent, onLifecycle]);
+  }, [patientId, language, aiConsent, onLifecycle, keepForRetry, discardRetry]);
+
+  /**
+   * Sends a failed recording again, without re-recording the encounter.
+   *
+   * The retained samples are handed over rather than consumed, so a retry that
+   * fails in turn leaves the audio exactly where it was and the clinician can
+   * try once more when the connection comes back.
+   */
+  const retryTranscription = useCallback(() => {
+    const chunks = failedChunksRef.current;
+    if (!chunks || isTranscribing) return;
+    setError(null);
+    void transcribeCaptured(chunks, true);
+  }, [isTranscribing, transcribeCaptured]);
 
   // The server path must record — the recording is what gets transcribed. The
   // browser path records only when the caller wants to keep it.
@@ -555,6 +614,37 @@ export function useVoiceDictation({
   }, []);
 
   /**
+   * Warns before the tab closes while audio exists only in memory.
+   *
+   * The three states below are the ones where leaving destroys a consultation
+   * that has already happened: a recording still running, an upload still in
+   * flight, and a recording held after a failed upload. Everything else this
+   * hook produces is text already on screen, so closing the tab loses nothing
+   * the clinician cannot see.
+   *
+   * Scoped to server mode for the same reason. Dictating into the chat box or
+   * the vitals form puts words in a field as they are spoken; interrupting
+   * that is an inconvenience, and a browser warning on it would be the kind of
+   * nag people learn to dismiss without reading — which would then also get
+   * dismissed on the one that matters.
+   *
+   * The listener is attached only while something is genuinely at risk, so a
+   * clinician who has finished a note can close the tab without being asked.
+   */
+  const audioOnlyInMemory = mode === 'server' && (isListening || isTranscribing || canRetry);
+  useEffect(() => {
+    if (!audioOnlyInMemory) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      // Browsers show their own wording and ignore ours, but returnValue still
+      // has to be set for the prompt to appear at all in some of them.
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [audioOnlyInMemory]);
+
+  /**
    * Everything to show right now: the confirmed transcript, plus whatever the
    * preview has heard for the segment still being recorded.
    *
@@ -590,6 +680,13 @@ export function useVoiceDictation({
     audio,
     /** True when a recording was discarded for exceeding the retention limit. */
     audioTooLarge,
+    /**
+     * True when a recording is held after a failed transcription and can be
+     * sent again. The encounter is only lost if this is ignored.
+     */
+    canRetryTranscription: canRetry,
+    retryTranscription,
+    discardFailedRecording: discardRetry,
     /** Roughly how many minutes of audio can still be retained, for UI hints. */
     maxRetainedMinutes: Math.floor(MAX_RETAINED_BYTES / BYTES_PER_SECOND / 60),
     startListening,
