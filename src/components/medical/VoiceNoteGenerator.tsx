@@ -151,6 +151,8 @@ export function VoiceNoteGenerator({
     browserSupported,
     audio,
     audioTooLarge,
+    canRetryTranscription,
+    retryTranscription,
     maxRetainedMinutes,
     error: dictationError,
     toggleListening,
@@ -664,7 +666,28 @@ export function VoiceNoteGenerator({
           {dictationError && (
             <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
               <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
-              <span>{dictationError}</span>
+              <div className="space-y-2">
+                <span className="block">{dictationError}</span>
+                {/* The encounter is already over — it cannot be recorded a
+                    second time. So a failed upload has to offer the recording
+                    back rather than just reporting that it failed. */}
+                {canRetryTranscription && (
+                  <>
+                    <span className="block text-xs">
+                      The recording is still here. Nothing has been lost.
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={retryTranscription}
+                      disabled={isTranscribing}
+                    >
+                      Retry transcription
+                    </Button>
+                  </>
+                )}
+              </div>
             </div>
           )}
 

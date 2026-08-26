@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: { auth: { getSession: async () => ({ data: { session: null } }) } },
@@ -118,6 +118,13 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // This project does not enable vitest globals, so Testing Library never
+  // registers its own auto-cleanup and every hook rendered in this file stayed
+  // mounted for the rest of the run. That was invisible until the hook began
+  // attaching a beforeunload listener: the listeners from earlier tests were
+  // still on window, and a later test asserting that the tab closes freely saw
+  // a previous test's recording answer for it.
+  cleanup();
   delete (window as unknown as Record<string, unknown>).SpeechRecognition;
   delete (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
   delete (globalThis as unknown as Record<string, unknown>).AudioContext;
@@ -338,6 +345,168 @@ describe('useVoiceDictation — authoritative: server, with a live preview', () 
 
     await waitFor(() => expect(transcribeAudio).toHaveBeenCalled());
     expect(transcribeAudio.mock.calls[0][2]).toBe('pat-1');
+  });
+
+  /**
+   * A failed upload used to end the encounter. The captured samples lived in a
+   * local variable inside the stop handler, so the moment the request threw
+   * they were unreachable — and a consultation that has already happened
+   * cannot be recorded again. These assert that the audio outlives the failure
+   * and that retrying sends the same bytes, not an empty request.
+   */
+  it('keeps the recording when transcription fails, and sends it again on retry', async () => {
+    transcribeAudio.mockRejectedValueOnce(new Error('network down'));
+    installAudio();
+    const { result } = renderHook(() => useVoiceDictation({ patientId: 'pat-1' }));
+    await act(async () => { await result.current.startListening(); });
+    act(() => { feedAudio(1); });
+
+    await act(async () => { result.current.stopListening(); });
+
+    await waitFor(() => expect(result.current.canRetryTranscription).toBe(true));
+    expect(result.current.transcript).toBe('');
+
+    const firstBlob = transcribeAudio.mock.calls[0][0];
+    await act(async () => { result.current.retryTranscription(); });
+
+    await waitFor(() => expect(result.current.transcript).toBe('server transcript'));
+    expect(transcribeAudio).toHaveBeenCalledTimes(2);
+    // The same audio, not a fresh empty recording: a retry that uploaded
+    // nothing would still "succeed" and would be worse than the failure.
+    expect((transcribeAudio.mock.calls[1][0] as Blob).size).toBe((firstBlob as Blob).size);
+    expect(result.current.canRetryTranscription).toBe(false);
+  });
+
+  it('keeps the recording when the session has expired, so signing in rescues it', async () => {
+    transcribeAudio.mockResolvedValueOnce({ data: null, error: { status: 401, message: 'expired' } });
+    installAudio();
+    const { result } = renderHook(() => useVoiceDictation({ patientId: 'pat-1' }));
+    await act(async () => { await result.current.startListening(); });
+    act(() => { feedAudio(1); });
+
+    await act(async () => { result.current.stopListening(); });
+
+    await waitFor(() => expect(result.current.canRetryTranscription).toBe(true));
+    expect(result.current.error).toMatch(/sign in again/i);
+  });
+
+  it('keeps the recording when a retry fails too, so it can be tried once more', async () => {
+    transcribeAudio.mockRejectedValueOnce(new Error('still down'));
+    transcribeAudio.mockRejectedValueOnce(new Error('still down'));
+    installAudio();
+    const { result } = renderHook(() => useVoiceDictation({ patientId: 'pat-1' }));
+    await act(async () => { await result.current.startListening(); });
+    act(() => { feedAudio(1); });
+
+    await act(async () => { result.current.stopListening(); });
+    await waitFor(() => expect(result.current.canRetryTranscription).toBe(true));
+
+    await act(async () => { result.current.retryTranscription(); });
+
+    await waitFor(() => expect(transcribeAudio).toHaveBeenCalledTimes(2));
+    expect(result.current.canRetryTranscription).toBe(true);
+  });
+
+  it('does not hold a recording after a transcription that worked', async () => {
+    installAudio();
+    const { result } = renderHook(() => useVoiceDictation({ patientId: 'pat-1' }));
+    await act(async () => { await result.current.startListening(); });
+    act(() => { feedAudio(1); });
+
+    await act(async () => { result.current.stopListening(); });
+
+    await waitFor(() => expect(result.current.transcript).toBe('server transcript'));
+    expect(result.current.canRetryTranscription).toBe(false);
+  });
+
+  it('reports a rescued encounter distinctly from the failure it followed', async () => {
+    transcribeAudio.mockRejectedValueOnce(new Error('network down'));
+    const events: string[] = [];
+    installAudio();
+    const { result } = renderHook(() =>
+      useVoiceDictation({ patientId: 'pat-1', onLifecycle: (e: string) => events.push(e) }),
+    );
+    await act(async () => { await result.current.startListening(); });
+    act(() => { feedAudio(1); });
+
+    await act(async () => { result.current.stopListening(); });
+    await waitFor(() => expect(result.current.canRetryTranscription).toBe(true));
+    await act(async () => { result.current.retryTranscription(); });
+    await waitFor(() => expect(result.current.transcript).toBe('server transcript'));
+
+    // Both, in order. Emitting only the recovery would erase the failure from
+    // the pilot data; emitting only the failure would make a rescued encounter
+    // indistinguishable from a lost one.
+    expect(events).toContain('transcription_failed');
+    expect(events).toContain('transcription_recovered');
+    expect(events.indexOf('transcription_failed')).toBeLessThan(
+      events.indexOf('transcription_recovered'),
+    );
+  });
+
+  it('does not report a recovery when the first attempt simply worked', async () => {
+    const events: string[] = [];
+    installAudio();
+    const { result } = renderHook(() =>
+      useVoiceDictation({ patientId: 'pat-1', onLifecycle: (e: string) => events.push(e) }),
+    );
+    await act(async () => { await result.current.startListening(); });
+    act(() => { feedAudio(1); });
+    await act(async () => { result.current.stopListening(); });
+    await waitFor(() => expect(result.current.transcript).toBe('server transcript'));
+
+    expect(events).not.toContain('transcription_recovered');
+  });
+
+  /**
+   * The tab-close guard. `beforeunload` only prompts if a listener calls
+   * preventDefault, so the assertion is on defaultPrevented rather than on any
+   * visible dialog, which jsdom does not render.
+   */
+  it('warns before the tab closes while a recording is still in memory', async () => {
+    installAudio();
+    const { result } = renderHook(() => useVoiceDictation({ patientId: 'pat-1' }));
+
+    const quiet = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(quiet);
+    expect(quiet.defaultPrevented).toBe(false);
+
+    await act(async () => { await result.current.startListening(); });
+    act(() => { feedAudio(1); });
+
+    const atRisk = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(atRisk);
+    expect(atRisk.defaultPrevented).toBe(true);
+  });
+
+  it('stops warning once the recording has been transcribed', async () => {
+    installAudio();
+    const { result } = renderHook(() => useVoiceDictation({ patientId: 'pat-1' }));
+    await act(async () => { await result.current.startListening(); });
+    act(() => { feedAudio(1); });
+    await act(async () => { result.current.stopListening(); });
+    await waitFor(() => expect(result.current.transcript).toBe('server transcript'));
+
+    // Nothing is at risk any more, so closing the tab must not be interrupted —
+    // a warning people meet after every finished note is one they learn to
+    // dismiss without reading.
+    const done = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(done);
+    expect(done.defaultPrevented).toBe(false);
+  });
+
+  it('warns while a recording is held after a failed transcription', async () => {
+    transcribeAudio.mockRejectedValueOnce(new Error('network down'));
+    installAudio();
+    const { result } = renderHook(() => useVoiceDictation({ patientId: 'pat-1' }));
+    await act(async () => { await result.current.startListening(); });
+    act(() => { feedAudio(1); });
+    await act(async () => { result.current.stopListening(); });
+    await waitFor(() => expect(result.current.canRetryTranscription).toBe(true));
+
+    const held = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(held);
+    expect(held.defaultPrevented).toBe(true);
   });
 });
 
