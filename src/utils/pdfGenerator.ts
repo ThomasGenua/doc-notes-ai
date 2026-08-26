@@ -1,5 +1,6 @@
 import { Prescription, Patient, PatientNote, LabResult, Immunization, Vitals } from "@/types/medical";
 import { format } from "date-fns";
+import { formatDocumentCalendarDate, formatDocumentDate } from "@/lib/clinicTime";
 import { jsPDF } from "jspdf";
 
 interface PrescriptionPdfData {
@@ -83,7 +84,7 @@ export function getClinicalPdfTemplateLabel(template: ClinicalNotePdfFormat) {
 
 export function buildAfterVisitSummaryText(note: PatientNote, options: { medications?: string[]; clinicName?: string } = {}): string {
   const medications = options.medications?.filter(Boolean) || [];
-  const followUp = note.followUpDate ? format(note.followUpDate, "MMM d, yyyy") : "As directed by your care team";
+  const followUp = note.followUpDate ? formatDocumentCalendarDate(note.followUpDate) : "As directed by your care team";
 
   return [
     "VISIT SUMMARY",
@@ -193,7 +194,7 @@ export function generateClinicalNotePdf(data: ClinicalNotePdfData): PdfExportRec
   y += 28;
 
   addMetaRow("Chief complaint", note.chiefComplaint || "Not specified", margin, y);
-  addMetaRow("Visit date", format(note.updatedAt || new Date(), "MMM d, yyyy"), margin + 220, y);
+  addMetaRow("Visit date", formatDocumentDate(note.updatedAt || new Date()), margin + 220, y);
   addMetaRow("Provider", physicianName, margin + 380, y);
   y += 48;
 
@@ -233,14 +234,14 @@ export function generateClinicalNotePdf(data: ClinicalNotePdfData): PdfExportRec
     addSection("Current Plan", note.treatmentPlan || "Please advise regarding next steps.");
     addSection("Requested Follow-Up", "Please send consultation findings and recommendations back to the referring provider.");
   } else if (pdfFormat === "work-school-note") {
-    addSection("Administrative Note", `${note.patientName} was seen by ${clinicName} on ${format(note.updatedAt || new Date(), "MMM d, yyyy")}.`);
+    addSection("Administrative Note", `${note.patientName} was seen by ${clinicName} on ${formatDocumentDate(note.updatedAt || new Date())}.`);
     addSection("Recommendation", note.treatmentPlan || "Please excuse the patient as medically appropriate. Restrictions or return date should be determined by provider instructions.");
     addSection("Verification", "This note verifies attendance for a medical visit and does not disclose unnecessary protected clinical details.");
   } else if (pdfFormat === "medication-plan") {
     addSection("Reason for Plan", note.chiefComplaint);
     addSection("Medication / Treatment Plan", note.treatmentPlan || note.notes);
     addSection("Diagnosis / Assessment", note.diagnosis || "See provider assessment.");
-    addSection("Follow-Up", note.followUpDate ? format(note.followUpDate, "MMM d, yyyy") : "As directed by the provider.");
+    addSection("Follow-Up", note.followUpDate ? formatDocumentCalendarDate(note.followUpDate) : "As directed by the provider.");
   } else {
     addSection("Chief Complaint", note.chiefComplaint);
     addSection("Clinical Note", note.notes);
@@ -469,7 +470,7 @@ export function generatePrescriptionPdf(data: PrescriptionPdfData): void {
     <h2>Patient Information</h2>
     <p><strong>Name:</strong> ${prescription.patientName}</p>
     ${patient ? `
-      ${patient.dateOfBirth ? `<p><strong>DOB:</strong> ${format(patient.dateOfBirth, 'MMMM d, yyyy')}</p>` : ''}
+      ${patient.dateOfBirth ? `<p><strong>DOB:</strong> ${formatDocumentCalendarDate(patient.dateOfBirth)}</p>` : ''}
       ${patient.phone ? `<p><strong>Phone:</strong> ${patient.phone}</p>` : ''}
       ${patient.allergies?.length ? `<p><strong>Allergies:</strong> ${patient.allergies.join(', ')}</p>` : ''}
     ` : ''}
@@ -630,7 +631,7 @@ export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
       </div>
       <div class="demo-item">
         <label>Date of Birth</label>
-        <span>${patient.dateOfBirth ? format(patient.dateOfBirth, 'MMM d, yyyy') : 'N/A'}${patientAge ? ` (${patientAge} years)` : ''}</span>
+        <span>${patient.dateOfBirth ? formatDocumentCalendarDate(patient.dateOfBirth) : 'N/A'}${patientAge ? ` (${patientAge} years)` : ''}</span>
       </div>
       <div class="demo-item">
         <label>Gender</label>
@@ -1175,7 +1176,7 @@ export function generateVisitSummaryPdf(data: VisitSummaryPdfData): void {
 
   <div class="patient-box">
     <div class="patient-name">${patientName}</div>
-    <div class="visit-date">Visit Date: ${format(visitDate, 'MMMM d, yyyy')}</div>
+    <div class="visit-date">Visit Date: ${formatDocumentDate(visitDate)}</div>
   </div>
 
   ${chiefComplaint ? `
@@ -1213,7 +1214,7 @@ export function generateVisitSummaryPdf(data: VisitSummaryPdfData): void {
   ${followUpDate ? `
     <div class="follow-up">
       <h3>Follow-up Appointment</h3>
-      <div class="date">${format(followUpDate, 'MMMM d, yyyy')}</div>
+      <div class="date">${formatDocumentCalendarDate(followUpDate)}</div>
     </div>
   ` : ''}
 
