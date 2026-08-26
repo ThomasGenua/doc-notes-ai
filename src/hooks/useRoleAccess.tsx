@@ -6,6 +6,10 @@ interface RoleAccess {
   roles: string[];
   permissions: string[];
   loading: boolean;
+  /** Non-null when the roles could not be loaded — not the same as having none. */
+  error: string | null;
+  /** Retries the fetch, so a blip at boot does not need a full page reload. */
+  retry: () => void;
   hasRole: (role: string) => boolean;
   hasPermission: (permission: string) => boolean;
   hasAnyPermission: (...perms: string[]) => boolean;
@@ -220,53 +224,104 @@ export function useRoleAccess(): RoleAccess {
   const [roles, setRoles] = useState<string[]>([]);
   const [permissions, setPermissions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  /**
+   * Set when the roles could not be loaded, as distinct from having none.
+   *
+   * Both queries below used to discard their error. A network blip on either
+   * left `permissions` empty, and an empty permission set is indistinguishable
+   * from a real refusal — so a clinician whose role fetch failed at boot was
+   * shown "You do not have permission to view this", with nothing to retry and
+   * no hint that anything had gone wrong. Reloading fixed it, which is how a
+   * fault like this survives: it looks like a policy decision, not an outage.
+   *
+   * Worse, neither query was inside a try. If the client threw rather than
+   * returning an error, `setLoading(false)` never ran and the application sat
+   * on its spinner indefinitely.
+   */
+  const [error, setError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
 
   useEffect(() => {
     if (!user) {
       setRoles([]);
       setPermissions([]);
+      setError(null);
       setLoading(false);
       return;
     }
 
+    let cancelled = false;
+
     const fetchAccess = async () => {
       setLoading(true);
-      
-      // Fetch user roles
-      const { data: userRoles } = await supabase
-        .from("user_roles")
-        .select("role")
-        .eq("user_id", user.id);
-      
-      const userRoleNames = userRoles?.map(r => r.role) || [];
-      setRoles(userRoleNames);
+      setError(null);
+      try {
+        // Fetch user roles
+        const { data: userRoles, error: rolesError } = await supabase
+          .from("user_roles")
+          .select("role")
+          .eq("user_id", user.id);
+        if (rolesError) throw rolesError;
 
-      // Fetch permissions for those roles
-      if (userRoleNames.length > 0) {
-        const { data: rolePerms } = await supabase
-          .from("role_permissions")
-          .select("permission")
-          .in("role", userRoleNames);
-        
-        const uniquePerms = [...new Set(rolePerms?.map(p => p.permission) || [])];
-        setPermissions(uniquePerms);
-      } else {
-        // Default: treat authenticated users as physicians (backward compatibility)
-        const { data: rolePerms } = await supabase
-          .from("role_permissions")
-          .select("permission")
-          .eq("role", "physician");
-        
-        const uniquePerms = [...new Set(rolePerms?.map(p => p.permission) || [])];
-        // Add manage_roles and admin_settings for users with no role (owner/initial user)
-        setPermissions([...uniquePerms, "manage_roles", "admin_settings", "manage_staff", "manage_practice", "view_audit_log"]);
+        const userRoleNames = userRoles?.map(r => r.role) || [];
+
+        // Fetch permissions for those roles
+        let nextPermissions: string[];
+        if (userRoleNames.length > 0) {
+          const { data: rolePerms, error: permsError } = await supabase
+            .from("role_permissions")
+            .select("permission")
+            .in("role", userRoleNames);
+          if (permsError) throw permsError;
+
+          nextPermissions = [...new Set(rolePerms?.map(p => p.permission) || [])];
+        } else {
+          // Default: treat authenticated users as physicians (backward compatibility)
+          const { data: rolePerms, error: permsError } = await supabase
+            .from("role_permissions")
+            .select("permission")
+            .eq("role", "physician");
+          if (permsError) throw permsError;
+
+          const uniquePerms = [...new Set(rolePerms?.map(p => p.permission) || [])];
+          // Add manage_roles and admin_settings for users with no role (owner/initial user)
+          nextPermissions = [...uniquePerms, "manage_roles", "admin_settings", "manage_staff", "manage_practice", "view_audit_log"];
+        }
+
+        if (cancelled) return;
+        // Applied together, so a failure part-way through cannot leave roles
+        // from this attempt beside permissions from the last one.
+        setRoles(userRoleNames);
+        setPermissions(nextPermissions);
+      } catch (e) {
+        if (cancelled) return;
+        // Cleared rather than left stale: showing the previous user's or the
+        // previous attempt's permissions would be a worse failure than showing
+        // none, and `error` is what the UI reads to say which of the two
+        // situations this is.
+        setRoles([]);
+        setPermissions([]);
+        // Errors arrive in two shapes here and only one of them is an Error:
+        // a thrown client fault is an Error, while a query that resolves with
+        // `{ error }` carries a plain object. Reading only Error.message threw
+        // away the specific reason on the commoner of the two paths.
+        const message =
+          e instanceof Error
+            ? e.message
+            : typeof e === "object" && e !== null && typeof (e as { message?: unknown }).message === "string"
+              ? (e as { message: string }).message
+              : "Could not load your permissions.";
+        setError(message);
+      } finally {
+        // In a finally because the spinner it clears is the whole application:
+        // Index renders nothing else until roles resolve.
+        if (!cancelled) setLoading(false);
       }
-      
-      setLoading(false);
     };
 
     fetchAccess();
-  }, [user]);
+    return () => { cancelled = true; };
+  }, [user, reloadToken]);
 
   const hasPermission = (permission: string) => permissions.includes(permission);
   const hasAnyPermission = (...perms: string[]) => perms.some(p => permissions.includes(p));
@@ -275,6 +330,10 @@ export function useRoleAccess(): RoleAccess {
     roles,
     permissions,
     loading,
+    /** Non-null when the roles could not be loaded — not the same as having none. */
+    error,
+    /** Retries the fetch, so a blip at boot does not need a full page reload. */
+    retry: () => setReloadToken((n) => n + 1),
     hasRole: (role: string) => roles.includes(role),
     hasPermission,
     hasAnyPermission,
