@@ -39,7 +39,7 @@ export function DeviceIntegrationsView() {
           </p>
           <p>
             Home readings a patient reports to you should be recorded in the chart the same way
-            other measurement taken outside the clinic.
+            as any other measurement taken outside the clinic.
           </p>
         </CardContent>
       </Card>

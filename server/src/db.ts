@@ -101,7 +101,7 @@ export async function withActor<T>(
  * these operations need to write rows (a new public.users row at
  * registration, a login_attempts row on every attempt) that an RLS policy
  * keyed on auth.uid() can never legitimately admit, because there is no
- * actor yet for it to match. Treating that as "deny, same other
+ * actor yet for it to match. Treating that as "deny, same as any other
  * unscoped write" would lock the server out of its own login and
  * registration paths under ENFORCE_DATABASE_RLS=true, which is exactly what
  * happened before adminPool existed.
