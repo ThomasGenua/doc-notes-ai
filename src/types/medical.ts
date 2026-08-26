@@ -47,6 +47,7 @@ export interface TranscriptTurn {
 export interface PatientNote {
   id: string;
   patientId?: string;
+  appointmentId?: string;
   patientName: string;
   chiefComplaint: string;
   notes: string;
@@ -72,6 +73,12 @@ export interface PatientNote {
   encounterLanguage?: string;
   /** Language the note is written in, which need not match the language spoken. */
   noteLanguage?: string;
+  /** Set when the note was approved. Clinical columns cannot change after this. */
+  signedAt?: Date;
+  signedBy?: string;
+  contentHash?: string;
+  /** Optimistic concurrency token. Updates must predicate on this version. */
+  version?: number;
 }
 
 export interface Patient {
@@ -90,6 +97,10 @@ export interface Patient {
   emergencyContactPhone?: string;
   createdAt: Date;
   updatedAt: Date;
+  archivedAt?: Date;
+  archiveReason?: string;
+  legalHold?: boolean;
+  retentionUntil?: Date;
 }
 
 export interface Prescription {
@@ -118,12 +129,25 @@ export interface Appointment {
   appointmentType: 'new-patient' | 'follow-up' | 'urgent' | 'telehealth' | 'annual-physical';
   scheduledAt: Date;
   durationMinutes: number;
-  status: 'scheduled' | 'confirmed' | 'completed' | 'cancelled' | 'no-show';
+  status:
+    | 'scheduled'
+    | 'confirmed'
+    | 'checked-in'
+    | 'in-room'
+    | 'with-provider'
+    | 'checkout'
+    | 'completed'
+    | 'cancelled'
+    | 'no-show';
   notes?: string;
   isRecurring?: boolean;
   recurrencePattern?: 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'annual';
   recurrenceEndDate?: Date;
   parentAppointmentId?: string;
+  overlapOverride?: boolean;
+  checkInStatus?: string;
+  checkedInAt?: Date;
+  lastEventReason?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -180,7 +204,11 @@ export interface Vitals {
   oxygenSaturation?: number;
   respiratoryRate?: number;
   recordedAt: Date;
+  measurementSource?: 'manual' | 'device' | 'imported';
+  criticalWarningAcknowledged?: boolean;
   notes?: string;
+  supersedesId?: string;
+  correctionReason?: string;
   createdAt: Date;
   updatedAt: Date;
 }

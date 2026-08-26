@@ -1,0 +1,75 @@
+import { type Page } from '@playwright/test';
+import { test, expect, PATIENTS, listName, openApp } from './fixtures';
+
+/**
+ * Signed notes stay signed, and patients are archived rather than erased.
+ *
+ * The clinic-day and scribe specs already click Approve and look for the
+ * Approved badge. This spec is the other half: after that save, the editor
+ * must not still offer Save Note / Delete, and the patient list must not
+ * claim it will permanently delete charts.
+ */
+
+function uniqueComplaint() {
+  return `Integrity ${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function uniquePatient(label: string) {
+  return { first: 'Archive', last: `${label}-${Math.random().toString(36).slice(2, 9)}` };
+}
+
+async function writeNote(page: Page, complaint: string, body: string) {
+  await page.getByRole('button', { name: 'New Note' }).first().click();
+  await page.locator('#patientName').fill(listName(PATIENTS.alice[0]));
+  await page.locator('#chiefComplaint').fill(complaint);
+  await page.locator('#notes').fill(body);
+  await page.getByRole('button', { name: 'Save Note' }).click();
+  await expect(page.getByText(complaint).first()).toBeVisible({ timeout: 15_000 });
+}
+
+test.describe('record integrity', () => {
+  test('an approved note cannot be edited or deleted', async ({ alicePage: page }) => {
+    test.setTimeout(60_000);
+    const complaint = uniqueComplaint();
+
+    await openApp(page);
+    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await writeNote(page, complaint, 'Signed-lock follow-up. Continue current management.');
+
+    await page.getByText(complaint).first().click();
+    await page.getByRole('button', { name: 'Approve', exact: true }).click();
+    await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
+
+    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await page.getByText(complaint).first().click();
+    await expect(page.getByText(/signed and cannot be edited/i)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: 'Save Note' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
+    await expect(page.getByTitle('Download Note PDF')).toBeVisible();
+  });
+
+  test('patient archive does not claim the chart is permanently deleted', async ({ alicePage: page }) => {
+    test.setTimeout(60_000);
+    const patient = uniquePatient('Hold');
+
+    await openApp(page);
+    await page.getByRole('button', { name: 'Patients' }).first().click();
+    await page.getByRole('button', { name: 'Add Patient' }).first().click();
+    await page.locator('#firstName').fill(patient.first);
+    await page.locator('#lastName').fill(patient.last);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText(listName(patient)).first()).toBeVisible({ timeout: 15_000 });
+
+    await page
+      .locator('div')
+      .filter({ hasText: listName(patient) })
+      .getByRole('checkbox')
+      .first()
+      .click();
+    await page.getByRole('button', { name: /Archive \(/ }).click();
+    await expect(page.getByText(/permanently delete/i)).toHaveCount(0);
+    await expect(page.getByText(/not a deletion/i)).toBeVisible();
+    await page.getByRole('button', { name: 'Archive', exact: true }).click();
+    await expect(page.getByText(listName(patient))).toHaveCount(0);
+  });
+});

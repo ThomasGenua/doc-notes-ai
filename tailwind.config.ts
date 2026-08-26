@@ -1,8 +1,14 @@
 import type { Config } from "tailwindcss";
+import tailwindcssAnimate from "tailwindcss-animate";
+import typography from "@tailwindcss/typography";
 
 export default {
   darkMode: ["class"],
   content: ["./pages/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}", "./app/**/*.{ts,tsx}", "./src/**/*.{ts,tsx}"],
+  // Tailwind's text scanner mistakes these regex character classes for
+  // arbitrary CSS utilities. Vite 8's CSS parser correctly refuses the
+  // resulting invalid declarations (`-: T.Z`). They are code, never classes.
+  blocklist: ["[-:T.Z]", "[-:T]"],
   prefix: "",
   theme: {
     container: {
@@ -114,5 +120,5 @@ export default {
       },
     },
   },
-  plugins: [require("tailwindcss-animate"), require("@tailwindcss/typography")],
+  plugins: [tailwindcssAnimate, typography],
 } satisfies Config;

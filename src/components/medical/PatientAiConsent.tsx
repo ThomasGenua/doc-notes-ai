@@ -1,8 +1,13 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { format } from "date-fns";
-import { supabase } from "@/integrations/supabase/client";
 import { ScribeConsent } from "./ScribeConsent";
-import type { ConsentKind } from "@/lib/aiConsent";
+import { Button } from "@/components/ui/button";
+import {
+  fetchPatientAiConsent,
+  recordPatientAiConsent,
+  type PatientAiConsentStatus,
+} from "@/lib/api/client";
+import { toast } from "sonner";
 
 interface PatientAiConsentProps {
   patientId: string;
@@ -17,62 +22,98 @@ interface PatientAiConsentProps {
  * here too.
  */
 export function PatientAiConsent({ patientId }: PatientAiConsentProps) {
-  const [recordedAt, setRecordedAt] = useState<string | null>(null);
-  const [kind, setKind] = useState<ConsentKind | null>(null);
-  const [checked, setChecked] = useState(false);
+  const [status, setStatus] = useState<PatientAiConsentStatus | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
 
-  const load = async () => {
-    const { data, error } = await supabase
-      .from("patients")
-      .select("ai_processing_consented_at, ai_processing_consent_kind")
-      .eq("id", patientId)
-      .maybeSingle();
+  const load = useCallback(async () => {
+    const { data, error } = await fetchPatientAiConsent(patientId);
 
-    if (error) {
+    if (error || !data) {
       console.error("patient AI consent: could not load", error);
       setLoadError(true);
       return;
     }
 
     setLoadError(false);
-    const at = data?.ai_processing_consented_at ?? null;
-    const storedKind = data?.ai_processing_consent_kind;
-    setRecordedAt(at);
-    setKind(storedKind === "in-canada" || storedKind === "cross-border" ? storedKind : null);
-    setChecked(Boolean(at));
-  };
+    setStatus(data);
+  }, [patientId]);
 
   useEffect(() => {
     void load();
-  }, [patientId]);
+  }, [load]);
+
+  const withdraw = async () => {
+    setWithdrawing(true);
+    const { error } = await recordPatientAiConsent(patientId, "withdrawn");
+    setWithdrawing(false);
+    if (error) {
+      toast.error(error.message || "Could not record withdrawal");
+      return;
+    }
+    toast.success("AI processing consent withdrawn");
+    await load();
+  };
+
+  const latest = status?.latest ?? null;
 
   return (
     <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
       <h2 className="font-medium text-foreground">AI processing consent</h2>
       {loadError ? (
         <p className="text-sm text-destructive">Could not load consent status.</p>
-      ) : recordedAt ? (
-        <p className="text-sm text-muted-foreground">
-          Consent recorded {format(new Date(recordedAt), "d MMM yyyy")}
-          {kind === "in-canada"
-            ? " — processed in Canada."
-            : " — the recording may leave Canada."}
-        </p>
+      ) : status?.active && latest ? (
+        <div className="space-y-3">
+          <p className="text-sm text-muted-foreground">
+            Active consent recorded {format(new Date(latest.occurred_at), "d MMM yyyy, h:mm a")}
+            {latest.consent_kind === "in-canada"
+              ? " — processed in Canada."
+              : " — the recording may leave Canada."}
+          </p>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            disabled={withdrawing}
+            onClick={() => void withdraw()}
+          >
+            Withdraw AI processing consent
+          </Button>
+        </div>
       ) : (
-        <p className="text-sm text-muted-foreground">
-          No AI processing consent on file. The scribe will refuse a named-patient
-          recording until this is recorded.
-        </p>
+        <div className="space-y-3">
+          <p className="text-sm text-muted-foreground">
+            {latest?.action === "withdrawn"
+              ? `Consent withdrawn ${format(new Date(latest.occurred_at), "d MMM yyyy, h:mm a")}.`
+              : latest?.action === "granted"
+                ? "The previous consent does not match the current processing boundary."
+                : "No AI processing consent on file."}{" "}
+            The scribe will refuse named-patient processing until a current grant is recorded.
+          </p>
+          <ScribeConsent
+            patientId={patientId}
+            consented={false}
+            onConsented={(value) => {
+              if (value) void load();
+            }}
+          />
+        </div>
       )}
-      <ScribeConsent
-        patientId={patientId}
-        consented={checked}
-        onConsented={(value) => {
-          setChecked(value);
-          if (value) void load();
-        }}
-      />
+
+      {status && status.history.length > 0 && (
+        <div className="border-t border-border pt-3">
+          <p className="text-xs font-medium text-foreground mb-2">Consent history</p>
+          <ul className="space-y-1 text-xs text-muted-foreground">
+            {status.history.slice(0, 5).map((event) => (
+              <li key={event.id}>
+                {format(new Date(event.occurred_at), "d MMM yyyy, h:mm a")} —{" "}
+                {event.action === "granted" ? `granted (${event.consent_kind})` : "withdrawn"}
+                {" · notice "}{event.notice_version}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

@@ -183,18 +183,22 @@ export function LabOrdersView() {
     }
   };
 
-  const updateOrderStatus = async (orderId: string, status: string) => {
-    const { error } = await supabase
-      .from('lab_orders')
-      .update({ status })
-      .eq('id', orderId);
-
+  const sendPendingOrder = async (orderId: string) => {
+    const { data, error } = await supabase.sendLabOrder(orderId);
     if (error) {
-      toast.error('Failed to update order');
-    } else {
-      toast.success(`Order marked as ${status}`);
+      if (error.status === 503) {
+        toast.error('Lab interface is not configured', {
+          description: 'The order is queued, not sent.',
+        });
+      } else {
+        toast.error('Could not send this order', { description: error.message });
+      }
       fetchOrders();
+      return;
     }
+    const result = data as { status?: string; queued?: boolean } | null;
+    toast.success(result?.status === 'sent' ? 'Order sent' : 'Order queued');
+    fetchOrders();
   };
 
   const selectLabTest = (test: { name: string; code: string }) => {
@@ -510,7 +514,7 @@ export function LabOrdersView() {
                           <Button 
                             size="sm" 
                             variant="outline"
-                            onClick={() => updateOrderStatus(order.id, 'sent')}
+                            onClick={() => sendPendingOrder(order.id)}
                           >
                             <Send className="w-4 h-4 mr-1" />
                             Send

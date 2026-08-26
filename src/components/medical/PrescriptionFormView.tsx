@@ -245,78 +245,61 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
       warnings: warnings,
     };
 
-    const { data, error } = await supabase.from('prescriptions').insert(prescriptionData).select().single();
+    const allergyAlert = allergyWarning && formData.patientId
+      ? {
+          alert_type: 'drug-allergy',
+          severity: 'critical',
+          title: 'Drug-Allergy Interaction Acknowledged',
+          description: `${formData.medicationName} prescribed despite allergy. Physician acknowledged risk.`,
+        }
+      : null;
+
+    const fires = (safetyFindings.length > 0 && formData.patientId)
+      ? safetyFindings.map(f => ({
+          rule_id: f.ruleId,
+          rule_title: f.title,
+          severity: f.severity,
+          status: f.severity === 'critical' ? 'overridden' : 'fired',
+          dismissed_reason: f.severity === 'critical'
+            ? `Prescriber acknowledged ${f.category} risk for ${formData.medicationName}`
+            : null,
+          dismissed_by: f.severity === 'critical' ? user.id : null,
+          dismissed_at: f.severity === 'critical' ? new Date().toISOString() : null,
+        }))
+      : null;
+
+    const { data, error } = await supabase.rpc('create_prescription_with_override', {
+      p_prescription: {
+        patient_id: formData.patientId || null,
+        patient_name: formData.patientName.trim(),
+        medication_name: formData.medicationName.trim(),
+        dosage: formData.dosage.trim(),
+        frequency: formData.frequency.trim(),
+        duration: formData.duration || null,
+        quantity: formData.quantity ? parseInt(formData.quantity) : null,
+        refills: parseInt(formData.refills) || 0,
+        instructions: formData.instructions || null,
+        warnings,
+      },
+      p_allergy_alert: allergyAlert,
+      p_fires: fires,
+      p_idempotency_key: crypto.randomUUID(),
+    });
 
     if (error) {
-      toast({ title: 'Error', description: 'Failed to create prescription.', variant: 'destructive' });
+      toast({ title: 'Error', description: error.message || 'Failed to create prescription.', variant: 'destructive' });
       return;
     }
 
-    // Log the prescription creation
+    const result = data as { prescription_id?: string } | null;
     await logAction({
       action: 'create',
       tableName: 'prescriptions',
-      recordId: data?.id,
+      recordId: result?.prescription_id,
       patientId: formData.patientId || undefined,
       patientName: formData.patientName.trim(),
       newValues: prescriptionData,
     });
-
-    // If there was an allergy warning, create a clinical alert
-    // This row IS the record that a prescriber was warned about a drug-allergy
-    // interaction and prescribed anyway. The prescription's own insert is
-    // checked; this one was not, so the drug could reach the patient while the
-    // evidence that the risk was acknowledged silently failed to exist.
-    if (allergyWarning && formData.patientId) {
-      const { error: alertError } = await supabase.from('clinical_alerts').insert({
-        physician_id: user.id,
-        patient_id: formData.patientId,
-        patient_name: formData.patientName.trim(),
-        alert_type: 'drug-allergy',
-        severity: 'critical',
-        title: 'Drug-Allergy Interaction Acknowledged',
-        description: `${formData.medicationName} prescribed despite allergy. Physician acknowledged risk.`,
-      });
-
-      if (alertError) {
-        // Not fatal to the prescription, which is already written — but the
-        // clinician has to know, because the chart now shows the drug without
-        // the record of why it was given anyway.
-        toast({
-          title: 'Allergy override not recorded',
-          description: 'The prescription was saved, but the record of the acknowledged allergy risk was not. Document it in the note.',
-          variant: 'destructive',
-        });
-      }
-    }
-
-    // Log each safety finding to cds_rule_fires (override audit trail)
-    if (safetyFindings.length > 0 && formData.patientId) {
-      const fires = safetyFindings.map(f => ({
-        physician_id: user.id,
-        patient_id: formData.patientId,
-        rule_id: f.ruleId,
-        rule_title: f.title,
-        severity: f.severity,
-        status: f.severity === 'critical' ? 'overridden' : 'fired',
-        dismissed_reason: f.severity === 'critical'
-          ? `Prescriber acknowledged ${f.category} risk for ${formData.medicationName}`
-          : null,
-        dismissed_by: f.severity === 'critical' ? user.id : null,
-        dismissed_at: f.severity === 'critical' ? new Date().toISOString() : null,
-      }));
-      // Same reasoning: this is the audit trail for prescribing alerts that
-      // fired and were overridden.
-      const { error: firesError } = await supabase.from('cds_rule_fires').insert(fires);
-      if (firesError) {
-        toast({
-          title: 'Prescribing alerts not recorded',
-          description: 'The prescription was saved, but the record of which safety alerts fired was not.',
-          variant: 'destructive',
-        });
-      }
-    }
-
 
     toast({ title: 'Prescription Created', description: `${formData.medicationName} prescribed for ${formData.patientName}.` });
     onBack();

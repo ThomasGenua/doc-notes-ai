@@ -67,7 +67,7 @@ export default function CombinedPdfFilterButton({
       setStatus("idle");
       toast({ title: "PDF ready", description: `${filtered.length} screening${filtered.length === 1 ? "" : "s"} downloaded.` });
       setOpen(false);
-    } catch (e: any) {
+    } catch (e) {
       const msg = e?.message || "Unexpected error while generating the PDF.";
       setErrorMsg(msg);
       setStatus("error");

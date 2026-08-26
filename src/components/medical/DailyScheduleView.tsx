@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useCallback, useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -20,26 +20,30 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
-import { format, addDays, subDays, startOfDay, endOfDay, isSameDay, setHours, setMinutes } from "date-fns";
+import { format, addDays, subDays, isSameDay, setHours, setMinutes } from "date-fns";
 import { cn } from "@/lib/utils";
 import { Appointment, Patient } from "@/types/medical";
 import { CheckInDialog } from "./CheckInDialog";
 import { BookAppointmentDialog } from "./BookAppointmentDialog";
 import { useToast } from "@/hooks/use-toast";
+import { clinicDayRange, clinicToday, CLINIC_TIME_ZONE, formatClinicTime } from "@/lib/clinicTime";
+import { canStartEncounter } from "@/lib/appointmentStatus";
 
 interface DailyScheduleViewProps {
   patients: Patient[];
+  onStartEncounter?: (appointment: Appointment) => void;
 }
 
-export function DailyScheduleView({ patients }: DailyScheduleViewProps) {
+export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleViewProps) {
   const { user } = useAuth();
   const { toast } = useToast();
-  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
+  const [selectedDate, setSelectedDate] = useState<Date>(() => clinicToday());
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [loading, setLoading] = useState(true);
   const [checkInDialogOpen, setCheckInDialogOpen] = useState(false);
   const [bookDialogOpen, setBookDialogOpen] = useState(false);
   const [selectedAppointmentForCheckIn, setSelectedAppointmentForCheckIn] = useState<Appointment | null>(null);
+  const [selectedAppointmentForManage, setSelectedAppointmentForManage] = useState<Appointment | null>(null);
 
   // Generate time slots from 7 AM to 7 PM
   const timeSlots = Array.from({ length: 24 }, (_, i) => {
@@ -51,48 +55,19 @@ export function DailyScheduleView({ patients }: DailyScheduleViewProps) {
     return hour >= 7 && hour < 19;
   });
 
-  useEffect(() => {
-    if (user) {
-      fetchAppointments();
-
-      // Subscribe to real-time updates
-      const channel = supabase
-        .channel('appointments-realtime')
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'appointments',
-            filter: `physician_id=eq.${user.id}`,
-          },
-          (payload) => {
-            console.log('Appointment update:', payload);
-            fetchAppointments();
-          }
-        )
-        .subscribe();
-
-      return () => {
-        supabase.removeChannel(channel);
-      };
-    }
-  }, [user, selectedDate]);
-
-  const fetchAppointments = async () => {
+  const fetchAppointments = useCallback(async () => {
     if (!user) return;
     setLoading(true);
 
     try {
-      const dayStart = startOfDay(selectedDate);
-      const dayEnd = endOfDay(selectedDate);
+      const { start: dayStart, end: dayEnd } = clinicDayRange(selectedDate);
 
       const { data, error } = await supabase
         .from('appointments')
         .select('*')
         .eq('physician_id', user.id)
         .gte('scheduled_at', dayStart.toISOString())
-        .lte('scheduled_at', dayEnd.toISOString())
+        .lt('scheduled_at', dayEnd.toISOString())
         .neq('status', 'cancelled')
         .order('scheduled_at');
 
@@ -111,12 +86,15 @@ export function DailyScheduleView({ patients }: DailyScheduleViewProps) {
           id: a.id,
           patientId: a.patient_id || undefined,
           patientName: a.patient_name,
-          appointmentType: a.appointment_type as any,
+          appointmentType: a.appointment_type as Appointment['appointmentType'],
           scheduledAt: new Date(a.scheduled_at),
           durationMinutes: a.duration_minutes,
-          status: a.status as any,
+          status: a.status as Appointment['status'],
           checkInStatus: a.check_in_status || undefined,
+          checkedInAt: a.checked_in_at ? new Date(a.checked_in_at) : undefined,
+          lastEventReason: a.last_event_reason || undefined,
           notes: a.notes || undefined,
+          overlapOverride: a.overlap_override,
           createdAt: new Date(a.created_at),
           updatedAt: new Date(a.updated_at),
         })));
@@ -126,7 +104,32 @@ export function DailyScheduleView({ patients }: DailyScheduleViewProps) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedDate, toast, user]);
+
+  useEffect(() => {
+    if (!user) return;
+    void fetchAppointments();
+
+    const channel = supabase
+      .channel('appointments-realtime')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'appointments',
+          filter: `physician_id=eq.${user.id}`,
+        },
+        () => {
+          void fetchAppointments();
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [fetchAppointments, user]);
 
   const handleCheckIn = (appointment: Appointment) => {
     setSelectedAppointmentForCheckIn(appointment);
@@ -142,6 +145,7 @@ export function DailyScheduleView({ patients }: DailyScheduleViewProps) {
         .update({ 
           check_in_status: 'checked-in',
           status: 'checked-in',
+          last_event_reason: notes ? `Checked in: ${notes}` : 'Checked in',
           notes: notes ? `${selectedAppointmentForCheckIn.notes || ''}\nCheck-in: ${notes}`.trim() : selectedAppointmentForCheckIn.notes
         })
         .eq('id', selectedAppointmentForCheckIn.id);
@@ -163,13 +167,44 @@ export function DailyScheduleView({ patients }: DailyScheduleViewProps) {
     }
   };
 
+  const startEncounter = async (appointment: Appointment) => {
+    if (!appointment.patientId) {
+      toast({
+        title: "Patient record required",
+        description: "This visit is not linked to a patient chart.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (appointment.status === 'checked-in' || appointment.status === 'in-room') {
+      const { error } = await supabase
+        .from('appointments')
+        .update({
+          status: 'with-provider',
+          check_in_status: 'with-provider',
+          last_event_reason: 'Encounter started',
+        })
+        .eq('id', appointment.id);
+      if (error) {
+        toast({
+          title: "Error",
+          description: "Could not start the encounter.",
+          variant: "destructive",
+        });
+        return;
+      }
+    }
+    onStartEncounter?.(appointment);
+  };
+
   const updateStatus = async (appointmentId: string, newStatus: string) => {
     try {
       const { error } = await supabase
         .from('appointments')
         .update({ 
           status: newStatus,
-          check_in_status: newStatus
+          check_in_status: newStatus,
+          last_event_reason: `Status changed to ${newStatus}`,
         })
         .eq('id', appointmentId);
 
@@ -186,12 +221,9 @@ export function DailyScheduleView({ patients }: DailyScheduleViewProps) {
   };
 
   const getAppointmentsForSlot = (slotTime: Date) => {
-    const slotHour = slotTime.getHours();
-    const slotMinutes = slotTime.getMinutes();
+    const slot = format(slotTime, 'HH:mm');
     return appointments.filter(apt => {
-      const aptHour = apt.scheduledAt.getHours();
-      const aptMinutes = apt.scheduledAt.getMinutes();
-      return aptHour === slotHour && aptMinutes === slotMinutes;
+      return formatClinicTime(apt.scheduledAt, 'HH:mm') === slot;
     });
   };
 
@@ -275,7 +307,7 @@ export function DailyScheduleView({ patients }: DailyScheduleViewProps) {
             Daily Schedule
           </h1>
           <p className="text-muted-foreground mt-1">
-            {format(selectedDate, 'EEEE, MMMM d, yyyy')}
+            {format(selectedDate, 'EEEE, MMMM d, yyyy')} · {CLINIC_TIME_ZONE}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -300,15 +332,18 @@ export function DailyScheduleView({ patients }: DailyScheduleViewProps) {
           </Popover>
           <Button 
             variant="outline" 
-            onClick={() => setSelectedDate(new Date())}
-            className={cn(isSameDay(selectedDate, new Date()) && "bg-primary text-primary-foreground")}
+            onClick={() => setSelectedDate(clinicToday())}
+            className={cn(isSameDay(selectedDate, clinicToday()) && "bg-primary text-primary-foreground")}
           >
             Today
           </Button>
           <Button variant="outline" size="icon" onClick={() => setSelectedDate(addDays(selectedDate, 1))}>
             <ChevronRight className="w-4 h-4" />
           </Button>
-          <Button onClick={() => setBookDialogOpen(true)}>
+          <Button onClick={() => {
+            setSelectedAppointmentForManage(null);
+            setBookDialogOpen(true);
+          }}>
             New Appointment
           </Button>
         </div>
@@ -408,10 +443,17 @@ export function DailyScheduleView({ patients }: DailyScheduleViewProps) {
                           )}
                         >
                           <div className="flex items-start justify-between">
-                            <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              className="flex items-center gap-2 hover:underline"
+                              onClick={() => {
+                                setSelectedAppointmentForManage(appointment);
+                                setBookDialogOpen(true);
+                              }}
+                            >
                               {Icon && <Icon className="w-4 h-4" />}
                               <span className="font-medium">{appointment.patientName}</span>
-                            </div>
+                            </button>
                             <div className="flex items-center gap-2">
                               <Badge variant="outline" className="text-xs">
                                 {getTypeLabel(appointment.appointmentType)}
@@ -435,6 +477,15 @@ export function DailyScheduleView({ patients }: DailyScheduleViewProps) {
                                 >
                                   <UserCheck className="w-3 h-3 mr-1" />
                                   Check In
+                                </Button>
+                              )}
+                              {canStartEncounter(appointment.status) && (
+                                <Button
+                                  size="sm"
+                                  onClick={() => void startEncounter(appointment)}
+                                >
+                                  <Stethoscope className="w-3 h-3 mr-1" />
+                                  Start Encounter
                                 </Button>
                               )}
                               {getNextStatus(appointment.status) && appointment.status !== 'scheduled' && appointment.status !== 'confirmed' && (
@@ -484,9 +535,13 @@ export function DailyScheduleView({ patients }: DailyScheduleViewProps) {
 
       <BookAppointmentDialog
         open={bookDialogOpen}
-        onOpenChange={setBookDialogOpen}
+        onOpenChange={(next) => {
+          setBookDialogOpen(next);
+          if (!next) setSelectedAppointmentForManage(null);
+        }}
         patients={patients}
         selectedDate={selectedDate}
+        appointment={selectedAppointmentForManage}
         onBooked={() => void fetchAppointments()}
       />
     </div>

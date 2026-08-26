@@ -52,6 +52,54 @@ export const FUNCTIONS: Record<string, RpcSpec> = {
     params: ['p_name', 'p_country', 'p_subdivision', 'p_address', 'p_phone', 'p_email', 'p_npi'],
     required: ['p_name'],
   },
+  add_note_addendum: {
+    params: ['p_note_id', 'p_body', 'p_reason'],
+    required: ['p_note_id', 'p_body', 'p_reason'],
+  },
+  cosign_note: {
+    params: ['p_note_id', 'p_cosigner_id'],
+    required: ['p_note_id'],
+  },
+  archive_patients: {
+    params: ['p_ids', 'p_reason', 'p_idempotency_key'],
+    required: ['p_ids', 'p_reason'],
+  },
+  reactivate_patient: {
+    params: ['p_id'],
+    required: ['p_id'],
+  },
+  set_patient_legal_hold: {
+    params: ['p_id', 'p_held', 'p_retention_until'],
+    required: ['p_id', 'p_held'],
+  },
+  merge_patients: {
+    params: ['p_keep', 'p_duplicate', 'p_idempotency_key'],
+    required: ['p_keep', 'p_duplicate'],
+  },
+  post_era_batch: {
+    params: ['p_payload', 'p_idempotency_key'],
+    required: ['p_payload'],
+  },
+  create_prescription_with_override: {
+    params: ['p_prescription', 'p_allergy_alert', 'p_fires', 'p_idempotency_key'],
+    required: ['p_prescription'],
+  },
+  submit_intake: {
+    params: ['p_form_id', 'p_patient_id', 'p_responses', 'p_appointment_id', 'p_idempotency_key'],
+    required: ['p_form_id', 'p_patient_id', 'p_responses'],
+  },
+  acknowledge_referral_report: {
+    params: ['p_referral_id', 'p_idempotency_key'],
+    required: ['p_referral_id'],
+  },
+  record_emr_export_attempt: {
+    params: ['p_note_id', 'p_destination', 'p_method', 'p_document_hash', 'p_failure_code'],
+    required: ['p_note_id', 'p_destination', 'p_method'],
+  },
+  confirm_emr_export: {
+    params: ['p_note_id', 'p_destination', 'p_method', 'p_document_hash'],
+    required: ['p_note_id'],
+  },
 };
 
 export function rpcRoutes(app: Express): void {

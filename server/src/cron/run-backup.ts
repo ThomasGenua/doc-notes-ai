@@ -70,6 +70,7 @@ export async function runBackup(): Promise<JobResult> {
       file,
       encrypted: Boolean(process.env.BACKUP_AGE_RECIPIENT),
       off_machine: Boolean(process.env.BACKUP_S3_DEST),
+      object_lock_required: process.env.BACKUP_REQUIRE_OBJECT_LOCK === 'true',
     },
   };
 }
