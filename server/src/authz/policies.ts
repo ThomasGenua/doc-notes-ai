@@ -80,13 +80,46 @@ const POLICIES: Record<string, TablePolicy> = {
     select: or(ownedByPhysician, isOwnPatientSelf),
     insert: ownedByPhysician,
     update: ownedByPhysician,
-    delete: ownedByPhysician,
+    // Archive via RPC. A DELETE here would still be refused by the
+    // retention trigger; denying it in the registry means the API 403s
+    // before the trigger has to.
+    delete: denyAll,
   },
   patient_notes: {
     select: ownedByPhysician,
     insert: ownedByPhysician,
     update: ownedByPhysician,
+    // Unsigned drafts may be deleted. Signed notes are refused by trigger.
     delete: ownedByPhysician,
+  },
+  note_addenda: {
+    select: viaJoin('patient_notes', 'note_id'),
+    insert: ownedByPhysician,
+  },
+  note_revisions: {
+    select: or(ownedByPhysician, viaJoin('patient_notes', 'note_id')),
+    insert: ownedByPhysician,
+  },
+  note_cosignatures: {
+    select: or(ownedByPhysician, ownedByColumn('attested_by'), viaJoin('patient_notes', 'note_id')),
+    insert: ownedByColumn('attested_by'),
+  },
+  // Approval is not proof the note reached the clinic EMR. The certified EMR
+  // remains the system of record; these rows only track the handoff.
+  emr_handoffs: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+  },
+  emr_handoff_events: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    // Append-only, matching the SQL policies.
+  },
+  interop_messages: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
   },
   prescriptions: {
     select: or(ownedByPhysician, isOwnPortalRecord),
@@ -135,6 +168,11 @@ const POLICIES: Record<string, TablePolicy> = {
     insert: or(ownedByPhysician, isOwnPortalRecord),
     update: ownedByPhysician,
     delete: ownedByPhysician,
+  },
+  appointment_events: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    // No update or delete: history is append-only, matching the SQL policies.
   },
 
   // --- Screenings -----------------------------------------------------------

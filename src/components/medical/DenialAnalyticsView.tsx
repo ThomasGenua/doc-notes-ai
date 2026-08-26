@@ -269,7 +269,7 @@ export function DenialAnalyticsView() {
       } else {
         throw new Error('No draft returned');
       }
-    } catch (e: any) {
+    } catch (e) {
       toast({ title: 'Draft failed', description: e?.message || 'Try again', variant: 'destructive' });
     } finally {
       setIsDrafting(false);

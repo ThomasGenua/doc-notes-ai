@@ -45,7 +45,7 @@ COPY --from=build /app/scripts ./scripts
 COPY --from=build /app/supabase ./supabase
 COPY server/scripts/docker-migrate.sh ./scripts/docker-migrate.sh
 
-RUN chmod +x ./scripts/backup.sh ./scripts/restore.sh ./scripts/docker-migrate.sh \
+RUN chmod +x ./scripts/backup.sh ./scripts/restore.sh ./scripts/restore-drill.sh ./scripts/docker-migrate.sh \
  && mkdir -p /var/backups/gptdoc \
  && chown node:node /var/backups/gptdoc
 

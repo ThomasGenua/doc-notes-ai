@@ -125,11 +125,11 @@ export function FHIRSubscriptionsView() {
       });
       httpStatus = res.status;
       if (!res.ok) status = "failed";
-    } catch (e: any) {
+    } catch (e) {
       status = "failed";
       errorMessage = e?.message || "Network error (CORS or unreachable)";
     }
-    await supabase.from("fhir_subscription_deliveries").insert({
+    const { error: deliveryError } = await supabase.from("fhir_subscription_deliveries").insert({
       subscription_id: s.id,
       physician_id: user.id,
       resource_type: s.resource_type,
@@ -137,12 +137,21 @@ export function FHIRSubscriptionsView() {
       status, http_status: httpStatus, error_message: errorMessage,
       payload_summary: `event ${s.fire_count + 1} → ${s.resource_type}/${fakeResourceId}`,
     });
-    await supabase.from("fhir_subscriptions")
+    if (deliveryError) {
+      toast.error("Could not record this delivery", { description: deliveryError.message });
+      setFiring(null);
+      return;
+    }
+    const { error: fireError } = await supabase.from("fhir_subscriptions")
       .update({ fire_count: s.fire_count + 1, last_fired_at: new Date().toISOString() })
       .eq("id", s.id);
-    toast[status === "delivered" ? "success" : "error"](
-      status === "delivered" ? "Notification delivered" : `Delivery failed: ${errorMessage || httpStatus}`
-    );
+    if (fireError) {
+      toast.error("Delivery recorded, but the fire count did not save", { description: fireError.message });
+    } else {
+      toast[status === "delivered" ? "success" : "error"](
+        status === "delivered" ? "Notification delivered" : `Delivery failed: ${errorMessage || httpStatus}`
+      );
+    }
     setFiring(null);
     loadSubs();
     loadDeliveries();

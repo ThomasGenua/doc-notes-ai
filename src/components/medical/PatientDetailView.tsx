@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { ArrowLeft, Save, Trash2, User, AlertTriangle, Pill, History, Clock, FileDown, Bell, Brain, MessageSquare, CreditCard, Sparkles, Archive, BookOpen } from 'lucide-react';
+import { ArrowLeft, Save, User, AlertTriangle, Pill, History, Clock, FileDown, Bell, Brain, MessageSquare, CreditCard, Sparkles, Archive, BookOpen, RotateCcw, Shield } from 'lucide-react';
 import { buildPatientAccessBundle, downloadAccessBundle } from '@/utils/patientAccessExport';
 import { PreChartBriefDialog } from './PreChartBriefDialog';
 import { Button } from '@/components/ui/button';
@@ -23,6 +23,16 @@ import { PatientInsuranceView } from './PatientInsuranceView';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { generatePatientSummaryPdf } from '@/utils/pdfGenerator';
 import { PatientAiConsent } from './PatientAiConsent';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 interface PatientDetailViewProps {
   patient: Patient | null;
@@ -51,6 +61,15 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
     emergencyContactPhone: '',
     photoUrl: '',
   });
+  const [showArchiveDialog, setShowArchiveDialog] = useState(false);
+  const [archiveReason, setArchiveReason] = useState('Chart no longer active');
+  const [retentionUntil, setRetentionUntil] = useState(
+    patient?.retentionUntil ? patient.retentionUntil.toISOString().split('T')[0] : '',
+  );
+
+  useEffect(() => {
+    setRetentionUntil(patient?.retentionUntil ? patient.retentionUntil.toISOString().split('T')[0] : '');
+  }, [patient?.id, patient?.retentionUntil]);
 
   useEffect(() => {
     if (patient) {
@@ -151,21 +170,61 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
     onBack();
   };
 
-  const handleDelete = async () => {
+  const handleArchive = async () => {
     if (!patient) return;
-    const { error } = await supabase.from('patients').delete().eq('id', patient.id);
+    if (patient.legalHold) {
+      toast({ title: 'Legal hold', description: 'Release the hold before archiving.', variant: 'destructive' });
+      return;
+    }
+    if (archiveReason.trim().length < 3) {
+      toast({ title: 'Reason required', description: 'Give a reason of at least three characters.', variant: 'destructive' });
+      return;
+    }
+    const { error } = await supabase.rpc('archive_patients', {
+      p_ids: [patient.id],
+      p_reason: archiveReason.trim(),
+      p_idempotency_key: crypto.randomUUID(),
+    });
     if (error) {
-      toast({ title: 'Error', description: 'Failed to delete patient.', variant: 'destructive' });
+      toast({ title: 'Could not archive this patient', description: error.message, variant: 'destructive' });
       return;
     }
     await logAction({
-      action: 'delete',
+      action: 'update',
       tableName: 'patients',
       recordId: patient.id,
       patientId: patient.id,
       patientName: `${patient.firstName} ${patient.lastName}`,
+      newValues: { archived: true, reason: archiveReason.trim() },
     });
-    toast({ title: 'Patient Deleted', description: 'Patient record removed.' });
+    toast({ title: 'Patient archived', description: 'The chart is inactive. Clinical history is still here.' });
+    setShowArchiveDialog(false);
+    onBack();
+  };
+
+  const handleReactivate = async () => {
+    if (!patient) return;
+    const { error } = await supabase.rpc('reactivate_patient', { p_id: patient.id });
+    if (error) {
+      toast({ title: 'Could not reactivate', description: error.message, variant: 'destructive' });
+      return;
+    }
+    toast({ title: 'Patient reactivated' });
+    onBack();
+  };
+
+  const handleLegalHold = async (held: boolean) => {
+    if (!patient) return;
+    const { error } = await supabase.rpc('set_patient_legal_hold', {
+      p_id: patient.id,
+      p_held: held,
+      p_retention_until: retentionUntil || null,
+    });
+    if (error) {
+      toast({ title: 'Could not update legal hold', description: error.message, variant: 'destructive' });
+      return;
+    }
+    toast({ title: held ? 'Legal hold on' : 'Legal hold off' });
     onBack();
   };
 
@@ -328,9 +387,22 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
                 <Archive className="w-4 h-4 mr-2" />
                 Export Full Record
               </Button>
-              <Button variant="ghost" size="icon" onClick={handleDelete} className="text-destructive hover:text-destructive">
-                <Trash2 className="w-5 h-5" />
-              </Button>
+              {patient.archivedAt ? (
+                <Button variant="outline" onClick={handleReactivate}>
+                  <RotateCcw className="w-4 h-4 mr-2" />
+                  Reactivate
+                </Button>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setShowArchiveDialog(true)}
+                  className="text-destructive hover:text-destructive"
+                  title="Archive patient"
+                >
+                  <Archive className="w-5 h-5" />
+                </Button>
+              )}
             </>
           )}
           <Button variant="medical" onClick={handleSave}>
@@ -339,6 +411,18 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
           </Button>
         </div>
       </div>
+
+      {!isNew && patient?.archivedAt && (
+        <div className="mx-6 mt-4 rounded-lg border border-border bg-muted/40 p-3 text-sm">
+          This chart is archived{patient.archiveReason ? ` (${patient.archiveReason})` : ''}.
+          Clinical history is still here. Reactivate to put them back on the active list.
+        </div>
+      )}
+      {!isNew && patient?.legalHold && (
+        <div className="mx-6 mt-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm">
+          Legal hold is on. This chart cannot be archived until the hold is released.
+        </div>
+      )}
 
       {/* Tabs for Details / Timeline */}
       <div className="flex-1 overflow-y-auto p-6 scrollbar-thin">
@@ -381,6 +465,28 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
             </TabsList>
 
             <TabsContent value="details" className="space-y-6">
+              {!isNew && patient && (
+                <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
+                  <div className="flex items-center gap-3">
+                    <Shield className="w-5 h-5 text-muted-foreground" />
+                    <h2 className="font-medium text-foreground">Retention and legal hold</h2>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="retention-until">Retain until</Label>
+                    <Input
+                      id="retention-until"
+                      type="date"
+                      value={retentionUntil}
+                      onChange={(e) => setRetentionUntil(e.target.value)}
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <Button variant="outline" onClick={() => handleLegalHold(!patient.legalHold)}>
+                      {patient.legalHold ? 'Release legal hold' : 'Place legal hold'}
+                    </Button>
+                  </div>
+                </div>
+              )}
               {/* Basic Info */}
               <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
                 <div className="flex items-center gap-3 mb-2">
@@ -551,6 +657,30 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
           patientName={patient ? `${patient.firstName} ${patient.lastName}` : undefined}
         />
       )}
+      <AlertDialog open={showArchiveDialog} onOpenChange={setShowArchiveDialog}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Archive this patient?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The chart becomes inactive. Notes, prescriptions, and visits stay on the record.
+              This is not a deletion.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="patient-archive-reason">Reason</Label>
+            <Input
+              id="patient-archive-reason"
+              value={archiveReason}
+              onChange={(e) => setArchiveReason(e.target.value)}
+              placeholder="Why this chart is inactive"
+            />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleArchive}>Archive</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

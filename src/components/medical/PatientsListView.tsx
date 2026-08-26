@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Search, Plus, User, Phone, Calendar, Filter, X, Download, Star, Trash2, Upload, Merge } from 'lucide-react';
+import { Search, Plus, User, Phone, Calendar, Filter, X, Download, Star, Archive, Upload, Merge, RotateCcw } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -91,6 +91,8 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showImportDialog, setShowImportDialog] = useState(false);
   const [showMergeDialog, setShowMergeDialog] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const [archiveReason, setArchiveReason] = useState('Chart no longer active');
 
   useEffect(() => {
     if (isDemoMode) {
@@ -102,7 +104,7 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
       fetchPatients();
       fetchPinnedPatients();
     }
-  }, [user, isDemoMode]);
+  }, [user, isDemoMode, showArchived]);
 
   const fetchPinnedPatients = async () => {
     if (!user) return;
@@ -184,26 +186,55 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
     }
   };
 
-  const handleBatchDelete = async () => {
-    await Promise.all(
-      Array.from(selectedIds).map(id =>
-        supabase.from('patients').delete().eq('id', id)
-      )
+  const handleBatchArchive = async () => {
+    if (archiveReason.trim().length < 3) {
+      toast.error('Give a reason of at least three characters');
+      return;
+    }
+    const { data, error } = await supabase.rpc('archive_patients', {
+      p_ids: Array.from(selectedIds),
+      p_reason: archiveReason.trim(),
+      p_idempotency_key: crypto.randomUUID(),
+    });
+    if (error) {
+      toast.error('Could not archive these patients', { description: error.message });
+      return;
+    }
+    const result = data as { archived?: string[]; legal_hold?: string[] } | null;
+    const held = result?.legal_hold?.length ?? 0;
+    const archived = result?.archived?.length ?? selectedIds.size;
+    toast.success(
+      held > 0
+        ? `Archived ${archived} patient(s). ${held} on legal hold were left active.`
+        : `${archived} patient(s) archived. Charts are inactive, not deleted.`,
     );
-    toast.success(`${selectedIds.size} patient(s) deleted`);
     setSelectedIds(new Set());
     setShowDeleteDialog(false);
+    fetchPatients();
+  };
+
+  const handleReactivate = async (patientId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const { error } = await supabase.rpc('reactivate_patient', { p_id: patientId });
+    if (error) {
+      toast.error('Could not reactivate this patient', { description: error.message });
+      return;
+    }
+    toast.success('Patient reactivated');
     fetchPatients();
   };
 
   const fetchPatients = async () => {
     if (!user) return;
     
-    const { data, error } = await supabase
+    let q = supabase
       .from('patients')
       .select('*')
       .eq('physician_id', user.id)
       .order('last_name', { ascending: true });
+    if (!showArchived) q = q.is('archived_at', null);
+
+    const { data, error } = await q;
 
     if (error) {
       console.error('Error fetching patients:', error);
@@ -224,6 +255,10 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
         emergencyContactPhone: p.emergency_contact_phone || undefined,
         createdAt: new Date(p.created_at),
         updatedAt: new Date(p.updated_at),
+        archivedAt: p.archived_at ? new Date(p.archived_at) : undefined,
+        archiveReason: p.archive_reason || undefined,
+        legalHold: Boolean(p.legal_hold),
+        retentionUntil: p.retention_until ? new Date(p.retention_until) : undefined,
       })) || []);
     }
     setLoading(false);
@@ -281,10 +316,17 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
           <div className="flex flex-wrap gap-2">
             {selectedIds.size > 0 && (
               <Button variant="destructive" size="sm" onClick={() => setShowDeleteDialog(true)}>
-                <Trash2 className="w-4 h-4 mr-2" />
-                Delete ({selectedIds.size})
+                <Archive className="w-4 h-4 mr-2" />
+                Archive ({selectedIds.size})
               </Button>
             )}
+            <Button
+              variant={showArchived ? 'secondary' : 'outline'}
+              size="sm"
+              onClick={() => setShowArchived((v) => !v)}
+            >
+              {showArchived ? 'Showing archived' : 'Show archived'}
+            </Button>
             <Button variant="outline" size="sm" onClick={() => setShowMergeDialog(true)}>
               <Merge className="w-4 h-4 mr-2" />
               Merge
@@ -423,6 +465,17 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
                 >
                   <Star className={`w-4 h-4 ${pinnedPatientIds.has(patient.id) ? 'fill-primary text-primary' : 'text-muted-foreground'}`} />
                 </button>
+                {patient.archivedAt && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="absolute top-2 right-10"
+                    onClick={(e) => handleReactivate(patient.id, e)}
+                  >
+                    <RotateCcw className="w-3 h-3 mr-1" />
+                    Reactivate
+                  </Button>
+                )}
                 <div className="w-12 h-12 rounded-xl bg-accent flex items-center justify-center flex-shrink-0">
                   <User className="w-6 h-6 text-accent-foreground" />
                 </div>
@@ -430,6 +483,12 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
                   <h3 className="font-medium text-foreground truncate">
                     {pinnedPatientIds.has(patient.id) && <Star className="w-3 h-3 inline mr-1 fill-primary text-primary" />}
                     {patient.lastName}, {patient.firstName}
+                    {patient.archivedAt && (
+                      <Badge variant="outline" className="ml-2">Archived</Badge>
+                    )}
+                    {patient.legalHold && (
+                      <Badge variant="destructive" className="ml-2">Legal hold</Badge>
+                    )}
                   </h3>
                   <div className="flex items-center gap-4 mt-1 text-sm text-muted-foreground">
                     {patient.dateOfBirth && (
@@ -472,15 +531,25 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete {selectedIds.size} patient(s)?</AlertDialogTitle>
+            <AlertDialogTitle>Archive {selectedIds.size} patient(s)?</AlertDialogTitle>
             <AlertDialogDescription>
-              This action cannot be undone. This will permanently delete the selected patients and all their associated records.
+              Charts become inactive. Notes, prescriptions, and visits stay on the record.
+              Patients on legal hold are skipped. This is not a deletion.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <div className="space-y-2 px-6">
+            <label className="text-sm text-muted-foreground" htmlFor="archive-reason">Reason</label>
+            <Input
+              id="archive-reason"
+              value={archiveReason}
+              onChange={(e) => setArchiveReason(e.target.value)}
+              placeholder="Why these charts are inactive"
+            />
+          </div>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleBatchDelete} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-              Delete
+            <AlertDialogAction onClick={handleBatchArchive}>
+              Archive
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

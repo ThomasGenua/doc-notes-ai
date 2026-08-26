@@ -1,8 +1,11 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { adminPool } from '../db.js';
+import { config } from '../config.js';
 import { purgeEncounterAudio } from './purge-encounter-audio.js';
 import { schedulerStatus } from './scheduler.js';
+import { dataBoundaryRefusal } from '../ai/boundary.js';
+import { consentKindForCurrentGateway } from '../ai/consent.js';
 
 const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
 
@@ -29,6 +32,8 @@ const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1
  */
 export function cronRoutes(app: Express): void {
   app.post('/cron/briefs', requireCronSecret, async (req, res) => {
+    const boundary = dataBoundaryRefusal();
+    if (boundary) return res.status(503).json({ error: boundary });
     const apiKey = process.env.AI_GATEWAY_API_KEY;
     if (!apiKey) return res.status(503).json({ error: 'AI service is not configured' });
 
@@ -45,8 +50,15 @@ export function cronRoutes(app: Express): void {
            FROM public.appointments
           WHERE scheduled_at >= $1 AND scheduled_at <= $2
             AND status IN ('scheduled', 'confirmed')
+            AND (
+              SELECT e.action = 'granted' AND e.consent_kind = $3
+                FROM public.patient_ai_consent_events e
+               WHERE e.patient_id = appointments.patient_id
+               ORDER BY e.occurred_at DESC, e.created_at DESC, e.id DESC
+               LIMIT 1
+            ) = true
           LIMIT 50`,
-        [now.toISOString(), horizon.toISOString()],
+        [now.toISOString(), horizon.toISOString(), consentKindForCurrentGateway()],
       );
 
       const ids = upcoming.map((a) => a.id);
@@ -174,6 +186,8 @@ export function cronRoutes(app: Express): void {
   });
 
   app.post('/cron/triage', requireCronSecret, async (req, res) => {
+    const boundary = dataBoundaryRefusal();
+    if (boundary) return res.status(503).json({ error: boundary });
     const apiKey = process.env.AI_GATEWAY_API_KEY;
     if (!apiKey) return res.status(503).json({ error: 'AI service is not configured' });
 
@@ -185,7 +199,15 @@ export function cronRoutes(app: Express): void {
       const { rows: messages } = await client.query(
         `SELECT id, subject, content, physician_id, patient_id FROM public.portal_messages
           WHERE sender_type = 'patient' AND triaged_at IS NULL
+            AND (
+              SELECT e.action = 'granted' AND e.consent_kind = $1
+                FROM public.patient_ai_consent_events e
+               WHERE e.patient_id = portal_messages.patient_id
+               ORDER BY e.occurred_at DESC, e.created_at DESC, e.id DESC
+               LIMIT 1
+            ) = true
           ORDER BY created_at ASC LIMIT 25`,
+        [consentKindForCurrentGateway()],
       );
 
       for (const m of messages) {
@@ -298,6 +320,49 @@ export function cronRoutes(app: Express): void {
     } catch (err) {
       req.log.error({ err }, 'cron-status failed');
       res.status(500).json({ error: 'Could not read job status' });
+    }
+  });
+
+  // One redacted operational summary for the external monitor. It exposes
+  // counts and sizes, never email addresses, IP addresses or chart content.
+  app.get('/ops/status', requireCronSecret, async (req, res) => {
+    try {
+      const [database, login, jobs] = await Promise.all([
+        adminPool.query<{ bytes: string }>(
+          `SELECT pg_database_size(current_database())::text AS bytes`,
+        ),
+        adminPool.query<{ failures: string; max_by_address: string }>(
+          `WITH failures AS (
+             SELECT ip_address, count(*)::int AS n
+               FROM public.login_attempts
+              WHERE succeeded = false
+                AND created_at >= now() - interval '15 minutes'
+              GROUP BY ip_address
+           )
+           SELECT COALESCE(sum(n), 0)::text AS failures,
+                  COALESCE(max(n), 0)::text AS max_by_address
+             FROM failures`,
+        ),
+        schedulerStatus(),
+      ]);
+
+      const failures = Number(login.rows[0]?.failures ?? 0);
+      const maxByAddress = Number(login.rows[0]?.max_by_address ?? 0);
+      const overdue = jobs.filter((job) => job.overdue).map((job) => job.job);
+      const loginWarning = maxByAddress >= Math.ceil(config.LOGIN_IP_FAILURE_THRESHOLD * 0.8);
+      const degraded = overdue.length > 0 || loginWarning;
+
+      return void res.status(degraded ? 503 : 200).json({
+        status: degraded ? 'degraded' : 'ok',
+        databaseBytes: Number(database.rows[0]?.bytes ?? 0),
+        failedLogins15m: failures,
+        maxFailedLoginsByAddress15m: maxByAddress,
+        failedLoginWarning: loginWarning,
+        overdueJobs: overdue,
+      });
+    } catch (err) {
+      req.log.error({ err }, 'ops-status failed');
+      return void res.status(500).json({ error: 'Could not read operational status' });
     }
   });
 }

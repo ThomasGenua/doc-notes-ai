@@ -1,6 +1,8 @@
 import type { Express } from 'express';
 import { authenticate } from '../middleware.js';
 import { withActor } from '../db.js';
+import { dataBoundaryRefusal } from '../ai/boundary.js';
+import { consentKindForCurrentGateway } from '../ai/consent.js';
 
 const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
 
@@ -43,6 +45,9 @@ export function preChartBriefRoutes(app: Express): void {
         }
       }
 
+      const boundary = dataBoundaryRefusal();
+      if (boundary) return { kind: 'boundary_refused' as const, error: boundary };
+
       // Ownership check happens as part of the SELECT scope (physician_id is
       // implicitly the caller's, since RLS/authz already restrict what this
       // actor's transaction can see) rather than a separate query — matches
@@ -53,6 +58,22 @@ export function preChartBriefRoutes(app: Express): void {
       );
       if (!appt.rows[0]) return { kind: 'not_found' as const };
       const patientId = appt.rows[0].patient_id;
+
+      const consent = await tx.query<{ action: string; consent_kind: string | null }>(
+        `SELECT action, consent_kind
+           FROM public.patient_ai_consent_events
+          WHERE patient_id = $1
+          ORDER BY occurred_at DESC, created_at DESC, id DESC
+          LIMIT 1`,
+        [patientId],
+      );
+      const latest = consent.rows[0];
+      if (
+        latest?.action !== 'granted'
+        || latest.consent_kind !== consentKindForCurrentGateway()
+      ) {
+        return { kind: 'no_consent' as const };
+      }
 
       const [patient, problems, meds, labs, vitals, notes] = await Promise.all([
         tx.query(
@@ -131,6 +152,14 @@ export function preChartBriefRoutes(app: Express): void {
     }
     if (prepared.kind === 'not_found') {
       return res.status(404).json({ error: 'Appointment not found' });
+    }
+    if (prepared.kind === 'boundary_refused') {
+      return res.status(503).json({ error: prepared.error });
+    }
+    if (prepared.kind === 'no_consent') {
+      return res.status(403).json({
+        error: 'Current patient consent is required before AI pre-chart processing.',
+      });
     }
     if (prepared.kind === 'audit_failed') {
       return res.status(500).json({ error: 'Unable to record disclosure; request refused' });

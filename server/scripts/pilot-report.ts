@@ -39,7 +39,7 @@ if (!url) {
   console.error('pilot-report: DATABASE_ADMIN_URL is required (aggregation is the operator\'s job)');
   process.exit(2);
 }
-const TZ = process.env.PILOT_TZ ?? 'America/Toronto';
+import { PILOT_ACCEPTANCE } from '../../src/lib/pilotAcceptance.ts';
 
 const client = new pg.Client({ connectionString: url });
 await client.connect();
@@ -124,6 +124,12 @@ const { rows } = await client.query<WeekRow>(
   [TZ],
 );
 
+const { rows: handoffRows } = await client.query<{ opened: string; confirmed: string }>(
+  `SELECT count(*)::text AS opened,
+          count(*) FILTER (WHERE status = 'export_confirmed')::text AS confirmed
+     FROM public.emr_handoffs`,
+);
+
 await client.end();
 
 if (rows.length === 0) {
@@ -134,14 +140,66 @@ if (rows.length === 0) {
 const pct = (n: string | null, d: string | null) =>
   d && Number(d) > 0 ? `${Math.round((Number(n ?? 0) / Number(d)) * 100)}%` : '—';
 
-console.log(`Pilot metrics by ISO week (clinic timezone ${TZ})\n`);
+const gate = (ok: boolean | null) => (ok === null ? '' : ok ? '  PASS' : '  FAIL');
+
+console.log(`Pilot metrics by ISO week (clinic timezone ${TZ})`);
+console.log(
+  `Acceptance bar: median ≤ ${PILOT_ACCEPTANCE.documentationTimeMedianMinutes} min, ` +
+    `p90 ≤ ${PILOT_ACCEPTANCE.documentationTimeP90Minutes} min, ` +
+    `explicit corrections ≤ ${Math.round(PILOT_ACCEPTANCE.criticalCorrectionRateMax * 100)}%, ` +
+    `AI acceptance ≥ ${Math.round(PILOT_ACCEPTANCE.aiAcceptanceMeanMin * 100)}%, ` +
+    `session failures ≤ ${Math.round(PILOT_ACCEPTANCE.sessionFailureRateMax * 100)}%, ` +
+    `clinician retention ≥ ${Math.round(PILOT_ACCEPTANCE.clinicianRetentionMin * 100)}%, ` +
+    `EMR export confirmed ≥ ${Math.round(PILOT_ACCEPTANCE.exportConfirmedRateMin * 100)}%.\n`,
+);
+
 for (const r of rows) {
+  const median = r.median_minutes === null ? null : Number(r.median_minutes);
+  const p90 = r.p90_minutes === null ? null : Number(r.p90_minutes);
+  const correctionRate =
+    Number(r.drafted) > 0 ? Number(r.rejected) / Number(r.drafted) : null;
+  const acceptance =
+    r.mean_acceptance === null ? null : Number(r.mean_acceptance) / 100;
+  const failRate =
+    Number(r.recordings) > 0 ? Number(r.failures) / Number(r.recordings) : null;
+  const retention =
+    Number(r.prior_active) > 0 ? Number(r.retained_clinicians) / Number(r.prior_active) : null;
+
   console.log(`${r.week}`);
-  console.log(`  time to note        median ${r.median_minutes ?? '—'} min, p90 ${r.p90_minutes ?? '—'} min over ${r.sessions_attached} attached session(s)`);
+  console.log(
+    `  time to note        median ${r.median_minutes ?? '—'} min, p90 ${r.p90_minutes ?? '—'} min over ${r.sessions_attached} attached session(s)` +
+      gate(
+        median === null || p90 === null
+          ? null
+          : median <= PILOT_ACCEPTANCE.documentationTimeMedianMinutes &&
+            p90 <= PILOT_ACCEPTANCE.documentationTimeP90Minutes,
+      ),
+  );
   console.log(`  same-day closure    ${pct(r.same_day_closed, r.notes_attached)} of ${r.notes_attached} note(s) attached`);
-  console.log(`  AI acceptance       mean ${r.mean_acceptance ?? '—'}%, median ${r.median_acceptance ?? '—'}% over ${r.approvals} approval(s)`);
-  console.log(`  rejections          ${r.rejected} of ${r.drafted} drafted (explicit rejections only)`);
-  console.log(`  failed sessions     ${r.failures} failure(s) over ${r.recordings} recording(s) started (${pct(r.failures, r.recordings)})`);
-  console.log(`  active clinicians   ${r.active_clinicians}; week-over-week retention ${pct(r.retained_clinicians, r.prior_active)} of ${r.prior_active ?? 0}`);
+  console.log(
+    `  AI acceptance       mean ${r.mean_acceptance ?? '—'}%, median ${r.median_acceptance ?? '—'}% over ${r.approvals} approval(s)` +
+      gate(acceptance === null ? null : acceptance >= PILOT_ACCEPTANCE.aiAcceptanceMeanMin),
+  );
+  console.log(
+    `  rejections          ${r.rejected} of ${r.drafted} drafted (explicit rejections only)` +
+      gate(correctionRate === null ? null : correctionRate <= PILOT_ACCEPTANCE.criticalCorrectionRateMax),
+  );
+  console.log(
+    `  failed sessions     ${r.failures} failure(s) over ${r.recordings} recording(s) started (${pct(r.failures, r.recordings)})` +
+      gate(failRate === null ? null : failRate <= PILOT_ACCEPTANCE.sessionFailureRateMax),
+  );
+  console.log(
+    `  active clinicians   ${r.active_clinicians}; week-over-week retention ${pct(r.retained_clinicians, r.prior_active)} of ${r.prior_active ?? 0}` +
+      gate(retention === null ? null : retention >= PILOT_ACCEPTANCE.clinicianRetentionMin),
+  );
   console.log('');
 }
+
+const opened = Number(handoffRows[0]?.opened ?? 0);
+const confirmed = Number(handoffRows[0]?.confirmed ?? 0);
+const exportRate = opened > 0 ? confirmed / opened : null;
+console.log(
+  `EMR handoff (all-time)  ${confirmed} of ${opened} approved notes confirmed in the clinic EMR (${pct(handoffRows[0]?.confirmed ?? '0', handoffRows[0]?.opened ?? '0')})` +
+    gate(exportRate === null ? null : exportRate >= PILOT_ACCEPTANCE.exportConfirmedRateMin),
+);
+console.log('The certified EMR remains the system of record; this is handoff completion, not EMR acceptance.');

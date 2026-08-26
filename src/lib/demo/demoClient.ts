@@ -171,6 +171,12 @@ export function createDemoClient<T extends object>(real: T): T {
   return new Proxy(real, {
     get(target, prop, receiver) {
       if (prop === 'from') return demoFrom;
+      if (prop === 'rpc' || prop === 'sendLabOrder') {
+        return async () => {
+          notifyBlockedWrite();
+          return { data: null, error: { message: DEMO_WRITE_MESSAGE, code: 'demo_mode' } };
+        };
+      }
       if (prop === 'functions') {
         return {
           invoke: async (name: string, _opts?: unknown) => {

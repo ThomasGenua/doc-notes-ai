@@ -39,8 +39,24 @@ fi
 # failure — the whole point of encrypting the dump is defeated by leaving a
 # decrypted copy behind on the restore host.
 DECRYPTED=""
-cleanup() { [[ -n "$DECRYPTED" ]] && rm -f "$DECRYPTED"; }
+LIST=""
+cleanup() {
+  if [[ -n "$DECRYPTED" ]]; then rm -f "$DECRYPTED"; fi
+  if [[ -n "$LIST" ]]; then rm -f "$LIST"; fi
+  return 0
+}
 trap cleanup EXIT
+
+if [[ ! "$TARGET" =~ ^[a-zA-Z][a-zA-Z0-9_]*$ ]]; then
+  echo "restore: target database name must contain only letters, numbers and underscores" >&2
+  exit 1
+fi
+case "$TARGET" in
+  postgres|template0|template1|gptdoc|gptdoc_standalone)
+    echo "restore: refusing protected target database $TARGET" >&2
+    exit 1
+    ;;
+esac
 
 if [[ "$DUMP" == *.age ]]; then
   if [[ -z "${BACKUP_AGE_IDENTITY:-}" ]]; then
@@ -126,7 +142,6 @@ TARGET_URL="${url_base%/*}/$TARGET$url_query"
 # the two migrations that would have are skipped, and scheduling runs against
 # the server's /cron routes. Nothing in the restored database references it.
 LIST="$(mktemp)"
-trap 'rm -f "$LIST"' EXIT
 # Newer dumps exclude the cron schema at source (see backup.sh); this filter
 # is what makes an older dump, taken before that, still restorable.
 pg_restore --list "$DUMP" \

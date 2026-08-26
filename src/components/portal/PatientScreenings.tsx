@@ -165,7 +165,7 @@ export default function PatientScreenings({ patientId }: Props) {
       setAnswers({});
       setNotes("");
       fetchHistory();
-    } catch (e: any) {
+    } catch (e) {
       toast({ title: "Could not submit", description: e.message, variant: "destructive" });
     } finally {
       setSaving(false);

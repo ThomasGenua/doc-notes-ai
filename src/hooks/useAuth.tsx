@@ -131,16 +131,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 }
 
-export function useAuth() {
+/**
+ * The auth context, or undefined outside an AuthProvider.
+ *
+ * For the rare component that must tolerate rendering outside the provider
+ * (CountryAuthSync during HMR or provider reordering). Calling useAuth() in a
+ * try/catch instead violates the rules of hooks — the call becomes
+ * conditional — which is exactly the bug this hook exists to avoid.
+ */
+export function useOptionalAuth() {
   const context = useContext(AuthContext);
-  if (context === undefined) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
+  if (context === undefined) return undefined;
   // In demo mode, surface a synthetic user so views that gate fetches on
   // `if (user)` proceed and render empty states instead of looping skeletons.
   // Real Supabase queries return zero rows for the nil UUID, which is harmless.
   if (!context.user && isDemoModeActive()) {
     return { ...context, user: DEMO_USER as unknown as SessionUser };
+  }
+  return context;
+}
+
+export function useAuth() {
+  const context = useOptionalAuth();
+  if (context === undefined) {
+    throw new Error('useAuth must be used within an AuthProvider');
   }
   return context;
 }

@@ -87,9 +87,14 @@ vi.mock('@/lib/api/client', () => ({
       residesInCanada: false,
       acknowledged: true,
       defaultGateway: true,
+      consentKind: 'cross-border',
+      consentNotice:
+        "I have obtained the patient's consent to record this encounter and send the recording — the patient's voice and what was said — to an AI service that processes data outside Canada, for transcription and note drafting.",
+      consentNoticeVersion: '2026-08-24',
     },
     error: null,
   }),
+  recordPatientAiConsent: async () => ({ data: { id: 'consent-event' }, error: null }),
 }));
 
 const { VoiceNoteGenerator } = await import('./VoiceNoteGenerator');
@@ -360,17 +365,32 @@ describe('VoiceNoteGenerator — templates and language', () => {
       return { data: {}, error: null };
     });
 
-    const { rerender } = render(<VoiceNoteGenerator />);
+    const patient = {
+      id: 'pat-1',
+      firstName: 'Ada',
+      lastName: 'Okoye',
+      allergies: [] as string[],
+      medicalHistory: [] as string[],
+      currentMedications: [] as string[],
+      createdAt: new Date('2020-01-01'),
+      updatedAt: new Date('2020-01-01'),
+    };
+    const props = {
+      patients: [patient],
+      patientContext: { id: patient.id, name: 'Ada Okoye' },
+      appointmentId: 'appt-1',
+    };
+    const { rerender } = render(<VoiceNoteGenerator {...props} />);
     await waitFor(() => expect(templateFetches).toBe(1));
     await acceptConsent();
-    rerender(<VoiceNoteGenerator />);
+    rerender(<VoiceNoteGenerator {...props} />);
 
     await act(async () => {
       fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
         target: { value: 'patient reports two weeks of shoulder pain' },
       });
     });
-    rerender(<VoiceNoteGenerator />);
+    rerender(<VoiceNoteGenerator {...props} />);
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /generate .* note/i }));
@@ -404,6 +424,8 @@ describe('VoiceNoteGenerator — templates and language', () => {
       .filter((i) => i.table === 'pilot_metric_events')
       .map((i) => (i.row as { event: string }).event);
     expect(metricEvents).toEqual(['note_drafted', 'note_attached']);
+    expect(row.patient_id).toBe('pat-1');
+    expect(row.appointment_id).toBe('appt-1');
     expect(row.ai_draft).toBeTruthy();
     expect(row.sections.map((s: { heading: string }) => s.heading)).toEqual([
       'History', 'Impression', 'Management Plan',

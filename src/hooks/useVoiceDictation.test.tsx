@@ -133,13 +133,15 @@ afterEach(() => {
 describe('useVoiceDictation — authoritative: browser', () => {
   beforeEach(() => installSpeechRecognition());
 
-  const browser = () => useVoiceDictation({ authoritative: 'browser' });
+  // Named as a hook so the rules-of-hooks lint can see what it is: a hook
+  // wrapper for renderHook, not an event handler.
+  const useBrowserDictation = () => useVoiceDictation({ authoritative: 'browser' });
 
   it('does not open a capture graph when the caller does not want the audio', async () => {
     // Opening a second microphone stream and buffering audio for a form field
     // that offers no way to save a recording would be a regression.
     const getUserMedia = installAudio();
-    const { result } = renderHook(browser);
+    const { result } = renderHook(useBrowserDictation);
 
     await act(async () => { await result.current.startListening(); });
 
@@ -150,7 +152,7 @@ describe('useVoiceDictation — authoritative: browser', () => {
 
   it('puts recognition text straight into the transcript', async () => {
     installAudio();
-    const { result } = renderHook(browser);
+    const { result } = renderHook(useBrowserDictation);
     await act(async () => { await result.current.startListening(); });
 
     act(() => { recognition!.onresult?.(recognitionResult('blood pressure 140 over 90', true)); });

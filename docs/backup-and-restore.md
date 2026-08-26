@@ -223,11 +223,37 @@ the dump was encrypted and whether it reached an off-machine target. So a backup
 that has been running nightly and silently writing plaintext to the local disk
 shows up as `"encrypted": false` rather than as a green tick.
 
+The off-machine upload uses the server's AWS SDK rather than assuming an `aws`
+binary exists in the runtime image. It verifies the remote object size with
+`HeadObject`. With `BACKUP_REQUIRE_OBJECT_LOCK=true` (the production default),
+it also refuses success unless S3 reports object-lock retention/legal hold on
+the uploaded object. Configure default retention on the second-account bucket;
+the application does not choose the legal retention period.
+`BACKUP_S3_EXPECTED_BUCKET_OWNER` pins every upload and verification request to
+the twelve-digit id of that separate account, preventing a typo or DNS/config
+mistake from silently targeting a bucket with the same name elsewhere.
+
 Every job is listed there whether or not this process can run it. That is the
 point: **a job nothing has ever run reports as overdue, not as absent.** On a
-fresh deployment `restore-drill` is overdue from the first request (nothing
-here drops a database to verify a dump). `backup` runs itself; it reports
-overdue only if it has never succeeded.
+fresh deployment `restore-drill` is overdue from the first request. Run it on
+the separate recovery host that holds the age private key:
+
+```
+BACKUP_AGE_IDENTITY=/secure/off-host/age-key.txt \
+DATABASE_ADMIN_URL=postgres://gptdoc_admin:...@db/gptdoc \
+server/scripts/restore-drill.sh /secure/download/gptdoc-....dump.age
+```
+
+`server/scripts/s3-download.mjs` downloads from the bucket with the configured
+expected owner id and verifies S3's SHA-256 checksum before the drill sees the
+file.
+
+The script generates a protected scratch database name, calls `restore.sh`,
+checks structure/RLS/audit integrity, prints the restored row counts, proves the
+critical tables are readable, drops the scratch database, and records the
+success. It does not compare an old backup to today's live row counts — those
+should differ after normal use. `restore.sh` refuses production database names.
+The private key still does not belong on the application host.
 
 ## What is still missing
 
@@ -243,8 +269,8 @@ These need infrastructure or a decision, not code:
   lifecycle rule is the right place — a decision with a stated period behind it,
   made by whoever carries the retention obligation, not a default this script
   invented.
-- **A restore drill on a schedule.** The drill has been run by hand. It is
-  tracked as the `restore-drill` job, so it reports overdue, but nothing runs
-  it — which is how a backup quietly stops being restorable.
+- **A recovery-host schedule.** The guarded drill runner exists, but its monthly
+  invocation and age identity must be configured on the separate recovery host.
+  `/ops/status` pages when that external action stops happening.
 - **Continuous archiving.** See the RPO note above; the 24-hour RPO is a
   clinical and legal decision, not a technical one.

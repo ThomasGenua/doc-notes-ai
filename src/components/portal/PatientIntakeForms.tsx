@@ -93,20 +93,12 @@ export default function PatientIntakeForms({ patientId }: PatientIntakeFormsProp
     // it was submitted while nothing was stored, they arrive believing the
     // clinic has information it has never seen — and the clinician sees an
     // empty intake and has no reason to ask again.
-    let error = null;
-    if (existingResponse) {
-      ({ error } = await supabase.from('intake_responses').update({
-        responses: formResponses,
-        submitted_at: new Date().toISOString(),
-      }).eq('id', existingResponse.id));
-    } else {
-      ({ error } = await supabase.from('intake_responses').insert({
-        form_id: activeForm.id,
-        patient_id: patientId,
-        responses: formResponses,
-        submitted_at: new Date().toISOString(),
-      }));
-    }
+    const { error } = await supabase.rpc('submit_intake', {
+      p_form_id: activeForm.id,
+      p_patient_id: patientId,
+      p_responses: formResponses,
+      p_idempotency_key: existingResponse?.id ?? crypto.randomUUID(),
+    });
 
     if (error) {
       toast({
@@ -164,7 +156,7 @@ export default function PatientIntakeForms({ patientId }: PatientIntakeFormsProp
             ))}
           </RadioGroup>
         );
-      case 'checkbox':
+      case 'checkbox': {
         const selectedOptions = value ? (Array.isArray(value) ? value : [value]) : [];
         return (
           <div className="space-y-2">
@@ -185,6 +177,7 @@ export default function PatientIntakeForms({ patientId }: PatientIntakeFormsProp
             ))}
           </div>
         );
+      }
       default:
         return (
           <Input

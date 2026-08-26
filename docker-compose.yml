@@ -10,6 +10,12 @@
 # The role split is load-bearing: run the API as a BYPASSRLS role and every
 # row-level policy silently stops applying. See docs/deployment.md.
 
+x-logging: &default-logging
+  driver: local
+  options:
+    max-size: 20m
+    max-file: '10'
+
 services:
   postgres:
     image: postgres:16
@@ -26,6 +32,7 @@ services:
       timeout: 5s
       retries: 10
     restart: unless-stopped
+    logging: *default-logging
 
   migrate:
     build:
@@ -42,6 +49,7 @@ services:
       postgres:
         condition: service_healthy
     restart: 'no'
+    logging: *default-logging
 
   api:
     build:
@@ -60,15 +68,27 @@ services:
       AI_DATA_BOUNDARY_ACKNOWLEDGED: ${AI_DATA_BOUNDARY_ACKNOWLEDGED:-false}
       AI_GATEWAY_RESIDES_IN_CANADA: ${AI_GATEWAY_RESIDES_IN_CANADA:-false}
       AI_CLINICAL_FUNCTIONS_ENABLED: 'false'
+      PILOT_TENANCY_MODE: ${PILOT_TENANCY_MODE:-solo-clinician}
       BACKUP_DIR: /var/backups/gptdoc
       BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
       BACKUP_S3_DEST: ${BACKUP_S3_DEST:-}
+      BACKUP_S3_EXPECTED_BUCKET_OWNER: ${BACKUP_S3_EXPECTED_BUCKET_OWNER:-}
+      BACKUP_REQUIRE_OBJECT_LOCK: ${BACKUP_REQUIRE_OBJECT_LOCK:-true}
       BACKUP_ALLOW_PLAINTEXT: ${BACKUP_ALLOW_PLAINTEXT:-false}
+      AWS_REGION: ${AWS_REGION:-ca-central-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      APP_URL: ${APP_URL:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_EXPECTED_BUCKET_OWNER: ${S3_EXPECTED_BUCKET_OWNER:-}
       NODE_ENV: production
     volumes:
       - backups:/var/backups/gptdoc
     ports:
-      - '8080:8080'
+      - '127.0.0.1:8080:8080'
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -78,6 +98,7 @@ services:
       timeout: 5s
       retries: 6
     restart: unless-stopped
+    logging: *default-logging
 
   frontend:
     build:
@@ -86,12 +107,15 @@ services:
       args:
         VITE_API_URL: ${VITE_API_URL:?set in .env}
         VITE_PRIVACY_CONTACT: ${VITE_PRIVACY_CONTACT:-}
+        VITE_CLINIC_TIME_ZONE: ${CLINIC_TIME_ZONE:-America/Toronto}
+        VITE_PUBLIC_SITE_URL: ${VITE_PUBLIC_SITE_URL:-https://gptdoc.ca}
     ports:
-      - '8081:80'
+      - '127.0.0.1:8081:80'
     depends_on:
       api:
         condition: service_healthy
     restart: unless-stopped
+    logging: *default-logging
 
 volumes:
   pgdata:
