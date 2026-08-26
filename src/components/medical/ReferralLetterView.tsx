@@ -11,6 +11,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { Patient } from "@/types/medical";
 import { toast } from "sonner";
 import { format } from "date-fns";
+import { formatDocumentDate } from "@/lib/clinicTime";
 
 const SPECIALTIES = [
   "Cardiology",
@@ -110,7 +111,7 @@ export function ReferralLetterView() {
         ...prev,
         patientId,
         patientName: `${patient.firstName} ${patient.lastName}`,
-        patientDOB: patient.dateOfBirth ? format(patient.dateOfBirth, 'MM/dd/yyyy') : '',
+        patientDOB: patient.dateOfBirth ? formatDocumentDate(patient.dateOfBirth) : '',
         currentMedications: patient.currentMedications.join(', '),
         clinicalHistory: patient.medicalHistory.join('. '),
       }));

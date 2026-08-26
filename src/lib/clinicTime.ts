@@ -41,3 +41,25 @@ export function clinicToday(now = new Date()): Date {
   const key = formatInTimeZone(now, CLINIC_TIME_ZONE, 'yyyy-MM-dd');
   return new Date(`${key}T12:00:00`);
 }
+
+/**
+ * A date for a document that leaves the clinic — an after-visit summary a
+ * patient takes home, a referral letter another clinician reads.
+ *
+ * Deliberately not numeric. Canada has no single convention in daily use:
+ * yyyy-MM-dd is the federal standard, dd/MM/yyyy follows French and British
+ * usage, and MM/dd/yyyy arrives with every piece of American software and
+ * paperwork. "03/04/2026" is therefore genuinely ambiguous here in a way it is
+ * not in a country with one habit, and the two readings are a month apart. On
+ * a follow-up date that is a missed appointment; on a date of birth in a
+ * referral it is a patient-identification problem. Spelling the month removes
+ * the question rather than picking a side of it.
+ *
+ * Formatted in the clinic's zone, not the browser's. These dates come from
+ * timestamptz columns, and a visit finished at 21:00 in Toronto is already
+ * tomorrow in UTC — rendering it in whatever zone the browser happens to be in
+ * prints the wrong day for every late-afternoon appointment.
+ */
+export function formatDocumentDate(date: Date): string {
+  return formatClinicTime(date, 'MMMM d, yyyy');
+}
