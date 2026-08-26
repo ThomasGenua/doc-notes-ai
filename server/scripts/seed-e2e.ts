@@ -28,13 +28,20 @@ export const PHYSICIANS = {
   bob: { email: 'e2e.bob@example.test', fullName: 'Bob Trevalyan' },
 } as const;
 
-/** Distinctive enough that a spec asserting on a name cannot match by accident. */
+/**
+ * Distinctive enough that a spec asserting on a name cannot match by accident.
+ *
+ * Margaret carries a documented penicillin allergy so the prescribing-safety
+ * spec (e2e/prescribing-safety.spec.ts) has a real gate to exercise; Desmond
+ * carries none, so the same spec can assert the gate stays quiet for a
+ * patient it has no reason to fire for.
+ */
 export const PATIENTS = {
   alice: [
-    { first: 'Margaret', last: 'Adeyemi', dob: '1962-04-11' },
-    { first: 'Desmond', last: 'Fairweather', dob: '1978-09-02' },
+    { first: 'Margaret', last: 'Adeyemi', dob: '1962-04-11', allergies: ['Penicillin'] },
+    { first: 'Desmond', last: 'Fairweather', dob: '1978-09-02', allergies: [] },
   ],
-  bob: [{ first: 'Priya', last: 'Ramanathan', dob: '1985-01-23' }],
+  bob: [{ first: 'Priya', last: 'Ramanathan', dob: '1985-01-23', allergies: [] }],
 } as const;
 
 async function ensurePhysician(email: string, fullName: string): Promise<string> {
@@ -70,7 +77,7 @@ async function ensurePhysician(email: string, fullName: string): Promise<string>
 
 async function ensurePatients(
   physicianId: string,
-  patients: readonly { first: string; last: string; dob: string }[],
+  patients: readonly { first: string; last: string; dob: string; allergies: readonly string[] }[],
 ): Promise<void> {
   await withoutActor(async (tx) => {
     for (const p of patients) {
@@ -79,12 +86,26 @@ async function ensurePatients(
           WHERE physician_id = $1 AND first_name = $2 AND last_name = $3`,
         [physicianId, p.first, p.last],
       );
-      if (rows[0]) continue;
+      if (rows[0]) {
+        // Re-run against a database seeded before `allergies` was added, or
+        // where a previous suite archived the fixture: restore it in place
+        // rather than leaving the row stale or invisible. The scribe and
+        // prescribing-safety specs attach these named patients.
+        await tx.query(
+          `UPDATE public.patients
+              SET allergies = $2,
+                  archived_at = NULL,
+                  archive_reason = NULL
+            WHERE id = $1`,
+          [rows[0].id, p.allergies],
+        );
+        continue;
+      }
 
       await tx.query(
-        `INSERT INTO public.patients (id, physician_id, first_name, last_name, date_of_birth)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [randomUUID(), physicianId, p.first, p.last, p.dob],
+        `INSERT INTO public.patients (id, physician_id, first_name, last_name, date_of_birth, allergies)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [randomUUID(), physicianId, p.first, p.last, p.dob, p.allergies],
       );
     }
   });

@@ -22,6 +22,8 @@ describe('scheduled jobs', { skip: !HAS_DB }, () => {
   let jobs: typeof import('./jobs.js');
 
   before(async () => {
+    // The backup runner is attached; tests of the ledger do not need a dump.
+    process.env.BACKUP_DISABLED = 'true';
     db = await import('../db.js');
     scheduler = await import('./scheduler.js');
     jobs = await import('./jobs.js');
@@ -46,10 +48,10 @@ describe('scheduled jobs', { skip: !HAS_DB }, () => {
     // The state this repository is actually in for backups. "No rows" must not
     // read as "fine" — that is the failure mode being fixed.
     const backup = await statusOf('backup');
-    assert.ok(backup, 'backup must be tracked even though nothing here runs it');
+    assert.ok(backup, 'backup must be tracked');
     assert.equal(backup.overdue, true);
     assert.equal(backup.lastSuccessAt, null);
-    assert.equal(backup.runsInProcess, false, 'this process does not take backups');
+    assert.equal(backup.runsInProcess, true, 'this process takes the backup');
   });
 
   it('stops reporting overdue once a run is recorded', async () => {

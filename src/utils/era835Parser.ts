@@ -137,7 +137,7 @@ export function parseERA835(content: string): ERA835Payment | null {
           payment.traceNumber = elements[2] || '';
           break;
 
-        case 'N1': // Name segments
+        case 'N1': { // Name segments
           const entityCode = elements[1];
           const name = elements[2] || '';
           if (entityCode === 'PR') {
@@ -146,8 +146,9 @@ export function parseERA835(content: string): ERA835Payment | null {
             payment.payeeName = name;
           }
           break;
+        }
 
-        case 'CLP': // Claim Payment Information
+        case 'CLP': { // Claim Payment Information
           // Save previous claim if exists
           if (currentClaim) {
             if (currentServiceLine) {
@@ -174,6 +175,7 @@ export function parseERA835(content: string): ERA835Payment | null {
             status: getClaimStatus(claimStatus, paidAmount, chargedAmount),
           };
           break;
+        }
 
         case 'NM1': // Individual/Organization Name
           if (currentClaim && elements[1] === 'QC') {

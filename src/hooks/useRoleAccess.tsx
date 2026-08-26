@@ -18,6 +18,33 @@ interface RoleAccess {
 }
 
 // Map sidebar/view items to required permissions
+/**
+ * Which permissions each view requires.
+ *
+ * Three states, and the difference between two of them was a real gap:
+ *
+ *   []          open to any signed-in user (the dashboard, the AI assistant)
+ *   ["a", "b"]  allowed with ANY of these
+ *   ABSENT      denied
+ *
+ * "Absent" used to mean *allowed*. Eleven views had no entry — including
+ * patient-detail, note-detail and the prescription form, which is to say the
+ * chart, the note and prescribing — so the permission model simply did not
+ * apply to them. Nothing leaked, because the server's row-level policies decide
+ * what data comes back and those screens are reached through gated parents; but
+ * a table whose default is "allow" is not a permission model, and a view added
+ * tomorrow inherited that default silently.
+ *
+ * It is enforced in two places now, which are different claims: the sidebar
+ * hides a LINK, and Index.tsx refuses to RENDER. Only the second is a control —
+ * a dashboard widget, the global search or any in-app button sets the current
+ * view directly without going near the sidebar.
+ *
+ * Neither is a security boundary and neither is offered as one. RLS is what
+ * stops a user reading another practice's data. This decides what a role is
+ * shown, and it now fails closed: a view with no entry here is refused, and
+ * viewReadiness.test.ts fails the build if any dispatched view lacks one.
+ */
 export const VIEW_PERMISSIONS: Record<string, string[]> = {
   // Main nav
   dashboard: [],
@@ -82,7 +109,17 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "referral-letter": ["view_patients"],
   templates: ["manage_templates"],
   waitlist: ["view_appointments"],
-  "security-settings": ["admin_settings"],
+  // Open to every signed-in user, because everything on this screen is about
+  // THEIR OWN account: change password, enable two-factor, review active
+  // sessions and login history, set encounter-recording retention, delete the
+  // account. It operates entirely through supabase.auth on the current session
+  // and cannot reach another user.
+  //
+  // It was gated on admin_settings, which meant a non-admin clinician could not
+  // change their own password, could not see who had signed in as them, and
+  // could not turn on two-factor authentication. Those are the controls every
+  // user of a system holding health records needs most.
+  "security-settings": [],
   "audit-log": ["view_audit_log"],
   "break-glass": ["view_audit_log"],
   "denial-workqueue": ["manage_billing"],
@@ -136,7 +173,47 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "bhm-caseload": ["view_patients"],
   "psych-consults": ["view_patients"],
   "rpm-dashboard": ["view_patients"],
+
+  // Detail and form screens. Not sidebar entries — they are reached from the
+  // list they belong to — but they are dispatched views, so they need a rule of
+  // their own rather than inheriting whatever their parent happened to allow.
+  "patient-detail": ["view_patients"],
+  "note-detail": ["view_notes"],
+  "appointment-form": ["view_appointments"],
+  "task-form": ["view_tasks"],
+  "vitals-form": ["view_vitals"],
+  "immunization-form": ["view_immunizations"],
+  "lab-form": ["view_labs"],
+  // Creating a prescription, not reading one: a role that may see the list
+  // should not necessarily be able to write to it. Matches medication-favorites.
+  "prescription-form": ["edit_prescriptions"],
+  // Reads audit_log rows.
+  "compliance-review": ["view_audit_log"],
+  // The AI equivalent of client-observability.
+  "ai-observability": ["view_reports"],
+  // A literature lookup, but one that takes patient context and stores queries
+  // against a patient, so it is gated with the chart rather than left open the
+  // way clinical-decision-support is.
+  evidence: ["view_patients"],
 };
+
+/**
+ * Whether a set of permissions admits a view.
+ *
+ * One function so the sidebar and the dispatcher cannot drift into disagreeing
+ * about who may see what — which is how a link disappears while the screen
+ * behind it still renders, or the reverse.
+ *
+ * Absent means denied. That is the whole point: the previous rule treated a
+ * missing entry as "allowed", so forgetting to add one was indistinguishable
+ * from deciding a view was public.
+ */
+export function hasViewPermission(viewId: string, permissions: readonly string[]): boolean {
+  const required = VIEW_PERMISSIONS[viewId];
+  if (!required) return false;
+  if (required.length === 0) return true;
+  return required.some((p) => permissions.includes(p));
+}
 
 export function useRoleAccess(): RoleAccess {
   const { user } = useAuth();

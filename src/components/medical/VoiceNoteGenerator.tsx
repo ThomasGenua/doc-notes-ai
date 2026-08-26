@@ -14,9 +14,21 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { TranscriptTurns } from "./TranscriptTurns";
 import { NoteGroundingPanel } from "./NoteGroundingPanel";
+import { ScribeSettings } from "./ScribeSettings";
+import { ScribeConsent } from "./ScribeConsent";
+import type { ConsentKind } from "@/lib/aiConsent";
+import { NoteRefineDialog } from "./NoteRefineDialog";
+import { useScribePreferences } from "@/hooks/useScribePreferences";
+import { emitPilotMetric, newMetricSession, type PilotErrorCode } from "@/lib/pilotMetrics";
 import { formatChartContext } from "@/lib/chartContext";
 import { extractSoapNote, formatDuration, normalizeTurns, turnsToJson, turnsToPrompt } from "@/lib/scribe";
-import type { TranscriptTurn } from "@/types/medical";
+import {
+  SOAP_SECTIONS, orderedSections, parseSections, sectionsToJson, splitByHeadings, textForRole,
+} from "@/lib/noteTemplate";
+import { languageLabel } from "@/lib/languages";
+import { toDbStatus } from "@/lib/noteStatus";
+import type { NoteTemplate, Patient, TemplateSection, TranscriptTurn } from "@/types/medical";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 interface PatientContext {
   id?: string;
@@ -28,12 +40,20 @@ interface PatientContext {
 }
 
 interface VoiceNoteGeneratorProps {
+  patients?: Patient[];
+  appointmentId?: string;
   patientContext?: PatientContext;
   onNoteGenerated?: (note: string) => void;
   onAttached?: (noteId: string) => void;
 }
 
-export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached }: VoiceNoteGeneratorProps) {
+export function VoiceNoteGenerator({
+  patients = [],
+  appointmentId,
+  patientContext,
+  onNoteGenerated,
+  onAttached,
+}: VoiceNoteGeneratorProps) {
   const { toast } = useToast();
   const { user } = useAuth();
   const [transcript, setTranscript] = useState("");
@@ -45,12 +65,80 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
   const [isCoding, setIsCoding] = useState(false);
   const [isAttaching, setIsAttaching] = useState(false);
   const [attachedId, setAttachedId] = useState<string | null>(null);
+  const [selectedPatientId, setSelectedPatientId] = useState(patientContext?.id ?? "");
+
+  useEffect(() => {
+    if (patientContext?.id) setSelectedPatientId(patientContext.id);
+  }, [patientContext?.id]);
   const [turns, setTurns] = useState<TranscriptTurn[]>([]);
   const [isDiarizing, setIsDiarizing] = useState(false);
   /** True while the visible note came from a mid-encounter draft rather than a final pass. */
   const [isDraft, setIsDraft] = useState(false);
+  const [templates, setTemplates] = useState<NoteTemplate[]>([]);
+  /**
+   * True when the model returned a note that carries none of the headings it
+   * was asked for. The text is still shown — it is what the model wrote about
+   * this encounter — but it is not split into sections, because presenting a
+   * set of tidy empty headings would read as a note that had been written and
+   * found nothing to say.
+   */
+  const [structureIgnored, setStructureIgnored] = useState(false);
+  const [refineOpen, setRefineOpen] = useState(false);
+  const [aiConsented, setAiConsented] = useState(false);
+  const aiConsentKindRef = useRef<ConsentKind>('cross-border');
   const wasListeningRef = useRef(false);
   const pendingAmbientRef = useRef(false);
+
+  /**
+   * One id per scribe session, created lazily at the first recording and kept
+   * through draft and attach, so documentation time per encounter can be
+   * computed from the events' own timestamps. Cleared on Clear, because that
+   * is the clinician saying "next encounter".
+   */
+  const metricSessionRef = useRef<string | null>(null);
+  const metricSession = () => (metricSessionRef.current ??= newMetricSession());
+
+  const { preferences, update: updatePreferences } = useScribePreferences();
+
+  const activeTemplate = useMemo(
+    () => templates.find((t) => t.id === preferences.templateId) ?? null,
+    [templates, preferences.templateId],
+  );
+
+  /** The shape asked for and parsed against — the template's, or plain SOAP. */
+  const activeSections: readonly TemplateSection[] =
+    activeTemplate?.sections?.length ? activeTemplate.sections : SOAP_SECTIONS;
+
+  // Keyed on the id, not the user object. A provider that returns a fresh
+  // object each render — which is easy to write and hard to notice — would
+  // otherwise re-run this on every render, and each run sets a new array, which
+  // causes the next render. That is an infinite fetch loop against the
+  // database, not merely a wasted effect.
+  const physicianId = user?.id ?? null;
+
+  useEffect(() => {
+    if (!physicianId) return;
+    let cancelled = false;
+    void (async () => {
+      const { data, error } = await supabase
+        .from("note_templates")
+        .select("id, name, template_type, is_default, sections")
+        .eq("physician_id", physicianId);
+      if (cancelled || error || !data) return;
+      setTemplates(
+        data.map((t: any) => ({
+          id: t.id,
+          name: t.name,
+          templateType: t.template_type,
+          isDefault: t.is_default,
+          sections: parseSections(t.sections) ?? undefined,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        })),
+      );
+    })();
+    return () => { cancelled = true; };
+  }, [physicianId]);
 
   const {
     isListening,
@@ -68,20 +156,35 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
     toggleListening,
     clearTranscript,
     clearAudio,
-  } = useVoiceDictation({ retainAudio: true, patientId: patientContext?.id ?? null });
+  } = useVoiceDictation({
+    retainAudio: true,
+    patientId: patientContext?.id ?? null,
+    language: preferences.encounterLanguage,
+    aiConsent: aiConsented,
+    onLifecycle: (event, reason) => {
+      emitPilotMetric(user?.id, event, {
+        sessionId: metricSession(),
+        errorCode:
+          event === 'recording_failed'
+            ? ((reason ?? 'other') as PilotErrorCode)
+            : event === 'transcription_failed'
+              ? 'transcription_failed'
+              : null,
+      });
+    },
+  });
 
-  // Parse SOAP sections out of the generated note
-  const parseSoap = (note: string) => {
-    const section = (key: string) => {
-      const re = new RegExp(`${key}:\\s*([\\s\\S]*?)(?=\\n(?:SUBJECTIVE|OBJECTIVE|ASSESSMENT|PLAN):|$)`, "i");
-      return note.match(re)?.[1]?.trim() ?? "";
-    };
-    return {
-      subjective: section("SUBJECTIVE"),
-      assessment: section("ASSESSMENT"),
-      plan: section("PLAN"),
-    };
-  };
+  /**
+   * Splits the note on the headings that were actually asked for.
+   *
+   * This used to be a fixed SUBJECTIVE/OBJECTIVE/ASSESSMENT/PLAN regex, which
+   * is why a template could never change the shape of anything: whatever the
+   * model produced, only those four names were looked for.
+   */
+  const split = useMemo(
+    () => splitByHeadings(generatedNote, activeSections.map((s) => s.heading)),
+    [generatedNote, activeSections],
+  );
 
   // Object URL for the retained recording, revoked when it is replaced so a
   // long clinic session does not leak a blob per encounter.
@@ -115,9 +218,28 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
 
   const handleAttach = async () => {
     if (!user || !generatedNote) return;
+    const selectedPatient = patients.find((patient) => patient.id === selectedPatientId);
+    const patientId = selectedPatient?.id ?? patientContext?.id;
+    const patientName = selectedPatient
+      ? `${selectedPatient.firstName} ${selectedPatient.lastName}`
+      : patientContext?.name;
+    if (!patientId || !patientName) {
+      toast({
+        title: "Select a patient",
+        description: "A note has to be attached to a named patient on the chart.",
+        variant: "destructive",
+      });
+      return;
+    }
     setIsAttaching(true);
     try {
-      const { subjective, assessment, plan } = parseSoap(generatedNote);
+      // Only sections the template tagged with a role feed the structured
+      // fields. An untagged section is kept in full but claims nothing —
+      // guessing that "Impression" means assessment is how the wrong text ends
+      // up on a claim.
+      const subjective = textForRole(activeSections, split, "subjective");
+      const assessment = textForRole(activeSections, split, "assessment");
+      const plan = textForRole(activeSections, split, "plan");
       const icdSummary = codes?.icd10?.length
         ? `\n\nICD-10: ${codes.icd10.map((c: any) => `${c.code} ${c.description}`).join("; ")}`
         : "";
@@ -129,8 +251,10 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
 
       const { data, error } = await supabase.from("patient_notes").insert({
         physician_id: user.id,
-        patient_id: patientContext?.id ?? null,
-        patient_name: patientContext?.name ?? "Voice encounter",
+        patient_id: patientId,
+        appointment_id: appointmentId ?? null,
+        patient_name: patientName,
+        status: toDbStatus("pending_review"),
         chief_complaint: subjective.split("\n")[0]?.slice(0, 200) ?? null,
         notes: generatedNote,
         diagnosis: (assessment + icdSummary + cptSummary).trim() || null,
@@ -141,10 +265,31 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
         transcript_turns: turns.length ? turnsToJson(turns) : null,
         audio_path: uploaded?.path ?? null,
         audio_duration_seconds: uploaded?.seconds ?? null,
+        // Null when the model ignored the structure: storing headings with no
+        // text under them would record a set of empty sections as though the
+        // note had been written that way. The full text is in `notes` either
+        // way, so nothing is lost.
+        sections: structureIgnored ? null : sectionsToJson(orderedSections(activeSections, split)),
+        template_name: activeTemplate?.name ?? null,
+        // Stored on the note, not only as a preference: a reader who cannot
+        // tell which language the encounter was held in cannot judge the note
+        // against its transcript.
+        encounter_language: preferences.encounterLanguage,
+        note_language: preferences.noteLanguage,
+        // The model's output exactly as attached, before any human edit.
+        // Preserved for accountability — "what did the AI write and what did
+        // the clinician change" — and it is what the acceptance ratio diffs
+        // against at approval, so the metric event can carry only a number.
+        ai_draft: generatedNote,
       }).select("id").single();
       if (error) throw error;
       setAttachedId(data.id);
       onAttached?.(data.id);
+      emitPilotMetric(user.id, 'note_attached', {
+        sessionId: metricSession(),
+        noteId: data.id,
+        chars: generatedNote.length,
+      });
       toast({
         title: "Attached to encounter",
         description: audio && !uploaded
@@ -178,7 +323,7 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
     setIsDiarizing(true);
     try {
       const { data, error } = await supabase.functions.invoke('diarize-transcript', {
-        body: { transcript: text, patientId: patientContext?.id ?? null },
+        body: { transcript: text, patientId: patientContext?.id ?? null, aiConsent: true },
       });
       if (error) throw error;
       const parsed = normalizeTurns(data);
@@ -206,6 +351,14 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
   };
 
   const handleGenerateNote = useCallback(async (textOverride?: string, turnsOverride?: TranscriptTurn[]) => {
+    if (!aiConsented) {
+      toast({
+        title: "Consent required",
+        description: "Record the patient's consent before sending a transcript to the AI service.",
+        variant: "destructive",
+      });
+      return;
+    }
     const text = (textOverride ?? transcript).trim();
     if (!text) {
       toast({
@@ -225,20 +378,40 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
       const promptText = effectiveTurns.length ? turnsToPrompt(effectiveTurns) : text;
 
       const { data, error } = await supabase.functions.invoke('voice-to-note', {
-        body: { transcript: promptText, patientContext },
+        body: {
+          transcript: promptText,
+          patientContext,
+          aiConsent: true,
+          // Sent as data, not as prompt text: the server renders the wording
+          // and rejects a malformed template rather than quietly falling back
+          // to SOAP, which would hand back a plausible note that ignored the
+          // template without saying so.
+          sections: activeSections.map((s) => ({ heading: s.heading, instruction: s.instruction })),
+          noteLanguage: preferences.noteLanguage,
+        },
       });
 
       if (error) throw error;
 
       const soapNote = extractSoapNote(data);
       if (soapNote) {
+        const parsed = splitByHeadings(soapNote, activeSections.map((s) => s.heading));
+        const ignored = Object.keys(parsed.sections).length === 0;
+        setStructureIgnored(ignored);
         setGeneratedNote(soapNote);
         setIsDraft(false);
         setAttachedId(null);
         onNoteGenerated?.(soapNote);
+        emitPilotMetric(user?.id, 'note_drafted', {
+          sessionId: metricSession(),
+          chars: soapNote.length,
+        });
         toast({
-          title: "SOAP Note Generated",
-          description: "AI has converted your transcript to a structured note.",
+          title: ignored ? "Note generated without its sections" : "Note generated",
+          description: ignored
+            ? `The model did not use the ${activeTemplate?.name ?? "SOAP"} headings. The text is shown as written — check it before attaching.`
+            : `Structured as ${activeTemplate?.name ?? "SOAP"}${preferences.noteLanguage ? ` in ${languageLabel(preferences.noteLanguage)}` : ""}.`,
+          variant: ignored ? "destructive" : undefined,
         });
         // Auto-fetch coding suggestions in ambient mode
         if (ambientMode) {
@@ -265,7 +438,14 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
     } finally {
       setIsGenerating(false);
     }
-  }, [ambientMode, onNoteGenerated, patientContext, toast, transcript, turns]);
+    // activeSections and the note language are real dependencies: frozen from
+    // the first render they would keep generating against whatever template
+    // was selected when the screen opened, including the SOAP default that is
+    // in place before the templates have loaded.
+  }, [
+    aiConsented, ambientMode, onNoteGenerated, patientContext, toast, transcript, turns,
+    activeSections, activeTemplate, preferences.noteLanguage,
+  ]);
 
   /**
    * Mid-encounter drafts. Marked as provisional so a clinician does not mistake
@@ -276,6 +456,8 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
     transcript,
     active: isListening && ambientMode,
     patientContext,
+    sections: activeSections.map((s) => ({ heading: s.heading, instruction: s.instruction })),
+    noteLanguage: preferences.noteLanguage,
     onDraft: useCallback((soapNote: string) => {
       setGeneratedNote(soapNote);
       setIsDraft(true);
@@ -318,12 +500,14 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
   };
 
   const handleClear = () => {
+    metricSessionRef.current = null;
     setTranscript("");
     setGeneratedNote("");
     setCodes(null);
     setAttachedId(null);
     setTurns([]);
     setIsDraft(false);
+    setStructureIgnored(false);
     clearAudio();
     resetDraft();
   };
@@ -357,10 +541,49 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
           {/* Patient Context */}
           {patientContext?.name && (
             <div className="p-3 bg-muted rounded-lg text-sm">
-              <span className="font-medium">Patient Context:</span> {patientContext.name}
+              <span className="font-medium">Encounter:</span> {patientContext.name}
               {patientContext.age && ` (${patientContext.age}y)`}
+              {appointmentId && " · started from the daily schedule"}
             </div>
           )}
+
+          <div className="space-y-2">
+            <Label htmlFor="scribe-patient">Patient</Label>
+            <Select value={selectedPatientId} onValueChange={setSelectedPatientId}>
+              <SelectTrigger id="scribe-patient">
+                <SelectValue placeholder="Choose a patient..." />
+              </SelectTrigger>
+              <SelectContent>
+                {patients.map((patient) => (
+                  <SelectItem key={patient.id} value={patient.id}>
+                    {patient.lastName}, {patient.firstName}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <ScribeConsent
+            patientId={selectedPatientId || patientContext?.id || null}
+            consented={aiConsented}
+            disabled={isListening || busy}
+            onConsented={(value, kind) => {
+              setAiConsented(value);
+              aiConsentKindRef.current = kind;
+            }}
+          />
+
+          {/* Shape and language. Locked while recording: changing the spoken
+              language mid-encounter would apply to the next segment only, so
+              the transcript would be half hinted and half detected. */}
+          <ScribeSettings
+            templates={templates}
+            templateId={preferences.templateId}
+            encounterLanguage={preferences.encounterLanguage}
+            noteLanguage={preferences.noteLanguage}
+            onChange={updatePreferences}
+            disabled={isListening || busy}
+          />
 
           {/* Ambient Mode Toggle */}
           <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-primary/5 p-3">
@@ -381,7 +604,18 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
             <Button
               variant={isListening ? "destructive" : "medical"}
               size="lg"
-              onClick={toggleListening}
+              onClick={() => {
+                if (!isListening && !aiConsented) {
+                  toast({
+                    title: "Consent required",
+                    description: "Record the patient's consent before recording the encounter.",
+                    variant: "destructive",
+                  });
+                  return;
+                }
+                toggleListening();
+              }}
+              disabled={!isListening && !aiConsented}
               className="gap-2"
             >
               {isListening ? (
@@ -539,7 +773,7 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
             <Button
               variant="medical"
               onClick={() => handleGenerateNote()}
-              disabled={!transcript.trim() || busy}
+              disabled={!transcript.trim() || busy || !aiConsented}
               className="gap-2"
             >
               {isGenerating ? (
@@ -547,7 +781,10 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
               ) : (
                 <Wand2 className="w-4 h-4" />
               )}
-              Generate SOAP Note
+              {/* Named after the shape it will actually produce. "Generate SOAP
+                  Note" was accurate while SOAP was the only option and became a
+                  quiet lie the moment templates could change it. */}
+              Generate {activeTemplate ? activeTemplate.name : "SOAP"} Note
             </Button>
             <Button variant="outline" onClick={handleClear}>
               Clear
@@ -576,7 +813,7 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
                   variant="medical"
                   size="sm"
                   onClick={handleAttach}
-                  disabled={isAttaching || !!attachedId || !user || isDraft}
+                  disabled={isAttaching || !!attachedId || !user || isDraft || !selectedPatientId}
                   className="gap-1"
                 >
                   {isAttaching ? (
@@ -587,6 +824,17 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
                     <Save className="w-4 h-4" />
                   )}
                   {attachedId ? "Attached" : "Attach to encounter"}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setRefineOpen(true)}
+                  disabled={isDraft || busy}
+                  className="gap-1"
+                  title={isDraft ? "Finalise the note before revising it" : undefined}
+                >
+                  <Sparkles className="w-4 h-4" />
+                  Revise
                 </Button>
                 <Button variant="outline" size="sm" onClick={handleCopy}>
                   {copied ? (
@@ -609,12 +857,49 @@ export function VoiceNoteGenerator({ patientContext, onNoteGenerated, onAttached
               </p>
             )}
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-3">
+            {/* A toast disappears; this does not. The clinician needs to know
+                the note in front of them is unstructured text for as long as
+                it is on screen, not for four seconds after it arrived. */}
+            {structureIgnored && (
+              <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">
+                <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-destructive" />
+                <p>
+                  The model did not use the{" "}
+                  <span className="font-medium">{activeTemplate?.name ?? "SOAP"}</span> headings, so
+                  this note has not been split into sections. It is shown exactly as written — read
+                  it before attaching, and regenerate if it is not usable.
+                </p>
+              </div>
+            )}
             <div className="bg-muted p-4 rounded-lg">
               <pre className="whitespace-pre-wrap text-sm font-mono leading-relaxed">
                 {generatedNote}
               </pre>
             </div>
+            <NoteRefineDialog
+              open={refineOpen}
+              onOpenChange={setRefineOpen}
+              note={generatedNote}
+              transcript={transcript}
+              sections={activeSections}
+              noteLanguage={preferences.noteLanguage}
+              patientId={patientContext?.id ?? null}
+              onApply={(revised) => {
+                // A revision replaces an attached note's text on screen only —
+                // it does not rewrite the stored row, so the note has to be
+                // attached again deliberately rather than silently diverging
+                // from what is in the chart.
+                setGeneratedNote(revised);
+                setAttachedId(null);
+                setStructureIgnored(
+                  Object.keys(
+                    splitByHeadings(revised, activeSections.map((s) => s.heading)).sections,
+                  ).length === 0,
+                );
+                onNoteGenerated?.(revised);
+              }}
+            />
           </CardContent>
         </Card>
       )}

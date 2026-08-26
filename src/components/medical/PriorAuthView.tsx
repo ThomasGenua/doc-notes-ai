@@ -103,17 +103,26 @@ Generate a professional prior authorization letter that includes medical necessi
   const handleCreateAuth = async () => {
     if (!user || !newAuth.patientName || !newAuth.medicationName) return;
 
+    // The form's diagnosis, insurance and justification fields were being
+    // written to columns `prior_authorizations` does not have, so the whole
+    // insert failed and no request was ever created. They go into `notes`,
+    // which is the column this screen actually reads back and offers to copy.
+    const notes = [
+      newAuth.diagnosisCode && `Diagnosis code: ${newAuth.diagnosisCode}`,
+      newAuth.diagnosisDescription && `Diagnosis: ${newAuth.diagnosisDescription}`,
+      newAuth.insuranceName && `Insurer: ${newAuth.insuranceName}`,
+      newAuth.policyNumber && `Policy: ${newAuth.policyNumber}`,
+      newAuth.justification && `\nClinical justification:\n${newAuth.justification}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
     const { error } = await supabase.from('prior_authorizations').insert({
       physician_id: user.id,
       patient_id: null,
       patient_name: newAuth.patientName,
       medication_name: newAuth.medicationName,
-      diagnosis_code: newAuth.diagnosisCode || null,
-      diagnosis_description: newAuth.diagnosisDescription || null,
-      insurance_name: newAuth.insuranceName || null,
-      policy_number: newAuth.policyNumber || null,
-      justification: newAuth.justification || null,
-      ai_generated_letter: newAuth.justification || null,
+      notes: notes || null,
       status: 'pending',
     });
 
@@ -128,11 +137,18 @@ Generate a professional prior authorization letter that includes medical necessi
   };
 
   const updateStatus = async (id: string, status: string) => {
-    await supabase.from('prior_authorizations').update({
+    // `decision_at` does not exist; `response_at` is the column, and the one
+    // this screen renders as "Response:".
+    const { error } = await supabase.from('prior_authorizations').update({
       status,
       submitted_at: status === 'submitted' ? new Date().toISOString() : undefined,
-      decision_at: ['approved', 'denied'].includes(status) ? new Date().toISOString() : undefined,
+      response_at: ['approved', 'denied'].includes(status) ? new Date().toISOString() : undefined,
     }).eq('id', id);
+
+    if (error) {
+      toast({ title: 'Error', description: `Could not mark this prior auth as ${status}.`, variant: 'destructive' });
+      return;
+    }
 
     toast({ title: 'Status Updated', description: `Prior auth marked as ${status}.` });
     fetchPriorAuths();

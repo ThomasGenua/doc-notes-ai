@@ -12,10 +12,15 @@
  * had no way to hold the data those alerts read. It shipped, it typechecked,
  * and it was found by accident while writing an unrelated migration.
  *
- * The common shape of all four checks below is that they are cheap to run
- * against a migrated database and impossible to see by reading a diff.
+ * The common shape of every check below is that it is cheap to run against a
+ * migrated database and impossible to see by reading a diff. Check 5 was added
+ * after the same class of bug hit again from the other direction: the schema
+ * was fine and the application's own permission table had simply never been
+ * told about two-thirds of the permissions the UI gates on.
  */
 import pg from 'pg';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const url = process.env.DATABASE_ADMIN_URL ?? process.env.DATABASE_URL;
 if (!url) {
@@ -111,6 +116,100 @@ const note = (check: string, rows: string[], explain: string) => {
     'MIGRATION LEDGER NOT CLEAN',
     rows.map((r) => `${r.name} (${r.status})`),
     'The database does not match the migrations in the repository.',
+  );
+}
+
+/**
+ * 5. Every permission the sidebar gates a view on must be granted to some role.
+ *
+ * role_permissions was seeded once, in the migration that created it, against
+ * the permission set the sidebar used at that moment. VIEW_PERMISSIONS then
+ * grew to 25 distinct permissions as prescriptions, labs, vitals,
+ * immunizations, appointments, telehealth, tasks, reports and analytics were
+ * each put behind one — and nobody extended the grants. The result was that a
+ * freshly registered physician, which useRoleAccess itself calls the default
+ * persona, found most of the clinical application gated shut. Not broken:
+ * simply never granted, and therefore invisible rather than errored.
+ *
+ * A permission granted to nobody is indistinguishable, from the sidebar, from
+ * a view that does not exist. That is why this belongs with the other
+ * invariants: it is a mismatch between two files that a typecheck cannot see
+ * and no test would think to look for.
+ *
+ * The permission names are read out of the frontend source rather than
+ * imported, because this script runs from server/ under its own tsconfig and a
+ * cross-package import would have to be carried by the build. A regex over a
+ * literal map is a fair trade when the alternative is no check at all — and
+ * the parse asserts it found a plausible number of entries, so a refactor that
+ * changes the shape of that map fails loudly here instead of silently checking
+ * nothing.
+ */
+{
+  const source = readFileSync(
+    fileURLToPath(new URL('../../src/hooks/useRoleAccess.tsx', import.meta.url)),
+    'utf8',
+  );
+  const block = /export const VIEW_PERMISSIONS[^=]*=\s*\{([\s\S]*?)\n\};/.exec(source);
+  if (!block) {
+    failures.push(
+      'VIEW_PERMISSIONS NOT FOUND\n  Could not locate the VIEW_PERMISSIONS map in ' +
+        'src/hooks/useRoleAccess.tsx — this check is not running.',
+    );
+  } else {
+    const required = new Set<string>();
+    for (const m of block[1].matchAll(/\[([^\]]*)\]/g)) {
+      for (const p of m[1].matchAll(/["']([a-z_]+)["']/g)) required.add(p[1]);
+    }
+
+    // The guard on the guard. If the map is ever reformatted into something
+    // this regex cannot read, "nothing required" would pass silently.
+    if (required.size < 10) {
+      failures.push(
+        `VIEW_PERMISSIONS PARSE LOOKS WRONG\n  Found only ${required.size} permission(s); ` +
+          'the map is expected to reference far more. The parser, not the schema, is at fault.',
+      );
+    }
+
+    const { rows } = await client.query<{ permission: string }>(
+      `SELECT DISTINCT permission FROM public.role_permissions`,
+    );
+    const granted = new Set(rows.map((r) => r.permission));
+
+    note(
+      'PERMISSION GRANTED TO NO ROLE',
+      [...required].filter((p) => !granted.has(p)).sort(),
+      'src/hooks/useRoleAccess.tsx gates a view on this permission, but no role in ' +
+        'role_permissions has it — so that view is invisible to every user, including admins.',
+    );
+  }
+}
+
+/**
+ * 6. A practice with no members is a practice nobody can reach.
+ *
+ * Every update and delete policy on `practices` requires an admin or owner
+ * membership, the jurisdiction is read through membership, and the SELECT
+ * policy only shows it to members or its creator. So a practice with no
+ * members cannot be administered and is invisible to everyone but one person.
+ *
+ * They were produced two ways, both fixed: the owner membership insert was
+ * refused by RLS while the UI only logged the failure, and the practice and
+ * membership were two separate requests with no transaction across them.
+ * 20260814101000 adopts the ones that record a creator; this reports whatever
+ * is left, because an unreachable practice should be visible rather than
+ * merely tolerated.
+ */
+{
+  const { rows } = await client.query<{ id: string; name: string }>(`
+    SELECT p.id::text, p.name
+      FROM public.practices p
+     WHERE NOT EXISTS (SELECT 1 FROM public.practice_members pm WHERE pm.practice_id = p.id)
+     ORDER BY p.name`);
+  note(
+    'PRACTICE WITH NO MEMBERS',
+    rows.map((r) => `${r.name} (${r.id})`),
+    'Nobody can administer or see this practice. If it records a created_by, ' +
+      're-run the adoption migration; if not, someone has to decide who owns it.',
   );
 }
 

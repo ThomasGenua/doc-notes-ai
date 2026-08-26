@@ -11,6 +11,7 @@ import { LanguageProvider } from "@/hooks/useLanguage";
 import { CountryProvider } from "@/hooks/useCountry";
 import { Loader2 } from "lucide-react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { RateLimitNotice } from "@/components/RateLimitNotice";
 
 const Landing = lazy(() => import("./pages/Landing"));
 const Index = lazy(() => import("./pages/Index"));
@@ -38,6 +39,10 @@ const App = () => (
           <TooltipProvider>
             <Toaster />
             <Sonner />
+            {/* Outside the router: a refused request is not tied to a route,
+                and this must be visible on whichever screen was loading when
+                it happened. */}
+            <RateLimitNotice />
             <BrowserRouter>
               <ErrorBoundary>
               <Suspense fallback={<AppLoader />}>

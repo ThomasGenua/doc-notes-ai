@@ -1,4 +1,7 @@
 import { Router, type Express } from 'express';
+import { config } from '../config.js';
+import { boundaryPublicState, dataBoundaryRefusal } from './boundary.js';
+import { patientConsentRefusal, requestConsentRefusal } from './consent.js';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
 import { isAiFunction, resolveSpec, type MessageContent } from './registry.js';
@@ -19,10 +22,19 @@ const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1
 export function aiRoutes(app: Express): void {
   const router = Router();
 
+  router.get('/ai/boundary', authenticate, limiter(30, 60_000), (_request, response) => {
+    response.json(boundaryPublicState());
+  });
+
   router.post('/ai/:function', authenticate, limiter(60, 60_000), async (request, response) => {
       const { function: name } = request.params as { function: string };
       if (!isAiFunction(name)) {
         return void response.status(404).json({ error: 'No such function' });
+      }
+
+      const boundary = dataBoundaryRefusal();
+      if (boundary) {
+        return void response.status(503).json({ error: boundary });
       }
 
       const apiKey = process.env.AI_GATEWAY_API_KEY;
@@ -33,6 +45,39 @@ export function aiRoutes(app: Express): void {
 
       const body = (request.body ?? {}) as Record<string, any>;
       const spec = resolveSpec(name, body);
+
+      const missingConsent = requestConsentRefusal(body, Boolean(spec.requiresEncounterConsent));
+      if (missingConsent) {
+        return void response.status(403).json({ error: missingConsent });
+      }
+
+      if (spec.requiresEncounterConsent) {
+        const patientMissing = await patientConsentRefusal(request.actor, spec.patientIdFrom(body));
+        if (patientMissing) {
+          return void response.status(403).json({ error: patientMissing });
+        }
+      }
+
+      // The boundary, enforced where it counts. The pilot gate hides screens;
+      // this refuses the call itself, because every /ai function is reachable
+      // with nothing but a session token whatever the UI shows. Refused before
+      // the disclosure is recorded — nothing is disclosed by a refusal.
+      if (spec.clinical && !config.AI_CLINICAL_FUNCTIONS_ENABLED) {
+        return void response.status(403).json({
+          error:
+            'This deployment drafts documentation only. Clinical decision functions are disabled (AI_CLINICAL_FUNCTIONS_ENABLED).',
+        });
+      }
+
+      // Rejected before the disclosure is recorded, because nothing has been
+      // disclosed: a body this malformed never reaches the gateway. Falling
+      // back to a default shape instead would hand back a plausible note that
+      // silently ignored the template or language the clinician chose.
+      const invalid = spec.validate?.(body);
+      if (invalid) {
+        return void response.status(400).json({ error: invalid });
+      }
+
       const userMessage = spec.buildUserMessage(body);
 
       if (isEmptyContent(userMessage)) {

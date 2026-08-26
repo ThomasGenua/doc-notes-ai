@@ -1,9 +1,11 @@
 import { useState } from "react";
+import { Helmet } from "react-helmet-async";
 import { DemoTour } from "@/components/landing/DemoTour";
 import { Link, useNavigate } from "react-router-dom";
 import { LanguageToggle } from "@/components/LanguageToggle";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useLanguage } from "@/hooks/useLanguage";
+import { useDemoMode } from "@/hooks/useDemoMode";
 import logoUrl from "@/assets/gptdoc-logo.png";
 import doctorTabletUrl from "@/assets/doctor-patient-tablet.png";
 
@@ -20,10 +22,7 @@ import {
   Shield,
   Users,
   FileText,
-  Brain,
   Calendar,
-  MessageSquare,
-  BarChart3,
   CheckCircle2,
   ArrowRight,
   Play,
@@ -31,12 +30,11 @@ import {
   X,
   ShieldCheck,
   Lock,
-  Cloud,
   UserPlus,
   ClipboardCheck,
   Rocket,
 } from "lucide-react";
-import { useDemoMode } from "@/hooks/useDemoMode";
+import { publicSiteUrl } from "@/lib/publicSite";
 
 const Logo = ({ size = 40 }: { size?: number }) => (
   <img
@@ -61,18 +59,18 @@ const Landing = () => {
   };
 
   const features = [
-    { icon: FileText, title: language === "fr" ? "Notes cliniques intelligentes" : "Smart Clinical Notes", description: language === "fr" ? "Documentation IA qui s'écrit toute seule. Plus de temps pour vos patients." : "AI-powered documentation that writes itself. Spend more time with patients, less on paperwork." },
-    { icon: Brain, title: language === "fr" ? "Diagnostic assisté par IA" : "AI Diagnostics", description: language === "fr" ? "Diagnostics différentiels, interactions médicamenteuses et suggestions de traitement." : "Get differential diagnoses, drug interactions, and treatment suggestions powered by medical AI." },
-    { icon: Calendar, title: language === "fr" ? "Planning intelligent" : "Intelligent Scheduling", description: language === "fr" ? "Gestion de RDV avec rappels automatisés et liste d'attente optimisée." : "Smart appointment management with automated reminders and waitlist optimization." },
-    { icon: ShieldCheck, title: language === "fr" ? "Sécurité & conformité" : "Safety & Compliance", description: language === "fr" ? "Chiffrement AES-256, RLS, et journal d'audit inviolable des modifications cliniques." : "AES-256 encryption, Row Level Security, and a tamper-evident audit log of clinical changes." },
+    { icon: FileText, title: language === "fr" ? "Documentation ambiante" : "Ambient documentation", description: language === "fr" ? "Enregistrement de la visite, brouillon de note, révision et approbation. C'est le produit." : "Record the visit, draft the note, review it, and approve it. That is the product." },
+    { icon: Users, title: language === "fr" ? "Clinicien indépendant" : "Independent clinicians", description: language === "fr" ? "Un clinicien, un dossier. Pas de cabinet multi-praticiens, pas de télésanté opérationnelle." : "One clinician, one chart. Not a multi-provider practice system, and not operational telehealth." },
+    { icon: Calendar, title: language === "fr" ? "La journée de clinique" : "The clinic day", description: language === "fr" ? "Horaire du jour, signes vitaux, et un registre de remise au DME existant." : "Today's schedule, vitals, and a ledger that tracks handoff into the clinic's existing EMR." },
+    { icon: ShieldCheck, title: language === "fr" ? "IA clinique éteinte" : "Clinical AI off by default", description: language === "fr" ? "Le scripteur rédige. Diagnostic, traitement et aide à la décision restent éteints jusqu'à une décision réglementaire." : "The scribe drafts. Diagnosis, treatment suggestions and decision support stay off until a regulatory decision turns them on." },
   ];
 
 
   const howItWorks = [
-    { icon: UserPlus, step: "01", title: language === "fr" ? "Inscription en quelques minutes" : "Sign Up in Minutes", description: language === "fr" ? "Créez votre compte et configurez votre cabinet. Sans carte de crédit." : "Create your account and configure your practice settings. No credit card required for the free trial." },
-    { icon: Cloud, step: "02", title: language === "fr" ? "Importez vos données" : "Import Your Data", description: language === "fr" ? "Migrez vos dossiers patients depuis votre DME existant en toute sécurité." : "Seamlessly migrate patient records from your existing EHR with our secure import tools." },
-    { icon: ClipboardCheck, step: "03", title: language === "fr" ? "Personnalisez votre flux" : "Customize Your Workflow", description: language === "fr" ? "Modèles, plannings et préférences adaptés à votre spécialité." : "Set up templates, schedules, and preferences tailored to your specialty and practice style." },
-    { icon: Rocket, step: "04", title: language === "fr" ? "Lancez-vous" : "Go Live", description: language === "fr" ? "Consultez vos patients avec l'aide de l'IA dès le premier jour." : "Start seeing patients with AI-powered documentation and clinical decision support from day one." },
+    { icon: UserPlus, step: "01", title: language === "fr" ? "Compte clinicien" : "Clinician account", description: language === "fr" ? "Créez un compte solo. Pas d'essai payant, pas de carte." : "Create a solo-clinician account. No paid trial, no credit card." },
+    { icon: ClipboardCheck, step: "02", title: language === "fr" ? "La visite du jour" : "Today's visit", description: language === "fr" ? "Réservez, enregistrez l'arrivée, ouvrez le scripteur déjà lié au patient." : "Book, check in, and open the scribe already attached to the named patient." },
+    { icon: FileText, step: "03", title: language === "fr" ? "Rédiger et approuver" : "Draft and approve", description: language === "fr" ? "Révisez le brouillon contre la transcription. L'approbation verrouille la note." : "Review the draft against the transcript. Approval locks the note." },
+    { icon: Rocket, step: "04", title: language === "fr" ? "Remise au DME" : "Hand off to the EMR", description: language === "fr" ? "Le DME certifié du cabinet reste le dossier officiel. GPTDoc suit la remise." : "The clinic's certified EMR remains the chart of record. GPTDoc tracks the handoff." },
   ];
 
   // The "SOC 2 Type II — Independently audited" badge was removed: no such
@@ -82,83 +80,59 @@ const Landing = () => {
   // hold is the one item on this page that misleads a buyer in a way they
   // cannot check for themselves.
   const trustBadges = [
-    { icon: ShieldCheck, label: "HIPAA", description: "BAA available" },
-    { icon: Shield, label: "GDPR", description: "EU data rights" },
-    { icon: Cloud, label: "AES-256 + TLS 1.3", description: "Encrypted in transit and at rest" },
+    { icon: ShieldCheck, label: language === "fr" ? "Ontario d'abord" : "Ontario-first", description: language === "fr" ? "Compagnon de documentation pour cliniciennes et cliniciens indépendants" : "Documentation companion for independent clinicians" },
+    { icon: Shield, label: language === "fr" ? "Pas une certification" : "Not a certification", description: language === "fr" ? "PHIPA, PIPEDA et HIPAA ne sont pas revendiqués ici" : "PHIPA, PIPEDA and HIPAA are not claimed here" },
+    { icon: Lock, label: language === "fr" ? "Dossier sous RLS" : "RLS-backed chart", description: language === "fr" ? "Contrôle d'accès en Postgres et journal d'audit chaîné" : "Postgres row-level access control and a hash-chained audit log" },
   ];
 
   const faqsEn = [
-    // Dropped the "24-48 hours" figure (never measured, no customer has been
-    // onboarded) and the promise of migration support, which contradicted the
-    // migration answer below it.
-    { question: "How long does it take to get started?", answer: "You can create an account and start documenting the same day. Setting up your practice details and preferences takes a few minutes; get in touch if you'd like help with the transition." },
-    // "every PHI action" was not true: changes to clinical records are captured
-    // by a hash-chained trigger, but reads are not recorded at all, and reading
-    // a chart is the access a privacy complaint is usually about. Narrowed to
-    // what the audit trail actually covers.
-    { question: "Is GPTDoc HIPAA and GDPR compliant?", answer: "GPTDoc signs BAAs for HIPAA-covered US customers and Data Processing Agreements for GDPR in the EU. Data is encrypted with AES-256 at rest and TLS 1.3 in transit, and access is enforced with Row Level Security and role-based permissions. Changes to clinical records are written to a hash-chained, tamper-evident audit log." },
-    // Was "all major EHR systems including Epic, Cerner, Allscripts... our team
-    // handles the entire migration". What exists is a CSV importer for patient
-    // demographics. Promising a full-fidelity migration to a clinic that is
-    // about to leave its current EHR is the costliest possible thing to be
-    // wrong about.
-    { question: "Can I migrate data from my current EHR?", answer: "Patient demographics can be imported from a CSV export. Bringing across clinical history — notes, medications, labs and immunizations — is not yet supported, so talk to us about your current system before switching." },
-    { question: "What kind of support do you offer?", answer: "We offer email support on Free, priority support on Pro, and 24/7 dedicated support on Pro+." },
-    { question: "Is there a free plan?", answer: "Yes. The Free tier lets you try core documentation and scheduling with a limited patient count. Upgrade to Pro or Pro+ anytime." },
-    { question: "Can I use GPTDoc on mobile devices?", answer: "GPTDoc is fully responsive and works on any device — phone, tablet, or desktop." },
+    { question: "What is GPTDoc, actually?", answer: "An Ontario-first ambient documentation companion for independent clinicians. It records a visit, drafts a note, lets you edit and approve it, and tracks whether that signed note was handed off to the clinic's existing EMR. It is not a replacement EMR, not a diagnostic device, and not operationally certified." },
+    { question: "Is GPTDoc HIPAA or GDPR compliant?", answer: "No such claim is made. The privacy policy states that HIPAA compliance is not claimed. PHIPA/PIPEDA obligations depend on contracts, hosting and operational controls that are not finished by shipping this repository." },
+    { question: "Does it diagnose or suggest treatment?", answer: "Not in the pilot. Clinical AI functions default off. The scribe formats what was said; the clinician remains the author of the note." },
+    { question: "Can I migrate off my current EMR?", answer: "No. The certified EMR stays the system of record. Patient demographics can be imported from CSV. Clinical history is not migrated, and there is no live interface to Epic, TELUS, Oscar or any other vendor." },
+    { question: "What does it cost? Is there 24/7 support?", answer: "There are no paid plans and no 24/7 support line. The current offer is a design-partner pilot for independent Ontario clinicians." },
+    { question: "Can I use it with several providers in one clinic?", answer: "Not in this pilot. Charts are owned by one clinician. Shared-practice tenancy is not implemented." },
   ];
 
   const faqsFr = [
-    { question: "Combien de temps pour démarrer ?", answer: "Vous pouvez créer un compte et commencer à documenter le jour même. La configuration de votre cabinet prend quelques minutes ; écrivez-nous si vous souhaitez de l'aide pour la transition." },
-    { question: "GPTDoc est-il conforme HIPAA et RGPD ?", answer: "Nous signons des BAA aux États-Unis et des accords de sous-traitance RGPD en Europe. Les données sont chiffrées en AES-256 au repos et TLS 1.3 en transit, avec RLS et permissions par rôle. Les modifications des dossiers cliniques sont inscrites dans un journal d'audit inviolable à chaînage de hachage." },
-    { question: "Puis-je migrer depuis mon DME actuel ?", answer: "Les données démographiques des patients peuvent être importées depuis un export CSV. La reprise de l'historique clinique — notes, médicaments, analyses, vaccins — n'est pas encore prise en charge : parlez-nous de votre système actuel avant de changer." },
-    { question: "Quel support proposez-vous ?", answer: "Support par email en Gratuit, support prioritaire en Pro, support dédié 24/7 en Pro+." },
-    { question: "Y a-t-il une offre gratuite ?", answer: "Oui, la formule Gratuite permet d'essayer la documentation et la planification avec un nombre limité de patients." },
-    { question: "GPTDoc fonctionne-t-il sur mobile ?", answer: "Oui, entièrement responsive sur téléphone, tablette et ordinateur." },
+    { question: "Qu'est-ce que GPTDoc, concrètement ?", answer: "Un compagnon de documentation ambiante, d'abord pour l'Ontario, destiné aux cliniciennes et cliniciens indépendants. Il enregistre une visite, rédige une note, permet de la réviser et de l'approuver, et suit sa remise au DME existant. Ce n'est pas un DME de remplacement, ni un dispositif de diagnostic, ni une solution certifiée." },
+    { question: "GPTDoc est-il conforme HIPAA ou RGPD ?", answer: "Non. La politique de confidentialité indique que la conformité HIPAA n'est pas revendiquée. Les obligations PHIPA/PIPEDA dépendent de contrats, d'hébergement et de contrôles opérationnels que ce dépôt ne termine pas." },
+    { question: "Est-ce qu'il diagnostique ou propose un traitement ?", answer: "Pas dans le pilote. Les fonctions d'IA clinique sont éteintes par défaut. Le scripteur met en forme ce qui a été dit ; le clinicien reste l'auteur de la note." },
+    { question: "Puis-je quitter mon DME actuel ?", answer: "Non. Le DME certifié reste le dossier officiel. Les données démographiques peuvent être importées en CSV. L'historique clinique n'est pas migré, et il n'y a pas d'interface vers Epic, TELUS, Oscar ou un autre fournisseur." },
+    { question: "Quel est le tarif ? Y a-t-il un support 24/7 ?", answer: "Il n'y a pas de forfaits payants ni de ligne 24/7. L'offre actuelle est un pilote auprès de cliniciennes et cliniciens indépendants en Ontario." },
+    { question: "Puis-je l'utiliser à plusieurs dans un même cabinet ?", answer: "Pas dans ce pilote. Le dossier appartient à un clinicien. Le multi-praticien n'est pas implémenté." },
   ];
 
   const faqs = language === "fr" ? faqsFr : faqsEn;
 
-  const plans = [
-    {
-      name: t("pricing.free.name"),
-      desc: t("pricing.free.desc"),
-      price: language === "fr" ? "0 $" : "$0",
-      per: t("pricing.per"),
-      features: language === "fr"
-        ? ["Jusqu'à 25 patients", "Notes cliniques de base", "Portail patient (lecture seule)", "Support par email"]
-        : ["Up to 25 patients", "Basic clinical notes", "Read-only patient portal", "Email support"],
-      cta: t("pricing.free.cta"),
-      highlight: false,
-      variant: "outline" as const,
-    },
-    {
-      name: t("pricing.pro.name"),
-      desc: t("pricing.pro.desc"),
-      price: "$44",
-      per: t("pricing.per"),
-      features: language === "fr"
-        ? ["Patients illimités", "Documentation IA (dictée vocale)", "Diagnostic différentiel & CDS", "Portail patient complet", "Support prioritaire"]
-        : ["Unlimited patients", "AI documentation (voice dictation)", "Differential diagnosis & CDS", "Full patient portal", "Priority support"],
-      cta: t("pricing.pro.cta"),
-      highlight: true,
-      variant: "default" as const,
-    },
-    {
-      name: t("pricing.proplus.name"),
-      desc: t("pricing.proplus.desc"),
-      price: "$65",
-      per: t("pricing.per"),
-      features: language === "fr"
-        ? ["Tout dans Pro", "Multi-praticiens & multi-sites", "Analyses avancées & RCM", "Télésanté & RPM", "Support dédié 24/7"]
-        : ["Everything in Pro", "Multi-provider & multi-office", "Advanced analytics & RCM", "Telehealth & RPM", "24/7 dedicated support"],
-      cta: t("pricing.proplus.cta"),
-      highlight: false,
-      variant: "outline" as const,
-    },
-  ];
+  const offerPoints = language === "fr"
+    ? [
+        "Documentation ambiante pour un clinicien indépendant",
+        "L'IA clinique (diagnostic, traitement) reste éteinte",
+        "Le DME certifié du cabinet reste le dossier officiel",
+        "Pas de forfait payant, pas de support 24/7, pas de télésanté opérationnelle",
+      ]
+    : [
+        "Ambient documentation for one independent clinician",
+        "Clinical AI (diagnosis, treatment) stays off",
+        "The clinic's certified EMR remains the system of record",
+        "No paid plans, no 24/7 support, no operational telehealth",
+      ];
 
   return (
+    <>
+      <Helmet>
+        <title>GPTDoc — Ontario-first ambient documentation companion</title>
+        <meta name="description" content="Ontario-first ambient documentation companion for independent clinicians. Scribing-focused, solo-clinician, clinical AI off by default. Not operationally certified." />
+        <link rel="canonical" href={publicSiteUrl('/')} />
+        <meta property="og:title" content="GPTDoc — Ontario-first ambient documentation companion" />
+        <meta property="og:description" content="Ambient documentation for independent Ontario clinicians. The clinic EMR remains the system of record." />
+        <meta property="og:url" content={publicSiteUrl('/')} />
+        <meta property="og:type" content="website" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="GPTDoc — Ontario-first ambient documentation companion" />
+        <meta name="twitter:description" content="Ambient documentation for independent Ontario clinicians. Not a replacement EMR." />
+      </Helmet>
     <div className="min-h-screen bg-background">
       {/* Navigation */}
       <nav className="fixed top-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-lg border-b border-border">
@@ -171,7 +145,7 @@ const Landing = () => {
             <div className="hidden md:flex items-center gap-8">
               <a href="#features" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.features")}</a>
               <a href="#how-it-works" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.how")}</a>
-              <a href="#pricing" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.pricing")}</a>
+              <a href="#pilot" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.pilot")}</a>
               <a href="#faq" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.faq")}</a>
             </div>
             <div className="hidden md:flex items-center gap-2">
@@ -207,7 +181,7 @@ const Landing = () => {
               {[
                 { href: "#features", label: t("nav.features") },
                 { href: "#how-it-works", label: t("nav.how") },
-                { href: "#pricing", label: t("nav.pricing") },
+                { href: "#pilot", label: t("nav.pilot") },
                 { href: "#faq", label: t("nav.faq") },
               ].map((l) => (
                 <a
@@ -397,46 +371,34 @@ const Landing = () => {
           whether anyone relies on it. Restore this section when there are real
           customers willing to be quoted — the layout is in git history. */}
 
-      {/* Pricing */}
-      <section id="pricing" className="py-20 px-4 sm:px-6 lg:px-8 bg-muted/30">
+      {/* Pilot offer — one honest product, not paid tiers */}
+      <section id="pilot" className="py-20 px-4 sm:px-6 lg:px-8 bg-muted/30">
         <div className="max-w-[1600px] mx-auto">
           <div className="text-center mb-16">
             <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">{t("pricing.title")}</h2>
             <p className="text-xl text-muted-foreground max-w-2xl mx-auto">{t("pricing.subtitle")}</p>
           </div>
-          <div className="grid md:grid-cols-3 gap-8 max-w-5xl mx-auto">
-            {plans.map((plan, idx) => (
-              <Card key={idx} className={`relative ${plan.highlight ? "border-primary shadow-lg md:scale-105" : ""}`}>
-                {plan.highlight && (
-                  <div className="absolute -top-4 left-1/2 -translate-x-1/2 px-4 py-1 bg-primary text-primary-foreground text-sm font-medium rounded-full">
-                    {t("pricing.popular")}
-                  </div>
-                )}
-                <CardContent className="p-6">
-                  <h3 className="text-xl font-semibold text-foreground mb-2">{plan.name}</h3>
-                  <p className="text-muted-foreground mb-4">{plan.desc}</p>
-                  <div className="mb-6">
-                    <span className="text-4xl font-bold text-foreground">{plan.price}</span>
-                    <span className="text-muted-foreground">{plan.per}</span>
-                  </div>
-                  <ul className="space-y-3 mb-6">
-                    {plan.features.map((item, i) => (
-                      <li key={i} className="flex items-start gap-2 text-muted-foreground">
-                        <CheckCircle2 className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  <Button
-                    variant={plan.variant}
-                    className={`w-full ${plan.highlight ? "bg-primary hover:bg-primary/90" : ""}`}
-                    asChild
-                  >
-                    <Link to="/auth">{plan.cta}</Link>
-                  </Button>
-                </CardContent>
-              </Card>
-            ))}
+          <div className="max-w-xl mx-auto">
+            <Card className="border-primary shadow-lg">
+              <CardContent className="p-6">
+                <h3 className="text-xl font-semibold text-foreground mb-2">{t("pricing.pilot.name")}</h3>
+                <p className="text-muted-foreground mb-4">{t("pricing.pilot.desc")}</p>
+                <div className="mb-6">
+                  <span className="text-2xl font-bold text-foreground">{t("pricing.pilot.price")}</span>
+                </div>
+                <ul className="space-y-3 mb-6">
+                  {offerPoints.map((item) => (
+                    <li key={item} className="flex items-start gap-2 text-muted-foreground">
+                      <CheckCircle2 className="w-5 h-5 text-primary shrink-0 mt-0.5" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+                <Button className="w-full bg-primary hover:bg-primary/90" asChild>
+                  <Link to="/auth">{t("pricing.pilot.cta")}</Link>
+                </Button>
+              </CardContent>
+            </Card>
           </div>
         </div>
       </section>
@@ -475,8 +437,8 @@ const Landing = () => {
                 <ArrowRight className="w-5 h-5 ml-2" />
               </Link>
             </Button>
-            <Button size="lg" variant="outline" className="text-lg px-8 py-6 bg-transparent border-primary-foreground/30 text-primary-foreground hover:bg-primary-foreground/10">
-              {t("cta.schedule")}
+            <Button size="lg" variant="outline" className="text-lg px-8 py-6 bg-transparent border-primary-foreground/30 text-primary-foreground hover:bg-primary-foreground/10" asChild>
+              <Link to="/privacy">{t("cta.schedule")}</Link>
             </Button>
           </div>
         </div>
@@ -497,7 +459,7 @@ const Landing = () => {
               <h4 className="font-semibold text-foreground mb-4">{t("footer.product")}</h4>
               <ul className="space-y-2 text-muted-foreground">
                 <li><a href="#features" className="hover:text-foreground transition-colors">{t("nav.features")}</a></li>
-                <li><a href="#pricing" className="hover:text-foreground transition-colors">{t("nav.pricing")}</a></li>
+                <li><a href="#pilot" className="hover:text-foreground transition-colors">{t("nav.pilot")}</a></li>
               </ul>
             </div>
             <div>
@@ -524,6 +486,7 @@ const Landing = () => {
         </div>
       </footer>
     </div>
+    </>
   );
 };
 

@@ -120,7 +120,16 @@ export function LabFormView({ patients, onBack }: LabFormViewProps) {
     };
 
     try {
-      const { data } = await supabase.from('lab_results').insert(labData).select().single();
+      // `data` alone hid the failure: a rejected insert produced data === null,
+      // recordId: undefined in the audit call, and a success toast for a lab
+      // result that does not exist.
+      const { data, error } = await supabase.from('lab_results').insert(labData).select().single();
+      if (error || !data) {
+        toast.error('Lab result not saved', {
+          description: error?.message ?? 'The result was not recorded. Your entries are still on screen.',
+        });
+        return;
+      }
       await logAction({
         action: 'create',
         tableName: 'lab_results',

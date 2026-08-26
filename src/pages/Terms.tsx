@@ -1,15 +1,25 @@
+import { Helmet } from "react-helmet-async";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
 import { useLanguage } from "@/hooks/useLanguage";
 import { LanguageToggle } from "@/components/LanguageToggle";
+import { publicSiteUrl } from "@/lib/publicSite";
 
 const Terms = () => {
   const { language } = useLanguage();
   const isFr = language === "fr";
 
   return (
-    <div className="min-h-screen bg-background">
+    <>
+      <Helmet>
+        <title>Terms of Service — GPTDoc</title>
+        <meta name="description" content="GPTDoc terms of service for the Ontario documentation-companion pilot." />
+        <link rel="canonical" href={publicSiteUrl('/terms')} />
+        <meta property="og:title" content="Terms of Service — GPTDoc" />
+        <meta property="og:url" content={publicSiteUrl('/terms')} />
+      </Helmet>
+      <div className="min-h-screen bg-background">
       <nav className="border-b border-border bg-background/80 backdrop-blur">
         <div className="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
           <Button variant="ghost" size="sm" asChild>
@@ -33,7 +43,7 @@ const Terms = () => {
             <p>En créant un compte ou en utilisant GPTDoc, vous acceptez d'être lié par ces conditions ainsi que par notre Politique de confidentialité.</p>
 
             <h2>2. Description du service</h2>
-            <p>GPTDoc est une plateforme SaaS de gestion de dossiers médicaux électroniques (DME) destinée aux professionnels de santé, incluant documentation clinique assistée par IA, planification, portail patient et outils de conformité.</p>
+            <p>GPTDoc est un compagnon de documentation ambiante, Ontario d'abord, pour cliniciennes et cliniciens indépendants. Il rédige des notes de visite ; ce n'est pas un DME de remplacement, ni un dispositif de diagnostic ou de traitement, ni une solution certifiée.</p>
 
             <h2>3. Comptes et responsabilité</h2>
             <ul>
@@ -43,10 +53,10 @@ const Terms = () => {
             </ul>
 
             <h2>4. Non-substitution au jugement médical</h2>
-            <p>GPTDoc fournit des outils d'aide à la décision. Les suggestions IA (diagnostic différentiel, interactions, doses) sont informatives et <strong>ne remplacent pas</strong> le jugement clinique du médecin. Toute décision de traitement relève de la responsabilité du prescripteur.</p>
+            <p>GPTDoc rédige la documentation à partir de la visite. Les fonctions d'IA clinique qui diagnostiquent ou proposent un traitement sont éteintes par défaut. Rien ici ne remplace le jugement professionnel du médecin. Toute décision de traitement relève de la responsabilité du prescripteur.</p>
 
             <h2>5. Facturation et remboursements</h2>
-            <p>Les abonnements sont facturés mensuellement. Vous pouvez annuler à tout moment. Aucun remboursement au prorata sauf mention légale.</p>
+            <p>Il n'y a pas de forfaits d'abonnement dans ce pilote. L'accès se fait sur invitation de partenaire de conception. Si des frais sont convenus par écrit plus tard, cet écrit prévaut.</p>
 
             <h2>6. Utilisation acceptable</h2>
             <ul>
@@ -64,10 +74,10 @@ const Terms = () => {
             <p>Dans la mesure permise par la loi, notre responsabilité est limitée aux montants payés au cours des 12 mois précédents.</p>
 
             <h2>10. Loi applicable</h2>
-            <p>Ces conditions sont régies par les lois de l'État du Delaware, États-Unis, sans préjudice des droits impératifs des consommateurs européens et canadiens, ni des obligations professionnelles de tenue de dossiers auxquelles les professionnels de la santé canadiens sont assujettis.</p>
+            <p>Ces conditions sont régies par les lois de l'Ontario et les lois fédérales du Canada qui s'y appliquent, sans préjudice des droits impératifs des consommateurs, ni des obligations professionnelles de tenue de dossiers auxquelles les professionnels de la santé canadiens sont assujettis.</p>
 
             <h2>11. Contact</h2>
-            <p><strong>legal@gptdoc</strong></p>
+            <p><strong>legal@gptdoc.ca</strong></p>
           </>
         ) : (
           <>
@@ -77,7 +87,7 @@ const Terms = () => {
             <p>By creating an account or using GPTDoc, you agree to be bound by these Terms and our Privacy Policy.</p>
 
             <h2>2. Service description</h2>
-            <p>GPTDoc is a SaaS Electronic Health Record (EHR) platform for healthcare professionals, providing AI-assisted clinical documentation, scheduling, patient portal, and compliance tooling.</p>
+            <p>GPTDoc is an Ontario-first ambient documentation companion for independent clinicians. It drafts visit notes; it is not a replacement EMR, not a diagnostic or treatment device, and not operationally certified.</p>
 
             <h2>3. Accounts and responsibility</h2>
             <ul>
@@ -87,10 +97,10 @@ const Terms = () => {
             </ul>
 
             <h2>4. No substitute for clinical judgment</h2>
-            <p>GPTDoc provides decision-support tools. AI suggestions (differential diagnoses, drug interactions, dosing) are informational and <strong>do not replace</strong> the professional judgment of the physician. All treatment decisions remain the prescriber's responsibility.</p>
+            <p>GPTDoc drafts documentation from the encounter. Clinical AI functions that diagnose or suggest treatment are off by default. Nothing here replaces the professional judgment of the physician. All treatment decisions remain the prescriber's responsibility.</p>
 
             <h2>5. Billing and refunds</h2>
-            <p>Subscriptions are billed monthly. You may cancel at any time. No prorated refunds unless required by law.</p>
+            <p>There are no paid subscription plans in this pilot. Access is by design-partner invitation. If a fee is later agreed in writing, that writing governs; this page does not sell Pro or Pro+ tiers.</p>
 
             <h2>6. Acceptable use</h2>
             <ul>
@@ -108,14 +118,15 @@ const Terms = () => {
             <p>To the maximum extent permitted by law, our aggregate liability is limited to amounts paid in the preceding 12 months.</p>
 
             <h2>10. Governing law</h2>
-            <p>These Terms are governed by the laws of the State of Delaware, USA, without prejudice to mandatory consumer rights in the EU and Canada, or to the professional record-keeping obligations Canadian healthcare professionals are subject to.</p>
+            <p>These Terms are governed by the laws of Ontario and the federal laws of Canada applicable there, without prejudice to mandatory consumer rights, or to the professional record-keeping obligations Canadian healthcare professionals are subject to.</p>
 
             <h2>11. Contact</h2>
-            <p><strong>legal@gptdoc</strong></p>
+            <p><strong>legal@gptdoc.ca</strong></p>
           </>
         )}
       </article>
     </div>
+    </>
   );
 };
 

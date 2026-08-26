@@ -140,13 +140,15 @@ export function WaitlistView({ patients, onScheduleFromWaitlist }: WaitlistViewP
   };
 
   const handleUpdateStatus = async (id: string, status: WaitlistEntry['status']) => {
-    await supabase.from('appointment_waitlist').update({ status }).eq('id', id);
+    const { error } = await supabase.from('appointment_waitlist').update({ status }).eq('id', id);
+    if (error) { toast.error(`Could not update this entry: ${error.message}`); return; }
     toast.success(`Status updated to ${status}`);
     fetchWaitlist();
   };
 
   const handleDelete = async (id: string) => {
-    await supabase.from('appointment_waitlist').delete().eq('id', id);
+    const { error } = await supabase.from('appointment_waitlist').delete().eq('id', id);
+    if (error) { toast.error(`Could not remove this entry: ${error.message}`); return; }
     toast.success("Removed from waitlist");
     fetchWaitlist();
   };

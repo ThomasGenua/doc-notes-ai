@@ -1,3 +1,7 @@
+import type { TemplateSection } from '@/lib/noteTemplate';
+
+export type { TemplateSection };
+
 export interface PatientContext {
   id: string;
   name: string;
@@ -43,6 +47,7 @@ export interface TranscriptTurn {
 export interface PatientNote {
   id: string;
   patientId?: string;
+  appointmentId?: string;
   patientName: string;
   chiefComplaint: string;
   notes: string;
@@ -54,10 +59,26 @@ export interface PatientNote {
   status?: NoteStatus;
   transcript?: string;
   transcriptTurns?: TranscriptTurn[];
+  /** The AI-generated note exactly as attached, before any human edit. Absent for hand-written notes. */
+  aiDraft?: string;
   audioPath?: string;
   audioDurationSeconds?: number;
   rejectionReason?: string;
   regeneratedAt?: Date;
+  /** Section text in template order, for a note generated from a non-SOAP template. */
+  sections?: Array<{ heading: string; text: string }>;
+  /** Name of the template used, kept for provenance rather than as a live link. */
+  templateName?: string;
+  /** Language spoken, when the clinician declared it. Undefined means the model detected it. */
+  encounterLanguage?: string;
+  /** Language the note is written in, which need not match the language spoken. */
+  noteLanguage?: string;
+  /** Set when the note was approved. Clinical columns cannot change after this. */
+  signedAt?: Date;
+  signedBy?: string;
+  contentHash?: string;
+  /** Optimistic concurrency token. Updates must predicate on this version. */
+  version?: number;
 }
 
 export interface Patient {
@@ -76,6 +97,10 @@ export interface Patient {
   emergencyContactPhone?: string;
   createdAt: Date;
   updatedAt: Date;
+  archivedAt?: Date;
+  archiveReason?: string;
+  legalHold?: boolean;
+  retentionUntil?: Date;
 }
 
 export interface Prescription {
@@ -104,12 +129,25 @@ export interface Appointment {
   appointmentType: 'new-patient' | 'follow-up' | 'urgent' | 'telehealth' | 'annual-physical';
   scheduledAt: Date;
   durationMinutes: number;
-  status: 'scheduled' | 'confirmed' | 'completed' | 'cancelled' | 'no-show';
+  status:
+    | 'scheduled'
+    | 'confirmed'
+    | 'checked-in'
+    | 'in-room'
+    | 'with-provider'
+    | 'checkout'
+    | 'completed'
+    | 'cancelled'
+    | 'no-show';
   notes?: string;
   isRecurring?: boolean;
   recurrencePattern?: 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'annual';
   recurrenceEndDate?: Date;
   parentAppointmentId?: string;
+  overlapOverride?: boolean;
+  checkInStatus?: string;
+  checkedInAt?: Date;
+  lastEventReason?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -125,6 +163,14 @@ export interface NoteTemplate {
   isDefault: boolean;
   createdAt: Date;
   updatedAt: Date;
+  /**
+   * Ordered headings that drive AI generation.
+   *
+   * Undefined means this is a fill-in template — the four fields above are
+   * boilerplate pasted into the editor, which is what every template was
+   * before. See src/lib/noteTemplate.ts.
+   */
+  sections?: TemplateSection[];
 }
 
 export interface LabResult {
@@ -158,7 +204,11 @@ export interface Vitals {
   oxygenSaturation?: number;
   respiratoryRate?: number;
   recordedAt: Date;
+  measurementSource?: 'manual' | 'device' | 'imported';
+  criticalWarningAcknowledged?: boolean;
   notes?: string;
+  supersedesId?: string;
+  correctionReason?: string;
   createdAt: Date;
   updatedAt: Date;
 }

@@ -80,13 +80,46 @@ const POLICIES: Record<string, TablePolicy> = {
     select: or(ownedByPhysician, isOwnPatientSelf),
     insert: ownedByPhysician,
     update: ownedByPhysician,
-    delete: ownedByPhysician,
+    // Archive via RPC. A DELETE here would still be refused by the
+    // retention trigger; denying it in the registry means the API 403s
+    // before the trigger has to.
+    delete: denyAll,
   },
   patient_notes: {
     select: ownedByPhysician,
     insert: ownedByPhysician,
     update: ownedByPhysician,
+    // Unsigned drafts may be deleted. Signed notes are refused by trigger.
     delete: ownedByPhysician,
+  },
+  note_addenda: {
+    select: viaJoin('patient_notes', 'note_id'),
+    insert: ownedByPhysician,
+  },
+  note_revisions: {
+    select: or(ownedByPhysician, viaJoin('patient_notes', 'note_id')),
+    insert: ownedByPhysician,
+  },
+  note_cosignatures: {
+    select: or(ownedByPhysician, ownedByColumn('attested_by'), viaJoin('patient_notes', 'note_id')),
+    insert: ownedByColumn('attested_by'),
+  },
+  // Approval is not proof the note reached the clinic EMR. The certified EMR
+  // remains the system of record; these rows only track the handoff.
+  emr_handoffs: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+  },
+  emr_handoff_events: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    // Append-only, matching the SQL policies.
+  },
+  interop_messages: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
   },
   prescriptions: {
     select: or(ownedByPhysician, isOwnPortalRecord),
@@ -136,6 +169,11 @@ const POLICIES: Record<string, TablePolicy> = {
     update: ownedByPhysician,
     delete: ownedByPhysician,
   },
+  appointment_events: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    // No update or delete: history is append-only, matching the SQL policies.
+  },
 
   // --- Screenings -----------------------------------------------------------
   // Historically the most dangerous tables in this schema: they carried a
@@ -163,6 +201,13 @@ const POLICIES: Record<string, TablePolicy> = {
     insert: ownedByPhysician,
     update: ownedByPhysician,
     delete: ownedByPhysician,
+  },
+  pilot_metric_events: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    // No update or delete, matching the SQL policies: a metric a clinician can
+    // edit after the fact is not a measurement. The absence here is the API
+    // refusing before RLS ever has to.
   },
   sdoh_factors: {
     select: viaPatientOwnership,
@@ -271,6 +316,20 @@ const POLICIES: Record<string, TablePolicy> = {
   // Append-only by design: no update or delete scope exists, so the registry
   // itself refuses those actions rather than relying on a trigger alone.
   audit_logs: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+  },
+
+  // The ACK trail for inbound HL7 messages. Append-only for the same reason
+  // audit_logs is: it records what arrived and what was answered.
+  //
+  // Absent from this registry until now, which meant every write from
+  // HL7LabInterfaceView was refused with "No such resource" — and that write
+  // did not check its error, so the screen reported a parsed message and
+  // generated an ACK while the log of it silently never existed. The database
+  // has had an RLS policy for this table the whole time; only the application
+  // layer had never heard of it.
+  hl7_message_log: {
     select: ownedByPhysician,
     insert: ownedByPhysician,
   },
@@ -629,8 +688,11 @@ const POLICIES: Record<string, TablePolicy> = {
 
   // --- Practice / multi-tenant -------------------------------------------------
   practices: {
-    select: isPracticeMemberFor('id'),
-    insert: authenticatedOnly,
+    // Creator OR member, matching the RLS policy. The creator branch is what
+    // lets INSERT ... RETURNING see the row it just wrote, before the owner
+    // practice_members row exists — see migration 20260814093000.
+    select: or(ownedByColumn('created_by'), isPracticeMemberFor('id')),
+    insert: ownedByColumn('created_by'),
     update: isPracticeAdminFor('id'),
     delete: isPracticeOwner,
   },

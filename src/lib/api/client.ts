@@ -22,6 +22,12 @@ const WS_URL = API_URL.replace(/^http/, 'ws');
 type Tables = Database['public']['Tables'];
 type TableName = keyof Tables;
 
+// Generated types occasionally lag behind the schema. Keep strict typing for
+// tables that are known, but allow any string table and any extra columns so
+// migrations and new features can compile without waiting for type regen.
+type LooseRow<T> = T & Record<string, any>;
+
+
 /**
  * The API server's own edge-function-equivalent routes, for the handful of
  * functions.invoke() calls that are not AI prompts (two-factor-auth,
@@ -131,8 +137,53 @@ function setSessionState(next: Session | null, event: AuthEvent): void {
 /** Deduplicates concurrent refreshes so a burst of 401s triggers one exchange. */
 let refreshInFlight: Promise<boolean> | null = null;
 
+const AUTH_LOCK = 'gptdoc-refresh';
+const AUTH_CHANNEL = 'gptdoc-auth';
+
+let authChannel: BroadcastChannel | null = null;
+
+function authBus(): BroadcastChannel | null {
+  if (typeof BroadcastChannel === 'undefined') return null;
+  authChannel ??= new BroadcastChannel(AUTH_CHANNEL);
+  return authChannel;
+}
+
+function bindAuthBus(): void {
+  const bus = authBus();
+  if (!bus || (bus as BroadcastChannel & { __gptdocBound?: boolean }).__gptdocBound) return;
+  (bus as BroadcastChannel & { __gptdocBound?: boolean }).__gptdocBound = true;
+  bus.addEventListener('message', (event: MessageEvent) => {
+    const data = event.data as
+      | { type: 'signed_out' }
+      | { type: 'session'; accessToken: string; user: SessionUser }
+      | undefined;
+    if (!data) return;
+    if (data.type === 'signed_out') {
+      if (session) setSessionState(null, 'SIGNED_OUT');
+      return;
+    }
+    if (data.type === 'session' && data.accessToken && data.user) {
+      setSessionState(
+        { access_token: data.accessToken, user: toSessionUser(data.user) },
+        session ? 'TOKEN_REFRESHED' : 'SIGNED_IN',
+      );
+    }
+  });
+}
+
+bindAuthBus();
+
+async function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  if (!locks?.request) return fn();
+  return locks.request(AUTH_LOCK, fn);
+}
+
 async function refreshSession(): Promise<boolean> {
-  refreshInFlight ??= (async () => {
+  // In-tab single-flight plus a Web Lock so two tabs of the same profile
+  // do not POST the same cookie at once. The server also has a short reuse
+  // grace; this is the client half of that defect.
+  refreshInFlight ??= withRefreshLock(async () => {
     try {
       const response = await fetch(`${API_URL}/auth/refresh`, {
         method: 'POST',
@@ -140,20 +191,24 @@ async function refreshSession(): Promise<boolean> {
       });
       if (!response.ok) {
         setSessionState(null, 'SIGNED_OUT');
+        authBus()?.postMessage({ type: 'signed_out' });
         return false;
       }
       const body = await response.json();
-      setSessionState(
-        { access_token: body.accessToken, user: toSessionUser(body.user) },
-        session ? 'TOKEN_REFRESHED' : 'SIGNED_IN',
-      );
+      const next = { access_token: body.accessToken, user: toSessionUser(body.user) };
+      setSessionState(next, session ? 'TOKEN_REFRESHED' : 'SIGNED_IN');
+      authBus()?.postMessage({
+        type: 'session',
+        accessToken: next.access_token,
+        user: next.user,
+      });
       return true;
     } catch {
       return false;
     } finally {
       refreshInFlight = null;
     }
-  })();
+  });
 
   return refreshInFlight;
 }
@@ -165,6 +220,52 @@ export async function restoreSession(): Promise<Session | null> {
 }
 
 // --- transport ---------------------------------------------------------------
+
+/**
+ * Fires whenever the server refuses a request for rate limiting.
+ *
+ * This exists because of how a 429 fails on this app rather than because of the
+ * status code itself. Almost every call site destructures `{ data }` and
+ * ignores `error` — `const { count } = await supabase.from('patients')...` —
+ * so a refused request renders as an empty list, a zero tile, a chart with no
+ * medications on it. Nothing on screen says the data is missing rather than
+ * absent, which in a clinical record is the difference between "this patient
+ * has no allergies" and "we could not ask".
+ *
+ * Fixing every call site is not the answer: there are hundreds, and the next
+ * one written would have the same hole. One signal, surfaced once, prominently.
+ */
+type RateLimitListener = (info: { retryAfterSeconds: number; path: string }) => void;
+const rateLimitListeners = new Set<RateLimitListener>();
+
+/** Returns an unsubscribe function, so a React effect can clean up. */
+export function onRateLimited(listener: RateLimitListener): () => void {
+  rateLimitListeners.add(listener);
+  return () => rateLimitListeners.delete(listener);
+}
+
+function announceRateLimit(response: Response, body: unknown, path: string): void {
+  // The header is authoritative; the body duplicates it because a browser can
+  // only read Retry-After when the server exposes it via CORS, and a
+  // misconfigured deployment should still be able to say *something*.
+  const header = Number(response.headers.get('Retry-After'));
+  const fromBody = Number((body as { retryAfterSeconds?: number } | null)?.retryAfterSeconds);
+  const retryAfterSeconds =
+    Number.isFinite(header) && header > 0
+      ? header
+      : Number.isFinite(fromBody) && fromBody > 0
+        ? fromBody
+        : 60;
+
+  for (const listener of rateLimitListeners) {
+    try {
+      listener({ retryAfterSeconds, path });
+    } catch {
+      // A broken listener must not turn a rate limit into an unhandled
+      // rejection inside whatever request happened to trip it.
+    }
+  }
+}
 
 async function request<T>(
   path: string,
@@ -201,6 +302,10 @@ async function request<T>(
     const body = await response.json().catch(() => null);
 
     if (!response.ok) {
+      // Announced before returning, so the notice appears even though the
+      // caller is about to discard this error — which almost all of them do.
+      if (response.status === 429) announceRateLimit(response, body, path);
+
       return {
         data: null,
         error: {
@@ -294,18 +399,82 @@ export async function streamAi(
  * refresh-and-replay on 401 — is shared, since a long dictation is one of the
  * likelier places for an access token to expire mid-request.
  */
+export type AiBoundary = {
+  gatewayHost: string;
+  residesInCanada: boolean;
+  acknowledged: boolean;
+  defaultGateway: boolean;
+  consentKind: 'in-canada' | 'cross-border';
+  consentNotice: string;
+  consentNoticeVersion: string;
+};
+
+/** Where inference actually goes — the scribe uses this to name the transfer. */
+export function fetchAiBoundary(): Promise<Result<AiBoundary>> {
+  return request<AiBoundary>('/ai/boundary');
+}
+
+export type PatientAiConsentEvent = {
+  id: string;
+  patient_id: string;
+  recorded_by: string | null;
+  action: 'granted' | 'withdrawn';
+  consent_kind: 'in-canada' | 'cross-border' | null;
+  notice_version: string;
+  notice_text: string;
+  gateway_host: string | null;
+  boundary_acknowledged: boolean;
+  source: 'clinician-attestation' | 'legacy-patient-column';
+  occurred_at: string;
+};
+
+export type PatientAiConsentStatus = {
+  active: boolean;
+  requiredKind: 'in-canada' | 'cross-border';
+  latest: PatientAiConsentEvent | null;
+  history: PatientAiConsentEvent[];
+};
+
+export function fetchPatientAiConsent(
+  patientId: string,
+): Promise<Result<PatientAiConsentStatus>> {
+  return request<PatientAiConsentStatus>(`/patients/${encodeURIComponent(patientId)}/ai-consent`);
+}
+
+export function recordPatientAiConsent(
+  patientId: string,
+  action: 'granted' | 'withdrawn',
+  currentNotice?: Pick<AiBoundary, 'consentKind' | 'consentNoticeVersion'>,
+): Promise<Result<PatientAiConsentEvent>> {
+  return request<PatientAiConsentEvent>(`/patients/${encodeURIComponent(patientId)}/ai-consent`, {
+    method: 'POST',
+    body: JSON.stringify({
+      action,
+      expectedKind: currentNotice?.consentKind,
+      expectedNoticeVersion: currentNotice?.consentNoticeVersion,
+    }),
+  });
+}
+
 export async function transcribeAudio(
   file: Blob,
   filename: string,
   patientId?: string | null,
+  language?: string | null,
+  aiConsent = false,
   retryOn401 = true,
 ): Promise<Result<{ text: string }>> {
   try {
     const form = new FormData();
     form.append('file', file, filename);
+    if (aiConsent) form.append('aiConsent', 'true');
     // Lets the disclosure record name the patient whose voice is leaving the
     // system, instead of logging every transcription against nobody.
     if (patientId) form.append('patientId', patientId);
+    // Omitted means "detect it", which stays the default. Sending a language
+    // the clinician did not choose is worse than sending none: the model then
+    // transcribes confidently into the wrong one instead of working it out.
+    if (language) form.append('language', language);
 
     const headers = new Headers();
     if (session) headers.set('Authorization', `Bearer ${session.access_token}`);
@@ -318,7 +487,7 @@ export async function transcribeAudio(
     });
 
     if (response.status === 401 && retryOn401) {
-      if (await refreshSession()) return transcribeAudio(file, filename, patientId, false);
+      if (await refreshSession()) return transcribeAudio(file, filename, patientId, language, aiConsent, false);
     }
 
     const body = await response.json().catch(() => null);
@@ -736,9 +905,12 @@ export const api = {
    * TableName` alone still gives every real call site (which all pass an
    * actual table name literal) the same inferred row type.
    */
-  from<T extends TableName>(table: T): QueryBuilder<Tables[T]['Row'][]> {
-    return new QueryBuilder(table);
+  from<T extends TableName | string>(
+    table: T,
+  ): T extends TableName ? QueryBuilder<LooseRow<Tables[T]['Row']>[]> : QueryBuilder<Row[]> {
+    return new QueryBuilder(table) as any;
   },
+
 
   channel(name: string, opts?: { config?: { presence?: { key: string } } }) {
     return new RealtimeChannel(name, opts);
@@ -752,9 +924,24 @@ export const api = {
     return [...activeChannels];
   },
 
-  /** RPC is unused by the frontend today; present so a call site fails loudly. */
-  rpc(name: string, args?: Row) {
-    return request(`/rpc/${name}`, { method: 'POST', body: JSON.stringify(args ?? {}) });
+  /**
+   * Calls one of the server's allowlisted database functions.
+   *
+   * Used where a write is several rows that must all happen or none — creating
+   * a practice and its owner membership is the case that forced it, because as
+   * two requests there is no transaction across them and a failure between
+   * leaves an orphan.
+   *
+   * The server exposes a fixed list (server/src/data/rpc.ts), not the schema's
+   * functions at large, so a name absent from that list is a 404 whether the
+   * function exists or not.
+   */
+  rpc<T = unknown>(name: string, args?: Row): Promise<Result<T>> {
+    return request<T>(`/rpc/${name}`, { method: 'POST', body: JSON.stringify(args ?? {}) });
+  },
+
+  sendLabOrder(orderId: string) {
+    return request(`/interop/lab-orders/${encodeURIComponent(orderId)}/send`, { method: 'POST' });
   },
 
   functions: {

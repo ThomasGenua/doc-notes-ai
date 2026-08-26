@@ -1,0 +1,28 @@
+import type { AiBoundary } from '@/lib/api/client';
+
+export type ConsentKind = 'in-canada' | 'cross-border';
+
+export function consentKindOf(boundary: AiBoundary | null): ConsentKind {
+  return boundary?.residesInCanada ? 'in-canada' : 'cross-border';
+}
+
+/**
+ * The notice the clinician is confirming they obtained.
+ *
+ * Two versions, because "we process in Canada" and "this leaves the country"
+ * are different disclosures. The default (no boundary loaded, or the Lovable
+ * gateway) is the cross-border text — that is the honest fallback.
+ */
+export function consentNotice(kind: ConsentKind): string {
+  if (kind === 'in-canada') {
+    return (
+      "I have obtained the patient's consent to record this encounter and send " +
+      'the recording to an AI service hosted in Canada for transcription and note drafting.'
+    );
+  }
+  return (
+    "I have obtained the patient's consent to record this encounter and send " +
+    "the recording — the patient's voice and what was said — to an AI service " +
+    'that processes data outside Canada, for transcription and note drafting.'
+  );
+}

@@ -56,12 +56,23 @@ export function DenialWorkqueueView() {
   };
 
   const updateAction = async (id: string, action: SuggestedAction) => {
-    await supabase.from("claims").update({ suggested_action: action }).eq("id", id);
+    const { error } = await supabase.from("claims").update({ suggested_action: action }).eq("id", id);
+    if (error) {
+      toast.error(`Could not update this claim: ${error.message}`);
+      return;
+    }
     setRows(prev => prev.map(r => r.id === id ? { ...r, suggested_action: action } : r));
   };
 
   const writeOff = async (row: DenialRow) => {
-    await supabase.from("claims").update({ status: "closed", suggested_action: "writeoff", notes: `Written off${row.denial_code ? ` — CARC ${row.denial_code}` : ""}` }).eq("id", row.id);
+    // Writing a claim off is a decision not to pursue money owed. Reported as
+    // done while the claim stayed open, it drops out of the workqueue view the
+    // biller is working from and nobody chases it.
+    const { error } = await supabase.from("claims").update({ status: "closed", suggested_action: "writeoff", notes: `Written off${row.denial_code ? ` — CARC ${row.denial_code}` : ""}` }).eq("id", row.id);
+    if (error) {
+      toast.error(`Could not write off this claim: ${error.message}`);
+      return;
+    }
     toast.success("Claim written off");
     load();
   };
@@ -72,13 +83,16 @@ export function DenialWorkqueueView() {
       ? row.patient_responsibility!
       : (row.total_billed - (row.total_paid ?? 0));
     if (amount <= 0) { toast.error("No outstanding amount"); return; }
+    // patient_payments carries no physician_id — it is scoped through the
+    // patient's own physician — and has neither payment_type nor payment_date.
+    // Writing all three failed every one of these bills; `claim_id` and
+    // `status` are the columns that actually record what this is.
     const { error } = await supabase.from("patient_payments").insert({
-      physician_id: user!.id,
       patient_id: row.patient_id,
+      claim_id: row.id,
       amount,
-      payment_type: "patient_responsibility",
-      payment_date: new Date().toISOString().split("T")[0],
-      notes: `Auto-billed from denied claim ${row.claim_number ?? row.id.slice(0, 8)}`,
+      status: "pending",
+      notes: `Patient responsibility — auto-billed from denied claim ${row.claim_number ?? row.id.slice(0, 8)}`,
     });
     if (error) { toast.error(error.message); return; }
     await updateAction(row.id, "patient_bill");

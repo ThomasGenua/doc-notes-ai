@@ -1,0 +1,244 @@
+# Deploying this
+
+> The images are built on every push (CI **Container images**), and both Compose
+> files are validated there. The repository now includes automatic TLS,
+> fail-closed production preflight and a live qualification drill. A real host
+> is not approved until `./deploy/qualify-production.sh --run` passes and the
+> sign-offs in `pilot-acceptance.md` are complete.
+
+Issue #17.
+
+`docker-compose.yml` at the repo root, with the first-boot role split in
+`deploy/initdb/` and a one-shot `migrate` service that applies every
+migration then grants `gptdoc_api` membership of `authenticated` /
+`service_role`. Generate `.env` first:
+
+```
+./deploy/bootstrap-env.sh
+```
+
+That copies `deploy/compose.env.example` and fills the passwords, JWT,
+TOTP and cron secrets. It will not overwrite an existing `.env` unless
+you pass `--force`. Review `AI_GATEWAY_*` and `BACKUP_*` before `docker
+compose up` — the example leaves `BACKUP_ALLOW_PLAINTEXT=true` for demo
+only.
+
+Production uses the TLS overlay:
+
+```
+./deploy/qualify-production.sh
+./deploy/qualify-production.sh --run
+```
+
+The first command refuses placeholder secrets, plaintext/local-only backups,
+the default non-Canadian gateway, incomplete boundary acknowledgement, missing
+DNS/TLS values, an unsafe tenancy claim, missing outbound mail, or a clinical
+object bucket that is the same as the backup destination. `--run` builds and starts
+`compose.production.yml`, waits for public TLS/readiness, takes and verifies an
+encrypted object-locked off-machine backup, restarts the API, and requires a
+current successful restore drill.
+
+## What runs
+
+Three processes and one database.
+
+| Piece | What it is | Notes |
+|---|---|---|
+| `server/` | Express API on 8080 | Also runs the in-process scheduler; see below |
+| `dist/` | Static frontend build | Any static host or CDN; `VITE_API_URL` is baked in at build time |
+| Postgres 16 | The record | RLS is load-bearing — see the role split below |
+
+The API also runs scheduled maintenance in-process (`SCHEDULER_DISABLED=true`
+turns it off). **Run exactly one instance with the scheduler enabled, or accept
+that the advisory locks are what stop two of them purging simultaneously** —
+they do, but the cheaper arrangement is one worker.
+
+## The role split is not optional
+
+Two database logins, and the distinction is the security model:
+
+```sql
+CREATE ROLE gptdoc_admin LOGIN PASSWORD '…' BYPASSRLS CREATEDB CREATEROLE;
+CREATE ROLE gptdoc_api   LOGIN PASSWORD '…';   -- NOT bypassrls, NOT superuser
+GRANT authenticated, service_role TO gptdoc_api;
+```
+
+`DATABASE_URL` must point at `gptdoc_api`. If it points at a BYPASSRLS role,
+every row-level policy in the schema stops applying and cross-tenant isolation
+silently disappears — the application authorization layer still holds, but the
+defence in depth behind it is gone and nothing reports that. The CI database
+job exists to keep this honest and runs as the non-BYPASSRLS role for exactly
+that reason.
+
+`DATABASE_ADMIN_URL` points at `gptdoc_admin` and is used only where there is
+no user to scope by: login, registration, password reset, and the scheduled
+jobs that span every physician.
+
+## Pilot tenancy is deliberately solo-clinician
+
+Core chart tables (`patients`, notes, appointments, vitals and prescriptions)
+are owned by `physician_id`. Practice membership exists for administrative
+modules, but it does not grant a nurse or front-desk account shared access to
+those chart rows. Pretending otherwise would produce a clinic where staff see
+empty lists rather than the clinician's record.
+
+`PILOT_TENANCY_MODE=solo-clinician` is therefore the only server-accepted mode.
+Each clinician account is an isolated chart owner. Do not sell or configure a
+shared-practice workflow until practice-scoped RLS and matching application
+authorization cover the entire clinical record.
+
+## Migration sequencing
+
+Migrations run from `server/`:
+
+```
+npm run migrate
+```
+
+The runner applies `server/migrations/0001`, then every `supabase/migrations/*`
+in filename order, then `server/migrations/0002+`. It records a checksum per
+file; **editing an applied migration is a hard error**, which is deliberate and
+has caught a real mistake in this repository.
+
+Deploy order matters and the safe pattern is expand/contract:
+
+1. **Expand.** Ship a migration that only adds — new columns nullable or with
+   defaults, new tables, new indexes. The currently-running application must
+   keep working against it unchanged.
+2. **Deploy the application.**
+3. **Contract**, in a *later* release. Drop the old column, tighten the
+   constraint, remove the compatibility shim.
+
+Running a contracting migration in step 1 breaks the instances still serving
+traffic from the previous release. There is no automated check for this yet;
+it is a review question.
+
+**Roll back by rolling forward.** There are no down-migrations, and adding them
+would be worse than their absence: a down-migration that drops a column throws
+away data written since it was added, and on this schema that is clinical
+records. To undo a bad release, deploy the previous application image — which,
+because of expand/contract, still runs against the newer schema — and write a
+new migration if the schema itself must change.
+
+## Secrets
+
+Nothing in this repository holds one, and nothing should.
+
+| Variable | What breaks without it |
+|---|---|
+| `JWT_SIGNING_KEY` | Server refuses to start (32-byte minimum, enforced in config.ts) |
+| `TOTP_ENCRYPTION_KEY` | Two-factor enrolment |
+| `DATABASE_URL` / `DATABASE_ADMIN_URL` | Everything |
+| `CRON_SECRET` | `/cron/*` fails closed — every scheduled route refuses |
+| `AI_GATEWAY_API_KEY` | AI features return 503, which is the intended degraded state |
+| `BACKUP_AGE_RECIPIENT` | **Backups are written as plaintext PHI** |
+| `BACKUP_S3_DEST` | Backups exist only on the machine that made them |
+| `RESEND_API_KEY` / `MAIL_FROM` | Production refuses to drop password-reset mail |
+| `APP_URL` | Reset and verify links point at the wrong origin |
+| `S3_BUCKET` / `S3_EXPECTED_BUCKET_OWNER` | Clinical uploads refuse in production |
+
+`S3_BUCKET` and `BACKUP_S3_DEST` must be different buckets. Encounter audio and
+age-encrypted dumps do not share lock or lifecycle rules; qualification
+refuses a shared bucket, and the API refuses a clinical upload into the backup
+destination.
+
+Rules that follow from the code rather than from taste:
+
+- **`JWT_SIGNING_KEY` rotation invalidates every session.** There is no key-id
+  in the tokens, so a rotation is a forced global sign-out. Do it deliberately.
+- **`VITE_*` values are compiled into the frontend bundle.** They are public.
+  Never put a secret behind that prefix — `.env.example` says the same thing at
+  more length.
+- Mount secrets as files or inject them at runtime; do not bake them into an
+  image layer, where they persist in the image history.
+- `./deploy/bootstrap-env.sh` is how a first boot gets values into `.env`.
+  It is not a secret store — copy the file off the machine or replace it
+  with whatever injects secrets in this environment.
+
+## Rate-limit sizing for a clinic (issue #36)
+
+Every request ceiling is keyed on the client's public IP, and a clinic has
+ONE: every workstation shares it. The failure-counting controls (per-account
+lockout, per-address failure ceiling) are the brute-force defence and need no
+tuning. The REQUEST ceilings are capacity numbers, and the defaults assume a
+small practice:
+
+| Variable | Default | Sized for | Guidance |
+|---|---|---|---|
+| `RATE_LIMIT_MAX_PER_MINUTE` | 300 | ~20 page loads/min per clinic | ~15 × concurrent staff; a dashboard load is a dozen queries |
+| `LOGIN_REQUESTS_PER_MINUTE` | per-minute since #37 | a Monday-morning arrival wave | raise only if a real clinic hits it while signing in normally |
+
+Failure counters live in Postgres and mean the same thing behind any number of
+API instances; the request ceilings are per-process, so N instances allow ~N×
+the number. Run one instance, or divide the target by instance count.
+
+## Monitoring
+
+Two endpoints, answering different questions, and a load balancer needs the
+second one:
+
+- **`GET /health`** — liveness. Touches nothing external. A restart policy keyed
+  on this will not cycle the process over a dependency a restart cannot fix.
+- **`GET /ready`** — readiness. Runs `SELECT 1`. Returns 503 when the database
+  is unreachable, which drains the instance without killing it, so it can ride
+  out a database restart. Verified by stopping Postgres under a running server.
+
+And one that is not a probe:
+
+- **`GET /cron/status`** — requires `X-Cron-Secret`. **Returns 503 when any
+  scheduled job is overdue**, so a monitor can watch the status code without
+  parsing the body. On a fresh deployment `backup` and `restore-drill` are
+  overdue from the first request and stay that way until something records a
+  run — that is the correct answer, not a bug.
+
+Run `deploy/monitor.sh` from outside the deployment. It checks the frontend,
+health, readiness, TLS expiry, `/ops/status`, and optionally host disk pressure;
+it exits non-zero and can post a PHI-free message to `ALERT_WEBHOOK_URL`.
+`/ops/status` adds database size and redacted failed-login counts to the
+scheduled-job state without exposing addresses or account names.
+
+Compose uses Docker's `local` logging driver with bounded rotation, so logs
+survive process/container restarts without filling the disk. The production
+operator must still collect the Docker host's log store off-host according to
+its retention policy; a webhook alert is not a log archive.
+
+Example external schedule (put secrets in a mode-0600 environment file, not
+the crontab):
+
+```cron
+*/5 * * * * . /etc/gptdoc-monitor.env && /srv/gptdoc/deploy/monitor.sh
+```
+
+Force one failure before sign-off (for example, temporarily use a wrong API
+host) and confirm the named responder actually receives the page. A configured
+webhook nobody has seen fire is not monitoring.
+
+## Backups
+
+`server/scripts/backup.sh` and `restore.sh` are drill-verified and record
+themselves in `scheduled_job_runs`, so `/cron/status` reports the backup
+overdue until one succeeds.
+
+What is still unconfigured, and cannot be done from a repository:
+
+- an **`age` keypair** — the private key must live somewhere the backup host
+  cannot reach, which is precisely why it is not generated here
+- an **off-machine bucket** in a second account, versioned and object-locked
+- a **schedule** — the crontab is in `docs/backup-and-restore.md`
+- **lifecycle retention**, and a **periodic restore drill**
+
+Point-in-time recovery is not set up at all. The RPO is a nightly dump, so a
+failure at 23:00 loses a clinic day; getting to minutes needs WAL archiving,
+which is a change to how Postgres is deployed rather than to these scripts.
+That is a clinical and legal decision — see the RPO note in
+`docs/backup-and-restore.md`.
+
+## Staging
+
+There is no staging environment, and a green **Container images** CI job is
+not a staging deploy — it only proves the images build. When there is a
+staging host, the thing worth insisting
+on is that it uses **the same role split and the same `ENFORCE_DATABASE_RLS`
+setting as production** — a staging database where the API connects as a
+superuser tests a different security model from the one that ships, and will
+report everything as working.

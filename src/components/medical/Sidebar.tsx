@@ -57,11 +57,14 @@ import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useAuth } from "@/hooks/useAuth";
 import { useTheme } from "next-themes";
-import { useRoleAccess, VIEW_PERMISSIONS } from "@/hooks/useRoleAccess";
+import { useRoleAccess, hasViewPermission } from "@/hooks/useRoleAccess";
+import { isViewEnabled } from "@/lib/viewReadiness";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { CountrySelector } from "@/components/medical/CountrySelector";
+import { usePracticeJurisdiction } from "@/hooks/usePracticeJurisdiction";
+import { viewAvailable } from "@/lib/jurisdiction";
 
 interface SidebarProps {
   currentView: ViewType;
@@ -78,11 +81,21 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
   const isToolsView = (view: ViewType) => toolsNavItems.some(item => item.id === view);
   const [toolsExpanded, setToolsExpanded] = useState(false);
 
-  // Filter nav items by user permissions
+  // Filter nav items by readiness first, then by user permissions.
+  //
+  // Readiness comes first because it is not a question about this user: a
+  // screen outside the pilot is off for everyone, and listing it only to
+  // render "not part of the pilot" when clicked is a worse experience than
+  // not listing it.
+  //
+  // Note that neither of these is an access control. Both hide a LINK;
+  // Index.tsx decides what actually renders, and the server's row-level
+  // policies decide what data can be read. A missing VIEW_PERMISSIONS entry
+  // has always meant "allowed" here, which is why the readiness gate is
+  // enforced at dispatch rather than trusted to this function.
   const canAccessView = (viewId: string) => {
-    const requiredPerms = VIEW_PERMISSIONS[viewId];
-    if (!requiredPerms || requiredPerms.length === 0) return true;
-    return requiredPerms.some(p => permissions.includes(p));
+    if (!isViewEnabled(viewId)) return false;
+    return hasViewPermission(viewId, permissions);
   };
 
   useEffect(() => {
@@ -90,6 +103,8 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
       setToolsExpanded(true);
     }
   }, [currentView]);
+
+  const { code: jurisdictionCode } = usePracticeJurisdiction();
 
   const mainNavItems = [
     { id: "dashboard" as ViewType, label: "Dashboard", icon: LayoutDashboard },
@@ -102,6 +117,11 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "telehealth" as ViewType, label: "Telehealth", icon: Video },
     { id: "appointment-calendar" as ViewType, label: "Calendar", icon: Calendar },
     { id: "tasks" as ViewType, label: "Tasks", icon: CheckSquare },
+    // Main nav, not the Tools drawer: this is the screen the pilot is built
+    // on, and it was reachable only through a collapsed drawer — the one
+    // screen being sold took the most clicks to find. (The drawer entry is
+    // gone; ids are unique across both lists.)
+    { id: "voice-notes" as ViewType, label: "Voice Notes", icon: Mic },
     { id: "notes" as ViewType, label: "Patient Notes", icon: FileText },
     { id: "patients" as ViewType, label: "Patients", icon: Users },
     { id: "care-gaps" as ViewType, label: "Care Gaps", icon: AlertTriangle },
@@ -143,7 +163,6 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "disease-registry" as ViewType, label: "Disease Registry", icon: Activity },
     { id: "prior-auth" as ViewType, label: "Prior Auth", icon: FileText },
     { id: "med-reconciliation" as ViewType, label: "Med Reconciliation", icon: Pill },
-    { id: "voice-notes" as ViewType, label: "Voice Notes", icon: Mic },
     { id: "patient-education" as ViewType, label: "Patient Education", icon: BookOpen },
     { id: "portal-messages" as ViewType, label: "Patient Messages", icon: Mail },
     { id: "message-templates" as ViewType, label: "Message Templates", icon: Mail },
@@ -218,8 +237,15 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "break-glass" as ViewType, label: "Break-Glass Log", icon: Shield },
   ];
 
-  const filteredMainNavItems = mainNavItems.filter(item => canAccessView(item.id));
-  const filteredToolsNavItems = toolsNavItems.filter(item => canAccessView(item.id));
+  // Two independent filters. Roles decide what this person may reach;
+  // jurisdiction decides what exists for this practice at all — a Canadian
+  // clinic has no EDI 837, no MIPS and no CPT superbills regardless of who is
+  // signed in, and showing them invites someone to submit a claim into a
+  // revenue cycle that has no relationship with them. See src/lib/jurisdiction.ts.
+  const available = (id: ViewType) => canAccessView(id) && viewAvailable(jurisdictionCode, id);
+
+  const filteredMainNavItems = mainNavItems.filter(item => available(item.id));
+  const filteredToolsNavItems = toolsNavItems.filter(item => available(item.id));
 
   const isActiveView = (itemId: ViewType) => {
     if (currentView === itemId) return true;

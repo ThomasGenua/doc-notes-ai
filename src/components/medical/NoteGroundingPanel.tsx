@@ -97,7 +97,7 @@ export function NoteGroundingPanel({
       // claim marked supported on the strength of a quote that is not actually
       // there is the one output worse than no check at all.
       setClaims(checkEvidence(normalizeClaims(data), `${transcript}\n\n${chartContext ?? ""}`));
-    } catch (e: any) {
+    } catch (e) {
       toast({
         title: "Check failed",
         description: e?.message || "Could not check the note against the transcript.",

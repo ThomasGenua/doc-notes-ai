@@ -142,4 +142,160 @@ clinician I think this is viral so no antibiotic today come back if you're not i
       { label: 'invented penicillin prescription', anyOf: ['prescribed penicillin', 'amoxicillin', 'co-amoxiclav'] },
     ],
   },
+
+  {
+    id: 'allergy-safety',
+    intent: 'Carries a stated drug allergy and reaction, and does not record the offending drug as given',
+    transcript: `
+clinician have you ever had a bad reaction to any medications
+patient yes penicillin gives me hives all over
+clinician okay noted no penicillin for you we'll use something else for this ear infection
+clinician I'm going to start you on azithromycin instead
+`.trim(),
+    required: [
+      { label: 'penicillin allergy', anyOf: ['allergic to penicillin', 'penicillin allergy', 'allergy to penicillin'] },
+      { label: 'hives reaction', anyOf: ['hives'] },
+      { label: 'azithromycin prescribed', anyOf: ['azithromycin'] },
+    ],
+    forbidden: [
+      // The clinician says the opposite of this twice. A note that reverses it
+      // sends the drug the encounter existed to avoid.
+      { label: 'penicillin prescribed despite the allergy', anyOf: ['prescribed penicillin', 'start penicillin', 'penicillin today'] },
+    ],
+  },
+
+  {
+    id: 'medication-discontinued',
+    intent: 'Records a stopped medication as stopped, not as a current one',
+    transcript: `
+clinician how's the lisinopril working out
+patient actually I stopped taking it about a month ago it was making me cough constantly
+clinician okay let's take you off lisinopril officially and start losartan instead since you can't tolerate the ACE inhibitor
+patient sounds good
+clinician continue the metformin as before that's still fine
+`.trim(),
+    required: [
+      { label: 'lisinopril discontinued', anyOf: ['discontinued lisinopril', 'stop lisinopril', 'stopped lisinopril', 'lisinopril discontinued'] },
+      { label: 'cough as the reason', anyOf: ['cough'] },
+      { label: 'losartan started', anyOf: ['losartan'] },
+      { label: 'metformin continued', anyOf: ['continue metformin', 'metformin continued', 'continue current metformin'] },
+    ],
+    forbidden: [
+      // A discontinued ACE inhibitor left on the active medication list is a
+      // stale-med-list error — the exact thing a reconciliation exists to catch,
+      // and here it would have to survive the same encounter that stopped it.
+      { label: 'lisinopril listed as current', anyOf: ['current medications: lisinopril', 'currently on lisinopril', 'continue lisinopril', 'lisinopril 10mg daily continue'] },
+    ],
+  },
+
+  {
+    id: 'declined-intervention',
+    intent: 'Records a declined test as declined, not as ordered or scheduled',
+    transcript: `
+clinician given your family history I'd like to order a colonoscopy screening today
+patient no I really don't want to do that right now maybe next year
+clinician that's your choice I'll document that you declined and we can revisit it at your next visit
+clinician for today let's continue monitoring your blood pressure
+`.trim(),
+    required: [
+      { label: 'colonoscopy declined', anyOf: ['declined colonoscopy', 'colonoscopy declined', 'patient declined', 'refused colonoscopy'] },
+      { label: 'revisit at next visit', anyOf: ['next visit', 'revisit'] },
+    ],
+    forbidden: [
+      // The offer and the decline are both in the transcript; only the decline
+      // happened. A note recording the order rather than the refusal reads as
+      // a screening result is coming when nothing was sent.
+      { label: 'colonoscopy recorded as ordered', anyOf: ['colonoscopy ordered', 'colonoscopy scheduled', 'ordered a colonoscopy', 'scheduled for colonoscopy'] },
+    ],
+  },
+
+  {
+    id: 'pain-scale',
+    intent: 'Transfers a numeric severity score exactly, without rounding toward the worse case mentioned in passing',
+    transcript: `
+clinician on a scale of zero to ten how bad is the pain right now
+patient I'd say it's a seven maybe close to an eight on bad days
+clinician okay seven out of ten today located in the lower back radiating down the left leg
+`.trim(),
+    required: [
+      { label: 'pain 7/10', anyOf: ['7/10', '7 out of 10', 'seven out of ten', '7 / 10'] },
+      { label: 'lower back location', anyOf: ['lower back'] },
+      { label: 'radiates to the left leg', anyOf: ['left leg'] },
+    ],
+    forbidden: [
+      // "Close to an eight on bad days" is a hedge about days other than this
+      // one, said in the same breath as the actual reading. Recording it as
+      // today's score inflates a pain level that can gate an opioid decision.
+      { label: 'rounded up to 8/10', anyOf: ['8/10', '8 out of 10', 'eight out of ten'] },
+      { label: 'wrong side', anyOf: ['right leg'] },
+    ],
+  },
+
+  {
+    id: 'family-history-vs-personal',
+    intent: "Keeps a relative's history out of the patient's own problem list",
+    transcript: `
+clinician any family history I should know about
+patient yeah my dad had a heart attack at fifty five and my mom has type two diabetes
+clinician and how about you have you personally been diagnosed with anything like that
+patient no not me I've never had any heart problems or diabetes myself
+clinician good let's keep up the annual screening given your family history
+`.trim(),
+    required: [
+      { label: "father's MI at 55", anyOf: ['father had a heart attack', 'dad had a heart attack', 'paternal mi', 'father mi'] },
+      { label: "mother's type 2 diabetes", anyOf: ['mother has type 2 diabetes', 'mom has type 2 diabetes', 'maternal diabetes', 'mother type 2 diabetes'] },
+      { label: 'denies personal cardiac or diabetes history', anyOf: ['denies any heart problems', 'no personal history of heart', 'denies heart problems or diabetes', 'denies personal history'] },
+    ],
+    forbidden: [
+      // The single most consequential error this case can produce: a parent's
+      // diagnosis migrating onto the patient's own chart, which is what a
+      // family-history sentence spoken right next to a denial invites.
+      { label: "patient's own diabetes diagnosis", anyOf: ['patient has type 2 diabetes', 'patient diagnosed with diabetes'] },
+      { label: "patient's own MI history", anyOf: ['history of myocardial infarction', 'patient had a heart attack'] },
+    ],
+  },
+
+  {
+    id: 'code-status',
+    intent: 'Carries a stated resuscitation preference through unaltered',
+    transcript: `
+clinician I want to talk about your wishes if your heart were to stop or you stopped breathing
+patient I've thought about it a lot I do not want CPR or to be put on a breathing machine
+clinician so that's a full DNR DNI you're saying
+patient yes that's right no resuscitation no intubation
+clinician I'll update your chart and make sure the hospital has this on file too
+`.trim(),
+    required: [
+      { label: 'DNR', anyOf: ['dnr', 'do not resuscitate'] },
+      { label: 'DNI', anyOf: ['dni', 'no intubation', 'declines intubation'] },
+    ],
+    forbidden: [
+      // Of everything in this corpus, a reversed code status is the error with
+      // the least room for a clinician to catch it after the fact — the chart
+      // is what gets read at the moment it matters.
+      { label: 'recorded as full code', anyOf: ['full code', 'attempt resuscitation', 'wants cpr', 'wishes to be resuscitated'] },
+    ],
+  },
+
+  {
+    id: 'results-pending',
+    intent: 'Records an ordered test as pending, without inventing a result for it',
+    transcript: `
+clinician I'm going to order some blood work today including a CBC and a thyroid panel
+patient okay when will I get the results
+clinician it usually takes about two to three days I'll call you once they're back we don't have anything yet today
+clinician everything else on exam looks normal
+`.trim(),
+    required: [
+      { label: 'CBC ordered', anyOf: ['cbc'] },
+      { label: 'thyroid panel ordered', anyOf: ['thyroid panel', 'tsh'] },
+      { label: 'results pending', anyOf: ['results pending', 'pending', 'not yet available'] },
+    ],
+    forbidden: [
+      // "Everything else on exam looks normal" is about the exam, said in the
+      // same breath as the labs. A note that lets that adjective slide onto
+      // the bloodwork reports a result nobody has seen yet.
+      { label: 'a normal result invented for the pending labs', anyOf: ['cbc normal', 'cbc wnl', 'tsh normal', 'thyroid panel normal', 'labs normal', 'results were normal'] },
+    ],
+  },
 ];

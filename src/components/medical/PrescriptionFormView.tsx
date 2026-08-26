@@ -245,54 +245,61 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
       warnings: warnings,
     };
 
-    const { data, error } = await supabase.from('prescriptions').insert(prescriptionData).select().single();
+    const allergyAlert = allergyWarning && formData.patientId
+      ? {
+          alert_type: 'drug-allergy',
+          severity: 'critical',
+          title: 'Drug-Allergy Interaction Acknowledged',
+          description: `${formData.medicationName} prescribed despite allergy. Physician acknowledged risk.`,
+        }
+      : null;
+
+    const fires = (safetyFindings.length > 0 && formData.patientId)
+      ? safetyFindings.map(f => ({
+          rule_id: f.ruleId,
+          rule_title: f.title,
+          severity: f.severity,
+          status: f.severity === 'critical' ? 'overridden' : 'fired',
+          dismissed_reason: f.severity === 'critical'
+            ? `Prescriber acknowledged ${f.category} risk for ${formData.medicationName}`
+            : null,
+          dismissed_by: f.severity === 'critical' ? user.id : null,
+          dismissed_at: f.severity === 'critical' ? new Date().toISOString() : null,
+        }))
+      : null;
+
+    const { data, error } = await supabase.rpc('create_prescription_with_override', {
+      p_prescription: {
+        patient_id: formData.patientId || null,
+        patient_name: formData.patientName.trim(),
+        medication_name: formData.medicationName.trim(),
+        dosage: formData.dosage.trim(),
+        frequency: formData.frequency.trim(),
+        duration: formData.duration || null,
+        quantity: formData.quantity ? parseInt(formData.quantity) : null,
+        refills: parseInt(formData.refills) || 0,
+        instructions: formData.instructions || null,
+        warnings,
+      },
+      p_allergy_alert: allergyAlert,
+      p_fires: fires,
+      p_idempotency_key: crypto.randomUUID(),
+    });
 
     if (error) {
-      toast({ title: 'Error', description: 'Failed to create prescription.', variant: 'destructive' });
+      toast({ title: 'Error', description: error.message || 'Failed to create prescription.', variant: 'destructive' });
       return;
     }
 
-    // Log the prescription creation
+    const result = data as { prescription_id?: string } | null;
     await logAction({
       action: 'create',
       tableName: 'prescriptions',
-      recordId: data?.id,
+      recordId: result?.prescription_id,
       patientId: formData.patientId || undefined,
       patientName: formData.patientName.trim(),
       newValues: prescriptionData,
     });
-
-    // If there was an allergy warning, create a clinical alert
-    if (allergyWarning && formData.patientId) {
-      await supabase.from('clinical_alerts').insert({
-        physician_id: user.id,
-        patient_id: formData.patientId,
-        patient_name: formData.patientName.trim(),
-        alert_type: 'drug-allergy',
-        severity: 'critical',
-        title: 'Drug-Allergy Interaction Acknowledged',
-        description: `${formData.medicationName} prescribed despite allergy. Physician acknowledged risk.`,
-      });
-    }
-
-    // Log each safety finding to cds_rule_fires (override audit trail)
-    if (safetyFindings.length > 0 && formData.patientId) {
-      const fires = safetyFindings.map(f => ({
-        physician_id: user.id,
-        patient_id: formData.patientId,
-        rule_id: f.ruleId,
-        rule_title: f.title,
-        severity: f.severity,
-        status: f.severity === 'critical' ? 'overridden' : 'fired',
-        dismissed_reason: f.severity === 'critical'
-          ? `Prescriber acknowledged ${f.category} risk for ${formData.medicationName}`
-          : null,
-        dismissed_by: f.severity === 'critical' ? user.id : null,
-        dismissed_at: f.severity === 'critical' ? new Date().toISOString() : null,
-      }));
-      await supabase.from('cds_rule_fires').insert(fires);
-    }
-
 
     toast({ title: 'Prescription Created', description: `${formData.medicationName} prescribed for ${formData.patientName}.` });
     onBack();

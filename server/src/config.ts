@@ -24,9 +24,50 @@ const schema = z.object({
     .min(32, 'JWT_SIGNING_KEY must be at least 32 bytes of entropy'),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
+  /**
+   * How long a just-rotated refresh token may be presented again before the
+   * family is revoked.
+   *
+   * Reuse detection is still the theft response: a token that has already been
+   * exchanged, presented after this window, revokes the whole session family.
+   * Inside the window we treat it as a concurrent retry — a second browser tab,
+   * a lost POST that the browser replayed, Playwright opening a new page
+   * against the same cookie jar — and issue a successor instead of signing the
+   * clinician out. Zero disables the grace and restores fail-closed reuse
+   * detection for tests that want that.
+   */
+  REFRESH_REUSE_GRACE_SECONDS: z.coerce.number().int().nonnegative().default(15),
   ENFORCE_DATABASE_RLS: z
     .enum(['true', 'false'])
     .default('true')
+    .transform((v) => v === 'true'),
+  // The product's declared boundary is that it drafts documentation and does
+  // not diagnose or recommend treatment. Default-off IS the boundary; turning
+  // this on is a deliberate regulatory decision (see docs/regulatory/), not a
+  // feature toggle.
+  AI_CLINICAL_FUNCTIONS_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  // Identifiable health information — and the consultation audio itself —
+  // leaves the platform on every AI call, bound for whatever AI_GATEWAY_URL
+  // points at. The privacy assessment (docs/regulatory/) requires that flow to
+  // be assessed for the configured gateway BEFORE a pilot, and the default
+  // gateway is not in Canada. Setting this to true is the operator's statement
+  // that the assessment is done for their gateway. In production the AI and
+  // transcription routes refuse until it is; outside production nothing
+  // changes, so development and CI are unaffected.
+  AI_DATA_BOUNDARY_ACKNOWLEDGED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  // Operator statement that the configured AI_GATEWAY_URL processes in Canada.
+  // Insufficient on its own: the default Lovable gateway is not in Canada, and
+  // gatewayResidesInCanada() refuses to honour this flag for that host. A
+  // Canadian-resident or self-hosted URL plus this flag is the honest path.
+  AI_GATEWAY_RESIDES_IN_CANADA: z
+    .enum(['true', 'false'])
+    .default('false')
     .transform((v) => v === 'true'),
   CORS_ORIGINS: z
     .string()
@@ -46,6 +87,47 @@ const schema = z.object({
    * number, now visible and adjustable. See issue #36.
    */
   RATE_LIMIT_MAX_PER_MINUTE: z.coerce.number().int().positive().default(300),
+
+  /**
+   * Requests per minute per IP allowed on /auth/login before the cheap
+   * in-memory limiter refuses.
+   *
+   * Not the brute-force defence — login() counts failures per account and per
+   * source address from login_attempts, and that is what stops guessing. This
+   * only bounds how fast one address can make the server hash passwords, so it
+   * is sized for a busy clinic rather than for one person.
+   *
+   * It replaces a limit of 10 requests per 15 minutes, which on a single clinic
+   * connection meant ten sign-ins per quarter hour for the whole practice. See
+   * issue #36.
+   */
+  LOGIN_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(60),
+
+  /**
+   * Failed sign-ins from one address, within the lockout window, before that
+   * address is refused.
+   *
+   * Catches credential spraying, which the per-account lockout cannot see: the
+   * attacker never gives any single email enough failures to trip it.
+   *
+   * Configurable because the right number depends on how many people share the
+   * connection, which is the whole lesson of issue #36. 100 failures in fifteen
+   * minutes is an incident for a small practice and unremarkable for a large
+   * one, and only the operator knows which they are.
+   */
+  LOGIN_IP_FAILURE_THRESHOLD: z.coerce.number().int().positive().default(100),
+  // Core clinical rows are owned by physician_id. Practice membership exists
+  // for administrative modules, but it does not make a nurse/front-desk user
+  // a shared-chart collaborator. The pilot therefore supports one independent
+  // clinician chart per account, not shared-practice tenancy. No other value
+  // is accepted until shared-practice RLS exists across the clinical record.
+  PILOT_TENANCY_MODE: z.literal('solo-clinician').default('solo-clinician'),
+  // Outbound HL7 ORM destination. Unset means lab orders stay queued and
+  // the send route returns 503 rather than pretending the message left.
+  LAB_INTERFACE_URL: z.string().optional(),
+  // Shared secret a lab system may send as X-Lab-Interface-Key instead of a
+  // clinician JWT. Unset disables that path; clinician auth still works.
+  LAB_INTERFACE_KEY: z.string().optional(),
   PORT: z.coerce.number().int().positive().default(8080),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 });

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
+import { config } from '../config.js';
 import { withoutActor } from '../db.js';
 import type { Actor } from '../db.js';
 import {
@@ -20,6 +21,15 @@ export class AuthError extends Error {
     message: string,
     readonly status: number,
     readonly code: string,
+    /**
+     * How long until the caller may retry, for a 429.
+     *
+     * Carried on the error rather than computed at the route, because only the
+     * code that decided to refuse knows when the refusal lifts. Without it the
+     * client can only guess, and guessing is what produced issue #36's worst
+     * symptom — a screen that silently showed less than the whole chart.
+     */
+    readonly retryAfterSeconds?: number,
   ) {
     super(message);
   }
@@ -43,12 +53,30 @@ const INVALID_REFRESH = () =>
 // refused until the failures age out.
 const LOCKOUT_THRESHOLD = 5;
 const LOCKOUT_WINDOW_MINUTES = 15;
-const TOO_MANY_ATTEMPTS = () =>
+const TOO_MANY_ATTEMPTS = (retryAfterSeconds: number) =>
   new AuthError(
     `Too many failed sign-in attempts. Wait ${LOCKOUT_WINDOW_MINUTES} minutes and try again, or reset your password.`,
     429,
     'too_many_attempts',
+    retryAfterSeconds,
   );
+
+/**
+ * Credential spraying: one address trying many accounts.
+ *
+ * The per-account lockout above cannot see it — the attacker never gives any
+ * single email enough failures to trip. This counts failures per source
+ * address instead, from the same login_attempts rows, which already record
+ * ip_address.
+ *
+ * Set far above what a clinic produces. Issue #36 is about exactly this
+ * mistake in the other direction: the endpoint's per-IP REQUEST limit was 10
+ * per 15 minutes, so twenty clinicians behind one connection locked each other
+ * out by signing in successfully. Counting failures instead means honest use
+ * costs nothing — a practice reaches this only if 100 sign-ins go wrong in a
+ * quarter of an hour, which is an incident either way.
+ */
+const IP_FAILURE_THRESHOLD = config.LOGIN_IP_FAILURE_THRESHOLD;
 
 export interface RequestContext {
   ip?: string | undefined;
@@ -94,7 +122,14 @@ export async function login(
     // brute-force defence into a denial of service against the real user).
     if ((await countRecentFailures(tx, email)) >= LOCKOUT_THRESHOLD) {
       await recordAttempt(tx, email, null, false, 'locked_out', ctx);
-      return { ok: false, error: TOO_MANY_ATTEMPTS() };
+      return { ok: false, error: TOO_MANY_ATTEMPTS(await retryAfterFor(tx, email, null)) };
+    }
+
+    // Spraying, which the per-account check cannot see: no single email
+    // accumulates enough failures, but one address accumulates many.
+    if (ctx.ip && (await countRecentIpFailures(tx, ctx.ip)) >= IP_FAILURE_THRESHOLD) {
+      await recordAttempt(tx, email, null, false, 'locked_out', ctx);
+      return { ok: false, error: TOO_MANY_ATTEMPTS(await retryAfterFor(tx, null, ctx.ip)) };
     }
 
     const { rows } = await tx.query<UserRow>(
@@ -168,19 +203,39 @@ interface RefreshRow {
   expires_at: Date;
   used_at: Date | null;
   revoked_at: Date | null;
+  issued_at: Date;
   email: string;
   user_metadata: Record<string, unknown>;
   is_active: boolean;
 }
 
 /**
- * Exchanges a refresh token for a new pair, rotating it.
+ * Exchanges a refresh token for a session.
  *
- * If a token that has already been exchanged is presented again, we cannot tell
- * whether the attacker replayed it or the legitimate client did — only that one
- * of the two holds a copy they should not. The whole family is revoked, which
- * signs out the real user. That is the correct trade on a system holding
- * clinical records.
+ * Rotation is still the theft detector: a token that has already been
+ * exchanged, presented again after the grace window, revokes the whole family.
+ * That is the correct trade on a system holding clinical records — we cannot
+ * tell a stolen replay from a confused client, so we sign everyone on that
+ * session out.
+ *
+ * What it is not: a page-load or a second tab. Every `/app` boot posts
+ * `/auth/refresh` (the access token lives in memory). Two tabs, a retried POST,
+ * or Playwright opening a new page against the same cookie jar will present
+ * the same token twice, often while the first exchange is still in flight.
+ * Treating that as theft signed the clinician out of a live clinic day. Ten
+ * browser tests then failed for the same reason: the first spec rotated, the
+ * rest replayed the cookie and were locked out.
+ *
+ * So:
+ *
+ *   * An unused token younger than one access-token lifetime is resumed
+ *     in place — a new access token, the same refresh cookie. Page loads
+ *     and extra tabs share it.
+ *   * An unused token older than that is rotated, same family.
+ *   * A used token presented inside REFRESH_REUSE_GRACE_SECONDS is treated
+ *     as a concurrent retry: a successor is minted, the family is not
+ *     revoked.
+ *   * A used token presented after the grace window still revokes the family.
  *
  * Returns a result rather than throwing inside the transaction, for the same
  * reason login() does: withoutActor() rolls back the whole transaction on a
@@ -199,7 +254,7 @@ export async function refresh(
   const outcome = await withoutActor<Outcome<SessionResult>>(async (tx) => {
     const { rows } = await tx.query<RefreshRow>(
       `SELECT rt.id, rt.user_id, rt.family_id, rt.expires_at, rt.used_at, rt.revoked_at,
-              u.email, u.user_metadata, u.is_active
+              rt.issued_at, u.email, u.user_metadata, u.is_active
          FROM public.refresh_tokens rt
          JOIN public.users u ON u.id = rt.user_id
         WHERE rt.token_hash = $1
@@ -210,7 +265,31 @@ export async function refresh(
 
     if (!row) return { ok: false, error: INVALID_REFRESH() };
 
+    if (row.revoked_at || row.expires_at <= new Date() || !row.is_active) {
+      return { ok: false, error: INVALID_REFRESH() };
+    }
+
+    const actor: Actor = { userId: row.user_id, email: row.email };
+    const sessionOf = async (refreshToken: string): Promise<Outcome<SessionResult>> => ({
+      ok: true,
+      value: {
+        accessToken: await issueAccessToken(actor),
+        refreshToken,
+        user: { id: row.user_id, email: row.email, userMetadata: row.user_metadata },
+      },
+    });
+
     if (row.used_at) {
+      const reusedAfterMs = Date.now() - row.used_at.getTime();
+      const graceMs = config.REFRESH_REUSE_GRACE_SECONDS * 1000;
+      if (graceMs > 0 && reusedAfterMs <= graceMs) {
+        // Concurrent retry: the legitimate client still holds this cookie
+        // because the Set-Cookie from the first rotation has not landed, or
+        // a second tab posted the same body. Do not revoke the family.
+        const next = await mintRefreshToken(tx, row.user_id, row.family_id, ctx);
+        return sessionOf(next);
+      }
+
       await tx.query(
         `UPDATE public.refresh_tokens
             SET revoked_at = now(), revoked_reason = 'reuse_detected'
@@ -223,22 +302,17 @@ export async function refresh(
       return { ok: false, error: INVALID_REFRESH() };
     }
 
-    if (row.revoked_at || row.expires_at <= new Date() || !row.is_active) {
-      return { ok: false, error: INVALID_REFRESH() };
+    const issuedAgeMs = Date.now() - row.issued_at.getTime();
+    if (issuedAgeMs < config.ACCESS_TOKEN_TTL_SECONDS * 1000) {
+      // Resume. The cookie stays live so a reload or a second tab does not
+      // burn the family. Rotation still happens once this token outlives an
+      // access-token lifetime.
+      return sessionOf(presentedToken);
     }
 
     await tx.query(`UPDATE public.refresh_tokens SET used_at = now() WHERE id = $1`, [row.id]);
 
-    const actor: Actor = { userId: row.user_id, email: row.email };
-    return {
-      ok: true,
-      value: {
-        accessToken: await issueAccessToken(actor),
-        // Same family: this is a rotation, not a new session.
-        refreshToken: await mintRefreshToken(tx, row.user_id, row.family_id, ctx),
-        user: { id: row.user_id, email: row.email, userMetadata: row.user_metadata },
-      },
-    };
+    return sessionOf(await mintRefreshToken(tx, row.user_id, row.family_id, ctx));
   });
 
   if (!outcome.ok) throw outcome.error;
@@ -347,6 +421,61 @@ async function countRecentFailures(
     [email, String(LOCKOUT_WINDOW_MINUTES)],
   );
   return Number(rows[0]?.n ?? 0);
+}
+
+/**
+ * Failures from one source address, whatever account they targeted.
+ *
+ * Same exclusions as countRecentFailures: 'locked_out' is not counted, so
+ * hammering during a block cannot extend it into a denial of service against
+ * everyone else sharing that connection — which for a clinic is the whole
+ * practice.
+ */
+async function countRecentIpFailures(
+  tx: Pick<PoolClient, 'query'>,
+  ip: string,
+): Promise<number> {
+  const { rows } = await tx.query<{ n: string }>(
+    `SELECT count(*)::text AS n
+       FROM public.login_attempts
+      WHERE ip_address = $1::inet
+        AND succeeded = false
+        AND failure_reason IN ('bad_password', 'no_such_user')
+        AND created_at > now() - make_interval(mins => $2::int)`,
+    [ip, String(LOCKOUT_WINDOW_MINUTES)],
+  );
+  return Number(rows[0]?.n ?? 0);
+}
+
+/**
+ * Seconds until the oldest counted failure ages out — the moment one attempt
+ * frees up.
+ *
+ * A real number rather than the window length: telling someone to wait fifteen
+ * minutes when they may retry in forty seconds is the kind of small dishonesty
+ * that teaches people to ignore the message.
+ */
+async function retryAfterFor(
+  tx: Pick<PoolClient, 'query'>,
+  email: string | null,
+  ip: string | null,
+): Promise<number> {
+  const { rows } = await tx.query<{ oldest: Date | null }>(
+    `SELECT min(created_at) AS oldest
+       FROM public.login_attempts
+      WHERE succeeded = false
+        AND failure_reason IN ('bad_password', 'no_such_user')
+        AND created_at > now() - make_interval(mins => $1::int)
+        AND ($2::text IS NULL OR email = $2::text)
+        AND ($3::text IS NULL OR ip_address = $3::inet)`,
+    [String(LOCKOUT_WINDOW_MINUTES), email, ip],
+  );
+
+  const oldest = rows[0]?.oldest;
+  if (!oldest) return LOCKOUT_WINDOW_MINUTES * 60;
+
+  const freesUpAt = oldest.getTime() + LOCKOUT_WINDOW_MINUTES * 60_000;
+  return Math.max(1, Math.ceil((freesUpAt - Date.now()) / 1000));
 }
 
 async function recordAttempt(

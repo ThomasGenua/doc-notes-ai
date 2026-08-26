@@ -104,7 +104,15 @@ export function AppointmentRemindersView() {
         };
       });
 
-      await supabase.from("appointment_reminders").insert(remindersToInsert);
+      // Reported a count of reminders created without checking that any were.
+      // A clinic that believes reminders are going out and stops phoning is
+      // worse off than one that knows they are not.
+      const { error } = await supabase.from("appointment_reminders").insert(remindersToInsert);
+      if (error) {
+        toast({ title: "Could not generate reminders", description: error.message, variant: "destructive" });
+        setGenerating(false);
+        return;
+      }
       toast({ title: "Reminders generated", description: `${remindersToInsert.length} reminders created.` });
       fetchReminders();
     } catch (e) {

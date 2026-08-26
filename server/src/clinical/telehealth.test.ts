@@ -62,6 +62,7 @@ describe('telehealth disclosure', { skip: !HAS_DB }, () => {
 
   after(async () => {
     await db?.withoutActor(async (tx) => {
+      await tx.query(`SELECT set_config('app.allow_destructive_purge', 'on', true)`);
       await tx.query(`DELETE FROM public.patients WHERE id = $1`, [alicePatient]);
     });
     await new Promise<void>((r) => api?.close(() => r()));

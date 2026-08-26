@@ -384,17 +384,34 @@ export function BehavioralHealthView() {
               onFlagConsult={async (patientId) => {
                 if (!user) return;
                 const case_ = caseload.find((c) => c.patient_id === patientId);
-                await supabase.from("psych_consult_reviews").insert({
+                // The same escalation path as the caseload view: a patient
+                // whose depression score is not improving is referred to
+                // psychiatry. Told "sent" when nothing was written, the referral
+                // simply does not exist and nobody is waiting for it.
+                const { error: reviewError } = await supabase.from("psych_consult_reviews").insert({
                   patient_id: patientId,
                   physician_id: user.id,
                   caseload_id: case_?.id,
                   status: "pending",
                   recommendation: "Auto-flagged: screening score not improving after 10+ weeks",
                 } as any);
+                if (reviewError) {
+                  toast({ title: "Could not send to the consult queue", description: reviewError.message, variant: "destructive" });
+                  return;
+                }
                 if (case_) {
-                  await supabase.from("bhm_caseload")
+                  const { error: flagError } = await supabase.from("bhm_caseload")
                     .update({ psychiatric_consult_needed: true })
                     .eq("id", case_.id);
+                  if (flagError) {
+                    toast({
+                      title: "Consult requested, but the caseload flag did not save",
+                      description: `${flagError.message}. The referral exists; this patient will not show as awaiting a consult.`,
+                      variant: "destructive",
+                    });
+                    fetchData();
+                    return;
+                  }
                 }
                 toast({ title: "Sent to psychiatric consult queue" });
                 fetchData();

@@ -22,6 +22,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { format, isPast, isToday } from "date-fns";
 import { ViewType, Task, Patient } from "@/types/medical";
+import { isViewEnabled } from "@/lib/viewReadiness";
 import { ClinicalAlertsWidget } from "./ClinicalAlertsWidget";
 import { PrescriptionRenewalQueue } from "./PrescriptionRenewalQueue";
 import { FollowUpRemindersWidget } from "./FollowUpRemindersWidget";
@@ -32,7 +33,6 @@ import { OnboardingChecklist } from "./OnboardingChecklist";
 interface DashboardViewProps {
   onNavigate: (view: ViewType) => void;
   onNewNote: () => void;
-  onNewAppointment: () => void;
   onNewTask: () => void;
   onSelectPatient?: (patient: Patient) => void;
 }
@@ -52,7 +52,7 @@ interface RecentActivity {
   timestamp: Date;
 }
 
-export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTask, onSelectPatient }: DashboardViewProps) {
+export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient }: DashboardViewProps) {
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
   const effectiveUser = isDemoMode ? DEMO_USER : user;
@@ -106,7 +106,8 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
     const { count: patientCount } = await supabase
       .from('patients')
       .select('*', { count: 'exact', head: true })
-      .eq('physician_id', effectiveUser.id);
+      .eq('physician_id', effectiveUser.id)
+      .is('archived_at', null);
 
     // Fetch recent notes count (last 7 days)
     const weekAgo = new Date();
@@ -219,17 +220,24 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
     }
   };
 
+  // Each tile and action declares the view it leads to, so the same rule the
+  // sidebar applies can be applied here: do not offer a route the build will
+  // refuse. Without this the landing screen is mostly dead ends — a clinician
+  // clicks "Today's Appointments" and lands on "not part of the pilot", which
+  // is a worse first impression than the tile not being there.
   const statCards = [
     {
       title: "Today's Appointments",
+      view: 'daily-schedule' as ViewType,
       value: stats.todayAppointments,
       icon: Calendar,
       color: "text-primary",
       bgColor: "bg-primary/10",
-      onClick: () => onNavigate('appointments'),
+      onClick: () => onNavigate('daily-schedule'),
     },
     {
       title: "Total Patients",
+      view: 'patients' as ViewType,
       value: stats.totalPatients,
       icon: Users,
       color: "text-info",
@@ -238,6 +246,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
     },
     {
       title: "Notes This Week",
+      view: 'notes' as ViewType,
       value: stats.pendingNotes,
       icon: FileText,
       color: "text-warning",
@@ -246,20 +255,25 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
     },
     {
       title: "Prescriptions (30d)",
+      view: 'prescriptions' as ViewType,
       value: stats.recentPrescriptions,
       icon: Pill,
       color: "text-info",
       bgColor: "bg-info/10",
       onClick: () => onNavigate('prescriptions'),
     },
-  ];
+  ].filter((card) => isViewEnabled(card.view));
 
   const quickActions = [
-    { label: "New Appointment", icon: Calendar, onClick: onNewAppointment },
-    { label: "New Note", icon: FileText, onClick: onNewNote },
-    { label: "New Task", icon: CheckSquare, onClick: onNewTask },
-    { label: "AI Assistant", icon: Activity, onClick: () => onNavigate('chat') },
-  ];
+    // The handlers navigate rather than open a dialog, so each names its
+    // destination: New Appointment opens the daily schedule (the form is
+    // still unreviewed), handleNewNote to note-detail, handleNewTask to
+    // task-form (Index.tsx).
+    { label: "New Appointment", view: 'daily-schedule' as ViewType, icon: Calendar, onClick: () => onNavigate('daily-schedule') },
+    { label: "New Note", view: 'note-detail' as ViewType, icon: FileText, onClick: onNewNote },
+    { label: "New Task", view: 'task-form' as ViewType, icon: CheckSquare, onClick: onNewTask },
+    { label: "AI Assistant", view: 'chat' as ViewType, icon: Activity, onClick: () => onNavigate('chat') },
+  ].filter((action) => isViewEnabled(action.view));
 
   const getActivityIcon = (type: string) => {
     switch (type) {
@@ -312,7 +326,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
         {/* Quick Actions */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Quick Actions</CardTitle>
+            <CardTitle as="h2" className="text-lg">Quick Actions</CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {quickActions.map((action) => (
@@ -330,10 +344,12 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
 
         </Card>
 
-        {/* Pending Tasks */}
-        <Card>
+        {/* Pending Tasks. Hidden entirely when the tasks view is gated: a
+            preview of a screen the build will not open is a list whose rows
+            all dead-end. */}
+        {isViewEnabled('tasks') && <Card>
           <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-lg flex items-center gap-2">
+            <CardTitle as="h2" className="text-lg flex items-center gap-2">
               <CheckSquare className="w-5 h-5" />
               Tasks
             </CardTitle>
@@ -390,7 +406,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
               </div>
             )}
           </CardContent>
-        </Card>
+        </Card>}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -408,11 +424,11 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
       <PrescriptionRenewalQueue onNavigate={onNavigate} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Upcoming Appointments */}
-        <Card>
+        {/* Upcoming Appointments. Same reasoning as the task list above. */}
+        {isViewEnabled('daily-schedule') && <Card>
           <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-lg">Upcoming Appointments</CardTitle>
-            <Button variant="ghost" size="sm" onClick={() => onNavigate('appointments')}>
+            <CardTitle as="h2" className="text-lg">Upcoming Appointments</CardTitle>
+            <Button variant="ghost" size="sm" onClick={() => onNavigate('daily-schedule')}>
               View all
             </Button>
           </CardHeader>
@@ -421,7 +437,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
               <div className="text-center py-6 text-muted-foreground">
                 <Calendar className="w-8 h-8 mx-auto mb-2 opacity-50" />
                 <p className="text-sm">No upcoming appointments</p>
-                <Button variant="link" size="sm" onClick={onNewAppointment}>
+                <Button variant="link" size="sm" onClick={() => onNavigate('daily-schedule')}>
                   Schedule one now
                 </Button>
               </div>
@@ -459,7 +475,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
               </div>
             )}
           </CardContent>
-        </Card>
+        </Card>}
 
         {briefApptId && (
           <PreChartBriefDialog
@@ -473,7 +489,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
         {/* Recent Activity */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Recent Activity</CardTitle>
+            <CardTitle as="h2" className="text-lg">Recent Activity</CardTitle>
           </CardHeader>
           <CardContent>
             {recentActivity.length === 0 ? (

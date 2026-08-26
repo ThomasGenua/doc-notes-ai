@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
-import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare, Users, AudioLines } from "lucide-react";
+import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare, Users, AudioLines, Sparkles } from "lucide-react";
 import { SoapDiffDialog } from "./SoapDiffDialog";
+import { NoteRefineDialog } from "./NoteRefineDialog";
 import { TranscriptTurns } from "./TranscriptTurns";
 import { extractSoapNote, formatDuration, normalizeTurns, turnsToPrompt } from "@/lib/scribe";
 import type { TranscriptTurn } from "@/types/medical";
@@ -15,6 +16,7 @@ import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { transcribeAudio } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
+import { emitPilotMetric, retainedRatio } from "@/lib/pilotMetrics";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { printContent } from "@/utils/printUtils";
@@ -24,6 +26,8 @@ import { TreatmentSuggestionsWidget } from "./TreatmentSuggestionsWidget";
 import { NotePresenceIndicator } from "./NotePresenceIndicator";
 import { AICodingSuggestionsWidget } from "./AICodingSuggestionsWidget";
 import { NoteGroundingPanel } from "./NoteGroundingPanel";
+import { EmrHandoffCard } from "./EmrHandoffCard";
+import { recordEmrExportAttempt } from "@/lib/emrHandoff";
 import { formatChartContext } from "@/lib/chartContext";
 import {
   DropdownMenu,
@@ -46,10 +50,31 @@ import {
 interface NoteDetailViewProps {
   note: PatientNote | null;
   onBack: () => void;
-  onSave: (note: PatientNote) => void;
-  onDelete?: (noteId: string) => void;
+  onSave: (note: PatientNote) => void | Promise<boolean | void>;
+  onDelete?: (noteId: string) => void | Promise<boolean | void>;
   isNew?: boolean;
   onNavigate?: (view: ViewType) => void;
+}
+
+interface NoteAddendumRow {
+  id: string;
+  body: string;
+  reason: string;
+  created_at: string;
+}
+
+interface NoteRevisionRow {
+  id: string;
+  version: number;
+  action: string;
+  created_at: string;
+}
+
+interface NoteCosignRow {
+  id: string;
+  physician_id: string;
+  attested_by: string;
+  signed_at: string;
 }
 
 
@@ -123,6 +148,7 @@ export function NoteDetailView({
   const [rejectDraft, setRejectDraft] = useState("");
   const [previousSoap, setPreviousSoap] = useState<string | null>(null);
   const [showDiffDialog, setShowDiffDialog] = useState(false);
+  const [showRefineDialog, setShowRefineDialog] = useState(false);
   const [turns, setTurns] = useState<TranscriptTurn[]>([]);
   const [diarizing, setDiarizing] = useState(false);
   const [showTurns, setShowTurns] = useState(false);
@@ -130,6 +156,15 @@ export function NoteDetailView({
   // view so a copied link expires instead of becoming a durable handle on PHI.
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [retranscribing, setRetranscribing] = useState(false);
+  const [addenda, setAddenda] = useState<NoteAddendumRow[]>([]);
+  const [revisions, setRevisions] = useState<NoteRevisionRow[]>([]);
+  const [cosignatures, setCosignatures] = useState<NoteCosignRow[]>([]);
+  const [addendumBody, setAddendumBody] = useState("");
+  const [addendumReason, setAddendumReason] = useState("");
+  const [cosignerId, setCosignerId] = useState("");
+  const [recordBusy, setRecordBusy] = useState(false);
+
+  const isLocked = Boolean(note?.signedAt) || (!isNew && note?.status === "approved");
 
   // Fetch patient data for treatment suggestions
   useEffect(() => {
@@ -158,6 +193,13 @@ export function NoteDetailView({
       ${note?.createdAt ? `<p style="margin-top: 24px; font-size: 12px; color: #666;">Created: ${note.createdAt.toLocaleString()}</p>` : ''}
     `;
     printContent('Clinical Note', noteContent);
+    if (isLocked && note?.id) {
+      void recordEmrExportAttempt({
+        noteId: note.id,
+        method: 'print',
+        documentHash: note.contentHash ?? null,
+      });
+    }
   };
 
   const buildCurrentNote = (): PatientNote => {
@@ -165,6 +207,7 @@ export function NoteDetailView({
     return {
       id: note?.id || crypto.randomUUID(),
       patientId: note?.patientId,
+      appointmentId: note?.appointmentId,
       patientName: formData.patientName.trim() || "Unnamed Patient",
       chiefComplaint: formData.chiefComplaint.trim() || "Not specified",
       notes: formData.notes.trim() || "No clinical notes entered.",
@@ -178,21 +221,41 @@ export function NoteDetailView({
 
   const handleDownloadPdf = async (format: ClinicalNotePdfFormat, avsOverride?: string) => {
     const currentNote = buildCurrentNote();
-    const record = generateClinicalNotePdf({ note: currentNote, format, avsContent: avsOverride });
-    await logAction({
+
+    // Recorded BEFORE the file is produced, not after.
+    //
+    // generateClinicalNotePdf calls doc.save() synchronously, so the PDF has
+    // already left the browser by the time anything downstream runs — a chart
+    // on a clinician's disk, ready to be attached to an email. Logging
+    // afterwards meant a failed audit write left no record that it had gone,
+    // and the write was failing silently anyway. The AI route takes the same
+    // position for the same reason: no disclosure record, no disclosure.
+    const recorded = await logAction({
       action: "export",
       tableName: "patient_notes",
       recordId: currentNote.id,
       patientId: currentNote.patientId,
       patientName: currentNote.patientName,
       newValues: {
-        template: record.template,
-        templateLabel: record.templateLabel,
-        fileName: record.fileName,
-        exportedAt: record.exportedAt,
+        format,
+        exportedAt: new Date().toISOString(),
         source: avsOverride ? "note-detail-avs" : "note-detail",
       },
     });
+
+    if (!recorded) {
+      toast({
+        title: "Export cancelled",
+        description:
+          "The disclosure could not be recorded, so the note has not been exported. " +
+          "Exports of patient information have to leave an audit trail.",
+        variant: "destructive",
+      });
+      setShowPdfFormatDialog(false);
+      return;
+    }
+
+    const record = generateClinicalNotePdf({ note: currentNote, format, avsContent: avsOverride });
     setPdfExportHistory(prev => {
       const next = [record, ...prev].slice(0, 8);
       localStorage.setItem("pdf_export_history", JSON.stringify(next));
@@ -203,6 +266,13 @@ export function NoteDetailView({
       title: "PDF downloaded",
       description: `${record.templateLabel} has been exported.`,
     });
+    if (isLocked && note?.id) {
+      void recordEmrExportAttempt({
+        noteId: note.id,
+        method: 'download',
+        documentHash: note.contentHash ?? currentNote.contentHash ?? null,
+      });
+    }
   };
 
   const generateAVS = async () => {
@@ -219,37 +289,26 @@ export function NoteDetailView({
     setShowAVSDialog(true);
     
     try {
-      const { data, error } = await supabase.functions.invoke('medical-chat', {
+      // A dedicated documentation function, not the open-ended chat. The
+      // prompt lives server-side with every other function's, and medical-chat
+      // itself is behind the clinical gate — an after-visit summary restates
+      // what the clinician wrote and must keep working in a
+      // documentation-only deployment.
+      const { data, error } = await supabase.functions.invoke('after-visit-summary', {
         body: {
-          messages: [{
-            role: 'user',
-            content: `Generate a patient-friendly after-visit summary from the following clinical note. Use simple language, avoid medical jargon, and format it clearly with sections for: Visit Summary, Diagnosis, Treatment Plan, Medications, and Follow-up Instructions. Keep it concise and easy to understand.
-
-Patient: ${formData.patientName}
-Chief Complaint: ${formData.chiefComplaint}
-
-Clinical Notes:
-${formData.notes}`
-          }]
+          patientId: note.patientId ?? null,
+          patientName: formData.patientName,
+          chiefComplaint: formData.chiefComplaint,
+          noteText: formData.notes,
         },
       });
 
       if (error) throw error;
 
-      // Parse SSE response
-      const text = typeof data === 'string' ? data : '';
-      const lines = text.split('\n');
-      let content = '';
-      
-      for (const line of lines) {
-        if (line.startsWith('data: ') && line !== 'data: [DONE]') {
-          try {
-            const json = JSON.parse(line.slice(6));
-            content += json.choices?.[0]?.delta?.content || '';
-          } catch {}
-        }
-      }
-      
+      const content = typeof (data as { content?: unknown })?.content === 'string'
+        ? (data as { content: string }).content
+        : '';
+
       setAvsContent(content || "After-Visit Summary could not be generated. Please try again.");
     } catch (error) {
       console.error('AVS generation error:', error);
@@ -320,6 +379,7 @@ ${formData.notes}`
   };
 
   const applyTemplate = (template: Omit<NoteTemplate, 'id' | 'physicianId' | 'createdAt' | 'updatedAt'> | NoteTemplate) => {
+    if (isLocked) return;
     const soapNote = `SUBJECTIVE:\n${template.subjective || ''}\n\nOBJECTIVE:\n${template.objective || ''}\n\nASSESSMENT:\n${template.assessment || ''}\n\nPLAN:\n${template.plan || ''}`;
     setFormData(prev => ({
       ...prev,
@@ -330,6 +390,17 @@ ${formData.notes}`
       description: `${template.name} template loaded.`,
     });
   };
+
+  const loadRecordHistory = useCallback(async (noteId: string) => {
+    const [addendaRes, revisionsRes, cosignRes] = await Promise.all([
+      supabase.from("note_addenda").select("id, body, reason, created_at").eq("note_id", noteId).order("created_at", { ascending: false }),
+      supabase.from("note_revisions").select("id, version, action, created_at").eq("note_id", noteId).order("created_at", { ascending: false }),
+      supabase.from("note_cosignatures").select("id, physician_id, attested_by, signed_at").eq("note_id", noteId).order("signed_at", { ascending: false }),
+    ]);
+    setAddenda((addendaRes.data as NoteAddendumRow[]) || []);
+    setRevisions((revisionsRes.data as NoteRevisionRow[]) || []);
+    setCosignatures((cosignRes.data as NoteCosignRow[]) || []);
+  }, []);
 
   useEffect(() => {
     if (note) {
@@ -355,7 +426,30 @@ ${formData.notes}`
       setTurns([]);
       setShowTurns(false);
     }
+    setAddenda([]);
+    setRevisions([]);
+    setCosignatures([]);
+    setAddendumBody("");
+    setAddendumReason("");
+    setCosignerId("");
   }, [note]);
+
+  useEffect(() => {
+    if (!note?.id || isNew) return;
+    let cancelled = false;
+    void (async () => {
+      const [addendaRes, revisionsRes, cosignRes] = await Promise.all([
+        supabase.from("note_addenda").select("id, body, reason, created_at").eq("note_id", note.id).order("created_at", { ascending: false }),
+        supabase.from("note_revisions").select("id, version, action, created_at").eq("note_id", note.id).order("created_at", { ascending: false }),
+        supabase.from("note_cosignatures").select("id, physician_id, attested_by, signed_at").eq("note_id", note.id).order("signed_at", { ascending: false }),
+      ]);
+      if (cancelled) return;
+      setAddenda((addendaRes.data as NoteAddendumRow[]) || []);
+      setRevisions((revisionsRes.data as NoteRevisionRow[]) || []);
+      setCosignatures((cosignRes.data as NoteCosignRow[]) || []);
+    })();
+    return () => { cancelled = true; };
+  }, [note?.id, isNew]);
 
   // Resolve a playback URL for the retained recording. Signed URLs are
   // short-lived, so this re-runs whenever a different note is opened rather
@@ -385,6 +479,7 @@ ${formData.notes}`
     return {
       id: note?.id || crypto.randomUUID(),
       patientId: note?.patientId,
+      appointmentId: note?.appointmentId,
       patientName: formData.patientName.trim() || "Unnamed Patient",
       chiefComplaint: formData.chiefComplaint.trim() || "Not specified",
       notes: formData.notes.trim(),
@@ -400,6 +495,10 @@ ${formData.notes}`
       audioDurationSeconds: note?.audioDurationSeconds,
       rejectionReason: formData.rejectionReason || undefined,
       regeneratedAt: note?.regeneratedAt,
+      signedAt: note?.signedAt,
+      signedBy: note?.signedBy,
+      contentHash: note?.contentHash,
+      version: note?.version,
       ...overrides,
     };
   };
@@ -444,7 +543,7 @@ ${formData.notes}`
    * result can be abandoned by navigating away.
    */
   const handleRetranscribe = async () => {
-    if (!note?.audioPath) return;
+    if (isLocked || !note?.audioPath) return;
     setRetranscribing(true);
     try {
       const { data: signed, error: signError } = await supabase.storage
@@ -456,7 +555,7 @@ ${formData.notes}`
       if (!audioResponse.ok) throw new Error('Could not download the stored recording');
       const blob = await audioResponse.blob();
 
-      const { data, error } = await transcribeAudio(blob, 'recording.wav', note.patientId);
+      const { data, error } = await transcribeAudio(blob, 'recording.wav', note.patientId, null, true);
       // See useVoiceDictation: transcription requires a real user, and
       // transcribeAudio has already tried a refresh by the time a 401 gets here.
       if (error?.status === 401) throw new Error('Your session has expired. Sign in again.');
@@ -470,7 +569,7 @@ ${formData.notes}`
         title: "Re-transcribed",
         description: "Transcript replaced from the recording. Regenerate the SOAP note to apply it.",
       });
-    } catch (e: any) {
+    } catch (e) {
       toast({ title: "Re-transcription failed", description: e?.message || "Unknown error", variant: "destructive" });
     } finally {
       setRetranscribing(false);
@@ -478,6 +577,7 @@ ${formData.notes}`
   };
 
   const handleRegenerateSoap = async () => {
+    if (isLocked) return;
     if (!formData.transcript.trim() || formData.transcript.trim().length < 10) {
       toast({ title: "Transcript too short", description: "Add at least a few sentences of transcript first.", variant: "destructive" });
       return;
@@ -493,6 +593,13 @@ ${formData.notes}`
           patientName: formData.patientName,
           chiefComplaint: formData.chiefComplaint,
           patientId: note?.patientId ?? null,
+          // Regenerate in the shape and language the note was written in.
+          // Without these a note built from a physiotherapy template comes back
+          // as SOAP in English, and the diff reads as though the whole note was
+          // rewritten when only the structure was thrown away.
+          sections: note?.sections?.map((section) => ({ heading: section.heading })),
+          noteLanguage: note?.noteLanguage ?? null,
+          aiConsent: true,
         },
       });
       if (error) throw error;
@@ -504,7 +611,7 @@ ${formData.notes}`
       setFormData((prev) => ({ ...prev, notes: soap, status: "pending_review", rejectionReason: "" }));
       setShowDiffDialog(true);
       toast({ title: "SOAP regenerated", description: "Review the diff before approving." });
-    } catch (e: any) {
+    } catch (e) {
       toast({ title: "Regeneration failed", description: e?.message || "Unknown error", variant: "destructive" });
     } finally {
       setRegenerating(false);
@@ -518,25 +625,40 @@ ${formData.notes}`
     toast({ title: "Reverted", description: "Restored the previous SOAP note." });
   };
 
-  const handleApprove = () => {
+  const handleApprove = async () => {
+    const ok = await onSave(buildSaveNote({ status: "approved", rejectionReason: undefined }));
+    if (ok === false) return;
     setFormData((prev) => ({ ...prev, status: "approved", rejectionReason: "" }));
-    onSave(buildSaveNote({ status: "approved", rejectionReason: undefined }));
+    // Acceptance is computed here, in the browser, between two texts the
+    // client already holds — the AI draft preserved at attach and the note as
+    // approved. Only the ratio leaves; null for a note with no AI draft, which
+    // is what marks it hand-written in the metrics.
+    emitPilotMetric(user?.id, 'note_approved', {
+      noteId: note?.id ?? null,
+      chars: formData.notes.length,
+      retainedRatio: note?.aiDraft ? retainedRatio(note.aiDraft, formData.notes) : null,
+    });
     toast({ title: "Note approved", description: "Marked as approved and saved." });
   };
 
-  const handleReject = () => {
+  const handleReject = async () => {
     if (!rejectDraft.trim()) {
       toast({ title: "Reason required", description: "Add a short rejection reason.", variant: "destructive" });
       return;
     }
+    const ok = await onSave(buildSaveNote({ status: "rejected", rejectionReason: rejectDraft.trim() }));
+    if (ok === false) return;
     setFormData((prev) => ({ ...prev, status: "rejected", rejectionReason: rejectDraft.trim() }));
-    onSave(buildSaveNote({ status: "rejected", rejectionReason: rejectDraft.trim() }));
+    // The explicit "this draft is wrong" signal — the pilot's critical-
+    // corrections metric. The reason itself stays on the note, not here.
+    emitPilotMetric(user?.id, 'note_rejected', { noteId: note?.id ?? null });
     setShowRejectDialog(false);
     toast({ title: "Note rejected", description: "Reason saved with the note." });
   };
 
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (isLocked) return;
     if (!formData.patientName.trim() || !formData.chiefComplaint.trim()) {
       toast({
         title: "Missing Information",
@@ -546,44 +668,68 @@ ${formData.notes}`
       return;
     }
 
-    const now = new Date();
-    const savedNote: PatientNote = {
-      id: note?.id || crypto.randomUUID(),
-      patientId: note?.patientId,
-      patientName: formData.patientName.trim(),
-      chiefComplaint: formData.chiefComplaint.trim(),
-      notes: formData.notes.trim(),
-      diagnosis: note?.diagnosis,
-      treatmentPlan: note?.treatmentPlan,
-      followUpDate: note?.followUpDate,
-      createdAt: note?.createdAt || now,
-      updatedAt: now,
-      status: formData.status,
-      transcript: formData.transcript || undefined,
-      rejectionReason: formData.rejectionReason || undefined,
-      regeneratedAt: note?.regeneratedAt,
-    };
-
-    onSave(savedNote);
+    const savedNote = buildSaveNote();
+    const ok = await onSave(savedNote);
+    if (ok === false) return;
     toast({
       title: isNew ? "Note Created" : "Note Saved",
       description: `Patient note for ${savedNote.patientName} has been ${isNew ? "created" : "updated"}.`,
     });
-
-    if (isNew) {
-      onBack();
-    }
   };
 
-  const handleDelete = () => {
-    if (note && onDelete) {
-      onDelete(note.id);
+  const handleDelete = async () => {
+    if (isLocked || !note || !onDelete) return;
+    const ok = await onDelete(note.id);
+    if (ok === false) return;
+    toast({
+      title: "Note Deleted",
+      description: "The patient note has been removed.",
+    });
+    onBack();
+  };
+
+  const handleAddAddendum = async () => {
+    if (!note?.id) return;
+    if (addendumBody.trim().length < 1 || addendumReason.trim().length < 3) {
       toast({
-        title: "Note Deleted",
-        description: "The patient note has been removed.",
+        title: "Addendum needs a correction reason",
+        description: "Write the addendum and a reason of at least three characters.",
+        variant: "destructive",
       });
-      onBack();
+      return;
     }
+    setRecordBusy(true);
+    const { error } = await supabase.rpc("add_note_addendum", {
+      p_note_id: note.id,
+      p_body: addendumBody.trim(),
+      p_reason: addendumReason.trim(),
+    });
+    setRecordBusy(false);
+    if (error) {
+      toast({ title: "Could not add addendum", description: error.message, variant: "destructive" });
+      return;
+    }
+    setAddendumBody("");
+    setAddendumReason("");
+    toast({ title: "Addendum recorded", description: "The signed note itself was not changed." });
+    await loadRecordHistory(note.id);
+  };
+
+  const handleCosign = async () => {
+    if (!note?.id) return;
+    setRecordBusy(true);
+    const args: { p_note_id: string; p_cosigner_id?: string } = { p_note_id: note.id };
+    const other = cosignerId.trim();
+    if (other) args.p_cosigner_id = other;
+    const { error } = await supabase.rpc("cosign_note", args);
+    setRecordBusy(false);
+    if (error) {
+      toast({ title: "Could not co-sign", description: error.message, variant: "destructive" });
+      return;
+    }
+    setCosignerId("");
+    toast({ title: "Co-signature recorded" });
+    await loadRecordHistory(note.id);
   };
 
   return (
@@ -596,7 +742,7 @@ ${formData.notes}`
           </Button>
           <div className="flex flex-col">
             <h1 className="text-xl font-semibold text-foreground">
-              {isNew ? "New Patient Note" : "Edit Note"}
+              {isNew ? "New Patient Note" : isLocked ? "Signed Note" : "Edit Note"}
             </h1>
             <div className="flex items-center gap-2 mt-1">
               <Badge
@@ -614,39 +760,41 @@ ${formData.notes}`
                 {formData.status === "pending_review" ? "Pending review" : formData.status.charAt(0).toUpperCase() + formData.status.slice(1)}
               </Badge>
               {note?.id && !isNew && (
-                <NotePresenceIndicator noteId={note.id} isEditing={true} />
+                <NotePresenceIndicator noteId={note.id} isEditing={!isLocked} />
               )}
             </div>
           </div>
         </div>
         <div className="flex items-center gap-2 flex-wrap justify-end">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline">
-                <LayoutTemplate className="w-4 h-4 mr-2" />
-                Templates
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48">
-              {DEFAULT_TEMPLATES.map((t, i) => (
-                <DropdownMenuItem key={i} onClick={() => applyTemplate(t)}>
-                  {t.name}
-                </DropdownMenuItem>
-              ))}
-              {templates.length > 0 && (
-                <>
-                  <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground border-t">
-                    Custom Templates
-                  </div>
-                  {templates.map((t) => (
-                    <DropdownMenuItem key={t.id} onClick={() => applyTemplate(t)}>
-                      {t.name}
-                    </DropdownMenuItem>
-                  ))}
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {!isLocked && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline">
+                  <LayoutTemplate className="w-4 h-4 mr-2" />
+                  Templates
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                {DEFAULT_TEMPLATES.map((t, i) => (
+                  <DropdownMenuItem key={i} onClick={() => applyTemplate(t)}>
+                    {t.name}
+                  </DropdownMenuItem>
+                ))}
+                {templates.length > 0 && (
+                  <>
+                    <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground border-t">
+                      Custom Templates
+                    </div>
+                    {templates.map((t) => (
+                      <DropdownMenuItem key={t.id} onClick={() => applyTemplate(t)}>
+                        {t.name}
+                      </DropdownMenuItem>
+                    ))}
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           {!isNew && note && (
             <>
               <Button variant="outline" onClick={() => setShowTaskDialog(true)}>
@@ -665,17 +813,23 @@ ${formData.notes}`
           <Button variant="outline" size="icon" onClick={() => setShowPdfFormatDialog(true)} title="Download Note PDF">
             <FileDown className="w-4 h-4" />
           </Button>
-          {!isNew && onDelete && (
+          {!isLocked && !isNew && onDelete && (
             <Button variant="ghost" size="icon" onClick={handleDelete} className="text-destructive hover:text-destructive">
               <Trash2 className="w-5 h-5" />
             </Button>
           )}
-          <Button variant="medical" onClick={handleSave}>
-            <Save className="w-4 h-4" />
-            Save Note
-          </Button>
+          {!isLocked && (
+            <Button variant="medical" onClick={handleSave}>
+              <Save className="w-4 h-4" />
+              Save Note
+            </Button>
+          )}
         </div>
       </div>
+
+      {isLocked && note?.id && (
+        <EmrHandoffCard noteId={note.id} documentHash={note.contentHash} />
+      )}
 
       {/* Note to Task Dialog */}
       {note && (
@@ -773,6 +927,14 @@ ${formData.notes}`
       {/* Form */}
       <div className="flex-1 overflow-y-auto p-6 scrollbar-thin">
         <div className="max-w-2xl mx-auto space-y-6">
+          {isLocked && (
+            <div className="rounded-lg border border-border bg-muted/40 p-4 text-sm">
+              <p className="font-medium text-foreground">This note is signed and cannot be edited.</p>
+              <p className="text-muted-foreground mt-1">
+                Clinical text is locked. Record an addendum if the chart needs a correction.
+              </p>
+            </div>
+          )}
           {/* Patient Info Card */}
           <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
             <div className="flex items-center gap-3 mb-2">
@@ -794,6 +956,7 @@ ${formData.notes}`
                     setFormData({ ...formData, patientName: e.target.value })
                   }
                   placeholder="Enter patient name"
+                  disabled={isLocked}
                 />
               </div>
 
@@ -806,6 +969,7 @@ ${formData.notes}`
                     setFormData({ ...formData, chiefComplaint: e.target.value })
                   }
                   placeholder="Primary reason for visit"
+                  disabled={isLocked}
                 />
               </div>
             </div>
@@ -835,26 +999,40 @@ ${formData.notes}`
                     View diff
                   </Button>
                 )}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleDiarize}
-                  disabled={diarizing || !formData.transcript.trim()}
-                  className="gap-2"
-                >
-                  {diarizing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />}
-                  Identify speakers
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleRegenerateSoap}
-                  disabled={regenerating || !formData.transcript.trim()}
-                  className="gap-2"
-                >
-                  {regenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-                  Regenerate SOAP
-                </Button>
+                {!isLocked && (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleDiarize}
+                      disabled={diarizing || !formData.transcript.trim()}
+                      className="gap-2"
+                    >
+                      {diarizing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />}
+                      Identify speakers
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleRegenerateSoap}
+                      disabled={regenerating || !formData.transcript.trim()}
+                      className="gap-2"
+                    >
+                      {regenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+                      Regenerate SOAP
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setShowRefineDialog(true)}
+                      disabled={!formData.notes.trim()}
+                      className="gap-2"
+                    >
+                      <Sparkles className="w-4 h-4" />
+                      Revise
+                    </Button>
+                  </>
+                )}
               </div>
             </div>
 
@@ -871,16 +1049,18 @@ ${formData.notes}`
                       </span>
                     )}
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={handleRetranscribe}
-                    disabled={retranscribing}
-                    className="gap-2"
-                  >
-                    {retranscribing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-                    Re-transcribe
-                  </Button>
+                  {!isLocked && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={handleRetranscribe}
+                      disabled={retranscribing}
+                      className="gap-2"
+                    >
+                      {retranscribing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+                      Re-transcribe
+                    </Button>
+                  )}
                 </div>
                 {audioUrl ? (
                   <audio controls src={audioUrl} className="w-full" />
@@ -918,6 +1098,7 @@ ${formData.notes}`
               }}
               placeholder="Paste or edit the visit transcript here..."
               className="min-h-[180px] resize-y font-mono text-sm"
+              disabled={isLocked}
             />
             {formData.status === "rejected" && formData.rejectionReason && (
               <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
@@ -925,29 +1106,31 @@ ${formData.notes}`
                 <div className="text-destructive/90">{formData.rejectionReason}</div>
               </div>
             )}
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <Button variant="outline" size="sm" onClick={handleApprove} className="gap-2 border-success/40 text-success hover:text-success dark:text-success">
-                <CheckCircle2 className="w-4 h-4" />
-                Approve
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => { setRejectDraft(formData.rejectionReason || ""); setShowRejectDialog(true); }}
-                className="gap-2 border-destructive/40 text-destructive hover:text-destructive"
-              >
-                <XCircle className="w-4 h-4" />
-                Reject
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setFormData((p) => ({ ...p, status: "pending_review" }))}
-                className="gap-2"
-              >
-                Mark pending
-              </Button>
-            </div>
+            {!isLocked && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <Button variant="outline" size="sm" onClick={handleApprove} className="gap-2 border-success/40 text-success hover:text-success dark:text-success">
+                  <CheckCircle2 className="w-4 h-4" />
+                  Approve
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => { setRejectDraft(formData.rejectionReason || ""); setShowRejectDialog(true); }}
+                  className="gap-2 border-destructive/40 text-destructive hover:text-destructive"
+                >
+                  <XCircle className="w-4 h-4" />
+                  Reject
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setFormData((p) => ({ ...p, status: "pending_review" }))}
+                  className="gap-2"
+                >
+                  Mark pending
+                </Button>
+              </div>
+            )}
           </div>
 
           <Dialog open={showRejectDialog} onOpenChange={setShowRejectDialog}>
@@ -972,6 +1155,23 @@ ${formData.notes}`
             </DialogContent>
           </Dialog>
 
+          <NoteRefineDialog
+            open={showRefineDialog}
+            onOpenChange={setShowRefineDialog}
+            note={formData.notes}
+            transcript={formData.transcript}
+            sections={note?.sections?.map((s) => ({ heading: s.heading }))}
+            noteLanguage={note?.noteLanguage ?? null}
+            patientId={note?.patientId ?? null}
+            onApply={(revised) => {
+              // Held in the form, not written. The clinician still has to save,
+              // which keeps a revision on the same footing as anything else
+              // they type into the note.
+              setPreviousSoap(formData.notes);
+              setFormData((prev) => ({ ...prev, notes: revised }));
+            }}
+          />
+
           <SoapDiffDialog
             open={showDiffDialog}
             onOpenChange={setShowDiffDialog}
@@ -991,7 +1191,7 @@ ${formData.notes}`
                 </div>
                 <h2 className="font-medium text-foreground">Clinical Notes</h2>
               </div>
-              {isSupported && (
+              {isSupported && !isLocked && (
                 <Button
                   variant={isListening ? "destructive" : "outline"}
                   size="sm"
@@ -1032,9 +1232,78 @@ ${formData.notes}`
                 }
                 placeholder="Enter clinical notes, observations, assessment, and plan..."
                 className="min-h-[300px] resize-y"
+                disabled={isLocked}
               />
             </div>
           </div>
+
+          {isLocked && note?.id && (
+            <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
+              <h2 className="font-medium text-foreground">Addenda and history</h2>
+              <div className="space-y-2">
+                <Label htmlFor="addendum-body">Addendum</Label>
+                <Textarea
+                  id="addendum-body"
+                  value={addendumBody}
+                  onChange={(e) => setAddendumBody(e.target.value)}
+                  placeholder="Correction or clarification. The signed note above stays as it was."
+                  className="min-h-[100px]"
+                />
+                <Label htmlFor="addendum-reason">Reason</Label>
+                <Input
+                  id="addendum-reason"
+                  value={addendumReason}
+                  onChange={(e) => setAddendumReason(e.target.value)}
+                  placeholder="Why this addendum is needed"
+                />
+                <Button variant="medical" onClick={handleAddAddendum} disabled={recordBusy}>
+                  Record addendum
+                </Button>
+              </div>
+              {addenda.length > 0 && (
+                <div className="space-y-2">
+                  {addenda.map((a) => (
+                    <div key={a.id} className="rounded-lg border border-border p-3 text-sm">
+                      <p className="text-xs text-muted-foreground">
+                        {new Date(a.created_at).toLocaleString()} · {a.reason}
+                      </p>
+                      <p className="mt-1 whitespace-pre-wrap">{a.body}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {revisions.length > 0 && (
+                <div className="space-y-1">
+                  <h3 className="text-sm font-medium">Revisions</h3>
+                  <ul className="text-xs text-muted-foreground space-y-1">
+                    {revisions.map((r) => (
+                      <li key={r.id}>
+                        v{r.version} · {r.action} · {new Date(r.created_at).toLocaleString()}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <div className="space-y-2 border-t border-border pt-4">
+                <h3 className="text-sm font-medium">Co-signature</h3>
+                {cosignatures.map((c) => (
+                  <p key={c.id} className="text-xs text-muted-foreground">
+                    Co-signed {new Date(c.signed_at).toLocaleString()}
+                  </p>
+                ))}
+                <Label htmlFor="cosigner-id">Co-signer user id (leave blank to co-sign as yourself)</Label>
+                <Input
+                  id="cosigner-id"
+                  value={cosignerId}
+                  onChange={(e) => setCosignerId(e.target.value)}
+                  placeholder="UUID of another clinician, if attesting for them"
+                />
+                <Button variant="outline" onClick={handleCosign} disabled={recordBusy}>
+                  Record co-signature
+                </Button>
+              </div>
+            </div>
+          )}
 
           {/* AI Treatment Suggestions */}
           {!isNew && note && formData.notes && (

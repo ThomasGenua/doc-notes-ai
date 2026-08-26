@@ -45,7 +45,8 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
     const { data: patients } = await supabase
       .from('patients')
       .select('*')
-      .eq('physician_id', user.id);
+      .eq('physician_id', user.id)
+      .is('archived_at', null);
 
     if (!patients) {
       setLoading(false);
@@ -66,6 +67,8 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
       currentMedications: p.current_medications || [],
       createdAt: new Date(p.created_at),
       updatedAt: new Date(p.updated_at),
+      archivedAt: p.archived_at ? new Date(p.archived_at) : undefined,
+      legalHold: Boolean(p.legal_hold),
     }));
 
     // Find potential duplicates
@@ -138,23 +141,17 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
     const secondaryIds = group.patients.filter(p => p.id !== primaryPatientId).map(p => p.id);
 
     try {
-      // Update all related records to point to primary patient
       for (const secondaryId of secondaryIds) {
-        await supabase.from('appointments').update({ patient_id: primaryPatientId }).eq('patient_id', secondaryId);
-        await supabase.from('patient_notes').update({ patient_id: primaryPatientId }).eq('patient_id', secondaryId);
-        await supabase.from('prescriptions').update({ patient_id: primaryPatientId }).eq('patient_id', secondaryId);
-        await supabase.from('lab_results').update({ patient_id: primaryPatientId }).eq('patient_id', secondaryId);
-        await supabase.from('vitals').update({ patient_id: primaryPatientId }).eq('patient_id', secondaryId);
-        await supabase.from('immunizations').update({ patient_id: primaryPatientId }).eq('patient_id', secondaryId);
-        await supabase.from('patient_documents').update({ patient_id: primaryPatientId }).eq('patient_id', secondaryId);
-        await supabase.from('patient_problems').update({ patient_id: primaryPatientId }).eq('patient_id', secondaryId);
-        await supabase.from('care_gaps').update({ patient_id: primaryPatientId }).eq('patient_id', secondaryId);
-        await supabase.from('portal_messages').update({ patient_id: primaryPatientId }).eq('patient_id', secondaryId);
-      }
-
-      // Delete secondary patient records
-      for (const secondaryId of secondaryIds) {
-        await supabase.from('patients').delete().eq('id', secondaryId);
+        const { error } = await supabase.rpc('merge_patients', {
+          p_keep: primaryPatientId,
+          p_duplicate: secondaryId,
+          p_idempotency_key: `merge:${primaryPatientId}:${secondaryId}`,
+        });
+        if (error) {
+          toast.error('Merge stopped', { description: error.message });
+          setMerging(false);
+          return;
+        }
       }
 
       toast.success(`Merged ${group.patients.length} patient records`);

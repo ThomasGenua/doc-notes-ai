@@ -1,6 +1,9 @@
 import express, { Router, type Express } from 'express';
+import { dataBoundaryRefusal } from './boundary.js';
+import { patientConsentRefusal, transcribeConsentRefusal } from './consent.js';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor, type Actor } from '../db.js';
+import { readLanguage } from './language.js';
 
 /**
  * Speech-to-text for dictation and re-transcription.
@@ -119,6 +122,14 @@ export function transcribeRoutes(app: Express): void {
     // an oversized upload is refused while it is still arriving.
     express.raw({ type: 'multipart/form-data', limit: MAX_BYTES }),
     async (request, response) => {
+      // The audio being uploaded is the patient's own voice, which makes this
+      // the most identifying transfer in the system — it is gated exactly as
+      // the text functions are.
+      const boundary = dataBoundaryRefusal();
+      if (boundary) {
+        return void response.status(503).json({ error: boundary });
+      }
+
       const apiKey = process.env.AI_GATEWAY_API_KEY;
       if (!apiKey) {
         request.log.error('AI_GATEWAY_API_KEY is not configured');
@@ -158,6 +169,26 @@ export function transcribeRoutes(app: Express): void {
       const rawPatientId = form.get('patientId');
       const patientId =
         typeof rawPatientId === 'string' && UUID.test(rawPatientId) ? rawPatientId : null;
+
+      const missingConsent = transcribeConsentRefusal(form);
+      if (missingConsent) {
+        return void response.status(403).json({ error: missingConsent });
+      }
+      const patientMissing = await patientConsentRefusal(request.actor, patientId);
+      if (patientMissing) {
+        return void response.status(403).json({ error: patientMissing });
+      }
+
+      // The spoken language, when the clinician has said what it is. Absent is
+      // the default and stays the default — the model detects it, which is
+      // what happened before. A wrong hint is worse than none, because it makes
+      // the model transcribe confidently into the wrong language instead of
+      // working it out from the audio, so an unrecognised code is refused
+      // rather than dropped.
+      const { code: language, error: languageError } = readLanguage(form.get('language'));
+      if (languageError) {
+        return void response.status(400).json({ error: languageError });
+      }
 
       // Read before the disclosure is written, so the disclosure can record
       // that the chart terms went out with the audio. Failure here is not fatal
@@ -201,6 +232,7 @@ export function transcribeRoutes(app: Express): void {
       upstream.append('model', MODEL);
       upstream.append('file', file, file.name || 'recording.wav');
       if (bias) upstream.append('prompt', bias);
+      if (language) upstream.append('language', language);
 
       const res = await fetch(TRANSCRIBE_URL, {
         method: 'POST',

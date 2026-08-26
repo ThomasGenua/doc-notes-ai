@@ -4,10 +4,11 @@ name: CI
 # could only be caught by someone running the commands locally and
 # remembering to.
 #
-# Lint is deliberately absent as a gate: the tree carries a few hundred
-# pre-existing eslint errors (mostly no-explicit-any), so a blocking lint job
-# would fail on every pull request and be ignored or removed within a week.
-# Worth turning on once that backlog is paid down.
+# Lint IS a gate now, in two parts. `npx eslint .` fails on any error — the
+# backlog that kept this off was paid down to zero errors, and the pile
+# included eight real rules-of-hooks violations. The remaining `any` warnings
+# are a counted ledger (scripts/lint-debt.mjs) whose ceiling may only move
+# down, the same only-shrinks pattern as the unchecked-writes inventory.
 
 on:
   push:
@@ -30,6 +31,10 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - name: Lint
+        run: npx eslint .
+      - name: Lint debt ledger
+        run: node scripts/lint-debt.mjs
       - name: Typecheck
         run: npx tsc -p tsconfig.app.json --noEmit
       - name: Test
@@ -161,6 +166,20 @@ jobs:
       - name: Check schema invariants
         run: npm run check:schema
 
+      # types.ts is generated from the applied schema, so a hand edit — or a
+      # migration landing without one — is a diff, and a diff here is a build
+      # failure rather than a runtime 500 three screens deep.
+      - name: Check generated types match the schema
+        run: npm run check:types
+
+      # The type checker cannot see through `(supabase as any)`, and dozens of
+      # call sites use it. This reads the syntax instead, so every table and
+      # column the frontend names is held against the schema that was just
+      # built. `practices.owner_id` — queried from four screens, never a real
+      # column — is the defect this exists to have caught.
+      - name: Check queries against the schema
+        run: npm run check:queries
+
       # The same suite the API server job runs, except the database-gated tests
       # no longer skip: cross-tenant RLS isolation and sharing, PHI disclosure
       # ordering against a stub gateway, GoTrue-compatible account creation.
@@ -222,6 +241,19 @@ jobs:
       # suite hits it at all is worth noticing rather than papering over — one
       # browser is not twenty clinicians, and the limit is keyed on IP. See #36.
       RATE_LIMIT_MAX_PER_MINUTE: '5000'
+      # Points the API at e2e/stub-gateway.mjs, which Playwright starts
+      # alongside the API and the preview server. Only the MODEL is replaced:
+      # the /ai route, the PHI disclosure written before transmission, and the
+      # note insert are all the real ones, so the scribe workflow — the thing
+      # this product sells — is exercised end to end without calling a paid
+      # third party or depending on a network the runner may not have.
+      #
+      # The key is a placeholder because the stub never reads it. It has to be
+      # SET, though: the route refuses with 503 when it is absent, which is the
+      # correct behaviour and would otherwise fail every scribe spec with a
+      # misleading error.
+      AI_GATEWAY_URL: http://127.0.0.1:8788/v1/chat/completions
+      AI_GATEWAY_API_KEY: stub-key-not-used-by-the-stub-gateway
       CI: 'true'
     steps:
       - uses: actions/checkout@v4
@@ -268,15 +300,50 @@ jobs:
       # The suite runs against the production build via `vite preview`, not the
       # dev server: VITE_API_URL is inlined at build time, so the two genuinely
       # differ and only one of them is what a deployment serves.
-      - name: Build the frontend
+      - name: Build the frontend as a clinic receives it
         run: npm run build
+
+      # The default build, gate on. Everything except the specs that need a
+      # screen the pilot does not ship, so what runs here is the product.
+      #
+      # This used to be one run against a build with VITE_ENABLE_ALL_VIEWS set,
+      # which meant the suite never exercised the shipped view surface at all
+      # and the gate defining the product was verified only by unit tests.
 
       # The development container ships browsers already; a CI runner does not.
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Run end-to-end tests
-        run: npx playwright test
+      - name: Run end-to-end tests against the shipped build
+        run: npx playwright test --grep-invert @full-surface
+
+      # Prescribing is not in the pilot, and prescribing-safety.spec.ts covers
+      # the drug-allergy interaction gate. Deleting that test to avoid a second
+      # build would be the wrong trade, so it gets a build of its own.
+      - name: Rebuild with the whole view surface
+        run: VITE_ENABLE_ALL_VIEWS=1 npm run build
+
+      # Both playwright runs share one database, and the shipped-build run
+      # ARCHIVES a named seed patient (record-integrity.spec.ts exercises the
+      # archive flow on PATIENTS.alice[0]) — so the full-surface run's
+      # prescribing spec, which selects that patient by name, timed out on an
+      # empty dropdown. The seed script restores archived fixtures in place;
+      # that re-seed path exists for exactly this, and this step is what
+      # actually invokes it between the runs.
+      - name: Restore fixtures the first run consumed
+        working-directory: server
+        run: npx tsx scripts/seed-e2e.ts
+
+      - name: Run end-to-end tests that need the full surface
+        # The full-surface build pairs with the full function set: this run
+        # exists to exercise screens the pilot does not ship, and some of them
+        # call AI functions behind the clinical gate. Each playwright
+        # invocation starts its own API server, so the flag scopes to this
+        # step; the shipped-build run above keeps the default, which is the
+        # boundary.
+        env:
+          AI_CLINICAL_FUNCTIONS_ENABLED: 'true'
+        run: npx playwright test --grep @full-surface
 
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -286,6 +353,45 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
+
+  images:
+    name: Container images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The Dockerfiles used to ship with a "never built" banner. This job
+      # is what retires that: if the images do not assemble, the deploy
+      # path is still fiction.
+      - name: Build the API image
+        run: docker build -f server/Dockerfile -t gptdoc-api .
+      - name: Build the frontend image
+        run: docker build -f Dockerfile.frontend --build-arg VITE_API_URL=http://localhost:8080 -t gptdoc-web .
+      - name: Validate compose
+        run: |
+          cp deploy/compose.env.example .env
+          # Compose requires these to be non-empty; dummy values only.
+          cat >> .env <<'ENV'
+          JWT_SIGNING_KEY=ci-signing-key-that-is-long-enough-to-pass-validation
+          TOTP_ENCRYPTION_KEY=ci-totp-encryption-key-for-tests-only-0123456789
+          APP_DOMAIN=app.example.test
+          API_DOMAIN=api.example.test
+          TLS_EMAIL=ops@example.test
+          VITE_API_URL=https://api.example.test
+          CORS_ORIGINS=https://app.example.test
+          ENV
+          docker compose config >/dev/null
+          docker compose -f docker-compose.yml -f compose.production.yml config >/dev/null
+          docker run --rm \
+            -e APP_DOMAIN=app.example.test \
+            -e API_DOMAIN=api.example.test \
+            -e TLS_EMAIL=ops@example.test \
+            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+      - name: Validate operations scripts
+        run: |
+          bash -n deploy/*.sh server/scripts/*.sh
+          node --check server/scripts/s3-upload.mjs
+          node --check server/scripts/s3-download.mjs
 
   edge-functions:
     name: Edge functions

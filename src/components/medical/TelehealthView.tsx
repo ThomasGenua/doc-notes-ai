@@ -88,11 +88,18 @@ export function TelehealthView() {
 
   const endSession = async () => {
     if (activeSession) {
-      await supabase
+      const { error } = await supabase
         .from('appointments')
         .update({ status: 'completed' })
         .eq('id', activeSession.id);
-      
+
+      if (error) {
+        toast.error(`Session ended, but the appointment was not marked complete: ${error.message}`);
+        setActiveSession(null);
+        fetchTelehealthAppointments();
+        return;
+      }
+
       toast.success('Telehealth session ended');
       setActiveSession(null);
       fetchTelehealthAppointments();

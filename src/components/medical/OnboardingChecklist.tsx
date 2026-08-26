@@ -113,21 +113,26 @@ export function OnboardingChecklist({ onNavigate }: OnboardingChecklistProps) {
         .single();
       if (error) throw error;
 
-      await supabase.from("patient_notes").insert({
+      // `patient_notes` has no title/content — the note body is `notes` and the
+      // heading is `chief_complaint`. Writing the wrong two columns failed the
+      // whole insert, and nothing checked the error, so onboarding created the
+      // sample patient and silently no sample note.
+      const { error: noteError } = await supabase.from("patient_notes").insert({
         physician_id: user.id,
         patient_id: patient.id,
         patient_name: "Sample Patient",
-        title: "Welcome visit — sample note",
-        content: "S: Patient presents for routine follow-up.\nO: Vitals stable.\nA: Well-controlled HTN.\nP: Continue current regimen; recheck in 3 months.",
+        chief_complaint: "Routine follow-up",
+        notes: "S: Patient presents for routine follow-up.\nO: Vitals stable.\nA: Well-controlled HTN.\nP: Continue current regimen; recheck in 3 months.",
         status: "draft",
       });
+      if (noteError) throw noteError;
 
       setSeededPatientId(patient.id);
       const next = { ...completed, patient: true };
       setCompleted(next);
       await persist({ completed: next, seeded_patient_id: patient.id });
       toast({ title: "Sample patient added", description: "Sample Patient is now in your list." });
-    } catch (e: any) {
+    } catch (e) {
       toast({ title: "Could not add sample", description: e.message, variant: "destructive" });
     } finally {
       setSeeding(false);
@@ -138,7 +143,18 @@ export function OnboardingChecklist({ onNavigate }: OnboardingChecklistProps) {
     if (!user || !seededPatientId) return;
     setSeeding(true);
     try {
-      await supabase.from("patients").delete().eq("id", seededPatientId).eq("physician_id", user.id);
+      // Unchecked, a refused delete still cleared seeded_patient_id and reported
+      // removal — so the sample patient stayed in the list with nothing left
+      // pointing at it, and the checklist could never offer to remove it again.
+      const { error } = await supabase
+        .from("patients")
+        .delete()
+        .eq("id", seededPatientId)
+        .eq("physician_id", user.id);
+      if (error) {
+        toast({ title: "Could not remove the sample patient", description: error.message, variant: "destructive" });
+        return;
+      }
       setSeededPatientId(null);
       await persist({ seeded_patient_id: null });
       toast({ title: "Sample patient removed" });

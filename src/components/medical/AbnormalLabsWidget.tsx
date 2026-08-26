@@ -6,6 +6,7 @@ import { FlaskConical, AlertTriangle } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format, subDays } from "date-fns";
+import { isViewEnabled } from "@/lib/viewReadiness";
 
 interface AbnormalLab {
   id: string;
@@ -24,9 +25,11 @@ export function AbnormalLabsWidget({ onNavigate }: AbnormalLabsWidgetProps) {
   const { user } = useAuth();
   const [abnormalLabs, setAbnormalLabs] = useState<AbnormalLab[]>([]);
 
+
   useEffect(() => {
     if (user) fetchAbnormalLabs();
   }, [user]);
+
 
   const fetchAbnormalLabs = async () => {
     if (!user) return;
@@ -56,6 +59,15 @@ export function AbnormalLabsWidget({ onNavigate }: AbnormalLabsWidgetProps) {
   if (abnormalLabs.length === 0) {
     return null;
   }
+
+  // Not rendered when `labs` is not in this build — the whole widget is a
+  // doorway into that screen. The gate sits AFTER every hook and every
+  // declaration, deliberately, and the history is worth its four lines:
+  // above the hooks it made every hook conditional (rules-of-hooks), and
+  // above the fetch declarations it left the mounted effect calling a
+  // const that never initialized — the dashboard crashed with a TDZ error
+  // in the shipped build. Returning null HERE is the only safe row.
+  if (!isViewEnabled('labs')) return null;
 
   return (
     <Card className="border-destructive/20">
