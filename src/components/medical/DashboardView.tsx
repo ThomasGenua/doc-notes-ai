@@ -33,7 +33,6 @@ import { OnboardingChecklist } from "./OnboardingChecklist";
 interface DashboardViewProps {
   onNavigate: (view: ViewType) => void;
   onNewNote: () => void;
-  onNewAppointment: () => void;
   onNewTask: () => void;
   onSelectPatient?: (patient: Patient) => void;
 }
@@ -53,7 +52,7 @@ interface RecentActivity {
   timestamp: Date;
 }
 
-export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTask, onSelectPatient }: DashboardViewProps) {
+export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient }: DashboardViewProps) {
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
   const effectiveUser = isDemoMode ? DEMO_USER : user;
@@ -107,7 +106,8 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
     const { count: patientCount } = await supabase
       .from('patients')
       .select('*', { count: 'exact', head: true })
-      .eq('physician_id', effectiveUser.id);
+      .eq('physician_id', effectiveUser.id)
+      .is('archived_at', null);
 
     // Fetch recent notes count (last 7 days)
     const weekAgo = new Date();
@@ -228,12 +228,12 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
   const statCards = [
     {
       title: "Today's Appointments",
-      view: 'appointments' as ViewType,
+      view: 'daily-schedule' as ViewType,
       value: stats.todayAppointments,
       icon: Calendar,
       color: "text-primary",
       bgColor: "bg-primary/10",
-      onClick: () => onNavigate('appointments'),
+      onClick: () => onNavigate('daily-schedule'),
     },
     {
       title: "Total Patients",
@@ -266,9 +266,10 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
 
   const quickActions = [
     // The handlers navigate rather than open a dialog, so each names its
-    // destination: handleNewAppointment goes to appointment-form,
-    // handleNewNote to note-detail, handleNewTask to task-form (Index.tsx).
-    { label: "New Appointment", view: 'appointment-form' as ViewType, icon: Calendar, onClick: onNewAppointment },
+    // destination: New Appointment opens the daily schedule (the form is
+    // still unreviewed), handleNewNote to note-detail, handleNewTask to
+    // task-form (Index.tsx).
+    { label: "New Appointment", view: 'daily-schedule' as ViewType, icon: Calendar, onClick: () => onNavigate('daily-schedule') },
     { label: "New Note", view: 'note-detail' as ViewType, icon: FileText, onClick: onNewNote },
     { label: "New Task", view: 'task-form' as ViewType, icon: CheckSquare, onClick: onNewTask },
     { label: "AI Assistant", view: 'chat' as ViewType, icon: Activity, onClick: () => onNavigate('chat') },
@@ -424,10 +425,10 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Upcoming Appointments. Same reasoning as the task list above. */}
-        {isViewEnabled('appointments') && <Card>
+        {isViewEnabled('daily-schedule') && <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle as="h2" className="text-lg">Upcoming Appointments</CardTitle>
-            <Button variant="ghost" size="sm" onClick={() => onNavigate('appointments')}>
+            <Button variant="ghost" size="sm" onClick={() => onNavigate('daily-schedule')}>
               View all
             </Button>
           </CardHeader>
@@ -436,7 +437,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewAppointment, onNewTa
               <div className="text-center py-6 text-muted-foreground">
                 <Calendar className="w-8 h-8 mx-auto mb-2 opacity-50" />
                 <p className="text-sm">No upcoming appointments</p>
-                <Button variant="link" size="sm" onClick={onNewAppointment}>
+                <Button variant="link" size="sm" onClick={() => onNavigate('daily-schedule')}>
                   Schedule one now
                 </Button>
               </div>

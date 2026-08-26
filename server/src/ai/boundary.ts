@@ -1,4 +1,9 @@
 import { config } from '../config.js';
+import {
+  AI_CONSENT_NOTICE_VERSION,
+  consentNotice,
+  type ConsentKind,
+} from './consent-copy.js';
 
 const DEFAULT_GATEWAY = 'https://ai.gateway.lovable.dev/v1/chat/completions';
 
@@ -73,12 +78,19 @@ export function boundaryPublicState(): {
   residesInCanada: boolean;
   acknowledged: boolean;
   defaultGateway: boolean;
+  consentKind: ConsentKind;
+  consentNotice: string;
+  consentNoticeVersion: string;
 } {
   const host = gatewayHost();
+  const consentKind: ConsentKind = gatewayResidesInCanada() ? 'in-canada' : 'cross-border';
   return {
     gatewayHost: host,
-    residesInCanada: gatewayResidesInCanada(),
+    residesInCanada: consentKind === 'in-canada',
     acknowledged: config.NODE_ENV !== 'production' || config.AI_DATA_BOUNDARY_ACKNOWLEDGED,
     defaultGateway: KNOWN_NON_CANADIAN_HOSTS.has(host),
+    consentKind,
+    consentNotice: consentNotice(consentKind),
+    consentNoticeVersion: AI_CONSENT_NOTICE_VERSION,
   };
 }

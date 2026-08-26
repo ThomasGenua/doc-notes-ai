@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useCallback, useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -20,25 +20,30 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
-import { format, addDays, subDays, startOfDay, endOfDay, isSameDay, setHours, setMinutes } from "date-fns";
+import { format, addDays, subDays, isSameDay, setHours, setMinutes } from "date-fns";
 import { cn } from "@/lib/utils";
-import { Appointment } from "@/types/medical";
+import { Appointment, Patient } from "@/types/medical";
 import { CheckInDialog } from "./CheckInDialog";
+import { BookAppointmentDialog } from "./BookAppointmentDialog";
 import { useToast } from "@/hooks/use-toast";
+import { clinicDayRange, clinicToday, CLINIC_TIME_ZONE, formatClinicTime } from "@/lib/clinicTime";
+import { canStartEncounter } from "@/lib/appointmentStatus";
 
 interface DailyScheduleViewProps {
-  onSelectAppointment: (appointment: Appointment) => void;
-  onNewAppointment: () => void;
+  patients: Patient[];
+  onStartEncounter?: (appointment: Appointment) => void;
 }
 
-export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: DailyScheduleViewProps) {
+export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleViewProps) {
   const { user } = useAuth();
   const { toast } = useToast();
-  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
+  const [selectedDate, setSelectedDate] = useState<Date>(() => clinicToday());
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [loading, setLoading] = useState(true);
   const [checkInDialogOpen, setCheckInDialogOpen] = useState(false);
+  const [bookDialogOpen, setBookDialogOpen] = useState(false);
   const [selectedAppointmentForCheckIn, setSelectedAppointmentForCheckIn] = useState<Appointment | null>(null);
+  const [selectedAppointmentForManage, setSelectedAppointmentForManage] = useState<Appointment | null>(null);
 
   // Generate time slots from 7 AM to 7 PM
   const timeSlots = Array.from({ length: 24 }, (_, i) => {
@@ -50,62 +55,46 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
     return hour >= 7 && hour < 19;
   });
 
-  useEffect(() => {
-    if (user) {
-      fetchAppointments();
-
-      // Subscribe to real-time updates
-      const channel = supabase
-        .channel('appointments-realtime')
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'appointments',
-            filter: `physician_id=eq.${user.id}`,
-          },
-          (payload) => {
-            console.log('Appointment update:', payload);
-            fetchAppointments();
-          }
-        )
-        .subscribe();
-
-      return () => {
-        supabase.removeChannel(channel);
-      };
-    }
-  }, [user, selectedDate]);
-
-  const fetchAppointments = async () => {
+  const fetchAppointments = useCallback(async () => {
     if (!user) return;
     setLoading(true);
 
     try {
-      const dayStart = startOfDay(selectedDate);
-      const dayEnd = endOfDay(selectedDate);
+      const { start: dayStart, end: dayEnd } = clinicDayRange(selectedDate);
 
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('appointments')
         .select('*')
         .eq('physician_id', user.id)
         .gte('scheduled_at', dayStart.toISOString())
-        .lte('scheduled_at', dayEnd.toISOString())
+        .lt('scheduled_at', dayEnd.toISOString())
         .neq('status', 'cancelled')
         .order('scheduled_at');
+
+      if (error) {
+        console.error('Error fetching appointments:', error);
+        toast({
+          title: "Error",
+          description: "Failed to load today's appointments.",
+          variant: "destructive",
+        });
+        return;
+      }
 
       if (data) {
         setAppointments(data.map(a => ({
           id: a.id,
           patientId: a.patient_id || undefined,
           patientName: a.patient_name,
-          appointmentType: a.appointment_type as any,
+          appointmentType: a.appointment_type as Appointment['appointmentType'],
           scheduledAt: new Date(a.scheduled_at),
           durationMinutes: a.duration_minutes,
-          status: a.status as any,
+          status: a.status as Appointment['status'],
           checkInStatus: a.check_in_status || undefined,
+          checkedInAt: a.checked_in_at ? new Date(a.checked_in_at) : undefined,
+          lastEventReason: a.last_event_reason || undefined,
           notes: a.notes || undefined,
+          overlapOverride: a.overlap_override,
           createdAt: new Date(a.created_at),
           updatedAt: new Date(a.updated_at),
         })));
@@ -115,7 +104,32 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedDate, toast, user]);
+
+  useEffect(() => {
+    if (!user) return;
+    void fetchAppointments();
+
+    const channel = supabase
+      .channel('appointments-realtime')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'appointments',
+          filter: `physician_id=eq.${user.id}`,
+        },
+        () => {
+          void fetchAppointments();
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [fetchAppointments, user]);
 
   const handleCheckIn = (appointment: Appointment) => {
     setSelectedAppointmentForCheckIn(appointment);
@@ -131,6 +145,7 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
         .update({ 
           check_in_status: 'checked-in',
           status: 'checked-in',
+          last_event_reason: notes ? `Checked in: ${notes}` : 'Checked in',
           notes: notes ? `${selectedAppointmentForCheckIn.notes || ''}\nCheck-in: ${notes}`.trim() : selectedAppointmentForCheckIn.notes
         })
         .eq('id', selectedAppointmentForCheckIn.id);
@@ -141,6 +156,7 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
         title: "Patient Checked In",
         description: `${selectedAppointmentForCheckIn.patientName} has been checked in.`,
       });
+      await fetchAppointments();
     } catch (error) {
       console.error('Check-in error:', error);
       toast({
@@ -151,13 +167,44 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
     }
   };
 
+  const startEncounter = async (appointment: Appointment) => {
+    if (!appointment.patientId) {
+      toast({
+        title: "Patient record required",
+        description: "This visit is not linked to a patient chart.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (appointment.status === 'checked-in' || appointment.status === 'in-room') {
+      const { error } = await supabase
+        .from('appointments')
+        .update({
+          status: 'with-provider',
+          check_in_status: 'with-provider',
+          last_event_reason: 'Encounter started',
+        })
+        .eq('id', appointment.id);
+      if (error) {
+        toast({
+          title: "Error",
+          description: "Could not start the encounter.",
+          variant: "destructive",
+        });
+        return;
+      }
+    }
+    onStartEncounter?.(appointment);
+  };
+
   const updateStatus = async (appointmentId: string, newStatus: string) => {
     try {
       const { error } = await supabase
         .from('appointments')
         .update({ 
           status: newStatus,
-          check_in_status: newStatus
+          check_in_status: newStatus,
+          last_event_reason: `Status changed to ${newStatus}`,
         })
         .eq('id', appointmentId);
 
@@ -167,21 +214,16 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
         title: "Status Updated",
         description: `Appointment status changed to ${newStatus}.`,
       });
+      await fetchAppointments();
     } catch (error) {
       console.error('Status update error:', error);
     }
   };
 
-  const getAppointmentForSlot = (slotTime: Date) => {
-    return appointments.find(apt => {
-      const aptStart = apt.scheduledAt;
-      const aptEnd = new Date(aptStart.getTime() + apt.durationMinutes * 60000);
-      const slotHour = slotTime.getHours();
-      const slotMinutes = slotTime.getMinutes();
-      const aptHour = aptStart.getHours();
-      const aptMinutes = aptStart.getMinutes();
-      
-      return aptHour === slotHour && aptMinutes === slotMinutes;
+  const getAppointmentsForSlot = (slotTime: Date) => {
+    const slot = format(slotTime, 'HH:mm');
+    return appointments.filter(apt => {
+      return formatClinicTime(apt.scheduledAt, 'HH:mm') === slot;
     });
   };
 
@@ -265,7 +307,7 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
             Daily Schedule
           </h1>
           <p className="text-muted-foreground mt-1">
-            {format(selectedDate, 'EEEE, MMMM d, yyyy')}
+            {format(selectedDate, 'EEEE, MMMM d, yyyy')} · {CLINIC_TIME_ZONE}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -290,15 +332,18 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
           </Popover>
           <Button 
             variant="outline" 
-            onClick={() => setSelectedDate(new Date())}
-            className={cn(isSameDay(selectedDate, new Date()) && "bg-primary text-primary-foreground")}
+            onClick={() => setSelectedDate(clinicToday())}
+            className={cn(isSameDay(selectedDate, clinicToday()) && "bg-primary text-primary-foreground")}
           >
             Today
           </Button>
           <Button variant="outline" size="icon" onClick={() => setSelectedDate(addDays(selectedDate, 1))}>
             <ChevronRight className="w-4 h-4" />
           </Button>
-          <Button onClick={onNewAppointment}>
+          <Button onClick={() => {
+            setSelectedAppointmentForManage(null);
+            setBookDialogOpen(true);
+          }}>
             New Appointment
           </Button>
         </div>
@@ -366,15 +411,14 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
           <ScrollArea className="h-[calc(100vh-380px)]">
             <div className="divide-y divide-border">
               {timeSlots.map((slot, index) => {
-                const appointment = getAppointmentForSlot(slot);
-                const Icon = appointment ? getTypeIcon(appointment.appointmentType) : null;
-                
+                const slotAppointments = getAppointmentsForSlot(slot);
+
                 return (
                   <div 
                     key={index}
                     className={cn(
                       "flex items-stretch min-h-[60px]",
-                      appointment && "bg-accent/30"
+                      slotAppointments.length > 0 && "bg-accent/30"
                     )}
                   >
                     {/* Time Column */}
@@ -383,9 +427,12 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
                     </div>
                     
                     {/* Content Column */}
-                    <div className="flex-1 p-2">
-                      {appointment ? (
-                        <div 
+                    <div className="flex-1 p-2 space-y-2">
+                      {slotAppointments.length > 0 ? slotAppointments.map((appointment) => {
+                        const Icon = getTypeIcon(appointment.appointmentType);
+                        return (
+                        <div
+                          key={appointment.id}
                           className={cn(
                             "p-3 rounded-lg transition-colors",
                             appointment.status === 'completed' ? 'bg-muted' :
@@ -396,13 +443,17 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
                           )}
                         >
                           <div className="flex items-start justify-between">
-                            <div 
-                              className="flex items-center gap-2 cursor-pointer hover:opacity-70"
-                              onClick={() => onSelectAppointment(appointment)}
+                            <button
+                              type="button"
+                              className="flex items-center gap-2 hover:underline"
+                              onClick={() => {
+                                setSelectedAppointmentForManage(appointment);
+                                setBookDialogOpen(true);
+                              }}
                             >
                               {Icon && <Icon className="w-4 h-4" />}
                               <span className="font-medium">{appointment.patientName}</span>
-                            </div>
+                            </button>
                             <div className="flex items-center gap-2">
                               <Badge variant="outline" className="text-xs">
                                 {getTypeLabel(appointment.appointmentType)}
@@ -422,21 +473,26 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
                                 <Button 
                                   size="sm" 
                                   variant="outline"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleCheckIn(appointment);
-                                  }}
+                                  onClick={() => handleCheckIn(appointment)}
                                 >
                                   <UserCheck className="w-3 h-3 mr-1" />
                                   Check In
+                                </Button>
+                              )}
+                              {canStartEncounter(appointment.status) && (
+                                <Button
+                                  size="sm"
+                                  onClick={() => void startEncounter(appointment)}
+                                >
+                                  <Stethoscope className="w-3 h-3 mr-1" />
+                                  Start Encounter
                                 </Button>
                               )}
                               {getNextStatus(appointment.status) && appointment.status !== 'scheduled' && appointment.status !== 'confirmed' && (
                                 <Button
                                   size="sm"
                                   variant="secondary"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
+                                  onClick={() => {
                                     const nextStatus = getNextStatus(appointment.status);
                                     if (nextStatus) updateStatus(appointment.id, nextStatus);
                                   }}
@@ -451,7 +507,8 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
                             </div>
                           </div>
                         </div>
-                      ) : (
+                        );
+                      }) : (
                         <div className="h-full flex items-center justify-center text-muted-foreground/50 text-sm">
                           {/* Empty slot */}
                         </div>
@@ -475,6 +532,18 @@ export function DailyScheduleView({ onSelectAppointment, onNewAppointment }: Dai
           onConfirm={confirmCheckIn}
         />
       )}
+
+      <BookAppointmentDialog
+        open={bookDialogOpen}
+        onOpenChange={(next) => {
+          setBookDialogOpen(next);
+          if (!next) setSelectedAppointmentForManage(null);
+        }}
+        patients={patients}
+        selectedDate={selectedDate}
+        appointment={selectedAppointmentForManage}
+        onBooked={() => void fetchAppointments()}
+      />
     </div>
   );
 }

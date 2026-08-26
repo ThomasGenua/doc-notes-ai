@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
 import { useLanguage } from "@/hooks/useLanguage";
 import { LanguageToggle } from "@/components/LanguageToggle";
+import { publicSiteUrl } from "@/lib/publicSite";
 
 /**
  * The date this policy was actually last revised.
@@ -39,9 +40,9 @@ const Privacy = () => {
       <Helmet>
         <title>Privacy Policy — GPTDoc</title>
         <meta name="description" content="GPTDoc privacy policy: how we handle data, your rights, and how to contact us." />
-        <link rel="canonical" href="/privacy" />
+        <link rel="canonical" href={publicSiteUrl('/privacy')} />
         <meta property="og:title" content="Privacy Policy — GPTDoc" />
-        <meta property="og:url" content="/privacy" />
+        <meta property="og:url" content={publicSiteUrl('/privacy')} />
       </Helmet>
       <div className="min-h-screen bg-background">
       <nav className="border-b border-border bg-background/80 backdrop-blur">

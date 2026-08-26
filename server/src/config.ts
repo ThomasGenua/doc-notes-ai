@@ -24,6 +24,19 @@ const schema = z.object({
     .min(32, 'JWT_SIGNING_KEY must be at least 32 bytes of entropy'),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
+  /**
+   * How long a just-rotated refresh token may be presented again before the
+   * family is revoked.
+   *
+   * Reuse detection is still the theft response: a token that has already been
+   * exchanged, presented after this window, revokes the whole session family.
+   * Inside the window we treat it as a concurrent retry — a second browser tab,
+   * a lost POST that the browser replayed, Playwright opening a new page
+   * against the same cookie jar — and issue a successor instead of signing the
+   * clinician out. Zero disables the grace and restores fail-closed reuse
+   * detection for tests that want that.
+   */
+  REFRESH_REUSE_GRACE_SECONDS: z.coerce.number().int().nonnegative().default(15),
   ENFORCE_DATABASE_RLS: z
     .enum(['true', 'false'])
     .default('true')
@@ -103,6 +116,18 @@ const schema = z.object({
    * one, and only the operator knows which they are.
    */
   LOGIN_IP_FAILURE_THRESHOLD: z.coerce.number().int().positive().default(100),
+  // Core clinical rows are owned by physician_id. Practice membership exists
+  // for administrative modules, but it does not make a nurse/front-desk user
+  // a shared-chart collaborator. The pilot therefore supports one independent
+  // clinician chart per account, not shared-practice tenancy. No other value
+  // is accepted until shared-practice RLS exists across the clinical record.
+  PILOT_TENANCY_MODE: z.literal('solo-clinician').default('solo-clinician'),
+  // Outbound HL7 ORM destination. Unset means lab orders stay queued and
+  // the send route returns 503 rather than pretending the message left.
+  LAB_INTERFACE_URL: z.string().optional(),
+  // Shared secret a lab system may send as X-Lab-Interface-Key instead of a
+  // clinician JWT. Unset disables that path; clinician auth still works.
+  LAB_INTERFACE_KEY: z.string().optional(),
   PORT: z.coerce.number().int().positive().default(8080),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 });

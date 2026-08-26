@@ -16,6 +16,9 @@ describe('scribe consent copy', () => {
         residesInCanada: true,
         acknowledged: true,
         defaultGateway: false,
+        consentKind: 'in-canada',
+        consentNotice: consentNotice('in-canada'),
+        consentNoticeVersion: '2026-08-24',
       }),
     ).toBe('in-canada');
   });

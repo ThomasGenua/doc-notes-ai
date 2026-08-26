@@ -97,10 +97,13 @@ recommend treatment answer 403 unless `AI_CLINICAL_FUNCTIONS_ENABLED=true`
 
 The scribe additionally requires **express consent** before a recording or
 transcript leaves: `aiConsent` on the request, and, when a patient is named,
-`patients.ai_processing_consented_at`. `AI_GATEWAY_RESIDES_IN_CANADA=true` is
-honoured only for a host that is not the default Lovable gateway; the UI
-names the transfer accordingly. This is the consent model, not the DPA or
-the Canadian-resident inference option — those remain procurement.
+the latest append-only `patient_ai_consent_events` row must be a grant using
+the notice version for the deployment's current boundary. Each event records
+the actor, exact notice, gateway host and time; withdrawal immediately closes
+the server-side AI gate, and history cannot be updated or deleted through the
+application role. `AI_GATEWAY_RESIDES_IN_CANADA=true` is honoured only for a
+host that is not the default Lovable gateway. This is the consent record, not
+the DPA or the Canadian-resident inference option — those remain procurement.
 
 **NEEDS INPUT, and this is the blocking one:**
 
@@ -137,7 +140,7 @@ the Canadian-resident inference option — those remain procurement.
 | Audit | Database triggers record create/update/delete on PHI tables regardless of how the write arrived. Views, exports and disclosures are recorded from the application, since PostgreSQL cannot trigger on `SELECT`. |
 | Audit integrity | Hash-chained (`server/src/authz/audit-chain.test.ts`). |
 | Object storage | Pre-signed URLs only; objects are never proxied through the server. Keys are prefixed with the owning physician's id and refused otherwise. |
-| Transport | HTTPS assumed at the edge. **NEEDS INPUT:** TLS termination and configuration are deployment concerns and no deployment exists yet (#17). |
+| Transport | `compose.production.yml` terminates HTTPS with Caddy, redirects/serves only the named production origins, and renews certificates automatically. `deploy/qualify-production.sh --run` verifies public TLS and refuses a certificate expiring within 14 days. **NEEDS INPUT:** production DNS and successful qualification record. |
 | Encryption at rest | **NEEDS INPUT.** The code requires the bucket be private, Canadian and encrypted, but nothing verifies it, and the database's at-rest encryption depends on a host that does not yet exist. |
 
 ## Retention
@@ -167,13 +170,16 @@ separate, and attach to the note rather than the audio.
 
 ## Breach
 
-- Detection: audit tables and a hash chain exist; there is no monitoring or
-  alerting on them, because there is no deployment (#17).
+- Detection: audit tables and a hash chain exist. `/ops/status` and
+  `deploy/monitor.sh` alert on availability, overdue backup/restore jobs,
+  failed-login spikes and TLS expiry. **NEEDS INPUT:** the external schedule,
+  alert destination and named responder.
 - Notification: **NEEDS INPUT.** PHIPA requires notification to affected
   individuals in defined circumstances and reporting to the Information and
   Privacy Commissioner of Ontario in others. A HINP also has duties to notify
   the custodians it serves. None of this is documented.
-- **NEEDS INPUT:** an incident response procedure, and who holds it.
+- The technical procedure is `docs/incident-response.md`. **NEEDS INPUT:** the
+  named incident lead, privacy officer, counsel, custodian and vendor contacts.
 
 ## What must be settled before a clinic is onboarded
 

@@ -45,7 +45,8 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
     const { data: patients } = await supabase
       .from('patients')
       .select('*')
-      .eq('physician_id', user.id);
+      .eq('physician_id', user.id)
+      .is('archived_at', null);
 
     if (!patients) {
       setLoading(false);
@@ -66,6 +67,8 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
       currentMedications: p.current_medications || [],
       createdAt: new Date(p.created_at),
       updatedAt: new Date(p.updated_at),
+      archivedAt: p.archived_at ? new Date(p.archived_at) : undefined,
+      legalHold: Boolean(p.legal_hold),
     }));
 
     // Find potential duplicates
@@ -137,54 +140,15 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
     const group = duplicates[selectedGroup];
     const secondaryIds = group.patients.filter(p => p.id !== primaryPatientId).map(p => p.id);
 
-    // Every table a duplicate patient's records can live in. Listed once so a
-    // new clinical table is a one-line addition here rather than a silently
-    // orphaned set of rows.
-    const LINKED_TABLES = [
-      'appointments', 'patient_notes', 'prescriptions', 'lab_results', 'vitals',
-      'immunizations', 'patient_documents', 'patient_problems', 'care_gaps',
-      'portal_messages',
-    ] as const;
-
     try {
-      // Move first, delete second, and ONLY delete if every move succeeded.
-      //
-      // This used to run each move unchecked and then delete the secondary
-      // patient unchecked as well. A move that failed — a policy denial, a
-      // constraint, a dropped connection — was followed by the delete anyway,
-      // so the patient row went and their immunizations, documents and problems
-      // went with it. The screen reported a successful merge. That is silent
-      // destruction of clinical records, not a mis-worded toast.
-      const failures: string[] = [];
-
       for (const secondaryId of secondaryIds) {
-        for (const table of LINKED_TABLES) {
-          const { error } = await supabase
-            .from(table)
-            .update({ patient_id: primaryPatientId })
-            .eq('patient_id', secondaryId);
-          if (error) failures.push(`${table}: ${error.message}`);
-        }
-      }
-
-      if (failures.length > 0) {
-        // Nothing is deleted. The merge is partially applied — some records now
-        // point at the primary — which is recoverable, where a delete is not.
-        toast.error('Merge stopped before deleting anything', {
-          description:
-            `${failures.length} record group(s) could not be moved, so the duplicate patients were kept. ` +
-            `First problem: ${failures[0]}`,
+        const { error } = await supabase.rpc('merge_patients', {
+          p_keep: primaryPatientId,
+          p_duplicate: secondaryId,
+          p_idempotency_key: `merge:${primaryPatientId}:${secondaryId}`,
         });
-        setMerging(false);
-        return;
-      }
-
-      for (const secondaryId of secondaryIds) {
-        const { error } = await supabase.from('patients').delete().eq('id', secondaryId);
         if (error) {
-          toast.error('Records were merged but a duplicate patient could not be removed', {
-            description: `${error.message} — the chart is intact; remove the duplicate manually.`,
-          });
+          toast.error('Merge stopped', { description: error.message });
           setMerging(false);
           return;
         }

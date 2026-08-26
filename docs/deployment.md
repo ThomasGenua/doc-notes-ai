@@ -1,16 +1,42 @@
 # Deploying this
 
-> The images are built on every push (CI **Container images**). Compose
-> `config` is validated there too. A full `docker compose up` against a real
-> host — TLS, secrets, an off-machine backup bucket — has still not been
-> done; the first person to do that should record what was wrong.
+> The images are built on every push (CI **Container images**), and both Compose
+> files are validated there. The repository now includes automatic TLS,
+> fail-closed production preflight and a live qualification drill. A real host
+> is not approved until `./deploy/qualify-production.sh --run` passes and the
+> sign-offs in `pilot-acceptance.md` are complete.
 
 Issue #17.
 
 `docker-compose.yml` at the repo root, with the first-boot role split in
 `deploy/initdb/` and a one-shot `migrate` service that applies every
 migration then grants `gptdoc_api` membership of `authenticated` /
-`service_role`. Copy `deploy/compose.env.example` to `.env` first.
+`service_role`. Generate `.env` first:
+
+```
+./deploy/bootstrap-env.sh
+```
+
+That copies `deploy/compose.env.example` and fills the passwords, JWT,
+TOTP and cron secrets. It will not overwrite an existing `.env` unless
+you pass `--force`. Review `AI_GATEWAY_*` and `BACKUP_*` before `docker
+compose up` — the example leaves `BACKUP_ALLOW_PLAINTEXT=true` for demo
+only.
+
+Production uses the TLS overlay:
+
+```
+./deploy/qualify-production.sh
+./deploy/qualify-production.sh --run
+```
+
+The first command refuses placeholder secrets, plaintext/local-only backups,
+the default non-Canadian gateway, incomplete boundary acknowledgement, missing
+DNS/TLS values, an unsafe tenancy claim, missing outbound mail, or a clinical
+object bucket that is the same as the backup destination. `--run` builds and starts
+`compose.production.yml`, waits for public TLS/readiness, takes and verifies an
+encrypted object-locked off-machine backup, restarts the API, and requires a
+current successful restore drill.
 
 ## What runs
 
@@ -47,6 +73,19 @@ that reason.
 `DATABASE_ADMIN_URL` points at `gptdoc_admin` and is used only where there is
 no user to scope by: login, registration, password reset, and the scheduled
 jobs that span every physician.
+
+## Pilot tenancy is deliberately solo-clinician
+
+Core chart tables (`patients`, notes, appointments, vitals and prescriptions)
+are owned by `physician_id`. Practice membership exists for administrative
+modules, but it does not grant a nurse or front-desk account shared access to
+those chart rows. Pretending otherwise would produce a clinic where staff see
+empty lists rather than the clinician's record.
+
+`PILOT_TENANCY_MODE=solo-clinician` is therefore the only server-accepted mode.
+Each clinician account is an isolated chart owner. Do not sell or configure a
+shared-practice workflow until practice-scoped RLS and matching application
+authorization cover the entire clinical record.
 
 ## Migration sequencing
 
@@ -94,6 +133,14 @@ Nothing in this repository holds one, and nothing should.
 | `AI_GATEWAY_API_KEY` | AI features return 503, which is the intended degraded state |
 | `BACKUP_AGE_RECIPIENT` | **Backups are written as plaintext PHI** |
 | `BACKUP_S3_DEST` | Backups exist only on the machine that made them |
+| `RESEND_API_KEY` / `MAIL_FROM` | Production refuses to drop password-reset mail |
+| `APP_URL` | Reset and verify links point at the wrong origin |
+| `S3_BUCKET` / `S3_EXPECTED_BUCKET_OWNER` | Clinical uploads refuse in production |
+
+`S3_BUCKET` and `BACKUP_S3_DEST` must be different buckets. Encounter audio and
+age-encrypted dumps do not share lock or lifecycle rules; qualification
+refuses a shared bucket, and the API refuses a clinical upload into the backup
+destination.
 
 Rules that follow from the code rather than from taste:
 
@@ -104,6 +151,9 @@ Rules that follow from the code rather than from taste:
   more length.
 - Mount secrets as files or inject them at runtime; do not bake them into an
   image layer, where they persist in the image history.
+- `./deploy/bootstrap-env.sh` is how a first boot gets values into `.env`.
+  It is not a secret store — copy the file off the machine or replace it
+  with whatever injects secrets in this environment.
 
 ## Rate-limit sizing for a clinic (issue #36)
 
@@ -141,13 +191,27 @@ And one that is not a probe:
   overdue from the first request and stay that way until something records a
   run — that is the correct answer, not a bug.
 
-Point an external monitor at all three. `/ready` from inside the network,
-`/cron/status` on a slower interval with the secret, and alert on the 503.
+Run `deploy/monitor.sh` from outside the deployment. It checks the frontend,
+health, readiness, TLS expiry, `/ops/status`, and optionally host disk pressure;
+it exits non-zero and can post a PHI-free message to `ALERT_WEBHOOK_URL`.
+`/ops/status` adds database size and redacted failed-login counts to the
+scheduled-job state without exposing addresses or account names.
 
-What is missing: logs and metrics go to stdout and nowhere else
-(`server/src/observability/routes.ts` writes client-reported errors to the same
-place). Shipping them somewhere durable is unfinished work, and a log line is
-not an alert.
+Compose uses Docker's `local` logging driver with bounded rotation, so logs
+survive process/container restarts without filling the disk. The production
+operator must still collect the Docker host's log store off-host according to
+its retention policy; a webhook alert is not a log archive.
+
+Example external schedule (put secrets in a mode-0600 environment file, not
+the crontab):
+
+```cron
+*/5 * * * * . /etc/gptdoc-monitor.env && /srv/gptdoc/deploy/monitor.sh
+```
+
+Force one failure before sign-off (for example, temporarily use a wrong API
+host) and confirm the named responder actually receives the page. A configured
+webhook nobody has seen fire is not monitoring.
 
 ## Backups
 
@@ -171,7 +235,9 @@ That is a clinical and legal decision — see the RPO note in
 
 ## Staging
 
-There is no staging environment. When there is one, the thing worth insisting
+There is no staging environment, and a green **Container images** CI job is
+not a staging deploy — it only proves the images build. When there is a
+staging host, the thing worth insisting
 on is that it uses **the same role split and the same `ENFORCE_DATABASE_RLS`
 setting as production** — a staging database where the API connects as a
 superuser tests a different security model from the one that ships, and will

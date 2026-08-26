@@ -98,7 +98,6 @@ export function EDIExportView({ patients }: EDIExportViewProps) {
     // undefined, leaving the exporter with no sender identity at all. That is
     // the input to the very validation that must refuse to invent one.
     const practiceId = await currentPracticeId(user.id);
-    // @ts-ignore - Supabase types can be too deep
     const { data: practiceData } = practiceId
       ? await supabase
           .from('practices')

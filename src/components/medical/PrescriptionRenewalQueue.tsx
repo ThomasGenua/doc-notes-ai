@@ -23,17 +23,14 @@ interface PrescriptionRenewalQueueProps {
 }
 
 export function PrescriptionRenewalQueue({ onNavigate }: PrescriptionRenewalQueueProps) {
-  // Not rendered when `prescriptions` is not in this build. Every row here opens the prescriptions screen to act on a renewal.
-  // Guarded here rather than by the dashboard that renders it, so the
-  // widget cannot be dropped somewhere else without the check.
-  if (!isViewEnabled('prescriptions')) return null;
-
   const { user } = useAuth();
   const [renewalItems, setRenewalItems] = useState<RenewalItem[]>([]);
+
 
   useEffect(() => {
     if (user) fetchRenewals();
   }, [user]);
+
 
   const fetchRenewals = async () => {
     if (!user) return;
@@ -86,6 +83,15 @@ export function PrescriptionRenewalQueue({ onNavigate }: PrescriptionRenewalQueu
   if (renewalItems.length === 0) {
     return null;
   }
+
+  // Not rendered when `prescriptions` is not in this build — the whole widget is a
+  // doorway into that screen. The gate sits AFTER every hook and every
+  // declaration, deliberately, and the history is worth its four lines:
+  // above the hooks it made every hook conditional (rules-of-hooks), and
+  // above the fetch declarations it left the mounted effect calling a
+  // const that never initialized — the dashboard crashed with a TDZ error
+  // in the shipped build. Returning null HERE is the only safe row.
+  if (!isViewEnabled('prescriptions')) return null;
 
   return (
     <Card>

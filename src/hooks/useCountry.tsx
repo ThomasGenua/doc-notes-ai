@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { supabase } from '@/integrations/supabase/client';
-import { useAuth } from '@/hooks/useAuth';
+import { useOptionalAuth } from '@/hooks/useAuth';
 
 export type Country = 'US' | 'CA' | 'EU';
 
@@ -107,14 +107,9 @@ export function CountryProvider({ children }: { children: ReactNode }) {
 }
 
 function CountryAuthSync({ setCountry }: { setCountry: (c: Country) => void }) {
-  // Use try/catch so this component doesn't crash if rendered outside AuthProvider
-  // (e.g. during HMR or provider ordering changes).
-  let userId: string | undefined;
-  try {
-    userId = useAuth().user?.id;
-  } catch {
-    userId = undefined;
-  }
+  // Tolerates rendering outside AuthProvider (HMR, provider reordering)
+  // without the try/catch that made the hook call conditional.
+  const userId = useOptionalAuth()?.user?.id;
 
   useEffect(() => {
     if (userId) {
