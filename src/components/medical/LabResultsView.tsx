@@ -102,7 +102,7 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
         isAbnormal: l.is_abnormal,
         testDate: new Date(l.test_date),
         notes: l.notes || undefined,
-        physicianNotes: (l as any).physician_notes || undefined,
+        physicianNotes: (l).physician_notes || undefined,
         releasedToPatient: l.released_to_patient ?? false,
         releasedAt: l.released_at ? new Date(l.released_at) : undefined,
         createdAt: new Date(l.created_at),

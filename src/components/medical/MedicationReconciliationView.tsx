@@ -177,7 +177,7 @@ export function MedicationReconciliationView() {
       physician_id: user.id,
       patient_id: selectedPatient.id,
       reconciled_by: user.id,
-      snapshot: reconciliation as any,
+      snapshot: reconciliation,
     });
 
     if (snapshotError) {

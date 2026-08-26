@@ -21,11 +21,11 @@
 import { execFileSync } from 'node:child_process';
 
 const CEILINGS = {
-  '@typescript-eslint/no-explicit-any': 263,
+  '@typescript-eslint/no-explicit-any': 240,
   // Everything else at warn severity — today: react-hooks/exhaustive-deps and
   // react-refresh/only-export-components. Deliberately not per-rule: these are
   // small enough to share one number.
-  other: 120,
+  other: 119,
 };
 
 let raw;

@@ -117,7 +117,7 @@ export function BhmCaseloadView() {
       caseload_id: row.id,
       status: "pending",
       recommendation: "Care manager escalation",
-    } as any);
+    });
     if (reviewError) {
       toast({ title: "Could not escalate", description: reviewError.message, variant: "destructive" });
       return;

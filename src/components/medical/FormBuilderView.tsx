@@ -102,7 +102,7 @@ export function FormBuilderView() {
       form_name: `${form.form_name} (Copy)`,
       description: form.description,
       category: form.category,
-      fields: form.fields as any,
+      fields: form.fields,
       is_active: true,
     });
     if (error) { toast.error(`Could not duplicate the form: ${error.message}`); return; }
@@ -124,7 +124,7 @@ export function FormBuilderView() {
       form_name: formName,
       description: formDesc || null,
       category: formCategory,
-      fields: fields as any,
+      fields: fields,
       is_active: true,
     };
 

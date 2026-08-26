@@ -183,7 +183,7 @@ export function VideoVisitRoomView() {
         // of the two it was.
         witness_name: user?.email ?? "attending clinician",
         status: "signed",
-      } as any);
+      });
 
       if (error) {
         toast.error(
