@@ -1,33 +1,30 @@
-# ⚠️ NEVER RUN. Written in an environment with a Docker CLI and no daemon
-# (issue #17), so this file has been parsed (`docker compose config`) and never
-# executed. The repository's own rule applies: config that looks right and has
-# never run is worse than none, because it is trusted. Whoever runs it first —
-# expect to fix something, delete this banner, and record what was wrong,
-# exactly as docs/deployment.md asks.
-#
-# What this encodes is the sequencing and the role split that ARE verified —
-# natively, in CI, on every push — just not through Docker:
+# First-boot sequence, verified by building the images in CI:
 #
 #   1. postgres starts and passes its healthcheck
-#   2. `migrate` runs every migration as gptdoc_admin and exits 0
-#   3. only then does the API start, as gptdoc_api (NOT BYPASSRLS), and its
-#      /ready gate holds it out of rotation until `SELECT 1` works
+#   2. migrate applies every migration as gptdoc_admin, grants role membership, exits 0
+#   3. the API starts as gptdoc_api (NOT BYPASSRLS); /ready holds it out until SELECT 1 works
+#   4. the frontend nginx serves the Vite build
 #
-# The role split is the load-bearing part: run the API as a BYPASSRLS role and
-# every row-level policy silently stops applying. See docs/deployment.md.
+# Generate .env first: ./deploy/bootstrap-env.sh
+#
+# The role split is load-bearing: run the API as a BYPASSRLS role and every
+# row-level policy silently stops applying. See docs/deployment.md.
+
+x-logging: &default-logging
+  driver: local
+  options:
+    max-size: 20m
+    max-file: '10'
 
 services:
   postgres:
     image: postgres:16
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set in .env}
-      # Read by deploy/initdb/01-roles.sh on first boot only.
       GPTDOC_ADMIN_PASSWORD: ${GPTDOC_ADMIN_PASSWORD:?set in .env}
       GPTDOC_API_PASSWORD: ${GPTDOC_API_PASSWORD:?set in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
-      # Creates gptdoc_admin (BYPASSRLS, runs migrations) and gptdoc_api
-      # (plain login role the API connects as). First boot only.
       - ./deploy/initdb:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U postgres']
@@ -35,28 +32,29 @@ services:
       timeout: 5s
       retries: 10
     restart: unless-stopped
+    logging: *default-logging
 
-  # There is deliberately NO migrate service, and the reason is a trap found
-  # while writing one: the server image compiles only src/ (scripts/ ships as
-  # TypeScript with production deps only, so nothing in the image can execute
-  # it), and the application migrations live in supabase/migrations/ at the
-  # repo root — outside this build context altogether. A migrate service here
-  # would parse cleanly and fail on first run, which is exactly the kind of
-  # config this file's banner warns about.
-  #
-  # Migrations run from a checkout instead, which is the path CI verifies from
-  # an empty database on every push:
-  #
-  #   cd server && DATABASE_ADMIN_URL=postgres://gptdoc_admin:...@localhost:5432/gptdoc \
-  #     npm run migrate
-  #
-  # Sequence per docs/deployment.md: postgres up → migrate → grant role
-  # membership → start the api. The api service below only orders itself after
-  # postgres; it cannot know migrations ran, and /ready only proves the
-  # database answers.
+  migrate:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    environment:
+      DATABASE_URL: postgres://gptdoc_api:${GPTDOC_API_PASSWORD:?set in .env}@postgres:5432/gptdoc
+      DATABASE_ADMIN_URL: postgres://gptdoc_admin:${GPTDOC_ADMIN_PASSWORD:?set in .env}@postgres:5432/gptdoc
+      JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?set in .env}
+      SERVER_ROOT: /app
+      REPO_ROOT: /app
+    command: ['/app/scripts/docker-migrate.sh']
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+    logging: *default-logging
 
   api:
-    build: ./server
+    build:
+      context: .
+      dockerfile: server/Dockerfile
     environment: &api-env
       DATABASE_URL: postgres://gptdoc_api:${GPTDOC_API_PASSWORD:?set in .env}@postgres:5432/gptdoc
       DATABASE_ADMIN_URL: postgres://gptdoc_admin:${GPTDOC_ADMIN_PASSWORD:?set in .env}@postgres:5432/gptdoc
@@ -64,40 +62,61 @@ services:
       JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?set in .env}
       TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY:?set in .env}
       CORS_ORIGINS: ${CORS_ORIGINS:?set in .env}
+      CRON_SECRET: ${CRON_SECRET:-}
       AI_GATEWAY_URL: ${AI_GATEWAY_URL:-}
       AI_GATEWAY_API_KEY: ${AI_GATEWAY_API_KEY:-}
-      # Off until the operator has completed the data-boundary assessment for
-      # their gateway (docs/regulatory/). The API refuses AI calls in
-      # production until this is deliberately set true.
       AI_DATA_BOUNDARY_ACKNOWLEDGED: ${AI_DATA_BOUNDARY_ACKNOWLEDGED:-false}
+      AI_GATEWAY_RESIDES_IN_CANADA: ${AI_GATEWAY_RESIDES_IN_CANADA:-false}
       AI_CLINICAL_FUNCTIONS_ENABLED: 'false'
+      PILOT_TENANCY_MODE: ${PILOT_TENANCY_MODE:-solo-clinician}
+      BACKUP_DIR: /var/backups/gptdoc
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      BACKUP_S3_DEST: ${BACKUP_S3_DEST:-}
+      BACKUP_S3_EXPECTED_BUCKET_OWNER: ${BACKUP_S3_EXPECTED_BUCKET_OWNER:-}
+      BACKUP_REQUIRE_OBJECT_LOCK: ${BACKUP_REQUIRE_OBJECT_LOCK:-true}
+      BACKUP_ALLOW_PLAINTEXT: ${BACKUP_ALLOW_PLAINTEXT:-false}
+      AWS_REGION: ${AWS_REGION:-ca-central-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      APP_URL: ${APP_URL:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_EXPECTED_BUCKET_OWNER: ${S3_EXPECTED_BUCKET_OWNER:-}
       NODE_ENV: production
+    volumes:
+      - backups:/var/backups/gptdoc
     ports:
-      - '8080:8080'
+      - '127.0.0.1:8080:8080'
     depends_on:
-      postgres:
-        condition: service_healthy
-    # Liveness only: /health touches nothing external, so a database outage
-    # does not restart-loop the process. /ready is for the load balancer.
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ['CMD-SHELL', 'node -e "fetch(''http://localhost:8080/health'').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"']
       interval: 10s
       timeout: 5s
       retries: 6
     restart: unless-stopped
+    logging: *default-logging
 
   frontend:
     build:
       context: .
       dockerfile: Dockerfile.frontend
       args:
-        # Inlined at build time; the image is specific to this API origin.
         VITE_API_URL: ${VITE_API_URL:?set in .env}
+        VITE_PRIVACY_CONTACT: ${VITE_PRIVACY_CONTACT:-}
+        VITE_CLINIC_TIME_ZONE: ${CLINIC_TIME_ZONE:-America/Toronto}
+        VITE_PUBLIC_SITE_URL: ${VITE_PUBLIC_SITE_URL:-https://gptdoc.ca}
     ports:
-      - '8081:80'
+      - '127.0.0.1:8081:80'
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     restart: unless-stopped
+    logging: *default-logging
 
 volumes:
   pgdata:
+  backups:

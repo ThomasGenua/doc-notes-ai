@@ -1,4 +1,5 @@
-import { test, expect, openApp } from './fixtures';
+import { type Page } from '@playwright/test';
+import { test, expect, openApp, listName } from './fixtures';
 
 /**
  * The workflow this product sells: record an encounter, have a note drafted
@@ -48,12 +49,23 @@ async function openNote(page: import('@playwright/test').Page, id: string) {
 }
 
 /** Opens the scribe — now a main-nav entry, as the pilot's central screen should be. */
-async function openScribe(page: import('@playwright/test').Page) {
+async function openScribe(page: Page) {
   await page.getByRole('button', { name: 'Voice Notes' }).first().click();
   await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({ timeout: 15_000 });
+  // The server refuses transcribe / voice-to-note without this.
+  await page.getByRole('checkbox', { name: /I have obtained/i }).check();
 }
 
-async function draftFrom(page: import('@playwright/test').Page, transcript: string) {
+async function createPatient(page: Page, p: { first: string; last: string }) {
+  await page.getByRole('button', { name: 'Patients' }).first().click();
+  await page.getByRole('button', { name: 'Add Patient' }).first().click();
+  await page.locator('#firstName').fill(p.first);
+  await page.locator('#lastName').fill(p.last);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(listName(p)).first()).toBeVisible({ timeout: 15_000 });
+}
+
+async function draftFrom(page: Page, transcript: string) {
   await page.locator('#transcript').fill(transcript);
   await page.getByRole('button', { name: /Generate .* Note/ }).click();
 }
@@ -87,6 +99,8 @@ test.describe('the scribe workflow', () => {
     const spoken = `Doctor: any chest pain. Patient: none at all. Ongoing cough, ${id}.`;
 
     await openApp(page);
+    const patient = { first: 'Scribe', last: `Visit-${id}` };
+    await createPatient(page, patient);
     await openScribe(page);
     await draftFrom(page, spoken);
 
@@ -100,6 +114,8 @@ test.describe('the scribe workflow', () => {
       await expect(page.getByText(heading, { exact: false }).first()).toBeVisible();
     }
 
+    await page.locator('#scribe-patient').click();
+    await page.getByRole('option', { name: listName(patient) }).click();
     await page.getByRole('button', { name: 'Attach to encounter' }).click();
     await expect(page.getByRole('button', { name: 'Attached' })).toBeVisible({ timeout: 20_000 });
 

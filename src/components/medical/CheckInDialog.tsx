@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { UserCheck, Clock } from "lucide-react";
 import { format } from "date-fns";
+import { CLINIC_TIME_ZONE, formatClinicTime } from "@/lib/clinicTime";
 
 interface CheckInDialogProps {
   open: boolean;
@@ -55,7 +56,9 @@ export function CheckInDialog({
             <div className="flex items-center gap-2 text-sm">
               <Clock className="w-4 h-4 text-muted-foreground" />
               <span className="text-muted-foreground">Scheduled:</span>
-              <span className="font-medium">{format(appointmentTime, "h:mm a")}</span>
+              <span className="font-medium">
+                {formatClinicTime(appointmentTime, "h:mm a")} {CLINIC_TIME_ZONE}
+              </span>
             </div>
             <div className="flex items-center gap-2 text-sm">
               <span className="text-muted-foreground">Arrived:</span>

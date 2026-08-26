@@ -80,7 +80,30 @@ vi.mock('@/hooks/useLiveSoapDraft', () => ({
   useLiveSoapDraft: () => ({ isDrafting: false, reset: vi.fn() }),
 }));
 
+vi.mock('@/lib/api/client', () => ({
+  fetchAiBoundary: async () => ({
+    data: {
+      gatewayHost: 'ai.gateway.lovable.dev',
+      residesInCanada: false,
+      acknowledged: true,
+      defaultGateway: true,
+      consentKind: 'cross-border',
+      consentNotice:
+        "I have obtained the patient's consent to record this encounter and send the recording — the patient's voice and what was said — to an AI service that processes data outside Canada, for transcription and note drafting.",
+      consentNoticeVersion: '2026-08-24',
+    },
+    error: null,
+  }),
+  recordPatientAiConsent: async () => ({ data: { id: 'consent-event' }, error: null }),
+}));
+
 const { VoiceNoteGenerator } = await import('./VoiceNoteGenerator');
+
+async function acceptConsent() {
+  await act(async () => {
+    fireEvent.click(screen.getByRole('checkbox', { name: /I have obtained/i }));
+  });
+}
 
 function resetDictation() {
   Object.assign(dictation, {
@@ -148,6 +171,7 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     // the recording state alone would generate a note from an empty transcript.
     dictation.mode = 'server' as never;
     const { rerender } = render(<VoiceNoteGenerator />);
+    await acceptConsent();
     const enableAmbient = () => rerender(<VoiceNoteGenerator />);
 
     // Ambient mode on, then record and stop while transcription is pending.
@@ -170,6 +194,7 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
 
   it('identifies speakers before generating, and generates from the turns', async () => {
     const { rerender } = render(<VoiceNoteGenerator />);
+    await acceptConsent();
     const update = () => rerender(<VoiceNoteGenerator />);
 
     await act(async () => { fireEvent.click(screen.getByRole('switch')); });
@@ -203,6 +228,7 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     });
 
     const { rerender } = render(<VoiceNoteGenerator />);
+    await acceptConsent();
     const update = () => rerender(<VoiceNoteGenerator />);
 
     await act(async () => { fireEvent.click(screen.getByRole('switch')); });
@@ -216,6 +242,7 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
 
   it('generates once, not once per render', async () => {
     const { rerender } = render(<VoiceNoteGenerator />);
+    await acceptConsent();
     const update = () => rerender(<VoiceNoteGenerator />);
 
     await act(async () => { fireEvent.click(screen.getByRole('switch')); });
@@ -234,6 +261,12 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
 });
 
 describe('VoiceNoteGenerator — recording state', () => {
+  it('will not start a recording until consent is recorded', () => {
+    render(<VoiceNoteGenerator />);
+    expect((screen.getByRole('button', { name: /Start Recording/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('checkbox', { name: /I have obtained/i })).toBeTruthy();
+  });
+
   it('warns when a recording was too long to keep', async () => {
     const { rerender } = render(<VoiceNoteGenerator />);
     await applyDictation({ audioTooLarge: true }, () => rerender(<VoiceNoteGenerator />));
@@ -332,16 +365,32 @@ describe('VoiceNoteGenerator — templates and language', () => {
       return { data: {}, error: null };
     });
 
-    const { rerender } = render(<VoiceNoteGenerator />);
+    const patient = {
+      id: 'pat-1',
+      firstName: 'Ada',
+      lastName: 'Okoye',
+      allergies: [] as string[],
+      medicalHistory: [] as string[],
+      currentMedications: [] as string[],
+      createdAt: new Date('2020-01-01'),
+      updatedAt: new Date('2020-01-01'),
+    };
+    const props = {
+      patients: [patient],
+      patientContext: { id: patient.id, name: 'Ada Okoye' },
+      appointmentId: 'appt-1',
+    };
+    const { rerender } = render(<VoiceNoteGenerator {...props} />);
     await waitFor(() => expect(templateFetches).toBe(1));
-    rerender(<VoiceNoteGenerator />);
+    await acceptConsent();
+    rerender(<VoiceNoteGenerator {...props} />);
 
     await act(async () => {
       fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
         target: { value: 'patient reports two weeks of shoulder pain' },
       });
     });
-    rerender(<VoiceNoteGenerator />);
+    rerender(<VoiceNoteGenerator {...props} />);
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /generate .* note/i }));
@@ -375,6 +424,8 @@ describe('VoiceNoteGenerator — templates and language', () => {
       .filter((i) => i.table === 'pilot_metric_events')
       .map((i) => (i.row as { event: string }).event);
     expect(metricEvents).toEqual(['note_drafted', 'note_attached']);
+    expect(row.patient_id).toBe('pat-1');
+    expect(row.appointment_id).toBe('appt-1');
     expect(row.ai_draft).toBeTruthy();
     expect(row.sections.map((s: { heading: string }) => s.heading)).toEqual([
       'History', 'Impression', 'Management Plan',
@@ -394,6 +445,7 @@ describe('VoiceNoteGenerator — templates and language', () => {
     );
 
     const { rerender } = render(<VoiceNoteGenerator />);
+    await acceptConsent();
     await act(async () => {
       fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
         target: { value: 'patient is well' },

@@ -22,6 +22,12 @@ const WS_URL = API_URL.replace(/^http/, 'ws');
 type Tables = Database['public']['Tables'];
 type TableName = keyof Tables;
 
+// Generated types occasionally lag behind the schema. Keep strict typing for
+// tables that are known, but allow any string table and any extra columns so
+// migrations and new features can compile without waiting for type regen.
+type LooseRow<T> = T & Record<string, any>;
+
+
 /**
  * The API server's own edge-function-equivalent routes, for the handful of
  * functions.invoke() calls that are not AI prompts (two-factor-auth,
@@ -131,8 +137,53 @@ function setSessionState(next: Session | null, event: AuthEvent): void {
 /** Deduplicates concurrent refreshes so a burst of 401s triggers one exchange. */
 let refreshInFlight: Promise<boolean> | null = null;
 
+const AUTH_LOCK = 'gptdoc-refresh';
+const AUTH_CHANNEL = 'gptdoc-auth';
+
+let authChannel: BroadcastChannel | null = null;
+
+function authBus(): BroadcastChannel | null {
+  if (typeof BroadcastChannel === 'undefined') return null;
+  authChannel ??= new BroadcastChannel(AUTH_CHANNEL);
+  return authChannel;
+}
+
+function bindAuthBus(): void {
+  const bus = authBus();
+  if (!bus || (bus as BroadcastChannel & { __gptdocBound?: boolean }).__gptdocBound) return;
+  (bus as BroadcastChannel & { __gptdocBound?: boolean }).__gptdocBound = true;
+  bus.addEventListener('message', (event: MessageEvent) => {
+    const data = event.data as
+      | { type: 'signed_out' }
+      | { type: 'session'; accessToken: string; user: SessionUser }
+      | undefined;
+    if (!data) return;
+    if (data.type === 'signed_out') {
+      if (session) setSessionState(null, 'SIGNED_OUT');
+      return;
+    }
+    if (data.type === 'session' && data.accessToken && data.user) {
+      setSessionState(
+        { access_token: data.accessToken, user: toSessionUser(data.user) },
+        session ? 'TOKEN_REFRESHED' : 'SIGNED_IN',
+      );
+    }
+  });
+}
+
+bindAuthBus();
+
+async function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  if (!locks?.request) return fn();
+  return locks.request(AUTH_LOCK, fn);
+}
+
 async function refreshSession(): Promise<boolean> {
-  refreshInFlight ??= (async () => {
+  // In-tab single-flight plus a Web Lock so two tabs of the same profile
+  // do not POST the same cookie at once. The server also has a short reuse
+  // grace; this is the client half of that defect.
+  refreshInFlight ??= withRefreshLock(async () => {
     try {
       const response = await fetch(`${API_URL}/auth/refresh`, {
         method: 'POST',
@@ -140,20 +191,24 @@ async function refreshSession(): Promise<boolean> {
       });
       if (!response.ok) {
         setSessionState(null, 'SIGNED_OUT');
+        authBus()?.postMessage({ type: 'signed_out' });
         return false;
       }
       const body = await response.json();
-      setSessionState(
-        { access_token: body.accessToken, user: toSessionUser(body.user) },
-        session ? 'TOKEN_REFRESHED' : 'SIGNED_IN',
-      );
+      const next = { access_token: body.accessToken, user: toSessionUser(body.user) };
+      setSessionState(next, session ? 'TOKEN_REFRESHED' : 'SIGNED_IN');
+      authBus()?.postMessage({
+        type: 'session',
+        accessToken: next.access_token,
+        user: next.user,
+      });
       return true;
     } catch {
       return false;
     } finally {
       refreshInFlight = null;
     }
-  })();
+  });
 
   return refreshInFlight;
 }
@@ -344,16 +399,75 @@ export async function streamAi(
  * refresh-and-replay on 401 — is shared, since a long dictation is one of the
  * likelier places for an access token to expire mid-request.
  */
+export type AiBoundary = {
+  gatewayHost: string;
+  residesInCanada: boolean;
+  acknowledged: boolean;
+  defaultGateway: boolean;
+  consentKind: 'in-canada' | 'cross-border';
+  consentNotice: string;
+  consentNoticeVersion: string;
+};
+
+/** Where inference actually goes — the scribe uses this to name the transfer. */
+export function fetchAiBoundary(): Promise<Result<AiBoundary>> {
+  return request<AiBoundary>('/ai/boundary');
+}
+
+export type PatientAiConsentEvent = {
+  id: string;
+  patient_id: string;
+  recorded_by: string | null;
+  action: 'granted' | 'withdrawn';
+  consent_kind: 'in-canada' | 'cross-border' | null;
+  notice_version: string;
+  notice_text: string;
+  gateway_host: string | null;
+  boundary_acknowledged: boolean;
+  source: 'clinician-attestation' | 'legacy-patient-column';
+  occurred_at: string;
+};
+
+export type PatientAiConsentStatus = {
+  active: boolean;
+  requiredKind: 'in-canada' | 'cross-border';
+  latest: PatientAiConsentEvent | null;
+  history: PatientAiConsentEvent[];
+};
+
+export function fetchPatientAiConsent(
+  patientId: string,
+): Promise<Result<PatientAiConsentStatus>> {
+  return request<PatientAiConsentStatus>(`/patients/${encodeURIComponent(patientId)}/ai-consent`);
+}
+
+export function recordPatientAiConsent(
+  patientId: string,
+  action: 'granted' | 'withdrawn',
+  currentNotice?: Pick<AiBoundary, 'consentKind' | 'consentNoticeVersion'>,
+): Promise<Result<PatientAiConsentEvent>> {
+  return request<PatientAiConsentEvent>(`/patients/${encodeURIComponent(patientId)}/ai-consent`, {
+    method: 'POST',
+    body: JSON.stringify({
+      action,
+      expectedKind: currentNotice?.consentKind,
+      expectedNoticeVersion: currentNotice?.consentNoticeVersion,
+    }),
+  });
+}
+
 export async function transcribeAudio(
   file: Blob,
   filename: string,
   patientId?: string | null,
   language?: string | null,
+  aiConsent = false,
   retryOn401 = true,
 ): Promise<Result<{ text: string }>> {
   try {
     const form = new FormData();
     form.append('file', file, filename);
+    if (aiConsent) form.append('aiConsent', 'true');
     // Lets the disclosure record name the patient whose voice is leaving the
     // system, instead of logging every transcription against nobody.
     if (patientId) form.append('patientId', patientId);
@@ -373,7 +487,7 @@ export async function transcribeAudio(
     });
 
     if (response.status === 401 && retryOn401) {
-      if (await refreshSession()) return transcribeAudio(file, filename, patientId, language, false);
+      if (await refreshSession()) return transcribeAudio(file, filename, patientId, language, aiConsent, false);
     }
 
     const body = await response.json().catch(() => null);
@@ -791,9 +905,12 @@ export const api = {
    * TableName` alone still gives every real call site (which all pass an
    * actual table name literal) the same inferred row type.
    */
-  from<T extends TableName>(table: T): QueryBuilder<Tables[T]['Row'][]> {
-    return new QueryBuilder(table);
+  from<T extends TableName | string>(
+    table: T,
+  ): T extends TableName ? QueryBuilder<LooseRow<Tables[T]['Row']>[]> : QueryBuilder<Row[]> {
+    return new QueryBuilder(table) as any;
   },
+
 
   channel(name: string, opts?: { config?: { presence?: { key: string } } }) {
     return new RealtimeChannel(name, opts);
@@ -821,6 +938,10 @@ export const api = {
    */
   rpc<T = unknown>(name: string, args?: Row): Promise<Result<T>> {
     return request<T>(`/rpc/${name}`, { method: 'POST', body: JSON.stringify(args ?? {}) });
+  },
+
+  sendLabOrder(orderId: string) {
+    return request(`/interop/lab-orders/${encodeURIComponent(orderId)}/send`, { method: 'POST' });
   },
 
   functions: {

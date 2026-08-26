@@ -1,6 +1,20 @@
 import { VoiceNoteGenerator } from "./VoiceNoteGenerator";
+import type { Patient } from "@/types/medical";
 
-export function VoiceNotesView() {
+interface VoiceNotesViewProps {
+  patients?: Patient[];
+  appointmentId?: string;
+  patientContext?: {
+    id?: string;
+    name?: string;
+    age?: number;
+    allergies?: string[];
+    medications?: string[];
+    problems?: string[];
+  };
+}
+
+export function VoiceNotesView({ patients = [], appointmentId, patientContext }: VoiceNotesViewProps) {
   return (
     <div className="flex flex-col h-full animate-fade-in">
       <div className="p-6 border-b border-border">
@@ -12,7 +26,11 @@ export function VoiceNotesView() {
       </div>
       <div className="flex-1 overflow-y-auto p-6">
         <div className="max-w-3xl mx-auto">
-          <VoiceNoteGenerator />
+          <VoiceNoteGenerator
+            patients={patients}
+            appointmentId={appointmentId}
+            patientContext={patientContext}
+          />
         </div>
       </div>
     </div>

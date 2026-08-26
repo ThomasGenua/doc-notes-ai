@@ -1,12 +1,14 @@
 import { useState, useCallback, useEffect, lazy, Suspense } from "react";
+import { Helmet } from "react-helmet-async";
 import { Link, Navigate } from "react-router-dom";
-import { PatientNote, Patient, ViewType, Appointment, Task, Immunization, TranscriptTurn } from "@/types/medical";
+import { PatientNote, Patient, ViewType, Appointment, Task, Immunization, TranscriptTurn, Vitals } from "@/types/medical";
 import { normalizeTurns } from "@/lib/scribe";
 import { isViewEnabled } from "@/lib/viewReadiness";
 import { hasViewPermission, useRoleAccess } from "@/hooks/useRoleAccess";
 import { ViewNotPermitted } from "@/components/medical/ViewNotPermitted";
 import { ViewNotInPilot } from "@/components/medical/ViewNotInPilot";
 import { toDbStatus, fromDbStatus } from "@/lib/noteStatus";
+import { ageInYears } from "@/lib/appointmentStatus";
 import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { useAuditLog } from "@/hooks/useAuditLog";
@@ -15,6 +17,7 @@ import { useSessionTimeout } from "@/hooks/useSessionTimeout";
 import { useSecurityPreferences } from "@/hooks/useSecurityPreferences";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { supabase } from "@/integrations/supabase/client";
+import { useToast } from "@/hooks/use-toast";
 import { Loader2, AlertTriangle, LogIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DemoBanner } from "@/components/DemoBanner";
@@ -173,6 +176,7 @@ export default function Index() {
   const { isDemoMode, exitDemoMode } = useDemoMode();
   const { permissions, loading: rolesLoading } = useRoleAccess();
   const { logAction } = useAuditLog();
+  const { toast } = useToast();
   const { messages, isLoading, error, sendMessage, clearMessages } = useMedicalChat();
   // Read from the clinician's profile rather than fixed at 30. The control in
   // Security Settings previously wrote nowhere and this value ignored it, so a
@@ -202,6 +206,11 @@ export default function Index() {
     patientLabel: string | null;
     question: string | null;
   } | null>(null);
+  const [activeEncounter, setActiveEncounter] = useState<{
+    appointmentId: string;
+    patient: Patient;
+  } | null>(null);
+  const [correctingVital, setCorrectingVital] = useState<Vitals | null>(null);
 
   // Effective user for demo mode
   const effectiveUser = isDemoMode ? DEMO_USER : user;
@@ -233,40 +242,46 @@ export default function Index() {
     }
   }, [effectiveUser?.id]);
 
-  const fetchNotes = async () => {
-    if (!effectiveUser) return;
+  const fetchNotes = async (): Promise<PatientNote[]> => {
+    if (!effectiveUser) return [];
     const { data } = await supabase
       .from('patient_notes')
       .select('*')
       .eq('physician_id', effectiveUser.id)
       .order('updated_at', { ascending: false });
-    
-    if (data) {
-      setNotes(data.map(n => ({
-        id: n.id,
-        patientId: n.patient_id || undefined,
-        patientName: n.patient_name,
-        chiefComplaint: n.chief_complaint || '',
-        notes: n.notes || '',
-        diagnosis: n.diagnosis || undefined,
-        treatmentPlan: n.treatment_plan || undefined,
-        followUpDate: n.follow_up_date ? new Date(n.follow_up_date) : undefined,
-        createdAt: new Date(n.created_at),
-        updatedAt: new Date(n.updated_at),
-        // These were read through `as any` because the generated types
-        // predated the transcript/approval migration. They are declared now,
-        // so the casts are gone and a column rename would fail the build
-        // instead of silently reading undefined.
-        status: fromDbStatus(n.status),
-        transcript: n.transcript || undefined,
-        transcriptTurns: turnsOrUndefined(n.transcript_turns),
-        audioPath: n.audio_path || undefined,
-        audioDurationSeconds: n.audio_duration_seconds ?? undefined,
-        rejectionReason: n.rejection_reason || undefined,
-        regeneratedAt: n.regenerated_at ? new Date(n.regenerated_at) : undefined,
-        aiDraft: n.ai_draft || undefined,
-      })));
-    }
+
+    if (!data) return [];
+    const mapped = data.map(n => ({
+      id: n.id,
+      patientId: n.patient_id || undefined,
+      appointmentId: n.appointment_id || undefined,
+      patientName: n.patient_name,
+      chiefComplaint: n.chief_complaint || '',
+      notes: n.notes || '',
+      diagnosis: n.diagnosis || undefined,
+      treatmentPlan: n.treatment_plan || undefined,
+      followUpDate: n.follow_up_date ? new Date(n.follow_up_date) : undefined,
+      createdAt: new Date(n.created_at),
+      updatedAt: new Date(n.updated_at),
+      // These were read through `as any` because the generated types
+      // predated the transcript/approval migration. They are declared now,
+      // so the casts are gone and a column rename would fail the build
+      // instead of silently reading undefined.
+      status: fromDbStatus(n.status),
+      transcript: n.transcript || undefined,
+      transcriptTurns: turnsOrUndefined(n.transcript_turns),
+      audioPath: n.audio_path || undefined,
+      audioDurationSeconds: n.audio_duration_seconds ?? undefined,
+      rejectionReason: n.rejection_reason || undefined,
+      regeneratedAt: n.regenerated_at ? new Date(n.regenerated_at) : undefined,
+      aiDraft: n.ai_draft || undefined,
+      signedAt: n.signed_at ? new Date(n.signed_at) : undefined,
+      signedBy: n.signed_by || undefined,
+      contentHash: n.content_hash || undefined,
+      version: n.version ?? undefined,
+    }));
+    setNotes(mapped);
+    return mapped;
   };
 
   const fetchPatients = async () => {
@@ -275,6 +290,7 @@ export default function Index() {
       .from('patients')
       .select('*')
       .eq('physician_id', effectiveUser.id)
+      .is('archived_at', null)
       .order('last_name');
     
     if (data) {
@@ -294,6 +310,10 @@ export default function Index() {
         emergencyContactPhone: p.emergency_contact_phone || undefined,
         createdAt: new Date(p.created_at),
         updatedAt: new Date(p.updated_at),
+        archivedAt: p.archived_at ? new Date(p.archived_at) : undefined,
+        archiveReason: p.archive_reason || undefined,
+        legalHold: Boolean(p.legal_hold),
+        retentionUntil: p.retention_until ? new Date(p.retention_until) : undefined,
       })));
     }
   };
@@ -315,10 +335,12 @@ export default function Index() {
     setCurrentView("note-detail");
   }, []);
 
-  const handleSaveNote = useCallback(async (note: PatientNote) => {
-    if (!user) return;
+  const handleSaveNote = useCallback(async (note: PatientNote): Promise<boolean> => {
+    if (!user) return false;
     const noteData: any = {
       physician_id: user.id,
+      patient_id: note.patientId || null,
+      appointment_id: note.appointmentId || null,
       patient_name: note.patientName,
       chief_complaint: note.chiefComplaint,
       notes: note.notes,
@@ -333,18 +355,39 @@ export default function Index() {
       regenerated_at: note.regeneratedAt ? note.regeneratedAt.toISOString() : null,
     };
 
+    let persistedId = isNewNote ? '' : note.id;
     if (isNewNote) {
-      const { data } = await supabase.from('patient_notes').insert(noteData).select().single();
+      const { data, error } = await supabase.from('patient_notes').insert(noteData).select('id').single();
+      if (error) {
+        toast({ title: 'Could not save note', description: error.message, variant: 'destructive' });
+        return false;
+      }
+      persistedId = data.id;
       await logAction({
         action: 'create',
         tableName: 'patient_notes',
-        recordId: data?.id,
+        recordId: data.id,
         patientId: note.patientId,
         patientName: note.patientName,
         newValues: noteData,
       });
     } else {
-      await supabase.from('patient_notes').update(noteData).eq('id', note.id);
+      let q = supabase.from('patient_notes').update(noteData).eq('id', note.id);
+      if (note.version != null) q = q.eq('version', note.version);
+      const { data, error } = await q.select('id').maybeSingle();
+      if (error) {
+        toast({ title: 'Could not save note', description: error.message, variant: 'destructive' });
+        return false;
+      }
+      if (!data) {
+        toast({
+          title: 'This note was changed by someone else',
+          description: 'Reload the note and try again.',
+          variant: 'destructive',
+        });
+        return false;
+      }
+      persistedId = data.id;
       await logAction({
         action: 'update',
         tableName: 'patient_notes',
@@ -354,21 +397,64 @@ export default function Index() {
         newValues: noteData,
       });
     }
-    fetchNotes();
-    setCurrentView("notes");
-  }, [user, isNewNote, logAction]);
+    if (note.appointmentId && toDbStatus(note.status) === 'approved') {
+      const { error: apptError } = await supabase
+        .from('appointments')
+        .update({
+          status: 'completed',
+          last_event_reason: 'Note approved',
+        })
+        .eq('id', note.appointmentId);
+      if (apptError) {
+        toast({
+          title: 'Note saved, but the visit could not be marked complete',
+          description: apptError.message,
+          variant: 'destructive',
+        });
+      } else {
+        setActiveEncounter(null);
+      }
+    }
+    const latest = await fetchNotes();
+    // Stay on the signed note so the EMR handoff ledger is the next step.
+    // Approval completed the visit; it did not file the document in the EMR.
+    // Re-select the persisted row so `signedAt` / `contentHash` lock the
+    // editor and the ledger can query by the real note id.
+    if (toDbStatus(note.status) === 'approved') {
+      const persisted = latest.find((row) => row.id === persistedId);
+      if (persisted) {
+        setSelectedNote(persisted);
+        setIsNewNote(false);
+      }
+    } else {
+      setCurrentView("notes");
+    }
+    return true;
+  }, [user, isNewNote, logAction, toast]);
 
-  const handleDeleteNote = useCallback(async (noteId: string) => {
+  const handleDeleteNote = useCallback(async (noteId: string): Promise<boolean> => {
     const note = notes.find(n => n.id === noteId);
-    await supabase.from('patient_notes').delete().eq('id', noteId);
+    if (note?.signedAt || note?.status === 'approved') {
+      toast({
+        title: 'Signed notes cannot be deleted',
+        description: 'Add an addendum if the record needs a correction.',
+        variant: 'destructive',
+      });
+      return false;
+    }
+    const { error } = await supabase.from('patient_notes').delete().eq('id', noteId);
+    if (error) {
+      toast({ title: 'Could not delete note', description: error.message, variant: 'destructive' });
+      return false;
+    }
 
     // The recording has no row of its own, so deleting the note is the only
     // thing that can clean it up. A failure here is logged rather than
     // surfaced: the clinical record is already gone and there is nothing the
     // clinician can do about an orphaned object.
     if (note?.audioPath) {
-      const { error } = await supabase.storage.from('patient-documents').remove([note.audioPath]);
-      if (error) console.error('could not delete encounter audio', error);
+      const { error: audioError } = await supabase.storage.from('patient-documents').remove([note.audioPath]);
+      if (audioError) console.error('could not delete encounter audio', audioError);
     }
 
     if (note) {
@@ -380,8 +466,9 @@ export default function Index() {
         patientName: note.patientName,
       });
     }
-    fetchNotes();
-  }, [notes, logAction]);
+    await fetchNotes();
+    return true;
+  }, [notes, logAction, toast]);
 
   const handleBackFromNote = useCallback(() => {
     setSelectedNote(null);
@@ -443,12 +530,26 @@ export default function Index() {
   }, []);
 
   const handleNewVitals = useCallback(() => {
+    setCorrectingVital(null);
+    setCurrentView("vitals-form");
+  }, []);
+
+  const handleCorrectVitals = useCallback((vital: Vitals) => {
+    setCorrectingVital(vital);
     setCurrentView("vitals-form");
   }, []);
 
   const handleBackFromVitals = useCallback(() => {
+    setCorrectingVital(null);
     setCurrentView("vitals");
   }, []);
+
+  const handleStartEncounter = useCallback((appointment: Appointment) => {
+    const patient = patients.find((p) => p.id === appointment.patientId);
+    if (!patient) return;
+    setActiveEncounter({ appointmentId: appointment.id, patient });
+    setCurrentView("voice-notes");
+  }, [patients]);
 
   const handleNewTask = useCallback(() => {
     setSelectedTask(null);
@@ -533,7 +634,13 @@ export default function Index() {
   }
 
   return (
-    <div className={`flex h-screen bg-background ${isDemoMode ? "pt-10" : ""}`}>
+    <>
+      <Helmet>
+        <title>Dashboard — GPTDoc</title>
+        <meta name="description" content="Your GPTDoc dashboard: patients, notes, appointments, tasks, and clinical tools." />
+        <meta name="robots" content="noindex, nofollow" />
+      </Helmet>
+      <div className={`flex h-screen bg-background ${isDemoMode ? "pt-10" : ""}`}>
       <DemoBanner />
       <Suspense fallback={null}>
         <GlobalSearch onNavigate={handleGlobalSearch} />
@@ -568,7 +675,6 @@ export default function Index() {
             <DashboardView 
               onNavigate={setCurrentView} 
               onNewNote={handleNewNote} 
-              onNewAppointment={handleNewAppointment} 
               onNewTask={handleNewTask}
               onSelectPatient={handleSelectPatient}
             />
@@ -615,8 +721,16 @@ export default function Index() {
             <LabFormView patients={patients} onBack={handleBackFromLab} />
           )}
           {currentView === "calculators" && <CalculatorsView />}
-          {currentView === "vitals" && <VitalsView onNewVitals={handleNewVitals} />}
-          {currentView === "vitals-form" && <VitalsFormView patients={patients} onBack={handleBackFromVitals} />}
+          {currentView === "vitals" && (
+            <VitalsView onNewVitals={handleNewVitals} onCorrectVitals={handleCorrectVitals} />
+          )}
+          {currentView === "vitals-form" && (
+            <VitalsFormView
+              patients={patients}
+              onBack={handleBackFromVitals}
+              correcting={correctingVital}
+            />
+          )}
           {currentView === "code-lookup" && <CodeLookupView />}
           {currentView === "drug-interactions" && <DrugInteractionView />}
           {currentView === "referral-letter" && <ReferralLetterView />}
@@ -660,11 +774,26 @@ export default function Index() {
               }
             }} />
           )}
-          {currentView === "daily-schedule" && <DailyScheduleView onSelectAppointment={handleSelectAppointment} onNewAppointment={handleNewAppointment} />}
+          {currentView === "daily-schedule" && (
+            <DailyScheduleView patients={patients} onStartEncounter={handleStartEncounter} />
+          )}
           {currentView === "message-templates" && <MessageTemplatesView />}
           {currentView === "superbills" && <SuperbillView patients={patients} />}
           {currentView === "risk-stratification" && <RiskStratificationView />}
-          {currentView === "voice-notes" && <VoiceNotesView />}
+          {currentView === "voice-notes" && (
+            <VoiceNotesView
+              patients={patients}
+              appointmentId={activeEncounter?.appointmentId}
+              patientContext={activeEncounter ? {
+                id: activeEncounter.patient.id,
+                name: `${activeEncounter.patient.firstName} ${activeEncounter.patient.lastName}`,
+                age: ageInYears(activeEncounter.patient.dateOfBirth),
+                allergies: activeEncounter.patient.allergies,
+                medications: activeEncounter.patient.currentMedications,
+                problems: activeEncounter.patient.medicalHistory,
+              } : undefined}
+            />
+          )}
           {currentView === "quality-measures" && <QualityMeasuresView />}
           {currentView === "patient-education" && <PatientEducationView />}
           {currentView === "prior-auth" && <PriorAuthView />}
@@ -778,5 +907,6 @@ export default function Index() {
         </Suspense>
       )}
     </div>
+    </>
   );
 }

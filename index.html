@@ -3,19 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>GPTDoc — AI EHR that cuts documentation time</title>
-    <meta name="description" content="GPTDoc is an AI-assisted EHR that cuts documentation time and organizes patient care, with row-level access control and a tamper-evident audit log." />
+    <title>GPTDoc — Ontario-first ambient documentation companion</title>
+    <meta name="description" content="Ontario-first ambient documentation companion for independent clinicians. Scribing-focused, solo-clinician, clinical AI off by default. Not operationally certified." />
     <meta name="author" content="GPTDoc" />
-    <link rel="canonical" href="/" />
 
-    <meta property="og:title" content="GPTDoc — AI EHR that cuts documentation time" />
-    <meta property="og:description" content="AI-assisted EHR that reduces documentation time and streamlines patient management, with row-level access control and a tamper-evident audit log." />
+    <meta property="og:title" content="GPTDoc — Ontario-first ambient documentation companion" />
+    <meta property="og:description" content="Ambient documentation for independent Ontario clinicians. The clinic EMR remains the system of record." />
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="/" />
+    <meta property="og:url" content="https://gptdoc.ca/" />
 
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="GPTDoc — AI EHR that cuts documentation time" />
-    <meta name="twitter:description" content="AI-assisted EHR that reduces documentation time and streamlines patient management." />
+    <meta name="twitter:title" content="GPTDoc — Ontario-first ambient documentation companion" />
+    <meta name="twitter:description" content="Ambient documentation for independent Ontario clinicians. Not a replacement EMR." />
     <link rel="icon" type="image/png" href="/favicon.png" />
 
     <!-- Installable to a home screen. A scribe is used with a phone in the
@@ -35,9 +34,9 @@
         "@context": "https://schema.org",
         "@type": "Organization",
         "name": "GPTDoc",
-        "description": "AI-assisted EHR that reduces documentation time and organizes patient care.",
-        "url": "/",
-        "logo": "/favicon.png"
+        "description": "Ontario-first ambient documentation companion for independent clinicians.",
+        "url": "https://gptdoc.ca/",
+        "logo": "https://gptdoc.ca/favicon.png"
       }
     </script>
 
@@ -48,12 +47,14 @@
         "name": "GPTDoc",
         "applicationCategory": "HealthApplication",
         "operatingSystem": "Web",
-        "description": "AI-assisted EHR with clinical documentation, decision support, scheduling, and a patient portal.",
-        "offers": [
-          { "@type": "Offer", "name": "Free", "price": "0", "priceCurrency": "USD" },
-          { "@type": "Offer", "name": "Pro", "price": "44", "priceCurrency": "USD" },
-          { "@type": "Offer", "name": "Pro+", "price": "65", "priceCurrency": "USD" }
-        ]
+        "description": "Ontario-first ambient documentation companion for independent clinicians. Scribing-focused, solo-clinician, clinical AI off by default.",
+        "offers": {
+          "@type": "Offer",
+          "name": "Ontario design-partner pilot",
+          "price": "0",
+          "priceCurrency": "CAD",
+          "description": "No paid plans. Design-partner access for independent Ontario clinicians."
+        }
       }
     </script>
 
@@ -64,28 +65,18 @@
         "mainEntity": [
           {
             "@type": "Question",
-            "name": "How long does it take to get started?",
-            "acceptedAnswer": { "@type": "Answer", "text": "Most practices are up and running within 24-48 hours. Our onboarding team provides white-glove support to ensure a smooth transition, including data migration from your existing EHR system." }
+            "name": "What is GPTDoc, actually?",
+            "acceptedAnswer": { "@type": "Answer", "text": "An Ontario-first ambient documentation companion for independent clinicians. It records a visit, drafts a note, lets you edit and approve it, and tracks whether that signed note was handed off to the clinic's existing EMR. It is not a replacement EMR, not a diagnostic device, and not operationally certified." }
           },
           {
             "@type": "Question",
-            "name": "What safeguards does GPTDoc have for patient data?",
-            "acceptedAnswer": { "@type": "Answer", "text": "Access is enforced with PostgreSQL row-level security and role-based permissions, and every action on patient data is written to a per-clinician hash-chained audit log. Encryption in transit and at rest depends on how a given deployment is configured. Compliance with HIPAA, the GDPR or PIPEDA also depends on contracts and operational controls outside the software, so GPTDoc does not claim certification against any of them." }
+            "name": "Is GPTDoc HIPAA or GDPR compliant?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No such claim is made. The privacy policy states that HIPAA compliance is not claimed. PHIPA/PIPEDA obligations depend on contracts, hosting and operational controls that are not finished by shipping this repository." }
           },
           {
             "@type": "Question",
-            "name": "Can I migrate data from my current EHR?",
-            "acceptedAnswer": { "@type": "Answer", "text": "Yes. We support data migration from all major EHR systems including Epic, Cerner, Allscripts, and more. Our team handles the entire migration to ensure no data is lost." }
-          },
-          {
-            "@type": "Question",
-            "name": "Is there a free plan?",
-            "acceptedAnswer": { "@type": "Answer", "text": "Yes. The Free tier lets you try core documentation and scheduling with a limited patient count. Upgrade to Pro or Pro+ anytime." }
-          },
-          {
-            "@type": "Question",
-            "name": "Can I use GPTDoc on mobile devices?",
-            "acceptedAnswer": { "@type": "Answer", "text": "GPTDoc is fully responsive and works on any device — phone, tablet, or desktop." }
+            "name": "Does it diagnose or suggest treatment?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Not in the pilot. Clinical AI functions default off. The scribe formats what was said; the clinician remains the author of the note." }
           }
         ]
       }

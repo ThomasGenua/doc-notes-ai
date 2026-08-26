@@ -1,24 +1,26 @@
 # GPTDoc
 
-An AI-assisted EHR: clinical documentation, an ambient scribe, decision support,
-scheduling and a patient portal, over a self-hosted PostgreSQL database.
+Ontario-first ambient documentation companion for independent clinicians.
+Scribing-focused, solo-clinician, clinical AI off by default. Not a
+replacement EMR and not operationally certified.
 
-**This is not production software.** It handles personal health information and
-several things a deployment needs are unresolved — see [Before anyone sees a
-patient with this](#before-anyone-sees-a-patient-with-this).
+**This is not production software.** `main` is not currently pilot-ready.
+See [docs/release-candidate.md](docs/release-candidate.md) for the sequence
+that has to pass before real patients, and [Before anyone sees a patient with
+this](#before-anyone-sees-a-patient-with-this) for the operational list.
 
 ## Layout
 
 ```
 src/                 Vite + React frontend
 server/              Express API — auth, data, storage, realtime, AI, cron
-supabase/migrations/ The schema. 74 migrations, replayed by server/scripts/migrate.ts
-docs/                Audit trail, backup/restore, the standalone migration
+supabase/migrations/ The schema. Replay count is the number of `*.sql` files in this directory (currently 95), applied by server/scripts/migrate.ts
+docs/                Pilot acceptance, audit trail, backup/restore, legal sign-off
 ```
 
 `supabase/migrations` keeps its name for a reason: it is the schema's source of
 truth and the runner replays it by path, so renaming the directory would make an
-already-migrated database re-run all 74. There is no Supabase project — the name
+already-migrated database re-run every file. There is no Supabase project — the name
 is history, not a dependency.
 
 ## Running it
@@ -53,8 +55,8 @@ nothing.
 | Command | What it covers |
 | --- | --- |
 | `npm run typecheck` | Frontend. Points at `tsconfig.app.json`; a bare `tsc --noEmit` at the root compiles **nothing**, because the root config is a solution file with `"files": []` |
-| `npm test` | 274 frontend tests |
-| `cd server && npm test` | 38 server tests; the database-backed ones skip without `DATABASE_URL` |
+| `npm test` | 464 frontend tests |
+| `cd server && npm test` | 169 server tests; the database-backed ones skip without `DATABASE_URL` |
 | `cd server && npm run check:schema` | Structural invariants: no foreign key to the empty `auth.users` shim, no RLS-enabled table without policies, no PHI-shaped table with RLS off |
 | `cd server && npm run eval` | Scores generated SOAP notes against fixtures. Needs `AI_GATEWAY_API_KEY` |
 
@@ -90,21 +92,36 @@ alerts silently unwritable, and it shipped past a green build.
   be set where patients are seen.
 - **The privacy policy has an unset contact address** and states residency and
   DPA requirements rather than facts. Someone has to supply the real values.
-- **Billing is hardcoded to US code sets** — CPT, ICD-10-CM, HCC/RAF — with no
-  jurisdiction concept, while the policy claims HIPAA, GDPR *and* PIPEDA.
-- **There is no deployment.** `docs/deployment.md`, `server/Dockerfile` and
-  `Dockerfile.frontend` exist and are explicitly marked as never having been
-  built — read the banners before trusting any of it.
-- **Backups have no schedule and no off-machine target configured.** The scripts
-  support encrypted, verified, off-machine backups; nothing runs them. RPO is
-  documented as 24 hours and probably insufficient. See
+- **Billing modules follow the practice jurisdiction.** Canada is the default
+  (`src/lib/jurisdiction.ts`): X12/ERA/CPT screens are hidden unless the
+  practice is set to US. The privacy policy is written around PIPEDA and
+  provincial health-information acts, not a HIPAA-only product.
+- **The deployment is code-complete, not operationally approved.**
+  `docker-compose.yml` plus `compose.production.yml` provide Postgres,
+  migrations, API, frontend and automatic TLS. CI builds the images.
+  `deploy/qualify-production.sh --run` must still pass on the real host, and
+  DNS, credentials and the sign-offs in `docs/pilot-acceptance.md` are external
+  prerequisites.
+- **Backups run in-process but still need an age key and an off-machine target.**
+  Production refuses a plaintext dump. Generate a keypair off the host
+  (`age-keygen`), set `BACKUP_AGE_RECIPIENT`, and point `BACKUP_S3_DEST` at a
+  second-account bucket. RPO is 24 hours and probably insufficient. See
   [docs/backup-and-restore.md](docs/backup-and-restore.md).
-- **The encounter-audio retention purge needs an external scheduler** pointed at
-  `POST /cron/purge-encounter-audio`; `pg_cron` is Supabase-only and is skipped.
+- **The scheduler runs in-process.** It purges expired encounter audio and takes
+  the daily backup. `/ops/status` stays degraded until the separate recovery
+  host has completed and recorded a current restore drill.
 
 ## Docs
 
+- [docs/release-candidate.md](docs/release-candidate.md) — stop adding features; the sequence that has to pass
+- [docs/tracker.md](docs/tracker.md) — issue #10/#36 resolved; #16/#17 operational; #12 gated; #20 Security tab
+- [docs/protect-main.md](docs/protect-main.md) — required branch protection (this agent cannot apply it)
+- [docs/legal-signoff.md](docs/legal-signoff.md) — PHIPA, AI agreements, Health Canada, PIA
+- [docs/pilot-acceptance.md](docs/pilot-acceptance.md) — ten-encounter dry run, EMR handoff, numeric gates, sign-off
+- [docs/ops/deployment-checklist.md](docs/ops/deployment-checklist.md) — tracker #16
+- [docs/ops/cron-jobs.md](docs/ops/cron-jobs.md) — tracker #17
 - [docs/audit-trail.md](docs/audit-trail.md) — what is audited, and what is not
 - [docs/backup-and-restore.md](docs/backup-and-restore.md) — encryption, RPO/RTO, the restore drill
+- [docs/incident-response.md](docs/incident-response.md) — breach containment, evidence and recovery
 - [docs/migration-to-standalone-postgres.md](docs/migration-to-standalone-postgres.md) — how the Supabase dependency was removed
 - [SECURITY.md](SECURITY.md) — reporting a vulnerability

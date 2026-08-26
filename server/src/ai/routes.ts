@@ -1,6 +1,7 @@
 import { Router, type Express } from 'express';
 import { config } from '../config.js';
-import { dataBoundaryRefusal } from './boundary.js';
+import { boundaryPublicState, dataBoundaryRefusal } from './boundary.js';
+import { patientConsentRefusal, requestConsentRefusal } from './consent.js';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
 import { isAiFunction, resolveSpec, type MessageContent } from './registry.js';
@@ -21,6 +22,10 @@ const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1
 export function aiRoutes(app: Express): void {
   const router = Router();
 
+  router.get('/ai/boundary', authenticate, limiter(30, 60_000), (_request, response) => {
+    response.json(boundaryPublicState());
+  });
+
   router.post('/ai/:function', authenticate, limiter(60, 60_000), async (request, response) => {
       const { function: name } = request.params as { function: string };
       if (!isAiFunction(name)) {
@@ -40,6 +45,18 @@ export function aiRoutes(app: Express): void {
 
       const body = (request.body ?? {}) as Record<string, any>;
       const spec = resolveSpec(name, body);
+
+      const missingConsent = requestConsentRefusal(body, Boolean(spec.requiresEncounterConsent));
+      if (missingConsent) {
+        return void response.status(403).json({ error: missingConsent });
+      }
+
+      if (spec.requiresEncounterConsent) {
+        const patientMissing = await patientConsentRefusal(request.actor, spec.patientIdFrom(body));
+        if (patientMissing) {
+          return void response.status(403).json({ error: patientMissing });
+        }
+      }
 
       // The boundary, enforced where it counts. The pilot gate hides screens;
       // this refuses the call itself, because every /ai function is reachable

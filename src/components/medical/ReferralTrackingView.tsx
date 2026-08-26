@@ -190,7 +190,7 @@ export function ReferralTrackingView() {
     if (!user) return;
     const { data } = await supabase.from("referrals").select("*")
       .eq("physician_id", user.id).order("created_at", { ascending: false });
-    setReferrals((data as Referral[]) || []);
+    setReferrals(((data as unknown) as Referral[]) || []);
     setLoading(false);
   };
 
@@ -257,10 +257,10 @@ export function ReferralTrackingView() {
   };
 
   const acknowledge = async (referral: Referral) => {
-    const { error } = await supabase
-      .from("referrals")
-      .update({ acknowledged_at: new Date().toISOString(), status: referral.status === "cancelled" ? referral.status : "completed" })
-      .eq("id", referral.id);
+    const { error } = await supabase.rpc('acknowledge_referral_report', {
+      p_referral_id: referral.id,
+      p_idempotency_key: `ack:${referral.id}`,
+    });
     if (error) {
       toast.error("Could not close the loop", { description: error.message });
       return;

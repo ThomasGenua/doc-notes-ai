@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Helmet } from "react-helmet-async";
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
@@ -186,7 +187,15 @@ export default function PatientPortal() {
 
   // Patient portal dashboard
   return (
-    <div className="min-h-screen bg-background">
+    <>
+      <Helmet>
+        <title>Patient Portal — GPTDoc</title>
+        <meta name="description" content="View your records, appointments, messages, lab results and complete screenings in the GPTDoc patient portal." />
+        <meta name="robots" content="noindex, nofollow" />
+        <meta property="og:title" content="Patient Portal — GPTDoc" />
+        <meta property="og:type" content="website" />
+      </Helmet>
+      <div className="min-h-screen bg-background">
       {/* Header */}
       <header className="border-b bg-card">
         <div className="container mx-auto px-4 py-4 flex items-center justify-between">
@@ -307,5 +316,6 @@ export default function PatientPortal() {
         </Tabs>
       </main>
     </div>
+    </>
   );
 }

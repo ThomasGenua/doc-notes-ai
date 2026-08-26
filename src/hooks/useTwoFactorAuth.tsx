@@ -66,7 +66,7 @@ export function useTwoFactorAuth() {
         secret: data.secret,
         otpauthUrl: data.otpauthUrl,
       };
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error starting 2FA setup:', error);
       return { success: false, error: error.message || 'Failed to start setup' };
     } finally {
@@ -95,7 +95,7 @@ export function useTwoFactorAuth() {
       }
       
       return { success: false, error: data.error || 'Verification failed' };
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error verifying 2FA setup:', error);
       return { success: false, error: error.message || 'Verification failed' };
     } finally {
@@ -116,7 +116,7 @@ export function useTwoFactorAuth() {
       if (error) throw error;
       
       return { success: data.success, error: data.error };
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error verifying 2FA code:', error);
       return { success: false, error: error.message || 'Verification failed' };
     } finally {
@@ -142,7 +142,7 @@ export function useTwoFactorAuth() {
       }
       
       return { success: false, error: data.error || 'Failed to disable 2FA' };
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error disabling 2FA:', error);
       return { success: false, error: error.message || 'Failed to disable 2FA' };
     } finally {
@@ -167,7 +167,7 @@ export function useTwoFactorAuth() {
         backupCodes: data.backupCodes,
         error: data.error,
       };
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error regenerating backup codes:', error);
       return { success: false, error: error.message || 'Failed to regenerate codes' };
     } finally {

@@ -122,9 +122,10 @@ async function runIfDue(job: JobDefinition, log: Pick<Console, 'info' | 'warn' |
   const last = await lastRunOf(job.name);
 
   if (!job.run) {
-    // Tracked but not runnable here — the backup and the restore drill. Warn
-    // when overdue so an operator who has not wired them up finds out from the
-    // log rather than from needing a restore.
+    // Tracked but not runnable here — the restore drill, which drops a
+    // database and cannot be the API process's job. Warn when overdue so an
+    // operator who has not wired it up finds out from the log rather than
+    // from needing a restore.
     if (isOverdue(last, job)) {
       log.warn(
         `[scheduler] ${job.name} is overdue: ${describeAge(last)}. ` +

@@ -19,6 +19,7 @@
 set -euo pipefail
 
 DB_URL="${DATABASE_ADMIN_URL:-${DATABASE_URL:-}}"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 if [[ -z "$DB_URL" ]]; then
   echo "backup: set DATABASE_ADMIN_URL (preferred) or DATABASE_URL" >&2
   exit 1
@@ -37,12 +38,18 @@ STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # the script would only ever record successes.
 record_run() {
   local code=$?
+  # The in-process scheduler records the run. Skip the ledger write so a
+  # success is one row, not two.
+  if [[ "${BACKUP_SKIP_RECORD:-}" == "1" ]]; then
+    exit $code
+  fi
   local outcome detail
   if [[ $code -eq 0 ]]; then outcome=success; else outcome=failure; fi
-  detail=$(printf '{"file":"%s","size":"%s","objects":"%s","encrypted":%s,"off_machine":%s}' \
+  detail=$(printf '{"file":"%s","size":"%s","objects":"%s","encrypted":%s,"off_machine":%s,"object_lock_required":%s}' \
     "${FILE:-}" "${SIZE:-}" "${OBJECTS:-}" \
     "$([[ -n "${BACKUP_AGE_RECIPIENT:-}" ]] && echo true || echo false)" \
-    "$([[ -n "${BACKUP_S3_DEST:-}" ]] && echo true || echo false)")
+    "$([[ -n "${BACKUP_S3_DEST:-}" ]] && echo true || echo false)" \
+    "$([[ "${BACKUP_REQUIRE_OBJECT_LOCK:-}" == "true" ]] && echo true || echo false)")
 
   # Never allowed to change the outcome. A dump that succeeded and could not be
   # recorded is still a dump; failing here would turn a working backup into a
@@ -140,6 +147,12 @@ if [[ -n "${BACKUP_AGE_RECIPIENT:-}" ]]; then
   FILE="$FILE.age"
   echo "backup: encrypted — $(du -h "$FILE" | cut -f1)"
 else
+  if [[ "${NODE_ENV:-}" == "production" && "${BACKUP_ALLOW_PLAINTEXT:-}" != "true" ]]; then
+    echo "backup: FAILED — refusing plaintext PHI in production." >&2
+    echo "backup: set BACKUP_AGE_RECIPIENT or BACKUP_ALLOW_PLAINTEXT=true." >&2
+    rm -f "$FILE"
+    exit 1
+  fi
   echo "backup: WARNING — no BACKUP_AGE_RECIPIENT set; this dump is PLAINTEXT PHI." >&2
 fi
 
@@ -151,27 +164,21 @@ fi
 #
 # Same rule as encryption: configured-but-unavailable fails loudly.
 if [[ -n "${BACKUP_S3_DEST:-}" ]]; then
-  if ! command -v aws > /dev/null 2>&1; then
-    echo "backup: FAILED — BACKUP_S3_DEST is set but the aws CLI is not installed." >&2
+  if ! command -v node > /dev/null 2>&1 || [[ ! -f "$SCRIPT_DIR/s3-upload.mjs" ]]; then
+    echo "backup: FAILED — the S3 uploader is unavailable." >&2
     echo "backup: the local copy is at $FILE; it has NOT been shipped off-machine." >&2
     exit 1
   fi
 
-  DEST="${BACKUP_S3_DEST%/}/$(basename "$FILE")"
-  echo "backup: uploading to $DEST"
-  if ! aws s3 cp "$FILE" "$DEST"; then
+  echo "backup: uploading under ${BACKUP_S3_DEST%/}/"
+  if ! DEST="$(node "$SCRIPT_DIR/s3-upload.mjs" "$FILE" "$BACKUP_S3_DEST")"; then
     echo "backup: FAILED — upload failed. Local copy retained at $FILE." >&2
     exit 1
   fi
 
-  # An upload that reported success but wrote nothing is the failure this
-  # catches — verified by asking S3 for the object rather than trusting the
-  # exit code of the thing that just wrote it.
-  if ! aws s3 ls "$DEST" > /dev/null 2>&1; then
-    echo "backup: FAILED — uploaded object is not listable at $DEST" >&2
-    exit 1
-  fi
-  echo "backup: off-machine copy verified"
+  # s3-upload verifies Content-Length with HeadObject and, when configured,
+  # verifies that object-lock retention was actually applied.
+  echo "backup: off-machine copy verified at $DEST"
 else
   echo "backup: WARNING — no BACKUP_S3_DEST set; this backup exists only on this host." >&2
 fi

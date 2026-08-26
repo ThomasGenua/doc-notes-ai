@@ -1,0 +1,289 @@
+import { type Page } from '@playwright/test';
+import { test, expect, listName, openApp } from './fixtures';
+
+/**
+ * The clinic-day screens the pilot just opened: today's book-and-check-in,
+ * vitals, and the chart's AI-consent card.
+ *
+ * Each test creates its own patient. Sharing one would couple them to an
+ * execution order, and a failure that looks like "the appointment vanished"
+ * would actually be "the earlier test never created the person".
+ */
+
+function uniquePatient(label: string) {
+  return { first: 'Clinic', last: `${label}-${Math.random().toString(36).slice(2, 9)}` };
+}
+
+async function createPatient(page: Page, p: { first: string; last: string }) {
+  await page.getByRole('button', { name: 'Patients' }).first().click();
+  await page.getByRole('button', { name: 'Add Patient' }).first().click();
+  await page.locator('#firstName').fill(p.first);
+  await page.locator('#lastName').fill(p.last);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(listName(p)).first()).toBeVisible({ timeout: 15_000 });
+}
+
+async function selectOption(page: Page, placeholder: string, option: string) {
+  await page.getByText(placeholder, { exact: true }).click();
+  await page.getByRole('option', { name: option }).click();
+}
+
+async function selectBookTime(page: Page, label: string) {
+  await page.locator('#book-time').click();
+  await page.getByRole('option', { name: label, exact: true }).click();
+}
+
+/** Leftover visits from earlier runs sit on today's grid. Confirm the overlap so the book still lands. */
+async function bookEvenIfOverlap(page: Page) {
+  await page.getByRole('button', { name: 'Book Appointment' }).click();
+  const conflict = page.getByText('Scheduling conflict');
+  try {
+    await conflict.waitFor({ state: 'visible', timeout: 2_000 });
+    await page.getByRole('checkbox', { name: 'Allow this intentional overlap' }).check();
+    await page.getByRole('button', { name: 'Book Appointment' }).click();
+  } catch {
+    // No conflict — the insert already succeeded.
+  }
+}
+
+test.describe('daily schedule', () => {
+  test('a booked visit is on the day, check-in sticks, and both survive a reload', async ({
+    alicePage: page,
+  }) => {
+    test.setTimeout(60_000);
+    const patient = uniquePatient('Booked');
+    const displayName = `${patient.first} ${patient.last}`;
+
+    await openApp(page);
+    await createPatient(page, patient);
+
+    await page.getByRole('button', { name: 'Daily Schedule' }).first().click();
+    await expect(page.getByRole('heading', { name: 'Daily Schedule' })).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('button', { name: 'New Appointment' }).click();
+    await selectOption(page, 'Choose a patient...', listName(patient));
+    await bookEvenIfOverlap(page);
+
+    await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
+
+    await page
+      .locator('div')
+      .filter({ hasText: displayName })
+      .getByRole('button', { name: 'Check In' })
+      .first()
+      .click();
+    await page.getByRole('button', { name: 'Confirm Check-In' }).click();
+    await expect(page.getByText('Checked In').first()).toBeVisible({ timeout: 15_000 });
+
+    await page.reload();
+    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Daily Schedule' }).first().click();
+    await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Checked In').first()).toBeVisible();
+  });
+
+  test("does not show one clinician another clinician's appointment", async ({
+    alicePage,
+    bobPage,
+  }) => {
+    test.setTimeout(60_000);
+    const patient = uniquePatient('Private');
+    const displayName = `${patient.first} ${patient.last}`;
+
+    await openApp(alicePage);
+    await createPatient(alicePage, patient);
+    await alicePage.getByRole('button', { name: 'Daily Schedule' }).first().click();
+    await expect(alicePage.getByRole('heading', { name: 'Daily Schedule' })).toBeVisible({ timeout: 15_000 });
+    await alicePage.getByRole('button', { name: 'New Appointment' }).click();
+    await selectOption(alicePage, 'Choose a patient...', listName(patient));
+    await selectBookTime(alicePage, '11:00 AM');
+    await bookEvenIfOverlap(alicePage);
+    await expect(alicePage.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
+
+    await openApp(bobPage);
+    await bobPage.getByRole('button', { name: 'Daily Schedule' }).first().click();
+    await expect(bobPage.getByRole('heading', { name: 'Daily Schedule' })).toBeVisible({ timeout: 15_000 });
+    await expect(bobPage.getByText(displayName), `${displayName} is not Bob's appointment`).toHaveCount(0);
+  });
+
+  test('warns on overlap, allows an explicit overbook, reschedules and cancels', async ({
+    alicePage: page,
+  }) => {
+    test.setTimeout(90_000);
+    const first = uniquePatient('ConflictA');
+    const second = uniquePatient('ConflictB');
+    const secondName = `${second.first} ${second.last}`;
+
+    await openApp(page);
+    await createPatient(page, first);
+    await createPatient(page, second);
+    await page.getByRole('button', { name: 'Daily Schedule' }).first().click();
+
+    await page.getByRole('button', { name: 'New Appointment' }).click();
+    await selectOption(page, 'Choose a patient...', listName(first));
+    await selectBookTime(page, '1:00 PM');
+    await bookEvenIfOverlap(page);
+    await expect(page.getByText(`${first.first} ${first.last}`).first()).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('button', { name: 'New Appointment' }).click();
+    await selectOption(page, 'Choose a patient...', listName(second));
+    await selectBookTime(page, '1:00 PM');
+    await page.getByRole('button', { name: 'Book Appointment' }).click();
+    await expect(page.getByText('Scheduling conflict')).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('checkbox', { name: 'Allow this intentional overlap' }).check();
+    await page.getByRole('button', { name: 'Book Appointment' }).click();
+    await expect(page.getByText(secondName).first()).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('button', { name: secondName }).click();
+    await expect(page.getByRole('heading', { name: 'Manage Appointment' })).toBeVisible();
+    await selectBookTime(page, '1:30 PM');
+    await page.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(page.getByText(secondName).first()).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('button', { name: secondName }).click();
+    await page.getByRole('button', { name: 'Cancel Appointment' }).click();
+    await expect(page.getByText(secondName)).toHaveCount(0);
+  });
+
+  test('a checked-in visit can be scribed, approved, and shows as completed', async ({
+    alicePage: page,
+  }) => {
+    // Book → check-in → Start Encounter → draft → attach → approve → Completed.
+    // One UI loop is enough; the ten-visit dry run lives in the database suite
+    // because ten browser loops would dominate the pipeline for the same claim.
+    test.setTimeout(150_000);
+    const patient = uniquePatient('Visit');
+    const displayName = `${patient.first} ${patient.last}`;
+    const id = `CASE-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+
+    await openApp(page);
+    await createPatient(page, patient);
+
+    await page.getByRole('button', { name: 'Daily Schedule' }).first().click();
+    await expect(page.getByRole('heading', { name: 'Daily Schedule' })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'New Appointment' }).click();
+    await selectOption(page, 'Choose a patient...', listName(patient));
+    await selectBookTime(page, '4:00 PM');
+    await bookEvenIfOverlap(page);
+    await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
+
+    await page
+      .locator('div')
+      .filter({ hasText: displayName })
+      .getByRole('button', { name: 'Check In' })
+      .first()
+      .click();
+    await page.getByRole('button', { name: 'Confirm Check-In' }).click();
+    await expect(page.getByText('Checked In').first()).toBeVisible({ timeout: 15_000 });
+
+    await page
+      .locator('div')
+      .filter({ hasText: displayName })
+      .getByRole('button', { name: 'Start Encounter' })
+      .first()
+      .click();
+    await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('checkbox', { name: /I have obtained/i }).check();
+    await page.locator('#transcript').fill(
+      `Doctor: any chest pain. Patient: none at all. Ongoing cough, ${id}.`,
+    );
+    await page.getByRole('button', { name: /Generate .* Note/ }).click();
+    await expect(page.getByText(`Working impression for ${id}`)).toBeVisible({ timeout: 30_000 });
+
+    await page.getByRole('button', { name: 'Attach to encounter' }).click();
+    await expect(page.getByRole('button', { name: 'Attached' })).toBeVisible({ timeout: 20_000 });
+
+    // Same claim as the scribe spec: the list after a save is component state;
+    // surviving a reload is Postgres. Index does not refetch notes on attach.
+    await page.reload();
+    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await expect(page.getByText(id).first()).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button').filter({ hasText: id }).first().click();
+    await page.getByRole('button', { name: 'Approve', exact: true }).click();
+    await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('Awaiting EMR handoff')).toBeVisible();
+    await expect(page.getByText(/certified EMR is the system of record/i)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Daily Schedule' }).first().click();
+    await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page.locator('div').filter({ hasText: displayName }).getByText('Completed').first(),
+    ).toBeVisible();
+  });
+});
+
+test.describe('vitals', () => {
+  test('a recorded set reaches the list and survives a reload', async ({ alicePage: page }) => {
+    test.setTimeout(60_000);
+    const patient = uniquePatient('Vitals');
+    const displayName = `${patient.first} ${patient.last}`;
+
+    await openApp(page);
+    await createPatient(page, patient);
+
+    await page.getByRole('button', { name: 'Vitals' }).first().click();
+    await expect(page.getByRole('heading', { name: 'Vital Signs' })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Record Vitals' }).click();
+    await expect(page.getByRole('heading', { name: 'Record Vitals' })).toBeVisible({ timeout: 10_000 });
+
+    await selectOption(page, 'Choose a patient...', displayName);
+    await page.locator('#bloodPressureSystolic').fill('128');
+    await page.locator('#bloodPressureDiastolic').fill('76');
+    await page.locator('#heartRate').fill('72');
+    await page.getByLabel('Oxygen Saturation').fill('120');
+    await page.getByRole('button', { name: 'Save Vitals' }).click();
+    // Scoped to main: the refusal renders twice — an inline list item and a
+    // transient toast — and a bare getByText matches both, which strict mode
+    // rightly refuses. The inline copy in the form is the durable one, and
+    // asserting on it rather than the toast also survives toast timing.
+    await expect(
+      page.getByRole('main').getByText('Oxygen saturation must be between 50 and 100%.'),
+    ).toBeVisible();
+
+    await page.getByLabel('Oxygen Saturation').fill('88');
+    await expect(
+      page.getByRole('main').getByText('Oxygen saturation is in a critical range.'),
+    ).toBeVisible();
+    await page.getByRole('checkbox', { name: /I verified these values/ }).check();
+    await page.getByRole('button', { name: 'Save Vitals' }).click();
+
+    await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('128/76').first()).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Vitals' }).first().click();
+    await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('128/76').first()).toBeVisible();
+  });
+});
+
+test.describe('chart AI consent', () => {
+  test('consent recorded on the chart is still there after a reload', async ({ alicePage: page }) => {
+    test.setTimeout(60_000);
+    const patient = uniquePatient('Consent');
+
+    await openApp(page);
+    await createPatient(page, patient);
+    await page.getByText(listName(patient)).first().click();
+    await expect(page.getByText('No AI processing consent on file')).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('checkbox', { name: /I have obtained/i }).check();
+    await expect(page.getByText(/Active consent recorded/)).toBeVisible({ timeout: 15_000 });
+
+    await page.reload();
+    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Patients' }).first().click();
+    await page.getByText(listName(patient)).first().click();
+    await expect(page.getByText(/Active consent recorded/)).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('button', { name: 'Withdraw AI processing consent' }).click();
+    await expect(page.getByText(/Consent withdrawn/)).toBeVisible({ timeout: 15_000 });
+    await page.reload();
+    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Patients' }).first().click();
+    await page.getByText(listName(patient)).first().click();
+    await expect(page.getByText(/Consent withdrawn/)).toBeVisible({ timeout: 15_000 });
+  });
+});
