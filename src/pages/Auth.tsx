@@ -261,7 +261,7 @@ export default function Auth() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
+      <div className="min-h-dvh flex items-center justify-center bg-background">
         <Loader2 className="w-8 h-8 animate-spin text-primary" />
       </div>
     );
@@ -417,7 +417,7 @@ export default function Auth() {
   // Password updated confirmation
   if (mode === 'password-updated') {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background p-4">
+      <div className="min-h-dvh flex items-center justify-center bg-background p-4">
         <div className="w-full max-w-md space-y-8 animate-fade-in text-center">
           <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
             <Check className="w-8 h-8 text-primary-foreground" />
@@ -437,7 +437,7 @@ export default function Auth() {
   // Update password form (after clicking email link)
   if (mode === 'update-password') {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background p-4">
+      <div className="min-h-dvh flex items-center justify-center bg-background p-4">
         <div className="w-full max-w-md space-y-8 animate-fade-in">
           <div className="text-center">
             <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
@@ -477,7 +477,7 @@ export default function Auth() {
               />
             </div>
 
-            <Button type="submit" variant="medical" className="w-full" disabled={isSubmitting}>
+            <Button type="submit" variant="medical" className="w-full min-h-11" disabled={isSubmitting}>
               {isSubmitting ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
@@ -493,7 +493,7 @@ export default function Auth() {
   // Reset sent confirmation
   if (mode === 'reset-sent') {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background p-4">
+      <div className="min-h-dvh flex items-center justify-center bg-background p-4">
         <div className="w-full max-w-md space-y-8 animate-fade-in text-center">
           <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
             <Stethoscope className="w-8 h-8 text-primary-foreground" />
@@ -514,7 +514,7 @@ export default function Auth() {
   // Forgot password form
   if (mode === 'forgot') {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background p-4">
+      <div className="min-h-dvh flex items-center justify-center bg-background p-4">
         <div className="w-full max-w-md space-y-8 animate-fade-in">
           <div className="text-center">
             <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
@@ -539,7 +539,7 @@ export default function Auth() {
               />
             </div>
 
-            <Button type="submit" variant="medical" className="w-full" disabled={isSubmitting}>
+            <Button type="submit" variant="medical" className="w-full min-h-11" disabled={isSubmitting}>
               {isSubmitting ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
@@ -572,7 +572,7 @@ export default function Auth() {
         <meta property="og:title" content="Sign in — GPTDoc" />
         <meta property="og:url" content={publicSiteUrl('/auth')} />
       </Helmet>
-      <div className="min-h-screen flex items-center justify-center bg-background p-4">
+      <div className="min-h-dvh flex items-center justify-center bg-background p-4 pt-safe pb-safe">
       <div className="w-full max-w-md space-y-6 animate-fade-in">
         {/* Back to Home */}
         <Link to="/" className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors">
@@ -711,7 +711,7 @@ export default function Auth() {
             />
           )}
 
-          <Button type="submit" variant="medical" className="w-full" disabled={isSubmitting}>
+          <Button type="submit" variant="medical" className="w-full min-h-11" disabled={isSubmitting}>
             {isSubmitting ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : mode === 'signup' ? (

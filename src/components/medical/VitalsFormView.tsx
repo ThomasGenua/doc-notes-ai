@@ -200,11 +200,11 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
   const bmi = calculateBMI();
 
   return (
-    <div className="flex-1 flex flex-col p-6 overflow-y-auto">
+    <div className="flex-1 flex flex-col p-4 md:p-6 overflow-y-auto">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" onClick={onBack}>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6">
+        <div className="flex items-center gap-3 min-w-0">
+          <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back" className="touch-target shrink-0">
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div>
@@ -214,7 +214,7 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
             </p>
           </div>
         </div>
-        <Button variant="medical" onClick={handleSave}>
+        <Button variant="medical" onClick={handleSave} className="min-h-11">
           <Save className="w-4 h-4 mr-2" />
           Save Vitals
         </Button>

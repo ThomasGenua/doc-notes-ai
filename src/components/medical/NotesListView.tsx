@@ -41,7 +41,7 @@ export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
 
   return (
     <div className="flex flex-col h-full">
-      <div className="p-6 border-b border-border space-y-4">
+      <div className="p-4 md:p-6 border-b border-border space-y-4">
         <h1 className="text-2xl font-semibold text-foreground">Patient Notes</h1>
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -60,7 +60,7 @@ export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
                 key={f.id}
                 onClick={() => setStatusFilter(f.id)}
                 className={cn(
-                  "px-3 py-1 rounded-full text-xs font-medium border transition-colors",
+                  "px-3 min-h-11 rounded-full text-xs font-medium border transition-colors",
                   statusFilter === f.id
                     ? "bg-primary text-primary-foreground border-primary"
                     : "bg-card border-border text-muted-foreground hover:text-foreground"

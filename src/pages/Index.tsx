@@ -24,6 +24,7 @@ import { DemoBanner } from "@/components/DemoBanner";
 
 // Lazy-load layout components to break circular dependency chains
 const Sidebar = lazy(() => import("@/components/medical/Sidebar").then(m => ({ default: m.Sidebar })));
+const MobileClinicNav = lazy(() => import("@/components/medical/MobileClinicNav").then(m => ({ default: m.MobileClinicNav })));
 const GlobalSearch = lazy(() => import("@/components/medical/GlobalSearch").then(m => ({ default: m.GlobalSearch })));
 const KeyboardShortcutsDialog = lazy(() => import("@/components/medical/KeyboardShortcutsDialog").then(m => ({ default: m.KeyboardShortcutsDialog })));
 const SessionTimeoutWarning = lazy(() => import("@/components/medical/SessionTimeoutWarning").then(m => ({ default: m.SessionTimeoutWarning })));
@@ -623,7 +624,7 @@ export default function Index() {
   // Require a Lovable Cloud session at the root route. Demo mode is opt-in only.
   if (authLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
+      <div className="min-h-dvh flex items-center justify-center bg-background">
         <Loader2 className="w-8 h-8 animate-spin text-primary" />
       </div>
     );
@@ -640,12 +641,13 @@ export default function Index() {
         <meta name="description" content="Your GPTDoc dashboard: patients, notes, appointments, tasks, and clinical tools." />
         <meta name="robots" content="noindex, nofollow" />
       </Helmet>
-      <div className={`flex h-screen bg-background ${isDemoMode ? "pt-10" : ""}`}>
+      <div className="clinic-shell flex flex-col bg-background">
       <DemoBanner />
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
       <Suspense fallback={null}>
         <GlobalSearch onNavigate={handleGlobalSearch} />
       </Suspense>
-      <Suspense fallback={<div className="w-16 md:w-64 bg-card border-r border-border" />}>
+      <Suspense fallback={<div className="hidden md:block w-64 bg-card border-r border-border" />}>
         <Sidebar
           currentView={currentView}
           onViewChange={setCurrentView}
@@ -653,7 +655,7 @@ export default function Index() {
           onNewChat={handleNewChat}
         />
       </Suspense>
-      <main className={`flex-1 flex flex-col overflow-hidden pt-14 md:pt-0`}>
+      <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <Suspense fallback={null}>
           <TwoFactorNudge currentView={currentView} onNavigate={setCurrentView} />
         </Suspense>
@@ -890,6 +892,10 @@ export default function Index() {
           </>)}
         </Suspense>
       </main>
+      <Suspense fallback={null}>
+        <MobileClinicNav currentView={currentView} onViewChange={setCurrentView} />
+      </Suspense>
+      </div>
       <Suspense fallback={null}>
         <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />
       </Suspense>

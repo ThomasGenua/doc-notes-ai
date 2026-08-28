@@ -56,10 +56,11 @@ import { ViewType } from "@/types/medical";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useAuth } from "@/hooks/useAuth";
+import { useDemoMode } from "@/hooks/useDemoMode";
 import { useTheme } from "next-themes";
 import { useRoleAccess, hasViewPermission } from "@/hooks/useRoleAccess";
 import { isViewEnabled } from "@/lib/viewReadiness";
-import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { CountrySelector } from "@/components/medical/CountrySelector";
@@ -75,6 +76,7 @@ interface SidebarProps {
 
 export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: SidebarProps) {
   const { user, signOut } = useAuth();
+  const { isDemoMode } = useDemoMode();
   const { theme, setTheme } = useTheme();
   const { permissions, loading: rolesLoading } = useRoleAccess();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -282,11 +284,11 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
 
       {/* Quick Actions */}
       <div className="p-3 md:p-4 space-y-2">
-        <Button variant="medical" className="w-full justify-start" onClick={() => { onNewChat(); setMobileOpen(false); }}>
+        <Button variant="medical" className="w-full min-h-11 justify-start" onClick={() => { onNewChat(); setMobileOpen(false); }}>
           <Plus className="w-4 h-4" />
           New Consultation
         </Button>
-        <Button variant="outline" className="w-full justify-start" onClick={() => { onNewNote(); setMobileOpen(false); }}>
+        <Button variant="outline" className="w-full min-h-11 justify-start" onClick={() => { onNewNote(); setMobileOpen(false); }}>
           <Plus className="w-4 h-4" />
           New Note
         </Button>
@@ -301,7 +303,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
               <button
                 onClick={() => handleNavClick(item.id)}
                 className={cn(
-                  "w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-all duration-200",
+                  "w-full flex items-center gap-3 px-4 min-h-11 py-2.5 rounded-lg text-sm font-medium transition-all duration-200",
                   isActiveView(item.id)
                     ? "bg-accent text-accent-foreground"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
@@ -326,7 +328,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
                   <button
                     onClick={() => handleNavClick(item.id)}
                     className={cn(
-                      "w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-all duration-200",
+                      "w-full flex items-center gap-3 px-4 min-h-11 py-2.5 rounded-lg text-sm font-medium transition-all duration-200",
                       isActiveView(item.id)
                         ? "bg-accent text-accent-foreground"
                         : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
@@ -345,12 +347,13 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
       {/* User Footer */}
       <div className="p-3 md:p-4 border-t border-border space-y-3">
         {/* Theme Toggle & Settings */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <Button 
             variant="ghost" 
             size="icon" 
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-            className="flex-shrink-0"
+            aria-label="Toggle theme"
+            className="flex-shrink-0 touch-target"
           >
             {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </Button>
@@ -359,13 +362,27 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
             size="sm"
             onClick={() => handleNavClick('settings')}
             className={cn(
-              "flex-1 justify-start gap-2",
+              "flex-1 min-h-11 justify-start gap-2",
               currentView === 'settings' && "bg-accent"
             )}
           >
             <Settings className="w-4 h-4" />
             Settings
           </Button>
+          {canAccessView('security-settings') && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => handleNavClick('security-settings')}
+              className={cn(
+                "flex-1 min-h-11 justify-start gap-2",
+                currentView === 'security-settings' && "bg-accent"
+              )}
+            >
+              <Shield className="w-4 h-4" />
+              Security
+            </Button>
+          )}
         </div>
 
         {/* Country Selector */}
@@ -392,7 +409,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
             size="icon"
             onClick={signOut}
             aria-label="Sign out"
-            className="flex-shrink-0"
+            className="flex-shrink-0 touch-target"
           >
             <LogOut className="w-4 h-4" />
           </Button>
@@ -403,16 +420,27 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
 
   return (
     <>
-      {/* Mobile Header with Hamburger Menu */}
-      <div className="md:hidden fixed top-0 left-0 right-0 z-50 bg-card border-b border-border p-3 flex items-center justify-between">
+      {/* Mobile Header. In document flow, not fixed: a second fixed bar
+          stacked with the demo banner and the iOS safe area, and the main
+          pane's pt-14 never quite matched. */}
+      <div
+        className={cn(
+          "md:hidden shrink-0 bg-card border-b border-border px-3 pb-2 flex items-center justify-between",
+          isDemoMode ? "pt-2" : "pt-safe",
+        )}
+      >
         <div className="flex items-center gap-2">
           <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon">
+              <Button variant="ghost" size="icon" aria-label="Open menu" className="touch-target">
                 <Menu className="w-5 h-5" />
               </Button>
             </SheetTrigger>
             <SheetContent side="left" className="w-[280px] p-0">
+              <SheetTitle className="sr-only">Clinic menu</SheetTitle>
+              <SheetDescription className="sr-only">
+                Dashboard, notes, patients, settings, and the rest of the clinic.
+              </SheetDescription>
               <div className="flex flex-col h-full">
                 <SidebarContent />
               </div>
@@ -428,7 +456,9 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
         <div className="flex items-center gap-2">
           <Button 
             variant="ghost" 
-            size="icon" 
+            size="icon"
+            aria-label="Toggle theme"
+            className="touch-target"
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
           >
             {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}

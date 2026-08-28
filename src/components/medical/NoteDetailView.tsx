@@ -735,9 +735,9 @@ export function NoteDetailView({
   return (
     <div className="flex flex-col h-full animate-fade-in">
       {/* Header */}
-      <div className="flex items-center justify-between p-6 border-b border-border">
-        <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" onClick={onBack}>
+      <div className="flex flex-col gap-3 p-4 md:p-6 border-b border-border sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex items-center gap-3 min-w-0">
+          <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back" className="touch-target shrink-0">
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div className="flex flex-col">
@@ -819,7 +819,7 @@ export function NoteDetailView({
             </Button>
           )}
           {!isLocked && (
-            <Button variant="medical" onClick={handleSave}>
+            <Button variant="medical" onClick={handleSave} className="min-h-11">
               <Save className="w-4 h-4" />
               Save Note
             </Button>
@@ -925,7 +925,7 @@ export function NoteDetailView({
       </Dialog>
 
       {/* Form */}
-      <div className="flex-1 overflow-y-auto p-6 scrollbar-thin">
+      <div className="flex-1 overflow-y-auto p-4 md:p-6 scrollbar-thin">
         <div className="max-w-2xl mx-auto space-y-6">
           {isLocked && (
             <div className="rounded-lg border border-border bg-muted/40 p-4 text-sm">
