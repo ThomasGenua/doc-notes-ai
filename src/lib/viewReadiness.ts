@@ -23,11 +23,11 @@
  *               because they correctly have none to read: two render their
  *               own static content, one renders the in-browser error tracker.
  *   partial     Queries real tables and works, but carries a known defect.
- *               Down to one — a screen whose preferences live in localStorage
- *               and are therefore per-browser rather than per-user. It used to
- *               be twenty: the rest were writes that reported success without
- *               checking whether they succeeded, and those are now all fixed,
- *               with an empty allowlist and a test holding it at zero.
+ *               None remaining. It used to be twenty: the rest were writes that
+ *               reported success without checking whether they succeeded, then
+ *               a screen whose preferences lived in localStorage. Those are now
+ *               all on the profile or otherwise checked, with an empty
+ *               allowlist and a test holding unchecked writes at zero.
  *   demo        Reports success and persists nothing, or has no data source at
  *               all. These are the ones that must not be in front of a
  *               clinician.
@@ -154,7 +154,7 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
   'payer-management': { status: 'unreviewed', component: 'PayerManagementView', note: "Queries real tables (6 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'payment-plans': { status: 'unreviewed', component: 'PaymentPlanView', note: "Queries real tables (5 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'payment-posting': { status: 'unreviewed', component: 'PaymentPostingView', note: "Queries real tables (6 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
-  'pdf-templates': { status: 'partial', component: 'PdfTemplateLibraryView', note: "Works, but the default and favourites live in localStorage, so they are per-browser rather than per-user." },
+  'pdf-templates': { status: 'unreviewed', component: 'PdfTemplateLibraryView', note: "Queries real tables (the default and favourites live on profiles). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'pharmacogenomics': { status: 'unreviewed', component: 'PharmacogenomicsView', note: "Queries real tables (8 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'population-health': { status: 'unreviewed', component: 'PopulationHealthView', note: "Queries real tables (9 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'portal-messages': { status: 'unreviewed', component: 'PortalMessagesView', note: "Queries real tables (8 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },

@@ -39,19 +39,23 @@ interface SearchResult {
  * documents — and most of those screens are not in the pilot, so a result that
  * looked like a way into the chart opened "not part of the pilot" instead.
  * Results that cannot be opened are no longer returned.
+ *
+ * Appointments open the daily schedule, not the full appointment form. The
+ * form is still unreviewed and gated; the day's book is the pilot booking
+ * path. Sending a hit at the form dropped it from search entirely.
  */
 const VIEW_FOR_RESULT: Record<SearchResult['type'], ViewType> = {
   patient: 'patient-detail',
   note: 'note-detail',
-  appointment: 'appointment-form',
+  appointment: 'daily-schedule',
   prescription: 'prescriptions',
   lab: 'labs',
   immunization: 'immunizations',
   document: 'documents',
 };
 
-/** The three that open a specific record rather than a list. */
-const RESULT_CARRIES_ID = new Set<SearchResult['type']>(['patient', 'note', 'appointment']);
+/** The two that open a specific record rather than a list. Appointments land on the day's board. */
+const RESULT_CARRIES_ID = new Set<SearchResult['type']>(['patient', 'note']);
 
 interface SavedSearch {
   query: string;

@@ -21,6 +21,7 @@ import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { printContent } from "@/utils/printUtils";
 import { CLINICAL_PDF_TEMPLATES, ClinicalNotePdfFormat, PdfExportRecord, generateClinicalNotePdf } from "@/utils/pdfGenerator";
+import { usePdfTemplatePreferences } from "@/hooks/usePdfTemplatePreferences";
 import { NoteToTaskDialog } from "./NoteToTaskDialog";
 import { TreatmentSuggestionsWidget } from "./TreatmentSuggestionsWidget";
 import { NotePresenceIndicator } from "./NotePresenceIndicator";
@@ -120,6 +121,7 @@ export function NoteDetailView({
   const { user } = useAuth();
   const { logAction } = useAuditLog();
   const { toast } = useToast();
+  const { defaultTemplate } = usePdfTemplatePreferences();
   const [templates, setTemplates] = useState<NoteTemplate[]>([]);
   const [showTaskDialog, setShowTaskDialog] = useState(false);
   const [showAVSDialog, setShowAVSDialog] = useState(false);
@@ -888,15 +890,20 @@ export function NoteDetailView({
               <Button
                 key={template.id}
                 variant="outline"
-                className="h-auto justify-start p-4 whitespace-normal"
+                className="h-auto min-h-11 justify-start p-4 whitespace-normal"
                 onClick={() => handleDownloadPdf(template.id)}
               >
                 <div className="text-left space-y-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-medium">{template.label}</span>
                     <span className="text-[10px] uppercase tracking-wide text-muted-foreground border border-border rounded px-1.5 py-0.5">
                       {template.audience}
                     </span>
+                    {defaultTemplate === template.id && (
+                      <span className="text-[10px] uppercase tracking-wide text-primary border border-primary/40 rounded px-1.5 py-0.5">
+                        Default
+                      </span>
+                    )}
                   </div>
                   <div className="text-sm text-muted-foreground leading-relaxed">{template.description}</div>
                 </div>

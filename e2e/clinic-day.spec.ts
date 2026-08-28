@@ -151,7 +151,7 @@ test.describe('daily schedule', () => {
     // Book → check-in → Start Encounter → draft → attach → approve → Completed.
     // One UI loop is enough; the ten-visit dry run lives in the database suite
     // because ten browser loops would dominate the pipeline for the same claim.
-    test.setTimeout(150_000);
+    test.setTimeout(180_000);
     const patient = uniquePatient('Visit');
     const displayName = `${patient.first} ${patient.last}`;
     const id = `CASE-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
@@ -204,6 +204,19 @@ test.describe('daily schedule', () => {
     await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText('Awaiting EMR handoff')).toBeVisible();
     await expect(page.getByText(/certified EMR is the system of record/i)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Record export attempt' }).click();
+    await expect(page.getByRole('heading', { name: 'Export attempted' })).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('button', { name: 'Confirm received in EMR' }).click();
+    await expect(page.getByRole('heading', { name: 'Filed in clinic EMR' })).toBeVisible({ timeout: 15_000 });
+
+    await page.reload();
+    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await expect(page.getByText(id).first()).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button').filter({ hasText: id }).first().click();
+    await expect(page.getByRole('heading', { name: 'Filed in clinic EMR' })).toBeVisible({ timeout: 20_000 });
 
     await page.getByRole('button', { name: 'Daily Schedule' }).first().click();
     await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
