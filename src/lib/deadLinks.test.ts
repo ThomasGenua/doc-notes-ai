@@ -119,7 +119,7 @@ function pilotReachableFiles(): string[] {
     if (tag && !dispatch.has(m[1])) dispatch.set(m[1], tag[1]);
   }
 
-  const CHROME = ['Sidebar', 'TwoFactorNudge', 'KeyboardShortcutsDialog', 'SessionTimeoutWarning', 'OnboardingWizard'];
+  const CHROME = ['Sidebar', 'MobileClinicNav', 'TwoFactorNudge', 'KeyboardShortcutsDialog', 'SessionTimeoutWarning', 'OnboardingWizard'];
   const seeds = [
     ...CHROME.map((name) => importOf.get(name)),
     ...PILOT_VIEWS.map((key) => importOf.get(dispatch.get(key) ?? '')),

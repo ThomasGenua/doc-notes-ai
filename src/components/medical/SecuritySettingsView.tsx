@@ -221,7 +221,7 @@ export function SecuritySettingsView() {
   };
 
   return (
-    <div className="flex-1 p-6 space-y-6 overflow-auto">
+    <div className="flex-1 p-4 md:p-6 space-y-6 overflow-auto">
       <div>
         <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
           <Shield className="w-6 h-6 text-primary" />
@@ -241,7 +241,7 @@ export function SecuritySettingsView() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="flex items-center gap-3 p-4 bg-accent/50 rounded-lg">
               {twoFactorEnabled ? (
                 <CheckCircle2 className="w-8 h-8 text-success" />

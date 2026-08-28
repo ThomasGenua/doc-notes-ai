@@ -26,6 +26,7 @@ import {
   SOAP_SECTIONS, orderedSections, parseSections, sectionsToJson, splitByHeadings, textForRole,
 } from "@/lib/noteTemplate";
 import { languageLabel } from "@/lib/languages";
+import { cn } from "@/lib/utils";
 import { toDbStatus } from "@/lib/noteStatus";
 import type { NoteTemplate, Patient, TemplateSection, TranscriptTurn } from "@/types/medical";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -588,7 +589,7 @@ export function VoiceNoteGenerator({
           />
 
           {/* Ambient Mode Toggle */}
-          <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-primary/5 p-3">
+          <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-primary/5 p-3 gap-3">
             <div className="flex items-start gap-3">
               <Radio className={`w-5 h-5 mt-0.5 ${ambientMode ? "text-primary" : "text-muted-foreground"}`} />
               <div>
@@ -601,8 +602,16 @@ export function VoiceNoteGenerator({
             <Switch checked={ambientMode} onCheckedChange={setAmbientMode} />
           </div>
 
-          {/* Recording Controls */}
-          <div className="flex items-center gap-3 flex-wrap">
+          {/* Recording Controls. Full-width on a phone so the stop control
+              is a thumb target, not a desktop button sitting in the corner
+              of a card. Sticky while recording so it stays on screen as the
+              transcript grows. */}
+          <div
+            className={cn(
+              "flex items-center gap-3 flex-wrap",
+              isListening && "sticky bottom-0 z-10 -mx-2 px-2 py-3 bg-card/95 backdrop-blur border-t border-border sm:static sm:border-0 sm:bg-transparent sm:p-0 sm:mx-0",
+            )}
+          >
             <Button
               variant={isListening ? "destructive" : "medical"}
               size="lg"
@@ -618,7 +627,7 @@ export function VoiceNoteGenerator({
                 toggleListening();
               }}
               disabled={!isListening && !aiConsented}
-              className="gap-2"
+              className="gap-2 w-full min-h-11 sm:w-auto"
             >
               {isListening ? (
                 <>
@@ -654,6 +663,11 @@ export function VoiceNoteGenerator({
               </div>
             )}
           </div>
+
+          <p className="text-xs text-muted-foreground md:hidden">
+            Recording uses this phone&apos;s microphone. It needs a tap on Start
+            and a secure page (HTTPS). Safari will not grant the mic to a background tab.
+          </p>
 
           {mode === 'server' && !isListening && (
             <p className="text-xs text-muted-foreground">

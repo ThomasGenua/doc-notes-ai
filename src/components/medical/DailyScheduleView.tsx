@@ -299,8 +299,8 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
   };
 
   return (
-    <div className="flex-1 p-6 space-y-6 overflow-auto">
-      <div className="flex items-center justify-between">
+    <div className="flex-1 min-h-0 p-4 md:p-6 space-y-4 md:space-y-6 overflow-auto">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
             <CalendarIcon className="w-6 h-6 text-primary" />
@@ -310,8 +310,8 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
             {format(selectedDate, 'EEEE, MMMM d, yyyy')} · {CLINIC_TIME_ZONE}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="icon" onClick={() => setSelectedDate(subDays(selectedDate, 1))}>
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button variant="outline" size="icon" className="touch-target" aria-label="Previous day" onClick={() => setSelectedDate(subDays(selectedDate, 1))}>
             <ChevronLeft className="w-4 h-4" />
           </Button>
           <Popover>
@@ -337,20 +337,23 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
           >
             Today
           </Button>
-          <Button variant="outline" size="icon" onClick={() => setSelectedDate(addDays(selectedDate, 1))}>
+          <Button variant="outline" size="icon" className="touch-target" aria-label="Next day" onClick={() => setSelectedDate(addDays(selectedDate, 1))}>
             <ChevronRight className="w-4 h-4" />
           </Button>
-          <Button onClick={() => {
-            setSelectedAppointmentForManage(null);
-            setBookDialogOpen(true);
-          }}>
+          <Button
+            onClick={() => {
+              setSelectedAppointmentForManage(null);
+              setBookDialogOpen(true);
+            }}
+            className="w-full sm:w-auto min-h-11"
+          >
             New Appointment
           </Button>
         </div>
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
@@ -408,7 +411,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
       {/* Schedule Grid */}
       <Card>
         <CardContent className="p-0">
-          <ScrollArea className="h-[calc(100vh-380px)]">
+          <ScrollArea className="h-[min(28rem,calc(100dvh-14rem))] md:h-[calc(100vh-380px)]">
             <div className="divide-y divide-border">
               {timeSlots.map((slot, index) => {
                 const slotAppointments = getAppointmentsForSlot(slot);

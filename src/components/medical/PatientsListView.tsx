@@ -310,7 +310,7 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
   return (
     <div className="flex flex-col h-full animate-fade-in">
       {/* Header */}
-      <div className="p-6 border-b border-border">
+      <div className="p-4 md:p-6 border-b border-border">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
           <h1 className="text-xl font-semibold text-foreground">Patient Database</h1>
           <div className="flex flex-wrap gap-2">
@@ -339,13 +339,13 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
               <Download className="w-4 h-4 mr-2" />
               {selectedIds.size > 0 ? `Export (${selectedIds.size})` : 'Export'}
             </Button>
-            <Button variant="medical" size="sm" onClick={onNewPatient}>
+            <Button variant="medical" size="sm" onClick={onNewPatient} className="min-h-11">
               <Plus className="w-4 h-4" />
               Add Patient
             </Button>
           </div>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-col sm:flex-row gap-3">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
@@ -417,7 +417,7 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
       </div>
 
       {/* Patient List */}
-      <div className="flex-1 overflow-y-auto p-6 scrollbar-thin">
+      <div className="flex-1 overflow-y-auto p-4 md:p-6 scrollbar-thin">
         {loading ? (
           <TableSkeleton rows={6} />
         ) : filteredPatients.length === 0 ? (

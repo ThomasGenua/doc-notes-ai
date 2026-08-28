@@ -127,6 +127,38 @@
 }
 
 @layer utilities {
+  /* 100vh on iOS includes the area under the browser chrome, so the
+     clinic shell would sit behind it. dvh tracks the visible viewport;
+     the 100vh line is for browsers that do not implement dvh. */
+  .clinic-shell {
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100dvh;
+  }
+
+  .pt-safe {
+    padding-top: max(0.5rem, env(safe-area-inset-top, 0px));
+  }
+
+  .pb-safe {
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+  }
+
+  .pl-safe {
+    padding-left: env(safe-area-inset-left, 0px);
+  }
+
+  .pr-safe {
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+
+  /* Apple HIG / WCAG 2.5.5: 44px is the minimum a thumb can reliably hit.
+     Applied to clinic chrome, not globally to every dense desktop control. */
+  .touch-target {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
   .scrollbar-thin {
     scrollbar-width: thin;
     scrollbar-color: hsl(var(--muted)) transparent;
