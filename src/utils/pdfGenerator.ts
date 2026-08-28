@@ -82,6 +82,10 @@ export function getClinicalPdfTemplateLabel(template: ClinicalNotePdfFormat) {
   return TEMPLATE_LABELS[template] || "Clinical Document";
 }
 
+export function isClinicalNotePdfFormat(value: unknown): value is ClinicalNotePdfFormat {
+  return typeof value === "string" && CLINICAL_PDF_TEMPLATES.some((t) => t.id === value);
+}
+
 export function buildAfterVisitSummaryText(note: PatientNote, options: { medications?: string[]; clinicName?: string } = {}): string {
   const medications = options.medications?.filter(Boolean) || [];
   const followUp = note.followUpDate ? formatDocumentCalendarDate(note.followUpDate) : "As directed by your care team";

@@ -155,8 +155,6 @@ export const PHI_BROWSER_STORES: readonly PhiStore[] = [
 export const NON_PHI_BROWSER_KEYS: readonly string[] = [
   'selected_country',
   'gptdoc-lang',
-  'default_pdf_template',
-  'favorite_pdf_templates',
   'reminder_settings',
   'vaccine_lots_v1', // clinic inventory: lot numbers and counts, no patient
   // Which note template and which languages the scribe is set to. A template

@@ -1,24 +1,16 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { BookOpen, Check, FileText, Star } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CLINICAL_PDF_TEMPLATES, ClinicalNotePdfFormat } from "@/utils/pdfGenerator";
+import { usePdfTemplatePreferences } from "@/hooks/usePdfTemplatePreferences";
 import { useToast } from "@/hooks/use-toast";
 
 export function PdfTemplateLibraryView() {
   const { toast } = useToast();
-  const [defaultTemplate, setDefaultTemplate] = useState<ClinicalNotePdfFormat>(() => {
-    return (localStorage.getItem("default_pdf_template") as ClinicalNotePdfFormat) || "clinical-summary";
-  });
-  const [favorites, setFavorites] = useState<ClinicalNotePdfFormat[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem("favorite_pdf_templates") || "[]");
-    } catch {
-      return [];
-    }
-  });
+  const { defaultTemplate, favorites, loading, save } = usePdfTemplatePreferences();
 
   const groupedTemplates = useMemo(() => ({
     all: CLINICAL_PDF_TEMPLATES,
@@ -27,18 +19,31 @@ export function PdfTemplateLibraryView() {
     administrative: CLINICAL_PDF_TEMPLATES.filter(t => t.audience === "Administrative"),
   }), []);
 
-  const setAsDefault = (template: ClinicalNotePdfFormat) => {
-    setDefaultTemplate(template);
-    localStorage.setItem("default_pdf_template", template);
+  const setAsDefault = async (template: ClinicalNotePdfFormat) => {
+    const { error } = await save({ defaultTemplate: template });
+    if (error) {
+      toast({
+        title: "Could not save the default template",
+        description: error instanceof Error ? error.message : "The profile did not accept this write.",
+        variant: "destructive",
+      });
+      return;
+    }
     toast({ title: "Default template saved", description: "This PDF template is now your default export format." });
   };
 
-  const toggleFavorite = (template: ClinicalNotePdfFormat) => {
-    setFavorites(prev => {
-      const next = prev.includes(template) ? prev.filter(item => item !== template) : [...prev, template];
-      localStorage.setItem("favorite_pdf_templates", JSON.stringify(next));
-      return next;
-    });
+  const toggleFavorite = async (template: ClinicalNotePdfFormat) => {
+    const next = favorites.includes(template)
+      ? favorites.filter((item) => item !== template)
+      : [...favorites, template];
+    const { error } = await save({ favorites: next });
+    if (error) {
+      toast({
+        title: "Could not update favourites",
+        description: error instanceof Error ? error.message : "The profile did not accept this write.",
+        variant: "destructive",
+      });
+    }
   };
 
   const TemplateGrid = ({ templates }: { templates: typeof CLINICAL_PDF_TEMPLATES }) => (
@@ -53,7 +58,13 @@ export function PdfTemplateLibraryView() {
                 </div>
                 <CardTitle className="text-base">{template.label}</CardTitle>
               </div>
-              <Button variant="ghost" size="icon" onClick={() => toggleFavorite(template.id)}>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="min-h-11 min-w-11"
+                disabled={loading}
+                onClick={() => void toggleFavorite(template.id)}
+              >
                 <Star className={favorites.includes(template.id) ? "h-4 w-4 fill-primary text-primary" : "h-4 w-4"} />
               </Button>
             </div>
@@ -68,7 +79,12 @@ export function PdfTemplateLibraryView() {
               <p className="font-medium text-foreground">Preview sections</p>
               <p className="mt-1">Header, patient details, visit metadata, body sections, attestation, PHI footer.</p>
             </div>
-            <Button variant="outline" className="w-full" onClick={() => setAsDefault(template.id)}>
+            <Button
+              variant="outline"
+              className="w-full min-h-11"
+              disabled={loading}
+              onClick={() => void setAsDefault(template.id)}
+            >
               Set as default
             </Button>
           </CardContent>

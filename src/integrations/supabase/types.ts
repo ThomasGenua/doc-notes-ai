@@ -3975,7 +3975,9 @@ export type Database = {
           backup_codes: string[] | null
           country: string | null
           created_at: string
+          default_pdf_template: string
           encounter_audio_retention_days: number | null
+          favorite_pdf_templates: string[]
           full_name: string | null
           id: string
           identity_verified: boolean
@@ -3992,7 +3994,9 @@ export type Database = {
           backup_codes?: string[] | null
           country?: string | null
           created_at?: string
+          default_pdf_template?: string
           encounter_audio_retention_days?: number | null
+          favorite_pdf_templates?: string[]
           full_name?: string | null
           id?: string
           identity_verified?: boolean
@@ -4009,7 +4013,9 @@ export type Database = {
           backup_codes?: string[] | null
           country?: string | null
           created_at?: string
+          default_pdf_template?: string
           encounter_audio_retention_days?: number | null
+          favorite_pdf_templates?: string[]
           full_name?: string | null
           id?: string
           identity_verified?: boolean

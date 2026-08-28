@@ -232,7 +232,7 @@ export function CareGapsWidget({ onNavigate, compact = false }: CareGapsWidgetPr
                       size="sm"
                       onClick={(e) => {
                         e.stopPropagation();
-                        onNavigate?.('appointment-form');
+                        onNavigate?.('daily-schedule');
                       }}
                     >
                       Schedule
