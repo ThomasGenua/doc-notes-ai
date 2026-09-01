@@ -200,7 +200,14 @@ test.describe('daily schedule', () => {
     await page.getByRole('button', { name: 'Patient Notes' }).first().click();
     await expect(page.getByText(id).first()).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button').filter({ hasText: id }).first().click();
-    await page.getByRole('button', { name: 'Approve', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign and lock', exact: true }).click();
+    // Signing is a confirmed act now: the dialog reads back who is being signed
+    // for, and its button stays disabled until the clinician attests. Scoped to
+    // the dialog because the trigger behind it carries the same name.
+    const signDialog = page.getByRole('dialog');
+    await expect(signDialog.getByText(/locks this note permanently/i)).toBeVisible();
+    await signDialog.getByRole('checkbox').check();
+    await signDialog.getByRole('button', { name: 'Sign and lock', exact: true }).click();
     await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText('Awaiting EMR handoff')).toBeVisible();
     await expect(page.getByText(/certified EMR is the system of record/i)).toBeVisible();

@@ -138,7 +138,14 @@ test.describe('the scribe workflow', () => {
 
     // Exact, because the Approve BUTTON satisfies a substring match for
     // "Approve" and the assertion would pass without the status ever changing.
-    await page.getByRole('button', { name: 'Approve', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign and lock', exact: true }).click();
+    // Signing is a confirmed act now: the dialog reads back who is being signed
+    // for, and its button stays disabled until the clinician attests. Scoped to
+    // the dialog because the trigger behind it carries the same name.
+    const signDialog = page.getByRole('dialog');
+    await expect(signDialog.getByText(/locks this note permanently/i)).toBeVisible();
+    await signDialog.getByRole('checkbox').check();
+    await signDialog.getByRole('button', { name: 'Sign and lock', exact: true }).click();
     await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
 
     // Approval is a clinical attestation. Held only in React state it would
