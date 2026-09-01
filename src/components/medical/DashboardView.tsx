@@ -14,6 +14,7 @@ import {
   AlertCircle,
   CheckSquare,
   AlertTriangle,
+  ListChecks,
   Sparkles,
 } from "lucide-react";
 import { PreChartBriefDialog } from "./PreChartBriefDialog";
@@ -272,6 +273,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
     { label: "New Appointment", view: 'daily-schedule' as ViewType, icon: Calendar, onClick: () => onNavigate('daily-schedule') },
     { label: "New Note", view: 'note-detail' as ViewType, icon: FileText, onClick: onNewNote },
     { label: "New Task", view: 'task-form' as ViewType, icon: CheckSquare, onClick: onNewTask },
+    { label: "End of Day", view: 'day-closeout' as ViewType, icon: ListChecks, onClick: () => onNavigate('day-closeout') },
     { label: "AI Assistant", view: 'chat' as ViewType, icon: Activity, onClick: () => onNavigate('chat') },
   ].filter((action) => isViewEnabled(action.view));
 

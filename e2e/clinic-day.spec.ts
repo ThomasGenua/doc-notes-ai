@@ -82,6 +82,69 @@ test.describe('daily schedule', () => {
     await expect(page.getByText('Checked In').first()).toBeVisible();
   });
 
+  test('the end-of-day queue lists a visit that was seen but never documented', async ({
+    alicePage: page,
+  }) => {
+    test.setTimeout(60_000);
+    const patient = uniquePatient('Closeout');
+    const displayName = `${patient.first} ${patient.last}`;
+
+    await openApp(page);
+    await createPatient(page, patient);
+
+    await page.getByRole('button', { name: 'Daily Schedule' }).first().click();
+    await expect(page.getByRole('heading', { name: 'Daily Schedule' })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'New Appointment' }).click();
+    await selectOption(page, 'Choose a patient...', listName(patient));
+    await selectBookTime(page, '3:00 PM');
+    await bookEvenIfOverlap(page);
+    await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
+
+    // The patient was seen. Nothing was written.
+    //
+    // Scoped to this patient's own row. `locator('div').filter({ hasText })`
+    // matches every ancestor div as well, so `.first()` reaches whichever
+    // "Check In" button comes first in the document — on a day that already
+    // holds other visits, someone else's. Filtering on both buttons and taking
+    // the last match gives the innermost div, which is the row.
+    const scheduleRow = page
+      .locator('div')
+      .filter({ has: page.getByRole('button', { name: displayName, exact: true }) })
+      .filter({ has: page.getByRole('button', { name: 'Check In' }) })
+      .last();
+    await scheduleRow.getByRole('button', { name: 'Check In' }).click();
+    await page.getByRole('button', { name: 'Confirm Check-In' }).click();
+    // The toast names the patient, so it cannot be satisfied by a "Checked In"
+    // badge belonging to another appointment on the same day.
+    // Exact, because the same sentence is also announced in an aria-live
+    // region whose text runs on past it.
+    await expect(
+      page.getByText(`${displayName} has been checked in.`, { exact: true }),
+    ).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('button', { name: 'End of Day' }).first().click();
+    await expect(page.getByRole('heading', { name: 'End of day' })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('heading', { name: 'No note yet' })).toBeVisible({ timeout: 15_000 });
+
+    // The row itself, addressed by its accessible name, which carries the
+    // patient AND the stage's action. `getByText(displayName).first()` matches
+    // the "Patient Checked In" toast instead — it is earlier in the document —
+    // so it asserted the toast was visible and clicked it, which does nothing.
+    // A locator that can be satisfied by the wrong element is not evidence.
+    const queueRow = page.getByRole('button', {
+      name: new RegExp(`${displayName}.*Start the note`),
+    });
+    await expect(queueRow).toBeVisible({ timeout: 15_000 });
+
+    // The row is the way back to the work, not a dead end.
+    await queueRow.click();
+    // level 1: the generator's own card carries an h2 whose name contains the
+    // same words, and accessible names match by substring.
+    await expect(
+      page.getByRole('heading', { name: 'Voice-to-Note Generator', level: 1 }),
+    ).toBeVisible({ timeout: 15_000 });
+  });
+
   test("does not show one clinician another clinician's appointment", async ({
     alicePage,
     bobPage,
