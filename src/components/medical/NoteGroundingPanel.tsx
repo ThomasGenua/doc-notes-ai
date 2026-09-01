@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ShieldCheck, ShieldAlert, Loader2, AlertTriangle, FileQuestion } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -10,6 +10,7 @@ import {
   normalizeOmissions,
   checkEvidence,
   checkOmissions,
+  isInconclusive,
   summarize,
   type GroundedClaim,
   type ClaimStatus,
@@ -73,6 +74,21 @@ export function NoteGroundingPanel({
   const { toast } = useToast();
   const [claims, setClaims] = useState<GroundedClaim[] | null>(null);
   const [omissions, setOmissions] = useState<NoteOmission[]>([]);
+  const [inconclusive, setInconclusive] = useState(false);
+
+  /**
+   * A result describes the text it was run against, and nothing else.
+   *
+   * The clinician edits the note precisely BECAUSE the check flagged
+   * something, so leaving the old result on screen means the reassuring
+   * version of it outlives the text it was about — and the more they fix, the
+   * more confidently it reassures them about a note it never read.
+   */
+  useEffect(() => {
+    setClaims(null);
+    setOmissions([]);
+    setInconclusive(false);
+  }, [transcript, note, chartContext]);
   const [loading, setLoading] = useState(false);
 
   const runCheck = async () => {
@@ -100,7 +116,12 @@ export function NoteGroundingPanel({
       // checkEvidence re-reads the model's own quotes against the sources. A
       // claim marked supported on the strength of a quote that is not actually
       // there is the one output worse than no check at all.
-      setClaims(checkEvidence(normalizeClaims(data), `${transcript}\n\n${chartContext ?? ""}`));
+      const parsed = normalizeClaims(data);
+      // Zero claims from a note with content is not a clean note; it is a
+      // check that did not complete. Rendering that as a pass would be the
+      // most dangerous output this panel has.
+      setInconclusive(isInconclusive(data, note, parsed));
+      setClaims(checkEvidence(parsed, { transcript, chart: chartContext ?? "" }));
       // Omissions are checked against the TRANSCRIPT alone. The chart is
       // already in the record, so its content being absent from this note is
       // not an omission — and quoting it here would flag every chart-derived
@@ -123,7 +144,7 @@ export function NoteGroundingPanel({
     <Card>
       <CardHeader className="pb-3">
         <CardTitle className="text-base flex items-center gap-2">
-          {summary && !summary.clean ? (
+          {summary && (!summary.clean || inconclusive) ? (
             <ShieldAlert className="w-4 h-4 text-destructive" />
           ) : (
             <ShieldCheck className="w-4 h-4 text-muted-foreground" />
@@ -143,10 +164,16 @@ export function NoteGroundingPanel({
 
         {summary && (
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            {summary.clean ? (
+            {inconclusive ? (
+              <span className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400">
+                <AlertTriangle className="w-4 h-4" />
+                Check inconclusive — nothing was returned for this note. Read it yourself.
+              </span>
+            ) : summary.clean ? (
               <span className="flex items-center gap-1.5 text-muted-foreground">
                 <ShieldCheck className="w-4 h-4" />
-                All {summary.total} assertions trace to the transcript or the chart.
+                No issues were flagged by this check. It is advisory, and does not mean the note
+                is correct.
               </span>
             ) : (
               <>
@@ -187,11 +214,17 @@ export function NoteGroundingPanel({
                       </Badge>
                       <span className="text-xs text-muted-foreground capitalize">{claim.section}</span>
                     </div>
-                    {claim.status === "contradicted" && claim.evidence && (
-                      <p className="text-xs text-muted-foreground italic break-words">
-                        Transcript says: “{claim.evidence}”
-                      </p>
-                    )}
+                    {claim.status === "contradicted" &&
+                      (claim.evidence ? (
+                        <p className="text-xs text-muted-foreground italic break-words">
+                          Source says: “{claim.evidence}”
+                        </p>
+                      ) : (
+                        <p className="text-xs text-muted-foreground break-words">
+                          Evidence unverified — the quoted source text could not be found. The
+                          warning still stands; check this against the transcript yourself.
+                        </p>
+                      ))}
                   </div>
                 </div>
               </li>

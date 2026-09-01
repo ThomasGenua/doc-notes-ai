@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normalizeClaims, checkEvidence, summarize, type GroundedClaim, normalizeOmissions, checkOmissions } from './grounding';
+import { normalizeClaims, checkEvidence, summarize, type GroundedClaim, normalizeOmissions, checkOmissions, isInconclusive } from './grounding';
 
 const claim = (over: Partial<GroundedClaim> = {}): GroundedClaim => ({
   text: 'Patient reports chest pain',
@@ -72,7 +72,7 @@ describe('checkEvidence', () => {
   const transcript = 'Doctor: what brings you in? Patient: I have been having chest pain since Tuesday.';
 
   it('keeps a claim whose quote really is in the transcript', () => {
-    const out = checkEvidence([claim()], transcript);
+    const out = checkEvidence([claim()], { transcript });
     expect(out[0].status).toBe('supported');
   });
 
@@ -80,13 +80,13 @@ describe('checkEvidence', () => {
     // The worst output this feature can produce is a fabrication wearing a
     // verification badge: a claim marked supported on the strength of a quote
     // that is not in the source.
-    const out = checkEvidence([claim({ evidence: 'the patient denied any chest pain' })], transcript);
+    const out = checkEvidence([claim({ evidence: 'the patient denied any chest pain' })], { transcript });
     expect(out[0].status).toBe('unsupported');
     expect(out[0].evidence).toBe('');
   });
 
   it('demotes a supported claim that quoted nothing at all', () => {
-    const out = checkEvidence([claim({ evidence: '' })], transcript);
+    const out = checkEvidence([claim({ evidence: '' })], { transcript });
     expect(out[0].status).toBe('unsupported');
   });
 
@@ -96,7 +96,7 @@ describe('checkEvidence', () => {
     // into a false flag — which trains the clinician to ignore the panel.
     const out = checkEvidence(
       [claim({ evidence: 'I  have\n been   HAVING chest pain' })],
-      transcript,
+      { transcript },
     );
     expect(out[0].status).toBe('supported');
   });
@@ -109,16 +109,19 @@ describe('checkEvidence', () => {
         // flag and it is the most serious finding the check produces.
         claim({ status: 'contradicted', evidence: 'a quote that is not present' }),
       ],
-      transcript,
+      { transcript },
     );
     expect(out.map((c) => c.status)).toEqual(['unsupported', 'contradicted']);
+    // The warning stands, but the words nobody said are gone and the panel is
+    // told the citation could not be checked.
+    expect(out[1].evidence).toBe('');
+    expect(out[1].evidenceVerified).toBe(false);
   });
 
   it('matches chart-derived claims against the chart, not only the transcript', () => {
-    const sources = `${transcript}\n\nCHART: Current Medications: metformin 500mg BID`;
     const out = checkEvidence(
       [claim({ status: 'chart', evidence: 'metformin 500mg BID' })],
-      sources,
+      { transcript, chart: 'Current Medications: metformin 500mg BID' },
     );
     expect(out[0].status).toBe('chart');
   });
@@ -238,43 +241,28 @@ describe('clinical categories the check exists for', () => {
     // "No chest pain" is a claim about what was discussed. If absence was never
     // discussed, the note asserting it is unsupported — the model returning
     // supported with a quote that is not there must still be demoted.
-    const checked = checkEvidence(
-      [{ text: 'Denies chest pain.', section: 'subjective', status: 'supported', evidence: 'no chest pain' }],
-      'Patient reports a cough and a sore throat for three days.',
-    );
+    const checked = checkEvidence([{ text: 'Denies chest pain.', section: 'subjective', status: 'supported', evidence: 'no chest pain' }], { transcript: 'Patient reports a cough and a sore throat for three days.' });
     expect(checked[0].status).toBe('unsupported');
     expect(checked[0].evidence).toBe('');
   });
 
   it('keeps a negation that was genuinely discussed', () => {
-    const checked = checkEvidence(
-      [{ text: 'Denies chest pain.', section: 'subjective', status: 'supported', evidence: 'no chest pain at all' }],
-      'Any chest pain? No chest pain at all, doctor.',
-    );
+    const checked = checkEvidence([{ text: 'Denies chest pain.', section: 'subjective', status: 'supported', evidence: 'no chest pain at all' }], { transcript: 'Any chest pain? No chest pain at all, doctor.' });
     expect(checked[0].status).toBe('supported');
   });
 
   it('demotes a dose that does not appear in the transcript', () => {
-    const checked = checkEvidence(
-      [{ text: 'Metformin 1000 mg twice daily.', section: 'plan', status: 'supported', evidence: 'metformin 1000 milligrams twice a day' }],
-      'We will start metformin 500 milligrams twice a day.',
-    );
+    const checked = checkEvidence([{ text: 'Metformin 1000 mg twice daily.', section: 'plan', status: 'supported', evidence: 'metformin 1000 milligrams twice a day' }], { transcript: 'We will start metformin 500 milligrams twice a day.' });
     expect(checked[0].status).toBe('unsupported');
   });
 
   it('keeps a dose quoted accurately', () => {
-    const checked = checkEvidence(
-      [{ text: 'Metformin 500 mg BD.', section: 'plan', status: 'supported', evidence: 'metformin 500 milligrams twice a day' }],
-      'We will start metformin 500 milligrams twice a day.',
-    );
+    const checked = checkEvidence([{ text: 'Metformin 500 mg BD.', section: 'plan', status: 'supported', evidence: 'metformin 500 milligrams twice a day' }], { transcript: 'We will start metformin 500 milligrams twice a day.' });
     expect(checked[0].status).toBe('supported');
   });
 
   it('demotes a vital sign the transcript does not contain', () => {
-    const checked = checkEvidence(
-      [{ text: 'BP 120/80.', section: 'objective', status: 'supported', evidence: 'blood pressure 120 over 80' }],
-      'Blood pressure today was 150 over 95.',
-    );
+    const checked = checkEvidence([{ text: 'BP 120/80.', section: 'objective', status: 'supported', evidence: 'blood pressure 120 over 80' }], { transcript: 'Blood pressure today was 150 over 95.' });
     expect(checked[0].status).toBe('unsupported');
   });
 
@@ -283,9 +271,17 @@ describe('clinical categories the check exists for', () => {
     // Without this the panel would flag every allergy line in every note.
     const checked = checkEvidence(
       [{ text: 'Allergic to penicillin.', section: 'subjective', status: 'chart', evidence: 'Allergies: penicillin' }],
-      'Transcript with no allergy discussion.\n\nAllergies: penicillin',
+      { transcript: 'Transcript with no allergy discussion.', chart: 'Allergies: penicillin' },
     );
     expect(checked[0].status).toBe('chart');
+
+    // The separation is the point: the same quote present only in the
+    // TRANSCRIPT must not satisfy a claim that says it came from the chart.
+    const crossed = checkEvidence(
+      [{ text: 'Allergic to penicillin.', section: 'subjective', status: 'chart', evidence: 'Allergies: penicillin' }],
+      { transcript: 'Allergies: penicillin', chart: '' },
+    );
+    expect(crossed[0].status).toBe('unsupported');
   });
 
   it('reports a note as not clean when an allergy was discussed but not written', () => {
@@ -305,5 +301,53 @@ describe('clinical categories the check exists for', () => {
       [],
     );
     expect(summary.clean).toBe(true);
+  });
+});
+
+describe('isInconclusive', () => {
+  const one = [{ text: 't', section: 'subjective' as const, status: 'supported' as const, evidence: 'e' }];
+
+  it('is inconclusive when a note with content produced no claims', () => {
+    // The dangerous case: the model returned nothing usable and the panel
+    // previously rendered that as "All assertions trace to the transcript".
+    expect(isInconclusive({ claims: [] }, 'Patient seen for cough.', [])).toBe(true);
+  });
+
+  it('is inconclusive when the response is malformed', () => {
+    expect(isInconclusive(null, 'A note.', [])).toBe(true);
+    expect(isInconclusive('not json', 'A note.', [])).toBe(true);
+    expect(isInconclusive({ nonsense: true }, 'A note.', [])).toBe(true);
+  });
+
+  it('is not inconclusive when claims came back', () => {
+    expect(isInconclusive({ claims: [{}] }, 'A note.', one)).toBe(false);
+  });
+
+  it('is not inconclusive for an genuinely empty note', () => {
+    // Nothing to audit is an honest zero.
+    expect(isInconclusive({ claims: [] }, '   ', [])).toBe(false);
+  });
+});
+
+describe('evidence quotes must be substantial', () => {
+  const transcript = 'Patient reports pain in the right knee after a fall on Tuesday.';
+
+  it('rejects a one-word quote that matches by coincidence', () => {
+    // "pain" appears in most consultations. Matching on it verifies nothing.
+    const out = checkEvidence(
+      [{ text: 'Knee pain.', section: 'subjective', status: 'supported', evidence: 'pain' }],
+      { transcript },
+    );
+    expect(out[0].status).toBe('unsupported');
+  });
+
+  it('keeps a short but specific clinical quote', () => {
+    const out = checkEvidence(
+      [{ text: 'Right knee.', section: 'objective', status: 'supported', evidence: 'right knee' }],
+      { transcript },
+    );
+    // Two words but 10 characters — below the word floor, above the character
+    // floor, and unambiguous. Rejecting it would make the check noisy.
+    expect(out[0].status).toBe('supported');
   });
 });

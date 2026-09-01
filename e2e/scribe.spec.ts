@@ -168,6 +168,50 @@ test.describe('the scribe workflow', () => {
     expect(download.suggestedFilename()).toMatch(/\.pdf$/);
   });
 
+  test('a grounding result does not outlive the note it described', async ({ alicePage: page }) => {
+    // The panel's most dangerous state is a reassuring result left on screen
+    // after the clinician edited the note — they edit BECAUSE of the result,
+    // so the stale version of it is exactly the one that says "no issues".
+    test.setTimeout(120_000);
+
+    const id = caseMarker();
+    await openApp(page);
+    const patient = { first: 'Ground', last: `Check-${id}` };
+    await createPatient(page, patient);
+    await openScribe(page);
+    await draftFrom(page, `Doctor: ongoing cough, ${id}.`);
+    await expect(page.getByText(`Working impression for ${id}`)).toBeVisible({ timeout: 30_000 });
+
+    await page.locator('#scribe-patient').click();
+    await page.getByRole('option', { name: listName(patient) }).click();
+    await page.getByRole('button', { name: 'Attach to encounter' }).click();
+    await expect(page.getByRole('button', { name: 'Attached' })).toBeVisible({ timeout: 20_000 });
+
+    await page.reload();
+    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await openNote(page, id);
+
+    await page.getByRole('button', { name: /Check note/i }).click();
+    // The stub answers the audit shape, so a real result renders rather than
+    // the inconclusive state.
+    await expect(page.getByText(/No issues were flagged by this check/i)).toBeVisible({
+      timeout: 30_000,
+    });
+
+    // Edit the note. The result described the previous text and must go.
+    const noteBox = page.getByPlaceholder(/clinical note/i).first();
+    await noteBox.click();
+    await noteBox.press('End');
+    await noteBox.pressSequentially(' Added after the check.');
+
+    await expect(page.getByText(/No issues were flagged by this check/i)).toBeHidden({
+      timeout: 10_000,
+    });
+    // And it offers the check again rather than a re-check of nothing.
+    await expect(page.getByRole('button', { name: /Check note/i })).toBeVisible();
+  });
+
   test('warns when the model ignores the template it was given', async ({ alicePage: page }) => {
     const id = caseMarker();
 

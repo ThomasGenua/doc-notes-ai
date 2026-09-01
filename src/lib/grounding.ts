@@ -22,6 +22,18 @@ export interface GroundedClaim {
   status: ClaimStatus;
   /** Verbatim quote from the transcript or chart. Empty when unsupported. */
   evidence: string;
+  /**
+   * False when the model's quote could not be found in the source it named.
+   *
+   * Only meaningful for `contradicted`. A supported claim whose quote fails
+   * verification is demoted to unsupported — there is nothing left to show. A
+   * CONTRADICTED one is different: the warning may well be right even though
+   * the quote is wrong, and discarding the whole finding because its citation
+   * was fabricated would throw away the more serious of the two signals. The
+   * quote is dropped, the warning stands, and the panel says the evidence
+   * could not be verified rather than showing words nobody said.
+   */
+  evidenceVerified?: boolean;
 }
 
 /**
@@ -133,15 +145,64 @@ export function normalizeClaims(raw: unknown): GroundedClaim[] {
  * already a "look at this" flag, and demoting it on a quoting technicality
  * would weaken the most serious finding the check produces.
  */
-export function checkEvidence(claims: GroundedClaim[], sources: string): GroundedClaim[] {
-  const haystack = normalizeForMatch(sources);
+/**
+ * A quote short enough to appear anywhere proves nothing.
+ *
+ * "pain" occurs in most consultations, so a claim supported by that one word
+ * matched a coincidence rather than a citation.
+ *
+ * Two words and eight characters, deliberately low. The temptation is a
+ * stricter floor, but the cost is asymmetric: a rejected quote demotes a
+ * CORRECT claim to "unsupported", and a panel that cries wolf is one the
+ * clinician stops opening — the failure mode this codebase keeps warning
+ * about. "right knee" and "chest pain" are specific enough to verify
+ * laterality and symptom, and laterality is precisely what the prompt is told
+ * to check literally. "pain" and "no" are not.
+ */
+const MIN_EVIDENCE_WORDS = 2;
+const MIN_EVIDENCE_CHARS = 8;
+
+function isSubstantialQuote(needle: string): boolean {
+  if (!needle) return false;
+  const words = needle.split(' ').filter(Boolean).length;
+  return words >= MIN_EVIDENCE_WORDS && needle.length >= MIN_EVIDENCE_CHARS;
+}
+
+export interface GroundingSources {
+  transcript: string;
+  /** Chart material shown to the generator. Empty when there was none. */
+  chart?: string;
+}
+
+/**
+ * Re-reads each claim's quote against the source that claim named.
+ *
+ * Checking both sources as one blob let a "supported" claim — meaning the
+ * TRANSCRIPT states it — pass on a quote that only ever appeared in the chart.
+ * That is the specific error this check exists to catch, so the two are now
+ * matched separately: `supported` against the transcript, `chart` against the
+ * chart context.
+ */
+export function checkEvidence(claims: GroundedClaim[], sources: GroundingSources): GroundedClaim[] {
+  const transcript = normalizeForMatch(sources.transcript ?? '');
+  const chart = normalizeForMatch(sources.chart ?? '');
 
   return claims.map((claim) => {
-    if (claim.status !== 'supported' && claim.status !== 'chart') return claim;
-    if (!claim.evidence) return { ...claim, status: 'unsupported' as const, evidence: '' };
+    const needle = normalizeForMatch(claim.evidence ?? '');
 
-    const needle = normalizeForMatch(claim.evidence);
-    if (needle && haystack.includes(needle)) return claim;
+    if (claim.status === 'contradicted') {
+      // The warning survives a bad citation; the citation does not.
+      const ok = isSubstantialQuote(needle) && (transcript.includes(needle) || chart.includes(needle));
+      return ok
+        ? { ...claim, evidenceVerified: true }
+        : { ...claim, evidence: '', evidenceVerified: false };
+    }
+
+    if (claim.status !== 'supported' && claim.status !== 'chart') return claim;
+    if (!isSubstantialQuote(needle)) return { ...claim, status: 'unsupported' as const, evidence: '' };
+
+    const haystack = claim.status === 'chart' ? chart : transcript;
+    if (haystack.includes(needle)) return { ...claim, evidenceVerified: true };
 
     return { ...claim, status: 'unsupported' as const, evidence: '' };
   });
@@ -172,6 +233,30 @@ function normalizeForMatch(value: string): string {
  * coerced, because a malformed omission rendered as a real one sends a
  * clinician hunting through a transcript for something that was never there.
  */
+/**
+ * Whether a response can be read as a completed check at all.
+ *
+ * Zero claims from a note with content is not a clean note. It is a model that
+ * returned nothing usable — malformed JSON, a truncated response, a refusal —
+ * and the previous code rendered that as "All assertions trace to the
+ * transcript", which is the most dangerous sentence this panel could produce:
+ * a green tick earned by the check having failed.
+ *
+ * A genuinely empty note is the one case where no claims is honest, so the
+ * note itself decides.
+ */
+export function isInconclusive(raw: unknown, note: string, claims: GroundedClaim[]): boolean {
+  const hasNote = note.trim().length > 0;
+  if (!hasNote) return false;
+  if (raw === null || raw === undefined) return true;
+  if (typeof raw !== 'object') return true;
+  const wrapped = raw as { claims?: unknown };
+  // A well-formed response carries a claims array, even an empty one. Anything
+  // else means the shape was not understood rather than that nothing was found.
+  if (!Array.isArray(raw) && !Array.isArray(wrapped.claims)) return true;
+  return claims.length === 0;
+}
+
 export function normalizeOmissions(raw: unknown): NoteOmission[] {
   const source = Array.isArray(raw)
     ? raw
