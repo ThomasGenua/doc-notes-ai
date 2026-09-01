@@ -10,7 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { NoteStatus, PatientNote, NoteTemplate, ViewType } from "@/types/medical";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { NoteStatus, Patient, PatientNote, NoteTemplate, ViewType } from "@/types/medical";
 import { MedReconciliationBanner } from "./MedReconciliationBanner";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
@@ -55,6 +56,16 @@ import {
 
 interface NoteDetailViewProps {
   note: PatientNote | null;
+  /**
+   * The charts a note may be filed against.
+   *
+   * The patient used to be a free-text box, so a note could be stored with
+   * `patient_id: null` against whatever was typed — on no chart, invisible
+   * from the patient's own record, and indistinguishable from a note about
+   * someone else with a similar name. A blank field produced one titled
+   * "Unnamed Patient".
+   */
+  patients?: Patient[];
   onBack: () => void;
   onSave: (note: PatientNote) => void | Promise<boolean | void>;
   onDelete?: (noteId: string) => void | Promise<boolean | void>;
@@ -121,6 +132,7 @@ export function NoteDetailView({
   onDelete,
   isNew = false,
   onNavigate,
+  patients = [],
 }: NoteDetailViewProps) {
 
   const { user } = useAuth();
@@ -147,6 +159,15 @@ export function NoteDetailView({
     /** Read for the signing read-back: a name alone does not identify a patient. */
     dateOfBirth?: string | null;
   }>({});
+  /**
+   * The chart this note is filed against.
+   *
+   * Seeded from the note and only choosable while it is absent. A note already
+   * on a chart cannot be moved to another one: that would relocate a clinical
+   * record between patients with no trace, which is the hazard the scribe's
+   * patient binding closes on the other side of the workflow.
+   */
+  const [chartPatientId, setChartPatientId] = useState(note?.patientId ?? "");
   const [formData, setFormData] = useState({
     patientName: "",
     chiefComplaint: "",
@@ -244,13 +265,40 @@ export function NoteDetailView({
     }
   };
 
+  /** The chart record backing this note, when one has been chosen. */
+  const chartPatient = patients.find((patient) => patient.id === chartPatientId);
+  /**
+   * The name is the chart's, never a typed one. Legacy notes carry a name and
+   * no chart; theirs is shown until one is picked, so the clinician can see
+   * who the note was written about while choosing.
+   */
+  const chartPatientName =
+    // A signed note keeps the name it was signed under. The chart may have
+    // been corrected since — a spelling fixed, a name changed — but the
+    // document is immutable, and showing a name the clinician never attested
+    // to would make the screen disagree with the record it is displaying.
+    isLocked || !chartPatient
+      ? formData.patientName
+      : `${chartPatient.firstName} ${chartPatient.lastName}`;
+  /** Whether this note still needs to be put on a chart. */
+  const needsChart = !note?.patientId;
+  /**
+   * The one id every patient-facing call reads.
+   *
+   * `note?.patientId` alone is null while a legacy note is being linked, so
+   * the grounding check, the retained audio and the transcription would run
+   * with no chart against a note that is about to have one. Splitting these
+   * two is the same defect the scribe carried.
+   */
+  const notePatientId = chartPatientId || note?.patientId || null;
+
   const buildCurrentNote = (): PatientNote => {
     const now = new Date();
     return {
       id: note?.id || crypto.randomUUID(),
-      patientId: note?.patientId,
+      patientId: notePatientId,
       appointmentId: note?.appointmentId,
-      patientName: formData.patientName.trim() || "Unnamed Patient",
+      patientName: chartPatientName.trim() || "Unnamed Patient",
       chiefComplaint: formData.chiefComplaint.trim() || "Not specified",
       notes: formData.notes.trim() || "No clinical notes entered.",
       diagnosis: note?.diagnosis,
@@ -384,7 +432,7 @@ export function NoteDetailView({
     isSupported,
     toggleListening,
     clearTranscript,
-  } = useVoiceDictation({ patientId: note?.patientId });
+  } = useVoiceDictation({ patientId: notePatientId });
 
   // Append transcript to notes when it changes
   useEffect(() => {
@@ -460,9 +508,11 @@ export function NoteDetailView({
         status: (note.status as NoteStatus) || "approved",
         rejectionReason: note.rejectionReason || "",
       });
+      setChartPatientId(note.patientId ?? "");
       setTurns(note.transcriptTurns ?? []);
       setShowTurns((note.transcriptTurns?.length ?? 0) > 0);
     } else {
+      setChartPatientId("");
       setFormData({
         patientName: "",
         chiefComplaint: "",
@@ -526,9 +576,9 @@ export function NoteDetailView({
     const now = new Date();
     return {
       id: note?.id || crypto.randomUUID(),
-      patientId: note?.patientId,
+      patientId: notePatientId,
       appointmentId: note?.appointmentId,
-      patientName: formData.patientName.trim() || "Unnamed Patient",
+      patientName: chartPatientName.trim() || "Unnamed Patient",
       chiefComplaint: formData.chiefComplaint.trim() || "Not specified",
       notes: formData.notes.trim(),
       diagnosis: note?.diagnosis,
@@ -557,7 +607,7 @@ export function NoteDetailView({
     setDiarizing(true);
     try {
       const { data, error } = await supabase.functions.invoke('diarize-transcript', {
-        body: { transcript: text, patientId: note?.patientId ?? null },
+        body: { transcript: text, patientId: notePatientId },
       });
       if (error) throw error;
       const parsed = normalizeTurns(data);
@@ -570,7 +620,7 @@ export function NoteDetailView({
     } finally {
       setDiarizing(false);
     }
-  }, [note?.patientId]);
+  }, [notePatientId]);
 
   const handleDiarize = async () => {
     const found = await diarize(formData.transcript);
@@ -640,7 +690,7 @@ export function NoteDetailView({
           transcript: turns.length ? turnsToPrompt(turns) : formData.transcript,
           patientName: formData.patientName,
           chiefComplaint: formData.chiefComplaint,
-          patientId: note?.patientId ?? null,
+          patientId: notePatientId,
           // Regenerate in the shape and language the note was written in.
           // Without these a note built from a physiotherapy template comes back
           // as SOAP in English, and the diff reads as though the whole note was
@@ -728,10 +778,19 @@ export function NoteDetailView({
 
   const handleSave = async () => {
     if (isLocked) return;
-    if (!formData.patientName.trim() || !formData.chiefComplaint.trim()) {
+    if (!notePatientId) {
+      toast({
+        title: "Choose a patient",
+        description:
+          "A note has to be on a chart. Without one it is filed against a name and appears on nobody's record.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (!formData.chiefComplaint.trim()) {
       toast({
         title: "Missing Information",
-        description: "Please fill in patient name and chief complaint.",
+        description: "Please fill in the chief complaint.",
         variant: "destructive",
       });
       return;
@@ -1100,20 +1159,37 @@ export function NoteDetailView({
             </div>
 
             <div className="space-y-4">
-              <MedReconciliationBanner patientId={note?.patientId} onNavigate={onNavigate} />
+              <MedReconciliationBanner patientId={notePatientId ?? undefined} onNavigate={onNavigate} />
 
-              <div className="space-y-2">
-                <Label htmlFor="patientName">Patient Name</Label>
-                <Input
-                  id="patientName"
-                  value={formData.patientName}
-                  onChange={(e) =>
-                    setFormData({ ...formData, patientName: e.target.value })
-                  }
-                  placeholder="Enter patient name"
-                  disabled={isLocked}
-                />
-              </div>
+              {/* A chart, not a typed name. The old text box is how notes
+                  reached the database attached to nobody. */}
+              {needsChart && !isLocked ? (
+                <div className="space-y-2">
+                  <Label htmlFor="note-patient">Patient</Label>
+                  {formData.patientName && (
+                    <p className="text-xs text-muted-foreground">
+                      Written as “{formData.patientName}”. Choose the chart it belongs to.
+                    </p>
+                  )}
+                  <Select value={chartPatientId} onValueChange={setChartPatientId}>
+                    <SelectTrigger id="note-patient">
+                      <SelectValue placeholder="Choose a patient..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {patients.map((patient) => (
+                        <SelectItem key={patient.id} value={patient.id}>
+                          {patient.lastName}, {patient.firstName}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <Label>Patient</Label>
+                  <p className="text-sm font-medium text-foreground">{chartPatientName}</p>
+                </div>
+              )}
 
               <div className="space-y-2">
                 <Label htmlFor="chiefComplaint">Chief Complaint</Label>
@@ -1317,7 +1393,7 @@ export function NoteDetailView({
             transcript={formData.transcript}
             sections={note?.sections?.map((s) => ({ heading: s.heading }))}
             noteLanguage={note?.noteLanguage ?? null}
-            patientId={note?.patientId ?? null}
+            patientId={notePatientId}
             onApply={(revised) => {
               // Held in the form, not written. The clinician still has to save,
               // which keeps a revision on the same footing as anything else
@@ -1476,7 +1552,7 @@ export function NoteDetailView({
               </CollapsibleTrigger>
               <CollapsibleContent className="mt-4">
                 <TreatmentSuggestionsWidget
-                  patientId={note?.patientId}
+                  patientId={notePatientId ?? undefined}
                   diagnosis={formData.chiefComplaint}
                   patientName={formData.patientName}
                   allergies={patientData.allergies}
@@ -1489,7 +1565,7 @@ export function NoteDetailView({
           {/* AI Coding Suggestions */}
           {!isNew && note && formData.notes && (
             <AICodingSuggestionsWidget
-              patientId={note?.patientId}
+              patientId={notePatientId ?? undefined}
               noteText={formData.notes}
               chiefComplaint={formData.chiefComplaint}
               diagnosis={note.diagnosis}
@@ -1507,7 +1583,7 @@ export function NoteDetailView({
                 allergies: patientData.allergies,
                 medications: patientData.medications,
               })}
-              patientId={note?.patientId ?? null}
+              patientId={notePatientId}
             />
           )}
 
@@ -1519,7 +1595,7 @@ export function NoteDetailView({
             <CriticalFactsTray
               transcript={turns.length ? turnsToPrompt(turns) : formData.transcript}
               note={formData.notes}
-              patientId={note?.patientId ?? null}
+              patientId={notePatientId}
               /* The note's OWN sections, not a template's: a proposal has to
                  target a heading that exists in this note, and a note written
                  under a template that has since changed still has its own. */
