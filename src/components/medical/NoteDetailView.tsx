@@ -27,6 +27,7 @@ import { TreatmentSuggestionsWidget } from "./TreatmentSuggestionsWidget";
 import { NotePresenceIndicator } from "./NotePresenceIndicator";
 import { AICodingSuggestionsWidget } from "./AICodingSuggestionsWidget";
 import { NoteGroundingPanel } from "./NoteGroundingPanel";
+import { CriticalFactsTray } from "./CriticalFactsTray";
 import { EmrHandoffCard } from "./EmrHandoffCard";
 import { recordEmrExportAttempt } from "@/lib/emrHandoff";
 import { formatChartContext } from "@/lib/chartContext";
@@ -1369,6 +1370,24 @@ export function NoteDetailView({
                 medications: patientData.medications,
               })}
               patientId={note?.patientId ?? null}
+            />
+          )}
+
+          {/* The other direction again: this one starts from the encounter
+              rather than the note, and reports where each fact that changes
+              management ended up. It proposes edits and never makes them, and
+              offers no proposal at all once the note is locked. */}
+          {formData.transcript.trim() && formData.notes.trim() && (
+            <CriticalFactsTray
+              transcript={turns.length ? turnsToPrompt(turns) : formData.transcript}
+              note={formData.notes}
+              patientId={note?.patientId ?? null}
+              /* The note's OWN sections, not a template's: a proposal has to
+                 target a heading that exists in this note, and a note written
+                 under a template that has since changed still has its own. */
+              headings={note?.sections?.map((s) => s.heading) ?? []}
+              locked={isLocked}
+              onApplyEdit={(next) => setFormData((prev) => ({ ...prev, notes: next }))}
             />
           )}
 
