@@ -41,9 +41,12 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Checkbox } from "@/components/ui/checkbox";
+import { formatDocumentCalendarDate, formatDocumentDate } from "@/lib/clinicTime";
 import {
   Collapsible,
   CollapsibleContent,
@@ -138,7 +141,12 @@ export function NoteDetailView({
       return [];
     }
   });
-  const [patientData, setPatientData] = useState<{ allergies?: string[]; medications?: string[] }>({});
+  const [patientData, setPatientData] = useState<{
+    allergies?: string[];
+    medications?: string[];
+    /** Read for the signing read-back: a name alone does not identify a patient. */
+    dateOfBirth?: string | null;
+  }>({});
   const [formData, setFormData] = useState({
     patientName: "",
     chiefComplaint: "",
@@ -168,6 +176,9 @@ export function NoteDetailView({
   const [cosignerId, setCosignerId] = useState("");
   const [recordBusy, setRecordBusy] = useState(false);
   const [handoffRefreshKey, setHandoffRefreshKey] = useState(0);
+  const [showSignDialog, setShowSignDialog] = useState(false);
+  const [attested, setAttested] = useState(false);
+  const [signing, setSigning] = useState(false);
 
   const isLocked = Boolean(note?.signedAt) || (!isNew && note?.status === "approved");
 
@@ -176,7 +187,7 @@ export function NoteDetailView({
     if (note?.patientId) {
       supabase
         .from("patients")
-        .select("allergies, current_medications")
+        .select("allergies, current_medications, date_of_birth")
         .eq("id", note.patientId)
         .single()
         .then(({ data }) => {
@@ -184,6 +195,7 @@ export function NoteDetailView({
             setPatientData({
               allergies: data.allergies || [],
               medications: data.current_medications || [],
+              dateOfBirth: data.date_of_birth ?? null,
             });
           }
         });
@@ -661,9 +673,30 @@ export function NoteDetailView({
     toast({ title: "Reverted", description: "Restored the previous SOAP note." });
   };
 
+  /**
+   * Approving is signing, and signing is irreversible.
+   *
+   * isLocked is `signedAt || status === "approved"`, and a database trigger
+   * enforces immutability from that point — so this single click used to make
+   * the note permanently uneditable with no confirmation and nothing
+   * identifying which patient's record was being attested to. Corrections
+   * afterwards are addenda only.
+   *
+   * The read-back is the control that matters. Wrong-patient documentation is
+   * caught by showing the clinician who they are signing for, not by asking
+   * them whether they are sure.
+   */
+  const openSignDialog = () => {
+    setAttested(false);
+    setShowSignDialog(true);
+  };
+
   const handleApprove = async () => {
+    setSigning(true);
     const ok = await onSave(buildSaveNote({ status: "approved", rejectionReason: undefined }));
+    setSigning(false);
     if (ok === false) return;
+    setShowSignDialog(false);
     setFormData((prev) => ({ ...prev, status: "approved", rejectionReason: "" }));
     // Acceptance is computed here, in the browser, between two texts the
     // client already holds — the AI draft preserved at attach and the note as
@@ -883,6 +916,83 @@ export function NoteDetailView({
       )}
 
       {/* After-Visit Summary Dialog */}
+      {/* Signing. The last reversible moment in the note's life.
+          
+          Everything here is a read-back rather than a question. "Are you sure?"
+          catches a misclick and nothing else; showing WHO is being signed for
+          is what catches the wrong chart, which is the error that actually
+          reaches a patient. */}
+      <Dialog open={showSignDialog} onOpenChange={(open) => !open && setShowSignDialog(false)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Sign and lock this note</DialogTitle>
+            <DialogDescription>
+              Check that this is the right patient and encounter before signing.
+            </DialogDescription>
+          </DialogHeader>
+
+          <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-2 text-sm rounded-md border border-border bg-muted/40 p-3">
+            <dt className="text-muted-foreground">Patient</dt>
+            <dd className="font-medium">{formData.patientName || "Not named"}</dd>
+
+            <dt className="text-muted-foreground">Date of birth</dt>
+            <dd className="font-medium">
+              {/* Spelled, never numeric: 03/04 has two readings a month apart,
+                  and a DOB is the identifier another clinic matches on. */}
+              {patientData.dateOfBirth
+                ? formatDocumentCalendarDate(patientData.dateOfBirth)
+                : "Not recorded"}
+            </dd>
+
+            <dt className="text-muted-foreground">Note created</dt>
+            <dd className="font-medium">
+              {note?.createdAt ? formatDocumentDate(note.createdAt) : "Now"}
+            </dd>
+
+            <dt className="text-muted-foreground">Clinician</dt>
+            <dd className="font-medium">{user?.email ?? "Signed in clinician"}</dd>
+
+            <dt className="text-muted-foreground">Note type</dt>
+            <dd className="font-medium">{note?.templateName || "Clinical note"}</dd>
+          </dl>
+
+          <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
+            <p className="font-medium text-amber-800 dark:text-amber-300">
+              Signing locks this note permanently.
+            </p>
+            <p className="text-muted-foreground mt-1">
+              It cannot be edited or deleted afterwards. A correction has to be added as a dated
+              addendum, which stays visible alongside the original.
+            </p>
+          </div>
+
+          <label className="flex items-start gap-2 text-sm cursor-pointer">
+            <Checkbox
+              id="sign-attestation"
+              checked={attested}
+              onCheckedChange={(checked) => setAttested(checked === true)}
+              className="mt-0.5"
+            />
+            <span>
+              I have reviewed this note and confirm it is an accurate record of this encounter with
+              this patient.
+            </span>
+          </label>
+
+          <div className="flex gap-2">
+            {/* Disabled until attested: the checkbox is the act, not a formality
+                to click past. */}
+            <Button type="button" onClick={handleApprove} disabled={!attested || signing}>
+              {signing ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
+              Sign and lock
+            </Button>
+            <Button type="button" variant="ghost" onClick={() => setShowSignDialog(false)}>
+              Keep editing
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={showAVSDialog} onOpenChange={setShowAVSDialog}>
         <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
           <DialogHeader>
@@ -1153,9 +1263,9 @@ export function NoteDetailView({
             )}
             {!isLocked && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                <Button variant="outline" size="sm" onClick={handleApprove} className="gap-2 border-success/40 text-success hover:text-success dark:text-success">
+                <Button variant="outline" size="sm" onClick={openSignDialog} className="gap-2 border-success/40 text-success hover:text-success dark:text-success">
                   <CheckCircle2 className="w-4 h-4" />
-                  Approve
+                  Sign and lock
                 </Button>
                 <Button
                   variant="outline"
