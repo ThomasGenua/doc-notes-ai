@@ -16,7 +16,10 @@ function uniqueComplaint() {
 
 async function writeNote(page: Page, complaint: string, body: string) {
   await page.getByRole('button', { name: 'New Note' }).first().click();
-  await page.locator('#patientName').fill(listName(PATIENTS.alice[0]));
+  // A chart, not a typed name. The note form used to take the patient as free
+  // text and store no patient_id at all, so the note landed on nobody's record.
+  await page.locator('#note-patient').click();
+  await page.getByRole('option', { name: listName(PATIENTS.alice[0]) }).click();
   await page.locator('#chiefComplaint').fill(complaint);
   await page.locator('#notes').fill(body);
   await page.getByRole('button', { name: 'Save Note' }).click();

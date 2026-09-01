@@ -223,3 +223,122 @@ describe('NoteDetailView — signed lock', () => {
     expect(screen.getByTitle('Download Note PDF')).toBeTruthy();
   });
 });
+
+/**
+ * A note has to be on somebody's chart.
+ *
+ * The manual note form asked for a patient by typing a name into a text box
+ * and stored `patient_id: null`. What came out was a clinical note filed
+ * against a string: not on any chart, invisible from the patient's record,
+ * and indistinguishable from a note for a different person with a similar
+ * name. A typo produced a note about nobody, and saving with the field blank
+ * produced one titled "Unnamed Patient".
+ *
+ * The scribe never had this problem — it refuses to attach without a patient
+ * — so every patientless note in the database came through this screen.
+ */
+const PATIENTS = [
+  {
+    id: 'pat-1',
+    firstName: 'Ada',
+    lastName: 'Okoye',
+    allergies: [] as string[],
+    medicalHistory: [] as string[],
+    currentMedications: [] as string[],
+    createdAt: new Date('2020-01-01'),
+    updatedAt: new Date('2020-01-01'),
+  },
+  {
+    id: 'pat-2',
+    firstName: 'Ben',
+    lastName: 'Larsson',
+    allergies: [] as string[],
+    medicalHistory: [] as string[],
+    currentMedications: [] as string[],
+    createdAt: new Date('2020-01-01'),
+    updatedAt: new Date('2020-01-01'),
+  },
+];
+
+describe('a note belongs to a chart', () => {
+  it('offers no free-text patient name on a new note', () => {
+    render(
+      <NoteDetailView note={null} isNew onBack={noop} onSave={noop} patients={PATIENTS} />,
+    );
+    // Typing a name is what produced notes attached to nobody. The chart is
+    // the only way to name a patient now.
+    expect(screen.queryByLabelText(/patient name/i)).toBeNull();
+    expect(screen.getByLabelText(/^patient$/i)).toBeTruthy();
+  });
+
+  it('will not save a new note before a chart is chosen', async () => {
+    const onSave = vi.fn();
+    render(
+      <NoteDetailView note={null} isNew onBack={noop} onSave={onSave} patients={PATIENTS} />,
+    );
+    fireEvent.change(screen.getByLabelText(/chief complaint/i), {
+      target: { value: 'Shoulder pain' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^save/i }));
+    await waitFor(() => expect(onSave).not.toHaveBeenCalled());
+  });
+
+  it('does not let a saved note be moved to a different chart', () => {
+    renderNote(baseNote);
+    // The note is already on Ada's chart. Repointing it would move a clinical
+    // record between patients with no trace, which is the same hazard the
+    // scribe's patient binding closes.
+    expect(screen.queryByRole('combobox', { name: /^patient$/i })).toBeNull();
+    expect(screen.getAllByText(/A Patient/).length).toBeGreaterThan(0);
+  });
+
+  it('names an editable note from its chart, not from stored text', async () => {
+    // The note row says "A Patient"; the chart says Ada Okoye. The chart is
+    // the record of who this is, so that is what shows and what a save writes.
+    const onSave = vi.fn();
+    render(
+      <NoteDetailView note={baseNote} onBack={noop} onSave={onSave} patients={PATIENTS} />,
+    );
+    expect(screen.getAllByText('Ada Okoye').length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: /^save/i }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    const saved = onSave.mock.calls[0][0];
+    expect(saved.patientId).toBe('pat-1');
+    expect(saved.patientName).toBe('Ada Okoye');
+  });
+
+  it('keeps the name a signed note was signed under', () => {
+    // Immutable means immutable. If the chart is corrected afterwards, the
+    // signed document still shows what was attested to.
+    render(
+      <NoteDetailView
+        note={{ ...baseNote, signedAt: new Date('2026-01-02'), status: 'approved' }}
+        onBack={noop}
+        onSave={noop}
+        patients={PATIENTS}
+      />,
+    );
+    expect(screen.getAllByText('A Patient').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Ada Okoye')).toBeNull();
+  });
+
+  it('asks a legacy note with no chart to be linked to one', () => {
+    // These exist: notes written before the rule. They are part of the record
+    // and are not rewritten, but the next edit has to say who they are for —
+    // otherwise the database constraint refuses the update and the clinician
+    // sees a raw 23514.
+    render(
+      <NoteDetailView
+        note={{ ...baseNote, patientId: undefined }}
+        onBack={noop}
+        onSave={noop}
+        patients={PATIENTS}
+      />,
+    );
+    expect(screen.getByLabelText(/^patient$/i)).toBeTruthy();
+    // The name it was written under is still shown, so the clinician knows
+    // which chart to pick.
+    expect(screen.getAllByText(/A Patient/).length).toBeGreaterThan(0);
+  });
+});
