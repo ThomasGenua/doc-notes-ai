@@ -4,6 +4,7 @@ import type { Patient } from "@/types/medical";
 interface VoiceNotesViewProps {
   patients?: Patient[];
   appointmentId?: string;
+  onReleaseEncounter?: () => void;
   patientContext?: {
     id?: string;
     name?: string;
@@ -14,7 +15,7 @@ interface VoiceNotesViewProps {
   };
 }
 
-export function VoiceNotesView({ patients = [], appointmentId, patientContext }: VoiceNotesViewProps) {
+export function VoiceNotesView({ patients = [], appointmentId, patientContext, onReleaseEncounter }: VoiceNotesViewProps) {
   return (
     <div className="flex flex-col h-full animate-fade-in">
       <div className="p-4 md:p-6 border-b border-border">
@@ -30,6 +31,7 @@ export function VoiceNotesView({ patients = [], appointmentId, patientContext }:
             patients={patients}
             appointmentId={appointmentId}
             patientContext={patientContext}
+            onReleaseEncounter={onReleaseEncounter}
           />
         </div>
       </div>

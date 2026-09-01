@@ -47,6 +47,18 @@ interface VoiceNoteGeneratorProps {
   patientContext?: PatientContext;
   onNoteGenerated?: (note: string) => void;
   onAttached?: (noteId: string) => void;
+  /**
+   * Releases the encounter this session was started for.
+   *
+   * `activeEncounter` in Index is only cleared when a note is approved, so a
+   * clinician who attaches without signing and then opens the scribe for a
+   * walk-in would arrive bound to the previous patient with no picker and no
+   * way out. Before the binding existed the dropdown was that way out, and it
+   * was also the bug. This is the deliberate version: offered only before
+   * anything has been captured, because after that the transcript already
+   * belongs to someone.
+   */
+  onReleaseEncounter?: () => void;
 }
 
 export function VoiceNoteGenerator({
@@ -55,6 +67,7 @@ export function VoiceNoteGenerator({
   patientContext,
   onNoteGenerated,
   onAttached,
+  onReleaseEncounter,
 }: VoiceNoteGeneratorProps) {
   const { toast } = useToast();
   const { user } = useAuth();
@@ -67,11 +80,36 @@ export function VoiceNoteGenerator({
   const [isCoding, setIsCoding] = useState(false);
   const [isAttaching, setIsAttaching] = useState(false);
   const [attachedId, setAttachedId] = useState<string | null>(null);
-  const [selectedPatientId, setSelectedPatientId] = useState(patientContext?.id ?? "");
+  const [selectedPatientId, setSelectedPatientId] = useState("");
 
-  useEffect(() => {
-    if (patientContext?.id) setSelectedPatientId(patientContext.id);
-  }, [patientContext?.id]);
+  /**
+   * The one patient this session belongs to.
+   *
+   * There used to be two answers and they were used in different places.
+   * `patientContext` is the patient the encounter was started for on the daily
+   * schedule; `selectedPatientId` was a dropdown that stayed live alongside it
+   * and could be pointed anywhere. The note was stored against the dropdown,
+   * while transcription, coding, refinement, the retained audio, the chart
+   * context handed to the model and the grounding check all used the context.
+   *
+   * A clinician who started from the schedule and then touched that dropdown
+   * filed a note to one chart that had been drafted from another patient's
+   * allergies, medications and problems, under that other patient's AI
+   * consent, still carrying the first patient's appointment. Nothing on the
+   * screen said so.
+   *
+   * So there is one value, derived once, and everything downstream reads it.
+   * When the encounter came from the schedule it is fixed: the way to correct
+   * a wrong patient is to go back and start the right visit, not to redirect a
+   * recording that is already running.
+   */
+  const boundPatient = patients.find((patient) => patient.id === selectedPatientId);
+  const encounterPatientId = patientContext?.id ?? boundPatient?.id ?? null;
+  const encounterPatientName =
+    patientContext?.name ??
+    (boundPatient ? `${boundPatient.firstName} ${boundPatient.lastName}` : null);
+  /** True once the encounter is bound and cannot be pointed at someone else. */
+  const patientIsFixed = Boolean(patientContext?.id);
   const [turns, setTurns] = useState<TranscriptTurn[]>([]);
   const [isDiarizing, setIsDiarizing] = useState(false);
   /** True while the visible note came from a mid-encounter draft rather than a final pass. */
@@ -171,7 +209,7 @@ export function VoiceNoteGenerator({
     clearAudio,
   } = useVoiceDictation({
     retainAudio: true,
-    patientId: patientContext?.id ?? null,
+    patientId: encounterPatientId,
     language: preferences.encounterLanguage,
     aiConsent: aiConsented,
     onLifecycle: (event, reason) => {
@@ -202,6 +240,16 @@ export function VoiceNoteGenerator({
   // Object URL for the retained recording, revoked when it is replaced so a
   // long clinic session does not leak a blob per encounter.
   const audioUrl = useMemo(() => (audio ? URL.createObjectURL(audio.blob) : null), [audio]);
+
+  /**
+   * Whether anything has been captured for this encounter yet.
+   *
+   * Before the first word there is nothing to misattribute and the patient can
+   * still be corrected freely. After it, the transcript and the retained audio
+   * belong to whoever was in the room, and repointing the session would file
+   * their words to someone else's chart.
+   */
+  const sessionStarted = Boolean(isListening || transcript.trim() || audio);
   useEffect(() => {
     if (!audioUrl) return;
     return () => URL.revokeObjectURL(audioUrl);
@@ -231,11 +279,8 @@ export function VoiceNoteGenerator({
 
   const handleAttach = async () => {
     if (!user || !generatedNote) return;
-    const selectedPatient = patients.find((patient) => patient.id === selectedPatientId);
-    const patientId = selectedPatient?.id ?? patientContext?.id;
-    const patientName = selectedPatient
-      ? `${selectedPatient.firstName} ${selectedPatient.lastName}`
-      : patientContext?.name;
+    const patientId = encounterPatientId;
+    const patientName = encounterPatientName;
     if (!patientId || !patientName) {
       toast({
         title: "Select a patient",
@@ -336,7 +381,7 @@ export function VoiceNoteGenerator({
     setIsDiarizing(true);
     try {
       const { data, error } = await supabase.functions.invoke('diarize-transcript', {
-        body: { transcript: text, patientId: patientContext?.id ?? null, aiConsent: true },
+        body: { transcript: text, patientId: encounterPatientId, aiConsent: true },
       });
       if (error) throw error;
       const parsed = normalizeTurns(data);
@@ -350,7 +395,7 @@ export function VoiceNoteGenerator({
     } finally {
       setIsDiarizing(false);
     }
-  }, [patientContext?.id]);
+  }, [encounterPatientId]);
 
   const handleDiarize = async () => {
     const found = await runDiarization(transcript);
@@ -431,7 +476,7 @@ export function VoiceNoteGenerator({
           setIsCoding(true);
           try {
             const { data: cd } = await supabase.functions.invoke('ai-coding-suggestions', {
-              body: { noteText: soapNote, patientId: patientContext?.id ?? null },
+              body: { noteText: soapNote, patientId: encounterPatientId },
             });
             if (cd?.icd10 || cd?.cpt) setCodes({ icd10: cd.icd10 ?? [], cpt: cd.cpt ?? [] });
           } catch (e) {
@@ -560,26 +605,66 @@ export function VoiceNoteGenerator({
             </div>
           )}
 
-          <div className="space-y-2">
-            <Label htmlFor="scribe-patient">Patient</Label>
-            <Select value={selectedPatientId} onValueChange={setSelectedPatientId}>
-              <SelectTrigger id="scribe-patient">
-                <SelectValue placeholder="Choose a patient..." />
-              </SelectTrigger>
-              <SelectContent>
-                {patients.map((patient) => (
-                  <SelectItem key={patient.id} value={patient.id}>
-                    {patient.lastName}, {patient.firstName}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          {/* No control at all once the encounter is bound. A dropdown here
+              could point a running recording at a different chart, and the
+              note would be filed there while the model kept drafting from the
+              first patient's. */}
+          {patientIsFixed ? (
+            <div className="space-y-2">
+              <Label>Patient</Label>
+              <p className="text-sm font-medium text-foreground">{encounterPatientName}</p>
+              {onReleaseEncounter && !sessionStarted ? (
+                <>
+                  <p className="text-xs text-muted-foreground">
+                    Fixed for this encounter. Nothing has been recorded yet, so this is still
+                    the wrong-visit escape hatch.
+                  </p>
+                  <Button variant="outline" size="sm" onClick={onReleaseEncounter}>
+                    This is a different patient
+                  </Button>
+                </>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Fixed for this encounter. To document a different patient, start their visit
+                  from the schedule.
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <Label htmlFor="scribe-patient">Patient</Label>
+              <Select
+                value={selectedPatientId}
+                onValueChange={setSelectedPatientId}
+                disabled={sessionStarted}
+              >
+                <SelectTrigger id="scribe-patient">
+                  <SelectValue placeholder="Choose a patient..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {patients.map((patient) => (
+                    <SelectItem key={patient.id} value={patient.id}>
+                      {patient.lastName}, {patient.firstName}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                {sessionStarted
+                  ? 'Fixed for this encounter — the transcript already belongs to this patient.'
+                  : 'Choose the patient before recording. This cannot be changed once the encounter starts.'}
+              </p>
+            </div>
+          )}
 
+          {/* Consent is not obtainable before the patient is known. Ticked with
+              no patient, ScribeConsent returns early and records nothing, so
+              the session would proceed on a consent that exists only in
+              component state and against no chart at all. */}
           <ScribeConsent
-            patientId={selectedPatientId || patientContext?.id || null}
+            patientId={encounterPatientId}
             consented={aiConsented}
-            disabled={isListening || busy}
+            disabled={isListening || busy || !encounterPatientId}
             onConsented={(value, kind) => {
               setAiConsented(value);
               aiConsentKindRef.current = kind;
@@ -645,7 +730,7 @@ export function VoiceNoteGenerator({
                 }
                 toggleListening();
               }}
-              disabled={!isListening && !aiConsented}
+              disabled={!isListening && (!aiConsented || !encounterPatientId)}
               className="gap-2 w-full min-h-11 sm:w-auto"
             >
               {isListening ? (
@@ -869,7 +954,7 @@ export function VoiceNoteGenerator({
                   variant="medical"
                   size="sm"
                   onClick={handleAttach}
-                  disabled={isAttaching || !!attachedId || !user || isDraft || !selectedPatientId}
+                  disabled={isAttaching || !!attachedId || !user || isDraft || !encounterPatientId}
                   className="gap-1"
                 >
                   {isAttaching ? (
@@ -940,7 +1025,7 @@ export function VoiceNoteGenerator({
               transcript={transcript}
               sections={activeSections}
               noteLanguage={preferences.noteLanguage}
-              patientId={patientContext?.id ?? null}
+              patientId={encounterPatientId}
               onApply={(revised) => {
                 // A revision replaces an attached note's text on screen only —
                 // it does not rewrite the stored row, so the note has to be
@@ -968,7 +1053,7 @@ export function VoiceNoteGenerator({
           transcript={transcript}
           note={generatedNote}
           chartContext={formatChartContext(patientContext)}
-          patientId={patientContext?.id ?? null}
+          patientId={encounterPatientId}
         />
       )}
 

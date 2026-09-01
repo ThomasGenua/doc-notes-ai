@@ -48,10 +48,21 @@ async function openNote(page: import('@playwright/test').Page, id: string) {
   await page.getByRole('button').filter({ hasText: id }).first().click();
 }
 
-/** Opens the scribe — now a main-nav entry, as the pilot's central screen should be. */
-async function openScribe(page: Page) {
+/**
+ * Opens the scribe — now a main-nav entry, as the pilot's central screen should be.
+ *
+ * The patient is chosen first when one is given. The session binds to whoever
+ * is named before the first word is captured, and the picker is fixed from
+ * then on, so choosing at attach time is no longer possible: the transcript
+ * and the retained audio already belong to somebody.
+ */
+async function openScribe(page: Page, patient?: { first: string; last: string }) {
   await page.getByRole('button', { name: 'Voice Notes' }).first().click();
   await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({ timeout: 15_000 });
+  if (patient) {
+    await page.locator('#scribe-patient').click();
+    await page.getByRole('option', { name: listName(patient) }).click();
+  }
   // The server refuses transcribe / voice-to-note without this.
   await page.getByRole('checkbox', { name: /I have obtained/i }).check();
 }
@@ -101,7 +112,7 @@ test.describe('the scribe workflow', () => {
     await openApp(page);
     const patient = { first: 'Scribe', last: `Visit-${id}` };
     await createPatient(page, patient);
-    await openScribe(page);
+    await openScribe(page, patient);
     await draftFrom(page, spoken);
 
     // The marker came out of the transcript, so its presence here means the
@@ -114,8 +125,6 @@ test.describe('the scribe workflow', () => {
       await expect(page.getByText(heading, { exact: false }).first()).toBeVisible();
     }
 
-    await page.locator('#scribe-patient').click();
-    await page.getByRole('option', { name: listName(patient) }).click();
     await page.getByRole('button', { name: 'Attach to encounter' }).click();
     await expect(page.getByRole('button', { name: 'Attached' })).toBeVisible({ timeout: 20_000 });
 
@@ -185,12 +194,10 @@ test.describe('the scribe workflow', () => {
     await openApp(page);
     const patient = { first: 'Ground', last: `Check-${id}` };
     await createPatient(page, patient);
-    await openScribe(page);
+    await openScribe(page, patient);
     await draftFrom(page, `Doctor: ongoing cough, ${id}.`);
     await expect(page.getByText(`Working impression for ${id}`)).toBeVisible({ timeout: 30_000 });
 
-    await page.locator('#scribe-patient').click();
-    await page.getByRole('option', { name: listName(patient) }).click();
     await page.getByRole('button', { name: 'Attach to encounter' }).click();
     await expect(page.getByRole('button', { name: 'Attached' })).toBeVisible({ timeout: 20_000 });
 
@@ -221,9 +228,13 @@ test.describe('the scribe workflow', () => {
 
   test('warns when the model ignores the template it was given', async ({ alicePage: page }) => {
     const id = caseMarker();
+    const patient = { first: 'Scribe', last: `Template-${id}` };
 
     await openApp(page);
-    await openScribe(page);
+    // Consent is cross-border processing consent for a named patient, so a
+    // session with nobody in it cannot reach the model at all.
+    await createPatient(page, patient);
+    await openScribe(page, patient);
     // The stub answers this marker with prose carrying none of the headings.
     await draftFrom(page, `NO-HEADINGS. Doctor: routine review. Patient: no change, ${id}.`);
 
@@ -237,8 +248,14 @@ test.describe('the scribe workflow', () => {
   test('a recording is captured and transcribed into the transcript box', async ({
     alicePage: page,
   }) => {
+    const patient = { first: 'Scribe', last: `Mic-${caseMarker()}` };
+
     await openApp(page);
-    await openScribe(page);
+    // A patient before a microphone: recording is refused until the encounter
+    // is bound, so that captured audio belongs to a named chart from the first
+    // frame rather than being assigned to one afterwards.
+    await createPatient(page, patient);
+    await openScribe(page, patient);
 
     // Nothing typed: whatever ends up in the box has to have come from the
     // recorder, or this test proves nothing.
