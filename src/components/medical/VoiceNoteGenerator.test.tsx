@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, act, cleanup, fireEvent } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
 import type { CapturedAudio } from '@/hooks/useVoiceDictation';
 
 /**
@@ -106,9 +107,28 @@ vi.mock('@/lib/api/client', () => ({
 
 const { VoiceNoteGenerator } = await import('./VoiceNoteGenerator');
 
+/**
+ * The encounter these pipeline tests run inside.
+ *
+ * They are about ordering — that generation waits for the transcript, runs
+ * once, survives a failed diarization — and not about who the patient is. They
+ * used to render with no patient at all, which is a state the screen no longer
+ * offers: consent is cross-border processing consent for a named patient, and
+ * the microphone is refused until there is one. Binding them to a patient is
+ * what a clinician's session actually looks like.
+ */
+const ENCOUNTER = { patientContext: { id: 'pat-pipeline', name: 'Rae Nkemdirim' } };
+
 async function acceptConsent() {
+  // Wait for it to be tickable. With a patient bound, ScribeConsent holds the
+  // box disabled until the AI processing notice has loaded — there is no
+  // consent to give until the clinician can read what they are consenting to.
+  // Clicking through that leaves the box unticked and every later assertion
+  // failing somewhere else.
+  const box = screen.getByRole('checkbox', { name: /I have obtained/i });
+  await waitFor(() => expect(box.hasAttribute('disabled')).toBe(false));
   await act(async () => {
-    fireEvent.click(screen.getByRole('checkbox', { name: /I have obtained/i }));
+    fireEvent.click(box);
   });
 }
 
@@ -165,10 +185,10 @@ async function applyDictation(patch: Partial<typeof dictation>, rerender: () => 
 
 describe('VoiceNoteGenerator — ambient pipeline', () => {
   it('does not generate while recording is still running', async () => {
-    const { rerender } = render(<VoiceNoteGenerator />);
+    const { rerender } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
     await applyDictation(
       { isListening: true, transcript: 'patient reports chest tightness on exertion' },
-      () => rerender(<VoiceNoteGenerator />),
+      () => rerender(<VoiceNoteGenerator {...ENCOUNTER} />),
     );
     expect(invoke).not.toHaveBeenCalled();
   });
@@ -177,9 +197,9 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     // On the server path the transcript arrives after recording ends. Firing on
     // the recording state alone would generate a note from an empty transcript.
     dictation.mode = 'server' as never;
-    const { rerender } = render(<VoiceNoteGenerator />);
+    const { rerender } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
     await acceptConsent();
-    const enableAmbient = () => rerender(<VoiceNoteGenerator />);
+    const enableAmbient = () => rerender(<VoiceNoteGenerator {...ENCOUNTER} />);
 
     // Ambient mode on, then record and stop while transcription is pending.
     await act(async () => {
@@ -200,9 +220,9 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
   });
 
   it('identifies speakers before generating, and generates from the turns', async () => {
-    const { rerender } = render(<VoiceNoteGenerator />);
+    const { rerender } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
     await acceptConsent();
-    const update = () => rerender(<VoiceNoteGenerator />);
+    const update = () => rerender(<VoiceNoteGenerator {...ENCOUNTER} />);
 
     await act(async () => { fireEvent.click(screen.getByRole('switch')); });
     await applyDictation({ isListening: true }, update);
@@ -234,9 +254,9 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
       return { data: { soapNote: 'SUBJECTIVE: ...' }, error: null };
     });
 
-    const { rerender } = render(<VoiceNoteGenerator />);
+    const { rerender } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
     await acceptConsent();
-    const update = () => rerender(<VoiceNoteGenerator />);
+    const update = () => rerender(<VoiceNoteGenerator {...ENCOUNTER} />);
 
     await act(async () => { fireEvent.click(screen.getByRole('switch')); });
     await applyDictation({ isListening: true }, update);
@@ -248,9 +268,9 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
   });
 
   it('generates once, not once per render', async () => {
-    const { rerender } = render(<VoiceNoteGenerator />);
+    const { rerender } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
     await acceptConsent();
-    const update = () => rerender(<VoiceNoteGenerator />);
+    const update = () => rerender(<VoiceNoteGenerator {...ENCOUNTER} />);
 
     await act(async () => { fireEvent.click(screen.getByRole('switch')); });
     await applyDictation({ isListening: true }, update);
@@ -269,22 +289,22 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
 
 describe('VoiceNoteGenerator — recording state', () => {
   it('will not start a recording until consent is recorded', () => {
-    render(<VoiceNoteGenerator />);
+    render(<VoiceNoteGenerator {...ENCOUNTER} />);
     expect((screen.getByRole('button', { name: /Start Recording/i }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole('checkbox', { name: /I have obtained/i })).toBeTruthy();
   });
 
   it('warns when a recording was too long to keep', async () => {
-    const { rerender } = render(<VoiceNoteGenerator />);
-    await applyDictation({ audioTooLarge: true }, () => rerender(<VoiceNoteGenerator />));
+    const { rerender } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await applyDictation({ audioTooLarge: true }, () => rerender(<VoiceNoteGenerator {...ENCOUNTER} />));
     expect(screen.getByText(/was not kept/i)).toBeTruthy();
   });
 
   it('surfaces a dictation error rather than failing silently', async () => {
-    const { rerender } = render(<VoiceNoteGenerator />);
+    const { rerender } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
     await applyDictation(
       { error: 'Microphone access is blocked.' },
-      () => rerender(<VoiceNoteGenerator />),
+      () => rerender(<VoiceNoteGenerator {...ENCOUNTER} />),
     );
     expect(screen.getByText(/microphone access is blocked/i)).toBeTruthy();
   });
@@ -296,12 +316,12 @@ describe('VoiceNoteGenerator — recording state', () => {
     // just are not what the note is generated from.
     dictation.mode = 'server';
     dictation.browserSupported = true;
-    const { unmount } = render(<VoiceNoteGenerator />);
+    const { unmount } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
     expect(screen.getByText(/transcribed for the note when you stop/i)).toBeTruthy();
     unmount();
 
     dictation.browserSupported = false;
-    render(<VoiceNoteGenerator />);
+    render(<VoiceNoteGenerator {...ENCOUNTER} />);
     expect(screen.getByText(/recorded and transcribed when you stop/i)).toBeTruthy();
 
     dictation.mode = 'browser';
@@ -312,7 +332,7 @@ describe('VoiceNoteGenerator — recording state', () => {
     dictation.mode = 'server';
     dictation.isListening = true;
     dictation.previewTranscript = 'patient reports chest pain';
-    render(<VoiceNoteGenerator />);
+    render(<VoiceNoteGenerator {...ENCOUNTER} />);
 
     expect(screen.getByText(/live preview/i)).toBeTruthy();
     expect(screen.getByText(/patient reports chest pain/i)).toBeTruthy();
@@ -341,9 +361,9 @@ describe('VoiceNoteGenerator — templates and language', () => {
     // render and each run sets a new array, which causes the next render — an
     // unbounded fetch loop against the database that looks, from the screen,
     // like the page is merely slow.
-    const { rerender } = render(<VoiceNoteGenerator />);
+    const { rerender } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
     for (let i = 0; i < 5; i++) {
-      await act(async () => { rerender(<VoiceNoteGenerator />); });
+      await act(async () => { rerender(<VoiceNoteGenerator {...ENCOUNTER} />); });
     }
     expect(templateFetches).toBe(1);
   });
@@ -451,14 +471,14 @@ describe('VoiceNoteGenerator — templates and language', () => {
         : { data: {}, error: null },
     );
 
-    const { rerender } = render(<VoiceNoteGenerator />);
+    const { rerender } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
     await acceptConsent();
     await act(async () => {
       fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
         target: { value: 'patient is well' },
       });
     });
-    rerender(<VoiceNoteGenerator />);
+    rerender(<VoiceNoteGenerator {...ENCOUNTER} />);
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /generate .* note/i }));
@@ -473,4 +493,235 @@ describe('VoiceNoteGenerator — templates and language', () => {
     expect(screen.getByText(/did not use the/i)).toBeTruthy();
     expect(screen.getByText(/has not been split into sections/i)).toBeTruthy();
   });
+});
+
+/**
+ * Which patient the encounter belongs to.
+ *
+ * The screen carried two answers to that question and used them in different
+ * places. `patientContext` is the patient the encounter was started for, from
+ * the daily schedule; `selectedPatientId` is a dropdown that was live at the
+ * same time and could be pointed anywhere. The note was stored against the
+ * dropdown, while the transcription, the coding call, the note refinement,
+ * the retained audio, the chart context handed to the model and the grounding
+ * check all used the context.
+ *
+ * A clinician who started the visit from the schedule and then touched that
+ * dropdown filed a note to one chart that had been drafted from another
+ * patient's allergies, medications and problems, under that other patient's
+ * AI consent, still carrying the first patient's appointment.
+ */
+describe('VoiceNoteGenerator — one encounter, one patient', () => {
+  const ada = {
+    id: 'pat-ada',
+    firstName: 'Ada',
+    lastName: 'Okoye',
+    allergies: ['penicillin'],
+    medicalHistory: ['asthma'],
+    currentMedications: ['salbutamol'],
+    createdAt: new Date('2020-01-01'),
+    updatedAt: new Date('2020-01-01'),
+  };
+  const ben = { ...ada, id: 'pat-ben', firstName: 'Ben', lastName: 'Larsson' };
+
+  const bound = {
+    patients: [ada, ben],
+    patientContext: {
+      id: ada.id,
+      name: 'Ada Okoye',
+      allergies: ada.allergies,
+      medications: ada.currentMedications,
+      problems: ada.medicalHistory,
+    },
+    appointmentId: 'appt-ada',
+  };
+
+  async function draftAndAttach(props: Record<string, unknown>, rerender: () => void) {
+    await waitFor(() => expect(templateFetches).toBe(1));
+    await acceptConsent();
+    rerender();
+    await act(async () => {
+      fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
+        target: { value: 'patient reports two weeks of shoulder pain' },
+      });
+    });
+    rerender();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /generate .* note/i }));
+    });
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-to-note', expect.anything()));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /attach to encounter/i }));
+    });
+    await waitFor(() =>
+      expect(inserted.filter((i) => i.table === 'patient_notes').length).toBe(1),
+    );
+    return inserted.find((i) => i.table === 'patient_notes')!.row as Record<string, unknown>;
+  }
+
+  it('offers no way to change the patient once the encounter is bound', () => {
+    render(<VoiceNoteGenerator {...bound} />);
+    // The name is shown. What is absent is a control that could point the
+    // session at someone else.
+    expect(screen.getAllByText(/Ada Okoye/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('combobox', { name: /patient/i })).toBeNull();
+  });
+
+  it('files the note to the patient the encounter was started for', async () => {
+    const { rerender } = render(<VoiceNoteGenerator {...bound} />);
+    const row = await draftAndAttach(bound, () => rerender(<VoiceNoteGenerator {...bound} />));
+    expect(row.patient_id).toBe('pat-ada');
+    expect(row.patient_name).toBe('Ada Okoye');
+    expect(row.appointment_id).toBe('appt-ada');
+  });
+
+  it('sends the same patient to the model that the note is filed to', async () => {
+    const { rerender } = render(<VoiceNoteGenerator {...bound} />);
+    const row = await draftAndAttach(bound, () => rerender(<VoiceNoteGenerator {...bound} />));
+    // Every call that carries a patient id has to agree with the stored row.
+    // Disagreement is one patient's chart drafting another patient's note.
+    for (const [name, args] of invoke.mock.calls) {
+      const sent = (args as { body?: { patientId?: string | null } })?.body?.patientId;
+      if (sent === undefined) continue;
+      expect(sent, `${name} was called for a different patient than the note was filed to`)
+        .toBe(row.patient_id);
+    }
+  });
+
+  it('has exactly one expression that answers "which patient"', () => {
+    // A source-level check, because the behavioural one cannot see this.
+    // Rendering bound, `patientContext.id` and the derived id are the same
+    // value, so a call site that reverts to the old expression keeps passing
+    // every assertion above. The divergence only appears unbound, and the
+    // patient picker is a portalled Radix listbox that needs pointer-capture
+    // stubs to drive — a test that fragile is worse than none.
+    //
+    // What is actually being guaranteed is narrow and structural: every
+    // outbound patient id comes from the one derivation. So assert that.
+    const code = readFileSync('src/components/medical/VoiceNoteGenerator.tsx', 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '');
+
+    const sources = [...code.matchAll(/patientId[:=]\s*\{?([^,}\n]+)/g)]
+      .map((m) => m[1].trim().replace(/\}$/, '').trim())
+      .filter((value) => value !== 'patientId');
+
+    expect(sources.length, 'no patient id call sites found — the check stopped checking')
+      .toBeGreaterThan(3);
+    expect([...new Set(sources)]).toEqual(['encounterPatientId']);
+  });
+
+  it('will not start recording until a patient is chosen', async () => {
+    render(<VoiceNoteGenerator patients={[ada, ben]} />);
+    await waitFor(() => expect(templateFetches).toBe(1));
+    // Consent is unavailable too, and deliberately so — the gate is the whole
+    // chain, not one control. A whole encounter used to be recordable on
+    // consent alone, with the patient chosen afterwards.
+    expect(
+      screen.getByRole('button', { name: /start recording/i }).hasAttribute('disabled'),
+    ).toBe(true);
+  });
+
+  it('fixes the patient once the first words are captured', async () => {
+    const props = { patients: [ada, ben] };
+    render(<VoiceNoteGenerator {...props} />);
+    await waitFor(() => expect(templateFetches).toBe(1));
+
+    // Free to correct before anything has been said.
+    expect(
+      screen.getByRole('combobox', { name: /patient/i }).hasAttribute('disabled'),
+    ).toBe(false);
+
+    await act(async () => {
+      fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
+        target: { value: 'patient reports two weeks of shoulder pain' },
+      });
+    });
+
+    // Not afterwards: the transcript belongs to whoever was in the room, and
+    // repointing the session would file their words to another chart.
+    expect(
+      screen.getByRole('combobox', { name: /patient/i }).hasAttribute('disabled'),
+    ).toBe(true);
+  });
+
+  it('lets a wrong binding be released, but only before anything is captured', async () => {
+    // Index clears activeEncounter only on approval, so a clinician who
+    // attached without signing and then opened the scribe for a walk-in would
+    // arrive bound to the previous patient. Without a way out that is a dead
+    // end — and the old way out was the dropdown that caused all of this.
+    const onReleaseEncounter = vi.fn();
+    const props = { ...bound, onReleaseEncounter };
+    const { rerender } = render(<VoiceNoteGenerator {...props} />);
+    await waitFor(() => expect(templateFetches).toBe(1));
+
+    const escape = screen.getByRole('button', { name: /different patient/i });
+    await act(async () => { fireEvent.click(escape); });
+    expect(onReleaseEncounter).toHaveBeenCalled();
+
+    // Once there is a transcript the offer is withdrawn: those words belong to
+    // the patient who spoke them.
+    await act(async () => {
+      fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
+        target: { value: 'patient reports two weeks of shoulder pain' },
+      });
+    });
+    rerender(<VoiceNoteGenerator {...props} />);
+    expect(screen.queryByRole('button', { name: /different patient/i })).toBeNull();
+  });
+
+  it('keeps the microphone gate even though consent already blocks it', () => {
+    // Redundant today — consent needs a patient, so the button is disabled
+    // either way, and no click can tell the two gates apart. Kept because
+    // that redundancy is the point: if the consent gate is ever relaxed, this
+    // is what still stops a recording with no chart behind it. Asserted at the
+    // source because the UI cannot distinguish it.
+    const code = readFileSync('src/components/medical/VoiceNoteGenerator.tsx', 'utf8');
+    expect(code).toContain('!aiConsented || !encounterPatientId');
+  });
+
+  it('still refuses to file a note with no patient, below the UI', () => {
+    // The attach guard is now unreachable by clicking: consent needs a
+    // patient, recording needs consent, and a note needs a transcript. It
+    // stays as the last line anyway, because the button is not the only thing
+    // that has ever called this handler. Asserted at the source, since there
+    // is no longer a route to it through the screen.
+    const code = readFileSync('src/components/medical/VoiceNoteGenerator.tsx', 'utf8');
+    expect(code).toContain('if (!patientId || !patientName) {');
+  });
+
+  it('has exactly one expression that answers "which patient"', () => {
+    // A source-level check, because the behavioural one cannot see this.
+    // Rendering bound, `patientContext.id` and the derived id are the same
+    // value, so a call site that reverts to the old expression keeps passing
+    // every assertion above. The divergence only appears unbound, and the
+    // patient picker is a portalled Radix listbox that needs pointer-capture
+    // stubs to drive — a test that fragile is worse than none.
+    //
+    // What is actually being guaranteed is narrow and structural: every
+    // outbound patient id comes from the one derivation. So assert that.
+    const code = readFileSync('src/components/medical/VoiceNoteGenerator.tsx', 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '');
+
+    const sources = [...code.matchAll(/patientId[:=]\s*\{?([^,}\n]+)/g)]
+      .map((m) => m[1].trim().replace(/\}$/, '').trim())
+      .filter((value) => value !== 'patientId');
+
+    expect(sources.length, 'no patient id call sites found — the check stopped checking')
+      .toBeGreaterThan(3);
+    expect([...new Set(sources)]).toEqual(['encounterPatientId']);
+  });
+
+  it('will not take consent before the patient is known', async () => {
+    // ScribeConsent returns early on a null id and persists nothing, so a tick
+    // here would leave the session running on a consent recorded against no
+    // chart. The order is patient, then consent, then microphone.
+    render(<VoiceNoteGenerator patients={[ada, ben]} />);
+    await waitFor(() => expect(templateFetches).toBe(1));
+    expect(
+      screen.getByRole('checkbox', { name: /I have obtained/i }).hasAttribute('disabled'),
+    ).toBe(true);
+  });
+
 });
