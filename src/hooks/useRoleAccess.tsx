@@ -219,6 +219,21 @@ export function hasViewPermission(viewId: string, permissions: readonly string[]
   return required.some((p) => permissions.includes(p));
 }
 
+/**
+ * Shared across every caller, because Index and Sidebar each invoke this
+ * hook. A local token only retried the instance that clicked Try again —
+ * the sidebar kept the empty permission set from the failed boot fetch
+ * and hid every gated link. One generation is what a page reload used to
+ * be: both mounts see it and both refetch.
+ */
+let reloadGeneration = 0;
+const reloadListeners = new Set<(generation: number) => void>();
+
+function bumpReloadGeneration() {
+  reloadGeneration += 1;
+  reloadListeners.forEach((listener) => listener(reloadGeneration));
+}
+
 export function useRoleAccess(): RoleAccess {
   const { user } = useAuth();
   const [roles, setRoles] = useState<string[]>([]);
@@ -239,7 +254,15 @@ export function useRoleAccess(): RoleAccess {
    * on its spinner indefinitely.
    */
   const [error, setError] = useState<string | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
+  const [reloadToken, setReloadToken] = useState(reloadGeneration);
+
+  useEffect(() => {
+    const listener = (generation: number) => setReloadToken(generation);
+    reloadListeners.add(listener);
+    return () => {
+      reloadListeners.delete(listener);
+    };
+  }, []);
 
   useEffect(() => {
     if (!user) {
@@ -333,7 +356,7 @@ export function useRoleAccess(): RoleAccess {
     /** Non-null when the roles could not be loaded — not the same as having none. */
     error,
     /** Retries the fetch, so a blip at boot does not need a full page reload. */
-    retry: () => setReloadToken((n) => n + 1),
+    retry: bumpReloadGeneration,
     hasRole: (role: string) => roles.includes(role),
     hasPermission,
     hasAnyPermission,

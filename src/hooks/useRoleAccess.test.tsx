@@ -74,6 +74,25 @@ describe('useRoleAccess when the role fetch fails', () => {
     expect(result.current.permissions).toContain('view_dashboard');
   });
 
+  it('retries every mounted caller, not only the one that clicked Try again', async () => {
+    // Index and Sidebar each call this hook. A local token left the sidebar
+    // on the empty set from the failed boot fetch after the main pane recovered.
+    rolesQuery
+      .mockResolvedValueOnce({ data: null, error: { message: 'network down' } })
+      .mockResolvedValueOnce({ data: null, error: { message: 'network down' } });
+    const pane = renderHook(() => useRoleAccess());
+    const sidebar = renderHook(() => useRoleAccess());
+    await waitFor(() => expect(pane.result.current.error).toBe('network down'));
+    await waitFor(() => expect(sidebar.result.current.error).toBe('network down'));
+
+    await act(async () => { pane.result.current.retry(); });
+
+    await waitFor(() => expect(pane.result.current.error).toBeNull());
+    await waitFor(() => expect(sidebar.result.current.error).toBeNull());
+    expect(pane.result.current.permissions).toContain('view_dashboard');
+    expect(sidebar.result.current.permissions).toContain('view_dashboard');
+  });
+
   it('reports no error when the roles simply load', async () => {
     const { result } = renderHook(() => useRoleAccess());
 
