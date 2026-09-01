@@ -117,7 +117,7 @@ export function OrderSetFireDialog({ open, onOpenChange, matches, patientId, pat
         problem_id: problemId || null,
         trigger_reason: triggerReason,
         status: 'applied',
-        applied_items: appliedItems as any,
+        applied_items: appliedItems,
         resolved_at: new Date().toISOString(),
       });
     }
@@ -145,7 +145,7 @@ export function OrderSetFireDialog({ open, onOpenChange, matches, patientId, pat
         problem_id: problemId || null,
         trigger_reason: triggerReason,
         status: 'dismissed',
-        applied_items: [] as any,
+        applied_items: [],
         resolved_at: new Date().toISOString(),
       }))
     );

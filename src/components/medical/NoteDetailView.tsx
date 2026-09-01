@@ -21,6 +21,7 @@ import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { printContent } from "@/utils/printUtils";
 import { CLINICAL_PDF_TEMPLATES, ClinicalNotePdfFormat, PdfExportRecord, generateClinicalNotePdf } from "@/utils/pdfGenerator";
+import { usePdfTemplatePreferences } from "@/hooks/usePdfTemplatePreferences";
 import { NoteToTaskDialog } from "./NoteToTaskDialog";
 import { TreatmentSuggestionsWidget } from "./TreatmentSuggestionsWidget";
 import { NotePresenceIndicator } from "./NotePresenceIndicator";
@@ -120,6 +121,7 @@ export function NoteDetailView({
   const { user } = useAuth();
   const { logAction } = useAuditLog();
   const { toast } = useToast();
+  const { defaultTemplate } = usePdfTemplatePreferences();
   const [templates, setTemplates] = useState<NoteTemplate[]>([]);
   const [showTaskDialog, setShowTaskDialog] = useState(false);
   const [showAVSDialog, setShowAVSDialog] = useState(false);
@@ -574,7 +576,7 @@ export function NoteDetailView({
         title: "Re-transcribed",
         description: "Transcript replaced from the recording. Regenerate the SOAP note to apply it.",
       });
-    } catch (e: any) {
+    } catch (e) {
       toast({ title: "Re-transcription failed", description: e?.message || "Unknown error", variant: "destructive" });
     } finally {
       setRetranscribing(false);
@@ -616,7 +618,7 @@ export function NoteDetailView({
       setFormData((prev) => ({ ...prev, notes: soap, status: "pending_review", rejectionReason: "" }));
       setShowDiffDialog(true);
       toast({ title: "SOAP regenerated", description: "Review the diff before approving." });
-    } catch (e: any) {
+    } catch (e) {
       toast({ title: "Regeneration failed", description: e?.message || "Unknown error", variant: "destructive" });
     } finally {
       setRegenerating(false);
@@ -740,9 +742,9 @@ export function NoteDetailView({
   return (
     <div className="flex flex-col h-full animate-fade-in">
       {/* Header */}
-      <div className="flex items-center justify-between p-6 border-b border-border">
-        <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" onClick={onBack}>
+      <div className="flex flex-col gap-3 p-4 md:p-6 border-b border-border sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex items-center gap-3 min-w-0">
+          <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back" className="touch-target shrink-0">
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div className="flex flex-col">
@@ -824,7 +826,7 @@ export function NoteDetailView({
             </Button>
           )}
           {!isLocked && (
-            <Button variant="medical" onClick={handleSave}>
+            <Button variant="medical" onClick={handleSave} className="min-h-11">
               <Save className="w-4 h-4" />
               Save Note
             </Button>
@@ -897,15 +899,20 @@ export function NoteDetailView({
               <Button
                 key={template.id}
                 variant="outline"
-                className="h-auto justify-start p-4 whitespace-normal"
+                className="h-auto min-h-11 justify-start p-4 whitespace-normal"
                 onClick={() => handleDownloadPdf(template.id)}
               >
                 <div className="text-left space-y-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-medium">{template.label}</span>
                     <span className="text-[10px] uppercase tracking-wide text-muted-foreground border border-border rounded px-1.5 py-0.5">
                       {template.audience}
                     </span>
+                    {defaultTemplate === template.id && (
+                      <span className="text-[10px] uppercase tracking-wide text-primary border border-primary/40 rounded px-1.5 py-0.5">
+                        Default
+                      </span>
+                    )}
                   </div>
                   <div className="text-sm text-muted-foreground leading-relaxed">{template.description}</div>
                 </div>
@@ -934,7 +941,7 @@ export function NoteDetailView({
       </Dialog>
 
       {/* Form */}
-      <div className="flex-1 overflow-y-auto p-6 scrollbar-thin">
+      <div className="flex-1 overflow-y-auto p-4 md:p-6 scrollbar-thin">
         <div className="max-w-2xl mx-auto space-y-6">
           {isLocked && (
             <div className="rounded-lg border border-border bg-muted/40 p-4 text-sm">

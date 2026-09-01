@@ -80,7 +80,7 @@ export function CommunityResourcesView() {
       return;
     }
     setSaving(true);
-    const { error } = await supabase.from("community_resources").insert([form as any]);
+    const { error } = await supabase.from("community_resources").insert([form]);
     if (error) {
       toast({ title: "Error saving resource", description: error.message, variant: "destructive" });
     } else {

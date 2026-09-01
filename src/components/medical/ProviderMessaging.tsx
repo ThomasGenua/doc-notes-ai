@@ -325,7 +325,7 @@ export function ProviderMessaging() {
                         </div>
                       </div>
                       <div className="flex flex-col items-end gap-1">
-                        <Badge variant={getPriorityColor(message.priority) as any} className="text-xs">
+                        <Badge variant={getPriorityColor(message.priority)} className="text-xs">
                           {message.priority}
                         </Badge>
                         <span className="text-xs text-muted-foreground">

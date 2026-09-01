@@ -130,7 +130,7 @@ export default function PatientScreenings({ patientId }: Props) {
           completed_at: new Date().toISOString(),
           notes: notes || null,
         };
-        const { error } = await supabase.from("behavioral_screenings").insert(payload as any);
+        const { error } = await supabase.from("behavioral_screenings").insert(payload);
         if (error) throw error;
         toast({ title: "Screening submitted", description: `Score: ${total} (${sev.label})` });
       } else {
@@ -157,7 +157,7 @@ export default function PatientScreenings({ patientId }: Props) {
           completed_at: new Date().toISOString(),
           notes: notes || null,
         };
-        const { error } = await supabase.from("sdoh_screenings").insert(payload as any);
+        const { error } = await supabase.from("sdoh_screenings").insert(payload);
         if (error) throw error;
         toast({ title: "Screening submitted", description: `Risk level: ${level}` });
       }
@@ -165,7 +165,7 @@ export default function PatientScreenings({ patientId }: Props) {
       setAnswers({});
       setNotes("");
       fetchHistory();
-    } catch (e: any) {
+    } catch (e) {
       toast({ title: "Could not submit", description: e.message, variant: "destructive" });
     } finally {
       setSaving(false);

@@ -4,10 +4,11 @@ name: CI
 # could only be caught by someone running the commands locally and
 # remembering to.
 #
-# Lint is deliberately absent as a gate: the tree carries a few hundred
-# pre-existing eslint errors (mostly no-explicit-any), so a blocking lint job
-# would fail on every pull request and be ignored or removed within a week.
-# Worth turning on once that backlog is paid down.
+# Lint IS a gate now, in two parts. `npx eslint .` fails on any error — the
+# backlog that kept this off was paid down to zero errors, and the pile
+# included eight real rules-of-hooks violations. The remaining `any` warnings
+# are a counted ledger (scripts/lint-debt.mjs) whose ceiling may only move
+# down, the same only-shrinks pattern as the unchecked-writes inventory.
 
 on:
   push:
@@ -24,12 +25,16 @@ jobs:
     name: Frontend
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - name: Lint
+        run: npx eslint .
+      - name: Lint debt ledger
+        run: node scripts/lint-debt.mjs
       - name: Typecheck
         run: npx tsc -p tsconfig.app.json --noEmit
       - name: Test
@@ -44,8 +49,8 @@ jobs:
       run:
         working-directory: server
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -94,8 +99,8 @@ jobs:
       CORS_ORIGINS: http://localhost:5173
       ENFORCE_DATABASE_RLS: 'true'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -251,8 +256,8 @@ jobs:
       AI_GATEWAY_API_KEY: stub-key-not-used-by-the-stub-gateway
       CI: 'true'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -318,6 +323,17 @@ jobs:
       - name: Rebuild with the whole view surface
         run: VITE_ENABLE_ALL_VIEWS=1 npm run build
 
+      # Both playwright runs share one database, and the shipped-build run
+      # ARCHIVES a named seed patient (record-integrity.spec.ts exercises the
+      # archive flow on PATIENTS.alice[0]) — so the full-surface run's
+      # prescribing spec, which selects that patient by name, timed out on an
+      # empty dropdown. The seed script restores archived fixtures in place;
+      # that re-seed path exists for exactly this, and this step is what
+      # actually invokes it between the runs.
+      - name: Restore fixtures the first run consumed
+        working-directory: server
+        run: npx tsx scripts/seed-e2e.ts
+
       - name: Run end-to-end tests that need the full surface
         # The full-surface build pairs with the full function set: this run
         # exists to exercise screens the pilot does not ship, and some of them
@@ -329,7 +345,7 @@ jobs:
           AI_CLINICAL_FUNCTIONS_ENABLED: 'true'
         run: npx playwright test --grep @full-surface
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-report
@@ -342,7 +358,7 @@ jobs:
     name: Container images
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # The Dockerfiles used to ship with a "never built" banner. This job
       # is what retires that: if the images do not assemble, the deploy
       # path is still fiction.
@@ -381,7 +397,7 @@ jobs:
     name: Edge functions
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x

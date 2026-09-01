@@ -6,6 +6,7 @@ import { normalizeTurns } from "@/lib/scribe";
 import { isViewEnabled } from "@/lib/viewReadiness";
 import { hasViewPermission, useRoleAccess } from "@/hooks/useRoleAccess";
 import { ViewNotPermitted } from "@/components/medical/ViewNotPermitted";
+import { PermissionsUnavailable } from "@/components/medical/PermissionsUnavailable";
 import { ViewNotInPilot } from "@/components/medical/ViewNotInPilot";
 import { toDbStatus, fromDbStatus } from "@/lib/noteStatus";
 import { ageInYears } from "@/lib/appointmentStatus";
@@ -24,6 +25,7 @@ import { DemoBanner } from "@/components/DemoBanner";
 
 // Lazy-load layout components to break circular dependency chains
 const Sidebar = lazy(() => import("@/components/medical/Sidebar").then(m => ({ default: m.Sidebar })));
+const MobileClinicNav = lazy(() => import("@/components/medical/MobileClinicNav").then(m => ({ default: m.MobileClinicNav })));
 const GlobalSearch = lazy(() => import("@/components/medical/GlobalSearch").then(m => ({ default: m.GlobalSearch })));
 const KeyboardShortcutsDialog = lazy(() => import("@/components/medical/KeyboardShortcutsDialog").then(m => ({ default: m.KeyboardShortcutsDialog })));
 const SessionTimeoutWarning = lazy(() => import("@/components/medical/SessionTimeoutWarning").then(m => ({ default: m.SessionTimeoutWarning })));
@@ -174,7 +176,7 @@ function turnsOrUndefined(raw: unknown): TranscriptTurn[] | undefined {
 export default function Index() {
   const { user, loading: authLoading } = useAuth();
   const { isDemoMode, exitDemoMode } = useDemoMode();
-  const { permissions, loading: rolesLoading } = useRoleAccess();
+  const { permissions, loading: rolesLoading, error: rolesError, retry: retryRoles } = useRoleAccess();
   const { logAction } = useAuditLog();
   const { toast } = useToast();
   const { messages, isLoading, error, sendMessage, clearMessages } = useMedicalChat();
@@ -623,7 +625,7 @@ export default function Index() {
   // Require a Lovable Cloud session at the root route. Demo mode is opt-in only.
   if (authLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
+      <div className="min-h-dvh flex items-center justify-center bg-background">
         <Loader2 className="w-8 h-8 animate-spin text-primary" />
       </div>
     );
@@ -640,12 +642,13 @@ export default function Index() {
         <meta name="description" content="Your GPTDoc dashboard: patients, notes, appointments, tasks, and clinical tools." />
         <meta name="robots" content="noindex, nofollow" />
       </Helmet>
-      <div className={`flex h-screen bg-background ${isDemoMode ? "pt-10" : ""}`}>
+      <div className="clinic-shell flex flex-col bg-background">
       <DemoBanner />
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
       <Suspense fallback={null}>
         <GlobalSearch onNavigate={handleGlobalSearch} />
       </Suspense>
-      <Suspense fallback={<div className="w-16 md:w-64 bg-card border-r border-border" />}>
+      <Suspense fallback={<div className="hidden md:block w-64 bg-card border-r border-border" />}>
         <Sidebar
           currentView={currentView}
           onViewChange={setCurrentView}
@@ -653,7 +656,7 @@ export default function Index() {
           onNewChat={handleNewChat}
         />
       </Suspense>
-      <main className={`flex-1 flex flex-col overflow-hidden pt-14 md:pt-0`}>
+      <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <Suspense fallback={null}>
           <TwoFactorNudge currentView={currentView} onNavigate={setCurrentView} />
         </Suspense>
@@ -667,10 +670,16 @@ export default function Index() {
               only this refuses to render. Held until the role has loaded:
               permissions start empty, so deciding early would flash "not
               permitted" at everyone on every boot. */}
-          {isViewEnabled(currentView) && !rolesLoading && !hasViewPermission(currentView, permissions) && (
+          {/* A failed load is not a refusal, and must not be reported as one:
+              the permission set is empty in both cases, so only rolesError
+              separates them. */}
+          {isViewEnabled(currentView) && !rolesLoading && rolesError && (
+            <PermissionsUnavailable error={rolesError} onRetry={retryRoles} />
+          )}
+          {isViewEnabled(currentView) && !rolesLoading && !rolesError && !hasViewPermission(currentView, permissions) && (
             <ViewNotPermitted />
           )}
-          {isViewEnabled(currentView) && !rolesLoading && hasViewPermission(currentView, permissions) && (<>
+          {isViewEnabled(currentView) && !rolesLoading && !rolesError && hasViewPermission(currentView, permissions) && (<>
           {currentView === "dashboard" && (
             <DashboardView 
               onNavigate={setCurrentView} 
@@ -890,6 +899,10 @@ export default function Index() {
           </>)}
         </Suspense>
       </main>
+      <Suspense fallback={null}>
+        <MobileClinicNav currentView={currentView} onViewChange={setCurrentView} />
+      </Suspense>
+      </div>
       <Suspense fallback={null}>
         <KeyboardShortcutsDialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog} />
       </Suspense>

@@ -70,7 +70,7 @@ export function CarePlanBuilderView() {
       physician_id: user.id, patient_name: form.patient_name, title: form.title,
       diagnosis: form.diagnosis || null, icd_code: form.icd_code || null,
       target_date: form.target_date || null, notes: form.notes || null,
-      goals: form.goals as any, interventions: form.interventions as any,
+      goals: form.goals, interventions: form.interventions,
     });
     toast.success("Care plan created");
     setDialogOpen(false);
@@ -83,7 +83,7 @@ export function CarePlanBuilderView() {
     if (!plan) return;
     const updatedGoals = [...plan.goals];
     updatedGoals[goalIdx] = { ...updatedGoals[goalIdx], progress };
-    await supabase.from("care_plans").update({ goals: updatedGoals as any }).eq("id", planId);
+    await supabase.from("care_plans").update({ goals: updatedGoals }).eq("id", planId);
     fetchPlans();
   };
 

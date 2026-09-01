@@ -61,8 +61,8 @@ export function useAuditLog() {
       record_id: entry.recordId,
       patient_id: entry.patientId,
       patient_name: entry.patientName,
-      old_values: entry.oldValues as any,
-      new_values: entry.newValues as any,
+      old_values: entry.oldValues,
+      new_values: entry.newValues,
     }]);
 
     if (error) {

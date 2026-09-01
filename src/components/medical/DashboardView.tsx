@@ -333,7 +333,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
               <Button
                 key={action.label}
                 variant="outline"
-                className="justify-start min-w-0"
+                className="justify-start min-w-0 min-h-11"
                 onClick={action.onClick}
               >
                 <action.icon className="w-4 h-4 mr-2 shrink-0" />

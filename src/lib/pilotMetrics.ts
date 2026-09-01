@@ -16,6 +16,13 @@ export type PilotMetricEvent =
   | 'recording_started'
   | 'recording_failed'
   | 'transcription_failed'
+  /**
+   * A retained recording that transcribed on a later attempt. Emitted in
+   * addition to the transcription_failed it follows, never instead of it: the
+   * pair is what separates an encounter that was rescued from one that was
+   * lost, which is the whole reason the audio is now kept.
+   */
+  | 'transcription_recovered'
   | 'note_drafted'
   | 'note_attached'
   | 'note_approved'

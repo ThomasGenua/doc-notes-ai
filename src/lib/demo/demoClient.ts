@@ -84,8 +84,7 @@ class DemoQuery<T = Row> implements PromiseLike<{ data: any; error: null; count:
 
   single() { this.wantSingle = true; this.maybe = false; return this; }
   maybeSingle() { this.maybe = true; this.wantSingle = true; return this; }
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  csv() { return this as any; }
+  csv() { return this; }
 
   private resolveRows() {
     return this.ops.reduce((rows, op) => op(rows), this.rows);

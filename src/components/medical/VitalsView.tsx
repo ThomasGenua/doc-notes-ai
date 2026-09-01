@@ -95,15 +95,15 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
   };
 
   return (
-    <div className="flex-1 flex flex-col p-6 overflow-hidden">
+    <div className="flex-1 flex flex-col p-4 md:p-6 overflow-hidden min-h-0">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Vital Signs</h1>
           <p className="text-muted-foreground">Track and monitor patient vitals over time</p>
         </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => {
+        <div className="flex gap-2 flex-wrap">
+          <Button variant="outline" className="min-h-11" onClick={() => {
             if (vitals.length === 0) {
               toast.error('No vitals to export');
               return;
@@ -114,16 +114,16 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
             <Download className="w-4 h-4 mr-2" />
             Export
           </Button>
-          <Button variant="medical" onClick={onNewVitals}>
+          <Button variant="medical" className="min-h-11" onClick={onNewVitals}>
             <Plus className="w-4 h-4 mr-2" />
             Record Vitals
           </Button>
         </div>
       </div>
 
-      <div className="flex gap-6 flex-1 overflow-hidden">
+      <div className="flex flex-col md:flex-row gap-6 flex-1 overflow-hidden min-h-0">
         {/* Left Panel - Vitals List */}
-        <div className="w-1/2 flex flex-col">
+        <div className="w-full md:w-1/2 flex flex-col min-h-0">
           <div className="relative mb-4">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
@@ -234,7 +234,7 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
         </div>
 
         {/* Right Panel - Charts */}
-        <div className="w-1/2 flex flex-col">
+        <div className="w-full md:w-1/2 flex flex-col min-h-0">
           {selectedPatient ? (
             <>
               <Card className="mb-4">

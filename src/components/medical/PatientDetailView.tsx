@@ -328,16 +328,16 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
   return (
     <div className="flex flex-col h-full animate-fade-in">
       {/* Header */}
-      <div className="flex items-center justify-between p-6 border-b border-border">
-        <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" onClick={onBack}>
+      <div className="flex flex-col gap-3 p-4 md:p-6 border-b border-border sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3 min-w-0">
+          <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back" className="touch-target shrink-0">
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <h1 className="text-xl font-semibold text-foreground">
             {isNew ? 'New Patient' : 'Edit Patient'}
           </h1>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           {!isNew && patient && (
             <>
               {upcomingApptId && (
@@ -405,7 +405,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
               )}
             </>
           )}
-          <Button variant="medical" onClick={handleSave}>
+          <Button variant="medical" onClick={handleSave} className="min-h-11">
             <Save className="w-4 h-4" />
             Save
           </Button>
@@ -425,10 +425,10 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
       )}
 
       {/* Tabs for Details / Timeline */}
-      <div className="flex-1 overflow-y-auto p-6 scrollbar-thin">
+      <div className="flex-1 overflow-y-auto p-4 md:p-6 scrollbar-thin">
         <div className="max-w-2xl mx-auto">
           <Tabs defaultValue="details" className="w-full">
-            <TabsList className="mb-6">
+            <TabsList className="mb-6 h-auto flex-wrap">
               <TabsTrigger value="details" className="flex items-center gap-2">
                 <User className="w-4 h-4" />
                 Details

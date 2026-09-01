@@ -101,7 +101,7 @@ export function EmrHandoffCard({
   const confirmed = handoff?.status === 'export_confirmed';
 
   return (
-    <div className="mx-6 mt-4 rounded-lg border border-border bg-muted/30 p-4 space-y-3">
+    <div className="mx-4 md:mx-6 mt-4 rounded-lg border border-border bg-muted/30 p-4 space-y-3">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold text-foreground">{handoffLabel(handoff?.status)}</h2>
@@ -163,12 +163,13 @@ export function EmrHandoffCard({
 
       {!confirmed && (
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={attempt} disabled={busy}>
+          <Button variant="outline" size="sm" className="min-h-11" onClick={attempt} disabled={busy}>
             <Upload className="w-4 h-4 mr-2" />
             Record export attempt
           </Button>
           <Button
             size="sm"
+            className="min-h-11"
             onClick={confirm}
             disabled={busy || handoff?.status !== 'export_attempted'}
           >

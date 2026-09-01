@@ -86,6 +86,15 @@ describe('the view readiness inventory', () => {
     expect(demos.length).toBeGreaterThan(0);
     expect(demos.some(([key]) => PILOT_VIEWS.includes(key))).toBe(false);
   });
+
+  it('has no remaining partial screens', () => {
+    // The last partial was PDF template prefs in localStorage. A new partial
+    // is a known defect re-entering the inventory — name it, do not omit it.
+    const leftover = Object.entries(VIEW_READINESS)
+      .filter(([, v]) => v.status === 'partial')
+      .map(([key]) => key);
+    expect(leftover).toEqual([]);
+  });
 });
 
 describe('the pilot gate', () => {

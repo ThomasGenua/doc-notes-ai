@@ -40,7 +40,7 @@ export function useAuditReviews(auditLogIds: string[] = []) {
     }
 
     setLoading(true);
-    const { data, error } = await (supabase as any)
+    const { data, error } = await supabase
       .from("audit_log_reviews")
       .select("*")
       .in("audit_log_id", stableIds)
@@ -78,7 +78,7 @@ export function useAuditReviews(auditLogIds: string[] = []) {
       reviewed_at: new Date().toISOString(),
     };
 
-    const { data, error } = await (supabase as any)
+    const { data, error } = await supabase
       .from("audit_log_reviews")
       .upsert(payload, { onConflict: "audit_log_id,reviewer_id" })
       .select("*")
@@ -95,7 +95,7 @@ export function useAuditReviews(auditLogIds: string[] = []) {
   const clearReview = useCallback(async (auditLogId: string) => {
     if (!user) return { error: new Error("Not signed in") };
 
-    const { error } = await (supabase as any)
+    const { error } = await supabase
       .from("audit_log_reviews")
       .delete()
       .eq("audit_log_id", auditLogId)

@@ -92,6 +92,7 @@ const Landing = () => {
     { question: "Can I migrate off my current EMR?", answer: "No. The certified EMR stays the system of record. Patient demographics can be imported from CSV. Clinical history is not migrated, and there is no live interface to Epic, TELUS, Oscar or any other vendor." },
     { question: "What does it cost? Is there 24/7 support?", answer: "There are no paid plans and no 24/7 support line. The current offer is a design-partner pilot for independent Ontario clinicians." },
     { question: "Can I use it with several providers in one clinic?", answer: "Not in this pilot. Charts are owned by one clinician. Shared-practice tenancy is not implemented." },
+    { question: "Can I use GPTDoc on mobile devices?", answer: "The scribe is meant to run on a phone in the room. The clinic day — dashboard, today's book, recording, patients, notes, and vitals — works in the mobile browser. This is not a native app, and some denser screens are still easier on a tablet or desktop." },
   ];
 
   const faqsFr = [
@@ -101,6 +102,7 @@ const Landing = () => {
     { question: "Puis-je quitter mon DME actuel ?", answer: "Non. Le DME certifié reste le dossier officiel. Les données démographiques peuvent être importées en CSV. L'historique clinique n'est pas migré, et il n'y a pas d'interface vers Epic, TELUS, Oscar ou un autre fournisseur." },
     { question: "Quel est le tarif ? Y a-t-il un support 24/7 ?", answer: "Il n'y a pas de forfaits payants ni de ligne 24/7. L'offre actuelle est un pilote auprès de cliniciennes et cliniciens indépendants en Ontario." },
     { question: "Puis-je l'utiliser à plusieurs dans un même cabinet ?", answer: "Pas dans ce pilote. Le dossier appartient à un clinicien. Le multi-praticien n'est pas implémenté." },
+    { question: "GPTDoc fonctionne-t-il sur mobile ?", answer: "Le scribe est conçu pour tourner sur un téléphone dans la salle. La journée de clinique — tableau de bord, agenda du jour, enregistrement, patients, notes et signes vitaux — fonctionne dans le navigateur mobile. Ce n'est pas une application native, et certains écrans plus denses restent plus faciles sur tablette ou ordinateur." },
   ];
 
   const faqs = language === "fr" ? faqsFr : faqsEn;
@@ -133,9 +135,9 @@ const Landing = () => {
         <meta name="twitter:title" content="GPTDoc — Ontario-first ambient documentation companion" />
         <meta name="twitter:description" content="Ambient documentation for independent Ontario clinicians. Not a replacement EMR." />
       </Helmet>
-    <div className="min-h-screen bg-background">
+    <div className="min-h-dvh bg-background">
       {/* Navigation */}
-      <nav className="fixed top-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-lg border-b border-border">
+      <nav className="fixed top-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-lg border-b border-border pt-safe">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16">
             <Link to="/" className="flex items-center gap-2">
@@ -165,7 +167,7 @@ const Landing = () => {
               <ThemeToggle />
               <LanguageToggle />
               <button
-                className="p-2 rounded-lg hover:bg-muted transition-colors"
+                className="touch-target p-2 rounded-lg hover:bg-muted transition-colors"
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
                 aria-label="Menu"
               >
@@ -187,7 +189,7 @@ const Landing = () => {
                 <a
                   key={l.href}
                   href={l.href}
-                  className="block py-2 text-foreground hover:text-primary transition-colors"
+                  className="block min-h-11 py-3 text-foreground hover:text-primary transition-colors"
                   onClick={() => setMobileMenuOpen(false)}
                 >
                   {l.label}
@@ -214,7 +216,7 @@ const Landing = () => {
       </nav>
 
       {/* Hero Section — two columns */}
-      <section className="pt-28 pb-16 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
+      <section className="pt-[calc(7rem+env(safe-area-inset-top,0px))] pb-16 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
         <div className="absolute inset-0 -z-10">
           <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-primary/10 rounded-full blur-3xl" />
           <div className="absolute bottom-0 left-0 w-[400px] h-[400px] bg-primary/10 rounded-full blur-3xl" />
