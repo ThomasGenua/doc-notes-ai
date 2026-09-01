@@ -37,12 +37,19 @@ vi.mock('@/integrations/supabase/client', () => ({
       // The component reads note_templates on mount to populate the template
       // picker. Returning no rows leaves the SOAP default selected, which is
       // what these tests assert against.
-      select: () => ({
-        eq: async () => {
+      select: () => {
+        // The template query filters archived rows, so the builder has to be
+        // chainable past .eq() the way the real client is: .eq().is(). A mock
+        // that only implements .eq() makes the query return undefined and the
+        // picker silently falls back to SOAP — which looks like a template bug
+        // rather than a mock that stopped matching the code.
+        const result = async () => {
           if (table === 'note_templates') templateFetches++;
           return { data: table === 'note_templates' ? templateRows : null, error: null };
-        },
-      }),
+        };
+        const chain = { is: result, then: (r: (v: unknown) => void) => result().then(r) };
+        return { eq: () => chain };
+      },
     }),
     storage: { from: () => ({ upload: async () => ({ data: { path: 'p' }, error: null }) }) },
   },

@@ -15,6 +15,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { TranscriptTurns } from "./TranscriptTurns";
 import { NoteGroundingPanel } from "./NoteGroundingPanel";
 import { ScribeSettings } from "./ScribeSettings";
+import { ScribeTemplateEditor } from "./ScribeTemplateEditor";
 import { ScribeConsent } from "./ScribeConsent";
 import type { ConsentKind } from "@/lib/aiConsent";
 import { NoteRefineDialog } from "./NoteRefineDialog";
@@ -117,29 +118,38 @@ export function VoiceNoteGenerator({
   // database, not merely a wasted effect.
   const physicianId = user?.id ?? null;
 
-  useEffect(() => {
+  /**
+   * Extracted from the mount effect so the template editor can refresh the
+   * list after a change. Without this a clinician creates a template and it is
+   * absent from the picker until they reload — which reads as the save having
+   * failed.
+   */
+  const reloadTemplates = useCallback(async () => {
     if (!physicianId) return;
-    let cancelled = false;
-    void (async () => {
-      const { data, error } = await supabase
-        .from("note_templates")
-        .select("id, name, template_type, is_default, sections")
-        .eq("physician_id", physicianId);
-      if (cancelled || error || !data) return;
-      setTemplates(
-        data.map((t: any) => ({
-          id: t.id,
-          name: t.name,
-          templateType: t.template_type,
-          isDefault: t.is_default,
-          sections: parseSections(t.sections) ?? undefined,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        })),
-      );
-    })();
-    return () => { cancelled = true; };
+    const { data, error } = await supabase
+      .from("note_templates")
+      .select("id, name, template_type, is_default, sections")
+      .eq("physician_id", physicianId)
+      // An archived template is one the clinician retired. Offering it as a
+      // choice would make archiving cosmetic.
+      .is("archived_at", null);
+    if (error || !data) return;
+    setTemplates(
+      data.map((t: any) => ({
+        id: t.id,
+        name: t.name,
+        templateType: t.template_type,
+        isDefault: t.is_default,
+        sections: parseSections(t.sections) ?? undefined,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })),
+    );
   }, [physicianId]);
+
+  useEffect(() => {
+    void reloadTemplates();
+  }, [reloadTemplates]);
 
   const {
     isListening,
@@ -587,6 +597,15 @@ export function VoiceNoteGenerator({
             onChange={updatePreferences}
             disabled={isListening || busy}
           />
+
+          {/* Authorship beside selection. A clinician could already pick a
+              template but had nowhere in the pilot to write one, so the choice
+              was real and the authorship was not. Hidden while recording for
+              the same reason the pickers are: changing the shape mid-encounter
+              would apply to the next generation only. */}
+          {physicianId && !isListening && !busy && (
+            <ScribeTemplateEditor physicianId={physicianId} onChanged={reloadTemplates} />
+          )}
 
           {/* Ambient Mode Toggle */}
           <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-primary/5 p-3 gap-3">
