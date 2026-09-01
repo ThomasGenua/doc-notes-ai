@@ -63,20 +63,44 @@ export const CLINICAL_PDF_TEMPLATES: Array<{
   label: string;
   description: string;
   audience: "Clinical" | "Patient" | "Administrative";
+  /**
+   * True only for documents that ARE the signed note, sent to the clinic's own
+   * EMR. These are the only exports the handoff ledger may record.
+   *
+   * Deliberately not inferred from `audience`. A referral letter is clinical —
+   * it goes to a specialist — and is still not an EMR export: the ledger
+   * records whether THIS note reached the certified system of record, and a
+   * letter to somebody else does not answer that question. Audience says who
+   * reads it; this says whether it closes the handoff.
+   */
+  isEmrExport: boolean;
 }> = [
-  { id: "clinical-summary", label: "Clinical Note Summary", description: "Full clinical record with complaint, note body, assessment, plan, and attestation.", audience: "Clinical" },
-  { id: "soap-note", label: "SOAP Note", description: "Structured Subjective, Objective, Assessment, and Plan format.", audience: "Clinical" },
-  { id: "patient-summary", label: "Patient-Friendly Summary", description: "Plain-language visit recap for patients and caregivers.", audience: "Patient" },
-  { id: "after-visit-summary", label: "After-Visit Summary", description: "Patient-facing AVS with care plan, follow-up, and red flags.", audience: "Patient" },
-  { id: "referral-letter", label: "Referral Letter", description: "Concise handoff letter for another clinician or specialist.", audience: "Clinical" },
-  { id: "work-school-note", label: "Work/School Note", description: "Administrative excuse note without unnecessary clinical detail.", audience: "Administrative" },
-  { id: "medication-plan", label: "Medication + Plan Summary", description: "Focused medication and treatment plan summary.", audience: "Patient" },
+  { id: "clinical-summary", label: "Clinical Note Summary", description: "Full clinical record with complaint, note body, assessment, plan, and attestation.", audience: "Clinical", isEmrExport: true },
+  { id: "soap-note", label: "SOAP Note", description: "Structured Subjective, Objective, Assessment, and Plan format.", audience: "Clinical", isEmrExport: true },
+  { id: "patient-summary", label: "Patient-Friendly Summary", description: "Plain-language visit recap for patients and caregivers.", audience: "Patient", isEmrExport: false },
+  { id: "after-visit-summary", label: "After-Visit Summary", description: "Patient-facing AVS with care plan, follow-up, and red flags.", audience: "Patient", isEmrExport: false },
+  { id: "referral-letter", label: "Referral Letter", description: "Concise handoff letter for another clinician or specialist.", audience: "Clinical", isEmrExport: false },
+  { id: "work-school-note", label: "Work/School Note", description: "Administrative excuse note without unnecessary clinical detail.", audience: "Administrative", isEmrExport: false },
+  { id: "medication-plan", label: "Medication + Plan Summary", description: "Focused medication and treatment plan summary.", audience: "Patient", isEmrExport: false },
 ];
 
 const TEMPLATE_LABELS = CLINICAL_PDF_TEMPLATES.reduce<Record<ClinicalNotePdfFormat, string>>((acc, template) => {
   acc[template.id] = template.label;
   return acc;
 }, {} as Record<ClinicalNotePdfFormat, string>);
+
+/**
+ * Whether exporting this template is a handoff to the clinic's EMR.
+ *
+ * The ledger answers one question — did the signed note reach the certified
+ * system of record — and only a document that IS the note can answer it. A
+ * patient handout, a work note or a referral letter leaving the browser says
+ * nothing about that, and recording one as an export attempt lets the ledger
+ * report a handoff that never happened.
+ */
+export function isEmrExportTemplate(template: ClinicalNotePdfFormat): boolean {
+  return CLINICAL_PDF_TEMPLATES.find((t) => t.id === template)?.isEmrExport ?? false;
+}
 
 export function getClinicalPdfTemplateLabel(template: ClinicalNotePdfFormat) {
   return TEMPLATE_LABELS[template] || "Clinical Document";

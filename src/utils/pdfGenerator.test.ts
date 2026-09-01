@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildAfterVisitSummaryText } from './pdfGenerator';
+import { buildAfterVisitSummaryText, isEmrExportTemplate, CLINICAL_PDF_TEMPLATES } from './pdfGenerator';
 import type { PatientNote } from '@/types/medical';
 
 /**
@@ -41,5 +41,55 @@ describe('after-visit summary text', () => {
 
   it('says so plainly when no follow-up was booked', () => {
     expect(buildAfterVisitSummaryText(note())).toContain('As directed by your care team');
+  });
+});
+
+/**
+ * Which documents may move the EMR handoff ledger.
+ *
+ * The ledger answers one question — did the signed note reach the clinic's
+ * certified system of record — and only a document that IS the note can answer
+ * it. Before this flag existed, exporting ANY template once the note was locked
+ * recorded an export attempt, so printing a patient's take-home summary moved
+ * the handoff to "export attempted" and offered Confirm.
+ */
+describe('EMR export templates', () => {
+  it('counts the two documents that are the signed note', () => {
+    expect(isEmrExportTemplate('clinical-summary')).toBe(true);
+    expect(isEmrExportTemplate('soap-note')).toBe(true);
+  });
+
+  it('does not count a patient-facing document', () => {
+    // The defect this fixes: an after-visit summary is what the patient takes
+    // home, and it says nothing about whether the EMR received the note.
+    expect(isEmrExportTemplate('after-visit-summary')).toBe(false);
+    expect(isEmrExportTemplate('patient-summary')).toBe(false);
+    expect(isEmrExportTemplate('medication-plan')).toBe(false);
+  });
+
+  it('does not count a referral letter, even though it is clinical', () => {
+    // The subtle one. A referral letter has audience "Clinical" — it goes to a
+    // specialist — and is still not an EMR handoff, so audience alone would
+    // have been the wrong discriminator.
+    const referral = CLINICAL_PDF_TEMPLATES.find((t) => t.id === 'referral-letter');
+    expect(referral?.audience).toBe('Clinical');
+    expect(isEmrExportTemplate('referral-letter')).toBe(false);
+  });
+
+  it('does not count an administrative document', () => {
+    expect(isEmrExportTemplate('work-school-note')).toBe(false);
+  });
+
+  it('every template declares the flag, so a new one cannot default to true', () => {
+    // A template added without the field would be `undefined`, and the helper
+    // treats that as false — this asserts the registry itself is complete
+    // rather than relying on that fallback.
+    for (const template of CLINICAL_PDF_TEMPLATES) {
+      expect(typeof template.isEmrExport).toBe('boolean');
+    }
+  });
+
+  it('treats an unknown template as not an EMR export', () => {
+    expect(isEmrExportTemplate('not-a-template' as never)).toBe(false);
   });
 });

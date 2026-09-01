@@ -30,6 +30,7 @@ import { NoteGroundingPanel } from "./NoteGroundingPanel";
 import { CriticalFactsTray } from "./CriticalFactsTray";
 import { EmrHandoffCard } from "./EmrHandoffCard";
 import { recordEmrExportAttempt } from "@/lib/emrHandoff";
+import { isEmrExportTemplate } from "@/utils/pdfGenerator";
 import { formatChartContext } from "@/lib/chartContext";
 import {
   DropdownMenu,
@@ -189,6 +190,33 @@ export function NoteDetailView({
     }
   }, [note?.patientId]);
 
+  /**
+   * Records an export attempt and says so when it fails.
+   *
+   * This used to be fire-and-forget. A ledger write that silently failed left
+   * the clinician looking at a card saying the note had not been exported when
+   * it had — and the ledger is the pilot's only record of whether
+   * documentation reached the EMR, so a gap in it is invisible by definition.
+   */
+  const recordHandoffAttempt = async (
+    noteId: string,
+    method: "print" | "download",
+    documentHash: string | null,
+  ) => {
+    const { data, error } = await recordEmrExportAttempt({ noteId, method, documentHash });
+    if (error) {
+      toast({
+        title: "Export not recorded",
+        description:
+          `The document was produced, but the handoff could not be recorded (${error.message}). ` +
+          "Confirm the handoff by hand once it is filed.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (data) setHandoffRefreshKey((n) => n + 1);
+  };
+
   const handlePrint = () => {
     const noteContent = `
       <h2 style="margin-bottom: 8px;">Patient: ${formData.patientName}</h2>
@@ -197,14 +225,10 @@ export function NoteDetailView({
       ${note?.createdAt ? `<p style="margin-top: 24px; font-size: 12px; color: #666;">Created: ${note.createdAt.toLocaleString()}</p>` : ''}
     `;
     printContent('Clinical Note', noteContent);
+    // Print always produces the clinical note itself, so this really is a
+    // handoff attempt — unlike the PDF path, which can produce a handout.
     if (isLocked && note?.id) {
-      void recordEmrExportAttempt({
-        noteId: note.id,
-        method: 'print',
-        documentHash: note.contentHash ?? null,
-      }).then(({ data }) => {
-        if (data) setHandoffRefreshKey((n) => n + 1);
-      });
+      void recordHandoffAttempt(note.id, "print", note.contentHash ?? null);
     }
   };
 
@@ -272,14 +296,18 @@ export function NoteDetailView({
       title: "PDF downloaded",
       description: `${record.templateLabel} has been exported.`,
     });
-    if (isLocked && note?.id) {
-      void recordEmrExportAttempt({
-        noteId: note.id,
-        method: 'download',
-        documentHash: note.contentHash ?? currentNote.contentHash ?? null,
-      }).then(({ data }) => {
-        if (data) setHandoffRefreshKey((n) => n + 1);
-      });
+    // Only a document that IS the signed note answers the question the ledger
+    // asks. An after-visit summary, a work note or a referral letter leaving
+    // the browser says nothing about whether the note reached the EMR, and
+    // recording one moved the handoff to "export attempted" and offered
+    // Confirm — letting the ledger report a handoff that never happened.
+    // avsOverride is the AVS path specifically, whatever format it renders as.
+    if (isLocked && note?.id && !avsOverride && isEmrExportTemplate(format)) {
+      void recordHandoffAttempt(
+        note.id,
+        'download',
+        note.contentHash ?? currentNote.contentHash ?? null,
+      );
     }
   };
 
