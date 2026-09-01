@@ -41,6 +41,8 @@ if (!url) {
 }
 import { PILOT_ACCEPTANCE } from '../../src/lib/pilotAcceptance.ts';
 
+const TZ = process.env.PILOT_TZ ?? 'America/Toronto';
+
 const client = new pg.Client({ connectionString: url });
 await client.connect();
 
@@ -126,8 +128,14 @@ const { rows } = await client.query<WeekRow>(
 
 const { rows: handoffRows } = await client.query<{ opened: string; confirmed: string }>(
   `SELECT count(*)::text AS opened,
-          count(*) FILTER (WHERE status = 'export_confirmed')::text AS confirmed
+          count(*) FILTER (
+            WHERE status = 'export_confirmed'
+              AND confirmed_at IS NOT NULL
+              AND (confirmed_at AT TIME ZONE $1)::date
+                = (created_at AT TIME ZONE $1)::date
+          )::text AS confirmed
      FROM public.emr_handoffs`,
+  [TZ],
 );
 
 await client.end();
@@ -199,7 +207,7 @@ const opened = Number(handoffRows[0]?.opened ?? 0);
 const confirmed = Number(handoffRows[0]?.confirmed ?? 0);
 const exportRate = opened > 0 ? confirmed / opened : null;
 console.log(
-  `EMR handoff (all-time)  ${confirmed} of ${opened} approved notes confirmed in the clinic EMR (${pct(handoffRows[0]?.confirmed ?? '0', handoffRows[0]?.opened ?? '0')})` +
+  `EMR handoff (same clinic day)  ${confirmed} of ${opened} approved notes confirmed in the clinic EMR (${pct(handoffRows[0]?.confirmed ?? '0', handoffRows[0]?.opened ?? '0')})` +
     gate(exportRate === null ? null : exportRate >= PILOT_ACCEPTANCE.exportConfirmedRateMin),
 );
 console.log('The certified EMR remains the system of record; this is handoff completion, not EMR acceptance.');
