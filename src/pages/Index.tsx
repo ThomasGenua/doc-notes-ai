@@ -6,6 +6,7 @@ import { normalizeTurns } from "@/lib/scribe";
 import { isViewEnabled } from "@/lib/viewReadiness";
 import { hasViewPermission, useRoleAccess } from "@/hooks/useRoleAccess";
 import { ViewNotPermitted } from "@/components/medical/ViewNotPermitted";
+import { PermissionsUnavailable } from "@/components/medical/PermissionsUnavailable";
 import { ViewNotInPilot } from "@/components/medical/ViewNotInPilot";
 import { toDbStatus, fromDbStatus } from "@/lib/noteStatus";
 import { ageInYears } from "@/lib/appointmentStatus";
@@ -175,7 +176,7 @@ function turnsOrUndefined(raw: unknown): TranscriptTurn[] | undefined {
 export default function Index() {
   const { user, loading: authLoading } = useAuth();
   const { isDemoMode, exitDemoMode } = useDemoMode();
-  const { permissions, loading: rolesLoading } = useRoleAccess();
+  const { permissions, loading: rolesLoading, error: rolesError, retry: retryRoles } = useRoleAccess();
   const { logAction } = useAuditLog();
   const { toast } = useToast();
   const { messages, isLoading, error, sendMessage, clearMessages } = useMedicalChat();
@@ -669,10 +670,16 @@ export default function Index() {
               only this refuses to render. Held until the role has loaded:
               permissions start empty, so deciding early would flash "not
               permitted" at everyone on every boot. */}
-          {isViewEnabled(currentView) && !rolesLoading && !hasViewPermission(currentView, permissions) && (
+          {/* A failed load is not a refusal, and must not be reported as one:
+              the permission set is empty in both cases, so only rolesError
+              separates them. */}
+          {isViewEnabled(currentView) && !rolesLoading && rolesError && (
+            <PermissionsUnavailable error={rolesError} onRetry={retryRoles} />
+          )}
+          {isViewEnabled(currentView) && !rolesLoading && !rolesError && !hasViewPermission(currentView, permissions) && (
             <ViewNotPermitted />
           )}
-          {isViewEnabled(currentView) && !rolesLoading && hasViewPermission(currentView, permissions) && (<>
+          {isViewEnabled(currentView) && !rolesLoading && !rolesError && hasViewPermission(currentView, permissions) && (<>
           {currentView === "dashboard" && (
             <DashboardView 
               onNavigate={setCurrentView} 
