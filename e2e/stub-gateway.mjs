@@ -59,6 +59,40 @@ function unstructuredNote(transcript) {
   return `The patient was seen today and discussed ${marker(transcript)}. Management continues unchanged.`;
 }
 
+/**
+ * A grounding audit response.
+ *
+ * verify-note-grounding asks for JSON, not prose, so the SOAP stub below would
+ * be unparseable and the panel would correctly call the check inconclusive.
+ * That is a real state worth having, but it cannot exercise a successful
+ * check, so this answers the audit shape when the request looks like one.
+ *
+ * Deterministic from the note text: a note mentioning FABRICATED gets an
+ * unsupported claim, anything else gets a supported one whose quote is really
+ * in the transcript. No state, no mode to reset between tests.
+ */
+function groundingAudit(userMessage) {
+  if (userMessage.includes('FABRICATED')) {
+    return JSON.stringify({
+      claims: [{ text: 'Fabricated finding.', section: 'objective', status: 'unsupported', evidence: '' }],
+      omissions: [],
+    });
+  }
+
+  // The quote has to be REAL. checkEvidence re-reads it against the
+  // transcript, so a canned string would be demoted to unsupported and the
+  // panel would show a finding — the opposite of what a success-path test is
+  // asserting. Quoting the transcript back is what a correct model does here.
+  const body = userMessage.slice(userMessage.indexOf('TRANSCRIPT:') + 'TRANSCRIPT:'.length).trim();
+  const line = body.split('\n').find((l) => l.trim().length >= 12) ?? body;
+  const evidence = line.trim().slice(0, 60);
+
+  return JSON.stringify({
+    claims: [{ text: 'Encounter summarised.', section: 'subjective', status: 'supported', evidence }],
+    omissions: [],
+  });
+}
+
 const server = createServer((req, res) => {
   // Playwright waits on this before starting the suite.
   if (req.url === '/health') {
@@ -87,9 +121,12 @@ const server = createServer((req, res) => {
       return void res.end(JSON.stringify({ error: 'stub-gateway: unparseable request body' }));
     }
 
-    const content = userMessage.includes('NO-HEADINGS')
-      ? unstructuredNote(userMessage)
-      : soapNote(userMessage);
+    // The grounding auditor's user message opens with the transcript block.
+    const content = userMessage.startsWith('TRANSCRIPT:')
+      ? groundingAudit(userMessage)
+      : userMessage.includes('NO-HEADINGS')
+        ? unstructuredNote(userMessage)
+        : soapNote(userMessage);
 
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ choices: [{ message: { content } }] }));

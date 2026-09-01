@@ -31,9 +31,11 @@ const METHODS: { value: EmrExportMethod; label: string }[] = [
 export function EmrHandoffCard({
   noteId,
   documentHash,
+  refreshKey = 0,
 }: {
   noteId: string;
   documentHash?: string | null;
+  refreshKey?: number;
 }) {
   const { toast } = useToast();
   const [handoff, setHandoff] = useState<EmrHandoff | null>(null);
@@ -52,7 +54,7 @@ export function EmrHandoffCard({
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, refreshKey]);
 
   const attempt = async () => {
     setBusy(true);

@@ -6,6 +6,7 @@ import { normalizeTurns } from "@/lib/scribe";
 import { isViewEnabled } from "@/lib/viewReadiness";
 import { hasViewPermission, useRoleAccess } from "@/hooks/useRoleAccess";
 import { ViewNotPermitted } from "@/components/medical/ViewNotPermitted";
+import { PermissionsUnavailable } from "@/components/medical/PermissionsUnavailable";
 import { ViewNotInPilot } from "@/components/medical/ViewNotInPilot";
 import { toDbStatus, fromDbStatus } from "@/lib/noteStatus";
 import { ageInYears } from "@/lib/appointmentStatus";
@@ -34,6 +35,7 @@ const TwoFactorNudge = lazy(() => import("@/components/auth/TwoFactorNudge").the
 const DashboardView = lazy(() => import("@/components/medical/DashboardView").then(m => ({ default: m.DashboardView })));
 const ChatView = lazy(() => import("@/components/medical/ChatView").then(m => ({ default: m.ChatView })));
 const NotesListView = lazy(() => import("@/components/medical/NotesListView").then(m => ({ default: m.NotesListView })));
+const DayCloseoutView = lazy(() => import("@/components/medical/DayCloseoutView").then(m => ({ default: m.DayCloseoutView })));
 const NoteDetailView = lazy(() => import("@/components/medical/NoteDetailView").then(m => ({ default: m.NoteDetailView })));
 const PatientsListView = lazy(() => import("@/components/medical/PatientsListView").then(m => ({ default: m.PatientsListView })));
 const PatientDetailView = lazy(() => import("@/components/medical/PatientDetailView").then(m => ({ default: m.PatientDetailView })));
@@ -175,7 +177,7 @@ function turnsOrUndefined(raw: unknown): TranscriptTurn[] | undefined {
 export default function Index() {
   const { user, loading: authLoading } = useAuth();
   const { isDemoMode, exitDemoMode } = useDemoMode();
-  const { permissions, loading: rolesLoading } = useRoleAccess();
+  const { permissions, loading: rolesLoading, error: rolesError, retry: retryRoles } = useRoleAccess();
   const { logAction } = useAuditLog();
   const { toast } = useToast();
   const { messages, isLoading, error, sendMessage, clearMessages } = useMedicalChat();
@@ -552,6 +554,31 @@ export default function Index() {
     setCurrentView("voice-notes");
   }, [patients]);
 
+  /**
+   * Starting an encounter from the end-of-day queue, which knows the
+   * appointment and patient by id rather than holding the loaded objects.
+   *
+   * A patient that is not in the loaded list has been archived since the
+   * appointment was booked. The queue cannot open a scribe session for them,
+   * so it hands the clinician the schedule, where the appointment is, instead
+   * of doing nothing.
+   */
+  const handleStartEncounterById = useCallback((appointmentId: string, patientId: string | null) => {
+    const patient = patientId ? patients.find((p) => p.id === patientId) : undefined;
+    if (!patient) {
+      setCurrentView("daily-schedule");
+      return;
+    }
+    setActiveEncounter({ appointmentId, patient });
+    setCurrentView("voice-notes");
+  }, [patients]);
+
+  const handleOpenNoteById = useCallback((noteId: string) => {
+    const note = notes.find((n) => n.id === noteId);
+    if (!note) return;
+    handleSelectNote(note);
+  }, [notes, handleSelectNote]);
+
   const handleNewTask = useCallback(() => {
     setSelectedTask(null);
     setIsNewTask(true);
@@ -669,10 +696,16 @@ export default function Index() {
               only this refuses to render. Held until the role has loaded:
               permissions start empty, so deciding early would flash "not
               permitted" at everyone on every boot. */}
-          {isViewEnabled(currentView) && !rolesLoading && !hasViewPermission(currentView, permissions) && (
+          {/* A failed load is not a refusal, and must not be reported as one:
+              the permission set is empty in both cases, so only rolesError
+              separates them. */}
+          {isViewEnabled(currentView) && !rolesLoading && rolesError && (
+            <PermissionsUnavailable error={rolesError} onRetry={retryRoles} />
+          )}
+          {isViewEnabled(currentView) && !rolesLoading && !rolesError && !hasViewPermission(currentView, permissions) && (
             <ViewNotPermitted />
           )}
-          {isViewEnabled(currentView) && !rolesLoading && hasViewPermission(currentView, permissions) && (<>
+          {isViewEnabled(currentView) && !rolesLoading && !rolesError && hasViewPermission(currentView, permissions) && (<>
           {currentView === "dashboard" && (
             <DashboardView 
               onNavigate={setCurrentView} 
@@ -692,6 +725,9 @@ export default function Index() {
           )}
           {currentView === "notes" && (
             <NotesListView notes={notes} onSelectNote={handleSelectNote} />
+          )}
+          {currentView === "day-closeout" && (
+            <DayCloseoutView onOpenNote={handleOpenNoteById} onStartEncounter={handleStartEncounterById} />
           )}
           {currentView === "note-detail" && (
             <NoteDetailView note={selectedNote} onBack={handleBackFromNote} onSave={handleSaveNote} onDelete={handleDeleteNote} isNew={isNewNote} onNavigate={setCurrentView} />

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ShieldCheck, ShieldAlert, Loader2, AlertTriangle, FileQuestion } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -7,10 +7,14 @@ import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import {
   normalizeClaims,
+  normalizeOmissions,
   checkEvidence,
+  checkOmissions,
+  isInconclusive,
   summarize,
   type GroundedClaim,
   type ClaimStatus,
+  type NoteOmission,
 } from "@/lib/grounding";
 
 interface NoteGroundingPanelProps {
@@ -69,6 +73,22 @@ export function NoteGroundingPanel({
 }: NoteGroundingPanelProps) {
   const { toast } = useToast();
   const [claims, setClaims] = useState<GroundedClaim[] | null>(null);
+  const [omissions, setOmissions] = useState<NoteOmission[]>([]);
+  const [inconclusive, setInconclusive] = useState(false);
+
+  /**
+   * A result describes the text it was run against, and nothing else.
+   *
+   * The clinician edits the note precisely BECAUSE the check flagged
+   * something, so leaving the old result on screen means the reassuring
+   * version of it outlives the text it was about — and the more they fix, the
+   * more confidently it reassures them about a note it never read.
+   */
+  useEffect(() => {
+    setClaims(null);
+    setOmissions([]);
+    setInconclusive(false);
+  }, [transcript, note, chartContext]);
   const [loading, setLoading] = useState(false);
 
   const runCheck = async () => {
@@ -96,7 +116,17 @@ export function NoteGroundingPanel({
       // checkEvidence re-reads the model's own quotes against the sources. A
       // claim marked supported on the strength of a quote that is not actually
       // there is the one output worse than no check at all.
-      setClaims(checkEvidence(normalizeClaims(data), `${transcript}\n\n${chartContext ?? ""}`));
+      const parsed = normalizeClaims(data);
+      // Zero claims from a note with content is not a clean note; it is a
+      // check that did not complete. Rendering that as a pass would be the
+      // most dangerous output this panel has.
+      setInconclusive(isInconclusive(data, note, parsed));
+      setClaims(checkEvidence(parsed, { transcript, chart: chartContext ?? "" }));
+      // Omissions are checked against the TRANSCRIPT alone. The chart is
+      // already in the record, so its content being absent from this note is
+      // not an omission — and quoting it here would flag every chart-derived
+      // fact the clinician correctly left out of a visit note.
+      setOmissions(checkOmissions(normalizeOmissions(data), transcript));
     } catch (e) {
       toast({
         title: "Check failed",
@@ -107,14 +137,14 @@ export function NoteGroundingPanel({
     setLoading(false);
   };
 
-  const summary = claims ? summarize(claims) : null;
+  const summary = claims ? summarize(claims, omissions) : null;
   const findings = claims?.filter((c) => c.status === "contradicted" || c.status === "unsupported") ?? [];
 
   return (
     <Card>
       <CardHeader className="pb-3">
         <CardTitle className="text-base flex items-center gap-2">
-          {summary && !summary.clean ? (
+          {summary && (!summary.clean || inconclusive) ? (
             <ShieldAlert className="w-4 h-4 text-destructive" />
           ) : (
             <ShieldCheck className="w-4 h-4 text-muted-foreground" />
@@ -134,10 +164,16 @@ export function NoteGroundingPanel({
 
         {summary && (
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            {summary.clean ? (
+            {inconclusive ? (
+              <span className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400">
+                <AlertTriangle className="w-4 h-4" />
+                Check inconclusive — nothing was returned for this note. Read it yourself.
+              </span>
+            ) : summary.clean ? (
               <span className="flex items-center gap-1.5 text-muted-foreground">
                 <ShieldCheck className="w-4 h-4" />
-                All {summary.total} assertions trace to the transcript or the chart.
+                No issues were flagged by this check. It is advisory, and does not mean the note
+                is correct.
               </span>
             ) : (
               <>
@@ -178,16 +214,52 @@ export function NoteGroundingPanel({
                       </Badge>
                       <span className="text-xs text-muted-foreground capitalize">{claim.section}</span>
                     </div>
-                    {claim.status === "contradicted" && claim.evidence && (
-                      <p className="text-xs text-muted-foreground italic break-words">
-                        Transcript says: “{claim.evidence}”
-                      </p>
-                    )}
+                    {claim.status === "contradicted" &&
+                      (claim.evidence ? (
+                        <p className="text-xs text-muted-foreground italic break-words">
+                          Source says: “{claim.evidence}”
+                        </p>
+                      ) : (
+                        <p className="text-xs text-muted-foreground break-words">
+                          Evidence unverified — the quoted source text could not be found. The
+                          warning still stands; check this against the transcript yourself.
+                        </p>
+                      ))}
                   </div>
                 </div>
               </li>
             ))}
           </ul>
+        )}
+
+        {omissions.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-xs text-muted-foreground">
+              Discussed in the encounter, not found in the note. These are prompts to check, not
+              defects — content can be deliberately left out, and this cannot tell the difference.
+            </p>
+            <ul className="space-y-2">
+              {omissions.map((omission, i) => (
+                <li
+                  key={`omission-${i}`}
+                  className="rounded-md border border-border bg-muted/40 p-3 space-y-1.5"
+                >
+                  <div className="flex items-start gap-2">
+                    <FileQuestion className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div className="space-y-1 min-w-0">
+                      <p className="text-sm text-foreground break-words">{omission.summary}</p>
+                      <Badge variant="outline" className={STATUS_STYLE.unsupported.className}>
+                        Possibly not documented
+                      </Badge>
+                      <p className="text-xs text-muted-foreground italic break-words">
+                        Transcript says: “{omission.quote}”
+                      </p>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
 
         <Button variant="outline" size="sm" onClick={runCheck} disabled={loading}>

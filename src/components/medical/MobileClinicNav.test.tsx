@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { CLINIC_TABS, MobileClinicNav, isClinicTabActive } from "./MobileClinicNav";
+import { MobileClinicNav } from "./MobileClinicNav";
+import { CLINIC_TABS, isClinicTabActive } from "./clinicTabs";
 
 afterEach(cleanup);
 
