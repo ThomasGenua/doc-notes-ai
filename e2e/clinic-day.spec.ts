@@ -112,12 +112,23 @@ test.describe('daily schedule', () => {
 
     await page.getByRole('button', { name: 'End of Day' }).first().click();
     await expect(page.getByRole('heading', { name: 'End of day' })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('No note yet').first()).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('heading', { name: 'No note yet' })).toBeVisible({ timeout: 15_000 });
+
+    // The row itself, addressed by its accessible name, which carries the
+    // patient AND the stage's action. `getByText(displayName).first()` matches
+    // the "Patient Checked In" toast instead — it is earlier in the document —
+    // so it asserted the toast was visible and clicked it, which does nothing.
+    // A locator that can be satisfied by the wrong element is not evidence.
+    const row = page.getByRole('button', { name: new RegExp(`${displayName}.*Start the note`) });
+    await expect(row).toBeVisible({ timeout: 15_000 });
 
     // The row is the way back to the work, not a dead end.
-    await page.getByText(displayName).first().click();
-    await expect(page.getByRole('heading', { name: 'Voice-to-Note Generator' })).toBeVisible({ timeout: 15_000 });
+    await row.click();
+    // level 1: the generator's own card carries an h2 whose name contains the
+    // same words, and accessible names match by substring.
+    await expect(
+      page.getByRole('heading', { name: 'Voice-to-Note Generator', level: 1 }),
+    ).toBeVisible({ timeout: 15_000 });
   });
 
   test("does not show one clinician another clinician's appointment", async ({
