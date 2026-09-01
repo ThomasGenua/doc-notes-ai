@@ -458,12 +458,57 @@ Rules:
    * the transcript, so it can miss things and can flag a correct paraphrase; it
    * is a prompt to re-read a specific line before signing, not a gate.
    */
+  /**
+   * Pulls the facts that change management out of the encounter.
+   *
+   * Not clinical: it reports what was SAID and where it ended up, and never
+   * offers a diagnosis, a treatment, or an opinion about whether the care was
+   * right. That is what keeps it on the documentation side of the boundary the
+   * product declares, and it is why the prompt below is written in terms of
+   * transcription rather than medicine.
+   */
+  'extract-critical-facts': {
+    requiresEncounterConsent: true,
+    model: PRO,
+    json: true,
+    systemPrompt: `You are a clinical documentation reviewer. You are given the transcript of an encounter and the note written from it. Extract the facts a clinician must not lose, and say where each one ended up.
+
+Return ONLY: { "facts": [ { "category": "allergy|medication|symptom|measurement|laterality|timing|follow-up|safety-netting|referral", "summary": "...", "quote": "...", "placement": "in-note|absent|contradicted", "noteText": "..." } ] }
+
+What counts as a fact worth extracting:
+- allergy: an allergy or adverse reaction, including one the patient denies having.
+- medication: a start, a stop, a change, a dose, a route or a frequency.
+- symptom: a symptom, and an EXPLICIT negation of one ("no chest pain" is a fact, not the absence of one).
+- measurement: a vital sign or any other measured value, with its units.
+- laterality: which side. Left and right are different facts and a swapped one is a wrong-site error.
+- timing: how long a symptom has lasted, or a date something happened.
+- follow-up: an agreed interval or review.
+- safety-netting: what the patient was told to come back for. These are given aloud and lost from notes more than anything else here.
+- referral: a referral, an investigation, or an agreed next step.
+
+Rules:
+- "quote" must be a VERBATIM quote from the TRANSCRIPT. Never quote the note. If you cannot find a quote for something, do not report it at all.
+- "summary" is one short line in your own words.
+- "placement": "in-note" if the note reflects it, in any words and in any section. "contradicted" if the note says something materially different — a different dose, side, number, duration or negation. "absent" if the note does not reflect it anywhere.
+- "noteText" is the conflicting phrase FROM THE NOTE, and only for "contradicted". Empty otherwise. A contradiction the clinician cannot see both sides of is not actionable.
+- Report the facts that matter. A consultation contains a great deal that correctly never reaches the record — chat, repetition, thinking aloud, possibilities the clinician raised and dismissed. None of that belongs here, and a long list is one the clinician stops reading.
+- Do not diagnose, do not suggest treatment, and do not comment on whether the care described was appropriate. Report what was said and where it went.`,
+    validate: validateNoteBody,
+    buildUserMessage: (b) => {
+      const transcript = String(b.transcript ?? '').trim();
+      const note = String(b.note ?? '').trim();
+      if (!transcript || !note) return '';
+      return ['TRANSCRIPT:', transcript, '', 'NOTE:', note].join('\n');
+    },
+    patientIdFrom: (b) => b.patientId ?? null,
+  },
+
   'verify-note-grounding': {
     model: PRO,
     json: true,
     systemPrompt: `You are a clinical documentation auditor. You are given the transcript of an encounter, the chart context available when the note was written, and a generated SOAP note. Determine which assertions in the note are supported by those sources.
 
-Return ONLY: { "claims": [ { "text": "...", "section": "subjective|objective|assessment|plan|other", "status": "supported|chart|unsupported|contradicted", "evidence": "..." } ] }
+Return ONLY: { "claims": [ { "text": "...", "section": "subjective|objective|assessment|plan|other", "status": "supported|chart|unsupported|contradicted", "evidence": "..." } ], "omissions": [ { "summary": "...", "quote": "...", "category": "allergy|medication|symptom|measurement|follow-up|other" } ] }
 
 Method:
 - Extract every clinically meaningful assertion in the note: symptoms, findings, measurements, diagnoses, medications, doses, instructions, follow-up intervals.
@@ -479,7 +524,17 @@ Rules:
 - Do not report section headings, "Not documented" placeholders, or boilerplate as claims.
 - A clinical negation is an assertion: "no chest pain" is supported only if absence was actually discussed.
 - Numbers, doses, frequencies, laterality and durations are where transcription and generation errors land. Check them literally rather than for plausibility.
-- Report every unsupported and contradicted assertion you find. Omitting one defeats the purpose of the check; a false positive only costs the clinician a glance.`,
+- Report every unsupported and contradicted assertion you find. Omitting one defeats the purpose of the check; a false positive only costs the clinician a glance.
+
+Then check the other direction. The claims above run from the note to the sources, which cannot detect something the note simply left out — and a discussed allergy that never reached the record is more dangerous downstream than an unsupported line, because its absence is what hides it.
+
+- List transcript content of CLINICAL significance that the note does not reflect anywhere, in any section.
+- "quote" must be a VERBATIM quote from the TRANSCRIPT establishing it. Never quote the chart context here: the chart is already in the record, so its content is not an omission from this note.
+- "summary" says what the transcript establishes, in your own words, in one short sentence.
+- Report at most the few that matter. A consultation contains a great deal that correctly never reaches the record — chat, repetition, thinking aloud, ruled-out possibilities the clinician dismissed. None of that is an omission.
+- Prefer these categories, in this order of importance: allergies and adverse reactions; medication changes, starts and stops; red-flag symptoms; measurements and vital signs; agreed follow-up or safety-netting.
+- If the note reflects the substance in different words, or in a different section, it is NOT omitted.
+- If nothing of significance is missing, return an empty list. An empty list is a normal and common result; padding it is worse than returning nothing.`,
     buildUserMessage: (b) => {
       // Both sources are required. Returning '' routes this through the
       // handler's existing "Nothing to send" check rather than asking the model

@@ -341,6 +341,7 @@ export type ViewType =
   | 'chat' 
   | 'notes' 
   | 'note-detail' 
+  | 'day-closeout' 
   | 'patients' 
   | 'patient-detail' 
   | 'prescriptions' 

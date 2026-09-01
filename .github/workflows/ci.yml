@@ -41,6 +41,14 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+      # The view gate refuses to RENDER an unreviewed screen; it never made the
+      # code absent. Until the build plugin landed, a production artifact
+      # carried ~1.2 MB of billing, interoperability and clinical-decision
+      # screens the application would refuse to open. This asserts the artifact
+      # matches the claim, in both directions: no non-pilot screen present, and
+      # no pilot screen missing.
+      - name: Bundle scope
+        run: npm run check:bundle-scope
 
   server:
     name: API server
@@ -320,8 +328,11 @@ jobs:
       # Prescribing is not in the pilot, and prescribing-safety.spec.ts covers
       # the drug-allergy interaction gate. Deleting that test to avoid a second
       # build would be the wrong trade, so it gets a build of its own.
+      # Its own script, and its own mode. A production build carrying this flag
+      # is now refused outright at configure time, because the full surface is
+      # a test artifact and must never be mistaken for the product.
       - name: Rebuild with the whole view surface
-        run: VITE_ENABLE_ALL_VIEWS=1 npm run build
+        run: npm run build:full-surface
 
       # Both playwright runs share one database, and the shipped-build run
       # ARCHIVES a named seed patient (record-integrity.spec.ts exercises the
