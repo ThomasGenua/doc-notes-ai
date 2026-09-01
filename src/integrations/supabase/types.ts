@@ -2608,6 +2608,7 @@ export type Database = {
       }
       note_templates: {
         Row: {
+          archived_at: string | null
           assessment: string | null
           created_at: string
           id: string
@@ -2622,6 +2623,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          archived_at?: string | null
           assessment?: string | null
           created_at?: string
           id?: string
@@ -2636,6 +2638,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          archived_at?: string | null
           assessment?: string | null
           created_at?: string
           id?: string
