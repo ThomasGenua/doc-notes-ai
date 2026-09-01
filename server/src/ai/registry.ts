@@ -463,7 +463,7 @@ Rules:
     json: true,
     systemPrompt: `You are a clinical documentation auditor. You are given the transcript of an encounter, the chart context available when the note was written, and a generated SOAP note. Determine which assertions in the note are supported by those sources.
 
-Return ONLY: { "claims": [ { "text": "...", "section": "subjective|objective|assessment|plan|other", "status": "supported|chart|unsupported|contradicted", "evidence": "..." } ] }
+Return ONLY: { "claims": [ { "text": "...", "section": "subjective|objective|assessment|plan|other", "status": "supported|chart|unsupported|contradicted", "evidence": "..." } ], "omissions": [ { "summary": "...", "quote": "...", "category": "allergy|medication|symptom|measurement|follow-up|other" } ] }
 
 Method:
 - Extract every clinically meaningful assertion in the note: symptoms, findings, measurements, diagnoses, medications, doses, instructions, follow-up intervals.
@@ -479,7 +479,17 @@ Rules:
 - Do not report section headings, "Not documented" placeholders, or boilerplate as claims.
 - A clinical negation is an assertion: "no chest pain" is supported only if absence was actually discussed.
 - Numbers, doses, frequencies, laterality and durations are where transcription and generation errors land. Check them literally rather than for plausibility.
-- Report every unsupported and contradicted assertion you find. Omitting one defeats the purpose of the check; a false positive only costs the clinician a glance.`,
+- Report every unsupported and contradicted assertion you find. Omitting one defeats the purpose of the check; a false positive only costs the clinician a glance.
+
+Then check the other direction. The claims above run from the note to the sources, which cannot detect something the note simply left out — and a discussed allergy that never reached the record is more dangerous downstream than an unsupported line, because its absence is what hides it.
+
+- List transcript content of CLINICAL significance that the note does not reflect anywhere, in any section.
+- "quote" must be a VERBATIM quote from the TRANSCRIPT establishing it. Never quote the chart context here: the chart is already in the record, so its content is not an omission from this note.
+- "summary" says what the transcript establishes, in your own words, in one short sentence.
+- Report at most the few that matter. A consultation contains a great deal that correctly never reaches the record — chat, repetition, thinking aloud, ruled-out possibilities the clinician dismissed. None of that is an omission.
+- Prefer these categories, in this order of importance: allergies and adverse reactions; medication changes, starts and stops; red-flag symptoms; measurements and vital signs; agreed follow-up or safety-netting.
+- If the note reflects the substance in different words, or in a different section, it is NOT omitted.
+- If nothing of significance is missing, return an empty list. An empty list is a normal and common result; padding it is worse than returning nothing.`,
     buildUserMessage: (b) => {
       // Both sources are required. Returning '' routes this through the
       // handler's existing "Nothing to send" check rather than asking the model
