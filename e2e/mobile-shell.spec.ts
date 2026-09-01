@@ -26,21 +26,26 @@ test.describe('mobile clinic shell', () => {
     await expect(nav).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open menu' })).toBeVisible();
 
-    await nav.getByRole('button', { name: 'Schedule' }).click();
+    // Exact names throughout. Playwright matches an accessible name by
+    // SUBSTRING unless told otherwise, and the tab labels are not mutually
+    // exclusive under that rule: 'Notes' also matches 'Voice Notes', which is
+    // a strict-mode violation rather than a wrong click. The icons are
+    // aria-hidden, so each button's accessible name is exactly its label.
+    await nav.getByRole('button', { name: 'Schedule', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Daily Schedule' })).toBeVisible();
 
-    await nav.getByRole('button', { name: 'Voice Notes' }).click();
+    await nav.getByRole('button', { name: 'Voice Notes', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Voice-to-Note Generator' }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: /Start Recording/ })).toBeVisible();
 
-    await nav.getByRole('button', { name: 'Patients' }).click();
+    await nav.getByRole('button', { name: 'Patients', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Patient Database' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Add Patient' }).first()).toBeVisible();
 
-    await nav.getByRole('button', { name: 'Notes' }).click();
+    await nav.getByRole('button', { name: 'Notes', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Patient Notes' })).toBeVisible();
 
-    await nav.getByRole('button', { name: 'Dashboard' }).click();
+    await nav.getByRole('button', { name: 'Dashboard', exact: true }).click();
     await expect(page.getByText(`Welcome back, Dr. ${PHYSICIANS.alice.fullName}`)).toBeVisible();
   });
 
