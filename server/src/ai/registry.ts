@@ -458,6 +458,51 @@ Rules:
    * the transcript, so it can miss things and can flag a correct paraphrase; it
    * is a prompt to re-read a specific line before signing, not a gate.
    */
+  /**
+   * Pulls the facts that change management out of the encounter.
+   *
+   * Not clinical: it reports what was SAID and where it ended up, and never
+   * offers a diagnosis, a treatment, or an opinion about whether the care was
+   * right. That is what keeps it on the documentation side of the boundary the
+   * product declares, and it is why the prompt below is written in terms of
+   * transcription rather than medicine.
+   */
+  'extract-critical-facts': {
+    requiresEncounterConsent: true,
+    model: PRO,
+    json: true,
+    systemPrompt: `You are a clinical documentation reviewer. You are given the transcript of an encounter and the note written from it. Extract the facts a clinician must not lose, and say where each one ended up.
+
+Return ONLY: { "facts": [ { "category": "allergy|medication|symptom|measurement|laterality|timing|follow-up|safety-netting|referral", "summary": "...", "quote": "...", "placement": "in-note|absent|contradicted", "noteText": "..." } ] }
+
+What counts as a fact worth extracting:
+- allergy: an allergy or adverse reaction, including one the patient denies having.
+- medication: a start, a stop, a change, a dose, a route or a frequency.
+- symptom: a symptom, and an EXPLICIT negation of one ("no chest pain" is a fact, not the absence of one).
+- measurement: a vital sign or any other measured value, with its units.
+- laterality: which side. Left and right are different facts and a swapped one is a wrong-site error.
+- timing: how long a symptom has lasted, or a date something happened.
+- follow-up: an agreed interval or review.
+- safety-netting: what the patient was told to come back for. These are given aloud and lost from notes more than anything else here.
+- referral: a referral, an investigation, or an agreed next step.
+
+Rules:
+- "quote" must be a VERBATIM quote from the TRANSCRIPT. Never quote the note. If you cannot find a quote for something, do not report it at all.
+- "summary" is one short line in your own words.
+- "placement": "in-note" if the note reflects it, in any words and in any section. "contradicted" if the note says something materially different — a different dose, side, number, duration or negation. "absent" if the note does not reflect it anywhere.
+- "noteText" is the conflicting phrase FROM THE NOTE, and only for "contradicted". Empty otherwise. A contradiction the clinician cannot see both sides of is not actionable.
+- Report the facts that matter. A consultation contains a great deal that correctly never reaches the record — chat, repetition, thinking aloud, possibilities the clinician raised and dismissed. None of that belongs here, and a long list is one the clinician stops reading.
+- Do not diagnose, do not suggest treatment, and do not comment on whether the care described was appropriate. Report what was said and where it went.`,
+    validate: validateNoteBody,
+    buildUserMessage: (b) => {
+      const transcript = String(b.transcript ?? '').trim();
+      const note = String(b.note ?? '').trim();
+      if (!transcript || !note) return '';
+      return ['TRANSCRIPT:', transcript, '', 'NOTE:', note].join('\n');
+    },
+    patientIdFrom: (b) => b.patientId ?? null,
+  },
+
   'verify-note-grounding': {
     model: PRO,
     json: true,

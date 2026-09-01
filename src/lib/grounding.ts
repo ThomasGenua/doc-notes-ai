@@ -217,7 +217,7 @@ export function checkEvidence(claims: GroundedClaim[], sources: GroundingSources
  * false flag — which trains the clinician to ignore the panel, the one outcome
  * that makes this feature actively harmful.
  */
-function normalizeForMatch(value: string): string {
+export function normalizeForMatch(value: string): string {
   return value
     .toLowerCase()
     .replace(/[‘’“”]/g, "'")
