@@ -54,6 +54,7 @@ describe('the view readiness inventory', () => {
     expect([...PILOT_VIEWS].sort()).toEqual([
       'daily-schedule',
       'dashboard',
+      'day-closeout',
       'note-detail',
       'notes',
       'patient-detail',

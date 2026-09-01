@@ -35,6 +35,7 @@ const TwoFactorNudge = lazy(() => import("@/components/auth/TwoFactorNudge").the
 const DashboardView = lazy(() => import("@/components/medical/DashboardView").then(m => ({ default: m.DashboardView })));
 const ChatView = lazy(() => import("@/components/medical/ChatView").then(m => ({ default: m.ChatView })));
 const NotesListView = lazy(() => import("@/components/medical/NotesListView").then(m => ({ default: m.NotesListView })));
+const DayCloseoutView = lazy(() => import("@/components/medical/DayCloseoutView").then(m => ({ default: m.DayCloseoutView })));
 const NoteDetailView = lazy(() => import("@/components/medical/NoteDetailView").then(m => ({ default: m.NoteDetailView })));
 const PatientsListView = lazy(() => import("@/components/medical/PatientsListView").then(m => ({ default: m.PatientsListView })));
 const PatientDetailView = lazy(() => import("@/components/medical/PatientDetailView").then(m => ({ default: m.PatientDetailView })));
@@ -553,6 +554,31 @@ export default function Index() {
     setCurrentView("voice-notes");
   }, [patients]);
 
+  /**
+   * Starting an encounter from the end-of-day queue, which knows the
+   * appointment and patient by id rather than holding the loaded objects.
+   *
+   * A patient that is not in the loaded list has been archived since the
+   * appointment was booked. The queue cannot open a scribe session for them,
+   * so it hands the clinician the schedule, where the appointment is, instead
+   * of doing nothing.
+   */
+  const handleStartEncounterById = useCallback((appointmentId: string, patientId: string | null) => {
+    const patient = patientId ? patients.find((p) => p.id === patientId) : undefined;
+    if (!patient) {
+      setCurrentView("daily-schedule");
+      return;
+    }
+    setActiveEncounter({ appointmentId, patient });
+    setCurrentView("voice-notes");
+  }, [patients]);
+
+  const handleOpenNoteById = useCallback((noteId: string) => {
+    const note = notes.find((n) => n.id === noteId);
+    if (!note) return;
+    handleSelectNote(note);
+  }, [notes, handleSelectNote]);
+
   const handleNewTask = useCallback(() => {
     setSelectedTask(null);
     setIsNewTask(true);
@@ -699,6 +725,9 @@ export default function Index() {
           )}
           {currentView === "notes" && (
             <NotesListView notes={notes} onSelectNote={handleSelectNote} />
+          )}
+          {currentView === "day-closeout" && (
+            <DayCloseoutView onOpenNote={handleOpenNoteById} onStartEncounter={handleStartEncounterById} />
           )}
           {currentView === "note-detail" && (
             <NoteDetailView note={selectedNote} onBack={handleBackFromNote} onSave={handleSaveNote} onDelete={handleDeleteNote} isNew={isNewNote} onNavigate={setCurrentView} />

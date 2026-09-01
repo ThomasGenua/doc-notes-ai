@@ -82,6 +82,44 @@ test.describe('daily schedule', () => {
     await expect(page.getByText('Checked In').first()).toBeVisible();
   });
 
+  test('the end-of-day queue lists a visit that was seen but never documented', async ({
+    alicePage: page,
+  }) => {
+    test.setTimeout(60_000);
+    const patient = uniquePatient('Closeout');
+    const displayName = `${patient.first} ${patient.last}`;
+
+    await openApp(page);
+    await createPatient(page, patient);
+
+    await page.getByRole('button', { name: 'Daily Schedule' }).first().click();
+    await expect(page.getByRole('heading', { name: 'Daily Schedule' })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'New Appointment' }).click();
+    await selectOption(page, 'Choose a patient...', listName(patient));
+    await selectBookTime(page, '3:00 PM');
+    await bookEvenIfOverlap(page);
+    await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
+
+    // The patient was seen. Nothing was written.
+    await page
+      .locator('div')
+      .filter({ hasText: displayName })
+      .getByRole('button', { name: 'Check In' })
+      .first()
+      .click();
+    await page.getByRole('button', { name: 'Confirm Check-In' }).click();
+    await expect(page.getByText('Checked In').first()).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('button', { name: 'End of Day' }).first().click();
+    await expect(page.getByRole('heading', { name: 'End of day' })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('No note yet').first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
+
+    // The row is the way back to the work, not a dead end.
+    await page.getByText(displayName).first().click();
+    await expect(page.getByRole('heading', { name: 'Voice-to-Note Generator' })).toBeVisible({ timeout: 15_000 });
+  });
+
   test("does not show one clinician another clinician's appointment", async ({
     alicePage,
     bobPage,

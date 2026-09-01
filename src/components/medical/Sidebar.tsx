@@ -41,6 +41,7 @@ import {
   ChevronRight,
   Star,
   Brain,
+  ListChecks,
   Monitor,
   Package,
   PenTool,
@@ -125,6 +126,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     // gone; ids are unique across both lists.)
     { id: "voice-notes" as ViewType, label: "Voice Notes", icon: Mic },
     { id: "notes" as ViewType, label: "Patient Notes", icon: FileText },
+    { id: "day-closeout" as ViewType, label: "End of Day", icon: ListChecks },
     { id: "patients" as ViewType, label: "Patients", icon: Users },
     { id: "care-gaps" as ViewType, label: "Care Gaps", icon: AlertTriangle },
     { id: "prescriptions" as ViewType, label: "Prescriptions", icon: Pill },
