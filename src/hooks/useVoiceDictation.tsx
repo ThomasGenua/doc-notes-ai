@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
+import { FLUSH_SECONDS, pendingSeconds, shouldFlush } from '@/lib/recordingRecovery';
 import { transcribeAudio } from '@/lib/api/client';
 import {
   BYTES_PER_SECOND,
@@ -151,6 +152,18 @@ export interface VoiceDictationOptions {
    * feeds them to the pilot metrics, a future caller might not — so the
    * vocabulary here is the hook's own, not the metrics schema's.
    */
+  /**
+   * Writes captured audio somewhere durable while the encounter is still
+   * running, and reports whether it landed.
+   *
+   * Called with only the samples captured since the last successful call, so a
+   * flush uploads one segment rather than the whole recording again. Returning
+   * false leaves those samples pending, and the next flush carries them —
+   * losing a segment to a transient upload failure would be the one loss this
+   * exists to prevent.
+   */
+  onFlushSegment?: (chunks: Int16Array[], durationSeconds: number) => Promise<boolean>;
+
   onLifecycle?: (
     event:
       | 'recording_started'
@@ -163,6 +176,7 @@ export interface VoiceDictationOptions {
 
 export function useVoiceDictation({
   retainAudio = false,
+  onFlushSegment,
   patientId = null,
   authoritative = 'server',
   language = null,
@@ -227,6 +241,11 @@ export function useVoiceDictation({
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const pcmRef = useRef<Int16Array[]>([]);
   const captureFailedRef = useRef(false);
+  /** How many captured chunks have already been written durably. */
+  const flushedRef = useRef(0);
+  /** Guards against a second flush starting while one is still uploading. */
+  const flushingRef = useRef(false);
+  const [flushFailed, setFlushFailed] = useState(false);
   // isListening only becomes true once recognition reports it, which is after
   // the microphone prompt resolves. Without this, a second click during that
   // window opens a second capture graph and orphans the first stream.
@@ -351,6 +370,8 @@ export function useVoiceDictation({
       const node = ctx.createScriptProcessor(4096, 1, 1);
       nodeRef.current = node;
       pcmRef.current = [];
+      flushedRef.current = 0;
+      setFlushFailed(false);
       const inputRate = ctx.sampleRate;
       node.onaudioprocess = (e) => {
         // Copied because the event's buffer is reused between callbacks.
@@ -399,6 +420,45 @@ export function useVoiceDictation({
     failedChunksRef.current = null;
     setCanRetry(false);
   }, []);
+
+  /**
+   * Writes whatever has been captured since the last successful write.
+   *
+   * Samples stay in `pcmRef` either way — that is what transcription reads at
+   * the end. `flushedRef` only marks how much of it is also durable, so a
+   * failed upload costs nothing but a retry on the next tick.
+   */
+  const flushPending = useCallback(async (stopping = false) => {
+    if (!onFlushSegment || flushingRef.current) return;
+    const pending = pcmRef.current.slice(flushedRef.current);
+    if (!shouldFlush(pending, stopping)) return;
+
+    flushingRef.current = true;
+    const upTo = pcmRef.current.length;
+    try {
+      const ok = await onFlushSegment(pending, pendingSeconds(pending));
+      if (ok) {
+        flushedRef.current = upTo;
+        setFlushFailed(false);
+      } else {
+        setFlushFailed(true);
+      }
+    } finally {
+      flushingRef.current = false;
+    }
+  }, [onFlushSegment]);
+
+  /**
+   * The flush loop, alive only while recording.
+   *
+   * An interval rather than a check inside `onaudioprocess`: that callback runs
+   * on every audio buffer and must not wait on the network.
+   */
+  useEffect(() => {
+    if (!isListening || !onFlushSegment) return;
+    const timer = setInterval(() => { void flushPending(); }, FLUSH_SECONDS * 1000);
+    return () => clearInterval(timer);
+  }, [flushPending, isListening, onFlushSegment]);
 
   /**
    * Sends captured audio for transcription, in segments when the recording is
@@ -557,6 +617,9 @@ export function useVoiceDictation({
         previewOnlyRef.current = false;
       }
 
+      // The tail before anything else. Without it the closing minute of every
+      // encounter — often the plan — is the one stretch that was never durable.
+      void flushPending(true);
       const chunks = pcmRef.current;
       const recording = finishCapture();
       if (recording && retainAudio) setAudio(recording);
@@ -689,6 +752,14 @@ export function useVoiceDictation({
     discardFailedRecording: discardRetry,
     /** Roughly how many minutes of audio can still be retained, for UI hints. */
     maxRetainedMinutes: Math.floor(MAX_RETAINED_BYTES / BYTES_PER_SECOND / 60),
+    /**
+     * The last attempt to write audio durably did not land.
+     *
+     * Surfaced rather than retried in silence: the recording continues either
+     * way, but a clinician relying on it surviving a crash should be told that
+     * it currently would not.
+     */
+    flushFailed,
     startListening,
     stopListening,
     toggleListening,

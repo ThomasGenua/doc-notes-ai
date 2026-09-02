@@ -111,6 +111,15 @@ const POLICIES: Record<string, TablePolicy> = {
     insert: ownedByPhysician,
     update: ownedByPhysician,
   },
+  // Open recordings and where their audio segments live. Pointers and
+  // counters only; the audio itself is in object storage. No delete: a
+  // recording is claimed or discarded by status, so the pilot can tell a
+  // rescued encounter from an abandoned one.
+  encounter_recordings: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+  },
   emr_handoff_events: {
     select: ownedByPhysician,
     insert: ownedByPhysician,

@@ -76,7 +76,19 @@ export async function runEncounterAudioPurge(
     });
 
     if (physicians.length === 0) {
-      return { purged: 0, failed: 0, physicians: 0, dryRun, errors: [], note: 'No retention periods configured.' };
+      // Abandoned recordings are still purged. They are not governed by anyone's
+      // retention setting — nobody chose to keep them, they are encounters that
+      // were recorded and then left — so returning here would make an unrelated
+      // opt-in the thing standing between unreachable audio and its deletion.
+      const orphans = await purgeAbandonedRecordings(dryRun);
+      return {
+        purged: orphans.purged,
+        failed: orphans.failed,
+        physicians: 0,
+        dryRun,
+        errors: orphans.errors.slice(0, 20),
+        note: 'No retention periods configured; abandoned recordings still purged.',
+      };
     }
 
     for (const physician of physicians) {
@@ -132,6 +144,11 @@ export async function runEncounterAudioPurge(
     // the recording is the working material that produced it, and the point of
     // a retention period is that the working material can go once the note is
     // settled.
+    const abandoned = await purgeAbandonedRecordings(dryRun);
+    purged += abandoned.purged;
+    failed += abandoned.failed;
+    errors.push(...abandoned.errors);
+
     return {
       purged,
       failed,
@@ -141,6 +158,78 @@ export async function runEncounterAudioPurge(
       errors: errors.slice(0, 20),
     };
   }
+}
+
+/**
+ * How long an unclaimed recording is kept.
+ *
+ * The scribe stops offering a recording for recovery after 36 hours, so past
+ * that point the audio cannot be reached through the product at all. Keeping
+ * it would be consultation audio retained for no purpose and with no route to
+ * it — the definition of what a retention policy is meant to prevent. The
+ * margin over the recovery window is so that a slow or skipped run cannot
+ * delete a recording still being offered.
+ *
+ * Unlike a note's audio, this is not governed by
+ * profiles.encounter_audio_retention_days. That setting is a clinician's
+ * choice about how long to keep the working material behind a note they wrote.
+ * These were never turned into a note by anyone.
+ */
+const ABANDONED_RECORDING_HOURS = 48;
+
+/**
+ * Removes audio from recordings nobody came back for.
+ *
+ * Segments are uploaded while an encounter is still running so a crash cannot
+ * lose it. Recordings that are claimed or discarded have their audio deleted
+ * by the screen that closes them; these are the ones where nobody ever closed
+ * anything, so nothing else would collect them.
+ */
+async function purgeAbandonedRecordings(
+  dryRun: boolean,
+): Promise<{ purged: number; failed: number; errors: string[] }> {
+  let purged = 0;
+  let failed = 0;
+  const errors: string[] = [];
+
+  const abandoned = await withoutActor(async (tx) => {
+    const { rows } = await tx.query<{ id: string; segment_keys: string[] }>(
+      `SELECT id, segment_keys
+         FROM public.encounter_recordings
+        WHERE status = 'recording'
+          AND updated_at < now() - make_interval(hours => $1::int)
+        LIMIT ${MAX_PER_RUN}`,
+      [ABANDONED_RECORDING_HOURS],
+    );
+    return rows;
+  });
+
+  if (dryRun) return { purged: abandoned.length, failed: 0, errors: [] };
+
+  for (const recording of abandoned) {
+    try {
+      // Objects first, then the row — the same order and the same reason as
+      // above: a failure after the row is cleared leaks the audio with nothing
+      // left pointing at it.
+      for (const key of recording.segment_keys) {
+        await s3.send(new DeleteObjectCommand(clinicalObject(key)));
+      }
+      await withoutActor(async (tx) => {
+        await tx.query(
+          `UPDATE public.encounter_recordings
+              SET status = 'expired', segment_keys = '{}', updated_at = now()
+            WHERE id = $1`,
+          [recording.id],
+        );
+      });
+      purged += 1;
+    } catch (err) {
+      failed += 1;
+      errors.push(`recording ${recording.id}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  return { purged, failed, errors };
 }
 
 /** HTTP wrapper. The work is in runEncounterAudioPurge(). */

@@ -17,8 +17,11 @@ const invoke = vi.fn();
 // Every insert, tagged with its table: the attach writes patient_notes, and
 // the pilot metrics write pilot_metric_events through the same client.
 const inserted: Array<{ table: string; row: unknown }> = [];
+const updated: Array<{ table: string; row: unknown }> = [];
 /** Templates the component will find. Set per test. */
 let templateRows: unknown[] = [];
+/** Rows the recovery prompt will find. Set per test. */
+let recordingRows: unknown[] = [];
 /** How many times the template list was fetched, to catch a re-fetch loop. */
 let templateFetches = 0;
 vi.mock('@/integrations/supabase/client', () => ({
@@ -35,6 +38,15 @@ vi.mock('@/integrations/supabase/client', () => ({
           then: (resolve: (v: { error: null }) => void) => resolve({ error: null }),
         };
       },
+      /** Rows handed to .update(), so a test can assert a recording was closed. */
+      update: (row: unknown) => {
+        updated.push({ table, row });
+        const chain: Record<string, unknown> = {
+          then: (r: (v: { error: null }) => void) => r({ error: null }),
+        };
+        for (const method of ['eq', 'is', 'in']) chain[method] = () => chain;
+        return chain;
+      },
       // The component reads note_templates on mount to populate the template
       // picker. Returning no rows leaves the SOAP default selected, which is
       // what these tests assert against.
@@ -46,17 +58,35 @@ vi.mock('@/integrations/supabase/client', () => ({
         // rather than a mock that stopped matching the code.
         const result = async () => {
           if (table === 'note_templates') templateFetches++;
+          if (table === 'encounter_recordings') return { data: recordingRows, error: null };
           return { data: table === 'note_templates' ? templateRows : null, error: null };
         };
-        const chain = { is: result, then: (r: (v: unknown) => void) => result().then(r) };
-        return { eq: () => chain };
+        // Chainable without limit. The builder previously stopped after one
+        // .eq(), so the moment a query grew a second filter it returned
+        // undefined and the screen behaved as though the table were empty —
+        // which reads as a component bug rather than a mock that fell behind.
+        const chain: Record<string, unknown> = {
+          then: (r: (v: unknown) => void) => result().then(r),
+        };
+        for (const method of ['eq', 'is', 'in', 'gte', 'lt', 'not', 'order', 'limit']) {
+          chain[method] = () => chain;
+        }
+        return chain;
       },
     }),
-    storage: { from: () => ({ upload: async () => ({ data: { path: 'p' }, error: null }) }) },
+    storage: {
+      from: () => ({
+        upload: async () => ({ data: { path: 'seg-key' }, error: null }),
+        createSignedUrl: async () => ({ data: { signedUrl: 'https://signed.example/seg' }, error: null }),
+        remove: async () => ({ error: null }),
+      }),
+    },
   },
 }));
 
-vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'phys-1' } }) }));
+/** One object, not a fresh one per render: an unstable user re-runs effects. */
+const SESSION = { user: { id: 'phys-1' } };
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => SESSION }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 
 /** Drives the dictation hook by hand so the tests control the transcript. */
@@ -103,6 +133,7 @@ vi.mock('@/lib/api/client', () => ({
     error: null,
   }),
   recordPatientAiConsent: async () => ({ data: { id: 'consent-event' }, error: null }),
+  transcribeAudio: async () => ({ data: { text: 'recovered speech from the encounter' }, error: null }),
 }));
 
 const { VoiceNoteGenerator } = await import('./VoiceNoteGenerator');
@@ -149,7 +180,9 @@ beforeEach(() => {
   invoke.mockReset();
   resetDictation();
   inserted.length = 0;
+  updated.length = 0;
   templateRows = [];
+  recordingRows = [];
   templateFetches = 0;
   // Preferences persist across mounts by design, so one test's template
   // selection would otherwise be in force for every test after it.
@@ -724,4 +757,146 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     ).toBe(true);
   });
 
+});
+
+/**
+ * A recording that outlived its tab.
+ *
+ * Encounter audio lived in two useRefs until the note was attached, so a
+ * crash, a closed tab or a stray navigation lost it outright. It is the one
+ * artefact this product cannot reproduce: the draft can be rewritten from the
+ * transcript and the transcript regenerated from the audio, but the audio has
+ * no upstream, because the patient has gone home.
+ */
+describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
+  const patient = {
+    id: 'pat-ada',
+    firstName: 'Ada',
+    lastName: 'Okoye',
+    allergies: [] as string[],
+    medicalHistory: [] as string[],
+    currentMedications: [] as string[],
+    createdAt: new Date('2020-01-01'),
+    updatedAt: new Date('2020-01-01'),
+  };
+  const bound = {
+    patients: [patient],
+    patientContext: { id: patient.id, name: 'Ada Okoye' },
+    appointmentId: 'appt-ada',
+  };
+
+  const openRow = (over: Record<string, unknown> = {}) => ({
+    id: 'rec-1',
+    patient_id: 'pat-ada',
+    appointment_id: 'appt-ada',
+    segment_keys: ['k1', 'k2'],
+    duration_seconds: 240,
+    status: 'recording',
+    started_at: new Date(Date.now() - 30 * 60_000).toISOString(),
+    updated_at: new Date(Date.now() - 25 * 60_000).toISOString(),
+    ...over,
+  });
+
+  beforeEach(() => {
+    globalThis.fetch = vi.fn(async () => new Response('audio')) as unknown as typeof fetch;
+  });
+
+  it('offers an unfinished recording for this encounter', async () => {
+    recordingRows = [openRow()];
+    render(<VoiceNoteGenerator {...bound} />);
+    await waitFor(() => expect(screen.getByText(/unfinished recording is waiting/i)).toBeTruthy());
+    // The duration is there so a clinician can tell which encounter it was.
+    expect(screen.getByText(/about 4 minutes/)).toBeTruthy();
+  });
+
+  it('never offers a recording belonging to another patient', async () => {
+    // Taking it would drop one patient's words into another's transcript, and
+    // the note is filed where the session is bound.
+    recordingRows = [openRow({ patient_id: 'pat-someone-else' })];
+    render(<VoiceNoteGenerator {...bound} />);
+    await waitFor(() => expect(templateFetches).toBe(1));
+    expect(screen.queryByText(/unfinished recording is waiting/i)).toBeNull();
+  });
+
+  it('does not offer a recording that captured nothing', async () => {
+    recordingRows = [openRow({ segment_keys: [] })];
+    render(<VoiceNoteGenerator {...bound} />);
+    await waitFor(() => expect(templateFetches).toBe(1));
+    expect(screen.queryByText(/unfinished recording is waiting/i)).toBeNull();
+  });
+
+  it('puts the recovered speech in the transcript', async () => {
+    recordingRows = [openRow()];
+    render(<VoiceNoteGenerator {...bound} />);
+    await waitFor(() => expect(screen.getByText(/unfinished recording is waiting/i)).toBeTruthy());
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /recover it/i }));
+    });
+
+    await waitFor(() =>
+      expect((screen.getByPlaceholderText(/speak or type/i) as HTMLTextAreaElement).value)
+        .toContain('recovered speech from the encounter'),
+    );
+    // And it stops offering, so it cannot be recovered twice into one note.
+    expect(screen.queryByText(/unfinished recording is waiting/i)).toBeNull();
+  });
+
+  it('appends to what the clinician already wrote rather than replacing it', async () => {
+    recordingRows = [openRow()];
+    const { rerender } = render(<VoiceNoteGenerator {...bound} />);
+    await waitFor(() => expect(screen.getByText(/unfinished recording is waiting/i)).toBeTruthy());
+
+    await act(async () => {
+      fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
+        target: { value: 'typed by hand before recovering' },
+      });
+    });
+    rerender(<VoiceNoteGenerator {...bound} />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /recover it/i }));
+    });
+
+    await waitFor(() => {
+      const value = (screen.getByPlaceholderText(/speak or type/i) as HTMLTextAreaElement).value;
+      // Recovering one loss must not cause another.
+      expect(value).toContain('typed by hand before recovering');
+      expect(value).toContain('recovered speech from the encounter');
+    });
+  });
+
+  it('does not ask again about a recording the clinician discarded', async () => {
+    // Closing one is a write; the lookup that offers them is a read. Leaving
+    // the encounter and coming back re-runs that read, and it can still see
+    // the old status — putting the prompt back with a button that would file
+    // a discarded recording into the note being written.
+    recordingRows = [openRow()];
+    const other = { ...bound, patientContext: { id: 'pat-other', name: 'Ben Larsson' } };
+    const { rerender } = render(<VoiceNoteGenerator {...bound} />);
+    await waitFor(() => expect(screen.getByText(/unfinished recording is waiting/i)).toBeTruthy());
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /discard/i }));
+    });
+    await waitFor(() => expect(screen.queryByText(/unfinished recording is waiting/i)).toBeNull());
+
+    // Away and back. The row still reads as open — the mock is the stale
+    // database this is defending against.
+    await act(async () => { rerender(<VoiceNoteGenerator {...other} />); });
+    await act(async () => { rerender(<VoiceNoteGenerator {...bound} />); });
+
+    expect(screen.queryByText(/unfinished recording is waiting/i)).toBeNull();
+  });
+
+  it('stops offering once the clinician discards it', async () => {
+    recordingRows = [openRow()];
+    render(<VoiceNoteGenerator {...bound} />);
+    await waitFor(() => expect(screen.getByText(/unfinished recording is waiting/i)).toBeTruthy());
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /discard/i }));
+    });
+    await waitFor(() => expect(screen.queryByText(/unfinished recording is waiting/i)).toBeNull());
+  });
 });

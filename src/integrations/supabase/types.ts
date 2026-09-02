@@ -1489,6 +1489,64 @@ export type Database = {
           },
         ]
       }
+      encounter_recordings: {
+        Row: {
+          appointment_id: string | null
+          duration_seconds: number
+          id: string
+          patient_id: string | null
+          physician_id: string
+          segment_keys: string[]
+          started_at: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          appointment_id?: string | null
+          duration_seconds?: number
+          id?: string
+          patient_id?: string | null
+          physician_id: string
+          segment_keys?: string[]
+          started_at?: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          appointment_id?: string | null
+          duration_seconds?: number
+          id?: string
+          patient_id?: string | null
+          physician_id?: string
+          segment_keys?: string[]
+          started_at?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "encounter_recordings_appointment_id_fkey"
+            columns: ["appointment_id"]
+            isOneToOne: false
+            referencedRelation: "appointments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "encounter_recordings_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "encounter_recordings_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       era_batches: {
         Row: {
           claims_matched: number

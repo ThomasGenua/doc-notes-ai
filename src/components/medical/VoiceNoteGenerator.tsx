@@ -21,7 +21,17 @@ import type { ConsentKind } from "@/lib/aiConsent";
 import { NoteRefineDialog } from "./NoteRefineDialog";
 import { useScribePreferences } from "@/hooks/useScribePreferences";
 import { emitPilotMetric, newMetricSession, type PilotErrorCode } from "@/lib/pilotMetrics";
+import { formatClinicTime } from "@/lib/clinicTime";
 import { formatChartContext } from "@/lib/chartContext";
+import {
+  closeRecording,
+  fetchOpenRecordings,
+  flushSegment,
+  openRecording,
+  transcribeRecording,
+  type RecordingHandle,
+} from "@/lib/recordingStore";
+import { describeDuration, pickRecoverable, type OpenRecording } from "@/lib/recordingRecovery";
 import { extractSoapNote, formatDuration, normalizeTurns, turnsToJson, turnsToPrompt } from "@/lib/scribe";
 import {
   SOAP_SECTIONS, orderedSections, parseSections, sectionsToJson, splitByHeadings, textForRole,
@@ -110,6 +120,30 @@ export function VoiceNoteGenerator({
     (boundPatient ? `${boundPatient.firstName} ${boundPatient.lastName}` : null);
   /** True once the encounter is bound and cannot be pointed at someone else. */
   const patientIsFixed = Boolean(patientContext?.id);
+
+  /**
+   * The durable copy of what is being captured.
+   *
+   * Audio used to live only in two refs inside the dictation hook until the
+   * note was attached, so a closed tab, a crash or a stray navigation lost the
+   * encounter outright — and it is the one artefact that cannot be produced
+   * again, because the patient has gone home.
+   */
+  const [recording, setRecording] = useState<RecordingHandle | null>(null);
+  const recordingRef = useRef<RecordingHandle | null>(null);
+  recordingRef.current = recording;
+  /** A recording from a previous session that was never closed. */
+  const [recoverable, setRecoverable] = useState<OpenRecording | null>(null);
+  /**
+   * Recordings this session has already dealt with.
+   *
+   * Closing one is a write, and the lookup that offers them is a read. Between
+   * the two, a refetch can still see the old status and put the prompt back —
+   * asking a clinician a second time about a recording they just discarded,
+   * with a button that would file it into the note they are writing.
+   */
+  const settledRecordingsRef = useRef<Set<string>>(new Set());
+  const [recovering, setRecovering] = useState(false);
   const [turns, setTurns] = useState<TranscriptTurn[]>([]);
   const [isDiarizing, setIsDiarizing] = useState(false);
   /** True while the visible note came from a mid-encounter draft rather than a final pass. */
@@ -189,6 +223,47 @@ export function VoiceNoteGenerator({
     void reloadTemplates();
   }, [reloadTemplates]);
 
+  /**
+   * Writes one segment of the encounter somewhere it will survive this tab.
+   *
+   * The recording row is opened on the first segment rather than when the
+   * microphone does, so a tap of Record that captures nothing leaves no row
+   * behind to prompt about later.
+   */
+  const handleFlushSegment = useCallback(
+    async (chunks: Int16Array[], durationSeconds: number): Promise<boolean> => {
+      if (!user || !encounterPatientId) return false;
+      let handle = recordingRef.current;
+      if (!handle) {
+        const opened = await openRecording({
+          physicianId: user.id,
+          patientId: encounterPatientId,
+          appointmentId: appointmentId ?? null,
+        });
+        if (opened.error || !opened.data) return false;
+        handle = opened.data;
+        recordingRef.current = handle;
+        setRecording(handle);
+      }
+      const flushed = await flushSegment({
+        recordingId: handle.id,
+        chunks,
+        priorKeys: handle.segmentKeys,
+        durationSeconds: handle.durationSeconds + durationSeconds,
+      });
+      if (flushed.error || !flushed.data) return false;
+      const next: RecordingHandle = {
+        id: handle.id,
+        segmentKeys: flushed.data.keys,
+        durationSeconds: handle.durationSeconds + durationSeconds,
+      };
+      recordingRef.current = next;
+      setRecording(next);
+      return true;
+    },
+    [appointmentId, encounterPatientId, user],
+  );
+
   const {
     isListening,
     transcript: liveTranscript,
@@ -203,6 +278,7 @@ export function VoiceNoteGenerator({
     canRetryTranscription,
     retryTranscription,
     maxRetainedMinutes,
+    flushFailed,
     error: dictationError,
     toggleListening,
     clearTranscript,
@@ -210,6 +286,7 @@ export function VoiceNoteGenerator({
   } = useVoiceDictation({
     retainAudio: true,
     patientId: encounterPatientId,
+    onFlushSegment: handleFlushSegment,
     language: preferences.encounterLanguage,
     aiConsent: aiConsented,
     onLifecycle: (event, reason) => {
@@ -277,6 +354,80 @@ export function VoiceNoteGenerator({
     return { path: data?.path ?? path, seconds: Math.round(audio.durationSeconds) };
   }, [audio, user]);
 
+  /**
+   * Looks for an encounter that was being recorded when something ended the
+   * session. Read-only: nothing is transcribed or discarded until the
+   * clinician says which.
+   */
+  useEffect(() => {
+    if (!user || !encounterPatientId) return;
+    let cancelled = false;
+    void (async () => {
+      const { data, error } = await fetchOpenRecordings(user.id);
+      if (cancelled || error || !data) return;
+      const next = pickRecoverable(data, encounterPatientId);
+      setRecoverable(next && settledRecordingsRef.current.has(next.id) ? null : next);
+    })();
+    return () => { cancelled = true; };
+  }, [encounterPatientId, user]);
+
+  const handleRecover = async () => {
+    if (!recoverable) return;
+    setRecovering(true);
+    const { data, error } = await transcribeRecording({
+      segmentKeys: recoverable.segment_keys,
+      patientId: encounterPatientId,
+      language: preferences.encounterLanguage,
+    });
+    setRecovering(false);
+    if (error || data === null) {
+      toast({
+        title: "Could not recover the recording",
+        description: `${error?.message ?? "The audio could not be read."} The recording has been kept.`,
+        variant: "destructive",
+      });
+      return;
+    }
+    // Appended, never replacing: whatever is already in the box was typed or
+    // dictated by the clinician, and overwriting it would trade one loss for
+    // another.
+    setTranscript((prev) => (prev.trim() ? `${prev.trim()}\n\n${data}` : data));
+    const closed = await closeRecording({
+      recordingId: recoverable.id,
+      status: 'claimed',
+      segmentKeys: recoverable.segment_keys,
+    });
+    if (closed.error) {
+      toast({
+        title: "Recovered, but the recording could not be closed",
+        description: "The transcript is here. The audio was not removed from storage.",
+        variant: "destructive",
+      });
+    }
+    settledRecordingsRef.current.add(recoverable.id);
+    setRecoverable(null);
+    toast({ title: "Recording recovered", description: "The transcript is in the box below." });
+  };
+
+  const handleDiscardRecoverable = async () => {
+    if (!recoverable) return;
+    const { error } = await closeRecording({
+      recordingId: recoverable.id,
+      status: 'discarded',
+      segmentKeys: recoverable.segment_keys,
+    });
+    if (error) {
+      toast({
+        title: "Could not discard the recording",
+        description: error.message,
+        variant: "destructive",
+      });
+      return;
+    }
+    settledRecordingsRef.current.add(recoverable.id);
+    setRecoverable(null);
+  };
+
   const handleAttach = async () => {
     if (!user || !generatedNote) return;
     const patientId = encounterPatientId;
@@ -306,6 +457,24 @@ export function VoiceNoteGenerator({
         : "";
 
       const uploaded = await uploadAudio();
+
+      // The note now carries the audio, and the retention purge follows it
+      // from there. Leaving the recording open would prompt to recover an
+      // encounter that has already been documented.
+      const open = recordingRef.current;
+      if (open) {
+        const closed = await closeRecording({
+          recordingId: open.id,
+          status: 'claimed',
+          segmentKeys: open.segmentKeys,
+        });
+        if (closed.error) {
+          console.error('could not close the encounter recording', closed.error.message);
+        } else {
+          recordingRef.current = null;
+          setRecording(null);
+        }
+      }
 
       const { data, error } = await supabase.from("patient_notes").insert({
         physician_id: user.id,
@@ -503,6 +672,11 @@ export function VoiceNoteGenerator({
   }, [
     aiConsented, ambientMode, onNoteGenerated, patientContext, toast, transcript, turns,
     activeSections, activeTemplate, preferences.noteLanguage,
+    // The patient and the clinician: the coding call is made for one and the
+    // pilot metric is attributed to the other. Frozen from the first render,
+    // both are whatever they were before the encounter was bound — which is
+    // nobody.
+    encounterPatientId, user?.id,
   ]);
 
   /**
@@ -602,6 +776,41 @@ export function VoiceNoteGenerator({
               <span className="font-medium">Encounter:</span> {patientContext.name}
               {patientContext.age && ` (${patientContext.age}y)`}
               {appointmentId && " · started from the daily schedule"}
+            </div>
+          )}
+
+          {recoverable && (
+            <div className="rounded-lg border border-warning/50 bg-warning/10 p-3 space-y-2">
+              <p className="text-sm font-medium text-foreground">
+                An unfinished recording is waiting
+              </p>
+              <p className="text-sm text-muted-foreground">
+                Started {formatClinicTime(new Date(recoverable.started_at), "MMM d 'at' h:mm a")},
+                {' '}{describeDuration(recoverable.duration_seconds)} of audio. It was never
+                turned into a note.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={() => void handleRecover()} disabled={recovering}>
+                  {recovering ? 'Transcribing…' : 'Recover it'}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void handleDiscardRecoverable()}
+                  disabled={recovering}
+                >
+                  Discard
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {flushFailed && isListening && (
+            <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-3">
+              <p className="text-sm text-foreground">
+                This recording is not being saved. It is still being captured, but if this tab
+                closes now the audio will be lost.
+              </p>
             </div>
           )}
 
