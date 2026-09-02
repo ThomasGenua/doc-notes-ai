@@ -120,6 +120,15 @@ const POLICIES: Record<string, TablePolicy> = {
     insert: ownedByPhysician,
     update: ownedByPhysician,
   },
+  // Unsaved edits to a note, one row per note. Deleted when the note is saved
+  // or the draft discarded, so delete is granted here where most clinical
+  // tables refuse it: a draft is working material, not a record.
+  note_drafts: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
   emr_handoff_events: {
     select: ownedByPhysician,
     insert: ownedByPhysician,

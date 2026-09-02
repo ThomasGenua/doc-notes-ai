@@ -2626,6 +2626,51 @@ export type Database = {
           },
         ]
       }
+      note_drafts: {
+        Row: {
+          base_version: number | null
+          chief_complaint: string | null
+          note_id: string
+          notes: string | null
+          physician_id: string
+          transcript: string | null
+          updated_at: string
+        }
+        Insert: {
+          base_version?: number | null
+          chief_complaint?: string | null
+          note_id: string
+          notes?: string | null
+          physician_id: string
+          transcript?: string | null
+          updated_at?: string
+        }
+        Update: {
+          base_version?: number | null
+          chief_complaint?: string | null
+          note_id?: string
+          notes?: string | null
+          physician_id?: string
+          transcript?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "note_drafts_note_id_fkey"
+            columns: ["note_id"]
+            isOneToOne: true
+            referencedRelation: "patient_notes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "note_drafts_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       note_revisions: {
         Row: {
           action: string
