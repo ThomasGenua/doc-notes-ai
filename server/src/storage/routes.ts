@@ -4,12 +4,18 @@ import { randomUUID } from 'node:crypto';
 import { S3Client, DeleteObjectCommand, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { withActor } from '../db.js';
-import { clinicalObject } from './config.js';
+import { clinicalEndpoint, clinicalObject } from './config.js';
 
 const REGION = process.env.AWS_REGION ?? 'ca-central-1';
 const URL_TTL_SECONDS = 300;
 
-const s3 = new S3Client({ region: REGION });
+// `endpoint` is unset in production, where this is AWS. Path-style addressing
+// travels with it: S3 puts the bucket in the hostname, and a single-host test
+// server cannot answer for `patient-documents.localhost`.
+const endpoint = clinicalEndpoint();
+const s3 = new S3Client(
+  endpoint ? { region: REGION, endpoint, forcePathStyle: true } : { region: REGION },
+);
 
 /**
  * Replaces Supabase Storage. Objects are never proxied through this server —
