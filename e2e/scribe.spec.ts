@@ -245,6 +245,66 @@ test.describe('the scribe workflow', () => {
     await expect(page.getByText(/without its sections/i).first()).toBeVisible({ timeout: 30_000 });
   });
 
+  test('a recorded encounter is stored with its audio and plays back', async ({
+    alicePage: page,
+  }) => {
+    test.setTimeout(120_000);
+    const patient = { first: 'Scribe', last: `Audio-${caseMarker()}` };
+
+    await openApp(page);
+    await createPatient(page, patient);
+    await openScribe(page, patient);
+
+    await page.getByRole('button', { name: 'Start Recording' }).click();
+    await expect(page.getByRole('button', { name: 'Stop Recording' })).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.getByText('Recording...')).toBeVisible();
+    await page.waitForTimeout(3_000);
+    await page.getByRole('button', { name: 'Stop Recording' }).click();
+
+    await expect(page.locator('#transcript')).toHaveValue(/stub transcription/i, {
+      timeout: 45_000,
+    });
+
+    await page.getByRole('button', { name: /Generate .* Note/ }).click();
+    await expect(page.getByRole('button', { name: 'Attach to encounter' })).toBeEnabled({
+      timeout: 45_000,
+    });
+    await page.getByRole('button', { name: 'Attach to encounter' }).click();
+    await expect(page.getByRole('button', { name: 'Attached' })).toBeVisible({ timeout: 30_000 });
+
+    // The note carries the recording, and the recording comes back. Until the
+    // end-to-end job had a bucket, uploadAudio() signed a PUT at AWS, got a
+    // 301, and returned null — so the note was stored without its audio and
+    // nothing said so. No spec had ever recorded *and* attached, which is why
+    // that went unseen.
+    // Reload before looking for it. The scribe inserts the note itself rather
+    // than through Index's save path, so the note list it holds is stale until
+    // the page is loaded again — the same reason the spec above reloads.
+    await page.reload();
+    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+
+    // The note list shows the chart's display name, which is "First Last" —
+    // not `listName`, which is the "Last, First" the patient picker uses.
+    const displayName = `${patient.first} ${patient.last}`;
+    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await page.getByRole('button').filter({ hasText: displayName }).first().click();
+    await expect(page.getByText('Encounter recording')).toBeVisible({ timeout: 20_000 });
+
+    const player = page.locator('audio');
+    await expect(player).toHaveCount(1, { timeout: 20_000 });
+    // readyState >= 1 is HAVE_METADATA: the browser fetched the object from
+    // storage and parsed it. Not 4, which would additionally require the whole
+    // clip to buffer — a stricter claim than "the audio came back", and one
+    // that would make this test depend on how eagerly Chromium buffers.
+    await expect
+      .poll(async () => player.evaluate((el: HTMLAudioElement) => el.readyState), {
+        timeout: 30_000,
+      })
+      .toBeGreaterThanOrEqual(1);
+  });
+
   test('a recording is captured and transcribed into the transcript box', async ({
     alicePage: page,
   }) => {

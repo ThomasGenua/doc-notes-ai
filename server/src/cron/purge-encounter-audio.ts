@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express';
 import { S3Client, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { withoutActor } from '../db.js';
-import { clinicalObject } from '../storage/config.js';
+import { clinicalEndpoint, clinicalObject } from '../storage/config.js';
 
 /**
  * Deletes encounter recordings past their physician's retention period.
@@ -23,7 +23,13 @@ import { clinicalObject } from '../storage/config.js';
  */
 
 const REGION = process.env.AWS_REGION ?? 'ca-central-1';
-const s3 = new S3Client({ region: REGION });
+// `endpoint` is unset in production, where this is AWS. Path-style addressing
+// travels with it: S3 puts the bucket in the hostname, and a single-host test
+// server cannot answer for `patient-documents.localhost`.
+const endpoint = clinicalEndpoint();
+const s3 = new S3Client(
+  endpoint ? { region: REGION, endpoint, forcePathStyle: true } : { region: REGION },
+);
 
 /** Bounded so one run cannot hold a connection open against a large backlog. */
 const MAX_PER_RUN = 500;

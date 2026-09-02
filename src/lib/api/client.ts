@@ -1000,20 +1000,27 @@ export const api = {
         ) {
           const contentType = options?.contentType ?? file.type;
 
-          const signed = await request<{ url: string; key: string }>('/storage/upload-url', {
+          const signed = await request<{
+            url: string;
+            key: string;
+            headers?: Record<string, string>;
+          }>('/storage/upload-url', {
             method: 'POST',
             body: JSON.stringify({ fileName: path, contentType }),
           });
           if (signed.error || !signed.data) return { data: null, error: signed.error };
 
-          // The Content-Type has to be sent explicitly and has to be the same
-          // string the URL was signed with: S3 includes the signed ContentType
-          // in the signature, so letting the browser infer a different one from
-          // the Blob would fail the PUT with SignatureDoesNotMatch.
+          // Whatever the signer says it signed, sent back verbatim. Every
+          // signed header has to be present or the PUT is
+          // SignatureDoesNotMatch, and this used to send Content-Type and
+          // nothing else — so `x-amz-server-side-encryption`, which the route
+          // has always signed, was never sent and every clinical upload was
+          // refused. No test had ever put an object through this route, so the
+          // note simply saved without its audio and said nothing.
           const put = await fetch(signed.data.url, {
             method: 'PUT',
             body: file,
-            headers: { 'Content-Type': contentType },
+            headers: signed.data.headers ?? { 'Content-Type': contentType },
           });
           if (!put.ok) {
             return { data: null, error: { message: 'Upload failed', status: put.status } };
