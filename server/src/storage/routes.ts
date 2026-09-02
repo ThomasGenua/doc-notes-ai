@@ -62,17 +62,37 @@ export function storageRoutes(app: Express): void {
     // sequences, unicode confusables and, in this domain, patient names.
     const key = `${request.actor.userId}/${randomUUID()}${extensionOf(fileName)}`;
 
+    // Encryption at rest for clinical objects, asked for at sign time. It is
+    // named here rather than inline because the browser has to send it back:
+    // SigV4 hoists most x-amz-* values into the query string but not this one,
+    // so it lands in SignedHeaders and a PUT without it is
+    // SignatureDoesNotMatch.
+    const encryption = 'AES256';
+
     const url = await getSignedUrl(
       s3,
       new PutObjectCommand({
         ...clinicalObject(key),
         ContentType: contentType,
-        ServerSideEncryption: 'AES256',
+        ServerSideEncryption: encryption,
       }),
       { expiresIn: URL_TTL_SECONDS },
     );
 
-    return void response.json({ url, key, expiresIn: URL_TTL_SECONDS });
+    // The headers the client must send, returned rather than left for it to
+    // guess. It guessed wrong: it sent Content-Type alone, every clinical
+    // upload was refused, and nothing noticed because no test had ever put an
+    // object through this route. Deriving them here means a future change to
+    // what is signed cannot silently diverge from what is sent.
+    return void response.json({
+      url,
+      key,
+      expiresIn: URL_TTL_SECONDS,
+      headers: {
+        'Content-Type': contentType,
+        'x-amz-server-side-encryption': encryption,
+      },
+    });
   });
 
   router.post('/storage/download-url', authenticate, async (request, response) => {
