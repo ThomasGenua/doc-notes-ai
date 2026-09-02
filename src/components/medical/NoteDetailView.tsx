@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare, Users, AudioLines, Sparkles } from "lucide-react";
 import { SoapDiffDialog } from "./SoapDiffDialog";
 import { NoteRefineDialog } from "./NoteRefineDialog";
@@ -11,6 +11,17 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  AUTOSAVE_DELAY_MS,
+  describeSaveState,
+  draftIsStale,
+  draftsDiffer,
+  isDraftWorthRestoring,
+  shouldAutosave,
+  type SaveState,
+  type StoredDraft,
+} from "@/lib/noteDraft";
+import { deleteDraft, fetchDraft, saveDraft } from "@/lib/noteDraftStore";
 import { NoteStatus, Patient, PatientNote, NoteTemplate, ViewType } from "@/types/medical";
 import { MedReconciliationBanner } from "./MedReconciliationBanner";
 import { useToast } from "@/hooks/use-toast";
@@ -47,7 +58,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
-import { formatDocumentCalendarDate, formatDocumentDate } from "@/lib/clinicTime";
+import { formatClinicTime, formatDocumentCalendarDate, formatDocumentDate } from "@/lib/clinicTime";
 import {
   Collapsible,
   CollapsibleContent,
@@ -168,6 +179,19 @@ export function NoteDetailView({
    * patient binding closes on the other side of the workflow.
    */
   const [chartPatientId, setChartPatientId] = useState(note?.patientId ?? "");
+
+  /**
+   * Unsaved edits, kept out of the note itself.
+   *
+   * Nothing saved until the clinician pressed Save, so a tab that died during
+   * review took every edit with it — and review is where a scribe-drafted note
+   * becomes correct, so it is the work worth the most. It does not autosave
+   * into `patient_notes` because every update there snapshots a revision.
+   */
+  const [saveState, setSaveState] = useState<SaveState>('clean');
+  const [pendingDraft, setPendingDraft] = useState<StoredDraft | null>(null);
+  /** The text last written durably, so 'dirty' means something specific. */
+  const savedTextRef = useRef<{ chiefComplaint: string; notes: string; transcript: string } | null>(null);
   const [formData, setFormData] = useState({
     patientName: "",
     chiefComplaint: "",
@@ -509,10 +533,16 @@ export function NoteDetailView({
         rejectionReason: note.rejectionReason || "",
       });
       setChartPatientId(note.patientId ?? "");
+      savedTextRef.current = {
+        chiefComplaint: note.chiefComplaint,
+        notes: note.notes,
+        transcript: note.transcript || "",
+      };
       setTurns(note.transcriptTurns ?? []);
       setShowTurns((note.transcriptTurns?.length ?? 0) > 0);
     } else {
       setChartPatientId("");
+      savedTextRef.current = null;
       setFormData({
         patientName: "",
         chiefComplaint: "",
@@ -530,6 +560,8 @@ export function NoteDetailView({
     setAddendumBody("");
     setAddendumReason("");
     setCosignerId("");
+    setSaveState('clean');
+    setPendingDraft(null);
   }, [note]);
 
   useEffect(() => {
@@ -776,6 +808,102 @@ export function NoteDetailView({
   };
 
 
+  /**
+   * Looks for edits left behind by a session that ended before a save.
+   *
+   * Read-only. Nothing is restored or deleted until the clinician says which,
+   * because the alternative is a screen that silently replaces what is in the
+   * record with text nobody has looked at.
+   */
+  useEffect(() => {
+    if (!note?.id || isNew || isLocked) return;
+    let cancelled = false;
+    void (async () => {
+      const { data } = await fetchDraft(note.id);
+      if (cancelled || !data) return;
+      const current = {
+        chiefComplaint: note.chiefComplaint,
+        notes: note.notes,
+        transcript: note.transcript || '',
+      };
+      if (isDraftWorthRestoring(data, current)) setPendingDraft(data);
+      else void deleteDraft(note.id);
+    })();
+    return () => { cancelled = true; };
+  }, [isLocked, isNew, note]);
+
+  /**
+   * Writes the draft a few seconds after typing stops.
+   *
+   * The timer is reset by every change, so a clinician typing continuously
+   * produces one write when they pause rather than one per word.
+   */
+  useEffect(() => {
+    const noteId = note?.id ?? null;
+    const fields = {
+      chiefComplaint: formData.chiefComplaint,
+      notes: formData.notes,
+      transcript: formData.transcript,
+    };
+    const saved = savedTextRef.current;
+    const dirty = saved ? draftsDiffer(saved, fields) : false;
+
+    if (!shouldAutosave({ noteId, locked: isLocked, isNew, saving: saveState === 'saving', dirty })) {
+      return;
+    }
+    setSaveState('unsaved');
+    const timer = setTimeout(() => {
+      void (async () => {
+        if (!user || !noteId) return;
+        setSaveState('saving');
+        const { error } = await saveDraft({
+          noteId,
+          physicianId: user.id,
+          baseVersion: note?.version ?? null,
+          fields,
+        });
+        if (error) {
+          setSaveState('failed');
+          return;
+        }
+        savedTextRef.current = fields;
+        setSaveState('saved');
+      })();
+    }, AUTOSAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [formData.chiefComplaint, formData.notes, formData.transcript, isLocked, isNew, note, saveState, user]);
+
+  const handleRestoreDraft = () => {
+    if (!pendingDraft) return;
+    setFormData((prev) => ({
+      ...prev,
+      chiefComplaint: pendingDraft.chiefComplaint,
+      notes: pendingDraft.notes,
+      transcript: pendingDraft.transcript,
+    }));
+    savedTextRef.current = {
+      chiefComplaint: pendingDraft.chiefComplaint,
+      notes: pendingDraft.notes,
+      transcript: pendingDraft.transcript,
+    };
+    setPendingDraft(null);
+    setSaveState('clean');
+  };
+
+  const handleDiscardDraft = async () => {
+    if (!pendingDraft) return;
+    const { error } = await deleteDraft(pendingDraft.noteId);
+    if (error) {
+      toast({
+        title: 'Could not discard the draft',
+        description: error.message,
+        variant: 'destructive',
+      });
+      return;
+    }
+    setPendingDraft(null);
+  };
+
   const handleSave = async () => {
     if (isLocked) return;
     if (!notePatientId) {
@@ -799,6 +927,19 @@ export function NoteDetailView({
     const savedNote = buildSaveNote();
     const ok = await onSave(savedNote);
     if (ok === false) return;
+    // In the record now, so it is no longer unsaved work. Left behind, the
+    // draft would be offered back on the next visit as though the save had not
+    // happened.
+    if (note?.id) {
+      const { error } = await deleteDraft(note.id);
+      if (error) console.error('could not clear the note draft', error.message);
+    }
+    savedTextRef.current = {
+      chiefComplaint: savedNote.chiefComplaint,
+      notes: savedNote.notes,
+      transcript: savedNote.transcript || '',
+    };
+    setSaveState('clean');
     toast({
       title: isNew ? "Note Created" : "Note Saved",
       description: `Patient note for ${savedNote.patientName} has been ${isNew ? "created" : "updated"}.`,
@@ -1160,6 +1301,41 @@ export function NoteDetailView({
 
             <div className="space-y-4">
               <MedReconciliationBanner patientId={notePatientId ?? undefined} onNavigate={onNavigate} />
+
+              {pendingDraft && (
+                <div className="rounded-lg border border-warning/50 bg-warning/10 p-3 space-y-2">
+                  <p className="text-sm font-medium text-foreground">
+                    Unsaved edits from an earlier session
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    Edited {formatClinicTime(new Date(pendingDraft.updatedAt), "MMM d 'at' h:mm a")}
+                    {' '}and never saved.
+                    {draftIsStale(pendingDraft, note?.version ?? null) &&
+                      ' The note has been saved from somewhere else since, so restoring these would' +
+                        ' put them back over those changes.'}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" onClick={handleRestoreDraft}>
+                      Restore them
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => void handleDiscardDraft()}>
+                      Discard
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {!isLocked && saveState !== 'clean' && (
+                <p
+                  className={
+                    saveState === 'failed'
+                      ? 'text-sm text-destructive'
+                      : 'text-sm text-muted-foreground'
+                  }
+                >
+                  {describeSaveState(saveState)}
+                </p>
+              )}
 
               {/* A chart, not a typed name. The old text box is how notes
                   reached the database attached to nobody. */}

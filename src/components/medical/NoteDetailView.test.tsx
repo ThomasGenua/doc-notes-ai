@@ -14,8 +14,15 @@ import type { PatientNote } from '@/types/medical';
 const invoke = vi.fn();
 const createSignedUrl = vi.fn();
 
+/** The draft row note_drafts will answer with. Set per test. */
+let draftRow: Record<string, unknown> | null = null;
+/** Rows handed to .upsert(), so a test can assert a draft was written. */
+const upserted: Array<{ table: string; row: unknown }> = [];
+/** Makes the draft write fail, to prove the screen says so. */
+let upsertFails = false;
+
 /** A PostgREST-shaped builder that resolves to an empty result. */
-function query(): Record<string, unknown> {
+function query(table?: string): Record<string, unknown> {
   const builder: Record<string, unknown> = {
     then: (resolve: (v: { data: never[]; error: null }) => unknown) =>
       Promise.resolve(resolve({ data: [], error: null })),
@@ -27,7 +34,16 @@ function query(): Record<string, unknown> {
     builder[method] = () => builder;
   }
   builder.single = async () => ({ data: null, error: null });
-  builder.maybeSingle = async () => ({ data: null, error: null });
+  // note_drafts is read with maybeSingle; everything else still answers empty.
+  builder.maybeSingle = async () =>
+    table === 'note_drafts' ? { data: draftRow, error: null } : { data: null, error: null };
+  builder.upsert = (row: unknown) => {
+    upserted.push({ table: table ?? '', row });
+    return {
+      then: (resolve: (v: { error: { message: string } | null }) => unknown) =>
+        Promise.resolve(resolve({ error: upsertFails ? { message: 'network' } : null })),
+    };
+  };
   return builder;
 }
 
@@ -48,7 +64,7 @@ vi.mock('@/integrations/supabase/client', () => ({
     // Chainable and thenable: this screen mounts several widgets that each
     // build their own query, and stubbing them individually would make the
     // test a transcript of unrelated components.
-    from: () => query(),
+    from: (table: string) => query(table),
     rpc: async () => ({ data: null, error: null }),
   },
 }));
@@ -85,6 +101,9 @@ const renderNote = (note: PatientNote) =>
   render(<NoteDetailView note={note} onBack={noop} onSave={noop} />);
 
 beforeEach(() => {
+  draftRow = null;
+  upserted.length = 0;
+  upsertFails = false;
   invoke.mockReset();
   createSignedUrl.mockReset();
   createSignedUrl.mockResolvedValue({ data: { signedUrl: 'https://signed.example/a.wav' }, error: null });
@@ -340,5 +359,133 @@ describe('a note belongs to a chart', () => {
     // The name it was written under is still shown, so the clinician knows
     // which chart to pick.
     expect(screen.getAllByText(/A Patient/).length).toBeGreaterThan(0);
+  });
+});
+
+/**
+ * Edits that outlive the session that made them.
+ *
+ * Nothing saved a note until the clinician pressed Save, so a tab that died
+ * during review took every edit with it — and review is where a scribe-drafted
+ * note actually becomes correct, so those are the edits worth the most.
+ *
+ * The draft goes to its own table rather than to the note, because every
+ * update to `patient_notes` snapshots a full revision. Autosaving into that
+ * would leave several hundred entries per note in a history somebody is meant
+ * to read, each carrying the whole transcript.
+ */
+describe('unsaved edits', () => {
+  it('offers back edits from a session that never saved', async () => {
+    draftRow = {
+      note_id: 'note-1',
+      chief_complaint: 'Chest tightness',
+      notes: 'SUBJECTIVE: edited during review, never saved',
+      transcript: baseNote.transcript,
+      base_version: 1,
+      updated_at: '2026-09-02T11:00:00Z',
+    };
+    render(<NoteDetailView note={baseNote} onBack={noop} onSave={noop} patients={PATIENTS} />);
+    await waitFor(() =>
+      expect(screen.getByText(/unsaved edits from an earlier session/i)).toBeTruthy(),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /restore them/i }));
+    await waitFor(() =>
+      expect((screen.getByLabelText(/^notes$/i) as HTMLTextAreaElement).value)
+        .toContain('edited during review, never saved'),
+    );
+  });
+
+  it('does not ask about a draft that says what the note already says', async () => {
+    // It was saved through, or written and undone. Asking the clinician to
+    // choose between two identical texts teaches them to dismiss the prompt
+    // unread, which is how the one that mattered gets dismissed too.
+    draftRow = {
+      note_id: 'note-1',
+      chief_complaint: baseNote.chiefComplaint,
+      notes: baseNote.notes,
+      transcript: baseNote.transcript,
+      base_version: 1,
+      updated_at: '2026-09-02T11:00:00Z',
+    };
+    render(<NoteDetailView note={baseNote} onBack={noop} onSave={noop} patients={PATIENTS} />);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText(/unsaved edits from an earlier session/i)).toBeNull();
+  });
+
+  it('says when the note moved on underneath the draft', async () => {
+    // Restoring would put these edits back over whatever moved it, and the
+    // clinician is the one who should decide that.
+    draftRow = {
+      note_id: 'note-1',
+      chief_complaint: 'Chest tightness',
+      notes: 'SUBJECTIVE: written against an older copy',
+      transcript: baseNote.transcript,
+      base_version: 1,
+      updated_at: '2026-09-02T11:00:00Z',
+    };
+    render(
+      <NoteDetailView
+        note={{ ...baseNote, version: 4 }}
+        onBack={noop}
+        onSave={noop}
+        patients={PATIENTS}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText(/saved from somewhere else since/i)).toBeTruthy());
+  });
+
+  it('offers nothing on a signed note', async () => {
+    // The lock is the lock. A restore button on an immutable record is an
+    // offer that cannot be honoured.
+    draftRow = {
+      note_id: 'note-1',
+      chief_complaint: 'Chest tightness',
+      notes: 'SUBJECTIVE: edits from before it was signed',
+      transcript: baseNote.transcript,
+      base_version: 1,
+      updated_at: '2026-09-02T11:00:00Z',
+    };
+    render(
+      <NoteDetailView
+        note={{ ...baseNote, signedAt: new Date('2026-01-02'), status: 'approved' }}
+        onBack={noop}
+        onSave={noop}
+        patients={PATIENTS}
+      />,
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText(/unsaved edits from an earlier session/i)).toBeNull();
+  });
+
+  it('writes a draft after typing stops, and says so', async () => {
+    render(<NoteDetailView note={baseNote} onBack={noop} onSave={noop} patients={PATIENTS} />);
+    await waitFor(() => expect(screen.getByLabelText(/^notes$/i)).toBeTruthy());
+
+    fireEvent.change(screen.getByLabelText(/^notes$/i), {
+      target: { value: 'SUBJECTIVE: corrected during review' },
+    });
+    // Told immediately that there is something unsaved, before any write.
+    await waitFor(() => expect(screen.getByText(/unsaved changes/i)).toBeTruthy());
+
+    await waitFor(() => expect(upserted.some((u) => u.table === 'note_drafts')).toBe(true), {
+      timeout: 6_000,
+    });
+    await waitFor(() => expect(screen.getByText(/draft saved/i)).toBeTruthy());
+  });
+
+  it('says plainly when the draft did not reach the server', async () => {
+    // Not "save failed": the text is still on screen. What the clinician needs
+    // to know is that it would not survive the tab closing.
+    upsertFails = true;
+    render(<NoteDetailView note={baseNote} onBack={noop} onSave={noop} patients={PATIENTS} />);
+    await waitFor(() => expect(screen.getByLabelText(/^notes$/i)).toBeTruthy());
+
+    fireEvent.change(screen.getByLabelText(/^notes$/i), {
+      target: { value: 'SUBJECTIVE: this will not reach the server' },
+    });
+    await waitFor(() => expect(screen.getByText(/would be lost/i)).toBeTruthy(), {
+      timeout: 6_000,
+    });
   });
 });
