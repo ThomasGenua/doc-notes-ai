@@ -279,6 +279,12 @@ test.describe('the scribe workflow', () => {
     // 301, and returned null — so the note was stored without its audio and
     // nothing said so. No spec had ever recorded *and* attached, which is why
     // that went unseen.
+    // Reload before looking for it. The scribe inserts the note itself rather
+    // than through Index's save path, so the note list it holds is stale until
+    // the page is loaded again — the same reason the spec above reloads.
+    await page.reload();
+    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+
     // The note list shows the chart's display name, which is "First Last" —
     // not `listName`, which is the "Last, First" the patient picker uses.
     const displayName = `${patient.first} ${patient.last}`;
