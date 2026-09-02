@@ -296,9 +296,16 @@ jobs:
       # are gone — the first attempt at this failed on Initialize containers.
       - name: Start object storage
         run: |
+          # The KMS key is what makes SSE-S3 work. Every clinical upload is
+          # signed with ServerSideEncryption: AES256, and MinIO refuses that
+          # outright unless it has a key — which is how the first run with a
+          # working bucket still stored a note with no audio on it.
+          # Test-only, and not a secret: it encrypts nothing that outlives the
+          # job.
           docker run -d --name minio -p 9000:9000 \
             -e MINIO_ROOT_USER=minioadmin \
             -e MINIO_ROOT_PASSWORD=minioadmin \
+            -e MINIO_KMS_SECRET_KEY=gptdoc-e2e:Z3B0ZG9jLWUyZS10ZXN0LWtleS1ub3QtYS1zZWNyZXQ= \
             minio/minio:latest server /data
           for _ in $(seq 1 40); do
             if curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null; then break; fi
@@ -307,8 +314,18 @@ jobs:
           # Fail here rather than three minutes later inside a spec, where an
           # unreachable bucket looks like a broken feature.
           curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null
-          AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin \
-            aws --endpoint-url http://127.0.0.1:9000 s3 mb s3://patient-documents
+          export AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin
+          aws --endpoint-url http://127.0.0.1:9000 s3 mb s3://patient-documents
+          # The same operation the app performs, including the encryption it
+          # asks for. Proven here so a storage problem reads as a storage
+          # problem, rather than as a note that quietly saved without its audio
+          # three minutes into a spec.
+          echo smoke > /tmp/smoke.wav
+          aws --endpoint-url http://127.0.0.1:9000 s3api put-object \
+            --bucket patient-documents --key smoke.wav \
+            --server-side-encryption AES256 --body /tmp/smoke.wav
+          aws --endpoint-url http://127.0.0.1:9000 s3api delete-object \
+            --bucket patient-documents --key smoke.wav
 
       - name: Create roles and database
         run: |
