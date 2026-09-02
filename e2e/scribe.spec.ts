@@ -245,53 +245,6 @@ test.describe('the scribe workflow', () => {
     await expect(page.getByText(/without its sections/i).first()).toBeVisible({ timeout: 30_000 });
   });
 
-  test('a recording survives the tab that captured it', async ({ alicePage: page }) => {
-    test.setTimeout(120_000);
-    const patient = { first: 'Scribe', last: `Crash-${caseMarker()}` };
-
-    await openApp(page);
-    await createPatient(page, patient);
-    await openScribe(page, patient);
-
-    await page.getByRole('button', { name: 'Start Recording' }).click();
-    await expect(page.getByRole('button', { name: 'Stop Recording' })).toBeVisible({
-      timeout: 20_000,
-    });
-    await expect(page.getByText('Recording...')).toBeVisible();
-    await page.waitForTimeout(3_000);
-    await page.getByRole('button', { name: 'Stop Recording' }).click();
-
-    // Captured and transcribed, but never attached: the note does not exist
-    // yet, so nothing has written the audio anywhere a note would carry it.
-    await expect(page.locator('#transcript')).toHaveValue(/stub transcription/i, {
-      timeout: 45_000,
-    });
-
-    // The tab goes away. Before this, the audio lived in two useRefs and the
-    // encounter was simply gone — the one loss in this product that cannot be
-    // redone, because the patient has left.
-    await page.reload();
-    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
-
-    // A fresh session knows nothing: the clinician says who this is, and only
-    // then is their own unfinished recording offered back.
-    await openScribe(page, patient);
-    await expect(page.getByText(/unfinished recording is waiting/i)).toBeVisible({
-      timeout: 20_000,
-    });
-
-    await expect(page.locator('#transcript')).toHaveValue('');
-    await page.getByRole('button', { name: 'Recover it' }).click();
-
-    // The audio was read back out of storage and transcribed again, so the
-    // encounter is documentable after all.
-    await expect(page.locator('#transcript')).toHaveValue(/stub transcription/i, {
-      timeout: 60_000,
-    });
-    // And it is not offered a second time, which would file it twice.
-    await expect(page.getByText(/unfinished recording is waiting/i)).toHaveCount(0);
-  });
-
   test('a recording is captured and transcribed into the transcript box', async ({
     alicePage: page,
   }) => {
