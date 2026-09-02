@@ -219,24 +219,6 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-      # Object storage, so encounter audio can actually make the round trip.
-      # Without it every upload signs a PUT to s3.ca-central-1.amazonaws.com
-      # and gets a 301 back, and no spec noticed because none of them had ever
-      # uploaded audio: the recording spec stops at the transcript, and the
-      # attach spec types its transcript rather than recording one, so
-      # uploadAudio() returned early on a null recording.
-      minio:
-        image: bitnami/minio:latest
-        env:
-          MINIO_ROOT_USER: minioadmin
-          MINIO_ROOT_PASSWORD: minioadmin
-          MINIO_DEFAULT_BUCKETS: patient-documents
-        ports: ['9000:9000']
-        options: >-
-          --health-cmd "curl -f http://localhost:9000/minio/health/live"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
     env:
       PGHOST: localhost
       PGPORT: '5432'
@@ -300,6 +282,33 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             server/package-lock.json
+
+      # Object storage, so encounter audio can actually make the round trip.
+      # Without it every upload signs a PUT to s3.ca-central-1.amazonaws.com
+      # and gets a 301 back, and no spec noticed because none of them had ever
+      # uploaded audio: the recording spec stops at the transcript, and the
+      # attach spec types its transcript rather than recording one, so
+      # uploadAudio() returned early on a null recording.
+      #
+      # A step rather than a service container: the official image needs
+      # `server /data` as its command, and services cannot supply one. The
+      # image that runs a server by default is bitnami/minio, whose free tags
+      # are gone — the first attempt at this failed on Initialize containers.
+      - name: Start object storage
+        run: |
+          docker run -d --name minio -p 9000:9000 \
+            -e MINIO_ROOT_USER=minioadmin \
+            -e MINIO_ROOT_PASSWORD=minioadmin \
+            minio/minio:latest server /data
+          for _ in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null; then break; fi
+            sleep 2
+          done
+          # Fail here rather than three minutes later inside a spec, where an
+          # unreachable bucket looks like a broken feature.
+          curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null
+          AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin \
+            aws --endpoint-url http://127.0.0.1:9000 s3 mb s3://patient-documents
 
       - name: Create roles and database
         run: |
