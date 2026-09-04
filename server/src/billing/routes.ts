@@ -54,16 +54,6 @@ function toClaimInput(row: ClaimRow): OhipClaimInput {
   };
 }
 
-function todayYyyymmdd(): string {
-  // The batch date the ministry sees. Server-local date is the honest choice
-  // available here; a clinic that spans midnight uploads under the next day.
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}${m}${d}`;
-}
-
 export function billingRoutes(app: Express): void {
   // Pre-flight a claim the screen is editing. Validation only — nothing is
   // written, so a draft can be checked as it is typed.
@@ -97,21 +87,33 @@ export function billingRoutes(app: Express): void {
         return void res.status(400).json({ error: 'provider is required' });
       }
 
-      const batchDate = todayYyyymmdd();
-      const probe: OhipBatchInput = { ...provider, batchDate, batchSequence: 1 };
-      const providerIssues = validateBatch(probe);
+      // Provider fields are checked up front with a placeholder date; the real
+      // batch date is the DATABASE's, read inside the transaction, so the file
+      // header, the filename and the ledger row can never disagree across a
+      // timezone boundary the way Node-local and Postgres CURRENT_DATE can.
+      const providerIssues = validateBatch({ ...provider, batchDate: '20000101', batchSequence: 1 });
       if (providerIssues.length) {
         return void res.status(400).json({ error: providerIssues.join('; ') });
       }
 
       const result = await withActor(req.actor, async (tx) => {
+        // One batch generation at a time per physician. Two overlapping calls
+        // otherwise both read the same claims as ready and both file them —
+        // a double bill — and both allocate the same batch sequence. The lock
+        // is transaction-scoped and physician-scoped, so a busy multi-user
+        // deployment serializes only within one clinician's own billing.
+        await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1 || ':ohip-batch'))`, [
+          req.actor.userId,
+        ]);
+
         const { rows } = await tx.query<ClaimRow>(
           `SELECT id, health_number, version_code, patient_dob::text AS patient_dob,
                   payment_program, payee, referring_provider_number, facility_number,
                   admission_date::text AS admission_date, service_location, items, status
              FROM public.ohip_claims
             WHERE id = ANY($1) AND physician_id = $2
-            ORDER BY created_at`,
+            ORDER BY created_at
+              FOR UPDATE`,
           [claimIds, req.actor.userId],
         );
         if (rows.length !== claimIds.length) {
@@ -133,13 +135,16 @@ export function billingRoutes(app: Express): void {
           return { status: 400 as const, error: claimIssues.join('; ') };
         }
 
-        const { rows: seqRows } = await tx.query<{ next: number }>(
-          `SELECT COALESCE(MAX(batch_sequence), 0) + 1 AS next
+        // Date and sequence from the same clock in the same statement.
+        const { rows: seqRows } = await tx.query<{ next: number; batch_date: string }>(
+          `SELECT COALESCE(MAX(batch_sequence), 0) + 1 AS next,
+                  to_char(CURRENT_DATE, 'YYYYMMDD') AS batch_date
              FROM public.ohip_claim_batches
             WHERE physician_id = $1 AND batch_date = CURRENT_DATE`,
           [req.actor.userId],
         );
         const batchSequence = Number(seqRows[0]?.next ?? 1);
+        const batchDate = seqRows[0]!.batch_date;
         const batch: OhipBatchInput = { ...provider, batchDate, batchSequence };
 
         const content = buildBatchFile(batch, inputs);
@@ -168,12 +173,21 @@ export function billingRoutes(app: Express): void {
         );
         const batchId = batchRows[0]!.id;
 
-        await tx.query(
+        // status = 'ready' repeated here even though every row was just read
+        // as ready under FOR UPDATE: if this ever moves fewer rows than the
+        // file names, the whole transaction — ledger row included — aborts
+        // rather than leave a file on record that disagrees with the claims.
+        const { rowCount } = await tx.query(
           `UPDATE public.ohip_claims
               SET status = 'batched', batch_id = $1
-            WHERE id = ANY($2) AND physician_id = $3`,
+            WHERE id = ANY($2) AND physician_id = $3 AND status = 'ready'`,
           [batchId, claimIds, req.actor.userId],
         );
+        if (rowCount !== claimIds.length) {
+          throw new Error(
+            `ohip batch ${batchId}: expected to move ${claimIds.length} claims, moved ${rowCount ?? 0}`,
+          );
+        }
 
         return {
           status: 200 as const,

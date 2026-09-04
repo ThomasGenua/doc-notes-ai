@@ -404,6 +404,11 @@ export function OhipClaimsView() {
                           </Button>
                         </>
                       )}
+                      {claim.status === 'rejected' && (
+                        <Button variant="outline" size="sm" onClick={() => void setClaimStatus(claim, 'draft')}>
+                          Reopen as draft
+                        </Button>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}

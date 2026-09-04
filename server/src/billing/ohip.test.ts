@@ -163,6 +163,17 @@ describe('buildBatchFile', () => {
     assert.equal(trailer.slice(11, 15), '0003');
   });
 
+  it('counts reciprocal claims in the RMB column the ministry reconciles', () => {
+    // A trailer that says 0000 RMB while the body carries one is a batch edit
+    // reject days after the visit — exactly the class of error the counts exist
+    // to catch at upload time.
+    const rmb = claim({ paymentProgram: 'RMB' });
+    const lines = buildBatchFile(BATCH, [claim(), rmb, claim()]).split('\r\n').slice(0, -1);
+    const trailer = lines.at(-1)!;
+    assert.equal(trailer.slice(3, 7), '0003', 'all claims count as headers');
+    assert.equal(trailer.slice(7, 11), '0001', 'the RMB claim must be counted');
+  });
+
   it('is deterministic — the ledger hash has to mean something', () => {
     const a = buildBatchFile(BATCH, [claim()]);
     const b = buildBatchFile(BATCH, [claim()]);

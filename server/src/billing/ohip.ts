@@ -217,6 +217,9 @@ export function buildBatchFile(batch: OhipBatchInput, claims: OhipClaimInput[]):
 
   for (const claim of claims) {
     headerCount += 1;
+    // The ministry reconciles the trailer's RMB count against the claims in
+    // the body; a reciprocal claim that isn't counted is a batch edit reject.
+    if (claim.paymentProgram === 'RMB') rmbCount += 1;
     // Claim header — HEH: the patient and the claim-level flags.
     lines.push(
       record(

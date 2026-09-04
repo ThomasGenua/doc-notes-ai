@@ -258,6 +258,96 @@ describe('OHIP claim batching', { skip: !HAS_DB }, () => {
     assert.match(((await res.json()) as { error: string }).error, /6 digits/);
   });
 
+  it('files a claim exactly once when two batch calls race for it', async () => {
+    // The double-bill scenario from review: both calls read the claim as
+    // ready, both write a file, the visit is billed twice. The advisory lock
+    // plus FOR UPDATE plus the status-guarded UPDATE must let exactly one
+    // through, whichever order they land in.
+    const claim = await insertReadyClaim();
+    const [a, b] = await Promise.all([
+      post('/billing/ohip/batch', { claimIds: [claim], provider: PROVIDER }),
+      post('/billing/ohip/batch', { claimIds: [claim], provider: PROVIDER }),
+    ]);
+    const statuses = [a.status, b.status].sort();
+    assert.deepEqual(statuses, [200, 400], 'exactly one call may generate a file');
+
+    const row = await claimRow(claim);
+    assert.equal(row.status, 'batched');
+    // Exactly one ledger row names this claim.
+    const batchCount = await db.withoutActor(async (tx) => {
+      const { rows } = await tx.query<{ n: string }>(
+        `SELECT count(DISTINCT batch_id)::text AS n FROM public.ohip_claims WHERE id = $1`,
+        [claim],
+      );
+      return Number(rows[0]!.n);
+    });
+    assert.equal(batchCount, 1);
+  });
+
+  it('stamps the file, the filename and the ledger from one clock', async () => {
+    const claim = await insertReadyClaim();
+    const res = await post('/billing/ohip/batch', { claimIds: [claim], provider: PROVIDER });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { batchId: string; fileName: string; content: string };
+
+    const ledgerDate = await db.withoutActor(async (tx) => {
+      const { rows } = await tx.query<{ d: string }>(
+        `SELECT to_char(batch_date, 'YYYYMMDD') AS d FROM public.ohip_claim_batches WHERE id = $1`,
+        [body.batchId],
+      );
+      return rows[0]!.d;
+    });
+    // HEB batch identification carries the date at offset 7; the filename
+    // carries it after the provider number. All three must be the ledger's.
+    assert.equal(body.content.slice(7, 15), ledgerDate, 'file header date must match the ledger');
+    assert.match(body.fileName, new RegExp(`^HG123456\\.${ledgerDate}\\d{4}\\.txt$`));
+  });
+
+  it('refuses to move a batched claim back to ready — the re-file hole', async () => {
+    const claim = await insertReadyClaim();
+    const generated = await post('/billing/ohip/batch', { claimIds: [claim], provider: PROVIDER });
+    assert.equal(generated.status, 200);
+
+    // Straight at the table as the physician, the way a /data PATCH would
+    // arrive — the route never sees this, so only the trigger can refuse it.
+    await assert.rejects(
+      db.withActor(
+        { userId: physicianId, email: `ohip-${physicianId}@test.local` },
+        (tx) => tx.query(`UPDATE public.ohip_claims SET status = 'ready' WHERE id = $1`, [claim]),
+      ),
+      /not an allowed transition/,
+    );
+    assert.equal((await claimRow(claim)).status, 'batched');
+  });
+
+  it('freezes a batched claim\'s content, but lets a rejected one reopen as a draft', async () => {
+    const claim = await insertReadyClaim();
+    const generated = await post('/billing/ohip/batch', { claimIds: [claim], provider: PROVIDER });
+    assert.equal(generated.status, 200);
+    const actor = { userId: physicianId, email: `ohip-${physicianId}@test.local` };
+
+    // The file's hash describes these columns; editing them under a generated
+    // file would make the ledger lie.
+    await assert.rejects(
+      db.withActor(actor, (tx) =>
+        tx.query(`UPDATE public.ohip_claims SET items = '[]'::jsonb WHERE id = $1`, [claim]),
+      ),
+      /cannot be edited/,
+    );
+
+    // The legitimate lifecycle the ministry's own process requires: attest,
+    // reject per the RA, reopen as a draft to fix and resubmit.
+    const { batchId } = (await generated.json()) as { batchId: string };
+    await post(`/billing/ohip/batch/${batchId}/submitted`, {});
+    await db.withActor(actor, (tx) =>
+      tx.query(`UPDATE public.ohip_claims SET status = 'rejected', disposition = 'EDT-25' WHERE id = $1`, [claim]),
+    );
+    await db.withActor(actor, (tx) =>
+      tx.query(`UPDATE public.ohip_claims SET status = 'draft' WHERE id = $1`, [claim]),
+    );
+    assert.equal((await claimRow(claim)).status, 'draft');
+  });
+
   it('refuses the unauthenticated', async () => {
     const res = await fetch(`${baseUrl}/billing/ohip/validate`, {
       method: 'POST',

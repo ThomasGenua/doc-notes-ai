@@ -141,7 +141,10 @@ const POLICIES: Record<string, TablePolicy> = {
   },
   // OHIP claims and their MC EDT batch ledger. Delete only while draft: once
   // a claim has been named by a generated file it is a ledger entry, and the
-  // SQL policy enforces the same line.
+  // SQL policy enforces the same line. Row scope only here — WHICH updates a
+  // row may take (status transitions, frozen content after batching) is the
+  // ohip_claims_guard_transition trigger, the same layer that guards signed
+  // notes, because /data PATCH reaches the table without the /billing routes.
   ohip_claims: {
     select: ownedByPhysician,
     insert: ownedByPhysician,
