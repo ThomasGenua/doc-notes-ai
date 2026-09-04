@@ -51,6 +51,8 @@ import {
   Share2,
   Sparkles,
   MapPin,
+  ClipboardCheck,
+  MessagesSquare,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ViewType } from "@/types/medical";
