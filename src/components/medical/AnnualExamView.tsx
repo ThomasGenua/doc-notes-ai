@@ -134,7 +134,8 @@ export function AnnualExamView() {
     if (error) {
       setRows(prev);
       toast({ title: "Could not save exam", description: error.message, variant: "destructive" });
-}_{ }
+    }
+  }
 
   async function toggleChecklistItem(exam: ExamRow, itemId: string) {
     const items = exam.preventive_items.map((i) =>
