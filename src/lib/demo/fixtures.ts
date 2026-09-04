@@ -246,6 +246,101 @@ const audit_logs = [
   { id: 'e4000000-0000-4000-8000-000000000002', physician_id: DEMO_USER_ID, action: 'create', table_name: 'patient_notes', record_id: 'd1000000-0000-4000-8000-000000000001', patient_id: P.emily, created_at: iso(1, 10) },
 ];
 
+const health_exams = [
+  {
+    id: 'f1000000-0000-4000-8000-000000000001', physician_id: DEMO_USER_ID, patient_id: P.michael,
+    patient_name: nameOf(P.michael), exam_type: 'annual', exam_date: dateOnly(-3), status: 'completed',
+    preventive_items: [
+      { id: 'bp', label: 'Blood pressure check', done: true },
+      { id: 'lipids', label: 'Fasting lipid panel', done: true },
+      { id: 'colon', label: 'Colorectal cancer screening up to date', done: true },
+      { id: 'vaccines', label: 'Immunizations reviewed', done: true },
+    ],
+    screenings_reviewed: true, immunizations_reviewed: true, care_gaps_reviewed: true,
+    notes: 'Annual exam completed. Counselling on diet and exercise documented.',
+    completed_at: iso(3), created_at: iso(10), updated_at: iso(3),
+  },
+  {
+    id: 'f1000000-0000-4000-8000-000000000002', physician_id: DEMO_USER_ID, patient_id: P.sarah,
+    patient_name: nameOf(P.sarah), exam_type: 'annual', exam_date: dateOnly(-1), status: 'in_progress',
+    preventive_items: [
+      { id: 'bp', label: 'Blood pressure check', done: true },
+      { id: 'depression', label: 'Depression screening (PHQ-2)', done: false },
+      { id: 'cervical', label: 'Cervical cancer screening up to date', done: false },
+      { id: 'vaccines', label: 'Immunizations reviewed', done: false },
+    ],
+    screenings_reviewed: false, immunizations_reviewed: false, care_gaps_reviewed: false,
+    notes: null,
+    completed_at: null, created_at: iso(2), updated_at: iso(1),
+  },
+];
+
+const econsults = [
+  {
+    id: 'f2000000-0000-4000-8000-000000000001', physician_id: DEMO_USER_ID, patient_id: P.robert,
+    patient_name: nameOf(P.robert), clinical_question: 'eGFR 38 on apixaban — continue or switch to warfarin?',
+    specialty: 'Cardiology', urgency: 'urgent', status: 'awaiting_specialist',
+    specialist_name: 'Dr. Chen (Cardiology)',
+    clinical_summary: '78M with AF, CHF and CKD3. CHA2DS2-VASc 5. CrCl trending down over 6 months.',
+    billed_code: null, billed_at: null, closed_at: null, created_at: iso(2), updated_at: iso(1),
+  },
+  {
+    id: 'f2000000-0000-4000-8000-000000000002', physician_id: DEMO_USER_ID, patient_id: P.emily,
+    patient_name: nameOf(P.emily), clinical_question: 'Best second-line agent after metformin GI intolerance?',
+    specialty: 'Endocrinology', urgency: 'routine', status: 'closed',
+    specialist_name: 'Dr. Osei (Endocrinology)',
+    clinical_summary: 'T2DM on metformin 500mg BID with persistent GI upset.',
+    billed_code: '99446', billed_at: iso(6), closed_at: iso(6), created_at: iso(9), updated_at: iso(6),
+  },
+];
+
+const econsult_messages = [
+  { id: 'f2100000-0000-4000-8000-000000000001', econsult_id: 'f2000000-0000-4000-8000-000000000001', author_role: 'requesting', author_name: 'Requesting clinician', body: 'eGFR 38 on apixaban — continue or switch to warfarin?', created_at: iso(2) },
+  { id: 'f2100000-0000-4000-8000-000000000002', econsult_id: 'f2000000-0000-4000-8000-000000000001', author_role: 'requesting', author_name: 'Requesting clinician', body: 'Also on furosemide 40mg; potassium 4.4 last week. Patient prefers fewer INR checks.', created_at: iso(1) },
+  { id: 'f2100000-0000-4000-8000-000000000003', econsult_id: 'f2000000-0000-4000-8000-000000000002', author_role: 'requesting', author_name: 'Requesting clinician', body: 'Best second-line agent after metformin GI intolerance?', created_at: iso(9) },
+  { id: 'f2100000-0000-4000-8000-000000000004', econsult_id: 'f2000000-0000-4000-8000-000000000002', author_role: 'specialist', author_name: 'Dr. Osei (Endocrinology)', body: 'Try extended-release metformin with the evening meal first; if intolerance persists, SGLT2 inhibitor is reasonable given A1c 7.1 and BMI 29.4.', created_at: iso(7) },
+];
+
+const patient_instructions = [
+  {
+    id: 'f3000000-0000-4000-8000-000000000001', physician_id: DEMO_USER_ID, patient_id: P.robert,
+    note_id: 'd1000000-0000-4000-8000-000000000003', title: 'CHF flare — what to do this week',
+    source_text: 'Increase furosemide to 60mg daily for 5 days. Weigh yourself every morning and call if you gain more than 2 pounds in a day. Salt: no added salt. BMP blood test in one week.',
+    language: 'es', translated_text: 'Aumente el furosemida a 60 mg al día durante 5 días. Pésese cada mañana y llame si aumenta más de 2 libras en un día. Sin sal añadida. Análisis de sangre en una semana.',
+    status: 'released', error: null, released_to_patient: true, released_at: iso(2), created_at: iso(3), updated_at: iso(2),
+  },
+  {
+    id: 'f3000000-0000-4000-8000-000000000002', physician_id: DEMO_USER_ID, patient_id: P.sarah,
+    note_id: null, title: 'Asthma action plan',
+    source_text: 'Continue albuterol as needed, no more than twice weekly. Use the spacer with every puff. If you need the inhaler more often, call the office.',
+    language: 'es', translated_text: null, status: 'pending_translation', error: null,
+    released_to_patient: false, released_at: null, created_at: iso(1), updated_at: iso(1),
+  },
+];
+
+const group_visits = [
+  {
+    id: 'f4000000-0000-4000-8000-000000000001', physician_id: DEMO_USER_ID, title: 'Diabetes Group Visit — Session 2',
+    topic: 'Carb counting and reading food labels', session_date: iso(-0.2, 15), duration_minutes: 90,
+    location: 'Conference Room B', status: 'scheduled', shared_note: null, billed_code: null,
+    created_at: iso(12), updated_at: iso(12),
+  },
+  {
+    id: 'f4000000-0000-4000-8000-000000000002', physician_id: DEMO_USER_ID, title: 'Diabetes Group Visit — Session 1',
+    topic: 'Understanding A1c', session_date: iso(14, 15), duration_minutes: 90,
+    location: 'Conference Room B', status: 'completed',
+    shared_note: 'Covered A1c basics. Strong questions about alcohol; handout given. Follow-up on meters at session 2.',
+    billed_code: '99456', created_at: iso(45), updated_at: iso(14),
+  },
+];
+
+const group_visit_attendees = [
+  { id: 'f4100000-0000-4000-8000-000000000001', group_visit_id: 'f4000000-0000-4000-8000-000000000001', patient_id: P.emily, patient_name: nameOf(P.emily), attended: false, billed: false, billed_code: '99456', notes: null, created_at: iso(12) },
+  { id: 'f4100000-0000-4000-8000-000000000002', group_visit_id: 'f4000000-0000-4000-8000-000000000001', patient_id: P.michael, patient_name: nameOf(P.michael), attended: false, billed: false, billed_code: '99456', notes: null, created_at: iso(12) },
+  { id: 'f4100000-0000-4000-8000-000000000003', group_visit_id: 'f4000000-0000-4000-8000-000000000002', patient_id: P.emily, patient_name: nameOf(P.emily), attended: true, billed: true, billed_code: '99456', notes: null, created_at: iso(45) },
+  { id: 'f4100000-0000-4000-8000-000000000004', group_visit_id: 'f4000000-0000-4000-8000-000000000002', patient_id: P.michael, patient_name: nameOf(P.michael), attended: true, billed: true, billed_code: '99456', notes: null, created_at: iso(45) },
+];
+
 const TABLES: Record<string, any[]> = {
   patients,
   patient_notes,
@@ -262,6 +357,12 @@ const TABLES: Record<string, any[]> = {
   rpm_enrollments,
   rpm_readings,
   rpm_alerts,
+  health_exams,
+  econsults,
+  econsult_messages,
+  patient_instructions,
+  group_visits,
+  group_visit_attendees,
   profiles,
   user_roles,
   immunizations,
