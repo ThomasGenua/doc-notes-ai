@@ -81,7 +81,7 @@ export default function PatientPortalInstructions({ patientId }: { patientId?: s
           <CardContent className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="font-semibold">{row.title}</h3>
-              <Badge variant="outline">{LANGUAGE_LABELS(row.language)}</Badge>
+              <Badge variant="outline">{LANGUAGE_LABELS[row.language] || row.language}</Badge>
               {row.released_at && (
                 <span className="text-xs text-muted-foreground ml-auto">
                   Shared {format(new Date(row.released_at), "MMM d, yyyy")}
