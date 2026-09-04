@@ -51,6 +51,8 @@ import {
   Share2,
   Sparkles,
   MapPin,
+  ClipboardCheck,
+  MessagesSquare,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ViewType } from "@/types/medical";
@@ -227,6 +229,9 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "bhm-caseload" as ViewType, label: "BH Care Manager Workqueue", icon: Users },
     { id: "psych-consults" as ViewType, label: "Psychiatric Consults", icon: Brain },
     { id: "rpm-dashboard" as ViewType, label: "RPM Dashboard", icon: Activity },
+    { id: "annual-exam" as ViewType, label: "Annual Exams", icon: ClipboardCheck },
+    { id: "econsults" as ViewType, label: "E-Consults", icon: MessagesSquare },
+    { id: "group-visits" as ViewType, label: "Group Visits", icon: Users },
     { id: "revenue-dashboard" as ViewType, label: "Revenue Dashboard", icon: DollarSign },
     { id: "patient-kiosk" as ViewType, label: "Patient Kiosk", icon: Monitor },
     { id: "sdoh-screenings" as ViewType, label: "SDOH Screenings", icon: ClipboardList },

@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
-import { Heart, Calendar, FileText, MessageSquare, Pill, TestTube, LogOut, ClipboardList, User, CalendarPlus, DollarSign, Star, Brain } from 'lucide-react';
+import { Heart, Calendar, FileText, MessageSquare, Pill, TestTube, LogOut, ClipboardList, User, CalendarPlus, DollarSign, Star, Brain, Languages } from 'lucide-react';
 import PatientScreenings from '@/components/portal/PatientScreenings';
 import PatientPortalDashboard from '@/components/portal/PatientPortalDashboard';
 import PatientPortalMessages from '@/components/portal/PatientPortalMessages';
@@ -20,6 +20,7 @@ import PatientPortalHealthSummary from '@/components/portal/PatientPortalHealthS
 import PatientIntakeForms from '@/components/portal/PatientIntakeForms';
 import PatientSelfScheduling from '@/components/portal/PatientSelfScheduling';
 import PatientPayments from '@/components/portal/PatientPayments';
+import PatientPortalInstructions from '@/components/portal/PatientPortalInstructions';
 import { PatientSatisfactionSurvey } from '@/components/portal/PatientSatisfactionSurvey';
 import { ThemeToggle } from '@/components/ThemeToggle';
 
@@ -223,7 +224,7 @@ export default function PatientPortal() {
       {/* Main Content */}
       <main className="container mx-auto px-4 py-6">
         <Tabs defaultValue="dashboard" className="space-y-6">
-          <TabsList className="grid w-full grid-cols-11 lg:w-auto lg:inline-grid">
+          <TabsList className="grid w-full grid-cols-12 lg:w-auto lg:inline-grid">
             <TabsTrigger value="dashboard" className="gap-2">
               <FileText className="w-4 h-4" />
               <span className="hidden sm:inline">Dashboard</span>
@@ -267,6 +268,10 @@ export default function PatientPortal() {
             <TabsTrigger value="feedback" className="gap-2">
               <Star className="w-4 h-4" />
               <span className="hidden sm:inline">Feedback</span>
+            </TabsTrigger>
+            <TabsTrigger value="instructions" className="gap-2">
+              <Languages className="w-4 h-4" />
+              <span className="hidden sm:inline">Instructions</span>
             </TabsTrigger>
           </TabsList>
 
@@ -312,6 +317,10 @@ export default function PatientPortal() {
 
           <TabsContent value="feedback">
             <PatientSatisfactionSurvey patientId={patientData?.id} practiceId={patientData?.physician_id || ''} />
+          </TabsContent>
+
+          <TabsContent value="instructions">
+            <PatientPortalInstructions patientId={patientData?.id} />
           </TabsContent>
         </Tabs>
       </main>
