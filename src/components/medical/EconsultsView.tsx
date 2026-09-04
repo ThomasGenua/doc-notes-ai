@@ -1,0 +1,546 @@
+import { useEffect, useState } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
+import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
+import { useToast } from "@/hooks/use-toast";
+import { MessagesSquare, Plus, Loader2, Send, XCircle, DollarSign } from "lucide-react";
+import { format } from "date-fns";
+
+interface ConsultRow {
+  id: string;
+  patient_id: string;
+  patient_name?: string;
+  clinical_question: string;
+  specialty: string;
+  urgency: string;
+  status: string;
+  specialist_name: string | null;
+  clinical_summary: string | null;
+  billed_code: string | null;
+  billed_at: string | null;
+  closed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface MessageRow {
+  id: string;
+  econsult_id: string;
+  author_role: string;
+  author_name: string | null;
+  body: string;
+  created_at: string;
+}
+
+const SPECIALTIES = [
+  "Cardiology", "Dermatology", "Endocrinology", "Gastroenterology", "Infectious Disease",
+  "Nephrology", "Neurology", "Obstetrics & Gynecology", "Oncology", "Ophthalmology",
+  "Orthopedics", "Psychiatry", "Pulmonology", "Rheumatology", "Urology",
+];
+
+export function EconsultsView() {
+  const { user } = useAuth();
+  const { isDemoMode } = useDemoMode();
+  const effectiveUser = isDemoMode ? DEMO_USER : user;
+  const { toast } = useToast();
+  const [rows, setRows] = useState<ConsultRow[]>([]);
+  const [patients, setPatients] = useState<{ id: string; name: string }[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [messages, setMessages] = useState<MessageRow[]>([]);
+  const [reply, setReply] = useState("");
+  const [posting, setPosting] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [billCodeFor, setBillCodeFor] = useState<string | null>(null);
+  const [billCode, setBillCode] = useState("99446");
+  const [newConsult, setNewConsult] = useState({
+    patientId: "",
+    specialty: "",
+    urgency: "routine",
+    question: "",
+    summary: "",
+  });
+
+  useEffect(() => {
+    if (effectiveUser) fetchData();
+  }, [effectiveUser?.id]);
+
+  async function fetchData() {
+    if (!effectiveUser) return;
+    setLoading(true);
+    const { data } = await supabase
+      .from("econsults")
+      .select("*, patients(first_name, last_name)")
+      .eq("physician_id", effectiveUser.id)
+      .order("updated_at", { ascending: false });
+    setRows(
+      (data || []).map((r: any) => ({
+        ...r,
+        patient_name: r.patients ? `${r.patients.first_name} ${r.patients.last_name}` : undefined,
+      })),
+    );
+
+    const { data: ptList } = await supabase
+      .from("patients")
+      .select("id, first_name, last_name")
+      .eq("physician_id", effectiveUser.id)
+      .is("archived_at", null)
+      .order("last_name");
+    setPatients((ptList || []).map((p: any) => ({ id: p.id, name: `${p.first_name} ${p.last_name}` })));
+    setLoading(false);
+  }
+
+  async function openThread(id: string) {
+    setSelected(id);
+    const { data, error } = await supabase
+      .from("econsult_messages")
+      .select("*")
+      .eq("econsult_id", id)
+      .order("created_at", { ascending: true });
+    if (error) {
+      toast({ title: "Could not load the conversation", description: error.message, variant: "destructive" });
+      setMessages([]);
+      return;
+    }
+    setMessages(data || []);
+  }
+
+  async function createConsult() {
+    if (!effectiveUser || !newConsult.patientId || !newConsult.question || !newConsult.specialty) return;
+    setSaving(true);
+    const { data, error } = await supabase
+      .from("econsults")
+      .insert({
+        physician_id: effectiveUser.id,
+        patient_id: newConsult.patientId,
+        clinical_question: newConsult.question,
+        clinical_summary: newConsult.summary || null,
+        specialty: newConsult.specialty,
+        urgency: newConsult.urgency,
+        status: "awaiting_specialist",
+      })
+      .select("id")
+      .single();
+    setSaving(false);
+    if (error || !data) {
+      toast({ title: "Could not create e-consult", description: error?.message, variant: "destructive" });
+      return;
+    }
+    // The opening question is the first message in the thread, so the
+    // specialist (or whoever reads the transcript) sees the ask in context.
+    await supabase.from("econsult_messages").insert({
+      econsult_id: data.id,
+      author_role: "requesting",
+      author_name: "Requesting clinician",
+      body: newConsult.question,
+    });
+    setDialogOpen(false);
+    setNewConsult({ patientId: "", specialty: "", urgency: "routine", question: "", summary: "" });
+    toast({ title: "E-consult created", description: "Status set to awaiting specialist." });
+    fetchData();
+    openThread(data.id);
+  }
+
+  async function postReply(role: "requesting" | "specialist") {
+    if (!selected || !reply.trim()) return;
+    setPosting(true);
+    const { error } = await supabase.from("econsult_messages").insert({
+      econsult_id: selected,
+      author_role: role,
+      author_name: role === "specialist" ? "Specialist" : "Requesting clinician",
+      body: reply.trim(),
+    });
+    if (error) {
+      setPosting(false);
+      toast({ title: "Could not post reply", description: error.message, variant: "destructive" });
+      return;
+    }
+    const nextStatus = role === "specialist" ? "answered" : "awaiting_specialist";
+    const { error: updError } = await supabase
+      .from("econsults")
+      .update({ status: nextStatus })
+      .eq("id", selected);
+    setPosting(false);
+    if (updError) {
+      toast({
+        title: "Reply saved, but the status did not update",
+        description: updError.message,
+        variant: "destructive",
+      });
+    }
+    setReply("");
+    openThread(selected);
+    fetchData();
+  }
+
+  async function closeConsult(row: ConsultRow, code: string) {
+    const { error } = await supabase
+      .from("econsults")
+      .update({ status: "closed", closed_at: new Date().toISOString(), billed_code: code, billed_at: new Date().toISOString() })
+      .eq("id", row.id);
+    if (error) {
+      toast({ title: "Could not close e-consult", description: error.message, variant: "destructive" });
+      return;
+    }
+    setBillCodeFor(null);
+    toast({ title: "E-consult closed", description: `Billed under ${code}.` });
+    fetchData();
+  }
+
+  async function cancelConsult(row: ConsultRow) {
+    const { error } = await supabase
+      .from("econsults")
+      .update({ status: "cancelled" })
+      .eq("id", row.id);
+    if (error) {
+      toast({ title: "Could not cancel e-consult", description: error.message, variant: "destructive" });
+      return;
+    }
+    fetchData();
+  }
+
+  const open = rows.filter((r) => !["closed", "cancelled"].includes(r.status));
+  const closed = rows.filter((r) => ["closed", "cancelled"].includes(r.status));
+  const selectedRow = rows.find((r) => r.id === selected);
+
+  const urgencyColor = (u: string) =>
+    u === "urgent" ? "bg-destructive text-destructive-foreground" : "bg-muted text-muted-foreground";
+
+  const statusBadge = (s: string) => {
+    if (s === "answered") return <Badge className="bg-info/15 text-info border-info/30">Answered</Badge>;
+    if (s === "awaiting_specialist") return <Badge className="bg-warning/15 text-warning border-warning/30">Awaiting specialist</Badge>;
+    if (s === "closed") return <Badge variant="outline">Closed</Badge>;
+    if (s === "cancelled") return <Badge variant="outline">Cancelled</Badge>;
+    return <Badge variant="outline">{s.replace("_", " ")}</Badge>;
+  };
+
+  return (
+    <div className="flex-1 flex flex-col overflow-hidden">
+      <div className="border-b bg-card px-4 py-3 md:px-6 md:py-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <MessagesSquare className="w-5 h-5 text-primary shrink-0" />
+          <div className="flex-1 min-w-0">
+            <h1 className="text-lg font-semibold">E-Consults & Second Opinions</h1>
+            <p className="text-xs text-muted-foreground">
+              Ask a specialist without referring the patient out — thread, answer, close, bill
+            </p>
+          </div>
+          <Button className="min-h-11" onClick={() => setDialogOpen(true)}>
+            <Plus className="w-4 h-4 mr-2" />
+            New E-Consult
+          </Button>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-auto p-4 md:p-6">
+        {loading ? (
+          <div className="flex items-center justify-center py-12">
+            <Loader2 className="w-6 h-6 animate-spin text-primary" />
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+            <section className="space-y-6 min-w-0">
+              <div>
+                <h2 className="text-sm font-medium mb-3 text-muted-foreground">Open ({open.length})</h2>
+                {open.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No open e-consults.</p>
+                ) : (
+                  <div className="space-y-3">
+                    {open.map((r) => (
+                      <Card
+                        key={r.id}
+                        className={`cursor-pointer transition-colors ${selected === r.id ? "border-primary" : "hover:border-primary/40"}`}
+                        onClick={() => openThread(r.id)}
+                      >
+                        <CardHeader className="pb-2">
+                          <CardTitle className="text-base flex flex-wrap items-center gap-2">
+                            <span className="truncate">{r.patient_name || "Unknown"}</span>
+                            <Badge variant="outline">{r.specialty}</Badge>
+                            <span className={`text-xs px-2 py-0.5 rounded-full capitalize ${urgencyColor(r.urgency)}`}>
+                              {r.urgency}
+                            </span>
+                            <span className="ml-auto">{statusBadge(r.status)}</span>
+                          </CardTitle>
+                          <p className="text-xs text-muted-foreground">
+                            Opened {format(new Date(r.created_at), "MMM d, yyyy")}
+                            {r.specialist_name ? ` · ${r.specialist_name}` : ""}
+                          </p>
+                        </CardHeader>
+                        <CardContent>
+                          <p className="text-sm line-clamp-2">{r.clinical_question}</p>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <h2 className="text-sm font-medium mb-3 text-muted-foreground">Closed ({closed.length})</h2>
+                {closed.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Nothing closed yet.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {closed.map((r) => (
+                      <div key={r.id} className="flex flex-wrap items-center gap-2 p-3 rounded-lg bg-muted/50">
+                        <span className="text-sm font-medium truncate">{r.patient_name || "Unknown"}</span>
+                        <Badge variant="outline">{r.specialty}</Badge>
+                        {r.billed_code && (
+                          <span className="text-xs text-muted-foreground flex items-center gap-1">
+                            <DollarSign className="w-3 h-3" />
+                            {r.billed_code}
+                          </span>
+                        )}
+                        <span className="text-xs text-muted-foreground ml-auto">{statusBadge(r.status)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
+
+            <section className="min-w-0">
+              {!selectedRow ? (
+                <div className="text-center py-12 text-muted-foreground">
+                  <MessagesSquare className="w-8 h-8 mx-auto mb-2 opacity-50" />
+                  <p className="text-sm">Select an e-consult to view its thread.</p>
+                </div>
+              ) : (
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-base flex flex-wrap items-center gap-2">
+                      {selectedRow.patient_name || "Unknown"}
+                      <Badge variant="outline">{selectedRow.specialty}</Badge>
+                      <span className="ml-auto">{statusBadge(selectedRow.status)}</span>
+                    </CardTitle>
+                    {selectedRow.clinical_summary && (
+                      <p className="text-xs text-muted-foreground line-clamp-3">{selectedRow.clinical_summary}</p>
+                    )}
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="space-y-3 max-h-96 overflow-auto">
+                      {messages.map((m) => (
+                        <div
+                          key={m.id}
+                          className={`p-3 rounded-lg text-sm ${
+                            m.author_role === "specialist"
+                              ? "bg-primary/10 border border-primary/20"
+                              : "bg-muted/60"
+                          }`}
+                        >
+                          <p className="text-xs font-medium mb-1 text-muted-foreground">
+                            {m.author_name || m.author_role} · {format(new Date(m.created_at), "MMM d, h:mm a")}
+                          </p>
+                          <p className="whitespace-pre-wrap">{m.body}</p>
+                        </div>
+                      ))}
+                      {messages.length === 0 && (
+                        <p className="text-sm text-muted-foreground">No messages yet.</p>
+                      )}
+                    </div>
+
+                    <Textarea
+                      placeholder="Write a reply… use “Record specialist answer” to paste the specialist's response."
+                      value={reply}
+                      onChange={(e) => setReply(e.target.value)}
+                      className="min-h-20"
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        className="min-h-11"
+                        disabled={!reply.trim() || posting}
+                        onClick={() => postReply("requesting")}
+                      >
+                        {posting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Send className="w-4 h-4 mr-2" />}
+                        Send
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="min-h-11"
+                        disabled={!reply.trim() || posting}
+                        onClick={() => postReply("specialist")}
+                      >
+                        Record specialist answer
+                      </Button>
+                      {selectedRow.status !== "closed" && selectedRow.status !== "cancelled" && (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="min-h-11 ml-auto"
+                            onClick={() => setBillCodeFor(selectedRow.id)}
+                          >
+                            Close & Bill
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="min-h-11"
+                            onClick={() => cancelConsult(selectedRow)}
+                          >
+                            <XCircle className="w-4 h-4 mr-1" />
+                            Cancel
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+            </section>
+          </div>
+        )}
+      </div>
+
+      {/* New e-consult dialog */}
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>New e-consult</DialogTitle>
+            <DialogDescription>
+              The clinical question becomes the first message in the thread.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="ec-patient">Patient</Label>
+              <Select value={newConsult.patientId} onValueChange={(v) => setNewConsult((s) => ({ ...s, patientId: v }))}>
+                <SelectTrigger id="ec-patient" className="min-h-11">
+                  <SelectValue placeholder="Select patient" />
+                </SelectTrigger>
+                <SelectContent>
+                  {patients.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label htmlFor="ec-specialty">Specialty</Label>
+                <Select value={newConsult.specialty} onValueChange={(v) => setNewConsult((s) => ({ ...s, specialty: v }))}>
+                  <SelectTrigger id="ec-specialty" className="min-h-11">
+                    <SelectValue placeholder="Select specialty" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SPECIALTIES.map((s) => (
+                      <SelectItem key={s} value={s}>
+                        {s}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="ec-urgency">Urgency</Label>
+                <Select value={newConsult.urgency} onValueChange={(v) => setNewConsult((s) => ({ ...s, urgency: v }))}>
+                  <SelectTrigger id="ec-urgency" className="min-h-11">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="routine">Routine</SelectItem>
+                    <SelectItem value="urgent">Urgent (same day)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="ec-question">Clinical question</Label>
+              <Textarea
+                id="ec-question"
+                placeholder="e.g. 58M with CKD3 — is apixaban still preferred over warfarin at eGFR 38?"
+                className="min-h-20"
+                value={newConsult.question}
+                onChange={(e) => setNewConsult((s) => ({ ...s, question: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="ec-summary">Patient context (optional)</Label>
+              <Textarea
+                placeholder="Relevant history, medications, recent results…"
+                className="min-h-20"
+                value={newConsult.summary}
+                onChange={(e) => setNewConsult((s) => ({ ...s, summary: e.target.value }))}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" className="min-h-11" onClick={() => setDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              className="min-h-11"
+              disabled={!newConsult.patientId || !newConsult.specialty || !newConsult.question.trim() || saving}
+              onClick={createConsult}
+            >
+              {saving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+              Create
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Close & bill dialog */}
+      <Dialog open={!!billCodeFor} onOpenChange={(o) => !o && setBillCodeFor(null)}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Close and bill this e-consult</DialogTitle>
+            <DialogDescription>
+              CMS billing codes for e-consults: 99446 (under 30 min) through 99449.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="bill-code">Billing code</Label>
+            <Input
+              id="bill-code"
+              value={billCode}
+              onChange={(e) => setBillCode(e.target.value)}
+              className="min-h-11"
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" className="min-h-11" onClick={() => setBillCodeFor(null)}>
+              Back
+            </Button>
+            <Button
+              className="min-h-11"
+              disabled={!billCodeFor}
+              onClick={() => {
+                const row = rows.find((r) => r.id === billCodeFor);
+                if (row) closeConsult(row, billCode.trim() || "99446");
+              }}
+            >
+              Close & Bill
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
