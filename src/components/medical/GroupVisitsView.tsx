@@ -91,8 +91,6 @@ export function GroupVisitsView() {
       .order("last_name");
     setPatients((ptList || []).map((p: any) => ({ id: p.id, name: `${p.first_name} ${p.last_name}` })));
     setLoading(false);
-elope;
-    if (selected) loadAttendees(selected);
   }
 
   async function loadAttendees() {
