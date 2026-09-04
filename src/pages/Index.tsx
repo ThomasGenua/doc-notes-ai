@@ -160,6 +160,9 @@ const RpmDashboardView = lazy(() => import("@/components/medical/RpmDashboardVie
 const BhmCaseloadView = lazy(() => import("@/components/medical/BhmCaseloadView").then(m => ({ default: m.BhmCaseloadView })));
 const PsychConsultsView = lazy(() => import("@/components/medical/PsychConsultsView").then(m => ({ default: m.PsychConsultsView })));
 const EvidenceView = lazy(() => import("@/components/medical/EvidenceView").then(m => ({ default: m.EvidenceView })));
+const AnnualExamView = lazy(() => import("@/components/medical/AnnualExamView").then(m => ({ default: m.AnnualExamView })));
+const EconsultsView = lazy(() => import("@/components/medical/EconsultsView").then(m => ({ default: m.EconsultsView })));
+const GroupVisitsView = lazy(() => import("@/components/medical/GroupVisitsView").then(m => ({ default: m.GroupVisitsView })));
 
 function ViewLoader() {
   return (
@@ -917,6 +920,9 @@ export default function Index() {
           {currentView === "rpm-dashboard" && <RpmDashboardView />}
           {currentView === "bhm-caseload" && <BhmCaseloadView />}
           {currentView === "psych-consults" && <PsychConsultsView />}
+          {currentView === "annual-exam" && <AnnualExamView />}
+          {currentView === "econsults" && <EconsultsView />}
+          {currentView === "group-visits" && <GroupVisitsView />}
           {currentView === "evidence" && (
             <EvidenceView
               initialPatientId={evidenceContext?.patientId ?? null}
