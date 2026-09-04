@@ -269,6 +269,10 @@ export default function PatientPortal() {
               <Star className="w-4 h-4" />
               <span className="hidden sm:inline">Feedback</span>
             </TabsTrigger>
+            <TabsTrigger value="instructions" className="gap-2">
+              <Languages className="w-4 h-4" />
+              <span className="hidden sm:inline">Instructions</span>
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="dashboard">
@@ -313,6 +317,10 @@ export default function PatientPortal() {
 
           <TabsContent value="feedback">
             <PatientSatisfactionSurvey patientId={patientData?.id} practiceId={patientData?.physician_id || ''} />
+          </TabsContent>
+
+          <TabsContent value="instructions">
+            <PatientPortalInstructions patientId={patientData?.id} />
           </TabsContent>
         </Tabs>
       </main>
