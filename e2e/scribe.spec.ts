@@ -344,4 +344,64 @@ test.describe('the scribe workflow', () => {
       timeout: 45_000,
     });
   });
+
+  /**
+   * House style has to follow the clinician, not the browser.
+   *
+   * That is the entire reason it sits on `profiles` rather than in
+   * localStorage, and it is a claim only a reload can settle: component state
+   * and a browser key both survive a re-render, and neither proves the value
+   * reached Postgres under RLS as the non-BYPASSRLS API role.
+   *
+   * No gateway call. The preview is the one part of this panel that needs a
+   * model, and it is covered by the component test; what is being asserted here
+   * is the write and the read-back.
+   */
+  test('a note style is saved to the profile and survives a reload', async ({
+    alicePage: page,
+  }) => {
+    await openApp(page);
+    await page.getByRole('button', { name: 'Voice Notes' }).first().click();
+    await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    await page.getByRole('button', { name: 'Note style' }).click();
+    await expect(page.getByText('How your notes are written')).toBeVisible();
+
+    // Starts at the shipped default, so the change below is a change.
+    await expect(page.getByRole('radio', { name: /Standard/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+
+    await page.getByRole('radio', { name: /Brief/ }).click();
+    await page.getByRole('radio', { name: /Bullets/ }).click();
+    // Reordering writes a text[] of headings — the column most likely to be
+    // rejected by its own CHECK, and the one a clinician would silently lose.
+    await page.getByRole('button', { name: 'Move Plan up' }).click();
+    await page.getByRole('button', { name: 'Save note style' }).click();
+
+    // The panel closes only on a successful write.
+    await expect(page.getByText('How your notes are written')).toBeHidden({ timeout: 20_000 });
+
+    await page.reload();
+    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Voice Notes' }).first().click();
+    await page.getByRole('button', { name: 'Note style' }).click();
+
+    await expect(page.getByRole('radio', { name: /Brief/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect(page.getByRole('radio', { name: /Bullets/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    // The order came back too, not just the two scalars: Plan moved up one, so
+    // it sits third rather than last.
+    const headings = page.getByRole('dialog').getByRole('listitem');
+    await expect(headings.nth(2)).toContainText('Plan');
+    await expect(headings.nth(3)).toContainText('Assessment');
+  });
 });

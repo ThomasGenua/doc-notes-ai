@@ -9,8 +9,9 @@
  * audit row names them. Functions that genuinely have no patient in scope
  * return null and are logged with a null patient rather than not logged.
  */
-import { SOAP_SECTIONS, readSections, sectionsToPrompt } from './sections.js';
+import { SOAP_SECTIONS, readSections, scopeSpec, sectionsToPrompt, validateScopeBody } from './sections.js';
 import { languageSpec, validateLanguageBody } from './language.js';
+import { styleSpec, validateStyleBody } from './style.js';
 
 /** A gateway "content" value: plain text, or vision blocks for image input. */
 export type MessageContent =
@@ -80,9 +81,9 @@ function sectionSpec(body: Record<string, any>): string {
   return sectionsToPrompt(sections ?? SOAP_SECTIONS);
 }
 
-/** Shared by every spec that accepts a template and an output language. */
+/** Shared by every spec that accepts a template, an output language and a style. */
 function validateNoteBody(body: Record<string, any>): string | null {
-  return readSections(body.sections).error ?? validateLanguageBody(body);
+  return readSections(body.sections).error ?? validateLanguageBody(body) ?? validateStyleBody(body);
 }
 
 export const AI_FUNCTIONS: Record<string, AiFunctionSpec> = {
@@ -131,7 +132,7 @@ Your responses are clinical decision support only. The treating physician is res
       const header = ctx
         ? `Patient Context:\n- Name: ${ctx.name ?? 'Unknown'}\n- Age: ${ctx.age ?? 'Unknown'}\n- Known Allergies: ${ctx.allergies?.join(', ') || 'None documented'}\n- Current Medications: ${ctx.medications?.join(', ') || 'None documented'}\n- Active Problems: ${ctx.problems?.join(', ') || 'None documented'}\n\n`
         : '';
-      return `${header}${sectionSpec(b)}${languageSpec(b)}\n\nTranscript:\n\n${b.transcript}`;
+      return `${header}${sectionSpec(b)}${languageSpec(b)}${styleSpec(b)}\n\nTranscript:\n\n${b.transcript}`;
     },
     patientIdFrom: (b) => b.patientContext?.id ?? null,
   },
@@ -354,7 +355,7 @@ Keep language clinical, concise, and faithful to the transcript. Do NOT invent f
     validate: validateNoteBody,
     buildUserMessage: (b) =>
       `Patient: ${b.patientName || 'Unknown'}\nChief Complaint: ${b.chiefComplaint || 'Not specified'}\n\n` +
-      `${sectionSpec(b)}${languageSpec(b)}\n\nTranscript:\n${b.transcript}`,
+      `${sectionSpec(b)}${languageSpec(b)}${styleSpec(b)}\n\nTranscript:\n${b.transcript}`,
     patientIdFrom: (b) => b.patientId ?? null,
   },
 
@@ -389,15 +390,19 @@ Rules:
       }
       if (b.instruction.length > 1000) return 'instruction is too long';
       if (typeof b.note !== 'string' || !b.note.trim()) return 'a note is required';
-      return validateNoteBody(b);
+      return validateNoteBody(b) ?? validateScopeBody(b);
     },
     buildUserMessage: (b) => {
       const transcript = typeof b.transcript === 'string' && b.transcript.trim()
         ? `Transcript the note was written from:\n${b.transcript}\n\n`
         : 'No transcript is available. Revise only within what the note already states.\n\n';
+      // Style comes last of the three, so a clinician's standing preference
+      // cannot be read as overriding the instruction they just typed. It is
+      // sent at all because a refinement that reverted the note to the house
+      // default length would undo the setting every time.
       return (
         `${transcript}Current note:\n${b.note}\n\n` +
-        `Instruction:\n${b.instruction}${languageSpec(b)}`
+        `Instruction:\n${b.instruction}${scopeSpec(b)}${languageSpec(b)}${styleSpec(b)}`
       );
     },
     patientIdFrom: (b) => b.patientId ?? null,

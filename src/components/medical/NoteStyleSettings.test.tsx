@@ -1,0 +1,153 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { DEFAULT_NOTE_STYLE, type NoteStyle } from '@/lib/noteStyle';
+import { SOAP_SECTIONS } from '@/lib/noteTemplate';
+import { STYLE_PREVIEW_TRANSCRIPT } from '@/lib/noteStyleFixture';
+
+const invoke = vi.fn();
+vi.mock('@/integrations/supabase/client', () => ({
+  supabase: { functions: { invoke: (name: string, options: unknown) => invoke(name, options) } },
+}));
+
+const { NoteStyleSettings } = await import('./NoteStyleSettings');
+
+const onSave = vi.fn();
+
+beforeEach(() => {
+  cleanup();
+  invoke.mockReset();
+  onSave.mockReset();
+  onSave.mockResolvedValue({ error: null });
+  invoke.mockResolvedValue({ data: { soapNote: 'Subjective:\nCough.' }, error: null });
+});
+
+function renderPanel(style: NoteStyle = DEFAULT_NOTE_STYLE) {
+  return render(
+    <NoteStyleSettings style={style} sections={SOAP_SECTIONS} onSave={onSave} />,
+  );
+}
+
+async function openPanel() {
+  fireEvent.click(screen.getByRole('button', { name: 'Note style' }));
+  await screen.findByText('How your notes are written');
+}
+
+/** Radix radios are buttons with role="radio"; clicking the label does not check them. */
+function choose(name: RegExp) {
+  fireEvent.click(screen.getByRole('radio', { name }));
+}
+
+describe('the preview', () => {
+  it('never names a patient and always uses the same invented encounter', async () => {
+    // The whole reason a preview is safe to run at all: no chart is involved,
+    // nothing is written, and the transcript is fixed so the difference on
+    // screen is the setting rather than the consultation.
+    renderPanel();
+    await openPanel();
+
+    fireEvent.click(screen.getByRole('button', { name: /sample note/i }));
+    await waitFor(() => expect(invoke).toHaveBeenCalled());
+
+    const [name, options] = invoke.mock.calls[0] as [string, { body: Record<string, unknown> }];
+    expect(name).toBe('voice-to-note');
+    expect(options.body.transcript).toBe(STYLE_PREVIEW_TRANSCRIPT);
+    expect(options.body.patientId).toBeUndefined();
+    expect(options.body.patientContext).toBeUndefined();
+  });
+
+  it('generates both sides so the clinician sees the change, not just the result', async () => {
+    renderPanel();
+    await openPanel();
+
+    choose(/Brief/);
+    fireEvent.click(screen.getByRole('button', { name: /Compare with your current style/i }));
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+    const styles = invoke.mock.calls.map(
+      ([, options]) => (options as { body: Record<string, unknown> }).body.noteLength,
+    );
+    expect(new Set(styles)).toEqual(new Set(['brief', 'standard']));
+  });
+
+  it('sends the reordered headings, so the preview shows the order that would be used', async () => {
+    renderPanel();
+    await openPanel();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Move Plan up' }));
+    fireEvent.click(screen.getByRole('button', { name: /Compare with your current style/i }));
+
+    await waitFor(() => expect(invoke).toHaveBeenCalled());
+    const body = (invoke.mock.calls[0]?.[1] as { body: Record<string, unknown> }).body;
+    const headings = (body.sections as Array<{ heading: string }>).map((s) => s.heading);
+    expect(headings).toEqual(['Subjective', 'Objective', 'Plan', 'Assessment']);
+  });
+
+  it('reports a failure instead of showing an empty note', async () => {
+    invoke.mockResolvedValue({ data: null, error: { message: 'gateway unavailable' } });
+    renderPanel();
+    await openPanel();
+
+    fireEvent.click(screen.getByRole('button', { name: /sample note/i }));
+    expect(await screen.findByText('gateway unavailable')).toBeTruthy();
+  });
+});
+
+describe('saving', () => {
+  it('saves nothing until Save is pressed', async () => {
+    // "A preview before saving" is only true if changing a control does not
+    // save it.
+    renderPanel();
+    await openPanel();
+
+    choose(/Bullets/);
+    expect(onSave).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save note style' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0]?.[0]).toMatchObject({ format: 'bullets' });
+  });
+
+  it('discards pending changes when the panel is cancelled and reopened', async () => {
+    renderPanel();
+    await openPanel();
+
+    choose(/Detailed/);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await openPanel();
+    expect(screen.getByRole('radio', { name: /Standard/ }).getAttribute('aria-checked')).toBe(
+      'true',
+    );
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('keeps the panel open and names the reason when the save fails', async () => {
+    onSave.mockResolvedValue({ error: { message: 'violates check constraint' } });
+    renderPanel();
+    await openPanel();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save note style' }));
+    expect(await screen.findByText('violates check constraint')).toBeTruthy();
+    expect(screen.getByText('How your notes are written')).toBeTruthy();
+  });
+});
+
+describe('organisation', () => {
+  it('is disabled, and says why, while a template owns the shape', async () => {
+    render(
+      <NoteStyleSettings
+        style={DEFAULT_NOTE_STYLE}
+        sections={SOAP_SECTIONS}
+        templateName="Physiotherapy"
+        onSave={onSave}
+      />,
+    );
+    await openPanel();
+
+    expect(screen.getByRole('radio', { name: /Problem-oriented/ }).hasAttribute('disabled')).toBe(
+      true,
+    );
+    expect(screen.getByText(/has no effect while it is selected/)).toBeTruthy();
+  });
+});

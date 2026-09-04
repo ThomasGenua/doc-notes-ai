@@ -67,6 +67,11 @@ vi.mock('@/integrations/supabase/client', () => ({
         // which reads as a component bug rather than a mock that fell behind.
         const chain: Record<string, unknown> = {
           then: (r: (v: unknown) => void) => result().then(r),
+          // The note-style hook ends its query with .maybeSingle(). Without it
+          // the builder returns undefined mid-effect and React reports an
+          // unhandled rejection from a hook these tests are not about.
+          // `profiles` has no rows here, which reads as the default style.
+          maybeSingle: result,
         };
         for (const method of ['eq', 'is', 'in', 'gte', 'lt', 'not', 'order', 'limit']) {
           chain[method] = () => chain;

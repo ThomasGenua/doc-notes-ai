@@ -66,6 +66,63 @@ export const SOAP_SECTIONS: readonly TemplateSection[] = [
 ] as const;
 
 /**
+ * The other built-in shape: assessment and plan written per problem.
+ *
+ * SOAP puts every impression in one section and every action in another, which
+ * is fine for a single complaint and reads badly for the visit a family
+ * physician actually has — three active problems, each with its own reasoning
+ * and its own next step. Under SOAP the reader has to re-pair them; a
+ * problem-oriented note keeps each pair together.
+ *
+ * It is four fixed headings rather than one heading per problem because the
+ * headings are the parser: `splitByHeadings` needs to know what to look for
+ * before the note exists, and a section list that depends on the encounter
+ * cannot be sent with the request. The per-problem structure lives inside
+ * "Problems and Plans", written by the model as sub-headings, which is where a
+ * variable number of blocks belongs.
+ *
+ * The roles are assigned so the rest of the app keeps working: billing reads
+ * the assessment, the AVS reads the plan. "Problems and Plans" carries the
+ * assessment role because that is where the impressions and any ICD-10 codes
+ * are; "Follow-up and Safety-netting" carries the plan role because that is
+ * what an after-visit summary needs to restate. A per-problem plan therefore
+ * appears in the assessment field, which is imprecise — and less wrong than
+ * splitting each problem's reasoning away from its action to make two fields
+ * tidy.
+ */
+export const PROBLEM_ORIENTED_SECTIONS: readonly TemplateSection[] = [
+  {
+    heading: 'Reason for Visit',
+    role: 'subjective',
+    instruction:
+      'Why the patient came, in their own terms, with the history as reported. Include pertinent positives and negatives.',
+  },
+  {
+    heading: 'Findings',
+    role: 'objective',
+    instruction: 'Examination findings, vitals and results actually stated.',
+  },
+  {
+    heading: 'Problems and Plans',
+    role: 'assessment',
+    instruction:
+      'One block per problem addressed today, most clinically significant first. Start each with the problem name on its own line, then the impression including any diagnostic uncertainty, then what is being done about it. Add ICD-10 codes only where confident.',
+  },
+  {
+    heading: 'Follow-up and Safety-netting',
+    role: 'plan',
+    instruction:
+      'Follow-up interval, what to watch for, and when to seek urgent care. Only what was said.',
+  },
+] as const;
+
+/** The built-in shapes, by the organization a clinician chose. */
+export const BUILT_IN_SECTIONS = {
+  soap: SOAP_SECTIONS,
+  'problem-oriented': PROBLEM_ORIENTED_SECTIONS,
+} as const satisfies Record<string, readonly TemplateSection[]>;
+
+/**
  * Reads sections off a jsonb column.
  *
  * Returns null for anything that is not a usable list, which the callers treat
