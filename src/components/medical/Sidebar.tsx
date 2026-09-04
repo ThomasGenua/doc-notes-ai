@@ -154,6 +154,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "edi-export" as ViewType, label: "EDI Export", icon: FileText },
     { id: "payer-management" as ViewType, label: "Payers", icon: Building2 },
     { id: "fee-schedules" as ViewType, label: "Fee Schedules", icon: DollarSign },
+    { id: "ohip-claims" as ViewType, label: "OHIP Claims", icon: DollarSign },
     { id: "eligibility-check" as ViewType, label: "Eligibility", icon: Search },
     { id: "superbills" as ViewType, label: "Superbills", icon: Receipt },
     { id: "claims" as ViewType, label: "Claims Tracking", icon: DollarSign },

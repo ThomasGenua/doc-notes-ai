@@ -50,6 +50,9 @@ function resolveImport(fromFile: string, spec: string): string | null {
   if (spec.startsWith('@/')) base = join(SRC, spec.slice(2));
   else if (spec.startsWith('.')) base = relative(process.cwd(), resolve(dirname(fromFile), spec));
   else return null;
+  // node:path emits backslashes on Windows; every literal this file compares
+  // against is written with forward slashes, so normalize once at the source.
+  base = base.replace(/\\/g, '/');
   for (const ext of ['.tsx', '.ts', '/index.tsx', '/index.ts']) {
     if (existsSync(base + ext)) return base + ext;
   }

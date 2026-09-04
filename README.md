@@ -14,7 +14,7 @@ this](#before-anyone-sees-a-patient-with-this) for the operational list.
 ```
 src/                 Vite + React frontend
 server/              Express API — auth, data, storage, realtime, AI, cron
-supabase/migrations/ The schema. Replay count is the number of `*.sql` files in this directory (currently 95), applied by server/scripts/migrate.ts
+supabase/migrations/ The schema. Replay count is the number of `*.sql` files in this directory (currently 103), applied by server/scripts/migrate.ts
 docs/                Pilot acceptance, audit trail, backup/restore, legal sign-off
 ```
 
@@ -55,8 +55,8 @@ nothing.
 | Command | What it covers |
 | --- | --- |
 | `npm run typecheck` | Frontend. Points at `tsconfig.app.json`; a bare `tsc --noEmit` at the root compiles **nothing**, because the root config is a solution file with `"files": []` |
-| `npm test` | 464 frontend tests |
-| `cd server && npm test` | 169 server tests; the database-backed ones skip without `DATABASE_URL` |
+| `npm test` | 684 frontend tests |
+| `cd server && npm test` | 204 server tests; the database-backed ones skip without `DATABASE_URL` |
 | `cd server && npm run check:schema` | Structural invariants: no foreign key to the empty `auth.users` shim, no RLS-enabled table without policies, no PHI-shaped table with RLS off |
 | `cd server && npm run eval` | Scores generated SOAP notes against fixtures. Needs `AI_GATEWAY_API_KEY` |
 

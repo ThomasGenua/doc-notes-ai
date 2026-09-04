@@ -91,6 +91,6 @@ describe('jurisdiction', () => {
     // the mapping, every US screen would reappear and the tests above would
     // still pass one by one.
     expect(hiddenViews('CA').length).toBeGreaterThanOrEqual(10);
-    expect(hiddenViews('US')).toEqual(['fee-schedules']);
+    expect(hiddenViews('US')).toEqual(['fee-schedules', 'ohip-claims']);
   });
 });

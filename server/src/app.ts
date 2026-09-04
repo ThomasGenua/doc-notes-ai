@@ -21,6 +21,8 @@ import { reminderRoutes } from './clinical/reminders.js';
 import { accountRoutes } from './account/delete.js';
 import { cronRoutes } from './cron/routes.js';
 import { interopRoutes } from './interop/routes.js';
+import { billingRoutes } from './billing/routes.js';
+import { faxRoutes } from './fax/routes.js';
 import { citationRoutes } from './citations/routes.js';
 import { observabilityRoutes } from './observability/routes.js';
 import { limiter } from './middleware.js';
@@ -175,6 +177,8 @@ export function buildApp(): Express {
   eligibilityRoutes(app);
   reminderRoutes(app);
   interopRoutes(app);
+  billingRoutes(app);
+  faxRoutes(app);
   accountRoutes(app);
   cronRoutes(app);
   citationRoutes(app);

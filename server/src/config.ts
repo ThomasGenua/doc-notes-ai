@@ -128,6 +128,16 @@ const schema = z.object({
   // Shared secret a lab system may send as X-Lab-Interface-Key instead of a
   // clinician JWT. Unset disables that path; clinician auth still works.
   LAB_INTERFACE_KEY: z.string().optional(),
+  // Outbound fax. 'srfax' plus the credentials below enables sending; unset
+  // means /fax/send queues the job and answers 503 — same honesty rule as
+  // LAB_INTERFACE_URL. The provider must hold PHI in Canada and sign a
+  // service agreement before real referrals go through it.
+  FAX_PROVIDER: z.enum(['srfax']).optional(),
+  FAX_API_URL: z.string().optional(),
+  FAX_ACCOUNT_ID: z.string().optional(),
+  FAX_PASSWORD: z.string().optional(),
+  FAX_SENDER_EMAIL: z.string().optional(),
+  FAX_SENDER_FAX: z.string().optional(),
   PORT: z.coerce.number().int().positive().default(8080),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 });

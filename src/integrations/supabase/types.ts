@@ -1633,6 +1633,72 @@ export type Database = {
           },
         ]
       }
+      fax_jobs: {
+        Row: {
+          body_sha256: string
+          created_at: string
+          document_kind: string
+          failure_detail: string | null
+          id: string
+          page_estimate: number
+          patient_id: string | null
+          physician_id: string
+          provider_job_id: string | null
+          recipient_fax: string
+          recipient_name: string
+          status: string
+          subject: string
+          updated_at: string
+        }
+        Insert: {
+          body_sha256: string
+          created_at?: string
+          document_kind: string
+          failure_detail?: string | null
+          id?: string
+          page_estimate?: number
+          patient_id?: string | null
+          physician_id: string
+          provider_job_id?: string | null
+          recipient_fax: string
+          recipient_name: string
+          status?: string
+          subject: string
+          updated_at?: string
+        }
+        Update: {
+          body_sha256?: string
+          created_at?: string
+          document_kind?: string
+          failure_detail?: string | null
+          id?: string
+          page_estimate?: number
+          patient_id?: string | null
+          physician_id?: string
+          provider_job_id?: string | null
+          recipient_fax?: string
+          recipient_name?: string
+          status?: string
+          subject?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fax_jobs_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fax_jobs_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       fee_schedules: {
         Row: {
           contracted_rate: number
@@ -2756,6 +2822,163 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      ohip_claim_batches: {
+        Row: {
+          batch_date: string
+          batch_sequence: number
+          claim_count: number
+          created_at: string
+          file_name: string
+          file_sha256: string
+          group_number: string
+          id: string
+          moh_office_code: string
+          physician_id: string
+          provider_number: string
+          specialty_code: string
+          status: string
+          submitted_at: string | null
+          total_fee_cents: number
+        }
+        Insert: {
+          batch_date?: string
+          batch_sequence: number
+          claim_count: number
+          created_at?: string
+          file_name: string
+          file_sha256: string
+          group_number: string
+          id?: string
+          moh_office_code?: string
+          physician_id: string
+          provider_number: string
+          specialty_code: string
+          status?: string
+          submitted_at?: string | null
+          total_fee_cents: number
+        }
+        Update: {
+          batch_date?: string
+          batch_sequence?: number
+          claim_count?: number
+          created_at?: string
+          file_name?: string
+          file_sha256?: string
+          group_number?: string
+          id?: string
+          moh_office_code?: string
+          physician_id?: string
+          provider_number?: string
+          specialty_code?: string
+          status?: string
+          submitted_at?: string | null
+          total_fee_cents?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ohip_claim_batches_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ohip_claims: {
+        Row: {
+          admission_date: string | null
+          batch_id: string | null
+          created_at: string
+          disposition: string | null
+          facility_number: string
+          health_number: string
+          id: string
+          items: Json
+          note_id: string | null
+          patient_dob: string
+          patient_id: string
+          payee: string
+          payment_program: string
+          physician_id: string
+          referring_provider_number: string
+          service_location: string
+          status: string
+          updated_at: string
+          version_code: string
+        }
+        Insert: {
+          admission_date?: string | null
+          batch_id?: string | null
+          created_at?: string
+          disposition?: string | null
+          facility_number?: string
+          health_number: string
+          id?: string
+          items?: Json
+          note_id?: string | null
+          patient_dob: string
+          patient_id: string
+          payee?: string
+          payment_program?: string
+          physician_id: string
+          referring_provider_number?: string
+          service_location?: string
+          status?: string
+          updated_at?: string
+          version_code?: string
+        }
+        Update: {
+          admission_date?: string | null
+          batch_id?: string | null
+          created_at?: string
+          disposition?: string | null
+          facility_number?: string
+          health_number?: string
+          id?: string
+          items?: Json
+          note_id?: string | null
+          patient_dob?: string
+          patient_id?: string
+          payee?: string
+          payment_program?: string
+          physician_id?: string
+          referring_provider_number?: string
+          service_location?: string
+          status?: string
+          updated_at?: string
+          version_code?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ohip_claims_batch_fk"
+            columns: ["batch_id"]
+            isOneToOne: false
+            referencedRelation: "ohip_claim_batches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ohip_claims_note_id_fkey"
+            columns: ["note_id"]
+            isOneToOne: false
+            referencedRelation: "patient_notes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ohip_claims_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ohip_claims_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       onboarding_progress: {
         Row: {
