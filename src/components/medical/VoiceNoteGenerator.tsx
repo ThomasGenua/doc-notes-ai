@@ -8,6 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
+import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { useLiveSoapDraft } from "@/hooks/useLiveSoapDraft";
 import { supabase } from "@/integrations/supabase/client";
@@ -32,6 +33,13 @@ import {
   type RecordingHandle,
 } from "@/lib/recordingStore";
 import { describeDuration, pickRecoverable, type OpenRecording } from "@/lib/recordingRecovery";
+import {
+  consentCovers,
+  describeIdentityViolation,
+  identityViolation,
+  isIdentityRefusal,
+  type EncounterConsent,
+} from "@/lib/encounterIdentity";
 import { extractSoapNote, formatDuration, normalizeTurns, turnsToJson, turnsToPrompt } from "@/lib/scribe";
 import {
   SOAP_SECTIONS, orderedSections, parseSections, sectionsToJson, splitByHeadings, textForRole,
@@ -54,6 +62,12 @@ interface PatientContext {
 interface VoiceNoteGeneratorProps {
   patients?: Patient[];
   appointmentId?: string;
+  /**
+   * The patient the appointment belongs to, when the encounter came from the
+   * schedule. Checked against the encounter's own patient before anything is
+   * written — two independent facts, not one restated.
+   */
+  appointmentPatient?: string | null;
   patientContext?: PatientContext;
   onNoteGenerated?: (note: string) => void;
   onAttached?: (noteId: string) => void;
@@ -74,12 +88,14 @@ interface VoiceNoteGeneratorProps {
 export function VoiceNoteGenerator({
   patients = [],
   appointmentId,
+  appointmentPatient,
   patientContext,
   onNoteGenerated,
   onAttached,
   onReleaseEncounter,
 }: VoiceNoteGeneratorProps) {
   const { toast } = useToast();
+  const { logAction } = useAuditLog();
   const { user } = useAuth();
   const [transcript, setTranscript] = useState("");
   const [generatedNote, setGeneratedNote] = useState("");
@@ -120,6 +136,14 @@ export function VoiceNoteGenerator({
     (boundPatient ? `${boundPatient.firstName} ${boundPatient.lastName}` : null);
   /** True once the encounter is bound and cannot be pointed at someone else. */
   const patientIsFixed = Boolean(patientContext?.id);
+  /**
+   * The patient on the appointment being documented.
+   *
+   * Passed in rather than inferred: the encounter's patient and the visit's
+   * patient are two separate facts, and the whole point is to check that they
+   * agree instead of assuming the binding made them agree.
+   */
+  const appointmentPatientId = appointmentPatient ?? null;
 
   /**
    * The durable copy of what is being captured.
@@ -158,7 +182,32 @@ export function VoiceNoteGenerator({
    */
   const [structureIgnored, setStructureIgnored] = useState(false);
   const [refineOpen, setRefineOpen] = useState(false);
-  const [aiConsented, setAiConsented] = useState(false);
+  /**
+   * Consent, and who gave it.
+   *
+   * This was a boolean, and a boolean cannot express the thing that matters:
+   * consent is obtained from a person, for a recording of that person, and it
+   * is written to their chart. Choosing Ada, ticking consent, then moving the
+   * picker to Ben before recording left the box ticked — so Ben's encounter
+   * proceeded under a consent Ben never gave, while Ada's chart held the
+   * record of giving it.
+   *
+   * Holding the patient alongside it makes coverage derived rather than reset
+   * by an event. A reset has to be wired to every path that can change the
+   * patient — the picker, releasing a bound encounter, a chart archived
+   * underneath the session — and the one that gets forgotten fails silently,
+   * in the direction of proceeding.
+   */
+  const [consent, setConsent] = useState<EncounterConsent | null>(null);
+  /**
+   * A refusal that stays on the screen.
+   *
+   * An identity mismatch is not a failure that a retry can fix — the visit and
+   * the note name different people — so it is not a toast that disappears
+   * while the clinician is still deciding what to do about it.
+   */
+  const [identityError, setIdentityError] = useState<string | null>(null);
+  const aiConsented = consentCovers(consent, encounterPatientId);
   const aiConsentKindRef = useRef<ConsentKind>('cross-border');
   const wasListeningRef = useRef(false);
   const pendingAmbientRef = useRef(false);
@@ -283,6 +332,7 @@ export function VoiceNoteGenerator({
     toggleListening,
     clearTranscript,
     clearAudio,
+    discardFailedRecording,
   } = useVoiceDictation({
     retainAudio: true,
     patientId: encounterPatientId,
@@ -428,18 +478,78 @@ export function VoiceNoteGenerator({
     setRecoverable(null);
   };
 
+  /**
+   * Moving this session off the patient it was started for.
+   *
+   * Three things have to happen together, and doing any one of them alone
+   * leaves the encounter half-reassigned:
+   *
+   *   the audio captured so far is abandoned, because it is that patient's
+   *   voice and must not follow the session to anyone else;
+   *   consent is withdrawn, which happens on its own — it names a patient, so
+   *   changing the patient stops it covering them;
+   *   and it is written to the audit log, because a clinician deliberately
+   *   moving an encounter between charts is exactly the event a reviewer
+   *   needs to be able to find afterwards.
+   */
+  const handleReleaseEncounter = async () => {
+    const open = recordingRef.current;
+    if (open) {
+      const closed = await closeRecording({
+        recordingId: open.id,
+        status: 'discarded',
+        segmentKeys: open.segmentKeys,
+      });
+      if (closed.error) {
+        // Refused rather than released. Going ahead would leave that patient's
+        // audio in storage with the session already pointed elsewhere.
+        toast({
+          title: "Could not release this encounter",
+          description: `The recording could not be discarded: ${closed.error.message}`,
+          variant: "destructive",
+        });
+        return;
+      }
+      recordingRef.current = null;
+      setRecording(null);
+    }
+    discardFailedRecording();
+    clearAudio();
+    setIdentityError(null);
+    await logAction({
+      action: 'update',
+      tableName: 'encounter_recordings',
+      recordId: open?.id ?? 'none',
+      patientId: encounterPatientId ?? undefined,
+      patientName: encounterPatientName ?? undefined,
+      newValues: { released: true, reason: 'clinician said this is a different patient' },
+    });
+    onReleaseEncounter?.();
+  };
+
   const handleAttach = async () => {
     if (!user || !generatedNote) return;
     const patientId = encounterPatientId;
     const patientName = encounterPatientName;
-    if (!patientId || !patientName) {
-      toast({
-        title: "Select a patient",
-        description: "A note has to be attached to a named patient on the chart.",
-        variant: "destructive",
-      });
+    // Checked before anything is written, and again by the database after.
+    // This one gives the clinician a reason; the trigger is what makes the
+    // rule true when the application is not the thing writing.
+    const violation = identityViolation({
+      encounterPatientId: patientId,
+      appointmentPatientId: appointmentPatientId ?? null,
+    });
+    if (violation || !patientName) {
+      setIdentityError(violation ? describeIdentityViolation(violation) : null);
+      if (!violation) {
+        toast({
+          title: "Select a patient",
+          description: "A note has to be attached to a named patient on the chart.",
+          variant: "destructive",
+        });
+      }
       return;
     }
+    setIdentityError(null);
     setIsAttaching(true);
     try {
       // Only sections the template tagged with a role feed the structured
@@ -526,7 +636,17 @@ export function VoiceNoteGenerator({
       });
     } catch (e) {
       console.error("attach error", e);
-      toast({ title: "Could not attach", description: e instanceof Error ? e.message : "Try again.", variant: "destructive" });
+      const message = e instanceof Error ? e.message : null;
+      if (isIdentityRefusal(message)) {
+        // Not a failure to retry. The visit and the note name different
+        // people, and pressing the button again cannot change that — so this
+        // stays on the screen rather than passing as a toast.
+        setIdentityError(
+          describeIdentityViolation('appointment-belongs-to-another-patient'),
+        );
+        return;
+      }
+      toast({ title: "Could not attach", description: message ?? "Try again.", variant: "destructive" });
     } finally {
       setIsAttaching(false);
     }
@@ -779,6 +899,18 @@ export function VoiceNoteGenerator({
             </div>
           )}
 
+          {identityError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-destructive bg-destructive/10 p-3 space-y-1"
+            >
+              <p className="text-sm font-medium text-foreground">
+                This encounter is for two different patients
+              </p>
+              <p className="text-sm text-muted-foreground">{identityError}</p>
+            </div>
+          )}
+
           {recoverable && (
             <div className="rounded-lg border border-warning/50 bg-warning/10 p-3 space-y-2">
               <p className="text-sm font-medium text-foreground">
@@ -828,7 +960,7 @@ export function VoiceNoteGenerator({
                     Fixed for this encounter. Nothing has been recorded yet, so this is still
                     the wrong-visit escape hatch.
                   </p>
-                  <Button variant="outline" size="sm" onClick={onReleaseEncounter}>
+                  <Button variant="outline" size="sm" onClick={() => void handleReleaseEncounter()}>
                     This is a different patient
                   </Button>
                 </>
@@ -875,8 +1007,10 @@ export function VoiceNoteGenerator({
             consented={aiConsented}
             disabled={isListening || busy || !encounterPatientId}
             onConsented={(value, kind) => {
-              setAiConsented(value);
               aiConsentKindRef.current = kind;
+              // Recorded against the patient it was given for, so moving the
+              // encounter to anyone else withdraws it by construction.
+              setConsent(value && encounterPatientId ? { patientId: encounterPatientId, kind } : null);
             }}
           />
 

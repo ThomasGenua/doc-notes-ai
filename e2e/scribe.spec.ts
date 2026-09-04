@@ -245,6 +245,31 @@ test.describe('the scribe workflow', () => {
     await expect(page.getByText(/without its sections/i).first()).toBeVisible({ timeout: 30_000 });
   });
 
+  test('changing the patient withdraws the consent given for the last one', async ({
+    alicePage: page,
+  }) => {
+    test.setTimeout(90_000);
+    const ada = { first: 'Scribe', last: `Ada-${caseMarker()}` };
+    const ben = { first: 'Scribe', last: `Ben-${caseMarker()}` };
+
+    await openApp(page);
+    await createPatient(page, ada);
+    await createPatient(page, ben);
+
+    // Consent for Ada. It is written to Ada's chart, which is what makes
+    // carrying it to anyone else a record of consent they never gave.
+    await openScribe(page, ada);
+    await expect(page.getByRole('button', { name: 'Start Recording' })).toBeEnabled();
+
+    // The same session, pointed at Ben before anything is captured.
+    await page.locator('#scribe-patient').click();
+    await page.getByRole('option', { name: listName(ben) }).click();
+
+    // Consent does not follow him, so the microphone closes again.
+    await expect(page.getByRole('button', { name: 'Start Recording' })).toBeDisabled();
+    await expect(page.getByRole('checkbox', { name: /I have obtained/i })).not.toBeChecked();
+  });
+
   test('a recorded encounter is stored with its audio and plays back', async ({
     alicePage: page,
   }) => {

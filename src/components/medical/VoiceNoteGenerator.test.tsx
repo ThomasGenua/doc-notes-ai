@@ -110,6 +110,9 @@ const dictation = {
   // to generate from a transcript that has not finished arriving.
   clearTranscript: vi.fn(() => { dictation.transcript = ''; }),
   clearAudio: vi.fn(),
+  // Releasing an encounter abandons the audio captured for that patient, so
+  // the screen calls this on the way out.
+  discardFailedRecording: vi.fn(),
 };
 vi.mock('@/hooks/useVoiceDictation', () => ({ useVoiceDictation: () => dictation }));
 
@@ -637,6 +640,10 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
 
     const sources = [...code.matchAll(/patientId[:=]\s*\{?([^,}\n]+)/g)]
       .map((m) => m[1].trim().replace(/\}$/, '').trim())
+      // `x ?? undefined` is the same identity meeting an optional field, not a
+      // second answer to which patient. Normalised rather than allowed as a
+      // separate value, so a genuinely different expression still fails.
+      .map((value) => value.replace(/\s*\?\?\s*undefined$/, ''))
       .filter((value) => value !== 'patientId');
 
     expect(sources.length, 'no patient id call sites found — the check stopped checking')
@@ -703,6 +710,55 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     expect(screen.queryByRole('button', { name: /different patient/i })).toBeNull();
   });
 
+  it('withdraws consent when the encounter moves to another patient', async () => {
+    // The reachable version of the wrong-patient hazard, and the one the
+    // binding did not close: choose Ada, tick consent — which is written to
+    // Ada's chart — then move the encounter to Ben before recording. A boolean
+    // stays true, and Ben is recorded under a consent he never gave while
+    // Ada's chart holds the record of giving it.
+    const onReleaseEncounter = vi.fn();
+    const props = { ...bound, onReleaseEncounter };
+    const { rerender } = render(<VoiceNoteGenerator {...props} />);
+    await waitFor(() => expect(templateFetches).toBe(1));
+    await acceptConsent();
+    rerender(<VoiceNoteGenerator {...props} />);
+
+    // Consent given: the microphone is available.
+    expect(
+      screen.getByRole('button', { name: /start recording/i }).hasAttribute('disabled'),
+    ).toBe(false);
+
+    // The same session, now for somebody else.
+    const other = { ...props, patientContext: { id: 'pat-ben', name: 'Ben Larsson' } };
+    await act(async () => { rerender(<VoiceNoteGenerator {...other} />); });
+
+    // Consent does not follow them, so the microphone closes again.
+    expect(
+      screen.getByRole('button', { name: /start recording/i }).hasAttribute('disabled'),
+    ).toBe(true);
+    expect(
+      screen.getByRole('checkbox', { name: /I have obtained/i }).hasAttribute('checked'),
+    ).toBe(false);
+  });
+
+  it('abandons the audio when a wrong binding is released', async () => {
+    // The recording is that patient's voice. Releasing the encounter without
+    // discarding it would leave it in storage while the session points
+    // somewhere else, which is the reassignment this exists to prevent.
+    const onReleaseEncounter = vi.fn();
+    const props = { ...bound, onReleaseEncounter };
+    render(<VoiceNoteGenerator {...props} />);
+    await waitFor(() => expect(templateFetches).toBe(1));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /different patient/i }));
+    });
+
+    expect(dictation.discardFailedRecording).toHaveBeenCalled();
+    expect(dictation.clearAudio).toHaveBeenCalled();
+    expect(onReleaseEncounter).toHaveBeenCalled();
+  });
+
   it('keeps the microphone gate even though consent already blocks it', () => {
     // Redundant today — consent needs a patient, so the button is disabled
     // either way, and no click can tell the two gates apart. Kept because
@@ -720,31 +776,14 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     // that has ever called this handler. Asserted at the source, since there
     // is no longer a route to it through the screen.
     const code = readFileSync('src/components/medical/VoiceNoteGenerator.tsx', 'utf8');
-    expect(code).toContain('if (!patientId || !patientName) {');
+    // The guard is now the identity check, which refuses a missing patient and
+    // an appointment belonging to someone else. Asserted in its current shape
+    // rather than by its old text, because what matters is that a note cannot
+    // be written without one — not which line refuses it.
+    expect(code).toContain('const violation = identityViolation({');
+    expect(code).toContain('if (violation || !patientName) {');
   });
 
-  it('has exactly one expression that answers "which patient"', () => {
-    // A source-level check, because the behavioural one cannot see this.
-    // Rendering bound, `patientContext.id` and the derived id are the same
-    // value, so a call site that reverts to the old expression keeps passing
-    // every assertion above. The divergence only appears unbound, and the
-    // patient picker is a portalled Radix listbox that needs pointer-capture
-    // stubs to drive — a test that fragile is worse than none.
-    //
-    // What is actually being guaranteed is narrow and structural: every
-    // outbound patient id comes from the one derivation. So assert that.
-    const code = readFileSync('src/components/medical/VoiceNoteGenerator.tsx', 'utf8')
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/\/\/.*$/gm, '');
-
-    const sources = [...code.matchAll(/patientId[:=]\s*\{?([^,}\n]+)/g)]
-      .map((m) => m[1].trim().replace(/\}$/, '').trim())
-      .filter((value) => value !== 'patientId');
-
-    expect(sources.length, 'no patient id call sites found — the check stopped checking')
-      .toBeGreaterThan(3);
-    expect([...new Set(sources)]).toEqual(['encounterPatientId']);
-  });
 
   it('will not take consent before the patient is known', async () => {
     // ScribeConsent returns early on a null id and persists nothing, so a tick
