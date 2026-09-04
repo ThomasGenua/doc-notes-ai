@@ -107,7 +107,7 @@ export function GroupVisitsView() {
     setAttendees(
       (data || []).map((a: any) => ({
         ...a,
-        patient_name: a.patients ? `${a.patients.first_name} ${a.patients.last_name}` : undefined,
+        patient_name: a.patient_name || (a.patients ? `${a.patients.first_name} ${a.patients.last_name}` : undefined),
       })),
     );
   }

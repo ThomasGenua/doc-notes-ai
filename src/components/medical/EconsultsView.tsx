@@ -98,7 +98,7 @@ export function EconsultsView() {
     setRows(
       (data || []).map((r: any) => ({
         ...r,
-        patient_name: r.patients ? `${r.patients.first_name} ${r.patients.last_name}` : undefined,
+        patient_name: r.patient_name || (r.patients ? `${r.patients.first_name} ${r.patients.last_name}` : undefined),
       })),
     );
 
