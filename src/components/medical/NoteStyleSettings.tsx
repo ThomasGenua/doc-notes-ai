@@ -49,7 +49,14 @@ import type { TemplateSection } from "@/lib/noteTemplate";
 
 interface NoteStyleSettingsProps {
   style: NoteStyle;
-  /** The shape in force: the selected template's sections, or a built-in one. */
+  /**
+   * The shape in force, **before** the stored order is applied: the selected
+   * template's sections, or a built-in one.
+   *
+   * Unordered on purpose. This panel is where the order is edited, so it has to
+   * be able to render the shape without one — otherwise clearing the order
+   * would redisplay the order that was just cleared.
+   */
   sections: readonly TemplateSection[];
   /** Set when a note template is selected — it owns the shape, not this panel. */
   templateName?: string | null;
@@ -58,9 +65,24 @@ interface NoteStyleSettingsProps {
   disabled?: boolean;
 }
 
-/** Identifies a generated preview, so the same request is not sent twice. */
-function previewKey(style: NoteStyle, sections: readonly TemplateSection[]): string {
-  return JSON.stringify([style.length, style.format, sections.map((s) => s.heading)]);
+/**
+ * Identifies a generated preview, so the same request is not sent twice.
+ *
+ * The language is part of the key. The cache outlives a close and reopen, and a
+ * clinician who changed the note language in between would otherwise be shown a
+ * cached preview in the previous one.
+ */
+function previewKey(
+  style: NoteStyle,
+  sections: readonly TemplateSection[],
+  noteLanguage: string | null,
+): string {
+  return JSON.stringify([
+    style.length,
+    style.format,
+    noteLanguage,
+    sections.map((s) => s.heading),
+  ]);
 }
 
 export function NoteStyleSettings({
@@ -107,8 +129,8 @@ export function NoteStyleSettings({
     [sections, draft.sectionOrder],
   );
 
-  const savedKey = previewKey(style, savedSections);
-  const draftKey = previewKey(draft, draftSections);
+  const savedKey = previewKey(style, savedSections, noteLanguage);
+  const draftKey = previewKey(draft, draftSections, noteLanguage);
   const savedNote = notes[savedKey] ?? null;
   const draftNote = notes[draftKey] ?? null;
   const identical = savedKey === draftKey;

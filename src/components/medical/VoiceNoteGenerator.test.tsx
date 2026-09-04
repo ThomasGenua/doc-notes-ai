@@ -22,6 +22,8 @@ const updated: Array<{ table: string; row: unknown }> = [];
 let templateRows: unknown[] = [];
 /** Rows the recovery prompt will find. Set per test. */
 let recordingRows: unknown[] = [];
+/** What `profiles` returns, so a test can put a saved note style in front of the screen. */
+let profileRow: Record<string, unknown> | null = null;
 /** How many times the template list was fetched, to catch a re-fetch loop. */
 let templateFetches = 0;
 vi.mock('@/integrations/supabase/client', () => ({
@@ -59,6 +61,7 @@ vi.mock('@/integrations/supabase/client', () => ({
         const result = async () => {
           if (table === 'note_templates') templateFetches++;
           if (table === 'encounter_recordings') return { data: recordingRows, error: null };
+          if (table === 'profiles') return { data: profileRow, error: null };
           return { data: table === 'note_templates' ? templateRows : null, error: null };
         };
         // Chainable without limit. The builder previously stopped after one
@@ -188,6 +191,7 @@ beforeEach(() => {
   updated.length = 0;
   templateRows = [];
   recordingRows = [];
+  profileRow = null;
   templateFetches = 0;
   // Preferences persist across mounts by design, so one test's template
   // selection would otherwise be in force for every test after it.
@@ -903,5 +907,85 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
       fireEvent.click(screen.getByRole('button', { name: /discard/i }));
     });
     await waitFor(() => expect(screen.queryByText(/unfinished recording is waiting/i)).toBeNull());
+  });
+});
+
+describe('the clinician’s note style', () => {
+  const order = () =>
+    Array.from(screen.getByRole('dialog').querySelectorAll('li')).map((li) =>
+      li.textContent?.replace(/Move.*/, '').trim(),
+    );
+
+  async function openStylePanel() {
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Note style' })).toBeTruthy());
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Note style' }));
+    });
+  }
+
+  it('generates in the shape the saved organisation asks for', async () => {
+    // Problem-oriented is a different set of headings, and the section list is
+    // what the server renders into the prompt. If the preference did not reach
+    // the request, generation would come back SOAP with nothing saying so.
+    profileRow = { note_style_organization: 'problem-oriented' };
+    render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await acceptConsent();
+
+    await act(async () => {
+      fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
+        target: { value: 'Ten day cough, no fever. Chest clear. Ramipril 5 mg daily.' },
+      });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /generate .* note/i }));
+    });
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-to-note', expect.anything()));
+    const call = invoke.mock.calls.find(([name]) => name === 'voice-to-note');
+    const body = (call?.[1] as { body: Record<string, unknown> }).body;
+    expect((body.sections as Array<{ heading: string }>).map((s) => s.heading)).toEqual([
+      'Reason for Visit',
+      'Findings',
+      'Problems and Plans',
+      'Follow-up and Safety-netting',
+    ]);
+  });
+
+  it('sends the saved length and format with the generation', async () => {
+    profileRow = { note_style_length: 'brief', note_style_format: 'bullets' };
+    render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await acceptConsent();
+
+    await act(async () => {
+      fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
+        target: { value: 'Ten day cough, no fever.' },
+      });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /generate .* note/i }));
+    });
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-to-note', expect.anything()));
+    const call = invoke.mock.calls.find(([name]) => name === 'voice-to-note');
+    const body = (call?.[1] as { body: Record<string, unknown> }).body;
+    expect(body.noteLength).toBe('brief');
+    expect(body.noteFormat).toBe('bullets');
+  });
+
+  it('offers the shape’s own order back after a stored one has been applied', async () => {
+    // The wiring bug this exists for: the panel used to be handed the ordered
+    // section list rather than the shape, so clearing the order redisplayed the
+    // order it had just cleared, and the reset looked broken until a save and a
+    // reload.
+    profileRow = { note_section_order: ['Plan', 'Assessment'] };
+    render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await openStylePanel();
+
+    expect(order()).toEqual(['Plan', 'Assessment', 'Subjective', 'Objective']);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Use the order this shape defines/ }));
+    });
+    expect(order()).toEqual(['Subjective', 'Objective', 'Assessment', 'Plan']);
   });
 });

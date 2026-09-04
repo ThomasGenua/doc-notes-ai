@@ -209,12 +209,18 @@ export function VoiceNoteGenerator({
    * applied last because it is the only one of the three that survives a
    * template change — see `applySectionOrder`.
    */
-  const activeSections: readonly TemplateSection[] = useMemo(() => {
-    const base: readonly TemplateSection[] = activeTemplate?.sections?.length
-      ? activeTemplate.sections
-      : (BUILT_IN_SECTIONS[noteStyle.organization] ?? SOAP_SECTIONS);
-    return applySectionOrder(base, noteStyle.sectionOrder);
-  }, [activeTemplate, noteStyle.organization, noteStyle.sectionOrder]);
+  const baseSections: readonly TemplateSection[] = useMemo(
+    () =>
+      activeTemplate?.sections?.length
+        ? activeTemplate.sections
+        : (BUILT_IN_SECTIONS[noteStyle.organization] ?? SOAP_SECTIONS),
+    [activeTemplate, noteStyle.organization],
+  );
+
+  const activeSections: readonly TemplateSection[] = useMemo(
+    () => applySectionOrder(baseSections, noteStyle.sectionOrder),
+    [baseSections, noteStyle.sectionOrder],
+  );
 
   // Keyed on the id, not the user object. A provider that returns a fresh
   // object each render — which is easy to write and hard to notice — would
@@ -953,7 +959,11 @@ export function VoiceNoteGenerator({
                   generation only. */}
               <NoteStyleSettings
                 style={noteStyle}
-                sections={activeSections}
+                // The shape before the clinician's order is applied. Handing it
+                // the ordered list would make "use the order this shape
+                // defines" a no-op on screen — clearing the order would leave
+                // the panel showing the order it was clearing.
+                sections={baseSections}
                 templateName={activeTemplate?.name ?? null}
                 noteLanguage={preferences.noteLanguage}
                 onSave={saveNoteStyle}

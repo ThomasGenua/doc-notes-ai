@@ -137,6 +137,52 @@ describe('saving', () => {
   });
 });
 
+describe('section order', () => {
+  it('shows the shape’s own order again when the order is cleared', async () => {
+    // The panel is handed the shape *before* the stored order is applied, for
+    // exactly this: given the ordered list, clearing the order would redisplay
+    // the order it was clearing, and the reset would look broken until a save
+    // and a reload.
+    render(
+      <NoteStyleSettings
+        style={{ ...DEFAULT_NOTE_STYLE, sectionOrder: ['Plan', 'Assessment'] }}
+        sections={SOAP_SECTIONS}
+        onSave={onSave}
+      />,
+    );
+    await openPanel();
+
+    const order = () =>
+      screen
+        .getAllByRole('listitem')
+        .map((li) => li.textContent?.replace(/Move.*/, '').trim());
+    expect(order()).toEqual(['Plan', 'Assessment', 'Subjective', 'Objective']);
+
+    fireEvent.click(screen.getByRole('button', { name: /Use the order this shape defines/ }));
+    expect(order()).toEqual(['Subjective', 'Objective', 'Assessment', 'Plan']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save note style' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0]?.[0]).toMatchObject({ sectionOrder: [] });
+  });
+
+  it('saves the full heading list, not just the two that were swapped', async () => {
+    // applySectionOrder drops headings the shape no longer has and appends ones
+    // it gained. A partial list would silently reorder the rest on the next
+    // read.
+    render(<NoteStyleSettings style={DEFAULT_NOTE_STYLE} sections={SOAP_SECTIONS} onSave={onSave} />);
+    await openPanel();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Move Plan up' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save note style' }));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0]?.[0]).toMatchObject({
+      sectionOrder: ['Subjective', 'Objective', 'Plan', 'Assessment'],
+    });
+  });
+});
+
 describe('organisation', () => {
   it('is disabled, and says why, while a template owns the shape', async () => {
     render(
