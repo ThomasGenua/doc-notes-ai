@@ -102,8 +102,3 @@ export default function PatientPortalInstructions({ patientId }: { patientId?: s
   );
 }
 
-function LANGUAGE_LABELS(code: string) {
-  return LANGUAGE_LABELS_MAP[code] || code;
-}
-
-const LANGUAGE_LABELS_MAP = LANGUAGE_LABELS;
