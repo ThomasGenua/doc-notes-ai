@@ -212,15 +212,15 @@ export function AnnualExamView() {
                         <div className="space-y-2">
                           {(r.preventive_items || []).map((item) => (
                             <label
-                              key={i.id}
+                              key={item.id}
                               className="flex items-center gap-2 text-sm cursor-pointer min-h-9 rounded px-1 hover:bg-muted/60"
                             >
                               <Checkbox
-                                checked={i.done}
-                                onCheckedChange={() => toggleChecklistItem(r, i.id)}
+                                checked={item.done}
+                                onCheckedChange={() => toggleChecklistItem(r, item.id)}
                               />
-                              <span className={i.done ? "text-muted-foreground line-through" : ""}>
-                                {i.label}
+                              <span className={item.done ? "text-muted-foreground line-through" : ""}>
+                                {item.label}
                               </span>
                             </label>
                           ))}
