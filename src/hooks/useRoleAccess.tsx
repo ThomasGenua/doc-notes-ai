@@ -178,6 +178,9 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "bhm-caseload": ["view_patients"],
   "psych-consults": ["view_patients"],
   "rpm-dashboard": ["view_patients"],
+  "annual-exam": ["view_patients"],
+  econsults: ["view_patients"],
+  "group-visits": ["view_patients"],
 
   // Detail and form screens. Not sidebar entries — they are reached from the
   // list they belong to — but they are dispatched views, so they need a rule of
