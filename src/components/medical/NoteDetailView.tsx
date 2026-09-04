@@ -59,6 +59,7 @@ import {
 } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatClinicTime, formatDocumentCalendarDate, formatDocumentDate } from "@/lib/clinicTime";
+import { TranslatedInstructionsButton } from "@/components/medical/TranslatedInstructionsButton";
 import {
   Collapsible,
   CollapsibleContent,
@@ -1074,6 +1075,14 @@ export function NoteDetailView({
                 <FileDown className="w-4 h-4 mr-2" />
                 After-Visit Summary
               </Button>
+              {note.patientId && (
+                <TranslatedInstructionsButton
+                  noteId={note.id}
+                  patientId={note.patientId}
+                  patientName={note.patientName}
+                  defaultText={formData.treatmentPlan || formData.chiefComplaint}
+                />
+              )}
             </>
           )}
           <Button variant="outline" size="icon" onClick={handlePrint} title="Print Note">
