@@ -1080,7 +1080,7 @@ export function NoteDetailView({
                   noteId={note.id}
                   patientId={note.patientId}
                   patientName={note.patientName}
-                  defaultText={formData.treatmentPlan || formData.chiefComplaint}
+                  defaultText={note.treatmentPlan || note.chiefComplaint}
                 />
               )}
             </>

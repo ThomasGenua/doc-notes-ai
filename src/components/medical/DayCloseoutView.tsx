@@ -98,7 +98,7 @@ export function DayCloseoutView({ onOpenNote, onStartEncounter }: DayCloseoutVie
       return;
     }
 
-    const noteRows = (notes.data ?? []) as CloseoutNote[];
+    const noteRows = (notes.data ?? []) as unknown as CloseoutNote[];
     let handoffRows: CloseoutHandoff[] = [];
 
     // Skipping the query when there is nothing to ask about is not an
