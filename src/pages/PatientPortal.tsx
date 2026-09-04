@@ -20,6 +20,7 @@ import PatientPortalHealthSummary from '@/components/portal/PatientPortalHealthS
 import PatientIntakeForms from '@/components/portal/PatientIntakeForms';
 import PatientSelfScheduling from '@/components/portal/PatientSelfScheduling';
 import PatientPayments from '@/components/portal/PatientPayments';
+import PatientPortalInstructions from '@/components/portal/PatientPortalInstructions';
 import { PatientSatisfactionSurvey } from '@/components/portal/PatientSatisfactionSurvey';
 import { ThemeToggle } from '@/components/ThemeToggle';
 
@@ -223,7 +224,7 @@ export default function PatientPortal() {
       {/* Main Content */}
       <main className="container mx-auto px-4 py-6">
         <Tabs defaultValue="dashboard" className="space-y-6">
-          <TabsList className="grid w-full grid-cols-11 lg:w-auto lg:inline-grid">
+          <TabsList className="grid w-full grid-cols-12 lg:w-auto lg:inline-grid">
             <TabsTrigger value="dashboard" className="gap-2">
               <FileText className="w-4 h-4" />
               <span className="hidden sm:inline">Dashboard</span>
