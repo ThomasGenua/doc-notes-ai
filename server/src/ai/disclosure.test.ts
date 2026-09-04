@@ -117,14 +117,25 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
   async function breakDisclosureFunction(): Promise<void> {
     const db = await import('../db.js');
     await db.withoutActor(async (tx) => {
-      await tx.query(`
+      // A text-typed overload that shadows the real (…, jsonb) function for
+      // the untyped parameters the routes send — but only for THIS suite's
+      // physician. Everyone else is delegated to the real function, because
+      // node:test runs files concurrently against one database and a global
+      // sabotage made clinical-boundary's legitimate AI calls fail 500
+      // whenever they landed inside this window.
+      await tx.query(
+        `
         CREATE OR REPLACE FUNCTION public.log_phi_disclosure(
           p_physician_id uuid, p_patient_id uuid, p_action text, p_detail text
-        ) RETURNS void LANGUAGE plpgsql AS $$
+        ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
         BEGIN
-          RAISE EXCEPTION 'simulated audit failure';
+          IF COALESCE(auth.uid(), p_physician_id) = '${physicianId}'::uuid THEN
+            RAISE EXCEPTION 'simulated audit failure';
+          END IF;
+          PERFORM public.log_phi_disclosure(p_physician_id, p_patient_id, p_action, p_detail::jsonb);
         END $$;
-      `);
+      `,
+      );
     });
   }
 
@@ -343,5 +354,134 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
 
     assert.equal(res.status, 400);
     assert.equal(received.length, 0);
+  });
+
+  /**
+   * The same guarantee for outbound fax.
+   *
+   * A fax is the third egress path (gateway text, gateway audio, fax wire) and
+   * has its own copy of the record-then-transmit sequence in fax/routes.ts.
+   * All three fax cases that touch disclosure recording live HERE — not beside
+   * their route — because the sabotage below breaks log_phi_disclosure for the
+   * whole database and node:test runs files concurrently; a disclosure-
+   * recording test in fax/routes.test.ts flaked exactly that way. The
+   * pre-disclosure refusals (no provider, bad number, no auth) stay in
+   * fax/routes.test.ts.
+   */
+  const sendFax = (contentText: string) =>
+    fetch(`${baseUrl}/fax/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        recipientName: 'Dr. Specialist',
+        recipientFax: '4165550000',
+        subject: 'Referral',
+        contentText,
+        documentKind: 'referral',
+      }),
+    });
+
+  async function faxJobRow(id: string): Promise<{
+    status: string;
+    provider_job_id: string | null;
+    failure_detail: string | null;
+  }> {
+    const db = await import('../db.js');
+    return db.withoutActor(async (tx) => {
+      const { rows } = await tx.query<{
+        status: string;
+        provider_job_id: string | null;
+        failure_detail: string | null;
+      }>(
+        `SELECT status, provider_job_id, failure_detail FROM public.fax_jobs WHERE id = $1`,
+        [id],
+      );
+      return rows[0]!;
+    });
+  }
+
+  it('records the disclosure before the fax provider sees the document', async () => {
+    const faxRoutes = await import('../fax/routes.js');
+    // The assertion that matters is taken at the exact moment of egress: a
+    // route that transmitted first and audited after would be caught here.
+    const seenAtSendTime: number[] = [];
+    faxRoutes.setFaxProviderForTests({
+      name: 'test-wire',
+      send: async () => {
+        seenAtSendTime.push(await disclosureCount());
+        return { ok: true, providerJobId: 'JOB-1' };
+      },
+    });
+    const before = await disclosureCount();
+
+    try {
+      const res = await sendFax('Dear colleague, please assess.');
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as { ok: boolean; jobId: string; providerJobId: string };
+      assert.equal(body.ok, true);
+      assert.equal(body.providerJobId, 'JOB-1');
+
+      assert.equal(seenAtSendTime.length, 1, 'the wire should have been called exactly once');
+      assert.equal(
+        seenAtSendTime[0],
+        before + 1,
+        'the disclosure row must exist BEFORE the provider is called',
+      );
+
+      const row = await faxJobRow(body.jobId);
+      assert.equal(row.status, 'sent');
+      assert.equal(row.provider_job_id, 'JOB-1');
+    } finally {
+      faxRoutes.setFaxProviderForTests(undefined);
+    }
+  });
+
+  it('reports a fax provider failure as failed, never sent', async () => {
+    const faxRoutes = await import('../fax/routes.js');
+    faxRoutes.setFaxProviderForTests({
+      name: 'test-wire',
+      send: async () => ({ ok: false, error: 'line busy' }),
+    });
+
+    try {
+      const res = await sendFax('Dear colleague, please assess.');
+      assert.equal(res.status, 502);
+      const body = (await res.json()) as { jobId: string; status: string };
+      assert.equal(body.status, 'failed');
+
+      const row = await faxJobRow(body.jobId);
+      assert.equal(row.status, 'failed');
+      assert.match(row.failure_detail ?? '', /line busy/);
+    } finally {
+      faxRoutes.setFaxProviderForTests(undefined);
+    }
+  });
+
+  it('sends no fax when the disclosure cannot be recorded', async () => {
+    const faxRoutes = await import('../fax/routes.js');
+    const wireCalls: string[] = [];
+    faxRoutes.setFaxProviderForTests({
+      name: 'test-wire',
+      send: async (request) => {
+        wireCalls.push(request.contentText);
+        return { ok: true, providerJobId: 'X' };
+      },
+    });
+    await breakDisclosureFunction();
+
+    try {
+      const res = await sendFax('SECRET-DO-NOT-FAX');
+
+      assert.equal(res.status, 500);
+      assert.match(((await res.json()) as { error: string }).error, /disclosure/i);
+      assert.equal(
+        wireCalls.length,
+        0,
+        'NOTHING may reach the fax provider when the disclosure could not be recorded',
+      );
+    } finally {
+      faxRoutes.setFaxProviderForTests(undefined);
+      await restoreDisclosureFunction();
+    }
   });
 });
