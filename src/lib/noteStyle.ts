@@ -74,7 +74,10 @@ export const NOTE_LENGTH_LABELS: Record<NoteLength, { label: string; hint: strin
 export const NOTE_FORMAT_LABELS: Record<NoteFormat, { label: string; hint: string }> = {
   mixed: {
     label: 'Mixed',
-    hint: 'Prose where it reads better, bullets where it lists. The default.',
+    // Worded without naming the other two options: the hint is part of the
+    // radio's accessible name, and "Prose where it reads better" made
+    // "Mixed" match a search for Prose.
+    hint: 'Whatever suits each section — paragraphs for the history, a list for the plan.',
   },
   bullets: { label: 'Bullets', hint: 'One clinical item per line, throughout.' },
   prose: { label: 'Prose', hint: 'Continuous sentences, throughout.' },

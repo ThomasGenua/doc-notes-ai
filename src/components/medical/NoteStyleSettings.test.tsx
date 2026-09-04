@@ -33,9 +33,13 @@ async function openPanel() {
   await screen.findByText('How your notes are written');
 }
 
-/** Radix radios are buttons with role="radio"; clicking the label does not check them. */
-function choose(name: RegExp) {
-  fireEvent.click(screen.getByRole('radio', { name }));
+/**
+ * Radix radios are buttons with role="radio"; clicking the label does not check
+ * them. Addressed by id rather than by name: each option's hint is part of its
+ * accessible name, so a name match can resolve to a neighbouring option.
+ */
+function choose(id: string) {
+  fireEvent.click(document.getElementById(id)!);
 }
 
 describe('the preview', () => {
@@ -60,7 +64,7 @@ describe('the preview', () => {
     renderPanel();
     await openPanel();
 
-    choose(/Brief/);
+    choose('note-style-length-brief');
     fireEvent.click(screen.getByRole('button', { name: /Compare with your current style/i }));
 
     await waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
@@ -100,7 +104,7 @@ describe('saving', () => {
     renderPanel();
     await openPanel();
 
-    choose(/Bullets/);
+    choose('note-style-format-bullets');
     expect(onSave).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Save note style' }));
@@ -112,11 +116,11 @@ describe('saving', () => {
     renderPanel();
     await openPanel();
 
-    choose(/Detailed/);
+    choose('note-style-length-detailed');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
     await openPanel();
-    expect(screen.getByRole('radio', { name: /Standard/ }).getAttribute('aria-checked')).toBe(
+    expect(document.getElementById('note-style-length-standard')?.getAttribute('aria-checked')).toBe(
       'true',
     );
     expect(onSave).not.toHaveBeenCalled();
@@ -145,9 +149,9 @@ describe('organisation', () => {
     );
     await openPanel();
 
-    expect(screen.getByRole('radio', { name: /Problem-oriented/ }).hasAttribute('disabled')).toBe(
-      true,
-    );
+    expect(
+      document.getElementById('note-style-organization-problem-oriented')?.hasAttribute('disabled'),
+    ).toBe(true);
     expect(screen.getByText(/has no effect while it is selected/)).toBeTruthy();
   });
 });

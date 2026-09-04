@@ -353,55 +353,88 @@ test.describe('the scribe workflow', () => {
    * and a browser key both survive a re-render, and neither proves the value
    * reached Postgres under RLS as the non-BYPASSRLS API role.
    *
+   * Written as two round trips to *different* styles rather than one, and it
+   * asserts nothing about what the profile held on arrival. The first draft did
+   * — it opened by checking the shipped default was selected — and passed alone
+   * and failed in the suite, because by then it had already saved a style to
+   * this physician's profile on an earlier run. A single round trip has the
+   * same hole more quietly: if the profile already held the target style, the
+   * assertion passes without any write happening. Two round trips to opposite
+   * styles cannot both be satisfied by stale state.
+   *
+   * Bob rather than Alice: every other scribe spec drafts as Alice, and a
+   * heading order left reordered on the physician they share is a change to
+   * their fixture for no reason.
+   *
    * No gateway call. The preview is the one part of this panel that needs a
-   * model, and it is covered by the component test; what is being asserted here
-   * is the write and the read-back.
+   * model, and the component test covers it; what is asserted here is the write
+   * and the read-back.
+   *
+   * The radios are addressed by id rather than by accessible name. Each option's
+   * explanatory hint is part of its name, so `{ name: /Prose/ }` matched the
+   * Mixed option as well — the same substring trap that made three earlier specs
+   * click the wrong element.
    */
-  test('a note style is saved to the profile and survives a reload', async ({
-    alicePage: page,
-  }) => {
+  test('a note style is saved to the profile and survives a reload', async ({ bobPage: page }) => {
+    const openStylePanel = async () => {
+      await page.getByRole('button', { name: 'Voice Notes' }).first().click();
+      await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({
+        timeout: 15_000,
+      });
+      await page.getByRole('button', { name: 'Note style' }).click();
+      await expect(page.getByText('How your notes are written')).toBeVisible();
+    };
+
+    // The panel closes only on a successful write, so waiting for it to go is
+    // the assertion that the profile accepted the row.
+    const save = async () => {
+      await page.getByRole('button', { name: 'Save note style' }).click();
+      await expect(page.getByText('How your notes are written')).toBeHidden({ timeout: 20_000 });
+    };
+
     await openApp(page);
-    await page.getByRole('button', { name: 'Voice Notes' }).first().click();
-    await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({
-      timeout: 15_000,
-    });
 
-    await page.getByRole('button', { name: 'Note style' }).click();
-    await expect(page.getByText('How your notes are written')).toBeVisible();
-
-    // Starts at the shipped default, so the change below is a change.
-    await expect(page.getByRole('radio', { name: /Standard/ })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-
-    await page.getByRole('radio', { name: /Brief/ }).click();
-    await page.getByRole('radio', { name: /Bullets/ }).click();
-    // Reordering writes a text[] of headings — the column most likely to be
-    // rejected by its own CHECK, and the one a clinician would silently lose.
-    await page.getByRole('button', { name: 'Move Plan up' }).click();
-    await page.getByRole('button', { name: 'Save note style' }).click();
-
-    // The panel closes only on a successful write.
-    await expect(page.getByText('How your notes are written')).toBeHidden({ timeout: 20_000 });
+    // First round trip. Whatever the profile held, it holds this afterwards.
+    await openStylePanel();
+    await page.locator('#note-style-length-detailed').click();
+    await page.locator('#note-style-format-prose').click();
+    await save();
 
     await page.reload();
     await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
-    await page.getByRole('button', { name: 'Voice Notes' }).first().click();
-    await page.getByRole('button', { name: 'Note style' }).click();
+    await openStylePanel();
+    await expect(page.locator('#note-style-length-detailed')).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect(page.locator('#note-style-format-prose')).toHaveAttribute('aria-checked', 'true');
 
-    await expect(page.getByRole('radio', { name: /Brief/ })).toHaveAttribute(
+    // Second round trip, to the opposite style. This one cannot pass on state
+    // left by an earlier run: the assertion above just proved the profile held
+    // the other value a moment ago.
+    await page.locator('#note-style-length-brief').click();
+    await page.locator('#note-style-format-bullets').click();
+
+    // Reordering writes the text[] column — the one most likely to be refused
+    // by its own CHECK, and the one a clinician would lose silently. Moved to
+    // the top rather than up once, so the expected order is the same whatever
+    // order this physician's profile was already in.
+    const up = page.getByRole('button', { name: 'Move Plan up' });
+    while (await up.isEnabled()) await up.click();
+    await save();
+
+    await page.reload();
+    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+    await openStylePanel();
+
+    await expect(page.locator('#note-style-length-brief')).toHaveAttribute(
       'aria-checked',
       'true',
     );
-    await expect(page.getByRole('radio', { name: /Bullets/ })).toHaveAttribute(
+    await expect(page.locator('#note-style-format-bullets')).toHaveAttribute(
       'aria-checked',
       'true',
     );
-    // The order came back too, not just the two scalars: Plan moved up one, so
-    // it sits third rather than last.
-    const headings = page.getByRole('dialog').getByRole('listitem');
-    await expect(headings.nth(2)).toContainText('Plan');
-    await expect(headings.nth(3)).toContainText('Assessment');
+    await expect(page.getByRole('dialog').getByRole('listitem').first()).toContainText('Plan');
   });
 });
