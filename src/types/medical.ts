@@ -463,4 +463,7 @@ export type ViewType =
   | 'bhm-caseload'
   | 'psych-consults'
   | 'rpm-dashboard'
-  | 'evidence';
+  | 'evidence'
+  | 'annual-exam'
+  | 'econsults'
+  | 'group-visits';
