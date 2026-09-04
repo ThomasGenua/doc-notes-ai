@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
-import { Heart, Calendar, FileText, MessageSquare, Pill, TestTube, LogOut, ClipboardList, User, CalendarPlus, DollarSign, Star, Brain } from 'lucide-react';
+import { Heart, Calendar, FileText, MessageSquare, Pill, TestTube, LogOut, ClipboardList, User, CalendarPlus, DollarSign, Star, Brain, Languages } from 'lucide-react';
 import PatientScreenings from '@/components/portal/PatientScreenings';
 import PatientPortalDashboard from '@/components/portal/PatientPortalDashboard';
 import PatientPortalMessages from '@/components/portal/PatientPortalMessages';
