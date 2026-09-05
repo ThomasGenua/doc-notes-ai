@@ -93,6 +93,29 @@ function groundingAudit(userMessage) {
   });
 }
 
+/**
+ * A pre-visit brief.
+ *
+ * The brief route computes the change list itself and asks the model only to
+ * write it up. The stub hands the list straight back, one change per line, or
+ * the route's own empty-state sentence when there is nothing on it. What that
+ * proves is that the changes the route found are the changes that reach the
+ * screen — not that the prose is good, which is the eval harness's job.
+ */
+function visitBrief(userMessage) {
+  const marker = 'Documented changes:';
+  const at = userMessage.indexOf(marker);
+  const list = at >= 0 ? userMessage.slice(at + marker.length).trim() : '';
+  if (!list || list.startsWith('(no documented changes')) {
+    return 'No changes found in the available records.';
+  }
+  return list
+    .split('\n')
+    .map((line) => line.replace(/^\d+\.\s*/, '').trim())
+    .filter(Boolean)
+    .join('\n');
+}
+
 const server = createServer((req, res) => {
   // Playwright waits on this before starting the suite.
   if (req.url === '/health') {
@@ -124,9 +147,11 @@ const server = createServer((req, res) => {
     // The grounding auditor's user message opens with the transcript block.
     const content = userMessage.startsWith('TRANSCRIPT:')
       ? groundingAudit(userMessage)
-      : userMessage.includes('NO-HEADINGS')
-        ? unstructuredNote(userMessage)
-        : soapNote(userMessage);
+      : userMessage.startsWith('Appointment:')
+        ? visitBrief(userMessage)
+        : userMessage.includes('NO-HEADINGS')
+          ? unstructuredNote(userMessage)
+          : soapNote(userMessage);
 
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ choices: [{ message: { content } }] }));

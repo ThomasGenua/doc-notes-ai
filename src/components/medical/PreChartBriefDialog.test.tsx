@@ -201,9 +201,18 @@ describe('PreChartBriefDialog', () => {
     );
     render(<PreChartBriefDialog open onOpenChange={() => {}} appointmentId="appt-A" />);
 
-    expect((await screen.findAllByText('No changes found in the available records.')).length).toBeGreaterThan(0);
+    // Once. The brief text is already that sentence, so the empty state is
+    // not repeated under it.
+    expect(await screen.findAllByText('No changes found in the available records.')).toHaveLength(1);
     await screen.findByText(/Imported documents and reports: not available — not read by this comparison/);
     await screen.findByText(/Results: read, but cut short by a limit/);
+  });
+
+  it('names the empty state when the brief text is something else', async () => {
+    invoke.mockResolvedValue(response({ brief: 'Nothing to report.', changes: [] }));
+    render(<PreChartBriefDialog open onOpenChange={() => {}} appointmentId="appt-A" />);
+    await screen.findByText('Nothing to report.');
+    await screen.findByText('No changes found in the available records.');
   });
 
   it('never labels a brief current once the route reports the chart has moved', async () => {

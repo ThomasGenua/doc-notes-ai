@@ -48,6 +48,9 @@ interface PreChartBriefDialogProps {
 
 type Status = "idle" | "loading" | "ready" | "failed";
 
+/** The sentence the route requires for an empty change list. Shown once. */
+const NO_CHANGES = "No changes found in the available records.";
+
 const SOURCE_TYPE_LABELS: Record<string, string> = {
   "clinical-note": "Clinical note",
   "problem-list": "Problem list",
@@ -256,7 +259,11 @@ export function PreChartBriefDialog({
               {grouped.length === 0 ? (
                 // Named exactly. Not "nothing changed" — the records may simply
                 // not hold it, and the coverage list below says what was looked at.
-                <p className="text-sm text-muted-foreground">No changes found in the available records.</p>
+                // Skipped when the brief text above already is that sentence,
+                // which is what the model is told to write for an empty list.
+                brief.brief.trim() !== NO_CHANGES && (
+                  <p className="text-sm text-muted-foreground">{NO_CHANGES}</p>
+                )
               ) : (
                 grouped.map((group) => (
                   <div key={group.label} className="space-y-2">

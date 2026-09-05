@@ -1,0 +1,172 @@
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+
+/**
+ * Which visit the brief compares against, and what it is allowed to read.
+ *
+ * Two things a clinician relies on without checking:
+ *
+ *   The default prior encounter is the most recent COMPLETED visit before
+ *   this one. Not a booked-but-never-happened one, not one that comes after.
+ *
+ *   Choosing a different prior visit cannot reach another patient's chart.
+ *   The picker is a convenience; the route validates the chosen id against
+ *   the same patient and clinician, and a wrong one falls back to "no prior
+ *   encounter" rather than to someone else's.
+ *
+ * Runs as the physician through withActor, so the reads here go through the
+ * same row policies the route's do. Requires a database.
+ */
+
+const HAS_DB = Boolean(process.env.DATABASE_URL && process.env.JWT_SIGNING_KEY);
+
+describe('buildVisitBrief', { skip: !HAS_DB }, () => {
+  let db: typeof import('../db.js');
+  let visit: typeof import('./visit-brief.js');
+  const physician = randomUUID();
+  const email = `visit-${physician}@test.local`;
+  const ada = randomUUID();
+  const ben = randomUUID();
+  const adaOld = randomUUID(); // completed, 60 days ago
+  const adaRecent = randomUUID(); // completed, 10 days ago — the default
+  const adaSkipped = randomUUID(); // booked 5 days ago, never completed
+  const adaNext = randomUUID(); // the appointment being briefed, tomorrow
+  const benRecent = randomUUID(); // completed, 3 days ago — Ben's, not Ada's
+  const adaNote = randomUUID();
+  const actor = () => ({ userId: physician, email });
+  const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
+  const tomorrow = new Date(Date.now() + 86_400_000);
+
+  before(async () => {
+    process.env.CORS_ORIGINS ??= 'http://localhost:5173';
+    db = await import('../db.js');
+    visit = await import('./visit-brief.js');
+    await db.withoutActor(async (tx) => {
+      await tx.query(
+        `INSERT INTO public.users (id, email, email_confirmed_at) VALUES ($1, $2, now())`,
+        [physician, email],
+      );
+      await tx.query(
+        `INSERT INTO public.patients (id, physician_id, first_name, last_name)
+         VALUES ($1, $3, 'Ada', 'Okoye'), ($2, $3, 'Ben', 'Larsson')`,
+        [ada, ben, physician],
+      );
+      // Booked first, then completed: the appointments table refuses a row
+      // that is born completed, as it should.
+      await tx.query(
+        `INSERT INTO public.appointments (id, physician_id, patient_id, patient_name, scheduled_at, status)
+         VALUES ($1, $7, $8, 'Ada Okoye', $9, 'scheduled'),
+                ($2, $7, $8, 'Ada Okoye', $10, 'scheduled'),
+                ($3, $7, $8, 'Ada Okoye', $11, 'scheduled'),
+                ($4, $7, $8, 'Ada Okoye', $12, 'scheduled'),
+                ($5, $7, $6, 'Ben Larsson', $13, 'scheduled')`,
+        [adaOld, adaRecent, adaSkipped, adaNext, benRecent, ben, physician, ada,
+          daysAgo(60), daysAgo(10), daysAgo(5), tomorrow, daysAgo(3)],
+      );
+      // The status machine allows scheduled → checked-in → completed, and
+      // nothing shorter.
+      await tx.query(
+        `UPDATE public.appointments SET status = 'checked-in', checked_in_at = scheduled_at
+          WHERE id = ANY($1::uuid[])`,
+        [[adaOld, adaRecent, benRecent]],
+      );
+      await tx.query(
+        `UPDATE public.appointments SET status = 'completed', last_event_reason = 'test fixture'
+          WHERE id = ANY($1::uuid[])`,
+        [[adaOld, adaRecent, benRecent]],
+      );
+      await tx.query(
+        `INSERT INTO public.patient_notes (id, physician_id, patient_id, patient_name, appointment_id, notes, diagnosis, treatment_plan)
+         VALUES ($1, $2, $3, 'Ada Okoye', $4, 'Visit note.', 'Well-controlled hypertension.', 'Continue ramipril.')`,
+        [adaNote, physician, ada, adaRecent],
+      );
+      // Prescribed after the recent visit — inside the default window.
+      await tx.query(
+        `INSERT INTO public.prescriptions (physician_id, patient_id, patient_name, medication_name, dosage, frequency, status, created_at)
+         VALUES ($1, $2, 'Ada Okoye', 'Metformin', '500 mg', 'twice daily', 'active', $3)`,
+        [physician, ada, daysAgo(4)],
+      );
+    });
+  });
+
+  after(async () => {
+    if (!db) return;
+    await db.withoutActor(async (tx) => {
+      await tx.query(`SET LOCAL app.allow_destructive_purge = 'on'`);
+      await tx.query(`DELETE FROM public.patient_notes WHERE physician_id = $1`, [physician]);
+      await tx.query(`DELETE FROM public.prescriptions WHERE physician_id = $1`, [physician]);
+      await tx.query(`DELETE FROM public.appointments WHERE physician_id = $1`, [physician]);
+      await tx.query(`DELETE FROM public.patients WHERE physician_id = $1`, [physician]);
+      await tx.query(`DELETE FROM public.users WHERE id = $1`, [physician]);
+    });
+    await db.pool.end();
+  });
+
+  const build = (chosen: string | null) =>
+    db.withActor(actor(), (tx) => visit.buildVisitBrief(tx, ada, physician, tomorrow, chosen));
+
+  it('defaults to the most recent completed visit, not a booked one and not an older one', async () => {
+    const built = await build(null);
+    assert.equal(built.prior?.id, adaRecent);
+    assert.equal(built.window.fromEncounterId, adaRecent);
+    assert.equal(built.window.from, daysAgo(10).toISOString().slice(0, 10) + built.window.from!.slice(10));
+    // The note attached to that visit rides along, with its assessment and plan.
+    assert.equal(built.prior?.note?.id, adaNote);
+    assert.equal(built.prior?.note?.assessment, 'Well-controlled hypertension.');
+    assert.equal(built.prior?.note?.plan, 'Continue ramipril.');
+  });
+
+  it('reports the prescription written after that visit, as prescribed and undated', async () => {
+    const built = await build(null);
+    const started = built.changes.find((c) => c.kind === 'medication-started');
+    assert.ok(started, 'the new prescription is a change');
+    assert.equal(started.summary, 'Metformin 500 mg prescribed');
+    assert.equal(started.sources[0]?.clinicalDate, null, 'prescriptions carry no clinical date');
+    assert.equal(started.sources[0]?.type, 'prescription');
+    // The fingerprint covers the prescription AND the prior note, so editing
+    // either makes a cached brief stale.
+    assert.ok(built.fingerprint.some((f) => f.type === 'prescription'));
+    assert.ok(built.fingerprint.some((f) => f.type === 'clinical-note' && f.id === adaNote));
+  });
+
+  it('honours a chosen earlier visit of the same patient', async () => {
+    const built = await build(adaOld);
+    assert.equal(built.prior?.id, adaOld);
+    assert.equal(built.window.fromEncounterId, adaOld);
+    assert.equal(built.prior?.note, null, 'that visit has no note');
+  });
+
+  it("refuses another patient's visit as the comparison point", async () => {
+    // Ben's completed visit is more recent than any of Ada's. Chosen by id —
+    // by a stale picker, a guessed id, anything — it must not become Ada's
+    // comparison point, and must not leak Ben's note or dates into her brief.
+    const built = await build(benRecent);
+    assert.equal(built.prior, null);
+    assert.equal(built.window.from, null);
+    assert.equal(built.window.fromEncounterId, null);
+    assert.equal(
+      built.coverage.find((c) => c.category === 'Previous encounter note')?.available,
+      false,
+    );
+  });
+
+  it('never treats a scheduled visit as the prior encounter', async () => {
+    // Booked 5 days ago and never completed. Choosing it explicitly is allowed
+    // (it is the same patient's), but it is never the default.
+    const built = await build(null);
+    assert.notEqual(built.prior?.id, adaSkipped);
+  });
+
+  it('names what it did not read', async () => {
+    const built = await build(null);
+    const docs = built.coverage.find((c) => c.category === 'Imported documents and reports');
+    assert.equal(docs?.available, false);
+    assert.match(docs?.reason ?? '', /not read by this brief/);
+    for (const category of ['Problem list', 'Prescriptions', 'Results', 'Tasks']) {
+      const c = built.coverage.find((x) => x.category === category);
+      assert.equal(c?.available, true, category);
+      assert.equal(c?.truncated, false, `${category} is not truncated`);
+    }
+  });
+});

@@ -264,8 +264,8 @@ export function preChartBriefRoutes(app: Express): void {
     // Stored with everything it was made from, so a later read can tell
     // whether it still describes the chart, and so the summary can be audited
     // against the changes it was written from.
-    await withActor(req.actor, (tx) =>
-      tx.query(
+    const { rows: written } = await withActor(req.actor, (tx) =>
+      tx.query<{ generated_at: Date }>(
         `INSERT INTO public.appointment_briefs
            (appointment_id, patient_id, physician_id, brief, generated_at,
             comparison_from, comparison_to, from_encounter_id, source_fingerprint, changes, coverage)
@@ -279,7 +279,8 @@ export function preChartBriefRoutes(app: Express): void {
            from_encounter_id = EXCLUDED.from_encounter_id,
            source_fingerprint = EXCLUDED.source_fingerprint,
            changes = EXCLUDED.changes,
-           coverage = EXCLUDED.coverage`,
+           coverage = EXCLUDED.coverage
+         RETURNING generated_at`,
         [
           appointmentId, prepared.patientId, req.actor.userId, brief,
           built.window.from, built.window.to, built.window.fromEncounterId,
@@ -291,6 +292,9 @@ export function preChartBriefRoutes(app: Express): void {
     return res.json({
       cached: false,
       brief,
+      // The time the row was written, so the screen can say how old the brief
+      // is from the first render, not only once it comes back from the cache.
+      generated_at: written[0]?.generated_at ?? null,
       changes: built.changes,
       coverage: built.coverage,
       window: built.window,
