@@ -34,9 +34,11 @@ import { toast } from "sonner";
 interface AppointmentsListViewProps {
   onNewAppointment: () => void;
   onSelectAppointment: (appointment: Appointment) => void;
+  /** Opens a clinical note the pre-visit brief points at. */
+  onOpenNote?: (noteId: string) => void;
 }
 
-export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: AppointmentsListViewProps) {
+export function AppointmentsListView({ onNewAppointment, onSelectAppointment, onOpenNote }: AppointmentsListViewProps) {
   const { user } = useAuth();
   const { logAction } = useAuditLog();
   const [appointments, setAppointments] = useState<Appointment[]>([]);
@@ -457,6 +459,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
           onOpenChange={(open) => !open && setBriefAppointment(null)}
           appointmentId={briefAppointment.id}
           patientName={briefAppointment.patientName}
+          onOpenNote={onOpenNote}
         />
       )}
     </div>
