@@ -9,6 +9,8 @@ import {
   isUnanswered,
   rejectAnswer,
   unresolvedRequired,
+  unreviewedSuggestions,
+  writeAnswer,
   type FieldAnswer,
 } from './formAnswer';
 import { parseTemplateFields, type FormTemplate, type FormTemplateField } from './formTemplate';
@@ -204,5 +206,71 @@ describe('parseTemplateFields', () => {
       'nonsense',
     ]);
     expect(fields.map((f) => f.id)).toEqual(['a']);
+  });
+});
+
+describe('writing an answer by hand', () => {
+  const factual: FormTemplateField = {
+    id: 'dx', label: 'Diagnosis', type: 'text', required: true, answerKind: 'factual',
+  };
+  const judgment: FormTemplateField = {
+    id: 'fit', label: 'Capacity', type: 'choice', options: ['Fit', 'Not fit'], required: true, answerKind: 'judgment',
+  };
+
+  it('on a factual field is an edit, and keeps the proposal it replaced', () => {
+    const suggested: FieldAnswer = {
+      ...emptyAnswer(factual), state: 'suggested', value: 'T2DM', proposed: 'T2DM',
+    };
+    const written = writeAnswer(factual, suggested, 'Type 2 diabetes mellitus');
+    expect(written.state).toBe('edited');
+    expect(written.value).toBe('Type 2 diabetes mellitus');
+    expect(written.proposed).toBe('T2DM');
+    expect(isClinicianAuthored(written)).toBe(true);
+  });
+
+  it('on a judgment field is the clinician’s own answer, never an edit of a draft', () => {
+    // There was no draft to edit: a judgment field is never sent for
+    // drafting. Labelling it "edited" would imply a suggestion existed.
+    const written = writeAnswer(judgment, emptyAnswer(judgment), 'Not fit');
+    expect(written.state).toBe('clinician');
+    expect(written.value).toBe('Not fit');
+    expect(written.proposed).toBeNull();
+    expect(written.evidence).toEqual([]);
+    expect(isClinicianAuthored(written)).toBe(true);
+  });
+
+  it('clears a previous approval, on either kind of field', () => {
+    const approved: FieldAnswer = { ...emptyAnswer(judgment), state: 'clinician', value: 'Fit', approvedAt: '2026-09-05T10:00:00Z' };
+    expect(writeAnswer(judgment, approved, 'Not fit').approvedAt).toBeNull();
+    const approvedFact: FieldAnswer = { ...emptyAnswer(factual), state: 'accepted', value: 'T2DM', proposed: 'T2DM', approvedAt: '2026-09-05T10:00:00Z' };
+    expect(writeAnswer(factual, approvedFact, 'T2DM, diet controlled').approvedAt).toBeNull();
+  });
+});
+
+describe('unreviewedSuggestions', () => {
+  const template: FormTemplate = {
+    id: 't', name: 'T', description: '', version: 1,
+    fields: [
+      { id: 'a', label: 'A', type: 'text', required: true, answerKind: 'factual' },
+      { id: 'b', label: 'B', type: 'text', required: false, answerKind: 'factual' },
+      { id: 'c', label: 'C', type: 'text', required: false, answerKind: 'judgment' },
+    ],
+  };
+
+  it('names every field still carrying a suggestion nobody decided on', () => {
+    const answers = {
+      a: suggested({ fieldId: 'a' }),
+      b: acceptAnswer(suggested({ fieldId: 'b' })),
+      c: emptyAnswer(template.fields[2]!),
+    };
+    expect(unreviewedSuggestions(template, answers).map((f) => f.id)).toEqual(['a']);
+  });
+
+  it('is empty once each suggestion was accepted, edited or rejected', () => {
+    const answers = {
+      a: rejectAnswer(suggested({ fieldId: 'a' })),
+      b: editAnswer(suggested({ fieldId: 'b' }), 'mine'),
+    };
+    expect(unreviewedSuggestions(template, answers)).toEqual([]);
   });
 });

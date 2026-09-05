@@ -142,6 +142,21 @@ export function editAnswer(answer: FieldAnswer, value: string): FieldAnswer {
   return { ...answer, state: 'edited', value, approvedAt: null };
 }
 
+/**
+ * The clinician writes the answer themselves.
+ *
+ * On a factual field that is an edit — the draft's proposal is kept alongside
+ * so the change is showable. On a judgment field there was never a proposal:
+ * the answer is theirs from the start and is labelled as such, not as an
+ * edit of something.
+ */
+export function writeAnswer(field: FormTemplateField, answer: FieldAnswer, value: string): FieldAnswer {
+  if (field.answerKind === 'judgment') {
+    return { ...answer, state: 'clinician', value, proposed: null, evidence: [], approvedAt: null };
+  }
+  return editAnswer(answer, value);
+}
+
 export function acceptAnswer(answer: FieldAnswer): FieldAnswer {
   // Nothing to accept in an unanswered state; accepting a conflict would be
   // exactly the silent resolution this module exists to prevent.
@@ -195,6 +210,24 @@ export function unresolvedRequired(
  * whole is approved only while every answered field still carries the stamp it
  * was approved under.
  */
+/**
+ * Fields still carrying a suggestion nobody has accepted, edited or rejected.
+ *
+ * An approval cannot be given while any remain: stamping a suggestion would
+ * make the model's words the clinician's without the clinician having read
+ * them, and leaving it unstamped would print an unreviewed answer on an
+ * approved document. Each one is a decision the review step exists to take.
+ */
+export function unreviewedSuggestions(
+  template: FormTemplate,
+  answers: Record<string, FieldAnswer>,
+): FormTemplateField[] {
+  return template.fields.filter((field) => {
+    const answer = answers[field.id];
+    return answer ? isUnreviewedProposal(answer) : false;
+  });
+}
+
 export function approvalIsIntact(answers: Record<string, FieldAnswer>): boolean {
   const values = Object.values(answers);
   if (values.length === 0) return false;

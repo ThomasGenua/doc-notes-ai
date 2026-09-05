@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  AlertTriangle, ArrowLeft, ArrowRight, Check, FileText, Loader2, Pencil, RotateCcw, Save, Sparkles, Undo2, X,
+  AlertTriangle, ArrowLeft, ArrowRight, Check, Download, FileText, Loader2, Pencil, RotateCcw, Save, Sparkles, Undo2, X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,8 +16,9 @@ import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { useFormDraft, type SelectedSource } from "@/hooks/useFormDraft";
 import {
-  ANSWER_STATE_LABELS, acceptAnswer, acceptsRegeneration, approvalIsIntact, editAnswer,
-  emptyAnswer, isClinicianAuthored, isUnanswered, rejectAnswer, unresolvedRequired,
+  ANSWER_STATE_LABELS, acceptAnswer, acceptsRegeneration, approvalIsIntact,
+  emptyAnswer, isClinicianAuthored, isUnanswered, isUnreviewedProposal, rejectAnswer, unresolvedRequired,
+  unreviewedSuggestions, writeAnswer,
   type FieldAnswer,
 } from "@/lib/formAnswer";
 import { DEMO_FORM_TEMPLATE, DEMO_TEMPLATE_CAPTION } from "@/lib/formDemoTemplate";
@@ -44,6 +45,11 @@ type Step = "patient" | "template" | "sources" | "review" | "approve";
 interface PatientRow { id: string; first_name: string; last_name: string; date_of_birth: string | null; }
 interface NoteRow { id: string; chief_complaint: string | null; created_at: string; signed_at: string | null; status: string | null; version: number | null; }
 interface DocumentRow { id: string; file_name: string; file_type: string | null; uploaded_at: string; }
+interface SavedDraftRow {
+  id: string; patient_id: string; template_name: string; status: string; updated_at: string;
+  approved_at: string | null; selected_sources: unknown;
+}
+interface ExportRow { id: string; format: string; draft_version: number; generated_at: string; }
 
 const READABLE = new Set(["text/plain", "text/markdown", "text/csv"]);
 
@@ -62,8 +68,10 @@ export function FormDraftingView() {
   const [unreadable, setUnreadable] = useState<Array<{ id: string; label: string; reason: string | null }>>([]);
   /** Previous answer per field, so an accept or an edit can be taken back. */
   const [undoStack, setUndoStack] = useState<Record<string, FieldAnswer[]>>({});
+  const [savedDrafts, setSavedDrafts] = useState<SavedDraftRow[]>([]);
+  const [exports, setExports] = useState<ExportRow[]>([]);
 
-  const { draft, loading, error, saveState, unsaved, load, setAnswer, save, update } = useFormDraft(draftId);
+  const { draft, loading, error, saveState, unsaved, load, setAnswer, save } = useFormDraft(draftId);
 
   const patient = patients.find((p) => p.id === patientId) ?? null;
 
@@ -78,7 +86,50 @@ export function FormDraftingView() {
         .order("last_name");
       setPatients((data as PatientRow[]) ?? []);
     })();
+    void loadSavedDrafts(user.id);
   }, [user]);
+
+  const loadSavedDrafts = async (physicianId: string) => {
+    const { data } = await supabase
+      .from("form_drafts")
+      .select("id, patient_id, template_name, status, updated_at, approved_at, selected_sources")
+      .eq("physician_id", physicianId)
+      .order("updated_at", { ascending: false })
+      .limit(20);
+    setSavedDrafts((data as SavedDraftRow[]) ?? []);
+  };
+
+  /** The export ledger for the open draft: what was produced, from which version. */
+  const loadExports = useCallback(async (forDraft: string) => {
+    const { data } = await supabase
+      .from("form_draft_exports")
+      .select("id, format, draft_version, generated_at")
+      .eq("draft_id", forDraft)
+      .order("generated_at", { ascending: false });
+    setExports((data as ExportRow[]) ?? []);
+  }, []);
+
+  useEffect(() => {
+    if (draftId) void loadExports(draftId);
+    else setExports([]);
+  }, [draftId, loadExports]);
+
+  /**
+   * Reopens a saved form where it was left.
+   *
+   * The sources come from the draft row, not from the picker: they are the
+   * records the answers were drafted from, and regenerating a field must read
+   * the same ones.
+   */
+  const openSaved = async (row: SavedDraftRow) => {
+    setPatientId(row.patient_id);
+    await loadSources(row.patient_id);
+    const stored = Array.isArray(row.selected_sources) ? (row.selected_sources as SelectedSource[]) : [];
+    setChosen(Object.fromEntries(stored.map((s) => [s.id, s])));
+    setUndoStack({});
+    setDraftId(row.id);
+    setStep("review");
+  };
 
   const loadSources = useCallback(async (forPatient: string) => {
     const [{ data: noteRows }, { data: docRows }] = await Promise.all([
@@ -156,7 +207,7 @@ export function FormDraftingView() {
         return;
       }
 
-      const { data, error: invokeError } = await supabase.functions.invoke("__forms_draft_answers", {
+      const { data, error: invokeError } = await supabase.functions.invoke("form-draft-answers", {
         body: { draftId: draft.id, sources: Object.values(chosen), fieldIds: targets },
       });
       if (invokeError) throw invokeError;
@@ -211,18 +262,61 @@ export function FormDraftingView() {
     () => (draft ? unresolvedRequired(draft.template, draft.answers) : []),
     [draft],
   );
+  const unreviewed = useMemo(
+    () => (draft ? unreviewedSuggestions(draft.template, draft.answers) : []),
+    [draft],
+  );
   const approved = draft ? approvalIsIntact(draft.answers) && draft.status === "approved" : false;
 
+  // Written in the same step as it is stamped. An approval that lived only in
+  // memory until the next save would be one a closed tab silently lost — and
+  // one an export could be produced from before the row said "approved".
   const approve = async () => {
-    if (!draft) return;
+    if (!draft || unreviewed.length > 0) return;
     const stamp = new Date().toISOString();
     const answers = Object.fromEntries(
       Object.entries(draft.answers).map(([id, answer]) => [
         id,
-        isUnanswered(answer) ? answer : { ...answer, approvedAt: stamp },
+        // Only what a person decided is stamped. A suggestion cannot reach
+        // here — the button is disabled while any remain — but this is the
+        // rule, and it holds without the button.
+        isUnanswered(answer) || isUnreviewedProposal(answer) ? answer : { ...answer, approvedAt: stamp },
       ]),
     );
-    update({ answers, status: "approved", approvedAt: stamp });
+    const result = await save({ answers, status: "approved", approvedAt: stamp });
+    if (!result.ok) {
+      toast({
+        title: result.conflict ? "Not approved — the form changed elsewhere" : "Not approved — the save failed",
+        description: result.conflict
+          ? "Reload the form and review it again before approving."
+          : "Your review is still on screen. Try again.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (user) void loadSavedDrafts(user.id);
+  };
+
+  /**
+   * Records an artifact, then produces it. In that order: a document that
+   * exists without a record of its production is an export nobody can account
+   * for later, so a failed record means no document.
+   */
+  const recordExport = async (format: "text"): Promise<boolean> => {
+    if (!draft || !user) return false;
+    const { error: writeError } = await supabase.from("form_draft_exports").insert({
+      draft_id: draft.id,
+      physician_id: user.id,
+      draft_version: draft.version,
+      format,
+      answers_snapshot: draft.answers,
+    });
+    if (writeError) {
+      toast({ title: "Not exported", description: "The export could not be recorded, so no document was produced.", variant: "destructive" });
+      return false;
+    }
+    await loadExports(draft.id);
+    return true;
   };
 
   // ---- rendering -----------------------------------------------------------
@@ -252,11 +346,13 @@ export function FormDraftingView() {
             <StepPatient
               patients={patients}
               patientId={patientId}
+              savedDrafts={savedDrafts}
               onSelect={async (id) => {
                 setPatientId(id);
                 await loadSources(id);
               }}
               onNext={() => setStep("template")}
+              onOpenSaved={(row) => void openSaved(row)}
             />
           )}
 
@@ -334,10 +430,14 @@ export function FormDraftingView() {
                   draft={draft}
                   patientLabel={patient ? `${patient.first_name} ${patient.last_name}` : "Patient"}
                   unresolved={unresolved}
+                  unreviewed={unreviewed}
                   approved={approved}
+                  unsaved={unsaved}
+                  exports={exports}
                   onBack={() => setStep("review")}
                   onApprove={approve}
                   onSave={() => void save()}
+                  onRecordExport={recordExport}
                 />
               )}
             </>
@@ -349,13 +449,19 @@ export function FormDraftingView() {
 }
 
 function StepPatient({
-  patients, patientId, onSelect, onNext,
+  patients, patientId, savedDrafts, onSelect, onNext, onOpenSaved,
 }: {
   patients: PatientRow[];
   patientId: string | null;
+  savedDrafts: SavedDraftRow[];
   onSelect: (id: string) => void;
   onNext: () => void;
+  onOpenSaved: (row: SavedDraftRow) => void;
 }) {
+  const nameOf = (id: string) => {
+    const p = patients.find((row) => row.id === id);
+    return p ? `${p.last_name}, ${p.first_name}` : "Patient no longer listed";
+  };
   return (
     <div className="space-y-3">
       <Label htmlFor="form-patient" className="text-xs">Patient</Label>
@@ -378,6 +484,28 @@ function StepPatient({
       <Button variant="medical" disabled={!patientId} onClick={onNext} className="gap-1">
         Continue <ArrowRight className="w-4 h-4" />
       </Button>
+
+      {savedDrafts.length > 0 && (
+        <div className="space-y-2 pt-2">
+          <p className="text-sm font-medium">Saved forms</p>
+          <ul className="space-y-1">
+            {savedDrafts.map((row) => (
+              <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-2 text-sm">
+                <span>
+                  <span className="font-medium">{nameOf(row.patient_id)}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {row.template_name} · {row.status === "approved" ? "approved" : "draft"} ·{" "}
+                    {new Date(row.updated_at).toLocaleString()}
+                  </span>
+                </span>
+                <Button size="sm" variant="outline" onClick={() => onOpenSaved(row)} aria-label={`Open the form for ${nameOf(row.patient_id)}`}>
+                  Open
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
@@ -611,6 +739,12 @@ function FieldRow({
 
   return (
     <div
+      // A group named for the question it asks. The card holds several
+      // controls — accept, edit, reject, redraft — and without a name on the
+      // group a screen reader announces four buttons with no way to tell which
+      // field they belong to.
+      role="group"
+      aria-label={field.label}
       className={cn(
         "rounded-lg border p-3 space-y-2",
         // A suggestion never looks like an answer. The border is the whole
@@ -687,7 +821,7 @@ function FieldRow({
               size="sm"
               variant="medical"
               onClick={() => {
-                onChange(field.id, editAnswer(answer, text), answer);
+                onChange(field.id, writeAnswer(field, answer, text), answer);
                 setEditing(false);
               }}
             >
@@ -753,17 +887,34 @@ function FieldRow({
 }
 
 function StepApprove({
-  draft, patientLabel, unresolved, approved, onBack, onApprove, onSave,
+  draft, patientLabel, unresolved, unreviewed, approved, unsaved, exports, onBack, onApprove, onSave, onRecordExport,
 }: {
   draft: NonNullable<ReturnType<typeof useFormDraft>["draft"]>;
   patientLabel: string;
   unresolved: FormTemplateField[];
+  unreviewed: FormTemplateField[];
   approved: boolean;
+  unsaved: boolean;
+  exports: ExportRow[];
   onBack: () => void;
   onApprove: () => void;
   onSave: () => void;
+  onRecordExport: (format: "text") => Promise<boolean>;
 }) {
   const { toast } = useToast();
+  // Exporting needs the approval to be in the row, not only on screen: the
+  // ledger entry names a draft version, and it must be the approved one.
+  const exportable = approved && !unsaved;
+
+  const download = () => {
+    const blob = new Blob([document], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = window.document.createElement("a");
+    anchor.href = url;
+    anchor.download = `form-${draft.templateName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}-v${draft.version}.txt`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
   const document = useMemo(
     () => renderFormDocument(draft.template, draft.answers, {
       patientLabel,
@@ -774,6 +925,19 @@ function StepApprove({
 
   return (
     <div className="space-y-4">
+      {unreviewed.length > 0 && (
+        <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">
+          <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-destructive" />
+          <p>
+            <span className="font-medium">
+              {unreviewed.length} drafted {unreviewed.length === 1 ? "suggestion has" : "suggestions have"} not been reviewed:
+            </span>{" "}
+            {unreviewed.map((f) => f.label).join(", ")}. Accept, edit or reject each one before approving. Until then
+            the document shows them as not answered.
+          </p>
+        </div>
+      )}
+
       {unresolved.length > 0 && (
         <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
           <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-warning" />
@@ -794,7 +958,7 @@ function StepApprove({
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" onClick={onBack} className="gap-1"><ArrowLeft className="w-4 h-4" /> Back to review</Button>
         {!approved ? (
-          <Button variant="medical" onClick={onApprove} className="gap-1">
+          <Button variant="medical" onClick={onApprove} className="gap-1" disabled={unreviewed.length > 0}>
             <Check className="w-4 h-4" /> Approve this document
           </Button>
         ) : (
@@ -803,9 +967,23 @@ function StepApprove({
             <Button
               variant="outline"
               className="gap-1"
+              disabled={!exportable}
               onClick={async () => {
+                if (!(await onRecordExport("text"))) return;
+                download();
+                // Named precisely. Producing a file is not sending, submitting or filing.
+                toast({ title: "Downloaded", description: "The approved document was saved as a text file. Nothing has been sent." });
+              }}
+            >
+              <Download className="w-4 h-4" /> Download the approved document
+            </Button>
+            <Button
+              variant="outline"
+              className="gap-1"
+              disabled={!exportable}
+              onClick={async () => {
+                if (!(await onRecordExport("text"))) return;
                 await navigator.clipboard.writeText(document);
-                // Named precisely. Copying is not sending, submitting or filing.
                 toast({ title: "Copied", description: "The approved document is on your clipboard. Nothing has been sent." });
               }}
             >
@@ -813,8 +991,26 @@ function StepApprove({
             </Button>
           </>
         )}
-        <Button variant="ghost" onClick={onSave}>Save without approving</Button>
+        {!approved && <Button variant="ghost" onClick={onSave}>Save without approving</Button>}
       </div>
+
+      {approved && unsaved && (
+        <p className="text-xs text-warning-foreground">Save the form before exporting it; the approval is not yet stored.</p>
+      )}
+
+      {exports.length > 0 && (
+        <div className="space-y-1 text-xs">
+          <p className="font-medium">Exports recorded</p>
+          <ul className="space-y-0.5 text-muted-foreground">
+            {exports.map((row) => (
+              <li key={row.id}>
+                {row.format} · from version {row.draft_version} · {new Date(row.generated_at).toLocaleString()}
+              </li>
+            ))}
+          </ul>
+          <p className="text-muted-foreground">A record that a document was produced. Not that it was sent, submitted or filed.</p>
+        </div>
+      )}
 
       <p className="text-xs text-muted-foreground">
         Approving records that you stand behind these answers. It does not send, submit or file anything, and

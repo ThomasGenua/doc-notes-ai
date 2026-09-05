@@ -169,17 +169,25 @@ export function useFormDraft(draftId: string | null) {
    * this tab's answers over whatever the other one wrote, which is the exact
    * silent overwrite the version exists to prevent.
    */
-  const save = useCallback(async (): Promise<{ ok: boolean; conflict: boolean }> => {
+  const save = useCallback(async (
+    // Applied on top of the current draft for this write, and kept in state if
+    // the write succeeds. An approval uses this so the stamp and the row are
+    // written in one step, rather than stamped in memory and saved later — or
+    // never, if the tab is closed first.
+    override?: Partial<Pick<FormDraft, 'answers' | 'status' | 'approvedAt' | 'selectedSources'>>,
+  ): Promise<{ ok: boolean; conflict: boolean }> => {
     if (!draft || !user) return { ok: false, conflict: false };
+    const next = { ...draft, ...override };
     setSaveState('saving');
 
     const { data, error: writeError } = await supabase
       .from('form_drafts')
       .update({
-        selected_sources: draft.selectedSources,
-        answers: draft.answers,
-        status: draft.status,
-        approved_at: draft.approvedAt,
+        selected_sources: next.selectedSources,
+        answers: next.answers,
+        status: next.status,
+        approved_at: next.approvedAt,
+        approved_by: next.status === 'approved' ? user.id : null,
         version: versionRef.current,
       })
       .eq('id', draft.id)
@@ -193,11 +201,11 @@ export function useFormDraft(draftId: string | null) {
       return { ok: false, conflict };
     }
 
-    const next = (data as { version?: number } | null)?.version;
-    if (typeof next === 'number') {
-      versionRef.current = next;
-      setDraft((prev) => (prev ? { ...prev, version: next } : prev));
-    }
+    const written = (data as { version?: number } | null)?.version;
+    if (typeof written === 'number') versionRef.current = written;
+    setDraft((prev) =>
+      prev ? { ...prev, ...override, version: typeof written === 'number' ? written : prev.version } : prev,
+    );
     setUnsaved(false);
     setSaveState('saved');
     return { ok: true, conflict: false };

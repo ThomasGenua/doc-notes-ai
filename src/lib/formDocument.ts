@@ -1,4 +1,4 @@
-import { isClinicianAuthored, isUnanswered, type FieldAnswer } from '@/lib/formAnswer';
+import { isClinicianAuthored, isUnanswered, isUnreviewedProposal, type FieldAnswer } from '@/lib/formAnswer';
 import { templateSections, type FormTemplate } from '@/lib/formTemplate';
 
 /**
@@ -72,10 +72,12 @@ export function renderFormDocument(
       const answer = answers[field.id];
       lines.push(`${field.label}${field.required ? ' *' : ''}`);
 
-      if (!answer || isUnanswered(answer)) {
+      if (!answer || isUnanswered(answer) || isUnreviewedProposal(answer)) {
         // Named by which kind of unanswered it is. "The records do not say" and
         // "the records disagree" are different things to tell a reader, and
-        // both are different from a blank line.
+        // both are different from a blank line. A suggestion nobody reviewed
+        // is in this group too: the model's words do not go on the form until
+        // a person has accepted them.
         lines.push(`  [ NOT ANSWERED — ${describeUnanswered(answer)} ]`);
       } else {
         for (const line of wrap(answer.value, 72)) lines.push(`  ${line}`);
@@ -105,6 +107,8 @@ export function renderFormDocument(
 function describeUnanswered(answer: FieldAnswer | undefined): string {
   if (!answer) return 'no answer recorded';
   switch (answer.state) {
+    case 'suggested':
+      return 'a drafted suggestion was never reviewed';
     case 'conflict':
       return 'the records disagree and the clinician has not resolved it';
     case 'rejected':

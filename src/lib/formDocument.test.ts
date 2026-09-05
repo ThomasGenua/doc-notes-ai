@@ -36,6 +36,14 @@ describe('a draft says so, unmissably', () => {
   it('says it is not approved rather than leaving the line blank', () => {
     expect(document).toMatch(/Approved: not yet approved/);
   });
+
+  it('does not print an unreviewed suggestion as an answer', () => {
+    // The model's words are on screen as a suggestion, dashed border and
+    // all. On the document there is no border: the text would read as the
+    // clinician's. So it is shown as not answered, and says why.
+    expect(document).not.toMatch(/^\s+T2DM$/m);
+    expect(document).toMatch(/NOT ANSWERED — a drafted suggestion was never reviewed/);
+  });
 });
 
 describe('an approved document', () => {
