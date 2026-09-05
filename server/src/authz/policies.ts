@@ -287,6 +287,20 @@ const POLICIES: Record<string, TablePolicy> = {
     delete: viaPatientOwnership,
   },
 
+  // Post-visit clinician dictation on a draft note.
+  //
+  // Scoped through the note rather than by its own physician_id: the row
+  // carries both, the trigger holds them consistent, and reading through the
+  // note means a supplement cannot outlive the ownership of the thing it
+  // supplements. No delete — a supplement is a record of what was dictated,
+  // and the cancelled case is `applied_at IS NULL`, not absence.
+  note_supplements: {
+    select: viaJoin('patient_notes', 'note_id'),
+    insert: viaJoin('patient_notes', 'note_id'),
+    // Only to stamp applied_at; the database refuses every other change.
+    update: viaJoin('patient_notes', 'note_id'),
+  },
+
   // The four screens added on 2026-09-04 — annual health exams, eConsults,
   // group visits and patient instructions.
   //

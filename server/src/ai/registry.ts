@@ -11,6 +11,7 @@
  */
 import { SOAP_SECTIONS, readSections, sectionsToPrompt } from './sections.js';
 import { languageSpec, validateLanguageBody } from './language.js';
+import { readSupplement, supplementToPrompt, validateSupplementBody } from './supplement.js';
 
 /** A gateway "content" value: plain text, or vision blocks for image input. */
 export type MessageContent =
@@ -398,6 +399,57 @@ Rules:
       return (
         `${transcript}Current note:\n${b.note}\n\n` +
         `Instruction:\n${b.instruction}${languageSpec(b)}`
+      );
+    },
+    patientIdFrom: (b) => b.patientId ?? null,
+  },
+
+  /**
+   * Adding post-visit clinician dictation to a draft note.
+   *
+   * Separate from refine-note rather than a mode of it, because the two are
+   * given different things and are allowed different things. refine-note gets
+   * an instruction and may only rearrange what the transcript already
+   * supports. This gets dictation that may be new clinical fact — the
+   * examination nobody narrated — and must be able to write it, which is
+   * exactly the power that has to be bounded somewhere the client cannot
+   * reach.
+   *
+   * The bound is `kind`, and it is required rather than defaulted: a `finding`
+   * is source material the note may assert, an `instruction` is a request
+   * about the document whose content may never become a clinical claim. A
+   * default would move that decision away from the clinician who dictated it.
+   *
+   * The transcript still travels with the request. The dictation is a source,
+   * not a replacement, and a contradiction between the two is the thing most
+   * worth surfacing — so the model is told to make the addition and report the
+   * clash on a "CONTRADICTS:" line rather than resolve it silently.
+   */
+  'apply-supplement': {
+    requiresEncounterConsent: true,
+    model: FLASH,
+    systemPrompt: `You are a clinical documentation assistant. You are given a draft clinical note, the transcript it was written from, and something the clinician dictated after the visit. Return the complete note with that dictation incorporated.
+
+You are editing a document a clinician has already read. Change nothing you were not asked to change.
+
+Never invent clinical content. What was dictated and what is in the transcript are the only things you may write; an absent examination is absent, not normal.
+
+Return the note itself. No preamble, no explanation, no code fences.`,
+    validate: (b) => {
+      if (typeof b.note !== 'string' || !b.note.trim()) return 'a note is required';
+      return validateNoteBody(b) ?? validateSupplementBody(b);
+    },
+    buildUserMessage: (b) => {
+      const { supplement } = readSupplement(b);
+      if (!supplement) return '';
+      const transcript =
+        typeof b.transcript === 'string' && b.transcript.trim()
+          ? `Transcript of the visit:\n${b.transcript}\n\n`
+          : 'No transcript is stored for this note.\n\n';
+      const section = typeof b.section === 'string' && b.section.trim() ? b.section.trim() : null;
+      return (
+        `${transcript}Current note:\n${b.note}\n\n` +
+        `${supplementToPrompt(supplement, section)}${languageSpec(b)}`
       );
     },
     patientIdFrom: (b) => b.patientId ?? null,
