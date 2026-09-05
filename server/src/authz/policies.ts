@@ -287,6 +287,77 @@ const POLICIES: Record<string, TablePolicy> = {
     delete: viaPatientOwnership,
   },
 
+  // The four screens added on 2026-09-04 — annual health exams, eConsults,
+  // group visits and patient instructions.
+  //
+  // Their tables, RLS and UI all shipped; the registry entries did not. The
+  // data route is an allowlist, so every one of those 23 queries answered "No
+  // such resource" no matter what RLS said, and `check:queries` has been
+  // failing on main ever since. Nothing here grants access the database does
+  // not already grant — each scope is a transcription of the policy in
+  // 20260904154507, which is the point: the API is meant to enforce the same
+  // rule, not a second one that drifts.
+  //
+  // All three views are `unreviewed` in VIEW_READINESS, so none of this is in
+  // the pilot build. Registering the tables makes main coherent; it does not
+  // put a screen in front of a clinician.
+
+  health_exams: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+
+  econsults: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+
+  // Hangs off the econsult's ownership rather than carrying its own, matching
+  // the EXISTS in its RLS policy.
+  econsult_messages: {
+    select: viaJoin('econsults', 'econsult_id'),
+    insert: viaJoin('econsults', 'econsult_id'),
+    update: viaJoin('econsults', 'econsult_id'),
+    delete: viaJoin('econsults', 'econsult_id'),
+  },
+
+  group_visits: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+
+  group_visit_attendees: {
+    select: viaJoin('group_visits', 'group_visit_id'),
+    insert: viaJoin('group_visits', 'group_visit_id'),
+    update: viaJoin('group_visits', 'group_visit_id'),
+    delete: viaJoin('group_visits', 'group_visit_id'),
+  },
+
+  // DELIBERATELY NARROWER THAN THE DATABASE. The RLS on this table carries a
+  // second SELECT arm — `released_to_patient = true AND patient_id =
+  // private.current_portal_patient_id()` — which would be written here as
+  // `or(ownedByPhysician, and(isOwnPortalRecord, isReleasedToPatient))`, the
+  // same expression lab_results uses.
+  //
+  // It is left out. Mirroring it would turn on a portal screen
+  // (PatientPortalInstructions) that has never been reviewed and is not part
+  // of the pilot, and this change is here to make main green, not to release
+  // anything to patients. The API refusing what RLS would allow is the safe
+  // direction; the reverse would not be. Add the portal arm when the screen is
+  // reviewed, not before.
+  patient_instructions: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+
   // Reusable patient-correspondence templates. Physician-scoped with no
   // practice arm, for the same reason as saved_searches rather than a different
   // one: the body is free text a clinician may type patient detail into, and
