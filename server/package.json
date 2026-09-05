@@ -15,6 +15,8 @@
     "test": "tsx --test 'src/**/*.test.ts'",
     "migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts",
     "eval": "tsx --env-file-if-exists=.env scripts/eval-notes.ts",
+    "_comment_eval_forms": "Separate from `test` on purpose. It calls a real model and measures the model rather than the code: a green test suite proves the rules are in the prompt, not that a model obeys them when a chart is silent.",
+    "eval:forms": "tsx --env-file-if-exists=.env scripts/eval-form-drafting.ts",
     "check:schema": "tsx --env-file-if-exists=.env scripts/check-schema.ts",
     "generate:types": "tsx --env-file-if-exists=.env scripts/generate-types.ts",
     "check:types": "tsx --env-file-if-exists=.env scripts/generate-types.ts --check",
