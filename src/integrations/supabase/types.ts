@@ -2983,6 +2983,64 @@ export type Database = {
           },
         ]
       }
+      note_supplements: {
+        Row: {
+          applied_at: string | null
+          body: string
+          created_at: string
+          id: string
+          kind: string
+          note_id: string
+          patient_id: string
+          physician_id: string
+          target_section: string | null
+        }
+        Insert: {
+          applied_at?: string | null
+          body: string
+          created_at?: string
+          id?: string
+          kind: string
+          note_id: string
+          patient_id: string
+          physician_id: string
+          target_section?: string | null
+        }
+        Update: {
+          applied_at?: string | null
+          body?: string
+          created_at?: string
+          id?: string
+          kind?: string
+          note_id?: string
+          patient_id?: string
+          physician_id?: string
+          target_section?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "note_supplements_note_id_fkey"
+            columns: ["note_id"]
+            isOneToOne: false
+            referencedRelation: "patient_notes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "note_supplements_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "note_supplements_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       note_templates: {
         Row: {
           archived_at: string | null
