@@ -30,7 +30,10 @@
  * the instruction section. `renderSourcesForPrompt` is the only function that
  * turns these into prompt text, so there is one place to get that right.
  */
-import type { PoolClient } from 'pg';
+import type pg from 'pg';
+
+/** Just the query surface, matching db.ts's own Executor. */
+type Executor = Pick<pg.PoolClient, 'query'>;
 
 export const SOURCE_KINDS = ['note', 'chart', 'document'] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
@@ -75,7 +78,7 @@ export interface SourceSelectionError {
  * a source had been consulted.
  */
 export async function resolveSources(
-  tx: PoolClient,
+  tx: Executor,
   patientId: string,
   selection: ReadonlyArray<{ id: string; kind: SourceKind }>,
 ): Promise<{ sources: ResolvedSource[]; error: SourceSelectionError | null }> {
@@ -187,7 +190,7 @@ export async function resolveSources(
 
 /** The structured chart, as a source with a date and an identity of its own. */
 async function readStructuredChart(
-  tx: PoolClient,
+  tx: Executor,
   patientId: string,
 ): Promise<ResolvedSource | null> {
   const { rows } = await tx.query<{
