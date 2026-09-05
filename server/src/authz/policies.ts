@@ -129,6 +129,21 @@ const POLICIES: Record<string, TablePolicy> = {
     update: ownedByPhysician,
     delete: ownedByPhysician,
   },
+
+  // Drafting form answers from a chart.
+  //
+  // No delete on either. A draft is the working state of a document somebody
+  // may have to account for, and an export record is evidence that an artifact
+  // was produced — the database refuses to rewrite that one at all.
+  form_drafts: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+  },
+  form_draft_exports: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+  },
   emr_handoff_events: {
     select: ownedByPhysician,
     insert: ownedByPhysician,
