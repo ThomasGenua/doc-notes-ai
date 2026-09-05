@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -69,11 +69,13 @@ export function GroupVisitsView() {
     location: "",
   });
 
-  useEffect(() => {
-    if (effectiveUser) fetchData();
-  }, [effectiveUser?.id]);
-
-  async function fetchData() {
+  // useCallback rather than a bare function: the effect below closes over
+  // whichever fetchData existed on the first render, so a later one — after a
+  // user change — would never be the one that runs. Depending on the callback
+  // is the shape the rest of this codebase uses (see reloadTemplates in
+  // VoiceNoteGenerator) and is what silences the exhaustive-deps warning
+  // honestly, rather than by widening the dependency array by hand.
+  const fetchData = useCallback(async () => {
     if (!effectiveUser) return;
     setLoading(true);
     const { data } = await supabase
@@ -89,11 +91,15 @@ export function GroupVisitsView() {
       .eq("physician_id", effectiveUser.id)
       .is("archived_at", null)
       .order("last_name");
-    setPatients((ptList || []).map((p: any) => ({ id: p.id, name: `${p.first_name} ${p.last_name}` })));
+    setPatients((ptList || []).map((p) => ({ id: p.id, name: `${p.first_name} ${p.last_name}` })));
     setLoading(false);
-  }
+  }, [effectiveUser]);
 
-  async function loadAttendees() {
+  useEffect(() => {
+    void fetchData();
+  }, [fetchData]);
+
+  const loadAttendees = useCallback(async () => {
     if (!selected) return;
     const { data, error } = await supabase
       .from("group_visit_attendees")
@@ -105,16 +111,16 @@ export function GroupVisitsView() {
       return;
     }
     setAttendees(
-      (data || []).map((a: any) => ({
+      (data || []).map((a) => ({
         ...a,
         patient_name: a.patient_name || (a.patients ? `${a.patients.first_name} ${a.patients.last_name}` : undefined),
       })),
     );
-  }
+  }, [selected, toast]);
 
   useEffect(() => {
-    if (selected) loadAttendees();
-  }, [selected]);
+    void loadAttendees();
+  }, [loadAttendees]);
 
   async function createVisit() {
     if (!effectiveUser || !newVisit.title || !newVisit.date) return;
