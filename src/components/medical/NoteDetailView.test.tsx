@@ -1,7 +1,24 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
+import { render as renderRaw, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { DemoModeProvider } from '@/hooks/useDemoMode';
 import type { PatientNote } from '@/types/medical';
+
+/**
+ * Every render goes through the provider App.tsx wraps the whole tree in.
+ *
+ * TranslatedInstructionsButton was added to this screen's tree and consumes
+ * useDemoMode, which throws when no provider is above it. Production was never
+ * affected — App.tsx has wrapped the router in DemoModeProvider all along —
+ * but this file renders the component on its own, so all nineteen tests in it
+ * started failing at mount.
+ *
+ * Wrapped rather than mocked away: the reason the failure was confusing is
+ * that the test tree stopped resembling the real one, and a `vi.mock` of
+ * useDemoMode would keep it that way while turning the symptom off.
+ */
+const render = (ui: ReactElement) => renderRaw(<DemoModeProvider>{ui}</DemoModeProvider>);
 
 /**
  * Covers the parts of this screen the ambient scribe added: retained audio,

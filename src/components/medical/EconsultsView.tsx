@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -83,11 +83,13 @@ export function EconsultsView() {
     summary: "",
   });
 
-  useEffect(() => {
-    if (effectiveUser) fetchData();
-  }, [effectiveUser?.id]);
-
-  async function fetchData() {
+  // useCallback rather than a bare function: the effect below closes over
+  // whichever fetchData existed on the first render, so a later one — after a
+  // user change — would never be the one that runs. Depending on the callback
+  // is the shape the rest of this codebase uses (see reloadTemplates in
+  // VoiceNoteGenerator) and is what silences the exhaustive-deps warning
+  // honestly, rather than by widening the dependency array by hand.
+  const fetchData = useCallback(async () => {
     if (!effectiveUser) return;
     setLoading(true);
     const { data } = await supabase
@@ -96,7 +98,7 @@ export function EconsultsView() {
       .eq("physician_id", effectiveUser.id)
       .order("updated_at", { ascending: false });
     setRows(
-      (data || []).map((r: any) => ({
+      (data || []).map((r) => ({
         ...r,
         patient_name: r.patient_name || (r.patients ? `${r.patients.first_name} ${r.patients.last_name}` : undefined),
       })),
@@ -108,9 +110,13 @@ export function EconsultsView() {
       .eq("physician_id", effectiveUser.id)
       .is("archived_at", null)
       .order("last_name");
-    setPatients((ptList || []).map((p: any) => ({ id: p.id, name: `${p.first_name} ${p.last_name}` })));
+    setPatients((ptList || []).map((p) => ({ id: p.id, name: `${p.first_name} ${p.last_name}` })));
     setLoading(false);
-  }
+  }, [effectiveUser]);
+
+  useEffect(() => {
+    void fetchData();
+  }, [fetchData]);
 
   async function openThread(id: string) {
     setSelected(id);
@@ -150,7 +156,13 @@ export function EconsultsView() {
     }
     // The opening question is the first message in the thread, so the
     // specialist (or whoever reads the transcript) sees the ask in context.
-    await supabase.from("econsult_messages").insert({
+    //
+    // Checked, because the consult row already exists by this point: a failure
+    // here leaves a consult whose thread does not contain the question that
+    // prompted it, and reporting "E-consult created" regardless is how a
+    // clinician comes to believe a specialist has been asked something nobody
+    // can read. Same shape as the status update below.
+    const { error: openingError } = await supabase.from("econsult_messages").insert({
       econsult_id: data.id,
       author_role: "requesting",
       author_name: "Requesting clinician",
@@ -158,7 +170,15 @@ export function EconsultsView() {
     });
     setDialogOpen(false);
     setNewConsult({ patientId: "", specialty: "", urgency: "routine", question: "", summary: "" });
-    toast({ title: "E-consult created", description: "Status set to awaiting specialist." });
+    if (openingError) {
+      toast({
+        title: "E-consult created, but the question was not saved to the thread",
+        description: `${openingError.message} — post it as a reply so the specialist can see it.`,
+        variant: "destructive",
+      });
+    } else {
+      toast({ title: "E-consult created", description: "Status set to awaiting specialist." });
+    }
     fetchData();
     openThread(data.id);
   }

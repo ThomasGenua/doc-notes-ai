@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/integrations/supabase/client";
@@ -31,15 +31,7 @@ export default function PatientPortalInstructions({ patientId }: { patientId?: s
   const [rows, setRows] = useState<InstructionRow[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (!patientId) {
-      setLoading(false);
-      return;
-    }
-    fetchRows();
-  }, [patientId]);
-
-  async function fetchRows() {
+  const fetchRows = useCallback(async () => {
     setLoading(true);
     // RLS restricts portal reads to rows released to this portal patient.
     const { data, error } = await supabase
@@ -53,7 +45,15 @@ export default function PatientPortalInstructions({ patientId }: { patientId?: s
     }
     setRows(data || []);
     setLoading(false);
-  }
+  }, [patientId, toast]);
+
+  useEffect(() => {
+    if (!patientId) {
+      setLoading(false);
+      return;
+    }
+    void fetchRows();
+  }, [patientId, fetchRows]);
 
   if (loading) {
     return (
