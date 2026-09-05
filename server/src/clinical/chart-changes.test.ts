@@ -16,7 +16,7 @@ const d = (s: string) => new Date(s);
 
 const rx = (over: Partial<PrescriptionRow> = {}): PrescriptionRow => ({
   id: 'rx-1', medication_name: 'Metformin', dosage: '500 mg', frequency: 'twice daily',
-  status: 'active', start_date: d('2026-04-01'), end_date: null, created_at: d('2026-04-01'),
+  status: 'active', created_at: d('2026-04-01'), expiration_date: null,
   ...over,
 });
 
@@ -28,28 +28,39 @@ describe('medications: absence is never a stop', () => {
   });
 
   it('reports a stop only when a row records one', () => {
-    const changes = compareMedications(
-      [rx({ status: 'discontinued', end_date: d('2026-04-15') })],
-      WINDOW,
-    );
+    const changes = compareMedications([rx({ status: 'discontinued' })], WINDOW);
     assert.equal(changes[0]?.kind, 'medication-stopped');
     // "recorded as" rather than "stopped": the row says so, which is not the
     // same as knowing the patient stopped taking it.
     assert.match(changes[0]!.summary, /recorded as discontinued/);
   });
 
+  it('says plainly that the record does not date the stop', () => {
+    // prescriptions has no updated_at, so there is no date for a status
+    // change. Dating it from created_at would date the stop to the
+    // prescribing, which is a confident-looking wrong answer.
+    const changes = compareMedications([rx({ status: 'discontinued' })], WINDOW);
+    assert.match(changes[0]!.summary, /the record does not say when/);
+    assert.equal(changes[0]!.sources[0]!.clinicalDate, null);
+  });
+
+  it('does not treat an expiry as a discontinuation', () => {
+    // A lapsed repeat is not a decision to stop.
+    const changes = compareMedications(
+      [rx({ expiration_date: d('2026-04-10'), created_at: d('2026-01-01') })],
+      WINDOW,
+    );
+    assert.deepEqual(changes, []);
+  });
+
   it('produces nothing at all for a drug that merely stopped being mentioned', () => {
     // The single most dangerous inference available here. A repeat
     // prescription nobody mentioned this time is the ordinary case.
-    const older = rx({ start_date: d('2026-01-01'), created_at: d('2026-01-01') });
-    assert.deepEqual(compareMedications([older], WINDOW), []);
+    assert.deepEqual(compareMedications([rx({ created_at: d('2026-01-01') })], WINDOW), []);
   });
 
   it('does not treat a prescription outside the window as new', () => {
-    assert.deepEqual(
-      compareMedications([rx({ start_date: d('2026-02-01'), created_at: d('2026-02-01') })], WINDOW),
-      [],
-    );
+    assert.deepEqual(compareMedications([rx({ created_at: d('2026-02-01') })], WINDOW), []);
   });
 
   it('shows two live doses as a conflict instead of choosing', () => {
@@ -66,8 +77,7 @@ describe('medications: absence is never a stop', () => {
 
   it('does not call it a conflict when one of them is stopped', () => {
     const changes = compareMedications(
-      [rx({ id: 'a', dosage: '500 mg', status: 'discontinued', end_date: d('2026-04-10') }),
-       rx({ id: 'b', dosage: '850 mg' })],
+      [rx({ id: 'a', dosage: '500 mg', status: 'discontinued' }), rx({ id: 'b', dosage: '850 mg' })],
       WINDOW,
     );
     assert.equal(changes.filter((c) => c.kind === 'conflict').length, 0);
@@ -77,7 +87,8 @@ describe('medications: absence is never a stop', () => {
 describe('problems', () => {
   const problem = (over: Partial<ProblemRow> = {}): ProblemRow => ({
     id: 'p-1', problem_name: 'Type 2 diabetes', status: 'active',
-    onset_date: d('2026-03-15'), created_at: d('2026-03-20'), updated_at: null, ...over,
+    onset_date: d('2026-03-15'), resolution_date: null,
+    created_at: d('2026-03-20'), updated_at: null, ...over,
   });
 
   it('reports a problem added inside the window', () => {
@@ -85,18 +96,19 @@ describe('problems', () => {
     assert.equal(changes[0]?.kind, 'problem-added');
   });
 
-  it('reports a status change that a row actually records', () => {
+  it('reports a resolution the record actually dates', () => {
     const changes = compareProblems(
-      [problem({ created_at: d('2026-01-01'), updated_at: d('2026-04-01'), status: 'resolved' })],
+      [problem({ created_at: d('2026-01-01'), resolution_date: d('2026-04-01'), status: 'resolved' })],
       WINDOW,
     );
     assert.equal(changes[0]?.kind, 'problem-status-changed');
-    assert.match(changes[0]!.summary, /recorded as resolved/);
+    assert.match(changes[0]!.summary, /recorded as resolved on 2026-04-01/);
+    assert.equal(changes[0]!.sources[0]!.clinicalDate, '2026-04-01T00:00:00.000Z');
   });
 
   it('does not read an ordinary edit as a clinical change', () => {
-    // Still active, merely touched. Without the status check any edit would
-    // read as something happening to the patient.
+    // A typo fix or a severity change touches updated_at. Only
+    // resolution_date is evidence that a problem ended.
     assert.deepEqual(
       compareProblems([problem({ created_at: d('2026-01-01'), updated_at: d('2026-04-01') })], WINDOW),
       [],
@@ -172,7 +184,7 @@ describe('outstanding actions', () => {
 
 describe('a first visit', () => {
   it('treats everything on the chart as in scope', () => {
-    const changes = compareMedications([rx({ start_date: d('2020-01-01'), created_at: d('2020-01-01') })], FIRST_VISIT);
+    const changes = compareMedications([rx({ created_at: d('2020-01-01') })], FIRST_VISIT);
     assert.equal(changes.length, 1);
   });
 });

@@ -102,19 +102,34 @@ export interface ProblemRow {
   problem_name: string;
   status: string | null;
   onset_date: Date | null;
+  /** Set when a resolution was actually recorded. The only evidence of one. */
+  resolution_date: Date | null;
   created_at: Date;
   updated_at: Date | null;
 }
 
+/**
+ * Mirrors `public.prescriptions`, which is worth reading before trusting the
+ * comparison below.
+ *
+ * There is no start date and no stop date. A prescription carries when the ROW
+ * was created and when it EXPIRES, and expiry is not discontinuation — a
+ * lapsed repeat is not a decision to stop. There is also no `updated_at`, so a
+ * status changed to discontinued cannot be dated at all: the row says it is
+ * stopped and says nothing about when. That limit is carried into the brief
+ * rather than papered over with the creation date, which would put a
+ * confident-looking wrong date in front of a clinician.
+ */
 export interface PrescriptionRow {
   id: string;
   medication_name: string;
   dosage: string | null;
   frequency: string | null;
   status: string | null;
-  start_date: Date | null;
-  end_date: Date | null;
+  /** When the prescription row was written. The only date it reliably has. */
   created_at: Date;
+  /** When it lapses. NOT a stop: an expired repeat is not a decision. */
+  expiration_date: Date | null;
 }
 
 export interface LabRow {
@@ -177,21 +192,17 @@ export function compareProblems(rows: readonly ProblemRow[], window: ComparisonW
       continue;
     }
 
-    // An existing problem whose row was touched inside the window AND whose
-    // status is no longer active. Both conditions matter: without the status
-    // check any edit would read as a clinical change.
-    const status = (row.status ?? '').toLowerCase();
-    if (
-      row.updated_at &&
-      inWindow(window, row.updated_at) &&
-      status &&
-      status !== 'active' &&
-      row.created_at.getTime() !== row.updated_at.getTime()
-    ) {
+    // A resolution the record actually dates. `resolution_date` is the only
+    // evidence that a problem ended, and using it rather than `updated_at`
+    // means an ordinary edit to the row — a typo fix, a severity change — is
+    // not read as something happening to the patient.
+    if (row.resolution_date && inWindow(window, row.resolution_date)) {
       changes.push({
         kind: 'problem-status-changed',
-        summary: `${row.problem_name} recorded as ${row.status}`,
-        sources: [source],
+        summary: `${row.problem_name} recorded as ${row.status ?? 'resolved'} on ${
+          new Date(row.resolution_date).toISOString().slice(0, 10)
+        }`,
+        sources: [{ ...source, clinicalDate: iso(row.resolution_date) }],
         conflict: false,
       });
     }
@@ -217,7 +228,11 @@ export function compareMedications(
   const asSource = (row: PrescriptionRow): ChangeSource => ({
     id: row.id,
     type: 'prescription',
-    clinicalDate: iso(row.start_date),
+    // The table has no prescribing date distinct from the row's creation, so
+    // there is no clinical date to offer. Null rather than the creation date:
+    // presenting a bookkeeping timestamp as a clinical one is the confusion
+    // this field exists to prevent.
+    clinicalDate: null,
     recordedAt: iso(row.created_at)!,
     version: null,
     excerpt: [row.medication_name, row.dosage, row.frequency, row.status ? `(${row.status})` : null]
@@ -225,24 +240,28 @@ export function compareMedications(
       .join(' '),
   });
 
-  const STOPPED = new Set(['discontinued', 'stopped', 'cancelled', 'completed']);
+  const STOPPED = new Set(['discontinued', 'stopped', 'cancelled']);
 
   for (const row of rows) {
     const status = (row.status ?? '').toLowerCase();
 
-    if (STOPPED.has(status) && inWindow(window, row.end_date ?? row.created_at)) {
+    if (STOPPED.has(status)) {
+      // Reported whenever the row says stopped, without a window test: the
+      // table carries no date for the status change, so there is nothing to
+      // compare a window against. Saying so is better than guessing from
+      // created_at, which would date the stop to the prescribing.
       changes.push({
         kind: 'medication-stopped',
         // "recorded as" rather than "stopped": the row says so, which is not
         // the same as knowing the patient stopped taking it.
-        summary: `${row.medication_name} recorded as ${row.status}`,
+        summary: `${row.medication_name} recorded as ${row.status} (the record does not say when)`,
         sources: [asSource(row)],
         conflict: false,
       });
       continue;
     }
 
-    if (inWindow(window, row.start_date ?? row.created_at)) {
+    if (inWindow(window, row.created_at)) {
       changes.push({
         kind: 'medication-started',
         summary: `${row.medication_name}${row.dosage ? ` ${row.dosage}` : ''} prescribed`,
