@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -61,6 +61,32 @@ const DEFAULT_CHECKLIST = [
 
 const freshChecklist = () => DEFAULT_CHECKLIST.map((i) => ({ ...i, done: false }));
 
+/**
+ * Reads the checklist back out of the jsonb column.
+ *
+ * `preventive_items` is `Json`, so nothing about its contents is guaranteed by
+ * the type system — a hand-edited row, a column written by an older version, or
+ * a null all arrive here. The row type claimed `{ id, label, done }[]` and the
+ * query result was cast to `any`, which made that claim true to the compiler
+ * and false at runtime: `r.preventive_items.filter((i) => i.done)` throws on a
+ * row holding anything else, and the screen renders nothing with no error.
+ *
+ * Same defensive read as `parseSections` in src/lib/noteTemplate.ts, for the
+ * same reason. An unreadable value becomes an empty checklist rather than a
+ * crash, which is what the progress counter below already assumes it might get.
+ */
+function parseChecklist(raw: unknown): { id: string; label: string; done: boolean }[] {
+  if (!Array.isArray(raw)) return [];
+  const items: { id: string; label: string; done: boolean }[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const { id, label, done } = item as Record<string, unknown>;
+    if (typeof id !== "string" || typeof label !== "string") continue;
+    items.push({ id, label, done: done === true });
+  }
+  return items;
+}
+
 export function AnnualExamView() {
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
@@ -73,11 +99,13 @@ export function AnnualExamView() {
   const [saving, setSaving] = useState(false);
   const [newExam, setNewExam] = useState({ patientId: "", examDate: "", examType: "annual" });
 
-  useEffect(() => {
-    if (effectiveUser) fetchData();
-  }, [effectiveUser?.id]);
-
-  async function fetchData() {
+  // useCallback rather than a bare function: the effect below closes over
+  // whichever fetchData existed on the first render, so a later one — after a
+  // user change — would never be the one that runs. Depending on the callback
+  // is the shape the rest of this codebase uses (see reloadTemplates in
+  // VoiceNoteGenerator) and is what silences the exhaustive-deps warning
+  // honestly, rather than by widening the dependency array by hand.
+  const fetchData = useCallback(async () => {
     if (!effectiveUser) return;
     setLoading(true);
 
@@ -87,8 +115,9 @@ export function AnnualExamView() {
       .eq("physician_id", effectiveUser.id)
       .order("created_at", { ascending: false });
     setRows(
-      (exams || []).map((r: any) => ({
+      (exams || []).map((r) => ({
         ...r,
+        preventive_items: parseChecklist(r.preventive_items),
         patient_name: r.patient_name || (r.patients ? `${r.patients.first_name} ${r.patients.last_name}` : undefined),
       })),
     );
@@ -99,9 +128,13 @@ export function AnnualExamView() {
       .eq("physician_id", effectiveUser.id)
       .is("archived_at", null)
       .order("last_name");
-    setPatients((ptList || []).map((p: any) => ({ id: p.id, name: `${p.first_name} ${p.last_name}` })));
+    setPatients((ptList || []).map((p) => ({ id: p.id, name: `${p.first_name} ${p.last_name}` })));
     setLoading(false);
-  }
+  }, [effectiveUser]);
+
+  useEffect(() => {
+    void fetchData();
+  }, [fetchData]);
 
   async function createExam() {
     if (!effectiveUser || !newExam.patientId || !newExam.examDate) return;

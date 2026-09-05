@@ -470,5 +470,8 @@ jobs:
       # the vitest suite in the frontend job, but only Deno resolves the remote
       # https:// and npm: imports the handlers themselves use — so this is the
       # only place a bad import or a Deno-specific type error is caught.
+      # --config is explicit rather than relying on Deno's discovery walk: the
+      # config that matters here disables node_modules resolution, and a run
+      # that silently failed to find it would fail the same way it did before.
       - name: Typecheck
-        run: deno check supabase/functions/*/index.ts
+        run: deno check --config supabase/functions/deno.json supabase/functions/*/index.ts

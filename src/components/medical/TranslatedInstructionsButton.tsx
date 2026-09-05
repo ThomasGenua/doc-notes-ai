@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -63,11 +63,11 @@ export function TranslatedInstructionsButton({
   const [language, setLanguage] = useState("es");
   const [working, setWorking] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) fetchRows();
-  }, [open]);
-
-  async function fetchRows() {
+  // useCallback so the effect depends on the function itself rather than on a
+  // hand-maintained list: this one closes over patientId and noteId, and an
+  // effect keyed only on `open` would keep re-reading the chart it was first
+  // rendered for.
+  const fetchRows = useCallback(async () => {
     if (!effectiveUser || !patientId) return;
     setLoading(true);
     let query = supabase
@@ -82,7 +82,11 @@ export function TranslatedInstructionsButton({
     }
     setRows(data || []);
     setLoading(false);
-  }
+  }, [effectiveUser, patientId, noteId, toast]);
+
+  useEffect(() => {
+    if (open) void fetchRows();
+  }, [open, fetchRows]);
 
   async function translate() {
     if (!effectiveUser || !sourceText.trim() || !patientId) return;
