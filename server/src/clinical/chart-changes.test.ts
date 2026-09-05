@@ -1,0 +1,178 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  compareMedications, compareProblems, compareResults, compareTasks,
+  type ComparisonWindow, type PrescriptionRow, type ProblemRow, type LabRow, type TaskRow,
+} from './chart-changes.js';
+
+const WINDOW: ComparisonWindow = {
+  from: '2026-03-01T00:00:00.000Z',
+  to: '2026-06-01T00:00:00.000Z',
+  fromEncounterId: 'appt-march',
+};
+const FIRST_VISIT: ComparisonWindow = { from: null, to: '2026-06-01T00:00:00.000Z', fromEncounterId: null };
+
+const d = (s: string) => new Date(s);
+
+const rx = (over: Partial<PrescriptionRow> = {}): PrescriptionRow => ({
+  id: 'rx-1', medication_name: 'Metformin', dosage: '500 mg', frequency: 'twice daily',
+  status: 'active', start_date: d('2026-04-01'), end_date: null, created_at: d('2026-04-01'),
+  ...over,
+});
+
+describe('medications: absence is never a stop', () => {
+  it('reports a start recorded inside the window', () => {
+    const changes = compareMedications([rx()], WINDOW);
+    assert.equal(changes[0]?.kind, 'medication-started');
+    assert.match(changes[0]!.summary, /Metformin 500 mg prescribed/);
+  });
+
+  it('reports a stop only when a row records one', () => {
+    const changes = compareMedications(
+      [rx({ status: 'discontinued', end_date: d('2026-04-15') })],
+      WINDOW,
+    );
+    assert.equal(changes[0]?.kind, 'medication-stopped');
+    // "recorded as" rather than "stopped": the row says so, which is not the
+    // same as knowing the patient stopped taking it.
+    assert.match(changes[0]!.summary, /recorded as discontinued/);
+  });
+
+  it('produces nothing at all for a drug that merely stopped being mentioned', () => {
+    // The single most dangerous inference available here. A repeat
+    // prescription nobody mentioned this time is the ordinary case.
+    const older = rx({ start_date: d('2026-01-01'), created_at: d('2026-01-01') });
+    assert.deepEqual(compareMedications([older], WINDOW), []);
+  });
+
+  it('does not treat a prescription outside the window as new', () => {
+    assert.deepEqual(
+      compareMedications([rx({ start_date: d('2026-02-01'), created_at: d('2026-02-01') })], WINDOW),
+      [],
+    );
+  });
+
+  it('shows two live doses as a conflict instead of choosing', () => {
+    const changes = compareMedications(
+      [rx({ id: 'a', dosage: '500 mg' }), rx({ id: 'b', dosage: '850 mg' })],
+      WINDOW,
+    );
+    const conflict = changes.find((c) => c.kind === 'conflict');
+    assert.ok(conflict, 'expected a conflict');
+    assert.equal(conflict!.conflict, true);
+    assert.equal(conflict!.sources.length, 2);
+    assert.match(conflict!.summary, /more than one dose with no stop recorded/);
+  });
+
+  it('does not call it a conflict when one of them is stopped', () => {
+    const changes = compareMedications(
+      [rx({ id: 'a', dosage: '500 mg', status: 'discontinued', end_date: d('2026-04-10') }),
+       rx({ id: 'b', dosage: '850 mg' })],
+      WINDOW,
+    );
+    assert.equal(changes.filter((c) => c.kind === 'conflict').length, 0);
+  });
+});
+
+describe('problems', () => {
+  const problem = (over: Partial<ProblemRow> = {}): ProblemRow => ({
+    id: 'p-1', problem_name: 'Type 2 diabetes', status: 'active',
+    onset_date: d('2026-03-15'), created_at: d('2026-03-20'), updated_at: null, ...over,
+  });
+
+  it('reports a problem added inside the window', () => {
+    const changes = compareProblems([problem()], WINDOW);
+    assert.equal(changes[0]?.kind, 'problem-added');
+  });
+
+  it('reports a status change that a row actually records', () => {
+    const changes = compareProblems(
+      [problem({ created_at: d('2026-01-01'), updated_at: d('2026-04-01'), status: 'resolved' })],
+      WINDOW,
+    );
+    assert.equal(changes[0]?.kind, 'problem-status-changed');
+    assert.match(changes[0]!.summary, /recorded as resolved/);
+  });
+
+  it('does not read an ordinary edit as a clinical change', () => {
+    // Still active, merely touched. Without the status check any edit would
+    // read as something happening to the patient.
+    assert.deepEqual(
+      compareProblems([problem({ created_at: d('2026-01-01'), updated_at: d('2026-04-01') })], WINDOW),
+      [],
+    );
+  });
+
+  it('carries the onset date and the recorded date separately', () => {
+    const [change] = compareProblems([problem()], WINDOW);
+    assert.equal(change!.sources[0]!.clinicalDate, '2026-03-15T00:00:00.000Z');
+    assert.equal(change!.sources[0]!.recordedAt, '2026-03-20T00:00:00.000Z');
+  });
+});
+
+describe('results are dated by when the test happened', () => {
+  const lab = (over: Partial<LabRow> = {}): LabRow => ({
+    id: 'lab-1', test_name: 'HbA1c', value: '58', unit: 'mmol/mol', is_abnormal: true,
+    test_date: d('2026-04-20'), created_at: d('2026-04-22'), ...over,
+  });
+
+  it('includes a test performed inside the window', () => {
+    const changes = compareResults([lab()], WINDOW);
+    assert.equal(changes[0]?.kind, 'result-new');
+    assert.match(changes[0]!.summary, /HbA1c: 58 mmol\/mol \(flagged abnormal\)/);
+  });
+
+  it('excludes an old test uploaded recently', () => {
+    // A result uploaded today from a test six weeks before the window is not
+    // new information about this period.
+    assert.deepEqual(
+      compareResults([lab({ test_date: d('2026-01-05'), created_at: d('2026-05-30') })], WINDOW),
+      [],
+    );
+  });
+
+  it('keeps both dates so the brief can show the difference', () => {
+    const [change] = compareResults([lab()], WINDOW);
+    assert.equal(change!.sources[0]!.clinicalDate, '2026-04-20T00:00:00.000Z');
+    assert.equal(change!.sources[0]!.recordedAt, '2026-04-22T00:00:00.000Z');
+  });
+});
+
+describe('outstanding actions', () => {
+  const task = (over: Partial<TaskRow> = {}): TaskRow => ({
+    id: 't-1', title: 'Chase dietitian referral', status: 'pending',
+    due_date: null, created_at: d('2026-04-01'), ...over,
+  });
+  const now = d('2026-06-01');
+
+  it('lists an open task', () => {
+    const changes = compareTasks([task()], now);
+    assert.equal(changes[0]?.kind, 'action-outstanding');
+  });
+
+  it('says completion is not documented when there is no due date', () => {
+    assert.match(compareTasks([task()], now)[0]!.summary, /completion not documented/);
+  });
+
+  it('calls a task overdue only against a real due date', () => {
+    // Calling it late without one would invent an obligation the record does
+    // not carry.
+    assert.match(compareTasks([task({ due_date: d('2026-05-01') })], now)[0]!.summary, /overdue/);
+    assert.doesNotMatch(compareTasks([task()], now)[0]!.summary, /overdue/);
+  });
+
+  it('does not call a future due date overdue', () => {
+    assert.doesNotMatch(compareTasks([task({ due_date: d('2026-07-01') })], now)[0]!.summary, /overdue/);
+  });
+
+  it('omits a completed task', () => {
+    assert.deepEqual(compareTasks([task({ status: 'completed' })], now), []);
+  });
+});
+
+describe('a first visit', () => {
+  it('treats everything on the chart as in scope', () => {
+    const changes = compareMedications([rx({ start_date: d('2020-01-01'), created_at: d('2020-01-01') })], FIRST_VISIT);
+    assert.equal(changes.length, 1);
+  });
+});
