@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare, Users, AudioLines, Sparkles } from "lucide-react";
 import { SoapDiffDialog } from "./SoapDiffDialog";
 import { NoteRefineDialog } from "./NoteRefineDialog";
+import { DictationSupplementDialog } from "./DictationSupplementDialog";
+import { composeSources, type NoteSupplement } from "@/lib/noteSupplement";
 import { TranscriptTurns } from "./TranscriptTurns";
 import { extractSoapNote, formatDuration, normalizeTurns, turnsToPrompt } from "@/lib/scribe";
 import type { TranscriptTurn } from "@/types/medical";
@@ -207,6 +209,9 @@ export function NoteDetailView({
   const [previousSoap, setPreviousSoap] = useState<string | null>(null);
   const [showDiffDialog, setShowDiffDialog] = useState(false);
   const [showRefineDialog, setShowRefineDialog] = useState(false);
+  const [showDictationDialog, setShowDictationDialog] = useState(false);
+  /** Accepted findings, composed into the sources the grounding check reads. */
+  const [supplements, setSupplements] = useState<NoteSupplement[]>([]);
   const [turns, setTurns] = useState<TranscriptTurn[]>([]);
   const [diarizing, setDiarizing] = useState(false);
   const [showTurns, setShowTurns] = useState(false);
@@ -511,6 +516,44 @@ export function NoteDetailView({
       description: `${template.name} template loaded.`,
     });
   };
+
+  /**
+   * The dictation this note carries.
+   *
+   * Read whole rather than filtered to accepted ones: composeSources decides
+   * what counts as a source, and doing that in one place means the grounding
+   * panel and any later reader cannot disagree about it.
+   */
+  const loadSupplements = useCallback(async () => {
+    const id = note?.id;
+    if (!id) return;
+    const { data } = await supabase
+      .from("note_supplements")
+      .select("id, body, kind, target_section, created_at, applied_at")
+      .eq("note_id", id)
+      .order("created_at", { ascending: true });
+    setSupplements(
+      ((data as Array<{
+        id: string; body: string; kind: string; target_section: string | null;
+        created_at: string; applied_at: string | null;
+      }>) ?? []).map((row) => ({
+        id: row.id,
+        body: row.body,
+        kind: row.kind === "instruction" ? "instruction" : "finding",
+        targetSection: row.target_section,
+        createdAt: new Date(row.created_at),
+        appliedAt: row.applied_at ? new Date(row.applied_at) : null,
+      })),
+    );
+  }, [note?.id]);
+
+  useEffect(() => {
+    if (isNew) {
+      setSupplements([]);
+      return;
+    }
+    void loadSupplements();
+  }, [isNew, loadSupplements]);
 
   const loadRecordHistory = useCallback(async (noteId: string) => {
     const [addendaRes, revisionsRes, cosignRes] = await Promise.all([
@@ -1447,6 +1490,21 @@ export function NoteDetailView({
                       <Sparkles className="w-4 h-4" />
                       Revise
                     </Button>
+                    {/* Only on a saved draft. A signed note takes an addendum,
+                        and the database refuses a supplement on one — this
+                        keeps the button from offering what the row would
+                        refuse. */}
+                    {!isNew && note?.id && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setShowDictationDialog(true)}
+                        className="gap-2"
+                      >
+                        <Mic className="w-4 h-4" />
+                        Dictate an addition
+                      </Button>
+                    )}
                   </>
                 )}
               </div>
@@ -1585,6 +1643,24 @@ export function NoteDetailView({
               // they type into the note.
               setPreviousSoap(formData.notes);
               setFormData((prev) => ({ ...prev, notes: revised }));
+            }}
+          />
+
+          <DictationSupplementDialog
+            open={showDictationDialog}
+            onOpenChange={setShowDictationDialog}
+            noteId={note?.id ?? null}
+            patientId={notePatientId}
+            note={formData.notes}
+            transcript={formData.transcript}
+            headings={note?.sections?.map((s) => s.heading) ?? []}
+            noteLanguage={note?.noteLanguage ?? null}
+            onApply={(revised) => {
+              // Held in the form, not written, exactly as a revision is. The
+              // clinician still saves.
+              setPreviousSoap(formData.notes);
+              setFormData((prev) => ({ ...prev, notes: revised }));
+              void loadSupplements();
             }}
           />
 
@@ -1762,7 +1838,15 @@ export function NoteDetailView({
               would report the clinician's own words as unsupported. */}
           {formData.transcript.trim() && formData.notes.trim() && (
             <NoteGroundingPanel
-              transcript={turns.length ? turnsToPrompt(turns) : formData.transcript}
+              // Accepted findings are sources too. Without them, everything the
+              // clinician dictated after the visit is reported as unsupported —
+              // the check would flag the note for containing exactly what they
+              // added on purpose. composeSources labels each one as a later
+              // addition, so it is never read as something said in the room.
+              transcript={composeSources(
+                turns.length ? turnsToPrompt(turns) : formData.transcript,
+                supplements,
+              )}
               note={formData.notes}
               chartContext={formatChartContext({
                 allergies: patientData.allergies,
