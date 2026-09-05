@@ -203,14 +203,6 @@ export function unresolvedRequired(
 }
 
 /**
- * Whether an approval still describes what is on screen.
- *
- * Approval is per-answer rather than a flag on the draft, so changing one field
- * invalidates that field's approval and nothing else — and the document as a
- * whole is approved only while every answered field still carries the stamp it
- * was approved under.
- */
-/**
  * Fields still carrying a suggestion nobody has accepted, edited or rejected.
  *
  * An approval cannot be given while any remain: stamping a suggestion would
@@ -228,6 +220,14 @@ export function unreviewedSuggestions(
   });
 }
 
+/**
+ * Whether an approval still describes what is on screen.
+ *
+ * Approval is per-answer rather than a flag on the draft, so changing one field
+ * invalidates that field's approval and nothing else — and the document as a
+ * whole is approved only while every answered field still carries the stamp it
+ * was approved under.
+ */
 export function approvalIsIntact(answers: Record<string, FieldAnswer>): boolean {
   const values = Object.values(answers);
   if (values.length === 0) return false;
