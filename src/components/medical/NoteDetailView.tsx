@@ -1,9 +1,10 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare, Users, AudioLines, Sparkles } from "lucide-react";
 import { SoapDiffDialog } from "./SoapDiffDialog";
 import { NoteRefineDialog } from "./NoteRefineDialog";
 import { DictationSupplementDialog } from "./DictationSupplementDialog";
 import { type NoteSupplement } from "@/lib/noteSupplement";
+import type { NoteAddendum } from "@/lib/addenda";
 import { TranscriptTurns } from "./TranscriptTurns";
 import { extractSoapNote, formatDuration, normalizeTurns, turnsToPrompt } from "@/lib/scribe";
 import type { TranscriptTurn } from "@/types/medical";
@@ -377,7 +378,16 @@ export function NoteDetailView({
       return;
     }
 
-    const record = generateClinicalNotePdf({ note: currentNote, format, avsContent: avsOverride });
+    const record = generateClinicalNotePdf({
+      note: currentNote,
+      format,
+      avsContent: avsOverride,
+      // Without these the exported note is the text as signed and nothing
+      // else, so a correction made afterwards never reaches the chart it was
+      // written for.
+      addenda: noteAddenda,
+      physicianName: user?.user_metadata?.full_name || undefined,
+    });
     setPdfExportHistory(prev => {
       const next = [record, ...prev].slice(0, 8);
       localStorage.setItem("pdf_export_history", JSON.stringify(next));
@@ -1024,6 +1034,25 @@ export function NoteDetailView({
     onBack();
   };
 
+  /**
+   * The addenda in the shape the document and the ledger both need.
+   *
+   * One derivation rather than two, because the two consumers must agree: the
+   * exported PDF carries these corrections, and the handoff card decides
+   * whether the filed copy predates them. If they disagreed, the screen could
+   * report a handoff as current against a document that omitted a correction.
+   */
+  const noteAddenda = useMemo<NoteAddendum[]>(
+    () =>
+      addenda.map((row) => ({
+        id: row.id,
+        body: row.body,
+        reason: row.reason,
+        createdAt: new Date(row.created_at),
+      })),
+    [addenda],
+  );
+
   const handleAddAddendum = async () => {
     if (!note?.id) return;
     if (addendumBody.trim().length < 1 || addendumReason.trim().length < 3) {
@@ -1176,6 +1205,7 @@ export function NoteDetailView({
           noteId={note.id}
           documentHash={note.contentHash}
           refreshKey={handoffRefreshKey}
+          addenda={noteAddenda}
         />
       )}
 
