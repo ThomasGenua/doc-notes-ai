@@ -104,6 +104,33 @@ const schema = z.object({
   LOGIN_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(60),
 
   /**
+   * Requests per minute per IP allowed on /auth/refresh.
+   *
+   * This endpoint was missed by the issue #36 sweep and still carried the
+   * shape that sweep existed to remove: 60 requests per FIFTEEN minutes,
+   * hard-coded at the route. On a clinic's single public IP that is four
+   * refreshes a minute for the whole practice.
+   *
+   * Four a minute is nothing. The access token lives in memory, so EVERY boot
+   * of /app posts here — every reload, every new tab, every laptop waking up.
+   * Three clinicians opening the app in the same minute can exhaust a quarter
+   * hour's allowance, and what they see is not a rate-limit message: the
+   * refresh fails, the cookie is cleared, and they are signed out in the
+   * middle of a clinic day for no reason they can perceive.
+   *
+   * Sized like the others, from concurrent staff rather than from a guess:
+   * ~6 boots per clinician per minute at the worst (a reload storm), twenty
+   * clinicians. It stays well under RATE_LIMIT_MAX_PER_MINUTE, which every one
+   * of these requests also passes through.
+   *
+   * Not a brute-force surface. A refresh token is 256 bits of randomness and
+   * cannot be guessed at any rate; theft is caught by rotation and reuse
+   * detection in auth/service.ts, which this ceiling neither helps nor
+   * replaces. What it bounds is cost.
+   */
+  REFRESH_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(120),
+
+  /**
    * Failed sign-ins from one address, within the lockout window, before that
    * address is refused.
    *
