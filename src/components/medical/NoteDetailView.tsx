@@ -1689,6 +1689,13 @@ export function NoteDetailView({
             transcript={formData.transcript}
             sections={note?.sections?.map((s) => ({ heading: s.heading }))}
             noteLanguage={note?.noteLanguage ?? null}
+            // Deliberately no house style. The scribe sends it because it is
+            // drafting; this note already exists, and a clinician asking to
+            // add return precautions has not asked for the rest of it to be
+            // rewritten into whatever length they have since set as default.
+            //
+            // The sections above are the note's own, for the same reason.
+
             patientId={notePatientId}
             onApply={(revised) => {
               // Held in the form, not written. The clinician still has to save,

@@ -1,6 +1,16 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_SECTIONS, SOAP_SECTIONS, readSections, sectionsToPrompt } from './sections.js';
+import {
+  MAX_SECTIONS,
+  SOAP_SECTIONS,
+  type PromptSection,
+  readScope,
+  readSections,
+  scopeSpec,
+  scopeToPrompt,
+  sectionsToPrompt,
+  validateScopeBody,
+} from './sections.js';
 import { languageSpec, noteLanguageName, readLanguage, supportedLanguageCodes } from './language.js';
 
 /**
@@ -134,5 +144,69 @@ describe('languageSpec', () => {
     const { name, error } = noteLanguageName('en');
     assert.equal(name, 'English');
     assert.equal(error, null);
+  });
+});
+
+describe('readScope', () => {
+  const sections: PromptSection[] = [
+    { heading: 'History' },
+    { heading: 'Examination' },
+    { heading: 'Impression' },
+  ];
+
+  it('treats an absent scope as a whole-note revision', () => {
+    for (const raw of [undefined, null, '', '   ']) {
+      const { scope, error } = readScope(raw, sections);
+      assert.equal(error, null);
+      assert.equal(scope, null);
+    }
+  });
+
+  it('accepts a heading the note actually has', () => {
+    assert.deepEqual(readScope('Examination', sections), { scope: 'Examination', error: null });
+  });
+
+  it('matches the heading regardless of case, and returns the spelling that was sent', () => {
+    assert.deepEqual(readScope('  examination  ', sections), {
+      scope: 'examination',
+      error: null,
+    });
+  });
+
+  it('refuses a heading the note does not have', () => {
+    // Otherwise the instruction names a section that does not exist and the
+    // model has to either invent it or ignore the scope.
+    const { scope, error } = readScope('Social History', sections);
+    assert.equal(scope, null);
+    assert.match(error ?? '', /no section titled/);
+  });
+
+  it('falls back to the SOAP headings when the request carried no template', () => {
+    assert.equal(readScope('Plan', null).error, null);
+    assert.match(readScope('Impression', null).error ?? '', /no section titled/);
+  });
+
+  it('rejects a scope that is not a string', () => {
+    assert.match(readScope(3, sections).error ?? '', /heading/);
+  });
+});
+
+describe('scopeToPrompt', () => {
+  it('renders nothing without a scope', () => {
+    assert.equal(scopeToPrompt(null), '');
+    assert.equal(scopeSpec({}), '');
+  });
+
+  it('names the section and demands the rest come back untouched', () => {
+    const prompt = scopeToPrompt('Plan');
+    assert.match(prompt, /only the section titled "Plan"/);
+    assert.match(prompt, /character for character/);
+  });
+
+  it('is the same check validateScopeBody applies', () => {
+    assert.equal(validateScopeBody({ section: 'Plan' }), null);
+    assert.match(validateScopeBody({ section: 'Nope' }) ?? '', /no section titled/);
+    // A bad section list is reported as such rather than as a bad scope.
+    assert.match(validateScopeBody({ sections: 'oops', section: 'Plan' }) ?? '', /sections must be/);
   });
 });
