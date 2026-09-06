@@ -77,7 +77,7 @@ export function authRoutes(app: Express): void {
     }
   });
 
-  app.post('/auth/refresh', limiter(60, 15 * 60_000), async (req, res) => {
+  app.post('/auth/refresh', limiter(config.REFRESH_REQUESTS_PER_MINUTE, 60_000), async (req, res) => {
     const token = req.cookies[REFRESH_COOKIE];
     if (!token) {
       return res.status(401).json({ error: 'Not signed in', code: 'no_refresh_token' });

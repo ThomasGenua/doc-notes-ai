@@ -195,7 +195,14 @@ test.describe('what changed since the last visit', () => {
     // that mints an access token here is the same one a page reload performs.
     const api = page.context().request;
     const refreshed = await api.post(`${API_URL}/auth/refresh`);
-    expect(refreshed.ok(), 'refresh as the signed-in clinician').toBeTruthy();
+    // The status and body, not just ok/not-ok. This assertion failed in CI as
+    // "Received: false" and nothing else, which took half an hour to trace to
+    // a 429 from a per-IP refresh ceiling the whole suite shares. A message
+    // that named the status would have said so immediately.
+    expect(
+      refreshed.ok(),
+      `refresh as the signed-in clinician: ${refreshed.status()} ${await refreshed.text()}`,
+    ).toBeTruthy();
     const session = (await refreshed.json()) as { accessToken: string; user: { id: string } };
     const auth = { Authorization: `Bearer ${session.accessToken}` };
 

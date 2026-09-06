@@ -167,6 +167,21 @@ small practice:
 |---|---|---|---|
 | `RATE_LIMIT_MAX_PER_MINUTE` | 300 | ~20 page loads/min per clinic | ~15 × concurrent staff; a dashboard load is a dozen queries |
 | `LOGIN_REQUESTS_PER_MINUTE` | per-minute since #37 | a Monday-morning arrival wave | raise only if a real clinic hits it while signing in normally |
+| `REFRESH_REQUESTS_PER_MINUTE` | 120 | ~6 app boots/min × 20 staff | every reload and every new tab posts one; see below |
+
+`/auth/refresh` was missed by this sweep and kept the old shape until it was
+found from the other side — the end-to-end suite crossed 60 refreshes inside
+one window on a fast runner and the last spec to ask was refused. It had been
+`limiter(60, 15 * 60_000)`, hard-coded at the route: four refreshes a minute
+for a whole clinic, on the endpoint every page boot calls because the access
+token lives in memory. A clinic that ran out did not see a rate-limit message.
+The route clears the refresh cookie on any failure, so what happened instead
+was that people were signed out mid-clinic, in threes and fours, for no reason
+visible to them.
+
+Worth keeping in mind when reading the rest of this table: a ceiling that is
+never reached in testing and is shared across a building is the one that fails
+first in a real clinic, and it fails as something other than a rate limit.
 
 Failure counters live in Postgres and mean the same thing behind any number of
 API instances; the request ceilings are per-process, so N instances allow ~N×
