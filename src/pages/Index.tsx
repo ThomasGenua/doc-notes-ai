@@ -856,6 +856,7 @@ export default function Index() {
             <VoiceNotesView
               patients={patients}
               appointmentId={activeEncounter?.appointmentId}
+              appointmentPatient={activeEncounter?.patient.id ?? null}
               onReleaseEncounter={() => setActiveEncounter(null)}
               patientContext={activeEncounter ? {
                 id: activeEncounter.patient.id,
