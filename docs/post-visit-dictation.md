@@ -1,0 +1,146 @@
+# Post-visit dictation
+
+A clinician remembers the examination they did not narrate, or the result that
+arrived after the patient left. Until this, the choices were to retype the note
+by hand or to re-record — and re-recording replaces the transcript of a
+consultation that has already happened, losing the encounter to gain a
+sentence.
+
+## The distinction the whole feature rests on
+
+Dictation after a visit is two different things wearing the same voice:
+
+| What was said | What it is |
+| --- | --- |
+| "chest is clear, no added sounds" | a clinical **finding** |
+| "move the differential into the plan" | an **instruction** about the document |
+
+They must not be treated alike, and the difference is not audible.
+
+A **finding** is source material. The note may assert it, and it is composed
+into the sources the grounding check reads.
+
+An **instruction** says how to write, never what is true. Nothing in it may
+become a clinical claim. Admitting one as a source would let *"say the chest was
+clear"* become evidence that the chest was clear — and the grounding check would
+then confirm the note against the request to write it.
+
+**The classification is the clinician's.** `guessKind` reads imperative openings
+and nothing more; it seeds the control and decides nothing. Once the clinician
+touches the control it stops following the text, so the classification cannot
+change under them while they keep typing. It is deliberately weak: *"add that
+the chest was clear"* is an instruction by that reading and a finding by any
+sensible one, which is exactly why a person decides it.
+
+## The workflow
+
+Open a saved draft note → **Dictate an addition** → speak or type → classify →
+aim it at a section → generate → read the diff → apply.
+
+**Dictation lands in a box the clinician can correct**, never straight into the
+note. Transcription is wrong often enough that an uncorrected supplement is a
+clinical risk of its own. (The note editor's older behaviour — dictation
+appended directly to the note body — is untouched and remains available.)
+
+**The row is written when the dictation is recorded, not when it is accepted.**
+A supplement that was dictated and then discarded stays on the record with
+`applied_at` null, so *"I dictated that and it did not take"* has an answer. A
+generation that fails leaves the dictation recorded; retrying does not record it
+twice.
+
+**Accepting stamps `applied_at`, and a stamp that fails applies nothing.** A note
+carrying an addition the record does not agree was accepted would be composed
+into sources by nothing and cited by nothing, so the two are never allowed to
+disagree. When the stamp fails, the message leads with the consequence — nothing
+was applied to the note — and gives the database's reason after it.
+
+**Nothing reaches the note until a diff is read and accepted**, and applying only
+puts the text in the editor. The clinician still saves, which keeps a dictated
+addition on the same footing as anything else they type.
+
+## What is refused
+
+- **A contradiction is reported, never resolved.** If the dictation disagrees
+  with what the note already says, the model is told to make the addition and
+  add a final `CONTRADICTS:` line naming both sides. That line is lifted out
+  above the diff before the text is shown, so a clash cannot be filed into the
+  chart as clinical content.
+- **A note that moved under the request refuses the apply.** Generation is slow
+  enough to keep typing through, and the proposal describes the note as it was
+  when the request left. Applying it would discard what was typed in between,
+  and that loss would not appear in the diff that was approved — because the
+  diff was computed against a note that no longer exists.
+- **A signed note takes an addendum, not a supplement.** Refused by a database
+  trigger, not by hiding a button: a hidden button is not a control. The
+  addendum workflow records a reason and leaves the signed text intact.
+- **A supplement cannot belong to a different patient than its note.** Enforced
+  by a trigger, because nothing in the client can prevent it — a stale prop, a
+  re-render mid-save, or a second tab is enough.
+- **A supplement is immutable once recorded.** Only `applied_at` may change. The
+  body and the kind are what the clinician said and how they classified it;
+  letting those change afterwards would make the stored source disagree with the
+  note built from it. There is no delete: the cancelled case is
+  `applied_at IS NULL`, not absence.
+
+## Invention is the failure mode this feature has
+
+A dictated examination sits in a shape a model knows how to finish. *"Swelling
+over the lateral malleolus"* invites range of movement, neurovascular status, and
+the joint above and below — every one a normal finding nobody examined. That is
+the specific way this feature could put fiction into a chart, so the prohibition
+is stated at the top of the prompt and repeated against the section boundary,
+which is where it fails: the way a model overruns a section is by filling in what
+it thinks belongs there.
+
+The prompt also requires that every section other than the target come back
+character for character.
+
+## Grounding
+
+Accepted findings are composed into the sources the grounding check reads, each
+under a heading naming it as a later addition with its timestamp. Without that,
+the check reports everything dictated after the visit as unsupported — flagging
+the note for containing exactly what the clinician added on purpose. With it,
+and without the labelling, a supplement would read as something said in the room.
+
+Only accepted findings. A supplement still awaiting review has not been agreed to
+by anyone, and instructions are never sources at all.
+
+## Validation
+
+Software tests, all synthetic data, reported separately from model evaluation.
+
+- `src/lib/noteSupplement.test.ts` — the fact/instruction split, `composeSources`
+  labelling and filtering, contradiction extraction, staleness.
+- `src/components/medical/DictationSupplementDialog.test.tsx` — the guess is a
+  seed and the clinician's choice is what is sent; the choice survives further
+  typing; the dictation is recorded before generation and not recorded twice on
+  retry; a contradiction is lifted above the diff; nothing applies until
+  accepted; a moved note blocks the apply; a failed stamp applies nothing.
+- `server/src/ai/supplement.test.ts` — the prompt's shape and the
+  no-invention clause on every path.
+- `server/src/authz/note-supplements.test.ts` — against Postgres as the ordinary
+  API role: patient identity, signed-note refusal, immutability, isolation.
+- `server/src/ai/evals/supplement-score.test.ts` — the eval scorer itself,
+  including that reflowed whitespace is not counted as a stray edit.
+
+**Model evaluation is separate.** `npm run eval:supplement` scores six invented
+encounters against a real gateway: completing an examination nobody performed,
+writing an instruction as a finding, hardening a hedge, inventing a measurement,
+losing a pertinent negative from another section, and resolving a contradiction
+silently. It needs `AI_GATEWAY_API_KEY` and exits 2 saying so rather than
+scoring against a fake gateway.
+
+## Known limitations
+
+- **Stray sections are not named.** The prompt requires every other section to
+  come back unchanged, and the diff shows any change — but the changed sections
+  are not listed above it. `src/lib/noteRefineScope.ts` on the note-style branch
+  (#82) does exactly this for scoped refinement; layering it here is the natural
+  follow-up once that merges, and duplicating it into this branch would leave two
+  copies to drift. The eval measures the property in the meantime.
+- **No end-to-end walkthrough yet.** The dialog is covered by component tests
+  against a mocked route; the stub gateway does not yet answer the
+  `apply-supplement` prompt.
+- **`src/lib/dictationFixture.ts` is a fixture, not a screen.** The synthetic
+  encounter it holds is used by the docs and by hand; nothing renders it.
