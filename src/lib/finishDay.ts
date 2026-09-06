@@ -222,13 +222,23 @@ export function recordingStage(recording: FinishDayRecording, now: Date): Record
   if (recording.status === 'expired') return 'recording-expired';
   if (recording.status !== 'recording') return null;
 
-  if (recording.segment_count < 1) return 'recording-empty';
-
   const age = now.getTime() - Date.parse(recording.updated_at);
+
+  // Recency is checked BEFORE emptiness, and the order matters. The recorder
+  // flushes every 30 seconds, so a recording that started moments ago has no
+  // segment yet — and calling that "captured nothing" would put a live
+  // encounter on the screen as an abandoned one, which is the version of this
+  // a clinician would dismiss.
+  //
   // A row from the future, or an unparseable date, is not evidence of
-  // anything. Treated as active so nothing is claimed on the strength of it.
+  // anything, and is treated the same way: nothing is claimed on it.
   if (!Number.isFinite(age) || age < 0) return 'recording-active';
   if (age <= ACTIVE_RECORDING_MINUTES * 60 * 1000) return 'recording-active';
+
+  // Quiet for a while and nothing was ever written: the microphone was opened
+  // and closed. There is nothing to recover.
+  if (recording.segment_count < 1) return 'recording-empty';
+
   if (age <= RECOVERY_WINDOW_HOURS * 60 * 60 * 1000) return 'recording-recoverable';
   return 'recording-expired';
 }

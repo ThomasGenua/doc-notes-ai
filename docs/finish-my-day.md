@@ -186,19 +186,26 @@ and the filter survives opening a note.
 
 ![One cleared](screenshots/finish-day/4-one-cleared.png)
 
-**Not verified here:** the interrupted-recording chain — record past the flush
-interval, reload mid-recording, recover from the screen, finish, sign, file.
-Recovery fetches the flushed audio segments from the clinical bucket, which
-needs the MinIO object store CI runs alongside the suite. This environment has
-no object store and none can be installed (no Docker daemon; the MinIO download
-is blocked by the network policy), so without it nothing flushes and the
-recording is correctly classified as *captured nothing* rather than
-recoverable. The test is written and runs in CI; it is the same dependency the
-existing `scribe.spec.ts` playback test has.
+**Not covered end to end:** the interrupted-recording chain. `VoiceNoteGenerator`
+opens the `encounter_recordings` row on the **first flush** rather than when the
+microphone opens — deliberately, so a tap of Record that captures nothing leaves
+no row to prompt about later — and a flush writes to the clinical bucket. This
+environment has no object store and none can be installed (no Docker daemon; the
+MinIO download is blocked by the network policy), so no row is ever created and
+there is nothing for the screen to find.
+
+An end-to-end test for that chain was written and twice failed for reasons I had
+predicted wrongly, so it was removed rather than pushed unverified. The recording
+states are covered where they can be asserted instead: every transition in
+`finishDay.test.ts`, and the rendering, expiry and routing of a recoverable row
+in `DayCloseoutView.test.tsx`. Closing this gap needs a fixture that creates a
+recording row with segment keys directly, which is a change to the seed rather
+than to this screen.
 
 ## Known coverage limitations
 
-- **The recovery leg is CI-only**, as above.
+- **The interrupted-recording chain has no end-to-end test**, as above. Its
+  states are unit-covered; the browser chain is not.
 - **Pagination is per source and reported, not exhaustive.** With more than a
   page of outstanding work the screen says which lists were cut short and
   offers to read further. It does not promise to have seen everything in one
