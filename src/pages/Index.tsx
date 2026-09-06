@@ -10,6 +10,7 @@ import { PermissionsUnavailable } from "@/components/medical/PermissionsUnavaila
 import { ViewNotInPilot } from "@/components/medical/ViewNotInPilot";
 import { toDbStatus, fromDbStatus } from "@/lib/noteStatus";
 import { ageInYears } from "@/lib/appointmentStatus";
+import { DEFAULT_FINISH_DAY_FILTERS, type FinishDayFilters } from "@/lib/finishDay";
 import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { useAuditLog } from "@/hooks/useAuditLog";
@@ -218,6 +219,14 @@ export default function Index() {
     patient: Patient;
   } | null>(null);
   const [correctingVital, setCorrectingVital] = useState<Vitals | null>(null);
+  /**
+   * Held here rather than in the screen, so opening a note from a filtered
+   * list and coming back does not silently reset the filter and hide the row
+   * that was just worked on.
+   */
+  const [finishDayFilters, setFinishDayFilters] = useState<FinishDayFilters>(
+    DEFAULT_FINISH_DAY_FILTERS,
+  );
 
   // Effective user for demo mode
   const effectiveUser = isDemoMode ? DEMO_USER : user;
@@ -495,6 +504,19 @@ export default function Index() {
     setCurrentView("patient-detail");
   }, []);
 
+  /**
+   * Opening a chart by id, for a row that knows the patient but has no note or
+   * appointment to open — a recording that was never linked to either.
+   *
+   * A patient not in the loaded list has been archived since. The chart is not
+   * opened on a guess; the clinician is left where they were.
+   */
+  const handleOpenPatientById = useCallback((patientId: string) => {
+    const patient = patients.find((p) => p.id === patientId);
+    if (!patient) return;
+    handleSelectPatient(patient);
+  }, [handleSelectPatient, patients]);
+
   const handleBackFromPatient = useCallback(() => {
     setSelectedPatient(null);
     setIsNewPatient(false);
@@ -731,7 +753,13 @@ export default function Index() {
             <NotesListView notes={notes} onSelectNote={handleSelectNote} />
           )}
           {currentView === "day-closeout" && (
-            <DayCloseoutView onOpenNote={handleOpenNoteById} onStartEncounter={handleStartEncounterById} />
+            <DayCloseoutView
+              onOpenNote={handleOpenNoteById}
+              onStartEncounter={handleStartEncounterById}
+              onOpenPatient={handleOpenPatientById}
+              filters={finishDayFilters}
+              onFiltersChange={setFinishDayFilters}
+            />
           )}
           {currentView === "note-detail" && (
             <NoteDetailView note={selectedNote} onBack={handleBackFromNote} onSave={handleSaveNote} onDelete={handleDeleteNote} isNew={isNewNote} onNavigate={setCurrentView} patients={patients} />
