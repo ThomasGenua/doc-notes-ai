@@ -43,6 +43,7 @@ const FUNCTION_ROUTES: Record<string, string> = {
   'risk-calculator': '/clinical/risk-calculator',
   'verify-eligibility': '/clinical/verify-eligibility',
   'pre-chart-brief': '/clinical/pre-chart-brief',
+  'form-draft-answers': '/forms/draft-answers',
   'triage-message': '/clinical/triage-messages',
   'verify-citations': '/clinical/verify-citations',
 };

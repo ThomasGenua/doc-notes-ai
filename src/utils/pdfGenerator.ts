@@ -2,6 +2,7 @@ import { Prescription, Patient, PatientNote, LabResult, Immunization, Vitals } f
 import { format } from "date-fns";
 import { formatDocumentCalendarDate, formatDocumentDate } from "@/lib/clinicTime";
 import { jsPDF } from "jspdf";
+import { addendaBlocks, carriesAddenda, type NoteAddendum } from "@/lib/addenda";
 
 interface PrescriptionPdfData {
   prescription: Prescription;
@@ -56,6 +57,34 @@ interface ClinicalNotePdfData {
   clinicName?: string;
   format?: ClinicalNotePdfFormat;
   avsContent?: string;
+  /**
+   * Corrections written after the note was signed.
+   *
+   * Absent means none were loaded, not that none exist — a caller that has not
+   * fetched them gets a document without them, which is the previous
+   * behaviour. NoteDetailView loads them with the note.
+   */
+  addenda?: readonly NoteAddendum[];
+}
+
+/** One heading and its body, as the document will render them. */
+export interface NoteDocumentSection {
+  heading: string;
+  body: string;
+  patientTone?: boolean;
+}
+
+/**
+ * The signature block.
+ *
+ * `signed` is load-bearing rather than cosmetic: a draft used to export with
+ * "Electronically signed by ..." under it and today's date, which is a false
+ * attestation on a document that may end up in a chart.
+ */
+export interface NoteAttestation {
+  signed: boolean;
+  line: string;
+  date: string;
 }
 
 export const CLINICAL_PDF_TEMPLATES: Array<{
@@ -139,6 +168,116 @@ export function buildAfterVisitSummaryText(note: PatientNote, options: { medicat
     "QUESTIONS",
     `Contact ${options.clinicName || "your clinic"} if you have questions about this summary or your treatment plan.`,
   ].join("\n");
+}
+
+/**
+ * What the document says, before anything is drawn.
+ *
+ * Split out of generateClinicalNotePdf so it can be asserted. jsPDF hands back
+ * a binary blob, so every claim about what an exported note CONTAINS was
+ * previously untestable — which is how the document went this long carrying
+ * none of the note's addenda without a single test noticing.
+ */
+export function buildNoteDocumentSections(input: {
+  note: PatientNote;
+  format: ClinicalNotePdfFormat;
+  avsText: string;
+  soapSections: ReturnType<typeof parseSoapSections>;
+  addenda: readonly NoteAddendum[];
+}): NoteDocumentSection[] {
+  const { note, format: pdfFormat, avsText, soapSections, addenda } = input;
+  const sections: NoteDocumentSection[] = [];
+  const add = (heading: string, body?: string, patientTone?: boolean) => {
+    if (body === undefined) return;
+    sections.push({ heading, body, ...(patientTone ? { patientTone: true } : {}) });
+  };
+
+  if (pdfFormat === "soap-note") {
+    if (soapSections) {
+      add("Subjective", soapSections.subjective);
+      add("Objective", soapSections.objective);
+      add("Assessment", soapSections.assessment || note.diagnosis);
+      add("Plan", soapSections.plan || note.treatmentPlan);
+    } else {
+      add("Subjective", note.chiefComplaint);
+      add("Objective", "See clinical note.");
+      add("Assessment", note.diagnosis || note.notes);
+      add("Plan", note.treatmentPlan || "Plan not specified.");
+    }
+  } else if (pdfFormat === "patient-summary") {
+    add("Your Visit", `You were seen for ${note.chiefComplaint || "a clinical visit"}.`, true);
+    add("What Your Clinician Noted", note.notes, true);
+    add("Assessment", note.diagnosis || "Your clinician reviewed your symptoms and findings.", true);
+    add("Next Steps", note.treatmentPlan || "Follow the instructions provided by your care team.", true);
+  } else if (pdfFormat === "after-visit-summary") {
+    avsText.split(/\n\n+/).forEach((block) => {
+      const [firstLine, ...rest] = block.split("\n");
+      add(firstLine, rest.join("\n") || firstLine, true);
+    });
+  } else if (pdfFormat === "referral-letter") {
+    add("Referral Request", `Please evaluate ${note.patientName} for ${note.chiefComplaint || "the concern described below"}.`);
+    add("Clinical Background", note.notes);
+    add("Assessment", note.diagnosis || "Assessment not specified.");
+    add("Current Plan", note.treatmentPlan || "Please advise regarding next steps.");
+    add("Requested Follow-Up", "Please send consultation findings and recommendations back to the referring provider.");
+  } else if (pdfFormat === "work-school-note") {
+    add("Administrative Note", `${note.patientName} was seen by this practice on ${formatDocumentDate(note.updatedAt || new Date())}.`);
+    add("Recommendation", note.treatmentPlan || "Please excuse the patient as medically appropriate. Restrictions or return date should be determined by provider instructions.");
+    add("Verification", "This note verifies attendance for a medical visit and does not disclose unnecessary protected clinical details.");
+  } else if (pdfFormat === "medication-plan") {
+    add("Reason for Plan", note.chiefComplaint);
+    add("Medication / Treatment Plan", note.treatmentPlan || note.notes);
+    add("Diagnosis / Assessment", note.diagnosis || "See provider assessment.");
+    add("Follow-Up", note.followUpDate ? formatDocumentCalendarDate(note.followUpDate) : "As directed by the provider.");
+  } else {
+    add("Chief Complaint", note.chiefComplaint);
+    add("Clinical Note", note.notes);
+    add("Diagnosis", note.diagnosis || "Not specified");
+    add("Treatment Plan", note.treatmentPlan || "Not specified");
+  }
+
+  // After the body, never inside it. The signed text has to stay readable as
+  // what was actually signed, with each correction after it and visibly its
+  // own — a document that folded a later correction into the original
+  // paragraph would misrepresent the record it exists to reproduce.
+  if (addenda.length > 0 && carriesAddenda(pdfFormat)) {
+    sections.push({
+      heading: "Addenda",
+      body:
+        `This note was signed and then corrected ${addenda.length} time` +
+        `${addenda.length === 1 ? "" : "s"}. The text above is the note as signed; ` +
+        "each correction below was written afterwards and is part of the record.",
+    });
+    for (const block of addendaBlocks(addenda, (d) => formatDocumentDate(d))) {
+      sections.push({ heading: block.heading, body: block.body });
+    }
+  }
+
+  return sections;
+}
+
+/**
+ * The signature block.
+ *
+ * An unsigned note gets no signature. It used to get one — "Electronically
+ * signed by ..." with today's date — on any draft anybody exported, which is a
+ * false attestation on a document that can end up in a chart. And a signed note
+ * gets the date it was SIGNED rather than the date the PDF was produced, so a
+ * copy printed three weeks later stops claiming to have been signed today.
+ */
+export function buildNoteAttestation(note: PatientNote, physicianName: string): NoteAttestation {
+  if (!note.signedAt) {
+    return {
+      signed: false,
+      line: `Unsigned draft — prepared by ${physicianName}`,
+      date: `Printed ${format(new Date(), "MMM d, yyyy")}`,
+    };
+  }
+  return {
+    signed: true,
+    line: `Electronically signed by ${physicianName}`,
+    date: format(note.signedAt, "MMM d, yyyy"),
+  };
 }
 
 export function generateClinicalNotePdf(data: ClinicalNotePdfData): PdfExportRecord {
@@ -233,58 +372,25 @@ export function generateClinicalNotePdf(data: ClinicalNotePdfData): PdfExportRec
   const soapSections = parseSoapSections(note.notes || "");
   const avsText = avsContent || buildAfterVisitSummaryText(note, { clinicName });
 
-  if (pdfFormat === "soap-note") {
-    if (soapSections) {
-      addSection("Subjective", soapSections.subjective);
-      addSection("Objective", soapSections.objective);
-      addSection("Assessment", soapSections.assessment || note.diagnosis);
-      addSection("Plan", soapSections.plan || note.treatmentPlan);
-    } else {
-      addSection("Subjective", note.chiefComplaint);
-      addSection("Objective", "See clinical note.");
-      addSection("Assessment", note.diagnosis || note.notes);
-      addSection("Plan", note.treatmentPlan || "Plan not specified.");
-    }
-  } else if (pdfFormat === "patient-summary") {
-    addSection("Your Visit", `You were seen for ${note.chiefComplaint || "a clinical visit"}.`, { patientTone: true });
-    addSection("What Your Clinician Noted", note.notes, { patientTone: true });
-    addSection("Assessment", note.diagnosis || "Your clinician reviewed your symptoms and findings.", { patientTone: true });
-    addSection("Next Steps", note.treatmentPlan || "Follow the instructions provided by your care team.", { patientTone: true });
-  } else if (pdfFormat === "after-visit-summary") {
-    avsText.split(/\n\n+/).forEach((block) => {
-      const [firstLine, ...rest] = block.split("\n");
-      addSection(firstLine, rest.join("\n") || firstLine, { patientTone: true });
-    });
-  } else if (pdfFormat === "referral-letter") {
-    addSection("Referral Request", `Please evaluate ${note.patientName} for ${note.chiefComplaint || "the concern described below"}.`);
-    addSection("Clinical Background", note.notes);
-    addSection("Assessment", note.diagnosis || "Assessment not specified.");
-    addSection("Current Plan", note.treatmentPlan || "Please advise regarding next steps.");
-    addSection("Requested Follow-Up", "Please send consultation findings and recommendations back to the referring provider.");
-  } else if (pdfFormat === "work-school-note") {
-    addSection("Administrative Note", `${note.patientName} was seen by ${clinicName} on ${formatDocumentDate(note.updatedAt || new Date())}.`);
-    addSection("Recommendation", note.treatmentPlan || "Please excuse the patient as medically appropriate. Restrictions or return date should be determined by provider instructions.");
-    addSection("Verification", "This note verifies attendance for a medical visit and does not disclose unnecessary protected clinical details.");
-  } else if (pdfFormat === "medication-plan") {
-    addSection("Reason for Plan", note.chiefComplaint);
-    addSection("Medication / Treatment Plan", note.treatmentPlan || note.notes);
-    addSection("Diagnosis / Assessment", note.diagnosis || "See provider assessment.");
-    addSection("Follow-Up", note.followUpDate ? formatDocumentCalendarDate(note.followUpDate) : "As directed by the provider.");
-  } else {
-    addSection("Chief Complaint", note.chiefComplaint);
-    addSection("Clinical Note", note.notes);
-    addSection("Diagnosis", note.diagnosis || "Not specified");
-    addSection("Treatment Plan", note.treatmentPlan || "Not specified");
+  for (const section of buildNoteDocumentSections({
+    note,
+    format: pdfFormat,
+    avsText,
+    soapSections,
+    addenda: data.addenda ?? [],
+  })) {
+    addSection(section.heading, section.body, { patientTone: section.patientTone });
   }
 
+  const attestation = buildNoteAttestation(note, physicianName);
   ensureSpace(90);
   doc.setDrawColor(180, 190, 198);
   doc.line(margin, y + 28, margin + 220, y + 28);
   doc.setTextColor(95, 103, 112);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
-  doc.text(`Electronically signed by ${physicianName}`, margin, y + 44);
-  doc.text(format(new Date(), "MMM d, yyyy"), margin + 300, y + 44);
+  doc.text(attestation.line, margin, y + 44);
+  doc.text(attestation.date, margin + 300, y + 44);
 
   const pageCount = doc.getNumberOfPages();
   for (let page = 1; page <= pageCount; page += 1) {

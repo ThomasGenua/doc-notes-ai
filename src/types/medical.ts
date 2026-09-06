@@ -415,6 +415,7 @@ export type ViewType =
   | 'provider-productivity'
   | 'inventory'
   | 'form-builder'
+  | 'form-drafting'
   | 'clinical-decision-support'
   | 'order-sets'
   | 'fhir-export'

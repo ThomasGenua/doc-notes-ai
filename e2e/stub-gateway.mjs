@@ -68,17 +68,11 @@ function unstructuredNote(transcript) {
  * check, so this answers the audit shape when the request looks like one.
  *
  * Deterministic from the note text: a note mentioning FABRICATED gets an
- * unsupported claim, anything else gets a supported one whose quote is really
- * in the transcript. No state, no mode to reset between tests.
+ * unsupported claim AND a contradicted one, anything else gets a single
+ * supported claim. Every quote it returns is really in the transcript, because
+ * the client re-reads them. No state, no mode to reset between tests.
  */
 function groundingAudit(userMessage) {
-  if (userMessage.includes('FABRICATED')) {
-    return JSON.stringify({
-      claims: [{ text: 'Fabricated finding.', section: 'objective', status: 'unsupported', evidence: '' }],
-      omissions: [],
-    });
-  }
-
   // The quote has to be REAL. checkEvidence re-reads it against the
   // transcript, so a canned string would be demoted to unsupported and the
   // panel would show a finding — the opposite of what a success-path test is
@@ -87,10 +81,145 @@ function groundingAudit(userMessage) {
   const line = body.split('\n').find((l) => l.trim().length >= 12) ?? body;
   const evidence = line.trim().slice(0, 60);
 
+  if (userMessage.includes('FABRICATED')) {
+    // Two findings, deliberately, because the review screen renders them very
+    // differently and only one of them can be checked against a source. The
+    // unsupported one has no quote AT ALL — that is the correct shape for it,
+    // not a missing field — while the contradicted one carries a real
+    // transcript quote, so the panel has something to locate, attribute and
+    // highlight. A stub that only produced the first would leave the whole
+    // source-navigation path unexercised.
+    return JSON.stringify({
+      claims: [
+        { text: 'Fabricated finding.', section: 'objective', status: 'unsupported', evidence: '' },
+        { text: 'Encounter summarised.', section: 'subjective', status: 'contradicted', evidence },
+      ],
+      omissions: [],
+    });
+  }
+
   return JSON.stringify({
     claims: [{ text: 'Encounter summarised.', section: 'subjective', status: 'supported', evidence }],
     omissions: [],
   });
+}
+
+/**
+ * A scoped revision of a note.
+ *
+ * refine-note is asked to change one section and return the whole note, so the
+ * clinician can read a diff rather than a patch. The stub does exactly that
+ * and nothing more: it appends one fixed line to the section the instruction
+ * names and returns every other character unchanged.
+ *
+ * The fixed line is the point. It proves the instruction reached the model path
+ * carrying its scope, and it lets a test assert that the OTHER sections came
+ * back byte-identical — which is the property the review flow depends on and
+ * the one a real model can get wrong. Judging the prose is the eval harness's
+ * job, not this one's.
+ */
+function refinedNote(userMessage) {
+  const noteStart = userMessage.indexOf('Current note:\n');
+  const instructionStart = userMessage.indexOf('\n\nInstruction:\n');
+  if (noteStart < 0 || instructionStart < 0) return '';
+
+  const note = userMessage.slice(noteStart + 'Current note:\n'.length, instructionStart);
+  const instruction = userMessage.slice(instructionStart);
+  const scope = instruction.match(/Change only the (.+?) section\./)?.[1];
+  if (!scope) return `${note}\nCorrected on review.`;
+
+  const lines = note.split('\n');
+  const isHeading = (line) => line.trim().replace(/^[#*_\s]+/, '').replace(/[:*_\s]+$/, '').trim();
+  const at = lines.findIndex((l) => isHeading(l).toLowerCase() === scope.toLowerCase());
+  if (at < 0) return note;
+
+  let end = lines.length;
+  for (let i = at + 1; i < lines.length; i++) {
+    if (SECTION_WORDS.has(isHeading(lines[i]).toLowerCase())) {
+      end = i;
+      break;
+    }
+  }
+  while (end > at + 1 && !lines[end - 1].trim()) end--;
+
+  return [...lines.slice(0, end), 'Corrected on review.', ...lines.slice(end)].join('\n');
+}
+
+/** The headings the stub's own notes use, so a section boundary is findable. */
+const SECTION_WORDS = new Set(['subjective', 'objective', 'assessment', 'plan']);
+
+/**
+ * A pre-visit brief.
+ *
+ * The brief route computes the change list itself and asks the model only to
+ * write it up. The stub hands the list straight back, one change per line, or
+ * the route's own empty-state sentence when there is nothing on it. What that
+ * proves is that the changes the route found are the changes that reach the
+ * screen — not that the prose is good, which is the eval harness's job.
+ */
+function visitBrief(userMessage) {
+  const marker = 'Documented changes:';
+  const at = userMessage.indexOf(marker);
+  const list = at >= 0 ? userMessage.slice(at + marker.length).trim() : '';
+  if (!list || list.startsWith('(no documented changes')) {
+    return 'No changes found in the available records.';
+  }
+  return list
+    .split('\n')
+    .map((line) => line.replace(/^\d+\.\s*/, '').trim())
+    .filter(Boolean)
+    .join('\n');
+}
+
+/**
+ * Form answers drafted from records.
+ *
+ * The drafting route asks for JSON proposals whose evidence is quoted verbatim
+ * from the fenced source records, and it checks every quotation against the
+ * record it names before anything reaches the screen. So this stub answers
+ * with real quotations: for each field it copies the first substantial line of
+ * the first readable source, as both the value and the evidence. A date field
+ * is left empty with a limitation, because the sources never give one and the
+ * rule the feature exists for is that a date is never derived. An allergies
+ * field quotes the chart's allergies line if there is one, else is left empty.
+ *
+ * Deterministic from the request. It knows nothing about medicine and picks
+ * nothing; that is the eval harness's concern.
+ */
+function formDraftAnswers(userMessage) {
+  const sources = [];
+  const sourceRe = /<<<SOURCE id="([^"]+)" date="[^"]*" status="([^"]*)">>>\n([\s\S]*?)\n<<<END SOURCE>>>/g;
+  for (const m of userMessage.matchAll(sourceRe)) {
+    sources.push({ id: m[1], status: m[2], lines: m[3].split('\n').map((l) => l.trim()).filter(Boolean) });
+  }
+  const originOf = (s) => (s.status.startsWith('chart') ? 'structured-chart' : 'clinician-note');
+  const substantial = (line) => line.split(/\s+/).length >= 4;
+
+  const fieldsBlock = userMessage.slice(0, userMessage.indexOf('SOURCE RECORDS FOLLOW'));
+  const fields = [];
+  for (const m of fieldsBlock.matchAll(/^\d+\. fieldId "([^"]+)" — ([^\n]+)\n((?:   [^\n]*\n?)*)/gm)) {
+    fields.push({ id: m[1], label: m[2], notes: m[3] ?? '' });
+  }
+
+  const proposals = fields.map((field) => {
+    if (field.notes.includes('A date.')) {
+      return { fieldId: field.id, value: '', evidence: [], limitation: 'The selected records do not give a date.' };
+    }
+    if (/allerg/i.test(field.label)) {
+      for (const s of sources) {
+        const line = s.lines.find((l) => /allerg/i.test(l) && substantial(l));
+        if (line) return { fieldId: field.id, value: line, evidence: [{ sourceId: s.id, excerpt: line, origin: originOf(s) }] };
+      }
+      return { fieldId: field.id, value: '', evidence: [], limitation: 'The selected records do not record allergies.' };
+    }
+    for (const s of sources) {
+      const line = s.lines.find(substantial);
+      if (line) return { fieldId: field.id, value: line, evidence: [{ sourceId: s.id, excerpt: line, origin: originOf(s) }] };
+    }
+    return { fieldId: field.id, value: '', evidence: [], limitation: 'The selected records do not answer this.' };
+  });
+
+  return JSON.stringify({ proposals });
 }
 
 const server = createServer((req, res) => {
@@ -124,9 +253,19 @@ const server = createServer((req, res) => {
     // The grounding auditor's user message opens with the transcript block.
     const content = userMessage.startsWith('TRANSCRIPT:')
       ? groundingAudit(userMessage)
-      : userMessage.includes('NO-HEADINGS')
-        ? unstructuredNote(userMessage)
-        : soapNote(userMessage);
+      : userMessage.startsWith('Appointment:')
+        ? visitBrief(userMessage)
+        : userMessage.startsWith('Fields to answer:')
+          ? formDraftAnswers(userMessage)
+          : // refine-note is the only function whose message carries an
+            // "Instruction:" block after the current note. Matched on that
+            // rather than on the opening line, which it shares with the
+            // supplement function.
+            userMessage.includes('\n\nInstruction:\n')
+            ? refinedNote(userMessage)
+            : userMessage.includes('NO-HEADINGS')
+              ? unstructuredNote(userMessage)
+              : soapNote(userMessage);
 
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ choices: [{ message: { content } }] }));
