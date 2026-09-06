@@ -97,8 +97,37 @@ export function describeIdentityViolation(violation: IdentityViolation): string 
   }
 }
 
-/** True when the database refused a write on identity grounds. */
-export function isIdentityRefusal(message: string | null | undefined): boolean {
+/**
+ * True when the database refused a write on identity grounds.
+ *
+ * Takes the thrown value rather than a string, because of what actually gets
+ * thrown. `supabase.from(...).insert(...)` resolves to `{ data, error }` and
+ * the call sites do `if (error) throw error` — and `error` is an `ApiError`,
+ * a PLAIN object of `{ message, status }` (src/lib/api/client.ts), not an
+ * `Error`. Guarding the call site with `e instanceof Error ? e.message : null`
+ * therefore produced `null` for every real refusal, so the one message this
+ * function exists to recognise was the one it never saw. Unit tests passed:
+ * they handed it a string.
+ */
+export function isIdentityRefusal(thrown: unknown): boolean {
+  const message = refusalMessage(thrown);
   if (!message) return false;
   return message.includes('encounter_identity');
+}
+
+/**
+ * The message out of whatever was thrown.
+ *
+ * Three shapes reach here — a bare string, an `Error`, and the API client's
+ * plain `{ message }` — and only the last one is what a refused write is,
+ * which is why it is the one that has to work.
+ */
+function refusalMessage(thrown: unknown): string | null {
+  if (typeof thrown === 'string') return thrown;
+  if (thrown instanceof Error) return thrown.message;
+  if (thrown && typeof thrown === 'object' && 'message' in thrown) {
+    const message = (thrown as { message: unknown }).message;
+    return typeof message === 'string' ? message : null;
+  }
+  return null;
 }

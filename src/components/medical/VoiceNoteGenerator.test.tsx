@@ -24,6 +24,15 @@ let templateRows: unknown[] = [];
 let recordingRows: unknown[] = [];
 /** How many times the template list was fetched, to catch a re-fetch loop. */
 let templateFetches = 0;
+/**
+ * What the note insert should fail with, when a test wants it to fail.
+ *
+ * A PLAIN object rather than an `Error`, because that is what the API client
+ * resolves `error` to (`ApiError` in src/lib/api/client.ts) and the screen
+ * rethrows it unchanged. A mock that threw a real `Error` here would let a
+ * call site pass that cannot work against the actual client.
+ */
+let noteInsertError: { message: string; status?: number } | null = null;
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     functions: { invoke: (...args: unknown[]) => invoke(...args) },
@@ -31,7 +40,12 @@ vi.mock('@/integrations/supabase/client', () => ({
       insert: (row: unknown) => {
         inserted.push({ table, row });
         return {
-          select: () => ({ single: async () => ({ data: { id: 'note-1' }, error: null }) }),
+          select: () => ({
+            single: async () =>
+              noteInsertError && table === 'patient_notes'
+                ? { data: null, error: noteInsertError }
+                : { data: { id: 'note-1' }, error: null },
+          }),
           // The metric emitter awaits the insert directly (fire-and-forget,
           // checking only the error), so the builder must be thenable the way
           // the real client is.
@@ -187,6 +201,7 @@ beforeEach(() => {
   templateRows = [];
   recordingRows = [];
   templateFetches = 0;
+  noteInsertError = null;
   // Preferences persist across mounts by design, so one test's template
   // selection would otherwise be in force for every test after it.
   localStorage.clear();
@@ -739,6 +754,76 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     expect(
       screen.getByRole('checkbox', { name: /I have obtained/i }).hasAttribute('checked'),
     ).toBe(false);
+  });
+
+  it('names the disagreement on screen when the database refuses the write', async () => {
+    // The banner is the whole point of the trigger's `encounter_identity`
+    // prefix, and until this test it was never reached: the screen read the
+    // message behind `e instanceof Error`, and a refused insert throws the API
+    // client's plain `{ message }`. So every wrong-patient refusal arrived as
+    // "Could not attach — Try again.", which is the retry prompt this feature
+    // exists to avoid putting in front of a clinician.
+    noteInsertError = {
+      message:
+        'encounter_identity: patient_notes is for patient pat-ben, but the visit belongs to patient pat-ada',
+      status: 400,
+    };
+    const { rerender } = render(<VoiceNoteGenerator {...bound} />);
+    await waitFor(() => expect(templateFetches).toBe(1));
+    await acceptConsent();
+    rerender(<VoiceNoteGenerator {...bound} />);
+    await act(async () => {
+      fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
+        target: { value: 'patient reports two weeks of shoulder pain' },
+      });
+    });
+    rerender(<VoiceNoteGenerator {...bound} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /generate .* note/i }));
+    });
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-to-note', expect.anything()));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /attach to encounter/i }));
+    });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/different patient/i);
+    // Says nothing has been saved, because nothing has — and a clinician who
+    // is not told that will write it again somewhere else.
+    expect(alert.textContent).toMatch(/nothing has been saved/i);
+    // Neither patient is named in the words the clinician reads. The ids are
+    // in the database's message; repeating a name here would put one chart's
+    // patient on another chart's screen.
+    expect(alert.textContent).not.toMatch(/pat-ada|pat-ben/);
+  });
+
+  it('does not call an ordinary save failure a wrong patient', async () => {
+    // The mirror of the case above. A network blip rendered as a wrong-patient
+    // refusal sends a clinician looking for a mix-up that never happened, and
+    // stops them retrying something a retry would have fixed.
+    noteInsertError = { message: 'Request failed (503)', status: 503 };
+    const { rerender } = render(<VoiceNoteGenerator {...bound} />);
+    await waitFor(() => expect(templateFetches).toBe(1));
+    await acceptConsent();
+    rerender(<VoiceNoteGenerator {...bound} />);
+    await act(async () => {
+      fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
+        target: { value: 'patient reports two weeks of shoulder pain' },
+      });
+    });
+    rerender(<VoiceNoteGenerator {...bound} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /generate .* note/i }));
+    });
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-to-note', expect.anything()));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /attach to encounter/i }));
+    });
+
+    await waitFor(() =>
+      expect(inserted.filter((i) => i.table === 'patient_notes').length).toBe(1),
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('abandons the audio when a wrong binding is released', async () => {

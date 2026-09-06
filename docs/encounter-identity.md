@@ -79,6 +79,29 @@ The trigger raises `encounter_identity: …`, which the client recognises
 specifically so it can say what happened rather than reporting a generic
 failure.
 
+`isIdentityRefusal` takes the **thrown value**, not a message pulled out of it,
+and that is not a detail. `supabase.from(...).insert(...)` resolves to
+`{ data, error }`, the screen does `if (error) throw error`, and `error` is the
+API client's plain `{ message, status }` — not an `Error`. Reading the message
+behind `e instanceof Error` therefore yielded `null` for every real refusal, so
+the one message the prefix exists for was the only one that never reached the
+check, and a wrong-patient refusal arrived as "Could not attach — Try again."
+The unit tests passed throughout: they handed the function a string.
+
+## Where the client check can and cannot fire
+
+The pre-check in `VoiceNoteGenerator` compares the encounter's patient against
+`appointmentPatient`. `Index.tsx` builds both from the same `activeEncounter`,
+so through that host they agree by construction and the pre-check cannot fire
+on the appointment case — it catches "no patient", and it states the rule in
+the shape the screen can act on.
+
+What catches a real disagreement is the trigger, and what puts it in front of
+the clinician is the refusal path above. Keeping them as two values rather than
+one derived expression means a host that sources the visit's patient from the
+visit — a refetched appointment, a second tab that rescheduled it — gets the
+pre-check for free instead of needing the round trip to fail first.
+
 ## What this deliberately does not do
 
 It does not merge charts, reassign an existing note between patients, or offer

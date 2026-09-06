@@ -65,7 +65,14 @@ interface VoiceNoteGeneratorProps {
   /**
    * The patient the appointment belongs to, when the encounter came from the
    * schedule. Checked against the encounter's own patient before anything is
-   * written — two independent facts, not one restated.
+   * written.
+   *
+   * `Index.tsx` today builds both from the same `activeEncounter`, so through
+   * that host the two agree by construction and this pre-check cannot fire.
+   * That is not a reason to drop it: the check that catches a real
+   * disagreement is the database trigger, this states the rule in the shape
+   * the screen can act on, and a host that sources the visit's patient from
+   * the visit — a refetched appointment, a second tab — gets it for free.
    */
   appointmentPatient?: string | null;
   patientContext?: PatientContext;
@@ -139,9 +146,10 @@ export function VoiceNoteGenerator({
   /**
    * The patient on the appointment being documented.
    *
-   * Passed in rather than inferred: the encounter's patient and the visit's
-   * patient are two separate facts, and the whole point is to check that they
-   * agree instead of assuming the binding made them agree.
+   * Passed in rather than inferred, so that the encounter's patient and the
+   * visit's patient stay two separate values here even where the host happens
+   * to derive them from one. Inferring it would make the check unable to
+   * disagree by construction rather than merely unlikely to.
    */
   const appointmentPatientId = appointmentPatient ?? null;
 
@@ -636,8 +644,11 @@ export function VoiceNoteGenerator({
       });
     } catch (e) {
       console.error("attach error", e);
-      const message = e instanceof Error ? e.message : null;
-      if (isIdentityRefusal(message)) {
+      // The thrown value, not a message extracted from it. A refused insert
+      // throws the API client's plain `{ message }` rather than an `Error`, so
+      // narrowing to `e instanceof Error` first threw away the only text that
+      // says which refusal this was.
+      if (isIdentityRefusal(e)) {
         // Not a failure to retry. The visit and the note name different
         // people, and pressing the button again cannot change that — so this
         // stays on the screen rather than passing as a toast.
@@ -646,7 +657,11 @@ export function VoiceNoteGenerator({
         );
         return;
       }
-      toast({ title: "Could not attach", description: message ?? "Try again.", variant: "destructive" });
+      toast({
+        title: "Could not attach",
+        description: e instanceof Error ? e.message : "Try again.",
+        variant: "destructive",
+      });
     } finally {
       setIsAttaching(false);
     }

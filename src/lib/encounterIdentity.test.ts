@@ -89,10 +89,34 @@ describe('recognising the database refusing on identity grounds', () => {
     ).toBe(true);
   });
 
+  it('recognises it in the shape a refused write actually throws', () => {
+    // The one that matters, and the one the string cases above could not
+    // catch. `supabase.from(...).insert(...)` resolves to `{ data, error }`
+    // and the screen does `if (error) throw error` — where `error` is the API
+    // client's plain `{ message, status }`, not an `Error`. A call site that
+    // reads the message behind `e instanceof Error` gets null here, so the
+    // banner naming the wrong patient never rendered for a real refusal.
+    expect(
+      isIdentityRefusal({
+        message: 'encounter_identity: patient_notes is for patient a, but the visit belongs to patient b',
+        status: 400,
+      }),
+    ).toBe(true);
+  });
+
+  it('recognises it when something did throw an Error', () => {
+    expect(isIdentityRefusal(new Error('encounter_identity: they disagree'))).toBe(true);
+  });
+
   it('does not claim an unrelated failure is an identity problem', () => {
     // A network error dressed up as a wrong-patient warning would send a
     // clinician looking for a mix-up that never happened.
     expect(isIdentityRefusal('could not connect to the server')).toBe(false);
+    expect(isIdentityRefusal({ message: 'Request failed (503)' })).toBe(false);
+    expect(isIdentityRefusal(new Error('Network error'))).toBe(false);
     expect(isIdentityRefusal(null)).toBe(false);
+    expect(isIdentityRefusal(undefined)).toBe(false);
+    // An object with a non-string message is not a message.
+    expect(isIdentityRefusal({ message: 42 })).toBe(false);
   });
 });
