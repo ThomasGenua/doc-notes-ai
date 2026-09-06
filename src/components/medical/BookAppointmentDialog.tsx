@@ -98,7 +98,7 @@ export function BookAppointmentDialog({
       .eq("appointment_id", appointment.id)
       .order("created_at", { ascending: true })
       .then(({ data }) => {
-        if (data) setEvents(data);
+        if (data) setEvents(data as { id: string; event_type: string; reason: string; created_at: string }[]);
       });
   }, [open, appointment]);
 

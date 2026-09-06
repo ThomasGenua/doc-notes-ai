@@ -1,13 +1,17 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { AlertTriangle, Loader2, Sparkles } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { diffLines, diffStat, splitRefusal } from "@/lib/diff";
-import { extractSoapNote } from "@/lib/scribe";
+import { straySections } from "@/lib/noteRefineScope";
+import { extractSoapNote, gatewayErrorMessage } from "@/lib/scribe";
+import type { NoteFormat, NoteLength } from "@/lib/noteStyle";
 import type { TemplateSection } from "@/types/medical";
 
 /**
@@ -24,6 +28,15 @@ import type { TemplateSection } from "@/types/medical";
  * further from what was said. And nothing is applied until a clinician has read
  * a diff and accepted it, which is why the whole note comes back rather than a
  * patch: a patch is not reviewable.
+ *
+ * A revision can be scoped to one section. "Tighten the plan" used to send the
+ * whole note and get a whole note back, with the history reworded too because
+ * the model saw no reason not to — so a clinician who had already reviewed the
+ * rest had to review it again. The whole note still goes to the model, because
+ * a section sent alone loses the context that keeps the revision honest; what
+ * changes is the instruction. That instruction is not trusted: sections outside
+ * the scope that came back different are named above the diff, before anything
+ * is applied.
  */
 
 const QUICK_INSTRUCTIONS = [
@@ -43,9 +56,15 @@ interface NoteRefineDialogProps {
   /** The template's headings, so a revision keeps the shape it was written in. */
   sections?: readonly TemplateSection[];
   noteLanguage?: string | null;
+  /** The clinician's house style, so a revision does not undo it. */
+  noteLength?: NoteLength;
+  noteFormat?: NoteFormat;
   patientId?: string | null;
   onApply: (note: string) => void;
 }
+
+/** Select cannot hold an empty string, so "the whole note" needs a sentinel. */
+const WHOLE_NOTE = "__whole__";
 
 export function NoteRefineDialog({
   open,
@@ -54,17 +73,28 @@ export function NoteRefineDialog({
   transcript,
   sections,
   noteLanguage = null,
+  noteLength,
+  noteFormat,
   patientId = null,
   onApply,
 }: NoteRefineDialogProps) {
   const [instruction, setInstruction] = useState("");
+  const [scope, setScope] = useState<string>(WHOLE_NOTE);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [proposed, setProposed] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
 
+  const headings = useMemo(() => (sections ?? []).map((s) => s.heading), [sections]);
+  // Only offered for a note that actually parses into the shape it was written
+  // in. Scoping a note the parser cannot split would name a section nobody can
+  // point at in the text.
+  const scopable = headings.length > 0 && note.trim().length > 0;
+  const section = scope === WHOLE_NOTE ? null : scope;
+
   const reset = () => {
     setInstruction("");
+    setScope(WHOLE_NOTE);
     setProposed(null);
     setRefusal(null);
     setError(null);
@@ -87,7 +117,10 @@ export function NoteRefineDialog({
           instruction: instruction.trim(),
           transcript: transcript ?? "",
           sections: sections?.map((s) => ({ heading: s.heading, instruction: s.instruction })),
+          section,
           noteLanguage,
+          noteLength,
+          noteFormat,
           patientId,
           aiConsent: true,
         },
@@ -103,7 +136,9 @@ export function NoteRefineDialog({
       setProposed(split.note);
       setRefusal(split.refusal);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not revise the note.");
+      // The server's own wording where there is one — "no section titled ..."
+      // tells a clinician what to do; "Could not revise the note" does not.
+      setError(gatewayErrorMessage(e, "Could not revise the note."));
     } finally {
       setBusy(false);
     }
@@ -112,6 +147,7 @@ export function NoteRefineDialog({
   const ops = proposed !== null ? diffLines(note, proposed) : [];
   const { added, removed } = diffStat(ops);
   const unchanged = proposed !== null && added === 0 && removed === 0;
+  const strayed = proposed !== null ? straySections(note, proposed, headings, section) : [];
 
   return (
     <Dialog open={open} onOpenChange={close}>
@@ -131,6 +167,32 @@ export function NoteRefineDialog({
 
         {proposed === null ? (
           <div className="space-y-3 overflow-y-auto">
+            {scopable && (
+              <div className="space-y-1.5">
+                <Label htmlFor="refine-scope" className="text-xs">
+                  What to revise
+                </Label>
+                <Select value={scope} onValueChange={setScope}>
+                  <SelectTrigger id="refine-scope">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={WHOLE_NOTE}>The whole note</SelectItem>
+                    {headings.map((heading) => (
+                      <SelectItem key={heading} value={heading}>
+                        {heading}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {section && (
+                  <p className="text-xs text-muted-foreground">
+                    The rest of the note is sent for context but should come back unchanged. If any
+                    of it moves, you will see which sections before you apply anything.
+                  </p>
+                )}
+              </div>
+            )}
             <Textarea
               autoFocus
               rows={3}
@@ -167,6 +229,21 @@ export function NoteRefineDialog({
                 <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-warning" />
                 <p>
                   <span className="font-medium">Not applied:</span> {refusal}
+                </p>
+              </div>
+            )}
+            {strayed.length > 0 && (
+              // The scope is an instruction to the model, not a constraint on
+              // it. Naming what moved is the difference between a clinician
+              // reviewing two lines and re-reading a note they had already
+              // approved.
+              <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+                <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-warning" />
+                <p>
+                  You asked to revise <span className="font-medium">{section}</span>, but the
+                  revision also changed{" "}
+                  <span className="font-medium">{strayed.join(", ")}</span>. Read those below before
+                  applying.
                 </p>
               </div>
             )}

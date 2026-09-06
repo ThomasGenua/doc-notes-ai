@@ -416,6 +416,7 @@ export type ViewType =
   | 'provider-productivity'
   | 'inventory'
   | 'form-builder'
+  | 'form-drafting'
   | 'clinical-decision-support'
   | 'order-sets'
   | 'fhir-export'
@@ -464,4 +465,7 @@ export type ViewType =
   | 'bhm-caseload'
   | 'psych-consults'
   | 'rpm-dashboard'
-  | 'evidence';
+  | 'evidence'
+  | 'annual-exam'
+  | 'econsults'
+  | 'group-visits';

@@ -111,3 +111,66 @@ export function sectionsToPrompt(sections: readonly PromptSection[]): string {
     'Do not add, rename, merge or reorder sections. If nothing in the transcript belongs under a heading, keep the heading and write "Not documented".',
   ].join('\n');
 }
+
+/**
+ * Restricting a refinement to one section.
+ *
+ * Whole-note refinement works, and is blunt: "tighten the plan" sends the whole
+ * note and gets a whole note back, and the diff shows the history reworded too
+ * because the model saw no reason not to. A clinician who has already reviewed
+ * and accepted the rest of the note then has to review it again.
+ *
+ * The scope is a heading, and the whole note still goes to the model — cutting
+ * one section out and sending it alone would strip the context that makes the
+ * revision safe, and the model would have no way to avoid contradicting a
+ * section it cannot see. What changes is the instruction: revise this one,
+ * return the rest unchanged.
+ *
+ * That is a request, not a guarantee, and it is not treated as one. The client
+ * compares the returned sections against the original and names any others that
+ * moved, in the diff, before the clinician applies it.
+ */
+export function readScope(
+  raw: unknown,
+  sections: readonly PromptSection[] | null,
+): { scope: string | null; error: string | null } {
+  if (raw === undefined || raw === null || raw === '') return { scope: null, error: null };
+  if (typeof raw !== 'string') return { scope: null, error: 'section must be a heading' };
+
+  const wanted = raw.trim();
+  if (!wanted) return { scope: null, error: null };
+
+  // Checked against the section list the same request carried, so a scope
+  // cannot name a heading the note was never written to have. Without this the
+  // instruction would ask for a section that does not exist and the model would
+  // invent one.
+  const known = (sections ?? SOAP_SECTIONS).some(
+    (section) => section.heading.toLowerCase() === wanted.toLowerCase(),
+  );
+  if (!known) return { scope: null, error: `no section titled "${wanted}" in this note` };
+
+  return { scope: wanted, error: null };
+}
+
+/** The scope block for a refinement's user message, or '' for a whole-note revision. */
+export function scopeToPrompt(scope: string | null): string {
+  if (!scope) return '';
+  return (
+    `\n\nRevise only the section titled "${scope}".\n` +
+    'Return the complete note. Every other section must come back exactly as it was given to you, ' +
+    'character for character, including its heading. Do not reword, reformat, reorder or renumber them.'
+  );
+}
+
+/** Reads and renders in one step, for a `buildUserMessage`. */
+export function scopeSpec(body: Record<string, unknown>): string {
+  const { sections } = readSections(body.sections);
+  return scopeToPrompt(readScope(body.section, sections).scope);
+}
+
+/** Rejects an unknown scope before anything is sent. */
+export function validateScopeBody(body: Record<string, unknown>): string | null {
+  const { sections, error } = readSections(body.sections);
+  if (error) return error;
+  return readScope(body.section, sections).error;
+}

@@ -9,8 +9,10 @@
  * audit row names them. Functions that genuinely have no patient in scope
  * return null and are logged with a null patient rather than not logged.
  */
-import { SOAP_SECTIONS, readSections, sectionsToPrompt } from './sections.js';
+import { SOAP_SECTIONS, readSections, scopeSpec, sectionsToPrompt, validateScopeBody } from './sections.js';
 import { languageSpec, validateLanguageBody } from './language.js';
+import { styleSpec, validateStyleBody } from './style.js';
+import { readSupplement, supplementToPrompt, validateSupplementBody } from './supplement.js';
 
 /** A gateway "content" value: plain text, or vision blocks for image input. */
 export type MessageContent =
@@ -80,9 +82,9 @@ function sectionSpec(body: Record<string, any>): string {
   return sectionsToPrompt(sections ?? SOAP_SECTIONS);
 }
 
-/** Shared by every spec that accepts a template and an output language. */
+/** Shared by every spec that accepts a template, an output language and a style. */
 function validateNoteBody(body: Record<string, any>): string | null {
-  return readSections(body.sections).error ?? validateLanguageBody(body);
+  return readSections(body.sections).error ?? validateLanguageBody(body) ?? validateStyleBody(body);
 }
 
 export const AI_FUNCTIONS: Record<string, AiFunctionSpec> = {
@@ -131,7 +133,7 @@ Your responses are clinical decision support only. The treating physician is res
       const header = ctx
         ? `Patient Context:\n- Name: ${ctx.name ?? 'Unknown'}\n- Age: ${ctx.age ?? 'Unknown'}\n- Known Allergies: ${ctx.allergies?.join(', ') || 'None documented'}\n- Current Medications: ${ctx.medications?.join(', ') || 'None documented'}\n- Active Problems: ${ctx.problems?.join(', ') || 'None documented'}\n\n`
         : '';
-      return `${header}${sectionSpec(b)}${languageSpec(b)}\n\nTranscript:\n\n${b.transcript}`;
+      return `${header}${sectionSpec(b)}${languageSpec(b)}${styleSpec(b)}\n\nTranscript:\n\n${b.transcript}`;
     },
     patientIdFrom: (b) => b.patientContext?.id ?? null,
   },
@@ -354,7 +356,7 @@ Keep language clinical, concise, and faithful to the transcript. Do NOT invent f
     validate: validateNoteBody,
     buildUserMessage: (b) =>
       `Patient: ${b.patientName || 'Unknown'}\nChief Complaint: ${b.chiefComplaint || 'Not specified'}\n\n` +
-      `${sectionSpec(b)}${languageSpec(b)}\n\nTranscript:\n${b.transcript}`,
+      `${sectionSpec(b)}${languageSpec(b)}${styleSpec(b)}\n\nTranscript:\n${b.transcript}`,
     patientIdFrom: (b) => b.patientId ?? null,
   },
 
@@ -389,15 +391,70 @@ Rules:
       }
       if (b.instruction.length > 1000) return 'instruction is too long';
       if (typeof b.note !== 'string' || !b.note.trim()) return 'a note is required';
-      return validateNoteBody(b);
+      return validateNoteBody(b) ?? validateScopeBody(b);
     },
     buildUserMessage: (b) => {
       const transcript = typeof b.transcript === 'string' && b.transcript.trim()
         ? `Transcript the note was written from:\n${b.transcript}\n\n`
         : 'No transcript is available. Revise only within what the note already states.\n\n';
+      // Style comes last of the three, so a clinician's standing preference
+      // cannot be read as overriding the instruction they just typed. It is
+      // sent at all because a refinement that reverted the note to the house
+      // default length would undo the setting every time.
       return (
         `${transcript}Current note:\n${b.note}\n\n` +
-        `Instruction:\n${b.instruction}${languageSpec(b)}`
+        `Instruction:\n${b.instruction}${scopeSpec(b)}${languageSpec(b)}${styleSpec(b)}`
+      );
+    },
+    patientIdFrom: (b) => b.patientId ?? null,
+  },
+
+  /**
+   * Adding post-visit clinician dictation to a draft note.
+   *
+   * Separate from refine-note rather than a mode of it, because the two are
+   * given different things and are allowed different things. refine-note gets
+   * an instruction and may only rearrange what the transcript already
+   * supports. This gets dictation that may be new clinical fact — the
+   * examination nobody narrated — and must be able to write it, which is
+   * exactly the power that has to be bounded somewhere the client cannot
+   * reach.
+   *
+   * The bound is `kind`, and it is required rather than defaulted: a `finding`
+   * is source material the note may assert, an `instruction` is a request
+   * about the document whose content may never become a clinical claim. A
+   * default would move that decision away from the clinician who dictated it.
+   *
+   * The transcript still travels with the request. The dictation is a source,
+   * not a replacement, and a contradiction between the two is the thing most
+   * worth surfacing — so the model is told to make the addition and report the
+   * clash on a "CONTRADICTS:" line rather than resolve it silently.
+   */
+  'apply-supplement': {
+    requiresEncounterConsent: true,
+    model: FLASH,
+    systemPrompt: `You are a clinical documentation assistant. You are given a draft clinical note, the transcript it was written from, and something the clinician dictated after the visit. Return the complete note with that dictation incorporated.
+
+You are editing a document a clinician has already read. Change nothing you were not asked to change.
+
+Never invent clinical content. What was dictated and what is in the transcript are the only things you may write; an absent examination is absent, not normal.
+
+Return the note itself. No preamble, no explanation, no code fences.`,
+    validate: (b) => {
+      if (typeof b.note !== 'string' || !b.note.trim()) return 'a note is required';
+      return validateNoteBody(b) ?? validateSupplementBody(b);
+    },
+    buildUserMessage: (b) => {
+      const { supplement } = readSupplement(b);
+      if (!supplement) return '';
+      const transcript =
+        typeof b.transcript === 'string' && b.transcript.trim()
+          ? `Transcript of the visit:\n${b.transcript}\n\n`
+          : 'No transcript is stored for this note.\n\n';
+      const section = typeof b.section === 'string' && b.section.trim() ? b.section.trim() : null;
+      return (
+        `${transcript}Current note:\n${b.note}\n\n` +
+        `${supplementToPrompt(supplement, section)}${languageSpec(b)}`
       );
     },
     patientIdFrom: (b) => b.patientId ?? null,

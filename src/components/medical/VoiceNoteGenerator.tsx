@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { Mic, MicOff, Wand2, FileText, AlertCircle, Copy, Check, Loader2, Sparkles, Radio, Save, Users, AudioLines } from "lucide-react";
+import { Mic, MicOff, Wand2, FileText, AlertCircle, Copy, Check, Loader2, Sparkles, Radio, Save, Undo2, Users, AudioLines } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -8,6 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
+import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { useLiveSoapDraft } from "@/hooks/useLiveSoapDraft";
 import { supabase } from "@/integrations/supabase/client";
@@ -20,6 +21,10 @@ import { ScribeConsent } from "./ScribeConsent";
 import type { ConsentKind } from "@/lib/aiConsent";
 import { NoteRefineDialog } from "./NoteRefineDialog";
 import { useScribePreferences } from "@/hooks/useScribePreferences";
+import { useNoteStylePreferences } from "@/hooks/useNoteStylePreferences";
+import { NoteStyleSettings } from "./NoteStyleSettings";
+import { applySectionOrder, noteStyleRequestFields } from "@/lib/noteStyle";
+import { popUndo, pushUndo } from "@/lib/noteUndo";
 import { emitPilotMetric, newMetricSession, type PilotErrorCode } from "@/lib/pilotMetrics";
 import { formatClinicTime } from "@/lib/clinicTime";
 import { formatChartContext } from "@/lib/chartContext";
@@ -32,9 +37,17 @@ import {
   type RecordingHandle,
 } from "@/lib/recordingStore";
 import { describeDuration, pickRecoverable, type OpenRecording } from "@/lib/recordingRecovery";
+import {
+  consentCovers,
+  describeIdentityViolation,
+  identityViolation,
+  isIdentityRefusal,
+  type EncounterConsent,
+} from "@/lib/encounterIdentity";
 import { extractSoapNote, formatDuration, normalizeTurns, turnsToJson, turnsToPrompt } from "@/lib/scribe";
 import {
-  SOAP_SECTIONS, orderedSections, parseSections, sectionsToJson, splitByHeadings, textForRole,
+  BUILT_IN_SECTIONS, SOAP_SECTIONS, orderedSections, parseSections, sectionsToJson, splitByHeadings,
+  textForRole,
 } from "@/lib/noteTemplate";
 import { languageLabel } from "@/lib/languages";
 import { cn } from "@/lib/utils";
@@ -54,6 +67,19 @@ interface PatientContext {
 interface VoiceNoteGeneratorProps {
   patients?: Patient[];
   appointmentId?: string;
+  /**
+   * The patient the appointment belongs to, when the encounter came from the
+   * schedule. Checked against the encounter's own patient before anything is
+   * written.
+   *
+   * `Index.tsx` today builds both from the same `activeEncounter`, so through
+   * that host the two agree by construction and this pre-check cannot fire.
+   * That is not a reason to drop it: the check that catches a real
+   * disagreement is the database trigger, this states the rule in the shape
+   * the screen can act on, and a host that sources the visit's patient from
+   * the visit — a refetched appointment, a second tab — gets it for free.
+   */
+  appointmentPatient?: string | null;
   patientContext?: PatientContext;
   onNoteGenerated?: (note: string) => void;
   onAttached?: (noteId: string) => void;
@@ -74,12 +100,14 @@ interface VoiceNoteGeneratorProps {
 export function VoiceNoteGenerator({
   patients = [],
   appointmentId,
+  appointmentPatient,
   patientContext,
   onNoteGenerated,
   onAttached,
   onReleaseEncounter,
 }: VoiceNoteGeneratorProps) {
   const { toast } = useToast();
+  const { logAction } = useAuditLog();
   const { user } = useAuth();
   const [transcript, setTranscript] = useState("");
   const [generatedNote, setGeneratedNote] = useState("");
@@ -120,6 +148,15 @@ export function VoiceNoteGenerator({
     (boundPatient ? `${boundPatient.firstName} ${boundPatient.lastName}` : null);
   /** True once the encounter is bound and cannot be pointed at someone else. */
   const patientIsFixed = Boolean(patientContext?.id);
+  /**
+   * The patient on the appointment being documented.
+   *
+   * Passed in rather than inferred, so that the encounter's patient and the
+   * visit's patient stay two separate values here even where the host happens
+   * to derive them from one. Inferring it would make the check unable to
+   * disagree by construction rather than merely unlikely to.
+   */
+  const appointmentPatientId = appointmentPatient ?? null;
 
   /**
    * The durable copy of what is being captured.
@@ -158,7 +195,42 @@ export function VoiceNoteGenerator({
    */
   const [structureIgnored, setStructureIgnored] = useState(false);
   const [refineOpen, setRefineOpen] = useState(false);
-  const [aiConsented, setAiConsented] = useState(false);
+  /**
+   * Previous versions of the note, most recent last.
+   *
+   * NoteDetailView could already take back an applied revision and the
+   * scribe could not, so the same action was reversible in one screen and
+   * final in the other. In component state only: this is unsaved text a
+   * clinician is still editing, and persisting it would put note text
+   * somewhere new for the sake of a button.
+   */
+  const [noteHistory, setNoteHistory] = useState<string[]>([]);
+  /**
+   * Consent, and who gave it.
+   *
+   * This was a boolean, and a boolean cannot express the thing that matters:
+   * consent is obtained from a person, for a recording of that person, and it
+   * is written to their chart. Choosing Ada, ticking consent, then moving the
+   * picker to Ben before recording left the box ticked — so Ben's encounter
+   * proceeded under a consent Ben never gave, while Ada's chart held the
+   * record of giving it.
+   *
+   * Holding the patient alongside it makes coverage derived rather than reset
+   * by an event. A reset has to be wired to every path that can change the
+   * patient — the picker, releasing a bound encounter, a chart archived
+   * underneath the session — and the one that gets forgotten fails silently,
+   * in the direction of proceeding.
+   */
+  const [consent, setConsent] = useState<EncounterConsent | null>(null);
+  /**
+   * A refusal that stays on the screen.
+   *
+   * An identity mismatch is not a failure that a retry can fix — the visit and
+   * the note name different people — so it is not a toast that disappears
+   * while the clinician is still deciding what to do about it.
+   */
+  const [identityError, setIdentityError] = useState<string | null>(null);
+  const aiConsented = consentCovers(consent, encounterPatientId);
   const aiConsentKindRef = useRef<ConsentKind>('cross-border');
   const wasListeningRef = useRef(false);
   const pendingAmbientRef = useRef(false);
@@ -173,15 +245,39 @@ export function VoiceNoteGenerator({
   const metricSession = () => (metricSessionRef.current ??= newMetricSession());
 
   const { preferences, update: updatePreferences } = useScribePreferences();
+  const { save: saveNoteStyle, loading: styleLoading, error: styleError, ...noteStyle } =
+    useNoteStylePreferences();
+  // Destructured so the generation callback depends on two strings rather than
+  // on an object that is rebuilt every render — which would re-create the
+  // callback on every keystroke of the transcript.
+  const { length: noteStyleLength, format: noteStyleFormat } = noteStyle;
 
   const activeTemplate = useMemo(
     () => templates.find((t) => t.id === preferences.templateId) ?? null,
     [templates, preferences.templateId],
   );
 
-  /** The shape asked for and parsed against — the template's, or plain SOAP. */
-  const activeSections: readonly TemplateSection[] =
-    activeTemplate?.sections?.length ? activeTemplate.sections : SOAP_SECTIONS;
+  /**
+   * The shape asked for and parsed against.
+   *
+   * Three inputs, in order of authority: a selected template defines its own
+   * sections; without one, the clinician's chosen organisation picks a built-in
+   * shape; and their stored heading order is applied to whichever won. Order is
+   * applied last because it is the only one of the three that survives a
+   * template change — see `applySectionOrder`.
+   */
+  const baseSections: readonly TemplateSection[] = useMemo(
+    () =>
+      activeTemplate?.sections?.length
+        ? activeTemplate.sections
+        : (BUILT_IN_SECTIONS[noteStyle.organization] ?? SOAP_SECTIONS),
+    [activeTemplate, noteStyle.organization],
+  );
+
+  const activeSections: readonly TemplateSection[] = useMemo(
+    () => applySectionOrder(baseSections, noteStyle.sectionOrder),
+    [baseSections, noteStyle.sectionOrder],
+  );
 
   // Keyed on the id, not the user object. A provider that returns a fresh
   // object each render — which is easy to write and hard to notice — would
@@ -283,6 +379,7 @@ export function VoiceNoteGenerator({
     toggleListening,
     clearTranscript,
     clearAudio,
+    discardFailedRecording,
   } = useVoiceDictation({
     retainAudio: true,
     patientId: encounterPatientId,
@@ -428,18 +525,78 @@ export function VoiceNoteGenerator({
     setRecoverable(null);
   };
 
+  /**
+   * Moving this session off the patient it was started for.
+   *
+   * Three things have to happen together, and doing any one of them alone
+   * leaves the encounter half-reassigned:
+   *
+   *   the audio captured so far is abandoned, because it is that patient's
+   *   voice and must not follow the session to anyone else;
+   *   consent is withdrawn, which happens on its own — it names a patient, so
+   *   changing the patient stops it covering them;
+   *   and it is written to the audit log, because a clinician deliberately
+   *   moving an encounter between charts is exactly the event a reviewer
+   *   needs to be able to find afterwards.
+   */
+  const handleReleaseEncounter = async () => {
+    const open = recordingRef.current;
+    if (open) {
+      const closed = await closeRecording({
+        recordingId: open.id,
+        status: 'discarded',
+        segmentKeys: open.segmentKeys,
+      });
+      if (closed.error) {
+        // Refused rather than released. Going ahead would leave that patient's
+        // audio in storage with the session already pointed elsewhere.
+        toast({
+          title: "Could not release this encounter",
+          description: `The recording could not be discarded: ${closed.error.message}`,
+          variant: "destructive",
+        });
+        return;
+      }
+      recordingRef.current = null;
+      setRecording(null);
+    }
+    discardFailedRecording();
+    clearAudio();
+    setIdentityError(null);
+    await logAction({
+      action: 'update',
+      tableName: 'encounter_recordings',
+      recordId: open?.id ?? 'none',
+      patientId: encounterPatientId ?? undefined,
+      patientName: encounterPatientName ?? undefined,
+      newValues: { released: true, reason: 'clinician said this is a different patient' },
+    });
+    onReleaseEncounter?.();
+  };
+
   const handleAttach = async () => {
     if (!user || !generatedNote) return;
     const patientId = encounterPatientId;
     const patientName = encounterPatientName;
-    if (!patientId || !patientName) {
-      toast({
-        title: "Select a patient",
-        description: "A note has to be attached to a named patient on the chart.",
-        variant: "destructive",
-      });
+    // Checked before anything is written, and again by the database after.
+    // This one gives the clinician a reason; the trigger is what makes the
+    // rule true when the application is not the thing writing.
+    const violation = identityViolation({
+      encounterPatientId: patientId,
+      appointmentPatientId: appointmentPatientId ?? null,
+    });
+    if (violation || !patientName) {
+      setIdentityError(violation ? describeIdentityViolation(violation) : null);
+      if (!violation) {
+        toast({
+          title: "Select a patient",
+          description: "A note has to be attached to a named patient on the chart.",
+          variant: "destructive",
+        });
+      }
       return;
     }
+    setIdentityError(null);
     setIsAttaching(true);
     try {
       // Only sections the template tagged with a role feed the structured
@@ -526,7 +683,24 @@ export function VoiceNoteGenerator({
       });
     } catch (e) {
       console.error("attach error", e);
-      toast({ title: "Could not attach", description: e instanceof Error ? e.message : "Try again.", variant: "destructive" });
+      // The thrown value, not a message extracted from it. A refused insert
+      // throws the API client's plain `{ message }` rather than an `Error`, so
+      // narrowing to `e instanceof Error` first threw away the only text that
+      // says which refusal this was.
+      if (isIdentityRefusal(e)) {
+        // Not a failure to retry. The visit and the note name different
+        // people, and pressing the button again cannot change that — so this
+        // stays on the screen rather than passing as a toast.
+        setIdentityError(
+          describeIdentityViolation('appointment-belongs-to-another-patient'),
+        );
+        return;
+      }
+      toast({
+        title: "Could not attach",
+        description: e instanceof Error ? e.message : "Try again.",
+        variant: "destructive",
+      });
     } finally {
       setIsAttaching(false);
     }
@@ -615,6 +789,10 @@ export function VoiceNoteGenerator({
           // template without saying so.
           sections: activeSections.map((s) => ({ heading: s.heading, instruction: s.instruction })),
           noteLanguage: preferences.noteLanguage,
+          // Length and format only. The organisation and the heading order are
+          // already expressed in `sections` above, and sending them twice would
+          // let the two disagree about the same note.
+          ...noteStyleRequestFields({ length: noteStyleLength, format: noteStyleFormat }),
         },
       });
 
@@ -628,6 +806,9 @@ export function VoiceNoteGenerator({
         setGeneratedNote(soapNote);
         setIsDraft(false);
         setAttachedId(null);
+        // A fresh generation is not something to undo back into: the previous
+        // versions belonged to a note this one replaced.
+        setNoteHistory([]);
         onNoteGenerated?.(soapNote);
         emitPilotMetric(user?.id, 'note_drafted', {
           sessionId: metricSession(),
@@ -671,7 +852,7 @@ export function VoiceNoteGenerator({
     // in place before the templates have loaded.
   }, [
     aiConsented, ambientMode, onNoteGenerated, patientContext, toast, transcript, turns,
-    activeSections, activeTemplate, preferences.noteLanguage,
+    activeSections, activeTemplate, preferences.noteLanguage, noteStyleLength, noteStyleFormat,
     // The patient and the clinician: the coding call is made for one and the
     // pilot metric is attributed to the other. Frozen from the first render,
     // both are whatever they were before the encounter was bound — which is
@@ -690,6 +871,9 @@ export function VoiceNoteGenerator({
     patientContext,
     sections: activeSections.map((s) => ({ heading: s.heading, instruction: s.instruction })),
     noteLanguage: preferences.noteLanguage,
+    // Same style as the final pass, so the draft a clinician watches build is
+    // not replaced by a note that reads differently for no visible reason.
+    ...noteStyleRequestFields(noteStyle),
     onDraft: useCallback((soapNote: string) => {
       setGeneratedNote(soapNote);
       setIsDraft(true);
@@ -724,6 +908,34 @@ export function VoiceNoteGenerator({
     })();
   }, [isListening, isTranscribing, liveTranscript, transcript, runDiarization, handleGenerateNote]);
 
+  /**
+   * Replaces the draft on screen with a revision the clinician accepted.
+   *
+   * Shared by the refinement dialog and by a correction made from the review
+   * panel, because both have the same consequence and getting one of them
+   * wrong is invisible: a revision replaces an attached note's text ON SCREEN
+   * only — it does not rewrite the stored row. Clearing `attachedId` is what
+   * forces the note to be attached again deliberately rather than silently
+   * diverging from what is in the chart.
+   */
+  const applyRevisedNote = useCallback(
+    (revised: string) => {
+      // The text being replaced goes on the undo stack before it is gone. Both
+      // callers reach this now — the refinement dialog and a correction made
+      // from the review panel — so an accepted revision is takeable back
+      // whichever screen produced it.
+      setNoteHistory((prev) => pushUndo(prev, generatedNote, revised));
+      setGeneratedNote(revised);
+      setAttachedId(null);
+      setStructureIgnored(
+        Object.keys(splitByHeadings(revised, activeSections.map((s) => s.heading)).sections)
+          .length === 0,
+      );
+      onNoteGenerated?.(revised);
+    },
+    [activeSections, generatedNote, onNoteGenerated],
+  );
+
   const handleCopy = async () => {
     await navigator.clipboard.writeText(generatedNote);
     setCopied(true);
@@ -740,6 +952,9 @@ export function VoiceNoteGenerator({
     setTurns([]);
     setIsDraft(false);
     setStructureIgnored(false);
+    // Clear means the next encounter. Leaving previous versions behind would
+    // let a clinician undo a note from the last patient into this one.
+    setNoteHistory([]);
     clearAudio();
     resetDraft();
   };
@@ -776,6 +991,18 @@ export function VoiceNoteGenerator({
               <span className="font-medium">Encounter:</span> {patientContext.name}
               {patientContext.age && ` (${patientContext.age}y)`}
               {appointmentId && " · started from the daily schedule"}
+            </div>
+          )}
+
+          {identityError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-destructive bg-destructive/10 p-3 space-y-1"
+            >
+              <p className="text-sm font-medium text-foreground">
+                This encounter is for two different patients
+              </p>
+              <p className="text-sm text-muted-foreground">{identityError}</p>
             </div>
           )}
 
@@ -828,7 +1055,7 @@ export function VoiceNoteGenerator({
                     Fixed for this encounter. Nothing has been recorded yet, so this is still
                     the wrong-visit escape hatch.
                   </p>
-                  <Button variant="outline" size="sm" onClick={onReleaseEncounter}>
+                  <Button variant="outline" size="sm" onClick={() => void handleReleaseEncounter()}>
                     This is a different patient
                   </Button>
                 </>
@@ -875,8 +1102,10 @@ export function VoiceNoteGenerator({
             consented={aiConsented}
             disabled={isListening || busy || !encounterPatientId}
             onConsented={(value, kind) => {
-              setAiConsented(value);
               aiConsentKindRef.current = kind;
+              // Recorded against the patient it was given for, so moving the
+              // encounter to anyone else withdraws it by construction.
+              setConsent(value && encounterPatientId ? { patientId: encounterPatientId, kind } : null);
             }}
           />
 
@@ -898,7 +1127,32 @@ export function VoiceNoteGenerator({
               the same reason the pickers are: changing the shape mid-encounter
               would apply to the next generation only. */}
           {physicianId && !isListening && !busy && (
-            <ScribeTemplateEditor physicianId={physicianId} onChanged={reloadTemplates} />
+            <div className="flex flex-wrap items-center gap-2">
+              <ScribeTemplateEditor physicianId={physicianId} onChanged={reloadTemplates} />
+              {/* House style sits beside template authorship because they are
+                  the same decision seen twice: what the note contains, and how
+                  it reads. Hidden while recording for the same reason the
+                  pickers are — a change mid-encounter would apply to the next
+                  generation only. */}
+              <NoteStyleSettings
+                style={noteStyle}
+                // The shape before the clinician's order is applied. Handing it
+                // the ordered list would make "use the order this shape
+                // defines" a no-op on screen — clearing the order would leave
+                // the panel showing the order it was clearing.
+                sections={baseSections}
+                templateName={activeTemplate?.name ?? null}
+                noteLanguage={preferences.noteLanguage}
+                onSave={saveNoteStyle}
+                disabled={styleLoading}
+              />
+              {styleError && (
+                <p className="text-xs text-destructive">
+                  Your saved note style could not be read, so notes are being written in the default
+                  style.
+                </p>
+              )}
+            </div>
           )}
 
           {/* Ambient Mode Toggle */}
@@ -1186,6 +1440,34 @@ export function VoiceNoteGenerator({
                   <Sparkles className="w-4 h-4" />
                   Revise
                 </Button>
+                {noteHistory.length > 0 && (
+                  // Only after a revision has been applied. A permanently
+                  // visible Undo with nothing to undo is a button that lies.
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1"
+                    onClick={() => {
+                      const { previous, rest } = popUndo(noteHistory);
+                      if (previous === null) return;
+                      setNoteHistory(rest);
+                      setGeneratedNote(previous);
+                      // Same reasoning as applying one: the note on screen has
+                      // diverged from any row it was attached to, so it has to
+                      // be attached again deliberately.
+                      setAttachedId(null);
+                      setStructureIgnored(
+                        Object.keys(
+                          splitByHeadings(previous, activeSections.map((s) => s.heading)).sections,
+                        ).length === 0,
+                      );
+                      onNoteGenerated?.(previous);
+                    }}
+                  >
+                    <Undo2 className="w-4 h-4" />
+                    Undo revision
+                  </Button>
+                )}
                 <Button variant="outline" size="sm" onClick={handleCopy}>
                   {copied ? (
                     <>
@@ -1234,21 +1516,9 @@ export function VoiceNoteGenerator({
               transcript={transcript}
               sections={activeSections}
               noteLanguage={preferences.noteLanguage}
+              {...noteStyleRequestFields(noteStyle)}
               patientId={encounterPatientId}
-              onApply={(revised) => {
-                // A revision replaces an attached note's text on screen only —
-                // it does not rewrite the stored row, so the note has to be
-                // attached again deliberately rather than silently diverging
-                // from what is in the chart.
-                setGeneratedNote(revised);
-                setAttachedId(null);
-                setStructureIgnored(
-                  Object.keys(
-                    splitByHeadings(revised, activeSections.map((s) => s.heading)).sections,
-                  ).length === 0,
-                );
-                onNoteGenerated?.(revised);
-              }}
+              onApply={applyRevisedNote}
             />
           </CardContent>
         </Card>
@@ -1263,6 +1533,17 @@ export function VoiceNoteGenerator({
           note={generatedNote}
           chartContext={formatChartContext(patientContext)}
           patientId={encounterPatientId}
+          /* The encounter, not the note: nothing is stored yet at this point in
+             the scribe, and the appointment is what distinguishes two visits by
+             the same patient on the same day. */
+          encounterId={appointmentId ?? null}
+          headings={activeSections.map((s) => s.heading)}
+          noteLanguage={preferences.noteLanguage}
+          onApplyNote={applyRevisedNote}
+          /* No onRevealInNote here on purpose. The scribe shows the draft in a
+             read-only block rather than a text field, so there is no cursor to
+             put anywhere — and a "Show in note" button that scrolled without
+             marking anything would be a promise the screen cannot keep. */
         />
       )}
 

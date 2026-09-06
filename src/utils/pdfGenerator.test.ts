@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { buildAfterVisitSummaryText, isEmrExportTemplate, CLINICAL_PDF_TEMPLATES } from './pdfGenerator';
+import {
+  buildAfterVisitSummaryText,
+  buildNoteAttestation,
+  buildNoteDocumentSections,
+  isEmrExportTemplate,
+  CLINICAL_PDF_TEMPLATES,
+} from './pdfGenerator';
+import type { NoteAddendum } from '@/lib/addenda';
 import type { PatientNote } from '@/types/medical';
 
 /**
@@ -91,5 +98,118 @@ describe('EMR export templates', () => {
 
   it('treats an unknown template as not an EMR export', () => {
     expect(isEmrExportTemplate('not-a-template' as never)).toBe(false);
+  });
+});
+
+
+/**
+ * What an exported document CONTAINS.
+ *
+ * jsPDF returns a binary blob, so none of this was assertable until the section
+ * plan was split out — which is how the exported note went this long carrying
+ * none of the note's addenda with a full green pipeline.
+ */
+const addendum = (over: Partial<NoteAddendum> & { id: string }): NoteAddendum => ({
+  body: 'Dose corrected to ramipril 2.5 mg once daily.',
+  reason: 'Transcription error',
+  createdAt: new Date('2026-03-05T09:00:00Z'),
+  ...over,
+});
+
+const plan = (
+  format: Parameters<typeof buildNoteDocumentSections>[0]['format'],
+  addenda: NoteAddendum[] = [],
+) =>
+  buildNoteDocumentSections({
+    note: note({ notes: 'Reviewed symptoms.', treatmentPlan: 'Ramipril 25 mg once daily.' }),
+    format,
+    avsText: 'YOUR VISIT\nYou were seen today.',
+    soapSections: null,
+    addenda,
+  });
+
+const text = (sections: ReturnType<typeof buildNoteDocumentSections>) =>
+  sections.map((s) => `${s.heading}\n${s.body}`).join('\n\n');
+
+describe('addenda in the exported document', () => {
+  it('carries a correction into the document that goes to the EMR', () => {
+    // The defect this closes: a clinician could correct a dose, see it on
+    // screen, export the note, and file a document that still had the wrong
+    // dose in it.
+    const body = text(plan('clinical-summary', [addendum({ id: 'a1' })]));
+    expect(body).toContain('Ramipril 25 mg once daily.');
+    expect(body).toContain('Dose corrected to ramipril 2.5 mg once daily.');
+  });
+
+  it('keeps the signed text and the correction visibly apart', () => {
+    const sections = plan('soap-note', [addendum({ id: 'a1' })]);
+    const headings = sections.map((s) => s.heading);
+
+    expect(headings).toContain('Addenda');
+    // Every addendum comes after every part of the note body.
+    expect(headings.indexOf('Addenda')).toBeGreaterThan(headings.indexOf('Plan'));
+    expect(headings.some((h) => h.startsWith('Addendum 1'))).toBe(true);
+  });
+
+  it('says the note was signed and then corrected, rather than leaving it implied', () => {
+    const body = text(plan('clinical-summary', [addendum({ id: 'a1' }), addendum({ id: 'a2' })]));
+    expect(body).toContain('signed and then corrected 2 times');
+    expect(body).toContain('The text above is the note as signed');
+  });
+
+  it('carries the reason for each correction', () => {
+    const body = text(plan('clinical-summary', [addendum({ id: 'a1' })]));
+    expect(body).toContain('Reason for correction: Transcription error');
+  });
+
+  it('carries them on a referral letter, which another clinician acts on', () => {
+    const body = text(plan('referral-letter', [addendum({ id: 'a1' })]));
+    expect(body).toContain('Dose corrected');
+  });
+
+  it('keeps them out of a work or school note', () => {
+    // That document exists to confirm attendance without clinical detail.
+    const body = text(plan('work-school-note', [addendum({ id: 'a1' })]));
+    expect(body).not.toContain('Dose corrected');
+    expect(body).not.toContain('Addenda');
+  });
+
+  it('keeps them out of the patient-facing summaries', () => {
+    for (const format of ['patient-summary', 'after-visit-summary', 'medication-plan'] as const) {
+      expect(text(plan(format, [addendum({ id: 'a1' })]))).not.toContain('Dose corrected');
+    }
+  });
+
+  it('adds no addenda section when there are none', () => {
+    expect(text(plan('clinical-summary'))).not.toContain('Addenda');
+  });
+
+  it('does not name the clinic in a work note, since the header already does', () => {
+    // Regression guard for the extraction: the body used to interpolate the
+    // clinic name and the header prints it too.
+    expect(text(plan('work-school-note'))).toContain('was seen by this practice on');
+  });
+});
+
+describe('the signature block', () => {
+  it('does not claim a signature on an unsigned draft', () => {
+    // It used to print "Electronically signed by ..." with today's date on any
+    // draft anybody exported — a false attestation on a document that can end
+    // up in a chart.
+    const attestation = buildNoteAttestation(note(), 'Dr Okafor');
+    expect(attestation.signed).toBe(false);
+    expect(attestation.line).not.toContain('Electronically signed');
+    expect(attestation.line).toContain('Unsigned draft');
+  });
+
+  it('dates a signed note from when it was signed, not when it was printed', () => {
+    // A copy printed three weeks later used to claim it had been signed today.
+    const attestation = buildNoteAttestation(
+      note({ signedAt: new Date('2026-03-04T14:00:00Z') }),
+      'Dr Okafor',
+    );
+    expect(attestation.signed).toBe(true);
+    expect(attestation.line).toBe('Electronically signed by Dr Okafor');
+    expect(attestation.date).toBe('Mar 4, 2026');
   });
 });

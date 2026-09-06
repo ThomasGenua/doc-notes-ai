@@ -135,6 +135,11 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "provider-productivity": ["view_analytics"],
   inventory: ["manage_practice"],
   "form-builder": ["manage_templates"],
+  // Reads clinical notes and the chart to draft answers, so it is gated on
+  // reading notes rather than on managing templates: the clinician here is
+  // filling a form from records, not authoring the form. The list is OR'd, so
+  // one permission is the honest way to express "may read the source material".
+  "form-drafting": ["view_notes"],
   "clinical-decision-support": [],
   "order-sets": ["view_prescriptions"],
   "fhir-export": ["view_reports"],
@@ -179,6 +184,9 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "bhm-caseload": ["view_patients"],
   "psych-consults": ["view_patients"],
   "rpm-dashboard": ["view_patients"],
+  "annual-exam": ["view_patients"],
+  econsults: ["view_patients"],
+  "group-visits": ["view_patients"],
 
   // Detail and form screens. Not sidebar entries — they are reached from the
   // list they belong to — but they are dispatched views, so they need a rule of

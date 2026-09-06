@@ -129,6 +129,21 @@ const POLICIES: Record<string, TablePolicy> = {
     update: ownedByPhysician,
     delete: ownedByPhysician,
   },
+
+  // Drafting form answers from a chart.
+  //
+  // No delete on either. A draft is the working state of a document somebody
+  // may have to account for, and an export record is evidence that an artifact
+  // was produced — the database refuses to rewrite that one at all.
+  form_drafts: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+  },
+  form_draft_exports: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+  },
   emr_handoff_events: {
     select: ownedByPhysician,
     insert: ownedByPhysician,
@@ -311,6 +326,91 @@ const POLICIES: Record<string, TablePolicy> = {
     insert: viaPatientOwnership,
     update: viaPatientOwnership,
     delete: viaPatientOwnership,
+  },
+
+  // Post-visit clinician dictation on a draft note.
+  //
+  // Scoped through the note rather than by its own physician_id: the row
+  // carries both, the trigger holds them consistent, and reading through the
+  // note means a supplement cannot outlive the ownership of the thing it
+  // supplements. No delete — a supplement is a record of what was dictated,
+  // and the cancelled case is `applied_at IS NULL`, not absence.
+  note_supplements: {
+    select: viaJoin('patient_notes', 'note_id'),
+    insert: viaJoin('patient_notes', 'note_id'),
+    // Only to stamp applied_at; the database refuses every other change.
+    update: viaJoin('patient_notes', 'note_id'),
+  },
+
+  // The four screens added on 2026-09-04 — annual health exams, eConsults,
+  // group visits and patient instructions.
+  //
+  // Their tables, RLS and UI all shipped; the registry entries did not. The
+  // data route is an allowlist, so every one of those 23 queries answered "No
+  // such resource" no matter what RLS said, and `check:queries` has been
+  // failing on main ever since. Nothing here grants access the database does
+  // not already grant — each scope is a transcription of the policy in
+  // 20260904154507, which is the point: the API is meant to enforce the same
+  // rule, not a second one that drifts.
+  //
+  // All three views are `unreviewed` in VIEW_READINESS, so none of this is in
+  // the pilot build. Registering the tables makes main coherent; it does not
+  // put a screen in front of a clinician.
+
+  health_exams: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+
+  econsults: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+
+  // Hangs off the econsult's ownership rather than carrying its own, matching
+  // the EXISTS in its RLS policy.
+  econsult_messages: {
+    select: viaJoin('econsults', 'econsult_id'),
+    insert: viaJoin('econsults', 'econsult_id'),
+    update: viaJoin('econsults', 'econsult_id'),
+    delete: viaJoin('econsults', 'econsult_id'),
+  },
+
+  group_visits: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
+  },
+
+  group_visit_attendees: {
+    select: viaJoin('group_visits', 'group_visit_id'),
+    insert: viaJoin('group_visits', 'group_visit_id'),
+    update: viaJoin('group_visits', 'group_visit_id'),
+    delete: viaJoin('group_visits', 'group_visit_id'),
+  },
+
+  // DELIBERATELY NARROWER THAN THE DATABASE. The RLS on this table carries a
+  // second SELECT arm — `released_to_patient = true AND patient_id =
+  // private.current_portal_patient_id()` — which would be written here as
+  // `or(ownedByPhysician, and(isOwnPortalRecord, isReleasedToPatient))`, the
+  // same expression lab_results uses.
+  //
+  // It is left out. Mirroring it would turn on a portal screen
+  // (PatientPortalInstructions) that has never been reviewed and is not part
+  // of the pilot, and this change is here to make main green, not to release
+  // anything to patients. The API refusing what RLS would allow is the safe
+  // direction; the reverse would not be. Add the portal arm when the screen is
+  // reviewed, not before.
+  patient_instructions: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: ownedByPhysician,
   },
 
   // Reusable patient-correspondence templates. Physician-scoped with no

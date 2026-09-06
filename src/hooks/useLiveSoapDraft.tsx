@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { extractSoapNote } from '@/lib/scribe';
+import type { NoteFormat, NoteLength } from '@/lib/noteStyle';
 
 /**
  * Keeps a provisional SOAP note in step with a recording that is still running.
@@ -46,15 +47,18 @@ interface UseLiveSoapDraftArgs {
   patientContext?: PatientContext;
   onDraft: (soapNote: string) => void;
   /**
-   * The template's headings and the note language.
+   * The template's headings, the note language, and the clinician's style.
    *
-   * Passed through so the mid-encounter draft has the same shape and language
-   * as the note that replaces it. Without this the draft would be SOAP in
+   * Passed through so the mid-encounter draft has the same shape, language and
+   * style as the note that replaces it. Without this the draft would be SOAP in
    * English and the final note the clinician's template in French, and the
-   * screen would appear to rewrite itself from scratch on stop.
+   * screen would appear to rewrite itself from scratch on stop — which is also
+   * why the style is here and not only on the final pass.
    */
   sections?: readonly { heading: string; instruction?: string }[];
   noteLanguage?: string | null;
+  noteLength?: NoteLength;
+  noteFormat?: NoteFormat;
 }
 
 export function useLiveSoapDraft({
@@ -64,6 +68,8 @@ export function useLiveSoapDraft({
   onDraft,
   sections,
   noteLanguage = null,
+  noteLength,
+  noteFormat,
 }: UseLiveSoapDraftArgs) {
   const [isDrafting, setIsDrafting] = useState(false);
   const inFlightRef = useRef(false);
@@ -75,11 +81,11 @@ export function useLiveSoapDraft({
   const transcriptRef = useRef(transcript);
   const onDraftRef = useRef(onDraft);
   const contextRef = useRef(patientContext);
-  const shapeRef = useRef({ sections, noteLanguage });
+  const shapeRef = useRef({ sections, noteLanguage, noteLength, noteFormat });
   transcriptRef.current = transcript;
   onDraftRef.current = onDraft;
   contextRef.current = patientContext;
-  shapeRef.current = { sections, noteLanguage };
+  shapeRef.current = { sections, noteLanguage, noteLength, noteFormat };
 
   const reset = useCallback(() => {
     lastRunAtRef.current = 0;
@@ -108,6 +114,8 @@ export function useLiveSoapDraft({
             patientContext: contextRef.current,
             sections: shapeRef.current.sections,
             noteLanguage: shapeRef.current.noteLanguage,
+            noteLength: shapeRef.current.noteLength,
+            noteFormat: shapeRef.current.noteFormat,
             aiConsent: true,
           },
         });

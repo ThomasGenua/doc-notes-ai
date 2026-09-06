@@ -76,6 +76,109 @@ detect.
 Both languages are stored on the note. A reader who cannot tell which language
 an encounter was held in cannot judge the note against its transcript.
 
+## House style
+
+Templates decide what sections a note has. They do not decide how the writing
+inside them reads, and that is most of what makes a note feel like someone
+else's. Two physicians documenting the same encounter under the same headings
+produce a page of bullets and three paragraphs of prose, and both are correct.
+
+Four preferences, on `profiles` (`20260905120000_note-style-preferences.sql`):
+
+| Column | Values | What it does |
+| --- | --- | --- |
+| `note_style_length` | `brief`, `standard`, `detailed` | How much prose |
+| `note_style_format` | `mixed`, `bullets`, `prose` | Bullets or sentences |
+| `note_style_organization` | `soap`, `problem-oriented` | Which built-in shape, when no template is selected |
+| `note_section_order` | headings | The order the clinician wants them in |
+
+On the profile rather than in the browser, unlike `useScribePreferences` — that
+hook's reasoning (the template and the languages follow the room, not the
+person) genuinely holds for a shared workstation in a French-language clinic. It
+does not hold for how someone writes. This follows `usePdfTemplatePreferences`,
+which made the same move for the same reason.
+
+`standard` and `mixed` are neutral in the strong sense: they render to **no
+prompt text at all**, so a clinician who never opens the panel gets a request
+byte-identical to the one this app sent before the feature existed. That is what
+lets the style evals attribute a change in recall to the style rather than to a
+prompt that moved underneath them.
+
+### Style is presentation, never content
+
+A model told "be brief" will drop a dose to comply if nothing stops it. So every
+style instruction is emitted with a preservation clause attached, in the same
+block, never separately (`server/src/ai/style.ts`). The clause names the
+categories that go missing first — measurements, medication details, allergies,
+pertinent negatives, hedges — because "keep the clinical content" is not an
+instruction a model can act on and "keep every dose, route and frequency" is.
+
+And it resolves the conflict in one direction, explicitly:
+
+> If a fact will not fit the requested length or format, keep the fact and
+> exceed the preference.
+
+A note that is the wrong length is a preference not met. A note missing a dose
+is a record that is wrong.
+
+`server/src/ai/style.test.ts` asserts the clause travels with every style the
+module can render. **That is not evidence the model complies** — see below.
+
+### Section order, when the shape changes
+
+The stored order goes stale the moment a template is edited. `applySectionOrder`
+reconciles it: headings the clinician ordered keep that order; headings the
+shape has that the order does not — a section added since, or a different
+template entirely — follow in the order the shape defines; headings the shape no
+longer has are dropped. Appending rather than guessing an insertion point is the
+honest choice, because a new section's position is information nobody recorded.
+The panel renders the result live, so a clinician sees where a new heading
+landed rather than discovering it in a note.
+
+### Previewing before saving
+
+"Brief" and "bullets" describe a difference nobody can picture. The alternative
+to seeing it in the panel is finding out on a real patient, with a signed note
+in the chart by then.
+
+The preview generates the *same invented encounter*
+(`src/lib/noteStyleFixture.ts`) at the saved style and at the pending one, and
+diffs them — the same encounter every time, so the difference on screen is the
+setting rather than the consultation. It is sent with **no patient id and no
+patient context**; nothing is written, attached, or attributable. The PHI
+disclosure is still recorded, against a null patient, because something did go
+to the gateway.
+
+The fixture carries, on purpose, one of each thing a style change puts at risk:
+a dose with a frequency, a pertinent negative, a hedge, a measurement, and a
+second problem a "brief" note is tempted to drop.
+
+### AI evaluation is reported separately from tests
+
+The unit tests assert that the preservation clause is in the prompt, that an
+unknown value is refused, that the neutral style renders nothing. All true, and
+none of it evidence that a note generated at `brief` still carries the dose. The
+prompt is a request to a model; compliance is a property of the model.
+
+```
+cd server && npm run eval:style      # needs AI_GATEWAY_API_KEY
+```
+
+Runs the twelve synthetic cases at the neutral style and at each style a
+clinician can choose, and reports recall, fabrications and mean note length per
+style, plus a per-case comparison against the neutral baseline. It exits
+non-zero when a style **drops a fact the neutral style kept, or fabricates one
+it did not** — which is exactly the failure the preservation clause exists to
+prevent.
+
+Its limits are the ones `eval-notes.ts` already carries: the cases are
+invented, and the scorer is substring matching that under-credits paraphrase. A
+dozen short encounters is a smoke test, not a measurement of real consultations.
+
+**Passing unit tests do not establish clinical accuracy.** Neither does a green
+style eval; it establishes that style did not make accuracy worse on twelve
+invented cases.
+
 ## Revising a note
 
 `refine-note` takes the note, the transcript it was written from, and a
@@ -94,6 +197,45 @@ why the whole note comes back rather than a patch — a patch is not reviewable.
 `Regenerate` and `Revise` are different operations and are labelled as such:
 regenerate throws the note away and writes a new one from the transcript;
 revise keeps it and changes what you asked for.
+
+### Revising one section
+
+A revision can be scoped to a single heading. "Tighten the plan" used to send
+the whole note and get a whole note back, with the history reworded too because
+the model saw no reason not to — so a clinician who had already reviewed the
+rest had to review it again.
+
+The whole note still goes to the model. A section sent alone loses the context
+that keeps the revision honest, and the model would have no way to avoid
+contradicting a section it cannot see. What changes is the instruction: revise
+this one, return the rest character for character.
+
+That instruction is **not trusted**. `straySections` re-splits both versions and
+names any section outside the scope that came back different, above the diff,
+before anything is applied. Naming what moved is the difference between
+reviewing two lines and re-reading a note you had already approved.
+
+Checked rather than enforced: splicing the target section back into the original
+and discarding the rest would be guaranteed correct and would silently throw
+away a change the model may have made for a reason — a contradiction it noticed,
+a heading it had to fix. A clinician approving a diff is the control this app
+relies on everywhere else.
+
+### Undo
+
+An applied revision can be taken back. The diff catches the revision you can see
+is wrong; it does not catch the one you accept and then, reading the note whole,
+decide you preferred before.
+
+A bounded stack (`src/lib/noteUndo.ts`, ten deep), in component state only —
+this is unsaved text a clinician is still editing, and persisting it would put
+note text somewhere new for the sake of a button. Cleared on Clear and on a
+fresh generation, so a note from the previous encounter can never be undone into
+this one.
+
+Undoing marks the note detached, the same as applying: the text on screen has
+diverged from any row it was attached to, so it has to be attached again
+deliberately.
 
 ## Installing to a phone
 
@@ -126,3 +268,15 @@ the point.
 - **Licensed guideline content.** `EvidenceView` returns model-generated
   answers with citations. It is not a licensed feed from BMJ, NICE or
   HealthPathways, and does not claim to be.
+- **Restyling a signed note.** House style applies to drafts. A signed note
+  keeps the text that was signed — the signature covers that text and nothing
+  else could be true. Changing the setting does not re-render anything already
+  in the chart.
+- **Per-problem sections as real sections.** The problem-oriented shape has four
+  fixed headings, with the per-problem blocks written by the model inside
+  "Problems and Plans". The parser splits on headings it knows before the note
+  exists, so a section list that depends on the encounter cannot be sent with
+  the request.
+- **A guarantee that style preserves content.** The preservation clause is a
+  prompt. `npm run eval:style` measures whether it holds on twelve invented
+  encounters. Neither is a guarantee.

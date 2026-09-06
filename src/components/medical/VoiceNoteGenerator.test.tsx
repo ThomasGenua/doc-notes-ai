@@ -22,8 +22,19 @@ const updated: Array<{ table: string; row: unknown }> = [];
 let templateRows: unknown[] = [];
 /** Rows the recovery prompt will find. Set per test. */
 let recordingRows: unknown[] = [];
+/** What `profiles` returns, so a test can put a saved note style in front of the screen. */
+let profileRow: Record<string, unknown> | null = null;
 /** How many times the template list was fetched, to catch a re-fetch loop. */
 let templateFetches = 0;
+/**
+ * What the note insert should fail with, when a test wants it to fail.
+ *
+ * A PLAIN object rather than an `Error`, because that is what the API client
+ * resolves `error` to (`ApiError` in src/lib/api/client.ts) and the screen
+ * rethrows it unchanged. A mock that threw a real `Error` here would let a
+ * call site pass that cannot work against the actual client.
+ */
+let noteInsertError: { message: string; status?: number } | null = null;
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     functions: { invoke: (...args: unknown[]) => invoke(...args) },
@@ -31,7 +42,12 @@ vi.mock('@/integrations/supabase/client', () => ({
       insert: (row: unknown) => {
         inserted.push({ table, row });
         return {
-          select: () => ({ single: async () => ({ data: { id: 'note-1' }, error: null }) }),
+          select: () => ({
+            single: async () =>
+              noteInsertError && table === 'patient_notes'
+                ? { data: null, error: noteInsertError }
+                : { data: { id: 'note-1' }, error: null },
+          }),
           // The metric emitter awaits the insert directly (fire-and-forget,
           // checking only the error), so the builder must be thenable the way
           // the real client is.
@@ -59,6 +75,7 @@ vi.mock('@/integrations/supabase/client', () => ({
         const result = async () => {
           if (table === 'note_templates') templateFetches++;
           if (table === 'encounter_recordings') return { data: recordingRows, error: null };
+          if (table === 'profiles') return { data: profileRow, error: null };
           return { data: table === 'note_templates' ? templateRows : null, error: null };
         };
         // Chainable without limit. The builder previously stopped after one
@@ -67,6 +84,11 @@ vi.mock('@/integrations/supabase/client', () => ({
         // which reads as a component bug rather than a mock that fell behind.
         const chain: Record<string, unknown> = {
           then: (r: (v: unknown) => void) => result().then(r),
+          // The note-style hook ends its query with .maybeSingle(). Without it
+          // the builder returns undefined mid-effect and React reports an
+          // unhandled rejection from a hook these tests are not about.
+          // `profiles` has no rows here, which reads as the default style.
+          maybeSingle: result,
         };
         for (const method of ['eq', 'is', 'in', 'gte', 'lt', 'not', 'order', 'limit']) {
           chain[method] = () => chain;
@@ -110,6 +132,9 @@ const dictation = {
   // to generate from a transcript that has not finished arriving.
   clearTranscript: vi.fn(() => { dictation.transcript = ''; }),
   clearAudio: vi.fn(),
+  // Releasing an encounter abandons the audio captured for that patient, so
+  // the screen calls this on the way out.
+  discardFailedRecording: vi.fn(),
 };
 vi.mock('@/hooks/useVoiceDictation', () => ({ useVoiceDictation: () => dictation }));
 
@@ -183,7 +208,9 @@ beforeEach(() => {
   updated.length = 0;
   templateRows = [];
   recordingRows = [];
+  profileRow = null;
   templateFetches = 0;
+  noteInsertError = null;
   // Preferences persist across mounts by design, so one test's template
   // selection would otherwise be in force for every test after it.
   localStorage.clear();
@@ -637,6 +664,10 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
 
     const sources = [...code.matchAll(/patientId[:=]\s*\{?([^,}\n]+)/g)]
       .map((m) => m[1].trim().replace(/\}$/, '').trim())
+      // `x ?? undefined` is the same identity meeting an optional field, not a
+      // second answer to which patient. Normalised rather than allowed as a
+      // separate value, so a genuinely different expression still fails.
+      .map((value) => value.replace(/\s*\?\?\s*undefined$/, ''))
       .filter((value) => value !== 'patientId');
 
     expect(sources.length, 'no patient id call sites found — the check stopped checking')
@@ -703,6 +734,125 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     expect(screen.queryByRole('button', { name: /different patient/i })).toBeNull();
   });
 
+  it('withdraws consent when the encounter moves to another patient', async () => {
+    // The reachable version of the wrong-patient hazard, and the one the
+    // binding did not close: choose Ada, tick consent — which is written to
+    // Ada's chart — then move the encounter to Ben before recording. A boolean
+    // stays true, and Ben is recorded under a consent he never gave while
+    // Ada's chart holds the record of giving it.
+    const onReleaseEncounter = vi.fn();
+    const props = { ...bound, onReleaseEncounter };
+    const { rerender } = render(<VoiceNoteGenerator {...props} />);
+    await waitFor(() => expect(templateFetches).toBe(1));
+    await acceptConsent();
+    rerender(<VoiceNoteGenerator {...props} />);
+
+    // Consent given: the microphone is available.
+    expect(
+      screen.getByRole('button', { name: /start recording/i }).hasAttribute('disabled'),
+    ).toBe(false);
+
+    // The same session, now for somebody else.
+    const other = { ...props, patientContext: { id: 'pat-ben', name: 'Ben Larsson' } };
+    await act(async () => { rerender(<VoiceNoteGenerator {...other} />); });
+
+    // Consent does not follow them, so the microphone closes again.
+    expect(
+      screen.getByRole('button', { name: /start recording/i }).hasAttribute('disabled'),
+    ).toBe(true);
+    expect(
+      screen.getByRole('checkbox', { name: /I have obtained/i }).hasAttribute('checked'),
+    ).toBe(false);
+  });
+
+  it('names the disagreement on screen when the database refuses the write', async () => {
+    // The banner is the whole point of the trigger's `encounter_identity`
+    // prefix, and until this test it was never reached: the screen read the
+    // message behind `e instanceof Error`, and a refused insert throws the API
+    // client's plain `{ message }`. So every wrong-patient refusal arrived as
+    // "Could not attach — Try again.", which is the retry prompt this feature
+    // exists to avoid putting in front of a clinician.
+    noteInsertError = {
+      message:
+        'encounter_identity: patient_notes is for patient pat-ben, but the visit belongs to patient pat-ada',
+      status: 400,
+    };
+    const { rerender } = render(<VoiceNoteGenerator {...bound} />);
+    await waitFor(() => expect(templateFetches).toBe(1));
+    await acceptConsent();
+    rerender(<VoiceNoteGenerator {...bound} />);
+    await act(async () => {
+      fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
+        target: { value: 'patient reports two weeks of shoulder pain' },
+      });
+    });
+    rerender(<VoiceNoteGenerator {...bound} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /generate .* note/i }));
+    });
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-to-note', expect.anything()));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /attach to encounter/i }));
+    });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/different patient/i);
+    // Says nothing has been saved, because nothing has — and a clinician who
+    // is not told that will write it again somewhere else.
+    expect(alert.textContent).toMatch(/nothing has been saved/i);
+    // Neither patient is named in the words the clinician reads. The ids are
+    // in the database's message; repeating a name here would put one chart's
+    // patient on another chart's screen.
+    expect(alert.textContent).not.toMatch(/pat-ada|pat-ben/);
+  });
+
+  it('does not call an ordinary save failure a wrong patient', async () => {
+    // The mirror of the case above. A network blip rendered as a wrong-patient
+    // refusal sends a clinician looking for a mix-up that never happened, and
+    // stops them retrying something a retry would have fixed.
+    noteInsertError = { message: 'Request failed (503)', status: 503 };
+    const { rerender } = render(<VoiceNoteGenerator {...bound} />);
+    await waitFor(() => expect(templateFetches).toBe(1));
+    await acceptConsent();
+    rerender(<VoiceNoteGenerator {...bound} />);
+    await act(async () => {
+      fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
+        target: { value: 'patient reports two weeks of shoulder pain' },
+      });
+    });
+    rerender(<VoiceNoteGenerator {...bound} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /generate .* note/i }));
+    });
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-to-note', expect.anything()));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /attach to encounter/i }));
+    });
+
+    await waitFor(() =>
+      expect(inserted.filter((i) => i.table === 'patient_notes').length).toBe(1),
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('abandons the audio when a wrong binding is released', async () => {
+    // The recording is that patient's voice. Releasing the encounter without
+    // discarding it would leave it in storage while the session points
+    // somewhere else, which is the reassignment this exists to prevent.
+    const onReleaseEncounter = vi.fn();
+    const props = { ...bound, onReleaseEncounter };
+    render(<VoiceNoteGenerator {...props} />);
+    await waitFor(() => expect(templateFetches).toBe(1));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /different patient/i }));
+    });
+
+    expect(dictation.discardFailedRecording).toHaveBeenCalled();
+    expect(dictation.clearAudio).toHaveBeenCalled();
+    expect(onReleaseEncounter).toHaveBeenCalled();
+  });
+
   it('keeps the microphone gate even though consent already blocks it', () => {
     // Redundant today — consent needs a patient, so the button is disabled
     // either way, and no click can tell the two gates apart. Kept because
@@ -720,31 +870,14 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     // that has ever called this handler. Asserted at the source, since there
     // is no longer a route to it through the screen.
     const code = readFileSync('src/components/medical/VoiceNoteGenerator.tsx', 'utf8');
-    expect(code).toContain('if (!patientId || !patientName) {');
+    // The guard is now the identity check, which refuses a missing patient and
+    // an appointment belonging to someone else. Asserted in its current shape
+    // rather than by its old text, because what matters is that a note cannot
+    // be written without one — not which line refuses it.
+    expect(code).toContain('const violation = identityViolation({');
+    expect(code).toContain('if (violation || !patientName) {');
   });
 
-  it('has exactly one expression that answers "which patient"', () => {
-    // A source-level check, because the behavioural one cannot see this.
-    // Rendering bound, `patientContext.id` and the derived id are the same
-    // value, so a call site that reverts to the old expression keeps passing
-    // every assertion above. The divergence only appears unbound, and the
-    // patient picker is a portalled Radix listbox that needs pointer-capture
-    // stubs to drive — a test that fragile is worse than none.
-    //
-    // What is actually being guaranteed is narrow and structural: every
-    // outbound patient id comes from the one derivation. So assert that.
-    const code = readFileSync('src/components/medical/VoiceNoteGenerator.tsx', 'utf8')
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/\/\/.*$/gm, '');
-
-    const sources = [...code.matchAll(/patientId[:=]\s*\{?([^,}\n]+)/g)]
-      .map((m) => m[1].trim().replace(/\}$/, '').trim())
-      .filter((value) => value !== 'patientId');
-
-    expect(sources.length, 'no patient id call sites found — the check stopped checking')
-      .toBeGreaterThan(3);
-    expect([...new Set(sources)]).toEqual(['encounterPatientId']);
-  });
 
   it('will not take consent before the patient is known', async () => {
     // ScribeConsent returns early on a null id and persists nothing, so a tick
@@ -898,5 +1031,85 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
       fireEvent.click(screen.getByRole('button', { name: /discard/i }));
     });
     await waitFor(() => expect(screen.queryByText(/unfinished recording is waiting/i)).toBeNull());
+  });
+});
+
+describe('the clinician’s note style', () => {
+  const order = () =>
+    Array.from(screen.getByRole('dialog').querySelectorAll('li')).map((li) =>
+      li.textContent?.replace(/Move.*/, '').trim(),
+    );
+
+  async function openStylePanel() {
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Note style' })).toBeTruthy());
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Note style' }));
+    });
+  }
+
+  it('generates in the shape the saved organisation asks for', async () => {
+    // Problem-oriented is a different set of headings, and the section list is
+    // what the server renders into the prompt. If the preference did not reach
+    // the request, generation would come back SOAP with nothing saying so.
+    profileRow = { note_style_organization: 'problem-oriented' };
+    render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await acceptConsent();
+
+    await act(async () => {
+      fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
+        target: { value: 'Ten day cough, no fever. Chest clear. Ramipril 5 mg daily.' },
+      });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /generate .* note/i }));
+    });
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-to-note', expect.anything()));
+    const call = invoke.mock.calls.find(([name]) => name === 'voice-to-note');
+    const body = (call?.[1] as { body: Record<string, unknown> }).body;
+    expect((body.sections as Array<{ heading: string }>).map((s) => s.heading)).toEqual([
+      'Reason for Visit',
+      'Findings',
+      'Problems and Plans',
+      'Follow-up and Safety-netting',
+    ]);
+  });
+
+  it('sends the saved length and format with the generation', async () => {
+    profileRow = { note_style_length: 'brief', note_style_format: 'bullets' };
+    render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await acceptConsent();
+
+    await act(async () => {
+      fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
+        target: { value: 'Ten day cough, no fever.' },
+      });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /generate .* note/i }));
+    });
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-to-note', expect.anything()));
+    const call = invoke.mock.calls.find(([name]) => name === 'voice-to-note');
+    const body = (call?.[1] as { body: Record<string, unknown> }).body;
+    expect(body.noteLength).toBe('brief');
+    expect(body.noteFormat).toBe('bullets');
+  });
+
+  it('offers the shape’s own order back after a stored one has been applied', async () => {
+    // The wiring bug this exists for: the panel used to be handed the ordered
+    // section list rather than the shape, so clearing the order redisplayed the
+    // order it had just cleared, and the reset looked broken until a save and a
+    // reload.
+    profileRow = { note_section_order: ['Plan', 'Assessment'] };
+    render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await openStylePanel();
+
+    expect(order()).toEqual(['Plan', 'Assessment', 'Subjective', 'Objective']);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Use the order this shape defines/ }));
+    });
+    expect(order()).toEqual(['Subjective', 'Objective', 'Assessment', 'Plan']);
   });
 });

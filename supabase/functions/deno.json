@@ -1,0 +1,5 @@
+{
+  "//": "Keeps the Deno edge functions out of the frontend's node_modules tree.",
+  "//why": "Deno 2 defaults nodeModulesDir to \"manual\" whenever a package.json is present — and one is, at the repo root. \"manual\" means Deno resolves npm: specifiers from node_modules/ and expects someone else to have populated it, which is why `deno check` failed with 'Could not find \"zod\" in a node_modules folder. Did you forget to run `deno install`?'. zod is a frontend dependency; the three npm: imports absent from package.json resolved from Deno's own cache and were fine. \"none\" severs the coupling: these are Deno programs deployed to Supabase Edge, and which zod the browser bundle happens to pin is not their business. The Edge functions CI job deliberately installs nothing.",
+  "nodeModulesDir": "none"
+}
