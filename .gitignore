@@ -47,3 +47,12 @@ e2e/.auth/
 e2e/.mail-capture/
 test-results/
 playwright-report/
+
+# Database dumps. `server/scripts/backup.sh` defaults to ./backups, which is
+# inside the working tree — so a `git add -A` from server/ commits an entire
+# database. That has already happened twice (320567d, 1f73cec) and put 1.6 MB
+# of binary dumps of the patients, patient_notes and audit_logs tables into
+# history. Those two were synthetic development fixtures. The next one might
+# not be, and by the time anyone looks it is in the history of every clone.
+backups/
+*.dump

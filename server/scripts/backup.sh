@@ -67,6 +67,30 @@ trap record_run EXIT
 OUT_DIR="${1:-./backups}"
 mkdir -p "$OUT_DIR"
 
+# A dump must not be able to become a commit.
+#
+# The default output directory is inside the repository, and twice a dump of
+# the whole database was swept into version control by an ordinary `git add
+# -A` — 1.6 MB of patients, patient_notes and audit_logs, in the history of
+# every clone from then on. Both were synthetic development data. The one that
+# is not will look exactly the same at the moment it happens, and by then it
+# is unfixable without rewriting history.
+#
+# .gitignore now covers `backups/` and `*.dump`, which handles the default. A
+# path given on the command line can still land somewhere tracked, so the
+# check is on the file that is about to be written rather than on the
+# directory it was configured with. Refused rather than warned: a warning
+# scrolls past, and this is cheap to get right and expensive to get wrong.
+if command -v git > /dev/null 2>&1 && git -C "$OUT_DIR" rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+  if ! git -C "$OUT_DIR" check-ignore -q "$OUT_DIR/probe.dump" 2>/dev/null; then
+    echo "backup: refusing to write into $OUT_DIR" >&2
+    echo "        It is inside a git working tree and dumps there are not ignored," >&2
+    echo "        so this backup could be committed. Write outside the repository," >&2
+    echo "        or add the directory to .gitignore." >&2
+    exit 1
+  fi
+fi
+
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 FILE="$OUT_DIR/gptdoc-$STAMP.dump"
 
