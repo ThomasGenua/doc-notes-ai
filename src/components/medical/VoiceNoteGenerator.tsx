@@ -844,6 +844,29 @@ export function VoiceNoteGenerator({
     })();
   }, [isListening, isTranscribing, liveTranscript, transcript, runDiarization, handleGenerateNote]);
 
+  /**
+   * Replaces the draft on screen with a revision the clinician accepted.
+   *
+   * Shared by the refinement dialog and by a correction made from the review
+   * panel, because both have the same consequence and getting one of them
+   * wrong is invisible: a revision replaces an attached note's text ON SCREEN
+   * only — it does not rewrite the stored row. Clearing `attachedId` is what
+   * forces the note to be attached again deliberately rather than silently
+   * diverging from what is in the chart.
+   */
+  const applyRevisedNote = useCallback(
+    (revised: string) => {
+      setGeneratedNote(revised);
+      setAttachedId(null);
+      setStructureIgnored(
+        Object.keys(splitByHeadings(revised, activeSections.map((s) => s.heading)).sections)
+          .length === 0,
+      );
+      onNoteGenerated?.(revised);
+    },
+    [activeSections, onNoteGenerated],
+  );
+
   const handleCopy = async () => {
     await navigator.clipboard.writeText(generatedNote);
     setCopied(true);
@@ -1369,20 +1392,7 @@ export function VoiceNoteGenerator({
               sections={activeSections}
               noteLanguage={preferences.noteLanguage}
               patientId={encounterPatientId}
-              onApply={(revised) => {
-                // A revision replaces an attached note's text on screen only —
-                // it does not rewrite the stored row, so the note has to be
-                // attached again deliberately rather than silently diverging
-                // from what is in the chart.
-                setGeneratedNote(revised);
-                setAttachedId(null);
-                setStructureIgnored(
-                  Object.keys(
-                    splitByHeadings(revised, activeSections.map((s) => s.heading)).sections,
-                  ).length === 0,
-                );
-                onNoteGenerated?.(revised);
-              }}
+              onApply={applyRevisedNote}
             />
           </CardContent>
         </Card>
@@ -1397,6 +1407,17 @@ export function VoiceNoteGenerator({
           note={generatedNote}
           chartContext={formatChartContext(patientContext)}
           patientId={encounterPatientId}
+          /* The encounter, not the note: nothing is stored yet at this point in
+             the scribe, and the appointment is what distinguishes two visits by
+             the same patient on the same day. */
+          encounterId={appointmentId ?? null}
+          headings={activeSections.map((s) => s.heading)}
+          noteLanguage={preferences.noteLanguage}
+          onApplyNote={applyRevisedNote}
+          /* No onRevealInNote here on purpose. The scribe shows the draft in a
+             read-only block rather than a text field, so there is no cursor to
+             put anywhere — and a "Show in note" button that scrolled without
+             marking anything would be a promise the screen cannot keep. */
         />
       )}
 

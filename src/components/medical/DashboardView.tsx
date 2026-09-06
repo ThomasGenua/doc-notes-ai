@@ -36,6 +36,8 @@ interface DashboardViewProps {
   onNewNote: () => void;
   onNewTask: () => void;
   onSelectPatient?: (patient: Patient) => void;
+  /** Opens a clinical note the pre-visit brief points at. */
+  onOpenNote?: (noteId: string) => void;
 }
 
 interface DashboardStats {
@@ -53,7 +55,7 @@ interface RecentActivity {
   timestamp: Date;
 }
 
-export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient }: DashboardViewProps) {
+export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient, onOpenNote }: DashboardViewProps) {
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
   const effectiveUser = isDemoMode ? DEMO_USER : user;
@@ -485,6 +487,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
             onOpenChange={(o) => !o && setBriefApptId(null)}
             appointmentId={briefApptId}
             patientName={briefPatientName}
+            onOpenNote={onOpenNote}
           />
         )}
 

@@ -1,7 +1,10 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare, Users, AudioLines, Sparkles } from "lucide-react";
 import { SoapDiffDialog } from "./SoapDiffDialog";
 import { NoteRefineDialog } from "./NoteRefineDialog";
+import { DictationSupplementDialog } from "./DictationSupplementDialog";
+import { type NoteSupplement } from "@/lib/noteSupplement";
+import type { NoteAddendum } from "@/lib/addenda";
 import { TranscriptTurns } from "./TranscriptTurns";
 import { extractSoapNote, formatDuration, normalizeTurns, turnsToPrompt } from "@/lib/scribe";
 import type { TranscriptTurn } from "@/types/medical";
@@ -205,8 +208,13 @@ export function NoteDetailView({
   const [showRejectDialog, setShowRejectDialog] = useState(false);
   const [rejectDraft, setRejectDraft] = useState("");
   const [previousSoap, setPreviousSoap] = useState<string | null>(null);
+  /** The note field, so a finding can put the cursor on the line it is about. */
+  const notesRef = useRef<HTMLTextAreaElement | null>(null);
   const [showDiffDialog, setShowDiffDialog] = useState(false);
   const [showRefineDialog, setShowRefineDialog] = useState(false);
+  const [showDictationDialog, setShowDictationDialog] = useState(false);
+  /** Accepted findings, composed into the sources the grounding check reads. */
+  const [supplements, setSupplements] = useState<NoteSupplement[]>([]);
   const [turns, setTurns] = useState<TranscriptTurn[]>([]);
   const [diarizing, setDiarizing] = useState(false);
   const [showTurns, setShowTurns] = useState(false);
@@ -370,7 +378,16 @@ export function NoteDetailView({
       return;
     }
 
-    const record = generateClinicalNotePdf({ note: currentNote, format, avsContent: avsOverride });
+    const record = generateClinicalNotePdf({
+      note: currentNote,
+      format,
+      avsContent: avsOverride,
+      // Without these the exported note is the text as signed and nothing
+      // else, so a correction made afterwards never reaches the chart it was
+      // written for.
+      addenda: noteAddenda,
+      physicianName: user?.user_metadata?.full_name || undefined,
+    });
     setPdfExportHistory(prev => {
       const next = [record, ...prev].slice(0, 8);
       localStorage.setItem("pdf_export_history", JSON.stringify(next));
@@ -511,6 +528,44 @@ export function NoteDetailView({
       description: `${template.name} template loaded.`,
     });
   };
+
+  /**
+   * The dictation this note carries.
+   *
+   * Read whole rather than filtered to accepted ones: composeSources decides
+   * what counts as a source, and doing that in one place means the grounding
+   * panel and any later reader cannot disagree about it.
+   */
+  const loadSupplements = useCallback(async () => {
+    const id = note?.id;
+    if (!id) return;
+    const { data } = await supabase
+      .from("note_supplements")
+      .select("id, body, kind, target_section, created_at, applied_at")
+      .eq("note_id", id)
+      .order("created_at", { ascending: true });
+    setSupplements(
+      ((data as Array<{
+        id: string; body: string; kind: string; target_section: string | null;
+        created_at: string; applied_at: string | null;
+      }>) ?? []).map((row) => ({
+        id: row.id,
+        body: row.body,
+        kind: row.kind === "instruction" ? "instruction" : "finding",
+        targetSection: row.target_section,
+        createdAt: new Date(row.created_at),
+        appliedAt: row.applied_at ? new Date(row.applied_at) : null,
+      })),
+    );
+  }, [note?.id]);
+
+  useEffect(() => {
+    if (isNew) {
+      setSupplements([]);
+      return;
+    }
+    void loadSupplements();
+  }, [isNew, loadSupplements]);
 
   const loadRecordHistory = useCallback(async (noteId: string) => {
     const [addendaRes, revisionsRes, cosignRes] = await Promise.all([
@@ -749,6 +804,27 @@ export function NoteDetailView({
     }
   };
 
+  /**
+   * Puts the cursor on the passage a finding is about.
+   *
+   * Selecting the range rather than scrolling to it: a highlight the browser
+   * paints is one the clinician can immediately type over, which is the next
+   * thing they want to do. The offsets come from the stored note text, so they
+   * are only ever handed over when the passage was located exactly once — the
+   * panel does not offer this otherwise.
+   */
+  const revealInNote = useCallback((range: { start: number; end: number }) => {
+    const field = notesRef.current;
+    if (!field) return;
+    field.focus();
+    field.setSelectionRange(range.start, range.end);
+    // Approximate, and deliberately so. A textarea gives no way to ask where a
+    // character is, so this scrolls proportionally rather than pretending to
+    // know; the selection is what actually marks the passage.
+    const ratio = field.value.length > 0 ? range.start / field.value.length : 0;
+    field.scrollTop = Math.max(0, ratio * field.scrollHeight - field.clientHeight / 2);
+  }, []);
+
   const handleRevertSoap = () => {
     if (previousSoap === null) return;
     setFormData((prev) => ({ ...prev, notes: previousSoap }));
@@ -958,6 +1034,25 @@ export function NoteDetailView({
     onBack();
   };
 
+  /**
+   * The addenda in the shape the document and the ledger both need.
+   *
+   * One derivation rather than two, because the two consumers must agree: the
+   * exported PDF carries these corrections, and the handoff card decides
+   * whether the filed copy predates them. If they disagreed, the screen could
+   * report a handoff as current against a document that omitted a correction.
+   */
+  const noteAddenda = useMemo<NoteAddendum[]>(
+    () =>
+      addenda.map((row) => ({
+        id: row.id,
+        body: row.body,
+        reason: row.reason,
+        createdAt: new Date(row.created_at),
+      })),
+    [addenda],
+  );
+
   const handleAddAddendum = async () => {
     if (!note?.id) return;
     if (addendumBody.trim().length < 1 || addendumReason.trim().length < 3) {
@@ -1110,6 +1205,7 @@ export function NoteDetailView({
           noteId={note.id}
           documentHash={note.contentHash}
           refreshKey={handoffRefreshKey}
+          addenda={noteAddenda}
         />
       )}
 
@@ -1447,6 +1543,21 @@ export function NoteDetailView({
                       <Sparkles className="w-4 h-4" />
                       Revise
                     </Button>
+                    {/* Only on a saved draft. A signed note takes an addendum,
+                        and the database refuses a supplement on one — this
+                        keeps the button from offering what the row would
+                        refuse. */}
+                    {!isNew && note?.id && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setShowDictationDialog(true)}
+                        className="gap-2"
+                      >
+                        <Mic className="w-4 h-4" />
+                        Dictate an addition
+                      </Button>
+                    )}
                   </>
                 )}
               </div>
@@ -1588,6 +1699,24 @@ export function NoteDetailView({
             }}
           />
 
+          <DictationSupplementDialog
+            open={showDictationDialog}
+            onOpenChange={setShowDictationDialog}
+            noteId={note?.id ?? null}
+            patientId={notePatientId}
+            note={formData.notes}
+            transcript={formData.transcript}
+            headings={note?.sections?.map((s) => s.heading) ?? []}
+            noteLanguage={note?.noteLanguage ?? null}
+            onApply={(revised) => {
+              // Held in the form, not written, exactly as a revision is. The
+              // clinician still saves.
+              setPreviousSoap(formData.notes);
+              setFormData((prev) => ({ ...prev, notes: revised }));
+              void loadSupplements();
+            }}
+          />
+
           <SoapDiffDialog
             open={showDiffDialog}
             onOpenChange={setShowDiffDialog}
@@ -1642,6 +1771,7 @@ export function NoteDetailView({
               <Label htmlFor="notes">Notes</Label>
               <Textarea
                 id="notes"
+                ref={notesRef}
                 value={formData.notes}
                 onChange={(e) =>
                   setFormData({ ...formData, notes: e.target.value })
@@ -1762,13 +1892,37 @@ export function NoteDetailView({
               would report the clinician's own words as unsupported. */}
           {formData.transcript.trim() && formData.notes.trim() && (
             <NoteGroundingPanel
+              /* The stored transcript and the accepted additions are handed
+                 over SEPARATELY. The panel still composes them for the model —
+                 without the additions everything dictated after the visit is
+                 reported as unsupported — but it also needs them apart, or a
+                 fact the clinician dictated an hour later is attributed to
+                 something the patient said in the room. */
               transcript={turns.length ? turnsToPrompt(turns) : formData.transcript}
+              supplements={supplements}
               note={formData.notes}
               chartContext={formatChartContext({
                 allergies: patientData.allergies,
                 medications: patientData.medications,
               })}
               patientId={notePatientId}
+              /* Binds the result to this note. Two visits by the same patient
+                 on the same day are two encounters, and a result from one must
+                 never survive into the other. */
+              encounterId={note?.id ?? null}
+              encounterAt={note?.createdAt ?? null}
+              clinicianName={user?.user_metadata?.full_name ?? null}
+              /* The note's OWN headings, for the same reason CriticalFactsTray
+                 uses them: a correction has to target a heading this note has. */
+              headings={note?.sections?.map((s) => s.heading) ?? []}
+              noteLanguage={note?.noteLanguage ?? null}
+              readOnly={isLocked}
+              onApplyNote={
+                isLocked
+                  ? undefined
+                  : (next) => setFormData((prev) => ({ ...prev, notes: next }))
+              }
+              onRevealInNote={revealInNote}
             />
           )}
 

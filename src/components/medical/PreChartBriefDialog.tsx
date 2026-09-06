@@ -1,86 +1,353 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { supabase } from "@/integrations/supabase/client";
-import { Sparkles, RefreshCw, Loader2 } from "lucide-react";
-import { useToast } from "@/hooks/use-toast";
+import { AlertTriangle, ExternalLink, Loader2, RefreshCw, Sparkles } from "lucide-react";
+import { cn } from "@/lib/utils";
+import {
+  canOpenSource, describeAge, groupChanges, isCurrentRequest, parseVisitBrief, requestToken,
+  type BriefSource, type VisitBrief,
+} from "@/lib/visitBrief";
+
+/**
+ * What changed since the last visit, with every statement traceable.
+ *
+ * Two defects in the dialog this replaces, both of the kind that put the wrong
+ * chart under the right name:
+ *
+ *   State was never reset when `appointmentId` changed. The callers render this
+ *   conditionally, so it unmounts when the id is cleared — but not when it is
+ *   swapped for another appointment. Opening patient B after patient A showed
+ *   A's brief under B's name until the request came back.
+ *
+ *   A late response was applied whoever it was for. Generation is slow enough
+ *   to switch patients through, and the previous patient's brief then landed
+ *   in the current patient's dialog.
+ *
+ * Both are closed the same way: everything is keyed on a request token, and a
+ * response is applied only if its token is still the latest.
+ *
+ * READ-ONLY. Nothing here writes to the chart. The route it calls records a
+ * disclosure and caches its own output; it does not complete tasks, acknowledge
+ * results, or touch a medication. Acting on what the brief shows means opening
+ * the record it points at.
+ */
+
+interface PriorOption { id: string; scheduledAt: string; }
 
 interface PreChartBriefDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   appointmentId: string;
   patientName?: string;
+  /** Opens a clinical note in place. Absent, note sources are shown as references only. */
+  onOpenNote?: (noteId: string) => void;
 }
 
-export function PreChartBriefDialog({ open, onOpenChange, appointmentId, patientName }: PreChartBriefDialogProps) {
-  const [brief, setBrief] = useState<string>("");
-  const [loading, setLoading] = useState(false);
-  const [cached, setCached] = useState(false);
-  const { toast } = useToast();
+type Status = "idle" | "loading" | "ready" | "failed";
 
-  const generate = async (force = false) => {
-    setLoading(true);
-    try {
-      const { data, error } = await supabase.functions.invoke("pre-chart-brief", {
-        body: { appointmentId, force },
-      });
-      if (error) throw error;
-      if (data?.error) throw new Error(data.error);
-      setBrief(data.brief);
-      setCached(!!data.cached);
-    } catch (e) {
-      toast({
-        title: "Couldn't generate brief",
-        description: e instanceof Error ? e.message : "Unknown error",
-        variant: "destructive",
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
+/** The sentence the route requires for an empty change list. Shown once. */
+const NO_CHANGES = "No changes found in the available records.";
 
-  // Auto-generate on open
-  const handleOpenChange = (next: boolean) => {
-    onOpenChange(next);
-    if (next && !brief && !loading) generate(false);
-  };
+const SOURCE_TYPE_LABELS: Record<string, string> = {
+  "clinical-note": "Clinical note",
+  "problem-list": "Problem list",
+  prescription: "Prescription",
+  "lab-result": "Result",
+  task: "Task",
+  "imported-document": "Imported document",
+};
+
+export function PreChartBriefDialog({
+  open, onOpenChange, appointmentId, patientName, onOpenNote,
+}: PreChartBriefDialogProps) {
+  const [brief, setBrief] = useState<VisitBrief | null>(null);
+  const [status, setStatus] = useState<Status>("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [priorId, setPriorId] = useState<string | null>(null);
+  const [priorOptions, setPriorOptions] = useState<PriorOption[]>([]);
+  /** The token of the request whose answer is wanted. Anything else is dropped. */
+  const latest = useRef<string>("");
+  const sequence = useRef(0);
+
+  // The reset. A new appointment is a new patient until proven otherwise, so
+  // nothing from the previous one survives — not the brief, not the error,
+  // not the chosen comparison. The token is bumped so that an in-flight
+  // response for the old appointment is ignored when it lands.
+  useEffect(() => {
+    setBrief(null);
+    setStatus("idle");
+    setError(null);
+    setPriorId(null);
+    setPriorOptions([]);
+    sequence.current += 1;
+    latest.current = requestToken(appointmentId, sequence.current);
+  }, [appointmentId]);
+
+  const generate = useCallback(
+    async (force: boolean, chosenPriorId: string | null) => {
+      sequence.current += 1;
+      const token = requestToken(appointmentId, sequence.current);
+      latest.current = token;
+      setStatus("loading");
+      setError(null);
+
+      try {
+        const { data, error: invokeError } = await supabase.functions.invoke("pre-chart-brief", {
+          body: { appointmentId, force, priorAppointmentId: chosenPriorId ?? undefined },
+        });
+        // Checked before anything is applied. The response may be for another
+        // appointment, or for an earlier click on this one.
+        if (!isCurrentRequest(token, latest.current)) return;
+
+        if (invokeError) throw invokeError;
+        if (data?.error) throw new Error(String(data.error));
+
+        const parsed = parseVisitBrief(data);
+        if (!parsed) throw new Error("The brief came back in a form this screen cannot read.");
+        setBrief(parsed);
+        setStatus("ready");
+      } catch (e) {
+        if (!isCurrentRequest(token, latest.current)) return;
+        setError(e instanceof Error ? e.message : "Could not generate the brief.");
+        // The previous brief, if any, stays on screen — labelled with its age
+        // and as outdated below. It is not cleared, because a clinician about
+        // to walk in is better served by an old brief they know is old than by
+        // nothing.
+        setStatus("failed");
+      }
+    },
+    [appointmentId],
+  );
+
+  // Generate on open, once per appointment. Guarded on status rather than on
+  // `brief` so a failed attempt is not retried in a loop on every render.
+  useEffect(() => {
+    if (open && status === "idle") void generate(false, null);
+  }, [open, status, generate]);
+
+  // Prior encounters the clinician may compare against instead. Loaded once
+  // per appointment; the route validates whatever is chosen against the same
+  // patient, so this list is a convenience, not a control.
+  useEffect(() => {
+    if (!open || !brief?.prior) return;
+    let cancelled = false;
+    void (async () => {
+      const { data } = await supabase
+        .from("appointments")
+        .select("id, scheduled_at")
+        .eq("status", "completed")
+        .lt("scheduled_at", brief.window.to ?? new Date().toISOString())
+        .order("scheduled_at", { ascending: false })
+        .limit(10);
+      if (cancelled) return;
+      setPriorOptions(
+        ((data as Array<{ id: string; scheduled_at: string }>) ?? []).map((row) => ({
+          id: row.id,
+          scheduledAt: row.scheduled_at,
+        })),
+      );
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, brief?.prior, brief?.window.to]);
+
+  const grouped = brief ? groupChanges(brief.changes) : [];
+  const showingOld = status === "failed" && brief !== null;
+  const outdated = Boolean(brief?.stale) || showingOld;
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-2xl">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-3xl max-h-[85vh] overflow-hidden flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="h-5 w-5 text-primary" />
-            Pre-charting brief{patientName ? ` — ${patientName}` : ""}
+            What changed since the last visit{patientName ? ` — ${patientName}` : ""}
           </DialogTitle>
           <DialogDescription>
-            One-paragraph summary of what to know before this visit.
+            Worked out from the records this system holds. Every line points at the record it came from.
+            Nothing here changes the chart.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="min-h-[160px] rounded-md border bg-muted/40 p-4 text-sm leading-relaxed whitespace-pre-wrap">
-          {loading ? (
-            <div className="flex items-center gap-2 text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Reading the chart…
+        <div className="space-y-3 overflow-y-auto">
+          {/* Comparison period, stated rather than implied. */}
+          {brief && (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span>
+                {brief.window.from
+                  ? `Comparing against the visit of ${brief.window.from.slice(0, 10)}`
+                  : "First visit — no prior completed encounter is recorded"}
+                {brief.window.to ? ` · up to ${brief.window.to.slice(0, 10)}` : ""}
+              </span>
+              {priorOptions.length > 1 && (
+                <Select
+                  value={priorId ?? brief.window.fromEncounterId ?? undefined}
+                  onValueChange={(id) => {
+                    setPriorId(id);
+                    void generate(true, id);
+                  }}
+                >
+                  <SelectTrigger className="h-7 w-auto text-xs" aria-label="Compare against a different visit">
+                    <SelectValue placeholder="Compare against…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {priorOptions.map((option) => (
+                      <SelectItem key={option.id} value={option.id}>
+                        Visit of {option.scheduledAt.slice(0, 10)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
             </div>
-          ) : brief ? (
-            brief
-          ) : (
-            <div className="text-muted-foreground">No brief yet.</div>
+          )}
+
+          {/* Outdated: never labelled current after the chart moved. */}
+          {brief && outdated && (
+            <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+              <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-warning" />
+              <div className="space-y-1">
+                <p className="font-medium">
+                  {showingOld ? "This is the previous brief" : "This brief is out of date"} — written{" "}
+                  {describeAge(brief.generatedAt)}.
+                </p>
+                <p>{showingOld ? "The refresh failed, so the older brief is shown. It may not reflect the chart." : brief.staleReason}</p>
+              </div>
+            </div>
+          )}
+
+          {error && (
+            <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+              {error}
+            </p>
+          )}
+
+          {status === "loading" && (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground py-6">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Reading the records…
+            </div>
+          )}
+
+          {brief && status !== "loading" && (
+            <>
+              <div className="rounded-md border bg-muted/40 p-3 text-sm leading-relaxed whitespace-pre-wrap">
+                {brief.brief}
+              </div>
+
+              {brief.prior?.note && (
+                <details className="text-sm">
+                  <summary className="cursor-pointer font-medium">
+                    Previous visit’s assessment and plan ({brief.prior.scheduledAt.slice(0, 10)})
+                  </summary>
+                  <div className="mt-2 space-y-1 rounded-md border p-3">
+                    <p><span className="text-muted-foreground">Assessment:</span> {brief.prior.note.assessment ?? "not documented"}</p>
+                    <p><span className="text-muted-foreground">Plan:</span> {brief.prior.note.plan ?? "not documented"}</p>
+                    {onOpenNote && (
+                      <Button variant="link" size="sm" className="h-auto p-0 gap-1" onClick={() => onOpenNote(brief.prior!.note!.id)}>
+                        <ExternalLink className="w-3 h-3" /> Open the note
+                      </Button>
+                    )}
+                  </div>
+                </details>
+              )}
+
+              {grouped.length === 0 ? (
+                // Named exactly. Not "nothing changed" — the records may simply
+                // not hold it, and the coverage list below says what was looked at.
+                // Skipped when the brief text above already is that sentence,
+                // which is what the model is told to write for an empty list.
+                brief.brief.trim() !== NO_CHANGES && (
+                  <p className="text-sm text-muted-foreground">{NO_CHANGES}</p>
+                )
+              ) : (
+                grouped.map((group) => (
+                  <div key={group.label} className="space-y-2">
+                    <h4 className="text-sm font-semibold">{group.label}</h4>
+                    {group.changes.map((change, i) => (
+                      <details
+                        key={`${change.kind}-${i}`}
+                        className={cn(
+                          "rounded-lg border p-2 text-sm",
+                          change.conflict && "border-warning/60 bg-warning/10",
+                        )}
+                      >
+                        <summary className="cursor-pointer">
+                          {change.summary}
+                          {change.conflict && <Badge variant="outline" className="ml-2">Needs your decision</Badge>}
+                        </summary>
+                        <ul className="mt-2 space-y-2">
+                          {change.sources.map((source) => (
+                            <SourceLine key={`${source.type}:${source.id}`} source={source} onOpenNote={onOpenNote} />
+                          ))}
+                        </ul>
+                      </details>
+                    ))}
+                  </div>
+                ))
+              )}
+
+              <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer">What was looked at</summary>
+                <ul className="mt-1 space-y-0.5">
+                  {brief.coverage.map((c) => (
+                    <li key={c.category}>
+                      {c.category}:{" "}
+                      {c.available ? (c.truncated ? "read, but cut short by a limit — older entries were not compared" : "read") : `not available — ${c.reason ?? "not held by this system"}`}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </>
+          )}
+
+          {status === "ready" && brief && !brief.changes.length && brief.coverage.length === 0 && (
+            <p className="text-sm text-muted-foreground">No brief yet.</p>
           )}
         </div>
 
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between pt-2">
           <span className="text-xs text-muted-foreground">
-            {cached ? "Cached — click refresh for the latest." : brief ? "Freshly generated." : ""}
+            {brief?.generatedAt
+              ? `${brief.cached ? "Cached" : "Generated"} ${describeAge(brief.generatedAt)}`
+              : ""}
           </span>
-          <Button variant="outline" size="sm" onClick={() => generate(true)} disabled={loading}>
+          <Button variant="outline" size="sm" onClick={() => void generate(true, priorId)} disabled={status === "loading"}>
             <RefreshCw className="h-4 w-4 mr-2" />
-            Regenerate
+            {outdated ? "Regenerate now" : "Regenerate"}
           </Button>
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function SourceLine({ source, onOpenNote }: { source: BriefSource; onOpenNote?: (noteId: string) => void }) {
+  const label = SOURCE_TYPE_LABELS[source.type] ?? source.type;
+  return (
+    <li className="rounded bg-muted p-2 text-xs">
+      {source.excerpt && <p>“{source.excerpt}”</p>}
+      <p className="text-muted-foreground">
+        {label}
+        {source.version !== null && ` · version ${source.version}`}
+        {" · "}
+        {/* The two dates are named, because they differ and the difference
+            matters: a result uploaded today can be a test from weeks ago. */}
+        {source.clinicalDate
+          ? `clinical date ${source.clinicalDate.slice(0, 10)}`
+          : "clinical date not recorded"}
+        {` · recorded ${source.recordedAt.slice(0, 10)}`}
+        {` · ref ${source.id.slice(0, 8)}`}
+      </p>
+      {canOpenSource(source) && onOpenNote && (
+        <Button variant="link" size="sm" className="h-auto p-0 gap-1" onClick={() => onOpenNote(source.id)}>
+          <ExternalLink className="w-3 h-3" /> Open record
+        </Button>
+      )}
+    </li>
   );
 }

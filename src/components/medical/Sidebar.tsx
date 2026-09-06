@@ -139,6 +139,9 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "growth-charts" as ViewType, label: "Growth Charts", icon: TrendingUp },
     { id: "immunizations" as ViewType, label: "Immunizations", icon: Syringe },
     { id: "documents" as ViewType, label: "Documents", icon: FolderOpen },
+    // Hidden by the readiness gate in the pilot build, like everything else
+    // here that is not marked pilot; this is only a link.
+    { id: "form-drafting" as ViewType, label: "Form Drafting", icon: FileText },
   ];
 
   const toolsNavItems = [

@@ -10,6 +10,7 @@ import { PermissionsUnavailable } from "@/components/medical/PermissionsUnavaila
 import { ViewNotInPilot } from "@/components/medical/ViewNotInPilot";
 import { toDbStatus, fromDbStatus } from "@/lib/noteStatus";
 import { ageInYears } from "@/lib/appointmentStatus";
+import { DEFAULT_FINISH_DAY_FILTERS, type FinishDayFilters } from "@/lib/finishDay";
 import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { useAuditLog } from "@/hooks/useAuditLog";
@@ -113,6 +114,7 @@ const CheckInKioskView = lazy(() => import("@/components/medical/CheckInKioskVie
 const ProviderProductivityView = lazy(() => import("@/components/medical/ProviderProductivityView").then(m => ({ default: m.ProviderProductivityView })));
 const InventoryManagementView = lazy(() => import("@/components/medical/InventoryManagementView").then(m => ({ default: m.InventoryManagementView })));
 const FormBuilderView = lazy(() => import("@/components/medical/FormBuilderView").then(m => ({ default: m.FormBuilderView })));
+const FormDraftingView = lazy(() => import("@/components/medical/FormDraftingView").then(m => ({ default: m.FormDraftingView })));
 const ClinicalDecisionSupportView = lazy(() => import("@/components/medical/ClinicalDecisionSupportView").then(m => ({ default: m.ClinicalDecisionSupportView })));
 const OrderSetsView = lazy(() => import("@/components/medical/OrderSetsView").then(m => ({ default: m.OrderSetsView })));
 const FHIRExportView = lazy(() => import("@/components/medical/FHIRExportView").then(m => ({ default: m.FHIRExportView })));
@@ -217,6 +219,14 @@ export default function Index() {
     patient: Patient;
   } | null>(null);
   const [correctingVital, setCorrectingVital] = useState<Vitals | null>(null);
+  /**
+   * Held here rather than in the screen, so opening a note from a filtered
+   * list and coming back does not silently reset the filter and hide the row
+   * that was just worked on.
+   */
+  const [finishDayFilters, setFinishDayFilters] = useState<FinishDayFilters>(
+    DEFAULT_FINISH_DAY_FILTERS,
+  );
 
   // Effective user for demo mode
   const effectiveUser = isDemoMode ? DEMO_USER : user;
@@ -494,6 +504,19 @@ export default function Index() {
     setCurrentView("patient-detail");
   }, []);
 
+  /**
+   * Opening a chart by id, for a row that knows the patient but has no note or
+   * appointment to open — a recording that was never linked to either.
+   *
+   * A patient not in the loaded list has been archived since. The chart is not
+   * opened on a guess; the clinician is left where they were.
+   */
+  const handleOpenPatientById = useCallback((patientId: string) => {
+    const patient = patients.find((p) => p.id === patientId);
+    if (!patient) return;
+    handleSelectPatient(patient);
+  }, [handleSelectPatient, patients]);
+
   const handleBackFromPatient = useCallback(() => {
     setSelectedPatient(null);
     setIsNewPatient(false);
@@ -715,13 +738,14 @@ export default function Index() {
               onNewNote={handleNewNote} 
               onNewTask={handleNewTask}
               onSelectPatient={handleSelectPatient}
+              onOpenNote={handleOpenNoteById}
             />
           )}
           {currentView === "chat" && (
             <ChatView messages={messages} onSendMessage={sendMessage} isLoading={isLoading} error={error} patients={patients} />
           )}
           {currentView === "appointments" && (
-            <AppointmentsListView onNewAppointment={handleNewAppointment} onSelectAppointment={handleSelectAppointment} />
+            <AppointmentsListView onNewAppointment={handleNewAppointment} onSelectAppointment={handleSelectAppointment} onOpenNote={handleOpenNoteById} />
           )}
           {currentView === "appointment-form" && (
             <AppointmentFormView appointment={selectedAppointment} patients={patients} onBack={handleBackFromAppointment} isNew={isNewAppointment} />
@@ -730,7 +754,13 @@ export default function Index() {
             <NotesListView notes={notes} onSelectNote={handleSelectNote} />
           )}
           {currentView === "day-closeout" && (
-            <DayCloseoutView onOpenNote={handleOpenNoteById} onStartEncounter={handleStartEncounterById} />
+            <DayCloseoutView
+              onOpenNote={handleOpenNoteById}
+              onStartEncounter={handleStartEncounterById}
+              onOpenPatient={handleOpenPatientById}
+              filters={finishDayFilters}
+              onFiltersChange={setFinishDayFilters}
+            />
           )}
           {currentView === "note-detail" && (
             <NoteDetailView note={selectedNote} onBack={handleBackFromNote} onSave={handleSaveNote} onDelete={handleDeleteNote} isNew={isNewNote} onNavigate={setCurrentView} patients={patients} />
@@ -747,6 +777,7 @@ export default function Index() {
                 setEvidenceContext({ patientId: pid, patientLabel: plabel, question: q });
                 setCurrentView("evidence");
               }}
+              onOpenNote={handleOpenNoteById}
             />
           )}
           {currentView === "prescriptions" && (
@@ -874,6 +905,7 @@ export default function Index() {
           {currentView === "provider-productivity" && <ProviderProductivityView />}
           {currentView === "inventory" && <InventoryManagementView />}
           {currentView === "form-builder" && <FormBuilderView />}
+          {currentView === "form-drafting" && <FormDraftingView />}
           {currentView === "clinical-decision-support" && <ClinicalDecisionSupportView />}
           {currentView === "order-sets" && <OrderSetsView />}
           {currentView === "fhir-export" && <FHIRExportView />}

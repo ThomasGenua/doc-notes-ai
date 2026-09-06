@@ -22,6 +22,7 @@ import { accountRoutes } from './account/delete.js';
 import { cronRoutes } from './cron/routes.js';
 import { interopRoutes } from './interop/routes.js';
 import { citationRoutes } from './citations/routes.js';
+import { formDraftingRoutes } from './forms/routes.js';
 import { observabilityRoutes } from './observability/routes.js';
 import { limiter } from './middleware.js';
 import { pool } from './db.js';
@@ -169,6 +170,7 @@ export function buildApp(): Express {
   aiRoutes(app);
   transcribeRoutes(app);
   preChartBriefRoutes(app);
+  formDraftingRoutes(app);
   telehealthRoutes(app);
   triageMessageRoutes(app);
   riskCalculatorRoutes(app);
