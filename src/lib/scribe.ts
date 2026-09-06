@@ -100,3 +100,22 @@ export function formatDuration(seconds: number): string {
   const secs = whole % 60;
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
+
+/**
+ * The reason an AI call failed, in the words the caller gave.
+ *
+ * `e instanceof Error` is not enough. The API client resolves to
+ * `{ data, error }` where `error` is a plain object, so every call site that
+ * threw it and then tested for Error reported its own generic fallback and
+ * discarded the one line that said why — including the server's validation
+ * messages, which are written to be read by a clinician ("no section titled
+ * ...", "noteLength must be one of ...").
+ */
+export function gatewayErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error) return error.message;
+  if (error && typeof error === 'object') {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string' && message.trim()) return message;
+  }
+  return fallback;
+}

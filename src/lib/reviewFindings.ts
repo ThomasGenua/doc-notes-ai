@@ -190,7 +190,13 @@ export function locateInNote(statement: string, note: string): NoteLocation {
  * note text is still derived from note text.
  */
 export function findingId(kind: string, statement: string, quote: string): string {
-  const input = `${kind} ${statement.trim()} ${quote.trim()}`;
+  // NUL-separated, and written as an escape so this file stays text: the
+  // raw bytes landed here on the way in and made git treat the whole module
+  // as binary, so its diffs stopped rendering in review. The separator is
+  // deliberate — it cannot occur in a statement or a quote, so
+  // ("a", "b c") and ("a b", "c") cannot collide the way a space would
+  // let them.
+  const input = [kind, statement.trim(), quote.trim()].join('\u0000');
   let hash = 0x811c9dc5;
   for (let i = 0; i < input.length; i++) {
     hash ^= input.charCodeAt(i);
@@ -281,43 +287,6 @@ export function reviewProgress(findings: readonly ReviewFinding[], marks: Review
 // ---------------------------------------------------------------------------
 
 /**
- * Which of the note's own headings a revision touched.
- *
- * The correction flow asks for a change to one section and gets a whole note
- * back, because a patch is not reviewable. Naming the sections that moved is
- * what turns that whole-note diff into something a clinician can check at a
- * glance — and it is checked rather than trusted, since "leave the other
- * sections alone" is an instruction to a model, not a guarantee.
- *
- * Compared on collapsed whitespace: a model that re-wraps a paragraph has not
- * changed the section, and reporting that as a stray edit would train the
- * clinician to dismiss the warning.
- *
- * PR #82 introduces `changedSections` in src/lib/noteRefineScope.ts doing this
- * same job for whole-note refinement. The duplication is deliberate and
- * temporary: keeping it here means neither branch has to land before the other.
- * Whichever merges second should delete its copy and import the survivor.
- */
-export function changedHeadings(
-  before: string,
-  after: string,
-  headings: readonly string[],
-): string[] {
-  if (headings.length === 0) return [];
-  const a = sectionMap(before, headings);
-  const b = sectionMap(after, headings);
-  // Neither side parsed: there is nothing to compare, and "nothing else
-  // changed" would be a claim this cannot support.
-  if (a.size === 0 && b.size === 0) return [];
-
-  return headings.filter((heading) => {
-    const left = (a.get(heading) ?? '').replace(/\s+/g, ' ').trim();
-    const right = (b.get(heading) ?? '').replace(/\s+/g, ' ').trim();
-    return left !== right;
-  });
-}
-
-/**
  * Puts a line into a named section, leaving every other character alone.
  *
  * Used to preview inserting an omission. Deliberately not a model call: the
@@ -378,20 +347,4 @@ function headingOf(line: string, headings: readonly string[]): string | null {
     .trim();
   if (!bare) return null;
   return headings.find((h) => h.trim().toLowerCase() === bare.toLowerCase()) ?? null;
-}
-
-function sectionMap(note: string, headings: readonly string[]): Map<string, string> {
-  const out = new Map<string, string>();
-  const lines = note.split('\n');
-  let current: string | null = null;
-  for (const line of lines) {
-    const heading = headingOf(line, headings);
-    if (heading) {
-      current = heading;
-      if (!out.has(heading)) out.set(heading, '');
-      continue;
-    }
-    if (current) out.set(current, `${out.get(current) ?? ''}\n${line}`);
-  }
-  return out;
 }

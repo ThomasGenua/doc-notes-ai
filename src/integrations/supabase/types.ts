@@ -4622,6 +4622,10 @@ export type Database = {
           identity_verified: boolean
           identity_verified_at: string | null
           license_number: string | null
+          note_section_order: string[]
+          note_style_format: string
+          note_style_length: string
+          note_style_organization: string
           session_timeout_minutes: number | null
           specialty: string | null
           two_factor_enabled: boolean | null
@@ -4641,6 +4645,10 @@ export type Database = {
           identity_verified?: boolean
           identity_verified_at?: string | null
           license_number?: string | null
+          note_section_order?: string[]
+          note_style_format?: string
+          note_style_length?: string
+          note_style_organization?: string
           session_timeout_minutes?: number | null
           specialty?: string | null
           two_factor_enabled?: boolean | null
@@ -4660,6 +4668,10 @@ export type Database = {
           identity_verified?: boolean
           identity_verified_at?: string | null
           license_number?: string | null
+          note_section_order?: string[]
+          note_style_format?: string
+          note_style_length?: string
+          note_style_organization?: string
           session_timeout_minutes?: number | null
           specialty?: string | null
           two_factor_enabled?: boolean | null

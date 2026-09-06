@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { Mic, MicOff, Wand2, FileText, AlertCircle, Copy, Check, Loader2, Sparkles, Radio, Save, Users, AudioLines } from "lucide-react";
+import { Mic, MicOff, Wand2, FileText, AlertCircle, Copy, Check, Loader2, Sparkles, Radio, Save, Undo2, Users, AudioLines } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -21,6 +21,10 @@ import { ScribeConsent } from "./ScribeConsent";
 import type { ConsentKind } from "@/lib/aiConsent";
 import { NoteRefineDialog } from "./NoteRefineDialog";
 import { useScribePreferences } from "@/hooks/useScribePreferences";
+import { useNoteStylePreferences } from "@/hooks/useNoteStylePreferences";
+import { NoteStyleSettings } from "./NoteStyleSettings";
+import { applySectionOrder, noteStyleRequestFields } from "@/lib/noteStyle";
+import { popUndo, pushUndo } from "@/lib/noteUndo";
 import { emitPilotMetric, newMetricSession, type PilotErrorCode } from "@/lib/pilotMetrics";
 import { formatClinicTime } from "@/lib/clinicTime";
 import { formatChartContext } from "@/lib/chartContext";
@@ -42,7 +46,8 @@ import {
 } from "@/lib/encounterIdentity";
 import { extractSoapNote, formatDuration, normalizeTurns, turnsToJson, turnsToPrompt } from "@/lib/scribe";
 import {
-  SOAP_SECTIONS, orderedSections, parseSections, sectionsToJson, splitByHeadings, textForRole,
+  BUILT_IN_SECTIONS, SOAP_SECTIONS, orderedSections, parseSections, sectionsToJson, splitByHeadings,
+  textForRole,
 } from "@/lib/noteTemplate";
 import { languageLabel } from "@/lib/languages";
 import { cn } from "@/lib/utils";
@@ -191,6 +196,16 @@ export function VoiceNoteGenerator({
   const [structureIgnored, setStructureIgnored] = useState(false);
   const [refineOpen, setRefineOpen] = useState(false);
   /**
+   * Previous versions of the note, most recent last.
+   *
+   * NoteDetailView could already take back an applied revision and the
+   * scribe could not, so the same action was reversible in one screen and
+   * final in the other. In component state only: this is unsaved text a
+   * clinician is still editing, and persisting it would put note text
+   * somewhere new for the sake of a button.
+   */
+  const [noteHistory, setNoteHistory] = useState<string[]>([]);
+  /**
    * Consent, and who gave it.
    *
    * This was a boolean, and a boolean cannot express the thing that matters:
@@ -230,15 +245,39 @@ export function VoiceNoteGenerator({
   const metricSession = () => (metricSessionRef.current ??= newMetricSession());
 
   const { preferences, update: updatePreferences } = useScribePreferences();
+  const { save: saveNoteStyle, loading: styleLoading, error: styleError, ...noteStyle } =
+    useNoteStylePreferences();
+  // Destructured so the generation callback depends on two strings rather than
+  // on an object that is rebuilt every render — which would re-create the
+  // callback on every keystroke of the transcript.
+  const { length: noteStyleLength, format: noteStyleFormat } = noteStyle;
 
   const activeTemplate = useMemo(
     () => templates.find((t) => t.id === preferences.templateId) ?? null,
     [templates, preferences.templateId],
   );
 
-  /** The shape asked for and parsed against — the template's, or plain SOAP. */
-  const activeSections: readonly TemplateSection[] =
-    activeTemplate?.sections?.length ? activeTemplate.sections : SOAP_SECTIONS;
+  /**
+   * The shape asked for and parsed against.
+   *
+   * Three inputs, in order of authority: a selected template defines its own
+   * sections; without one, the clinician's chosen organisation picks a built-in
+   * shape; and their stored heading order is applied to whichever won. Order is
+   * applied last because it is the only one of the three that survives a
+   * template change — see `applySectionOrder`.
+   */
+  const baseSections: readonly TemplateSection[] = useMemo(
+    () =>
+      activeTemplate?.sections?.length
+        ? activeTemplate.sections
+        : (BUILT_IN_SECTIONS[noteStyle.organization] ?? SOAP_SECTIONS),
+    [activeTemplate, noteStyle.organization],
+  );
+
+  const activeSections: readonly TemplateSection[] = useMemo(
+    () => applySectionOrder(baseSections, noteStyle.sectionOrder),
+    [baseSections, noteStyle.sectionOrder],
+  );
 
   // Keyed on the id, not the user object. A provider that returns a fresh
   // object each render — which is easy to write and hard to notice — would
@@ -750,6 +789,10 @@ export function VoiceNoteGenerator({
           // template without saying so.
           sections: activeSections.map((s) => ({ heading: s.heading, instruction: s.instruction })),
           noteLanguage: preferences.noteLanguage,
+          // Length and format only. The organisation and the heading order are
+          // already expressed in `sections` above, and sending them twice would
+          // let the two disagree about the same note.
+          ...noteStyleRequestFields({ length: noteStyleLength, format: noteStyleFormat }),
         },
       });
 
@@ -763,6 +806,9 @@ export function VoiceNoteGenerator({
         setGeneratedNote(soapNote);
         setIsDraft(false);
         setAttachedId(null);
+        // A fresh generation is not something to undo back into: the previous
+        // versions belonged to a note this one replaced.
+        setNoteHistory([]);
         onNoteGenerated?.(soapNote);
         emitPilotMetric(user?.id, 'note_drafted', {
           sessionId: metricSession(),
@@ -806,7 +852,7 @@ export function VoiceNoteGenerator({
     // in place before the templates have loaded.
   }, [
     aiConsented, ambientMode, onNoteGenerated, patientContext, toast, transcript, turns,
-    activeSections, activeTemplate, preferences.noteLanguage,
+    activeSections, activeTemplate, preferences.noteLanguage, noteStyleLength, noteStyleFormat,
     // The patient and the clinician: the coding call is made for one and the
     // pilot metric is attributed to the other. Frozen from the first render,
     // both are whatever they were before the encounter was bound — which is
@@ -825,6 +871,9 @@ export function VoiceNoteGenerator({
     patientContext,
     sections: activeSections.map((s) => ({ heading: s.heading, instruction: s.instruction })),
     noteLanguage: preferences.noteLanguage,
+    // Same style as the final pass, so the draft a clinician watches build is
+    // not replaced by a note that reads differently for no visible reason.
+    ...noteStyleRequestFields(noteStyle),
     onDraft: useCallback((soapNote: string) => {
       setGeneratedNote(soapNote);
       setIsDraft(true);
@@ -871,6 +920,11 @@ export function VoiceNoteGenerator({
    */
   const applyRevisedNote = useCallback(
     (revised: string) => {
+      // The text being replaced goes on the undo stack before it is gone. Both
+      // callers reach this now — the refinement dialog and a correction made
+      // from the review panel — so an accepted revision is takeable back
+      // whichever screen produced it.
+      setNoteHistory((prev) => pushUndo(prev, generatedNote, revised));
       setGeneratedNote(revised);
       setAttachedId(null);
       setStructureIgnored(
@@ -879,7 +933,7 @@ export function VoiceNoteGenerator({
       );
       onNoteGenerated?.(revised);
     },
-    [activeSections, onNoteGenerated],
+    [activeSections, generatedNote, onNoteGenerated],
   );
 
   const handleCopy = async () => {
@@ -898,6 +952,9 @@ export function VoiceNoteGenerator({
     setTurns([]);
     setIsDraft(false);
     setStructureIgnored(false);
+    // Clear means the next encounter. Leaving previous versions behind would
+    // let a clinician undo a note from the last patient into this one.
+    setNoteHistory([]);
     clearAudio();
     resetDraft();
   };
@@ -1070,7 +1127,32 @@ export function VoiceNoteGenerator({
               the same reason the pickers are: changing the shape mid-encounter
               would apply to the next generation only. */}
           {physicianId && !isListening && !busy && (
-            <ScribeTemplateEditor physicianId={physicianId} onChanged={reloadTemplates} />
+            <div className="flex flex-wrap items-center gap-2">
+              <ScribeTemplateEditor physicianId={physicianId} onChanged={reloadTemplates} />
+              {/* House style sits beside template authorship because they are
+                  the same decision seen twice: what the note contains, and how
+                  it reads. Hidden while recording for the same reason the
+                  pickers are — a change mid-encounter would apply to the next
+                  generation only. */}
+              <NoteStyleSettings
+                style={noteStyle}
+                // The shape before the clinician's order is applied. Handing it
+                // the ordered list would make "use the order this shape
+                // defines" a no-op on screen — clearing the order would leave
+                // the panel showing the order it was clearing.
+                sections={baseSections}
+                templateName={activeTemplate?.name ?? null}
+                noteLanguage={preferences.noteLanguage}
+                onSave={saveNoteStyle}
+                disabled={styleLoading}
+              />
+              {styleError && (
+                <p className="text-xs text-destructive">
+                  Your saved note style could not be read, so notes are being written in the default
+                  style.
+                </p>
+              )}
+            </div>
           )}
 
           {/* Ambient Mode Toggle */}
@@ -1358,6 +1440,34 @@ export function VoiceNoteGenerator({
                   <Sparkles className="w-4 h-4" />
                   Revise
                 </Button>
+                {noteHistory.length > 0 && (
+                  // Only after a revision has been applied. A permanently
+                  // visible Undo with nothing to undo is a button that lies.
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1"
+                    onClick={() => {
+                      const { previous, rest } = popUndo(noteHistory);
+                      if (previous === null) return;
+                      setNoteHistory(rest);
+                      setGeneratedNote(previous);
+                      // Same reasoning as applying one: the note on screen has
+                      // diverged from any row it was attached to, so it has to
+                      // be attached again deliberately.
+                      setAttachedId(null);
+                      setStructureIgnored(
+                        Object.keys(
+                          splitByHeadings(previous, activeSections.map((s) => s.heading)).sections,
+                        ).length === 0,
+                      );
+                      onNoteGenerated?.(previous);
+                    }}
+                  >
+                    <Undo2 className="w-4 h-4" />
+                    Undo revision
+                  </Button>
+                )}
                 <Button variant="outline" size="sm" onClick={handleCopy}>
                   {copied ? (
                     <>
@@ -1406,6 +1516,7 @@ export function VoiceNoteGenerator({
               transcript={transcript}
               sections={activeSections}
               noteLanguage={preferences.noteLanguage}
+              {...noteStyleRequestFields(noteStyle)}
               patientId={encounterPatientId}
               onApply={applyRevisedNote}
             />

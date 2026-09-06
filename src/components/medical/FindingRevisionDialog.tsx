@@ -10,7 +10,11 @@ import { supabase } from "@/integrations/supabase/client";
 import { diffLines, diffStat, splitRefusal } from "@/lib/diff";
 import { extractSoapNote } from "@/lib/scribe";
 import { proposalIsStale } from "@/lib/noteSupplement";
-import { changedHeadings, insertIntoSection, type ReviewFinding } from "@/lib/reviewFindings";
+import { insertIntoSection, type ReviewFinding } from "@/lib/reviewFindings";
+// One implementation of "which sections moved", shared with the whole-note
+// refinement flow. This module briefly carried its own copy so that neither
+// branch had to land before the other; #82 landing collapses them.
+import { changedSections, straySections } from "@/lib/noteRefineScope";
 
 /**
  * Correcting one finding, without leaving the review.
@@ -135,8 +139,8 @@ function RevisionBody({
   const ops = nextNote !== null && nextNote !== undefined ? diffLines(note, nextNote) : [];
   const { added, removed } = diffStat(ops);
   const unchanged = ops.length > 0 && added === 0 && removed === 0;
-  const touched = nextNote ? changedHeadings(note, nextNote, headings) : [];
-  const strayed = touched.filter((h) => h.toLowerCase() !== scope.toLowerCase());
+  const touched = nextNote ? changedSections(note, nextNote, headings) : [];
+  const strayed = nextNote ? straySections(note, nextNote, headings, scope) : [];
 
   const requestRevision = async () => {
     if (!instruction.trim()) return;
