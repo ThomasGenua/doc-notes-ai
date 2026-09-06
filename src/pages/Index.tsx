@@ -113,6 +113,7 @@ const CheckInKioskView = lazy(() => import("@/components/medical/CheckInKioskVie
 const ProviderProductivityView = lazy(() => import("@/components/medical/ProviderProductivityView").then(m => ({ default: m.ProviderProductivityView })));
 const InventoryManagementView = lazy(() => import("@/components/medical/InventoryManagementView").then(m => ({ default: m.InventoryManagementView })));
 const FormBuilderView = lazy(() => import("@/components/medical/FormBuilderView").then(m => ({ default: m.FormBuilderView })));
+const FormDraftingView = lazy(() => import("@/components/medical/FormDraftingView").then(m => ({ default: m.FormDraftingView })));
 const ClinicalDecisionSupportView = lazy(() => import("@/components/medical/ClinicalDecisionSupportView").then(m => ({ default: m.ClinicalDecisionSupportView })));
 const OrderSetsView = lazy(() => import("@/components/medical/OrderSetsView").then(m => ({ default: m.OrderSetsView })));
 const FHIRExportView = lazy(() => import("@/components/medical/FHIRExportView").then(m => ({ default: m.FHIRExportView })));
@@ -873,6 +874,7 @@ export default function Index() {
           {currentView === "provider-productivity" && <ProviderProductivityView />}
           {currentView === "inventory" && <InventoryManagementView />}
           {currentView === "form-builder" && <FormBuilderView />}
+          {currentView === "form-drafting" && <FormDraftingView />}
           {currentView === "clinical-decision-support" && <ClinicalDecisionSupportView />}
           {currentView === "order-sets" && <OrderSetsView />}
           {currentView === "fhir-export" && <FHIRExportView />}

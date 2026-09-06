@@ -93,6 +93,57 @@ function groundingAudit(userMessage) {
   });
 }
 
+/**
+ * Form answers drafted from records.
+ *
+ * The drafting route asks for JSON proposals whose evidence is quoted verbatim
+ * from the fenced source records, and it checks every quotation against the
+ * record it names before anything reaches the screen. So this stub answers
+ * with real quotations: for each field it copies the first substantial line of
+ * the first readable source, as both the value and the evidence. A date field
+ * is left empty with a limitation, because the sources never give one and the
+ * rule the feature exists for is that a date is never derived. An allergies
+ * field quotes the chart's allergies line if there is one, else is left empty.
+ *
+ * Deterministic from the request. It knows nothing about medicine and picks
+ * nothing; that is the eval harness's concern.
+ */
+function formDraftAnswers(userMessage) {
+  const sources = [];
+  const sourceRe = /<<<SOURCE id="([^"]+)" date="[^"]*" status="([^"]*)">>>\n([\s\S]*?)\n<<<END SOURCE>>>/g;
+  for (const m of userMessage.matchAll(sourceRe)) {
+    sources.push({ id: m[1], status: m[2], lines: m[3].split('\n').map((l) => l.trim()).filter(Boolean) });
+  }
+  const originOf = (s) => (s.status.startsWith('chart') ? 'structured-chart' : 'clinician-note');
+  const substantial = (line) => line.split(/\s+/).length >= 4;
+
+  const fieldsBlock = userMessage.slice(0, userMessage.indexOf('SOURCE RECORDS FOLLOW'));
+  const fields = [];
+  for (const m of fieldsBlock.matchAll(/^\d+\. fieldId "([^"]+)" — ([^\n]+)\n((?:   [^\n]*\n?)*)/gm)) {
+    fields.push({ id: m[1], label: m[2], notes: m[3] ?? '' });
+  }
+
+  const proposals = fields.map((field) => {
+    if (field.notes.includes('A date.')) {
+      return { fieldId: field.id, value: '', evidence: [], limitation: 'The selected records do not give a date.' };
+    }
+    if (/allerg/i.test(field.label)) {
+      for (const s of sources) {
+        const line = s.lines.find((l) => /allerg/i.test(l) && substantial(l));
+        if (line) return { fieldId: field.id, value: line, evidence: [{ sourceId: s.id, excerpt: line, origin: originOf(s) }] };
+      }
+      return { fieldId: field.id, value: '', evidence: [], limitation: 'The selected records do not record allergies.' };
+    }
+    for (const s of sources) {
+      const line = s.lines.find(substantial);
+      if (line) return { fieldId: field.id, value: line, evidence: [{ sourceId: s.id, excerpt: line, origin: originOf(s) }] };
+    }
+    return { fieldId: field.id, value: '', evidence: [], limitation: 'The selected records do not answer this.' };
+  });
+
+  return JSON.stringify({ proposals });
+}
+
 const server = createServer((req, res) => {
   // Playwright waits on this before starting the suite.
   if (req.url === '/health') {
@@ -124,9 +175,11 @@ const server = createServer((req, res) => {
     // The grounding auditor's user message opens with the transcript block.
     const content = userMessage.startsWith('TRANSCRIPT:')
       ? groundingAudit(userMessage)
-      : userMessage.includes('NO-HEADINGS')
-        ? unstructuredNote(userMessage)
-        : soapNote(userMessage);
+      : userMessage.startsWith('Fields to answer:')
+        ? formDraftAnswers(userMessage)
+        : userMessage.includes('NO-HEADINGS')
+          ? unstructuredNote(userMessage)
+          : soapNote(userMessage);
 
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ choices: [{ message: { content } }] }));

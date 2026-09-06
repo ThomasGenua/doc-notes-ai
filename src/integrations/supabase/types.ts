@@ -1891,6 +1891,134 @@ export type Database = {
           },
         ]
       }
+      form_draft_exports: {
+        Row: {
+          answers_snapshot: Json
+          draft_id: string
+          draft_version: number
+          format: string
+          generated_at: string
+          id: string
+          physician_id: string
+        }
+        Insert: {
+          answers_snapshot: Json
+          draft_id: string
+          draft_version: number
+          format: string
+          generated_at?: string
+          id?: string
+          physician_id: string
+        }
+        Update: {
+          answers_snapshot?: Json
+          draft_id?: string
+          draft_version?: number
+          format?: string
+          generated_at?: string
+          id?: string
+          physician_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "form_draft_exports_draft_id_fkey"
+            columns: ["draft_id"]
+            isOneToOne: false
+            referencedRelation: "form_drafts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "form_draft_exports_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      form_drafts: {
+        Row: {
+          answers: Json
+          approved_at: string | null
+          approved_by: string | null
+          created_at: string
+          form_id: string | null
+          id: string
+          patient_id: string
+          physician_id: string
+          selected_sources: Json
+          status: string
+          template_name: string
+          template_snapshot: Json
+          template_version: number
+          updated_at: string
+          version: number
+        }
+        Insert: {
+          answers?: Json
+          approved_at?: string | null
+          approved_by?: string | null
+          created_at?: string
+          form_id?: string | null
+          id?: string
+          patient_id: string
+          physician_id: string
+          selected_sources?: Json
+          status?: string
+          template_name: string
+          template_snapshot: Json
+          template_version: number
+          updated_at?: string
+          version?: number
+        }
+        Update: {
+          answers?: Json
+          approved_at?: string | null
+          approved_by?: string | null
+          created_at?: string
+          form_id?: string | null
+          id?: string
+          patient_id?: string
+          physician_id?: string
+          selected_sources?: Json
+          status?: string
+          template_name?: string
+          template_snapshot?: Json
+          template_version?: number
+          updated_at?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "form_drafts_approved_by_fkey"
+            columns: ["approved_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "form_drafts_form_id_fkey"
+            columns: ["form_id"]
+            isOneToOne: false
+            referencedRelation: "custom_forms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "form_drafts_patient_id_fkey"
+            columns: ["patient_id"]
+            isOneToOne: false
+            referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "form_drafts_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       group_visit_attendees: {
         Row: {
           attended: boolean
