@@ -738,13 +738,14 @@ export default function Index() {
               onNewNote={handleNewNote} 
               onNewTask={handleNewTask}
               onSelectPatient={handleSelectPatient}
+              onOpenNote={handleOpenNoteById}
             />
           )}
           {currentView === "chat" && (
             <ChatView messages={messages} onSendMessage={sendMessage} isLoading={isLoading} error={error} patients={patients} />
           )}
           {currentView === "appointments" && (
-            <AppointmentsListView onNewAppointment={handleNewAppointment} onSelectAppointment={handleSelectAppointment} />
+            <AppointmentsListView onNewAppointment={handleNewAppointment} onSelectAppointment={handleSelectAppointment} onOpenNote={handleOpenNoteById} />
           )}
           {currentView === "appointment-form" && (
             <AppointmentFormView appointment={selectedAppointment} patients={patients} onBack={handleBackFromAppointment} isNew={isNewAppointment} />
@@ -776,6 +777,7 @@ export default function Index() {
                 setEvidenceContext({ patientId: pid, patientLabel: plabel, question: q });
                 setCurrentView("evidence");
               }}
+              onOpenNote={handleOpenNoteById}
             />
           )}
           {currentView === "prescriptions" && (

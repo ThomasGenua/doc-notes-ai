@@ -39,9 +39,11 @@ interface PatientDetailViewProps {
   onBack: () => void;
   isNew?: boolean;
   onOpenEvidence?: (patientId: string, patientLabel: string, question: string) => void;
+  /** Opens a clinical note the pre-visit brief points at. */
+  onOpenNote?: (noteId: string) => void;
 }
 
-export function PatientDetailView({ patient, onBack, isNew = false, onOpenEvidence }: PatientDetailViewProps) {
+export function PatientDetailView({ patient, onBack, isNew = false, onOpenEvidence, onOpenNote }: PatientDetailViewProps) {
   const { user } = useAuth();
   const { toast } = useToast();
   const { logAction } = useAuditLog();
@@ -655,6 +657,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
           onOpenChange={setBriefOpen}
           appointmentId={upcomingApptId}
           patientName={patient ? `${patient.firstName} ${patient.lastName}` : undefined}
+          onOpenNote={onOpenNote}
         />
       )}
       <AlertDialog open={showArchiveDialog} onOpenChange={setShowArchiveDialog}>
