@@ -222,8 +222,17 @@ test.describe('the scribe workflow', () => {
     await expect(page.getByText(/No issues were flagged by this check/i)).toBeHidden({
       timeout: 10_000,
     });
-    // And it offers the check again rather than a re-check of nothing.
-    await expect(page.getByRole('button', { name: /Check note/i })).toBeVisible();
+    // It used to empty itself entirely here, and this asserted that the button
+    // had gone back to offering a first check. Emptying threw away findings
+    // about lines the clinician had not touched, which made the panel unusable
+    // on the notes it is useful on — so the result is now KEPT and marked as
+    // describing an earlier version. The safety property above is unchanged and
+    // is the one that matters: no reassurance survives the edit. What is
+    // asserted here now is that the panel says why, rather than going quiet.
+    await expect(page.getByText(/the note has changed since this check ran/i)).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(page.getByRole('button', { name: 'Check again' })).toBeVisible();
   });
 
   test('warns when the model ignores the template it was given', async ({ alicePage: page }) => {
