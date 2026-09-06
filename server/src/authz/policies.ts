@@ -129,6 +129,21 @@ const POLICIES: Record<string, TablePolicy> = {
     update: ownedByPhysician,
     delete: ownedByPhysician,
   },
+
+  // Drafting form answers from a chart.
+  //
+  // No delete on either. A draft is the working state of a document somebody
+  // may have to account for, and an export record is evidence that an artifact
+  // was produced — the database refuses to rewrite that one at all.
+  form_drafts: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+  },
+  form_draft_exports: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+  },
   emr_handoff_events: {
     select: ownedByPhysician,
     insert: ownedByPhysician,
@@ -285,6 +300,20 @@ const POLICIES: Record<string, TablePolicy> = {
     insert: viaPatientOwnership,
     update: viaPatientOwnership,
     delete: viaPatientOwnership,
+  },
+
+  // Post-visit clinician dictation on a draft note.
+  //
+  // Scoped through the note rather than by its own physician_id: the row
+  // carries both, the trigger holds them consistent, and reading through the
+  // note means a supplement cannot outlive the ownership of the thing it
+  // supplements. No delete — a supplement is a record of what was dictated,
+  // and the cancelled case is `applied_at IS NULL`, not absence.
+  note_supplements: {
+    select: viaJoin('patient_notes', 'note_id'),
+    insert: viaJoin('patient_notes', 'note_id'),
+    // Only to stamp applied_at; the database refuses every other change.
+    update: viaJoin('patient_notes', 'note_id'),
   },
 
   // The four screens added on 2026-09-04 — annual health exams, eConsults,
