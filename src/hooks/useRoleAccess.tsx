@@ -87,6 +87,7 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "edi-export": ["manage_billing"],
   "payer-management": ["manage_billing"],
   "fee-schedules": ["manage_billing"],
+  "ohip-claims": ["manage_billing"],
   "eligibility-check": ["manage_billing"],
   superbills: ["manage_billing"],
   claims: ["manage_billing"],

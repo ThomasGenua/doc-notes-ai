@@ -98,6 +98,7 @@ const ReminderSettingsView = lazy(() => import("@/components/medical/ReminderSet
 const PatientInsuranceView = lazy(() => import("@/components/medical/PatientInsuranceView").then(m => ({ default: m.PatientInsuranceView })));
 const PayerManagementView = lazy(() => import("@/components/medical/PayerManagementView").then(m => ({ default: m.PayerManagementView })));
 const FeeScheduleView = lazy(() => import("@/components/medical/FeeScheduleView").then(m => ({ default: m.FeeScheduleView })));
+const OhipClaimsView = lazy(() => import("@/components/medical/OhipClaimsView").then(m => ({ default: m.OhipClaimsView })));
 const ClaimFormView = lazy(() => import("@/components/medical/ClaimFormView").then(m => ({ default: m.ClaimFormView })));
 const PaymentPostingView = lazy(() => import("@/components/medical/PaymentPostingView").then(m => ({ default: m.PaymentPostingView })));
 const EligibilityCheckView = lazy(() => import("@/components/medical/EligibilityCheckView").then(m => ({ default: m.EligibilityCheckView })));
@@ -889,6 +890,7 @@ export default function Index() {
           {currentView === "reminder-settings" && <ReminderSettingsView />}
           {currentView === "payer-management" && <PayerManagementView />}
           {currentView === "fee-schedules" && <FeeScheduleView />}
+          {currentView === "ohip-claims" && <OhipClaimsView />}
           {currentView === "claims-management" && <ClaimFormView patients={patients} />}
           {currentView === "payment-posting" && <PaymentPostingView />}
           {currentView === "eligibility-check" && <EligibilityCheckView patients={patients} />}

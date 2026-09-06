@@ -1205,6 +1205,14 @@ export function NoteDetailView({
           noteId={note.id}
           documentHash={note.contentHash}
           refreshKey={handoffRefreshKey}
+          exportNote={{
+            patientName: formData.patientName || note.patientName,
+            chiefComplaint: formData.chiefComplaint || note.chiefComplaint,
+            noteText: formData.notes || note.notes,
+            encounterDate: (note.createdAt instanceof Date ? note.createdAt : new Date(note.createdAt))
+              .toISOString()
+              .slice(0, 10),
+          }}
           addenda={noteAddenda}
         />
       )}

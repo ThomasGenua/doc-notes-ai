@@ -160,6 +160,12 @@ export const NON_PHI_BROWSER_KEYS: readonly string[] = [
   // Which note template and which languages the scribe is set to. A template
   // id and two language codes — no patient, and nothing said in the room.
   'scribe_preferences_v1',
+  // The clinician's own OHIP billing particulars: provider number, group,
+  // specialty, MOH office. Practice identity, not patient data — the same
+  // numbers printed on every claim envelope the clinic mails.
+  'gptdoc.ohipProviderParticulars',
+  // Which EMR the practice files notes into. A product name.
+  'gptdoc.emrExportProfile',
 ] as const;
 
 /**

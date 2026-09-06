@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { ArrowLeft, Save, Pill, AlertTriangle, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, Save, Pill, AlertTriangle, ShieldAlert, Send, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -17,6 +17,8 @@ import { PgxAlertPanel, type PgxCheckState } from './PgxAlertPanel';
 import type { SafetyFinding } from '@/utils/doseSafety';
 import type { PGxRule } from '@/utils/pgxRules';
 import { prescribingBlocker, type PrescribingBlocker } from '@/utils/prescribingGate';
+import { prescribeIt, PRESCRIBEIT_EXPLANATION } from '@/lib/prescribeit';
+import { FaxSendDialog } from './FaxSendDialog';
 
 interface PrescriptionFormViewProps {
   onBack: () => void;
@@ -84,6 +86,7 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
   // "never screened" are different facts and only one of them is reassuring.
   const [pgxUnavailable, setPgxUnavailable] = useState(false);
   const [pgxUnavailableAck, setPgxUnavailableAck] = useState(false);
+  const [faxRx, setFaxRx] = useState<{ subject: string; content: string; patientId: string | null } | null>(null);
   const selectedPatient = patients.find(p => p.id === formData.patientId) || null;
   const criticalFindings = safetyFindings.filter(f => f.severity === 'critical');
   const highPgxFlags = pgxFlags.filter(f => f.severity === 'high');
@@ -183,7 +186,7 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
     setSuggestions([]);
   };
 
-  const handleSave = async () => {
+  const handleSave = async (thenFax = false) => {
     if (!user) return;
     if (!formData.patientName.trim() || !formData.medicationName.trim() || !formData.dosage.trim() || !formData.frequency.trim()) {
       toast({
@@ -302,6 +305,28 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
     });
 
     toast({ title: 'Prescription Created', description: `${formData.medicationName} prescribed for ${formData.patientName}.` });
+    if (thenFax) {
+      setFaxRx({
+        subject: `Prescription: ${formData.patientName.trim()}`,
+        content: [
+          `PRESCRIPTION`,
+          ``,
+          `Patient: ${formData.patientName.trim()}`,
+          `Medication: ${formData.medicationName.trim()} ${formData.dosage.trim()}`,
+          `Frequency: ${formData.frequency.trim()}`,
+          formData.duration ? `Duration: ${formData.duration}` : null,
+          formData.quantity ? `Quantity: ${formData.quantity}` : null,
+          `Refills: ${formData.refills || '0'}`,
+          formData.instructions ? `Instructions: ${formData.instructions}` : null,
+          ``,
+          `Authorized electronically by the prescriber. Pharmacy to confirm by callback if required.`,
+        ]
+          .filter((line): line is string => line !== null)
+          .join('\n'),
+        patientId: formData.patientId || null,
+      });
+      return;
+    }
     onBack();
   };
 
@@ -315,10 +340,16 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
           </Button>
           <h1 className="text-xl font-semibold text-foreground">New Prescription</h1>
         </div>
-        <Button variant="medical" onClick={handleSave}>
-          <Save className="w-4 h-4" />
-          Create Prescription
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => void handleSave(true)}>
+            <Send className="w-4 h-4" />
+            Create &amp; Fax to Pharmacy
+          </Button>
+          <Button variant="medical" onClick={() => void handleSave()}>
+            <Save className="w-4 h-4" />
+            Create Prescription
+          </Button>
+        </div>
       </div>
 
       {/* Form */}
@@ -532,9 +563,41 @@ export function PrescriptionFormView({ onBack, patients }: PrescriptionFormViewP
               </ul>
             </div>
           )}
+
+          {/* How this reaches the pharmacy. PrescribeIT status is stated, not
+              mocked; the working paths are print and the clinic's fax line. */}
+          <div className="bg-card border border-border rounded-xl p-6 space-y-2">
+            <div className="flex items-center gap-3">
+              <Zap className="w-5 h-5 text-muted-foreground" />
+              <h2 className="font-medium text-foreground">Sending to the pharmacy</h2>
+            </div>
+            {prescribeIt.status === 'not_onboarded' && (
+              <p className="text-sm text-muted-foreground">{PRESCRIBEIT_EXPLANATION}</p>
+            )}
+            <p className="text-sm text-muted-foreground">
+              <span className="font-medium text-foreground">Available now:</span> Create &amp; Fax to
+              Pharmacy uses the clinic&apos;s configured fax provider and records the disclosure in
+              the audit trail before the document leaves.
+            </p>
+          </div>
         </div>
       </div>
 
+      {faxRx && (
+        <FaxSendDialog
+          open={true}
+          onOpenChange={(open) => {
+            if (!open) {
+              setFaxRx(null);
+              onBack();
+            }
+          }}
+          subject={faxRx.subject}
+          contentText={faxRx.content}
+          patientId={faxRx.patientId}
+          documentKind="prescription"
+        />
+      )}
     </div>
   );
 }

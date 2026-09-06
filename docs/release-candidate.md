@@ -2,6 +2,31 @@
 
 The product work for a **scribing-focused Ontario solo-clinician pilot** is in the repository. `main` is **not** pilot-ready until this sequence passes. Do not add further medical modules (intake, imaging, labs, billing, fax, telehealth, multi-provider) until it does.
 
+> **Scope exception — Ontario integrations (post-pilot roadmap, built early).**
+> Four Ontario-facing modules exist beyond the pilot scope, all gated out of the
+> pilot by `viewReadiness` (`unreviewed`) and honest about their own limits:
+>
+> - **OHIP claims → MC EDT file** (`ohip-claims` view, `server/src/billing/`):
+>   claims validated (health-number mod-10, fee-code shape), batch file
+>   generated deterministically with its SHA-256 on a ledger. Generating is
+>   not submitting — the clinician uploads through GO Secure and attests, the
+>   same two-step as the EMR handoff. **The v03 layout is not
+>   conformance-tested**; the first real batch must go through the MC EDT test
+>   environment.
+> - **EMR export profiles** (`src/lib/emrExportProfiles.ts`): per-EMR note
+>   formatting + filing steps for OSCAR Pro, PS Suite, Accuro, Med Access on
+>   the existing handoff ledger. Formatting, not an interface.
+> - **Outbound fax** (`server/src/fax/`): provider adapter (SRFax-shaped),
+>   fail-closed when unconfigured (jobs stay `queued`, route answers 503),
+>   PHI disclosure recorded before anything leaves. Needs a contracted,
+>   Canada-resident provider before real referrals.
+> - **OLIS/HRM parsing** (`src/utils/hl7Parser.ts`): multi-OBR ORU batches and
+>   MDM document messages parse and import; live OLIS/HRM delivery still
+>   requires provincial/OntarioMD enrolment. **PrescribeIT** is a stated
+>   status (`not_onboarded`), not a mock — interim path is print/fax.
+>
+> None of this loosens the sequence below; the pilot still ships scribing.
+
 ## Immediate (this change set)
 
 1. **Green CI**

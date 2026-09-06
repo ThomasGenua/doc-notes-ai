@@ -399,6 +399,7 @@ export type ViewType =
   | 'patient-insurance'
   | 'payer-management'
   | 'fee-schedules'
+  | 'ohip-claims'
   | 'claims-management'
   | 'payment-posting'
   | 'eligibility-check'

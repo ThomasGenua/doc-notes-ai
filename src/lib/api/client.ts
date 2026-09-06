@@ -545,6 +545,17 @@ export async function recordTelehealthDisclosure(
   }
 }
 
+/**
+ * Authenticated POST to one of the server's non-PostgREST routes (billing,
+ * fax). Same session, refresh-and-replay and error shape as every table
+ * query, so callers keep the `{ data, error }` habit instead of growing a
+ * private fetch with its own auth handling — the drift streamAi's comment
+ * above documents the cost of.
+ */
+export function apiPost<T>(path: string, body: unknown): Promise<Result<T>> {
+  return request<T>(path, { method: 'POST', body: JSON.stringify(body) });
+}
+
 // --- query builder -----------------------------------------------------------
 
 type Row = Record<string, any>;

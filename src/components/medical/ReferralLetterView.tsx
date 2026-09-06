@@ -5,13 +5,14 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { FileSignature, Download, Loader2, Sparkles } from "lucide-react";
+import { FileSignature, Download, Loader2, Sparkles, Send } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Patient } from "@/types/medical";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { formatDocumentCalendarDate } from "@/lib/clinicTime";
+import { FaxSendDialog } from "./FaxSendDialog";
 
 const SPECIALTIES = [
   "Cardiology",
@@ -50,6 +51,7 @@ export function ReferralLetterView() {
   });
 
   const [generatedLetter, setGeneratedLetter] = useState("");
+  const [faxOpen, setFaxOpen] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -339,10 +341,16 @@ ${profile.specialty || ''}
                 Letter Preview
               </CardTitle>
               {generatedLetter && (
-                <Button variant="outline" size="sm" onClick={downloadLetter}>
-                  <Download className="w-4 h-4 mr-2" />
-                  Download
-                </Button>
+                <div className="flex gap-2">
+                  <Button variant="outline" size="sm" onClick={downloadLetter}>
+                    <Download className="w-4 h-4 mr-2" />
+                    Download
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => setFaxOpen(true)}>
+                    <Send className="w-4 h-4 mr-2" />
+                    Fax
+                  </Button>
+                </div>
               )}
             </CardHeader>
             <CardContent className="flex-1 overflow-y-auto">
@@ -361,6 +369,15 @@ ${profile.specialty || ''}
           </Card>
         </div>
       </div>
+
+      <FaxSendDialog
+        open={faxOpen}
+        onOpenChange={setFaxOpen}
+        subject={`Referral: ${formData.patientName} → ${formData.referToSpecialty}`}
+        contentText={generatedLetter}
+        patientId={formData.patientId || null}
+        documentKind="referral"
+      />
     </div>
   );
 }

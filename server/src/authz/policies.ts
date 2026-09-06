@@ -154,6 +154,32 @@ const POLICIES: Record<string, TablePolicy> = {
     insert: ownedByPhysician,
     update: ownedByPhysician,
   },
+  // OHIP claims and their MC EDT batch ledger. Delete only while draft: once
+  // a claim has been named by a generated file it is a ledger entry, and the
+  // SQL policy enforces the same line. Row scope only here — WHICH updates a
+  // row may take (status transitions, frozen content after batching) is the
+  // ohip_claims_guard_transition trigger, the same layer that guards signed
+  // notes, because /data PATCH reaches the table without the /billing routes.
+  ohip_claims: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    delete: (alias, actor, p) =>
+      `(${ownedByPhysician(alias, actor, p)} AND ${alias}.status = 'draft')`,
+  },
+  ohip_claim_batches: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+  },
+  // Outbound fax ledger. Rows are created and driven by the /fax routes, but
+  // they belong to the physician who sent them; no delete, because "we faxed
+  // it" is exactly the claim this table exists to prove or refute.
+  fax_jobs: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+  },
   prescriptions: {
     select: or(ownedByPhysician, isOwnPortalRecord),
     insert: ownedByPhysician,
