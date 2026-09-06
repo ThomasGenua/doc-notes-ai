@@ -3,7 +3,7 @@ import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, P
 import { SoapDiffDialog } from "./SoapDiffDialog";
 import { NoteRefineDialog } from "./NoteRefineDialog";
 import { DictationSupplementDialog } from "./DictationSupplementDialog";
-import { composeSources, type NoteSupplement } from "@/lib/noteSupplement";
+import { type NoteSupplement } from "@/lib/noteSupplement";
 import { TranscriptTurns } from "./TranscriptTurns";
 import { extractSoapNote, formatDuration, normalizeTurns, turnsToPrompt } from "@/lib/scribe";
 import type { TranscriptTurn } from "@/types/medical";
@@ -207,6 +207,8 @@ export function NoteDetailView({
   const [showRejectDialog, setShowRejectDialog] = useState(false);
   const [rejectDraft, setRejectDraft] = useState("");
   const [previousSoap, setPreviousSoap] = useState<string | null>(null);
+  /** The note field, so a finding can put the cursor on the line it is about. */
+  const notesRef = useRef<HTMLTextAreaElement | null>(null);
   const [showDiffDialog, setShowDiffDialog] = useState(false);
   const [showRefineDialog, setShowRefineDialog] = useState(false);
   const [showDictationDialog, setShowDictationDialog] = useState(false);
@@ -791,6 +793,27 @@ export function NoteDetailView({
       setRegenerating(false);
     }
   };
+
+  /**
+   * Puts the cursor on the passage a finding is about.
+   *
+   * Selecting the range rather than scrolling to it: a highlight the browser
+   * paints is one the clinician can immediately type over, which is the next
+   * thing they want to do. The offsets come from the stored note text, so they
+   * are only ever handed over when the passage was located exactly once — the
+   * panel does not offer this otherwise.
+   */
+  const revealInNote = useCallback((range: { start: number; end: number }) => {
+    const field = notesRef.current;
+    if (!field) return;
+    field.focus();
+    field.setSelectionRange(range.start, range.end);
+    // Approximate, and deliberately so. A textarea gives no way to ask where a
+    // character is, so this scrolls proportionally rather than pretending to
+    // know; the selection is what actually marks the passage.
+    const ratio = field.value.length > 0 ? range.start / field.value.length : 0;
+    field.scrollTop = Math.max(0, ratio * field.scrollHeight - field.clientHeight / 2);
+  }, []);
 
   const handleRevertSoap = () => {
     if (previousSoap === null) return;
@@ -1718,6 +1741,7 @@ export function NoteDetailView({
               <Label htmlFor="notes">Notes</Label>
               <Textarea
                 id="notes"
+                ref={notesRef}
                 value={formData.notes}
                 onChange={(e) =>
                   setFormData({ ...formData, notes: e.target.value })
@@ -1838,21 +1862,37 @@ export function NoteDetailView({
               would report the clinician's own words as unsupported. */}
           {formData.transcript.trim() && formData.notes.trim() && (
             <NoteGroundingPanel
-              // Accepted findings are sources too. Without them, everything the
-              // clinician dictated after the visit is reported as unsupported —
-              // the check would flag the note for containing exactly what they
-              // added on purpose. composeSources labels each one as a later
-              // addition, so it is never read as something said in the room.
-              transcript={composeSources(
-                turns.length ? turnsToPrompt(turns) : formData.transcript,
-                supplements,
-              )}
+              /* The stored transcript and the accepted additions are handed
+                 over SEPARATELY. The panel still composes them for the model —
+                 without the additions everything dictated after the visit is
+                 reported as unsupported — but it also needs them apart, or a
+                 fact the clinician dictated an hour later is attributed to
+                 something the patient said in the room. */
+              transcript={turns.length ? turnsToPrompt(turns) : formData.transcript}
+              supplements={supplements}
               note={formData.notes}
               chartContext={formatChartContext({
                 allergies: patientData.allergies,
                 medications: patientData.medications,
               })}
               patientId={notePatientId}
+              /* Binds the result to this note. Two visits by the same patient
+                 on the same day are two encounters, and a result from one must
+                 never survive into the other. */
+              encounterId={note?.id ?? null}
+              encounterAt={note?.createdAt ?? null}
+              clinicianName={user?.user_metadata?.full_name ?? null}
+              /* The note's OWN headings, for the same reason CriticalFactsTray
+                 uses them: a correction has to target a heading this note has. */
+              headings={note?.sections?.map((s) => s.heading) ?? []}
+              noteLanguage={note?.noteLanguage ?? null}
+              readOnly={isLocked}
+              onApplyNote={
+                isLocked
+                  ? undefined
+                  : (next) => setFormData((prev) => ({ ...prev, notes: next }))
+              }
+              onRevealInNote={revealInNote}
             />
           )}
 
