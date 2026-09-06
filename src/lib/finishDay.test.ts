@@ -286,6 +286,14 @@ describe('recordings', () => {
     expect(recordingStage(r, NOW)).toBe('recording-empty');
   });
 
+  it('does not call a just-started recording empty', () => {
+    // The recorder flushes every 30 seconds, so a recording that began moments
+    // ago has no segment yet. Reporting it as "captured nothing" would put a
+    // live encounter on the screen as an abandoned one.
+    const r = recording({ segment_count: 0, updated_at: minutesAgo(1) });
+    expect(recordingStage(r, NOW)).toBe('recording-active');
+  });
+
   it('reports audio past the recovery window as no longer available', () => {
     const r = recording({ updated_at: hoursAgo(RECOVERY_WINDOW_HOURS + 1) });
     expect(recordingStage(r, NOW)).toBe('recording-expired');

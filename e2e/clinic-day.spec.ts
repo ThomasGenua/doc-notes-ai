@@ -123,8 +123,13 @@ test.describe('daily schedule', () => {
     ).toBeVisible({ timeout: 15_000 });
 
     await page.getByRole('button', { name: 'End of Day' }).first().click();
-    await expect(page.getByRole('heading', { name: 'End of day' })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole('heading', { name: 'No note yet' })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('heading', { name: 'Finish my day', level: 1 })).toBeVisible({
+      timeout: 15_000,
+    });
+    // The stage is on the row now rather than in a heading of its own: the
+    // screen groups by when the work is from, not by what is missing, so a
+    // single encounter carries its own stage. Asserted on the row below.
+    await expect(page.getByRole('heading', { name: /^Today/ })).toBeVisible({ timeout: 15_000 });
 
     // The row itself, addressed by its accessible name, which carries the
     // patient AND the stage's action. `getByText(displayName).first()` matches
@@ -132,7 +137,7 @@ test.describe('daily schedule', () => {
     // so it asserted the toast was visible and clicked it, which does nothing.
     // A locator that can be satisfied by the wrong element is not evidence.
     const queueRow = page.getByRole('button', {
-      name: new RegExp(`${displayName}.*Start the note`),
+      name: new RegExp(`${displayName}.*No note yet. Start the note`),
     });
     await expect(queueRow).toBeVisible({ timeout: 15_000 });
 
