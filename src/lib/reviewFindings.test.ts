@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildFindings,
-  changedHeadings,
   clearMark,
   insertIntoSection,
   locateInNote,
@@ -234,44 +233,10 @@ describe('review marks', () => {
   });
 });
 
-describe('changedHeadings', () => {
-  it('names only the section that moved', () => {
-    const after = NOTE.replace('Review in one week.', 'Review in two weeks.');
-    expect(changedHeadings(NOTE, after, HEADINGS)).toEqual(['Plan']);
-  });
-
-  it('reports a stray edit outside the section that was asked for', () => {
-    const after = NOTE.replace('Review in one week.', 'Review in two weeks.').replace(
-      'No fever.',
-      'No fever or chills.',
-    );
-    expect(changedHeadings(NOTE, after, HEADINGS)).toEqual(['Subjective', 'Plan']);
-  });
-
-  it('does not report a re-wrapped paragraph as a change', () => {
-    const after = NOTE.replace(
-      'Ibuprofen 400 mg three times daily. Review in one week.',
-      'Ibuprofen 400 mg three times daily.\nReview in one week.',
-    );
-    expect(changedHeadings(NOTE, after, HEADINGS)).toEqual([]);
-  });
-
-  it('says nothing when neither side has the headings at all', () => {
-    expect(changedHeadings('free prose', 'other free prose', HEADINGS)).toEqual([]);
-  });
-
-  it('recognises a decorated heading', () => {
-    const decorated = NOTE.replace('Plan', '**Plan:**');
-    const after = decorated.replace('Review in one week.', 'Review in two weeks.');
-    expect(changedHeadings(decorated, after, HEADINGS)).toEqual(['Plan']);
-  });
-});
-
 describe('insertIntoSection', () => {
   it('adds the line to the chosen section and touches nothing else', () => {
     const after = insertIntoSection(NOTE, 'Subjective', 'Allergic to penicillin.', HEADINGS);
 
-    expect(changedHeadings(NOTE, after, HEADINGS)).toEqual(['Subjective']);
     expect(after).toContain('No fever.\nAllergic to penicillin.');
     // Every other section byte-for-byte.
     expect(after.slice(after.indexOf('Objective'))).toBe(NOTE.slice(NOTE.indexOf('Objective')));

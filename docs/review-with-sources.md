@@ -245,6 +245,6 @@ before. Needs `AI_GATEWAY_API_KEY`; the scorer itself is covered by
 - **The eval is seven cases.** A smoke test for the failure modes this feature
   has, not a measurement of clinical accuracy, and its scoring is substring
   matching so it under-credits a model that restates a finding well.
-- **`changedHeadings` duplicates PR #82's `changedSections`.** Deliberate and
-  temporary, so neither branch has to land before the other. Whichever merges
-  second should delete its copy and import the survivor.
+- ~~**`changedHeadings` duplicates PR #82's `changedSections`.**~~ Resolved when
+  #82 landed: the copy in `reviewFindings.ts` is gone and the correction dialog
+  imports `changedSections`/`straySections` from `src/lib/noteRefineScope.ts`.
