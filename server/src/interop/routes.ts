@@ -1,8 +1,17 @@
 import type { Express, NextFunction, Request, Response } from 'express';
+import { timingSafeEqual } from 'node:crypto';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor, withoutActor, type Actor } from '../db.js';
 import { config } from '../config.js';
 import { buildMsaAck, buildOrm, parseHL7 } from './hl7.js';
+
+/** Same pattern as cron/routes.ts's requireCronSecret: constant-time, length-checked first. */
+function secretMatches(provided: string, expected: string): boolean {
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
 
 /**
  * Real lab transport. Referral "sent" is still a human status; lab orders
@@ -14,7 +23,7 @@ function labKeyActor(req: Request): Actor | null {
   const key = config.LAB_INTERFACE_KEY;
   if (!key) return null;
   const provided = req.headers['x-lab-interface-key'];
-  if (provided !== key) return null;
+  if (typeof provided !== 'string' || !secretMatches(provided, key)) return null;
   const physicianId = String(req.headers['x-physician-id'] ?? '');
   if (!/^[0-9a-f-]{36}$/i.test(physicianId)) return null;
   return { userId: physicianId, email: 'lab-interface@local' };
