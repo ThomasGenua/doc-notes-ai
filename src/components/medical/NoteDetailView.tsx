@@ -1238,7 +1238,7 @@ export function NoteDetailView({
 
           <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-2 text-sm rounded-md border border-border bg-muted/40 p-3">
             <dt className="text-muted-foreground">Patient</dt>
-            <dd className="font-medium">{formData.patientName || "Not named"}</dd>
+            <dd className="font-medium">{chartPatientName || "Not named"}</dd>
 
             <dt className="text-muted-foreground">Date of birth</dt>
             <dd className="font-medium">
