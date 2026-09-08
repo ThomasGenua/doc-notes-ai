@@ -13,8 +13,12 @@ import {
   generateRefreshToken,
   hashRefreshToken,
   issueAccessToken,
+  issuePending2FAToken,
   refreshTokenExpiry,
+  verifyPending2FAToken,
 } from './tokens.js';
+import { decryptSecret } from './secretBox.js';
+import { normalizeBackupCode, verify as verifyTotp } from './totp.js';
 
 export class AuthError extends Error {
   constructor(
@@ -53,6 +57,13 @@ const INVALID_REFRESH = () =>
 // refused until the failures age out.
 const LOCKOUT_THRESHOLD = 5;
 const LOCKOUT_WINDOW_MINUTES = 15;
+
+// A TOTP code is six digits: one million possibilities, valid across a
+// generous three-step window (totp.ts). That is far more guessable per
+// attempt than a password, so it gets a tighter lockout than
+// LOCKOUT_THRESHOLD despite reusing the same table and window shape.
+const TWO_FACTOR_LOCKOUT_THRESHOLD = 5;
+const TWO_FACTOR_LOCKOUT_WINDOW_MINUTES = 15;
 const TOO_MANY_ATTEMPTS = (retryAfterSeconds: number) =>
   new AuthError(
     `Too many failed sign-in attempts. Wait ${LOCKOUT_WINDOW_MINUTES} minutes and try again, or reset your password.`,
@@ -89,6 +100,15 @@ export interface SessionResult {
   user: { id: string; email: string; userMetadata: Record<string, unknown> };
 }
 
+/**
+ * What a password check produces. Not always a session: an account with 2FA
+ * enabled gets a pending token instead, good for nothing but the one call to
+ * completeTwoFactorLogin() that can turn it into a real one.
+ */
+export type LoginOutcome =
+  | { requiresTwoFactor: true; pendingToken: string }
+  | { requiresTwoFactor: false; session: SessionResult };
+
 interface UserRow {
   id: string;
   email: string;
@@ -104,7 +124,7 @@ export async function login(
   email: string,
   password: string,
   ctx: RequestContext,
-): Promise<SessionResult> {
+): Promise<LoginOutcome> {
   // Returns a result rather than throwing inside the transaction on purpose:
   // withoutActor() rolls back the WHOLE transaction on a thrown error, which
   // would silently discard the recordAttempt() call made just beforehand —
@@ -112,7 +132,7 @@ export async function login(
   // by the very rejection it was meant to record. Reproduced live: a wrong
   // password produced no row in login_attempts at all. Returning here instead
   // lets the transaction commit normally; the throw happens after, outside it.
-  const outcome = await withoutActor<Outcome<SessionResult>>(async (tx) => {
+  const outcome = await withoutActor<Outcome<LoginOutcome>>(async (tx) => {
     // Lockout check runs first, keyed on the presented email regardless of
     // whether an account exists — an unknown email that is being hammered
     // records 'no_such_user' failures and locks identically, so the lockout
@@ -181,19 +201,141 @@ export async function login(
     await tx.query(`UPDATE public.users SET last_sign_in_at = now() WHERE id = $1`, [user.id]);
     await recordAttempt(tx, email, user.id, true, null, ctx);
 
+    // The password was right. Whether that is enough to finish signing in
+    // depends on whether this account turned on a second factor.
+    const { rows: profileRows } = await tx.query<{ two_factor_enabled: boolean | null }>(
+      `SELECT two_factor_enabled FROM public.profiles WHERE user_id = $1`,
+      [user.id],
+    );
+    if (profileRows[0]?.two_factor_enabled) {
+      const pendingToken = await issuePending2FAToken({ userId: user.id, email: user.email });
+      return { ok: true, value: { requiresTwoFactor: true, pendingToken } };
+    }
+
     const actor: Actor = { userId: user.id, email: user.email };
     return {
       ok: true,
       value: {
-        accessToken: await issueAccessToken(actor),
-        refreshToken: await mintRefreshToken(tx, user.id, randomUUID(), ctx),
-        user: { id: user.id, email: user.email, userMetadata: user.user_metadata },
+        requiresTwoFactor: false,
+        session: {
+          accessToken: await issueAccessToken(actor),
+          refreshToken: await mintRefreshToken(tx, user.id, randomUUID(), ctx),
+          user: { id: user.id, email: user.email, userMetadata: user.user_metadata },
+        },
       },
     };
   });
 
   if (!outcome.ok) throw outcome.error;
   return outcome.value;
+}
+
+/**
+ * The second half of a 2FA login: exchanges a pending token plus a TOTP or
+ * backup code for the session login() withheld.
+ *
+ * Runs exactly like login()'s tail once the code checks out — same token
+ * issuance, same refresh-token family creation — because from this point it
+ * IS the same event; the password check and the code check are two halves of
+ * one sign-in.
+ *
+ * Failures are counted separately from password failures (countRecentFailures
+ * only counts 'bad_password' and 'no_such_user'), because a wrong TOTP code
+ * says nothing about whether the password was guessed, and locking out a
+ * six-digit code needs a much tighter threshold than locking out a password —
+ * there are only one million of them.
+ */
+export async function completeTwoFactorLogin(
+  pendingToken: string,
+  code: string,
+  ctx: RequestContext,
+): Promise<SessionResult> {
+  let userId: string;
+  let email: string;
+  try {
+    ({ userId, email } = await verifyPending2FAToken(pendingToken));
+  } catch {
+    throw new AuthError('This sign-in has expired. Sign in again.', 401, 'invalid_pending_token');
+  }
+
+  const outcome = await withoutActor<Outcome<SessionResult>>(async (tx) => {
+    if ((await countRecentTwoFactorFailures(tx, userId)) >= TWO_FACTOR_LOCKOUT_THRESHOLD) {
+      return {
+        ok: false,
+        error: new AuthError(
+          `Too many incorrect codes. Wait ${TWO_FACTOR_LOCKOUT_WINDOW_MINUTES} minutes and sign in again.`,
+          429,
+          'too_many_attempts',
+          await retryAfterForTwoFactor(tx, userId),
+        ),
+      };
+    }
+
+    const { rows } = await tx.query<{
+      user_metadata: Record<string, unknown>;
+      two_factor_enabled: boolean | null;
+      two_factor_secret: string | null;
+      backup_codes: string[] | null;
+    }>(
+      `SELECT u.user_metadata, p.two_factor_enabled, p.two_factor_secret, p.backup_codes
+         FROM public.users u
+         JOIN public.profiles p ON p.user_id = u.id
+        WHERE u.id = $1`,
+      [userId],
+    );
+    const row = rows[0];
+    // Disabled between the password check and this call is not a failed
+    // code — nothing to verify against means nothing to guess.
+    if (!row?.two_factor_enabled || !row.two_factor_secret) {
+      return { ok: false, error: new AuthError('Invalid or expired code', 401, 'invalid_2fa_code') };
+    }
+
+    const secret = decryptSecret(row.two_factor_secret);
+    if (verifyTotp(secret, code)) {
+      return {
+        ok: true,
+        value: await issueSession(tx, userId, email, row.user_metadata, ctx),
+      };
+    }
+
+    const backupCodes = row.backup_codes ?? [];
+    const normalized = normalizeBackupCode(code);
+    const index = backupCodes.indexOf(normalized);
+    if (index !== -1) {
+      const remaining = [...backupCodes];
+      remaining.splice(index, 1);
+      await tx.query(`UPDATE public.profiles SET backup_codes = $1 WHERE user_id = $2`, [
+        remaining,
+        userId,
+      ]);
+      return {
+        ok: true,
+        value: await issueSession(tx, userId, email, row.user_metadata, ctx),
+      };
+    }
+
+    await recordAttempt(tx, email, userId, false, 'bad_2fa_code', ctx);
+    return { ok: false, error: new AuthError('Invalid or expired code', 401, 'invalid_2fa_code') };
+  });
+
+  if (!outcome.ok) throw outcome.error;
+  return outcome.value;
+}
+
+async function issueSession(
+  tx: Executor,
+  userId: string,
+  email: string,
+  userMetadata: Record<string, unknown>,
+  ctx: RequestContext,
+): Promise<SessionResult> {
+  await recordAttempt(tx, email, userId, true, null, ctx);
+  const actor: Actor = { userId, email };
+  return {
+    accessToken: await issueAccessToken(actor),
+    refreshToken: await mintRefreshToken(tx, userId, randomUUID(), ctx),
+    user: { id: userId, email, userMetadata },
+  };
 }
 
 interface RefreshRow {
@@ -475,6 +617,43 @@ async function retryAfterFor(
   if (!oldest) return LOCKOUT_WINDOW_MINUTES * 60;
 
   const freesUpAt = oldest.getTime() + LOCKOUT_WINDOW_MINUTES * 60_000;
+  return Math.max(1, Math.ceil((freesUpAt - Date.now()) / 1000));
+}
+
+/** Same shape as countRecentFailures, scoped by user id instead of email — by
+ * this point the account is known, not merely claimed. */
+async function countRecentTwoFactorFailures(
+  tx: Pick<PoolClient, 'query'>,
+  userId: string,
+): Promise<number> {
+  const { rows } = await tx.query<{ n: string }>(
+    `SELECT count(*)::text AS n
+       FROM public.login_attempts
+      WHERE user_id = $1
+        AND succeeded = false
+        AND failure_reason = 'bad_2fa_code'
+        AND created_at > now() - make_interval(mins => $2::int)`,
+    [userId, String(TWO_FACTOR_LOCKOUT_WINDOW_MINUTES)],
+  );
+  return Number(rows[0]?.n ?? 0);
+}
+
+async function retryAfterForTwoFactor(
+  tx: Pick<PoolClient, 'query'>,
+  userId: string,
+): Promise<number> {
+  const { rows } = await tx.query<{ oldest: Date | null }>(
+    `SELECT min(created_at) AS oldest
+       FROM public.login_attempts
+      WHERE user_id = $1
+        AND succeeded = false
+        AND failure_reason = 'bad_2fa_code'
+        AND created_at > now() - make_interval(mins => $2::int)`,
+    [userId, String(TWO_FACTOR_LOCKOUT_WINDOW_MINUTES)],
+  );
+  const oldest = rows[0]?.oldest;
+  if (!oldest) return TWO_FACTOR_LOCKOUT_WINDOW_MINUTES * 60;
+  const freesUpAt = oldest.getTime() + TWO_FACTOR_LOCKOUT_WINDOW_MINUTES * 60_000;
   return Math.max(1, Math.ceil((freesUpAt - Date.now()) / 1000));
 }
 

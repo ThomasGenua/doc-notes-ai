@@ -68,10 +68,17 @@ describe('sign-in limits', { skip: !HAS_DB }, () => {
     // logins trips it against itself — which is the same "the harness is denser
     // than a clinic" problem issue #36 is about, arriving from the other side.
     // Clearing the address is what makes each test start from a known state.
+    //
+    // Excludes 'bad_2fa_code' rows: two-factor-login.test.ts runs concurrently
+    // against the same database and produces those on purpose, and neither
+    // countRecentFailures nor countRecentIpFailures ever count that reason —
+    // so leaving its rows alone costs this suite nothing, and deleting them
+    // intermittently wiped its in-progress lockout count instead.
     await db.withoutActor(async (tx) => {
       await tx.query(
         `DELETE FROM public.login_attempts
-          WHERE created_at > now() - interval '1 hour'`,
+          WHERE created_at > now() - interval '1 hour'
+            AND failure_reason IS DISTINCT FROM 'bad_2fa_code'`,
       );
     });
   });
