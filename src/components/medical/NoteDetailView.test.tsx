@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render as renderRaw, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
+import { render as renderRaw, screen, waitFor, cleanup, fireEvent, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { DemoModeProvider } from '@/hooks/useDemoMode';
 import type { PatientNote } from '@/types/medical';
@@ -357,6 +357,24 @@ describe('a note belongs to a chart', () => {
     );
     expect(screen.getAllByText('A Patient').length).toBeGreaterThan(0);
     expect(screen.queryByText('Ada Okoye')).toBeNull();
+  });
+
+  it('reads back the chart\'s name in the sign dialog, not stale form text', () => {
+    // `baseNote.patientName` is \'A Patient\' — text stored on the note itself
+    // — while the chart it is linked to (pat-1) is Ada Okoye. The main screen
+    // already shows the chart's name (see \'names an editable note from its
+    // chart\' above); the sign dialog has to agree, because a clinician who
+    // reads a name here and signs is attesting to whoever the record actually
+    // names. It used to read `formData.patientName`, which is seeded once from
+    // the note and never re-synced to the chart, so a legacy note freshly
+    // linked to the right chart could still read back the wrong one.
+    render(
+      <NoteDetailView note={baseNote} onBack={noop} onSave={noop} patients={PATIENTS} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^sign and lock$/i }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Ada Okoye')).toBeTruthy();
+    expect(within(dialog).queryByText('A Patient')).toBeNull();
   });
 
   it('asks a legacy note with no chart to be linked to one', () => {
