@@ -22,6 +22,8 @@
     "eval:forms": "tsx --env-file-if-exists=.env scripts/eval-form-drafting.ts",
     "_comment_eval_review": "Measures the grounding audit as the review screen consumes it: is each quote verbatim, is it in the source it is attributed to, and does it point at one place? The unit tests prove the locator finds what is there; only this says how often there is something to find.",
     "eval:review": "tsx --env-file-if-exists=.env scripts/eval-note-review.ts",
+    "_comment_eval_follow_up": "Measures how a documented plan is CLASSIFIED. The unit tests prove a considered action is never pre-selected; only this says whether the model calls a weighed referral a consideration in the first place, and whether it ever invents an action the note does not contain.",
+    "eval:follow-up": "tsx --env-file-if-exists=.env scripts/eval-follow-up-actions.ts",
     "check:schema": "tsx --env-file-if-exists=.env scripts/check-schema.ts",
     "generate:types": "tsx --env-file-if-exists=.env scripts/generate-types.ts",
     "check:types": "tsx --env-file-if-exists=.env scripts/generate-types.ts --check",
