@@ -22,7 +22,7 @@ import { api } from './client';
 const BUCKET = 'patient-documents';
 
 function stubFetch(responder: (url: string) => Response) {
-  const spy = vi.fn(async (input: RequestInfo | URL) => responder(String(input)));
+  const spy = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => responder(String(input)));
   vi.stubGlobal('fetch', spy);
   return spy;
 }
