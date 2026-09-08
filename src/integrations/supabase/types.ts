@@ -5828,10 +5828,17 @@ export type Database = {
           description: string | null
           due_date: string | null
           id: string
+          origin: string
           patient_id: string | null
           patient_name: string | null
           physician_id: string
           priority: string
+          proposal_fingerprint: string | null
+          source_appointment_id: string | null
+          source_note_id: string | null
+          source_note_version: number | null
+          source_quote: string | null
+          source_reconciled_at: string | null
           status: string
           task_type: string
           title: string
@@ -5843,10 +5850,17 @@ export type Database = {
           description?: string | null
           due_date?: string | null
           id?: string
+          origin?: string
           patient_id?: string | null
           patient_name?: string | null
           physician_id: string
           priority?: string
+          proposal_fingerprint?: string | null
+          source_appointment_id?: string | null
+          source_note_id?: string | null
+          source_note_version?: number | null
+          source_quote?: string | null
+          source_reconciled_at?: string | null
           status?: string
           task_type?: string
           title: string
@@ -5858,10 +5872,17 @@ export type Database = {
           description?: string | null
           due_date?: string | null
           id?: string
+          origin?: string
           patient_id?: string | null
           patient_name?: string | null
           physician_id?: string
           priority?: string
+          proposal_fingerprint?: string | null
+          source_appointment_id?: string | null
+          source_note_id?: string | null
+          source_note_version?: number | null
+          source_quote?: string | null
+          source_reconciled_at?: string | null
           status?: string
           task_type?: string
           title?: string
@@ -5873,6 +5894,20 @@ export type Database = {
             columns: ["patient_id"]
             isOneToOne: false
             referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tasks_source_appointment_id_fkey"
+            columns: ["source_appointment_id"]
+            isOneToOne: false
+            referencedRelation: "appointments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tasks_source_note_id_fkey"
+            columns: ["source_note_id"]
+            isOneToOne: false
+            referencedRelation: "patient_notes"
             referencedColumns: ["id"]
           },
         ]
