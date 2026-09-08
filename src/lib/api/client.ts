@@ -1080,11 +1080,35 @@ export const api = {
          * PatientPhotoUpload.tsx is the worked example.
          */
 
+        /**
+         * Reports failure instead of always claiming success.
+         *
+         * This used to discard each request's Result and return
+         * `{ error: null }` unconditionally, which silently defeated every
+         * caller that reasons about a failed delete — and all of them do,
+         * because an undeleted object here is consultation audio left in
+         * storage. closeRecording() leaves the encounter_recordings row open
+         * so the abandoned-audio purge can collect the segments on a later
+         * pass; swallowing the error let it mark the row claimed and clear
+         * segment_keys, after which nothing knew the objects existed.
+         * handleReleaseEncounter() refuses to point the session at another
+         * chart while the previous patient's audio is still stored, and that
+         * refusal could never fire.
+         *
+         * Every key is attempted even after one fails, so a single bad key
+         * does not strand the rest: S3 deletes are idempotent, so the retry
+         * path costs nothing, and deleting what can be deleted is the point.
+         * The first error is what comes back.
+         */
         async remove(keys: string[]) {
+          let failure: ApiError | null = null;
           for (const key of keys) {
-            await request(`/storage/object?key=${encodeURIComponent(key)}`, { method: 'DELETE' });
+            const result = await request(`/storage/object?key=${encodeURIComponent(key)}`, {
+              method: 'DELETE',
+            });
+            if (result.error && !failure) failure = result.error;
           }
-          return { data: null, error: null };
+          return { data: null, error: failure };
         },
       };
     },

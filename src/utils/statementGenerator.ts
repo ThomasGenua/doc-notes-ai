@@ -1,4 +1,5 @@
 // Patient Billing Statement Generator
+import { escapeHtml } from "@/lib/htmlEscape";
 
 export interface StatementLine {
   serviceDate: string;
@@ -73,7 +74,7 @@ export function generateStatementHTML(statement: PatementStatement): string {
 <html>
 <head>
   <meta charset="UTF-8">
-  <title>Patient Statement - ${statement.patient.name}</title>
+  <title>Patient Statement - ${escapeHtml(statement.patient.name)}</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { font-family: Arial, sans-serif; font-size: 12px; line-height: 1.4; color: #333; }
@@ -130,11 +131,11 @@ export function generateStatementHTML(statement: PatementStatement): string {
   <div class="container">
     <div class="header">
       <div class="practice-info">
-        <div class="practice-name">${statement.practice.name}</div>
-        <div>${statement.practice.address}</div>
-        <div>Phone: ${statement.practice.phone}</div>
-        ${statement.practice.taxId ? `<div>Tax ID: ${statement.practice.taxId}</div>` : ''}
-        ${statement.practice.npi ? `<div>NPI: ${statement.practice.npi}</div>` : ''}
+        <div class="practice-name">${escapeHtml(statement.practice.name)}</div>
+        <div>${escapeHtml(statement.practice.address)}</div>
+        <div>Phone: ${escapeHtml(statement.practice.phone)}</div>
+        ${statement.practice.taxId ? `<div>Tax ID: ${escapeHtml(statement.practice.taxId)}</div>` : ''}
+        ${statement.practice.npi ? `<div>NPI: ${escapeHtml(statement.practice.npi)}</div>` : ''}
       </div>
       <div class="statement-info">
         <div class="statement-title">PATIENT STATEMENT</div>
@@ -147,13 +148,13 @@ export function generateStatementHTML(statement: PatementStatement): string {
     <div class="billing-section">
       <div class="billing-box">
         <h3>Bill To</h3>
-        <p><strong>${statement.patient.name}</strong></p>
-        ${statement.patient.address ? `<p>${statement.patient.address}</p>` : ''}
-        ${statement.patient.phone ? `<p>Phone: ${statement.patient.phone}</p>` : ''}
+        <p><strong>${escapeHtml(statement.patient.name)}</strong></p>
+        ${statement.patient.address ? `<p>${escapeHtml(statement.patient.address)}</p>` : ''}
+        ${statement.patient.phone ? `<p>Phone: ${escapeHtml(statement.patient.phone)}</p>` : ''}
       </div>
       <div class="billing-box">
         <h3>Account Information</h3>
-        <p><strong>Account #:</strong> ${statement.patient.accountNumber}</p>
+        <p><strong>Account #:</strong> ${escapeHtml(statement.patient.accountNumber)}</p>
         <p><strong>Previous Balance:</strong> ${formatCurrency(statement.previousBalance)}</p>
         <p><strong>Payments Received:</strong> ${formatCurrency(statement.paymentsReceived)}</p>
       </div>
@@ -195,8 +196,8 @@ export function generateStatementHTML(statement: PatementStatement): string {
         ${statement.lines.map(line => `
           <tr>
             <td>${line.serviceDate}</td>
-            <td>${line.description}</td>
-            <td>${line.cptCode || '-'}</td>
+            <td>${escapeHtml(line.description)}</td>
+            <td>${escapeHtml(line.cptCode || '-')}</td>
             <td class="amount">${formatCurrency(line.chargedAmount)}</td>
             <td class="amount">${formatCurrency(line.insurancePaid)}</td>
             <td class="amount">${formatCurrency(line.adjustments)}</td>
@@ -224,17 +225,17 @@ export function generateStatementHTML(statement: PatementStatement): string {
           <li>Call our billing department to pay by phone</li>
           <li>Pay in person at your next visit</li>
         </ul>
-        ${statement.paymentInstructions ? `<p style="margin-top: 15px;">${statement.paymentInstructions}</p>` : ''}
+        ${statement.paymentInstructions ? `<p style="margin-top: 15px;">${escapeHtml(statement.paymentInstructions)}</p>` : ''}
         <p style="margin-top: 15px; color: #64748b;">
-          Questions about your bill? Contact our billing department at ${statement.practice.phone}
+          Questions about your bill? Contact our billing department at ${escapeHtml(statement.practice.phone)}
         </p>
       </div>
-      
+
       <div class="payment-stub">
         <h3>✂ Payment Stub</h3>
         <div class="account">
-          <div><strong>Account #:</strong> ${statement.patient.accountNumber}</div>
-          <div>${statement.patient.name}</div>
+          <div><strong>Account #:</strong> ${escapeHtml(statement.patient.accountNumber)}</div>
+          <div>${escapeHtml(statement.patient.name)}</div>
         </div>
         <div class="amount-due">${formatCurrency(statement.totalDue)}</div>
         <div style="text-align: center; font-size: 11px; color: #64748b;">
@@ -244,7 +245,7 @@ export function generateStatementHTML(statement: PatementStatement): string {
     </div>
     
     <div class="footer">
-      <p>Thank you for choosing ${statement.practice.name} for your healthcare needs.</p>
+      <p>Thank you for choosing ${escapeHtml(statement.practice.name)} for your healthcare needs.</p>
       <p>This statement reflects charges processed as of ${statement.statementDate}. Insurance payments received after this date will be credited to your account.</p>
     </div>
   </div>
