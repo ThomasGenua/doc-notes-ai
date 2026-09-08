@@ -237,3 +237,20 @@ export function resolveTiming(
 export function dueDateAllowed(date: CalendarDate, today: CalendarDate = clinicTodayDate()): boolean {
   return isCalendarDate(date) && date >= today;
 }
+
+/**
+ * Overdue and due-today, compared as calendar dates.
+ *
+ * date-fns `isPast`/`isToday` take a Date, so using them on a due date means
+ * parsing one — and `new Date('2026-09-10')` is UTC midnight, which is already
+ * "past" for the whole of the 10th in any Canadian timezone. Every task due
+ * today rendered as overdue for that reason. String comparison is exact here
+ * because 'YYYY-MM-DD' sorts lexicographically the way it sorts as a date.
+ */
+export function isOverdueDate(due: CalendarDate, today: CalendarDate = clinicTodayDate()): boolean {
+  return isCalendarDate(due) && due < today;
+}
+
+export function isTodayDate(due: CalendarDate, today: CalendarDate = clinicTodayDate()): boolean {
+  return due === today;
+}

@@ -38,6 +38,8 @@ import { printContent } from "@/utils/printUtils";
 import { CLINICAL_PDF_TEMPLATES, ClinicalNotePdfFormat, PdfExportRecord, generateClinicalNotePdf } from "@/utils/pdfGenerator";
 import { usePdfTemplatePreferences } from "@/hooks/usePdfTemplatePreferences";
 import { NoteToTaskDialog } from "./NoteToTaskDialog";
+import { FollowUpReviewDialog } from "./FollowUpReviewDialog";
+import { fetchPatientAiConsent } from "@/lib/api/client";
 import { TreatmentSuggestionsWidget } from "./TreatmentSuggestionsWidget";
 import { NotePresenceIndicator } from "./NotePresenceIndicator";
 import { AICodingSuggestionsWidget } from "./AICodingSuggestionsWidget";
@@ -86,6 +88,24 @@ interface NoteDetailViewProps {
   onDelete?: (noteId: string) => void | Promise<boolean | void>;
   isNew?: boolean;
   onNavigate?: (view: ViewType) => void;
+}
+
+/**
+ * The text follow-up actions are read from, and quotes are checked against.
+ *
+ * Deliberately the SAVED note rather than what is in the editor. Provenance is
+ * recorded against a note version, so extracting from unsaved edits would
+ * verify quotes against text the stored version does not contain — every
+ * citation would look sound on screen and none of it would be in the record.
+ */
+function followUpSourceText(note: PatientNote): string {
+  const sections = (note.sections ?? [])
+    .map((section) => `${section.heading}:\n${section.text}`)
+    .join('\n\n');
+  return [note.notes ?? '', sections, note.treatmentPlan ?? '']
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 interface NoteAddendumRow {
@@ -156,6 +176,34 @@ export function NoteDetailView({
   const { defaultTemplate } = usePdfTemplatePreferences();
   const [templates, setTemplates] = useState<NoteTemplate[]>([]);
   const [showTaskDialog, setShowTaskDialog] = useState(false);
+  const [showFollowUpReview, setShowFollowUpReview] = useState(false);
+  /**
+   * Whether this patient has an active grant for AI processing.
+   *
+   * Read rather than assumed, so the review button can say why it is
+   * unavailable instead of offering a read that the server will refuse. Null
+   * while it is being looked up; the manual path is unaffected either way.
+   */
+  const [aiConsentActive, setAiConsentActive] = useState<boolean | null>(null);
+  /** Bumped after tasks are created, so the note's own list re-reads. */
+  const [followUpTaskEpoch, setFollowUpTaskEpoch] = useState(0);
+
+  useEffect(() => {
+    const patientId = note?.patientId;
+    if (!patientId) {
+      setAiConsentActive(false);
+      return;
+    }
+    let cancelled = false;
+    void fetchPatientAiConsent(patientId).then(({ data, error }) => {
+      if (cancelled) return;
+      // A failed lookup is treated as no consent. Sending the note on the
+      // strength of a read that did not come back would be deciding a consent
+      // question by guessing at it.
+      setAiConsentActive(error ? false : Boolean(data?.active));
+    });
+    return () => { cancelled = true; };
+  }, [note?.patientId]);
   const [showAVSDialog, setShowAVSDialog] = useState(false);
   const [showPdfFormatDialog, setShowPdfFormatDialog] = useState(false);
   const [avsContent, setAvsContent] = useState("");
@@ -1162,6 +1210,14 @@ export function NoteDetailView({
           )}
           {!isNew && note && (
             <>
+              {/* Review first, create by hand second. The manual path stays
+                  a button rather than becoming a fallback buried inside the
+                  review, because a clinician who knows what they want should
+                  not have to read a generated list to type it. */}
+              <Button variant="outline" onClick={() => setShowFollowUpReview(true)}>
+                <CheckSquare className="w-4 h-4 mr-2" />
+                Review follow-up actions
+              </Button>
               <Button variant="outline" onClick={() => setShowTaskDialog(true)}>
                 <CheckSquare className="w-4 h-4 mr-2" />
                 Create Task
@@ -1214,6 +1270,33 @@ export function NoteDetailView({
               .slice(0, 10),
           }}
           addenda={noteAddenda}
+        />
+      )}
+
+      {note && (
+        <FollowUpReviewDialog
+          open={showFollowUpReview}
+          onOpenChange={setShowFollowUpReview}
+          noteId={note.id}
+          // The version reviewed against. The server refuses a selection whose
+          // version has moved, so this is the staleness gate rather than a
+          // display value.
+          noteVersion={note.version ?? 1}
+          noteText={followUpSourceText(note)}
+          // Editing the note without saving does not change what is
+          // extracted, so the dialog says which text it is reading.
+          hasUnsavedEdits={formData.notes.trim() !== (note.notes ?? '').trim()}
+          patientId={note.patientId}
+          patientName={formData.patientName}
+          // Relative timing anchors here, not on today. A note cleared three
+          // weeks late would otherwise put a two-week review five weeks out.
+          encounterDate={formatClinicTime(note.createdAt, 'yyyy-MM-dd')}
+          aiConsented={aiConsentActive === true}
+          onTasksCreated={() => setFollowUpTaskEpoch((n) => n + 1)}
+          onCreateManually={() => {
+            setShowFollowUpReview(false);
+            setShowTaskDialog(true);
+          }}
         />
       )}
 

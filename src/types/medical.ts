@@ -222,10 +222,25 @@ export interface Task {
   taskType: 'follow-up' | 'callback' | 'lab-review' | 'refill' | 'referral' | 'general';
   priority: 'low' | 'medium' | 'high' | 'urgent';
   status: 'pending' | 'in-progress' | 'completed' | 'cancelled';
-  dueDate?: Date;
+  /**
+   * A calendar date as 'YYYY-MM-DD', not a Date.
+   *
+   * `tasks.due_date` is a `date` column: it names a day, with no time and no
+   * zone to be converted between. Parsing it with `new Date()` produces UTC
+   * midnight, which is the previous evening everywhere in Canada, so every
+   * due date rendered a day early — see formatDocumentCalendarDate in
+   * clinicTime.ts, which exists because the same defect hit dates of birth.
+   */
+  dueDate?: string;
   completedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
+  /** The note whose documented plan produced this task, when one did. */
+  sourceNoteId?: string;
+  /** The note version the task was justified by, for provenance. */
+  sourceNoteVersion?: number;
+  /** Whether a clinician typed this task or accepted a reviewed proposal. */
+  origin?: 'manual' | 'note-review';
 }
 
 export interface PatientDocument {
