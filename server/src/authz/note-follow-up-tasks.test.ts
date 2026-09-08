@@ -27,6 +27,31 @@ describe('note follow-up tasks', { skip: !HAS_DB }, () => {
   const actor = { userId: physicianId, email: 'followup@test.local' };
   const otherActor = { userId: otherPhysicianId, email: 'other-followup@test.local' };
 
+  /** What create_note_follow_up_tasks returns. */
+  interface CreateResult {
+    created: Array<{ id: string; title: string; fingerprint: string; due_date: string | null }>;
+    already_existed: string[];
+    note_version: number;
+    idempotent: boolean;
+  }
+
+  /** One row of note_follow_up_tasks. */
+  interface ListedTask {
+    id: string;
+    title: string;
+    description: string | null;
+    task_type: string;
+    priority: string;
+    status: string;
+    due_date: string | null;
+    source_note_version: number | null;
+    source_quote: string | null;
+    proposal_fingerprint: string | null;
+    source_changed: boolean;
+    source_reconciled_at: string | null;
+    created_at: string;
+  }
+
   /** A fresh draft note owned by `physicianId`, at version 1. */
   async function newNote(text = 'PLAN: I will refer him to cardiology.') {
     const { rows } = await db.withActor(actor, (tx) =>
@@ -61,7 +86,7 @@ describe('note follow-up tasks', { skip: !HAS_DB }, () => {
     who = actor,
   ) {
     const { rows } = await db.withActor(who, (tx) =>
-      tx.query<{ result: Record<string, any> }>(
+      tx.query<{ result: CreateResult }>(
         `SELECT public.create_note_follow_up_tasks($1, $2, $3::jsonb, $4) AS result`,
         [noteId, version, JSON.stringify(tasks), key],
       ),
@@ -72,7 +97,7 @@ describe('note follow-up tasks', { skip: !HAS_DB }, () => {
   /** The note's tasks, as the /rpc route reads them: one jsonb array. */
   async function listFor(noteId: string, who = actor) {
     const { rows } = await db.withActor(who, (tx) =>
-      tx.query<{ result: Array<Record<string, any>> }>(
+      tx.query<{ result: ListedTask[] }>(
         `SELECT public.note_follow_up_tasks($1) AS result`,
         [noteId],
       ),
@@ -136,7 +161,7 @@ describe('note follow-up tasks', { skip: !HAS_DB }, () => {
       tx.query<{ patient_id: string; physician_id: string; source_note_id: string; source_note_version: number }>(
         `SELECT patient_id, physician_id, source_note_id, source_note_version
            FROM public.tasks WHERE id = $1`,
-        [result.created[0].id],
+        [result.created[0]!.id],
       ),
     );
     assert.equal(rows[0]?.patient_id, patientId);
@@ -154,7 +179,7 @@ describe('note follow-up tasks', { skip: !HAS_DB }, () => {
     const { rows } = await db.withActor(actor, (tx) =>
       tx.query<{ description: string; source_quote: string; origin: string }>(
         `SELECT description, source_quote, origin FROM public.tasks WHERE id = $1`,
-        [result.created[0].id],
+        [result.created[0]!.id],
       ),
     );
     assert.equal(rows[0]?.origin, 'note-review');
@@ -173,7 +198,7 @@ describe('note follow-up tasks', { skip: !HAS_DB }, () => {
     const { rows } = await db.withActor(actor, (tx) =>
       tx.query<{ due: string }>(
         `SELECT to_char(due_date, 'YYYY-MM-DD') AS due FROM public.tasks WHERE id = $1`,
-        [result.created[0].id],
+        [result.created[0]!.id],
       ),
     );
     assert.equal(rows[0]?.due, '2026-09-22');
@@ -186,7 +211,7 @@ describe('note follow-up tasks', { skip: !HAS_DB }, () => {
     ]);
     const { rows } = await db.withActor(actor, (tx) =>
       tx.query<{ due_date: string | null }>(`SELECT due_date FROM public.tasks WHERE id = $1`, [
-        result.created[0].id,
+        result.created[0]!.id,
       ]),
     );
     assert.equal(rows[0]?.due_date, null);
@@ -325,7 +350,7 @@ describe('note follow-up tasks', { skip: !HAS_DB }, () => {
     // Reconciling records that the clinician looked; it does not change the
     // task either.
     await db.withActor(actor, (tx) =>
-      tx.query(`SELECT public.reconcile_task_source($1)`, [created.created[0].id]),
+      tx.query(`SELECT public.reconcile_task_source($1)`, [created.created[0]!.id]),
     );
     const reconciled = (await listFor(note.id))[0];
     assert.equal(reconciled?.source_changed, false);
@@ -343,7 +368,7 @@ describe('note follow-up tasks', { skip: !HAS_DB }, () => {
       tx.query(`UPDATE public.patient_notes SET notes = 'PLAN: first revision.' WHERE id = $1`, [note.id]),
     );
     await db.withActor(actor, (tx) =>
-      tx.query(`SELECT public.reconcile_task_source($1)`, [created.created[0].id]),
+      tx.query(`SELECT public.reconcile_task_source($1)`, [created.created[0]!.id]),
     );
     await db.withActor(actor, (tx) =>
       tx.query(`UPDATE public.patient_notes SET notes = 'PLAN: second revision.' WHERE id = $1`, [note.id]),
@@ -391,7 +416,7 @@ describe('note follow-up tasks', { skip: !HAS_DB }, () => {
     const created = await create(note.id, note.version, [proposal({ fingerprint: 'reconcile-authz' })]);
     await assert.rejects(
       db.withActor(otherActor, (tx) =>
-        tx.query(`SELECT public.reconcile_task_source($1)`, [created.created[0].id]),
+        tx.query(`SELECT public.reconcile_task_source($1)`, [created.created[0]!.id]),
       ),
       (error: { code?: string }) => error.code === '42501',
     );
@@ -411,7 +436,7 @@ describe('note follow-up tasks', { skip: !HAS_DB }, () => {
     const { rows } = await db.withActor(actor, (tx) =>
       tx.query<{ source_note_id: string | null; title: string; source_quote: string }>(
         `SELECT source_note_id, title, source_quote FROM public.tasks WHERE id = $1`,
-        [created.created[0].id],
+        [created.created[0]!.id],
       ),
     );
     assert.equal(rows[0]?.source_note_id, null);
