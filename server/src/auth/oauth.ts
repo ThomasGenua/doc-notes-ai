@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Express } from 'express';
 import { SignJWT, jwtVerify } from 'jose';
 import { config, isProduction } from '../config.js';
@@ -32,27 +32,55 @@ const refreshCookieOptions = {
 };
 
 /**
- * `state` is a short-lived signed JWT rather than a server-side record. It
- * only needs to (a) prove this callback corresponds to a start() we issued —
- * not an attacker driving the user through their own OAuth session (CSRF) —
- * and (b) carry the post-login redirect target. Both are satisfiable by
- * signature and expiry alone, so there is nothing to look up and nothing to
- * clean up afterward.
+ * Binds the OAuth flow to the browser that started it.
+ *
+ * A signed, unexpired `state` JWT alone proves the server issued *some*
+ * value to *someone* at some point — it does not prove the browser
+ * presenting it at the callback is the one that requested it. `/auth/google/start`
+ * takes no credentials, so anyone can call it themselves, get a validly
+ * signed `state` back, and hand the resulting callback URL (their own
+ * `code`+`state`) to a victim — whose browser would then complete the
+ * exchange and receive a session tied to the attacker's Google identity.
+ * Classic OAuth login CSRF.
+ *
+ * The fix is the same one signed cookies exist for generally: a value only
+ * the legitimate browser has. This one is generated at start(), embedded in
+ * the signed `state`, and also set as a short-lived, path-scoped cookie. The
+ * callback only proceeds if both are present and match — a URL replayed by a
+ * different browser carries the JWT but not the cookie that goes with it.
  */
-async function signState(redirectTo: string): Promise<string> {
+const OAUTH_CSRF_COOKIE = 'gptdoc_oauth_csrf';
+const oauthCsrfCookieOptions = {
+  httpOnly: true,
+  secure: isProduction,
+  sameSite: 'lax' as const,
+  path: '/auth/google',
+  maxAge: 10 * 60_000, // matches signState's 10-minute state expiry
+};
+
+async function signState(redirectTo: string, csrf: string): Promise<string> {
   const key = new TextEncoder().encode(config.JWT_SIGNING_KEY);
-  return new SignJWT({ redirectTo, nonce: randomUUID() })
+  return new SignJWT({ redirectTo, csrf })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('10m')
     .sign(key);
 }
 
-async function verifyState(state: string): Promise<{ redirectTo: string }> {
+async function verifyState(state: string): Promise<{ redirectTo: string; csrf: string }> {
   const key = new TextEncoder().encode(config.JWT_SIGNING_KEY);
   const { payload } = await jwtVerify(state, key, { algorithms: ['HS256'] });
-  if (typeof payload.redirectTo !== 'string') throw new Error('Malformed state');
-  return { redirectTo: payload.redirectTo };
+  if (typeof payload.redirectTo !== 'string' || typeof payload.csrf !== 'string') {
+    throw new Error('Malformed state');
+  }
+  return { redirectTo: payload.redirectTo, csrf: payload.csrf };
+}
+
+function csrfMatches(cookieValue: string, stateValue: string): boolean {
+  const a = Buffer.from(cookieValue);
+  const b = Buffer.from(stateValue);
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
 }
 
 export function oauthRoutes(app: Express): void {
@@ -61,7 +89,10 @@ export function oauthRoutes(app: Express): void {
     if (!clientId) return res.status(503).json({ error: 'Google sign-in is not configured' });
 
     const redirectTo = normalizeRedirect((req.query)?.redirect);
-    const state = await signState(redirectTo);
+    const csrf = randomBytes(32).toString('base64url');
+    const state = await signState(redirectTo, csrf);
+
+    res.cookie(OAUTH_CSRF_COOKIE, csrf, oauthCsrfCookieOptions);
 
     const params = new URLSearchParams({
       client_id: clientId,
@@ -79,6 +110,12 @@ export function oauthRoutes(app: Express): void {
   app.get('/auth/google/callback', async (req, res) => {
     const query = req.query as { code?: string; state?: string; error?: string };
 
+    // Single-use regardless of outcome: cleared before any branch below,
+    // rather than only on success, so a failed or abandoned attempt cannot
+    // leave a valid CSRF cookie sitting around for a later callback to reuse.
+    const cookieCsrf = req.cookies[OAUTH_CSRF_COOKIE] as string | undefined;
+    res.clearCookie(OAUTH_CSRF_COOKIE, oauthCsrfCookieOptions);
+
     if (query.error) {
       return res.redirect(errorRedirect(query.error));
     }
@@ -87,9 +124,19 @@ export function oauthRoutes(app: Express): void {
     }
 
     let redirectTo: string;
+    let csrf: string;
     try {
-      ({ redirectTo } = await verifyState(query.state));
+      ({ redirectTo, csrf } = await verifyState(query.state));
     } catch {
+      return res.redirect(errorRedirect('invalid_state'));
+    }
+
+    // The check this whole mechanism exists for: a `state` JWT with a valid
+    // signature only proves the server issued it to someone at some point.
+    // Requiring it to match the cookie set in the same response as this
+    // JWT proves the browser presenting it now is the one that started this
+    // specific flow — which a URL handed to a different browser cannot satisfy.
+    if (!cookieCsrf || !csrfMatches(cookieCsrf, csrf)) {
       return res.redirect(errorRedirect('invalid_state'));
     }
 
