@@ -13,6 +13,7 @@ import { format } from "date-fns";
 import { formatDocumentCalendarDate, formatDocumentDate } from "@/lib/clinicTime";
 import { generateClinicalNotePdf } from "@/utils/pdfGenerator";
 import { PatientNote } from "@/types/medical";
+import { escapeHtml } from "@/lib/htmlEscape";
 
 export function AutoAVSView() {
   const { user } = useAuth();
@@ -136,7 +137,10 @@ export function AutoAVSView() {
   const handlePrint = () => {
     const win = window.open("", "_blank");
     if (win) {
-      win.document.write(`<pre style="font-family: monospace; padding: 20px;">${avsContent}</pre>`);
+      // avsContent is assembled from patient/note/lab fields (generateAVS
+      // above) and is user-editable plain text before this point, but the
+      // popup it's written into is same-origin — see src/lib/htmlEscape.ts.
+      win.document.write(`<pre style="font-family: monospace; padding: 20px;">${escapeHtml(avsContent)}</pre>`);
       win.document.close();
       win.print();
     }

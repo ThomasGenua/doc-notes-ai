@@ -1,5 +1,6 @@
 import { Prescription, LabResult } from '@/types/medical';
 import { format } from 'date-fns';
+import { escapeHtml } from '@/lib/htmlEscape';
 
 interface PrintOptions {
   practiceName?: string;
@@ -13,17 +14,17 @@ interface PrintOptions {
 export function printLabResults(labs: LabResult[], title: string = 'Lab Results'): void {
   const tableRows = labs.map(lab => `
     <tr>
-      <td>${lab.patientName}</td>
-      <td>${lab.testName}</td>
-      <td>${lab.testCategory || '-'}</td>
-      <td style="${lab.isAbnormal ? 'color: red; font-weight: bold;' : ''}">${lab.value ?? '-'} ${lab.unit || ''}</td>
-      <td>${lab.referenceRange || '-'}</td>
+      <td>${escapeHtml(lab.patientName)}</td>
+      <td>${escapeHtml(lab.testName)}</td>
+      <td>${escapeHtml(lab.testCategory || '-')}</td>
+      <td style="${lab.isAbnormal ? 'color: red; font-weight: bold;' : ''}">${lab.value ?? '-'} ${escapeHtml(lab.unit || '')}</td>
+      <td>${escapeHtml(lab.referenceRange || '-')}</td>
       <td>${format(lab.testDate, 'MMM d, yyyy')}</td>
     </tr>
   `).join('');
 
   const bodyHTML = `
-    <h1>${title}</h1>
+    <h1>${escapeHtml(title)}</h1>
     <table>
       <thead>
         <tr>
@@ -61,7 +62,7 @@ export function generatePrescriptionPrintHTML(rx: Prescription, options: PrintOp
     <!DOCTYPE html>
     <html>
     <head>
-      <title>Prescription - ${rx.patientName}</title>
+      <title>Prescription - ${escapeHtml(rx.patientName)}</title>
       <style>
         @page { size: letter; margin: 1in; }
         body { font-family: 'Times New Roman', serif; font-size: 12pt; line-height: 1.5; }
@@ -83,21 +84,21 @@ export function generatePrescriptionPrintHTML(rx: Prescription, options: PrintOp
     </head>
     <body>
       <div class="header">
-        <h1>${practiceName}</h1>
-        ${practiceAddress ? `<p>${practiceAddress}</p>` : ''}
-        ${practicePhone ? `<p>Tel: ${practicePhone}</p>` : ''}
+        <h1>${escapeHtml(practiceName)}</h1>
+        ${practiceAddress ? `<p>${escapeHtml(practiceAddress)}</p>` : ''}
+        ${practicePhone ? `<p>Tel: ${escapeHtml(practicePhone)}</p>` : ''}
       </div>
 
       <div class="patient-info">
-        <p><strong>Patient:</strong> ${rx.patientName}</p>
+        <p><strong>Patient:</strong> ${escapeHtml(rx.patientName)}</p>
         <p><strong>Date:</strong> ${format(rx.createdAt, 'MMMM d, yyyy')}</p>
       </div>
 
       <div class="medication">
         <span class="rx-symbol">℞</span>
-        <span class="medication-name">${rx.medicationName} ${rx.dosage}</span>
-        <p><strong>Sig:</strong> ${rx.frequency}</p>
-        ${rx.duration ? `<p><strong>Duration:</strong> ${rx.duration}</p>` : ''}
+        <span class="medication-name">${escapeHtml(rx.medicationName)} ${escapeHtml(rx.dosage)}</span>
+        <p><strong>Sig:</strong> ${escapeHtml(rx.frequency)}</p>
+        ${rx.duration ? `<p><strong>Duration:</strong> ${escapeHtml(rx.duration)}</p>` : ''}
         ${rx.quantity ? `<p><strong>Dispense:</strong> #${rx.quantity}</p>` : ''}
         <p><strong>Refills:</strong> ${rx.refills}</p>
       </div>
@@ -105,7 +106,7 @@ export function generatePrescriptionPrintHTML(rx: Prescription, options: PrintOp
       ${rx.instructions ? `
         <div class="instructions">
           <strong>Special Instructions:</strong>
-          <p>${rx.instructions}</p>
+          <p>${escapeHtml(rx.instructions)}</p>
         </div>
       ` : ''}
 
@@ -113,15 +114,15 @@ export function generatePrescriptionPrintHTML(rx: Prescription, options: PrintOp
         <div class="warnings">
           <strong>⚠ Warnings:</strong>
           <ul>
-            ${rx.warnings.map(w => `<li>${w}</li>`).join('')}
+            ${rx.warnings.map(w => `<li>${escapeHtml(w)}</li>`).join('')}
           </ul>
         </div>
       ` : ''}
 
       <div class="signature">
         <div class="signature-line">
-          ${physicianName}, MD
-          ${licenseNumber ? `<br><small>License: ${licenseNumber}</small>` : ''}
+          ${escapeHtml(physicianName)}, MD
+          ${licenseNumber ? `<br><small>License: ${escapeHtml(licenseNumber)}</small>` : ''}
         </div>
       </div>
 
@@ -151,7 +152,7 @@ export function printContent(title: string, bodyHTML: string): void {
     <!DOCTYPE html>
     <html>
     <head>
-      <title>${title}</title>
+      <title>${escapeHtml(title)}</title>
       <style>
         @page { size: letter; margin: 0.75in; }
         body { font-family: Arial, sans-serif; font-size: 11pt; line-height: 1.4; }

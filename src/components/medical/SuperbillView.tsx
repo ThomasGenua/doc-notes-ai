@@ -32,6 +32,7 @@ import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import { Patient } from "@/types/medical";
 import { generateCMS1500Pdf, CMS1500Data } from "@/utils/cms1500Generator";
+import { escapeHtml } from "@/lib/htmlEscape";
 
 interface DiagnosisCode {
   code: string;
@@ -226,14 +227,18 @@ export function SuperbillView({ patients }: SuperbillViewProps) {
   const totalCharges = selectedProcedures.reduce((sum, p) => sum + p.fee, 0);
 
   const handlePrint = (superbill: Superbill) => {
+    // Every value below round-trips through the DB (diagnosis/procedure codes
+    // are a JSONB column, not re-validated against the in-file code lists at
+    // render time) before reaching this same-origin document.write popup —
+    // see src/lib/htmlEscape.ts for why that means escaping them.
     const content = `
       <h1>Superbill</h1>
-      <p>Patient: ${superbill.patientName}</p>
+      <p>Patient: ${escapeHtml(superbill.patientName)}</p>
       <p>Date of Service: ${format(superbill.serviceDate, 'MMMM d, yyyy')}</p>
       <h2>Diagnosis Codes</h2>
-      <ul>${superbill.diagnosisCodes.map(d => `<li>${d.code} - ${d.description}</li>`).join('')}</ul>
+      <ul>${superbill.diagnosisCodes.map(d => `<li>${escapeHtml(d.code)} - ${escapeHtml(d.description)}</li>`).join('')}</ul>
       <h2>Procedure Codes</h2>
-      <ul>${superbill.procedureCodes.map(p => `<li>${p.code} - ${p.description} - $${p.fee}</li>`).join('')}</ul>
+      <ul>${superbill.procedureCodes.map(p => `<li>${escapeHtml(p.code)} - ${escapeHtml(p.description)} - $${p.fee}</li>`).join('')}</ul>
       <p><strong>Total Charges: $${superbill.totalCharges.toFixed(2)}</strong></p>
     `;
     const printWindow = window.open('', '_blank');
