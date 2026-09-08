@@ -26,7 +26,7 @@ interface AuthContextType {
     email: string,
     password: string,
   ) => Promise<{ error: Error | null; requiresTwoFactor?: boolean; pendingToken?: string }>;
-  verifyTwoFactor: (pendingToken: string, code: string) => Promise<{ error: Error | null }>;
+  verifyTwoFactor: (pendingToken: string | null, code: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
 }
 
@@ -99,7 +99,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error: null };
   };
 
-  const verifyTwoFactor = async (pendingToken: string, code: string) => {
+  const verifyTwoFactor = async (pendingToken: string | null, code: string) => {
     const { error } = await supabase.auth.verifyTwoFactor({ pendingToken, code });
     return { error: error as Error | null };
   };

@@ -203,11 +203,7 @@ export async function login(
 
     // The password was right. Whether that is enough to finish signing in
     // depends on whether this account turned on a second factor.
-    const { rows: profileRows } = await tx.query<{ two_factor_enabled: boolean | null }>(
-      `SELECT two_factor_enabled FROM public.profiles WHERE user_id = $1`,
-      [user.id],
-    );
-    if (profileRows[0]?.two_factor_enabled) {
+    if (await twoFactorEnabled(tx, user.id)) {
       const pendingToken = await issuePending2FAToken({ userId: user.id, email: user.email });
       return { ok: true, value: { requiresTwoFactor: true, pendingToken } };
     }
@@ -462,15 +458,38 @@ export async function refresh(
 }
 
 /**
+ * Whether this account has a second factor enrolled.
+ *
+ * Shared by every path that can produce a session, so a new sign-in route
+ * cannot forget to ask. That is not hypothetical: 2FA was enforced in login()
+ * and nowhere else, so OAuth and magic-link sign-in handed out full sessions to
+ * accounts with TOTP enabled.
+ */
+async function twoFactorEnabled(tx: Pick<PoolClient, 'query'>, userId: string): Promise<boolean> {
+  const { rows } = await tx.query<{ two_factor_enabled: boolean | null }>(
+    `SELECT two_factor_enabled FROM public.profiles WHERE user_id = $1`,
+    [userId],
+  );
+  return Boolean(rows[0]?.two_factor_enabled);
+}
+
+/**
  * Mints a session without a password check. Only for flows that have already
  * proven possession another way — consuming a single-use magic-link token, or
  * completing an OAuth exchange. Never call it from a path where the caller
  * supplied the user id.
+ *
+ * Returns the same outcome shape as login(), because it owes the same second
+ * factor. It previously returned a session unconditionally, which meant a
+ * clinician who had enrolled in TOTP was fully protected at /auth/login and not
+ * protected at all through Google sign-in or a magic link — the enrolment gave
+ * an assurance the other two doors did not honour. Proving control of an
+ * address or a Google account is a first factor; it is not the second one.
  */
 export async function createSessionFor(
   userId: string,
   ctx: RequestContext,
-): Promise<SessionResult> {
+): Promise<LoginOutcome> {
   return withoutActor(async (tx) => {
     const { rows } = await tx.query<UserRow>(
       `SELECT id, email, encrypted_password, email_confirmed_at, is_active, user_metadata
@@ -490,11 +509,19 @@ export async function createSessionFor(
       [user.id],
     );
 
+    if (await twoFactorEnabled(tx, user.id)) {
+      const pendingToken = await issuePending2FAToken({ userId: user.id, email: user.email });
+      return { requiresTwoFactor: true, pendingToken };
+    }
+
     const actor: Actor = { userId: user.id, email: user.email };
     return {
-      accessToken: await issueAccessToken(actor),
-      refreshToken: await mintRefreshToken(tx, user.id, randomUUID(), ctx),
-      user: { id: user.id, email: user.email, userMetadata: user.user_metadata },
+      requiresTwoFactor: false,
+      session: {
+        accessToken: await issueAccessToken(actor),
+        refreshToken: await mintRefreshToken(tx, user.id, randomUUID(), ctx),
+        user: { id: user.id, email: user.email, userMetadata: user.user_metadata },
+      },
     };
   });
 }

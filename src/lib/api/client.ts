@@ -1161,13 +1161,16 @@ export const api = {
      * (which had no equivalent) since it is only ever called from the same
      * sign-in flow.
      */
-    async verifyTwoFactor({ pendingToken, code }: { pendingToken: string; code: string }): Promise<{
+    async verifyTwoFactor({ pendingToken, code }: { pendingToken?: string | null; code: string }): Promise<{
       data: { session: Session | null };
       error: ApiError | null;
     }> {
       const result = await request<{ accessToken: string; user: SessionUser }>('/auth/login/verify-2fa', {
         method: 'POST',
-        body: JSON.stringify({ pendingToken, code }),
+        // Omitted entirely when absent: the OAuth callback cannot hand the
+        // token to the browser, so it leaves it in an httpOnly cookie and the
+        // server reads it from there. request() already sends credentials.
+        body: JSON.stringify(pendingToken ? { pendingToken, code } : { code }),
       });
       if (result.error || !result.data) return { data: { session: null }, error: result.error };
 
