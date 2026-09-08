@@ -163,6 +163,33 @@ describe('useMicrophoneTest', () => {
     await waitFor(() => expect(result.current.noInputDetected).toBe(false));
   });
 
+  it('does not open a second stream while the permission prompt is still open', async () => {
+    // The window the stream-based guard misses: nothing is held yet, so a
+    // second press would ask again and light the recording indicator twice.
+    installAudio();
+    const gum = installAudio(vi.fn(() => new Promise(() => {})));
+    const { result } = renderHook(() => useMicrophoneTest(null));
+
+    act(() => { void result.current.start(); });
+    act(() => { void result.current.start(); });
+
+    expect(gum).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets the test be started again after it was stopped mid-prompt', async () => {
+    // Stop during an unanswered prompt must not wedge the button.
+    installAudio();
+    const gum = installAudio();
+    const { result } = renderHook(() => useMicrophoneTest(null));
+
+    act(() => { void result.current.start(); });
+    act(() => { result.current.stop(); });
+    await act(async () => { await result.current.start(); });
+
+    expect(result.current.testing).toBe(true);
+    expect(gum).toHaveBeenCalledTimes(2);
+  });
+
   it('does not open a second stream when start is pressed twice', async () => {
     installAudio();
     const gum = installAudio();

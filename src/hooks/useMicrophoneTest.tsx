@@ -59,6 +59,8 @@ export function useMicrophoneTest(deviceId: string | null): MicrophoneTest {
    * after the clinician had closed the panel, and nothing would release it.
    */
   const runRef = useRef(0);
+  /** True while a getUserMedia prompt from this hook is still unanswered. */
+  const pendingRef = useRef(false);
 
   const release = useCallback(() => {
     if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
@@ -71,13 +73,19 @@ export function useMicrophoneTest(deviceId: string | null): MicrophoneTest {
 
   const stop = useCallback(() => {
     runRef.current += 1;
+    pendingRef.current = false;
     release();
     setTesting(false);
     setLevel(0);
   }, [release]);
 
   const start = useCallback(async () => {
-    if (streamRef.current) return;
+    // Already testing, or a permission prompt from a previous press is still
+    // open. Without the second half, pressing Test twice while the prompt sits
+    // there opens two streams; the generation counter would release the first,
+    // but only after the browser had already lit the recording indicator for it.
+    if (streamRef.current || pendingRef.current) return;
+    pendingRef.current = true;
     const run = ++runRef.current;
     setError(null);
     setFailure(null);
@@ -93,6 +101,8 @@ export function useMicrophoneTest(deviceId: string | null): MicrophoneTest {
       setFailure(classified);
       setError(describeCaptureFailure(classified));
       return;
+    } finally {
+      pendingRef.current = false;
     }
 
     // Stopped, or restarted on another device, while permission was pending.

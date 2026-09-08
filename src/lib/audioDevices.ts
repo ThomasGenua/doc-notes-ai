@@ -110,6 +110,13 @@ export function resolveDevice(remembered: string | null, available: AudioInput[]
   if (available.some((d) => d.deviceId === remembered)) {
     return { deviceId: remembered, status: 'ok' };
   }
+  // Before permission has been granted, some browsers report the inputs but
+  // withhold their ids as well as their labels. A remembered device is then
+  // absent from a list that names nothing at all — which says nothing about
+  // whether it is connected. Declaring it missing there would discard a good
+  // preference on every fresh page load, so it is kept and left to
+  // getUserMedia, which is the thing that actually knows.
+  if (!available.some((d) => d.deviceId)) return { deviceId: remembered, status: 'ok' };
   return { deviceId: null, status: 'remembered-device-missing', missingId: remembered };
 }
 

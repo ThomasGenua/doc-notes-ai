@@ -39,6 +39,18 @@ describe('resolveDevice', () => {
     });
   });
 
+  it('keeps a remembered device when the browser is withholding ids', () => {
+    // Before the first permission grant some browsers list the inputs but
+    // report empty ids. The remembered device is then "absent" from a list
+    // that names nothing — which is not evidence it was unplugged, and
+    // forgetting it there would discard a good preference on every load.
+    const anonymous = [{ deviceId: '', label: '' }, { deviceId: '', label: '' }];
+    expect(resolveDevice('headset-1', anonymous)).toEqual({
+      deviceId: 'headset-1',
+      status: 'ok',
+    });
+  });
+
   it('lets the browser choose when nothing was remembered', () => {
     expect(resolveDevice(null, [BUILT_IN])).toEqual({ deviceId: null, status: 'ok' });
   });
