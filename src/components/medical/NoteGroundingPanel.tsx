@@ -286,6 +286,12 @@ export function NoteGroundingPanel({
           note,
           chartContext: chartContext ?? "",
           patientId: patientId ?? null,
+          // This check sends the transcript, so it carries the same consent
+          // flag as generation. The flag only asserts the caller knows that;
+          // the control is the server's lookup against the append-only
+          // patient_ai_consent_events for this patientId, which is why the id
+          // above is not optional in practice.
+          aiConsent: true,
         },
       });
       if (error) throw error;
