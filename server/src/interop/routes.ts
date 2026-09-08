@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor, withoutActor, type Actor } from '../db.js';
@@ -10,19 +11,40 @@ import { buildMsaAck, buildOrm, parseHL7 } from './hl7.js';
  * and an inbound ORU is stored as lab_results with an MSA acknowledgement.
  */
 
-function labKeyActor(req: Request): Actor | null {
-  const key = config.LAB_INTERFACE_KEY;
-  if (!key) return null;
+function hashLabKey(key: string): string {
+  return createHash('sha256').update(key).digest('hex');
+}
+
+/**
+ * Identity comes from WHICH key was presented, never from anything the
+ * caller asserts. Before this, any holder of one deployment-wide shared
+ * secret could file lab results under an arbitrary X-Physician-Id header,
+ * checked only for UUID shape — a shared secret proved a caller belonged to
+ * some integration, never whose chart it was for. This follows the same
+ * shape refresh_tokens already uses: hash the presented secret, look up the
+ * matching row, and the row names the identity.
+ */
+async function labKeyActor(req: Request): Promise<Actor | null> {
   const provided = req.headers['x-lab-interface-key'];
-  if (provided !== key) return null;
-  const physicianId = String(req.headers['x-physician-id'] ?? '');
-  if (!/^[0-9a-f-]{36}$/i.test(physicianId)) return null;
+  if (typeof provided !== 'string' || !provided) return null;
+
+  const keyHash = hashLabKey(provided);
+  const { rows } = await withoutActor((tx) =>
+    tx.query<{ physician_id: string }>(
+      `SELECT physician_id FROM public.lab_integration_keys
+        WHERE key_hash = $1 AND revoked_at IS NULL`,
+      [keyHash],
+    ),
+  );
+  const physicianId = rows[0]?.physician_id;
+  if (!physicianId) return null;
   return { userId: physicianId, email: 'lab-interface@local' };
 }
 
-function authenticateOrLabKey(req: Request, res: Response, next: NextFunction): void {
-  if (labKeyActor(req)) {
-    req.actor = labKeyActor(req)!;
+async function authenticateOrLabKey(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const labActor = await labKeyActor(req);
+  if (labActor) {
+    req.actor = labActor;
     next();
     return;
   }

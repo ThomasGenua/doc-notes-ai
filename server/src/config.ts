@@ -152,8 +152,12 @@ const schema = z.object({
   // Outbound HL7 ORM destination. Unset means lab orders stay queued and
   // the send route returns 503 rather than pretending the message left.
   LAB_INTERFACE_URL: z.string().optional(),
-  // Shared secret a lab system may send as X-Lab-Interface-Key instead of a
-  // clinician JWT. Unset disables that path; clinician auth still works.
+  // Outbound only: sent as X-Lab-Interface-Key when this server POSTs an
+  // order to LAB_INTERFACE_URL, authenticating this deployment to the lab.
+  // Inbound results (POST /interop/hl7/oru) no longer trust this value — see
+  // lab_integration_keys and scripts/create-lab-integration-key.ts, which
+  // authenticate a lab feed as a specific physician rather than as "any
+  // holder of the one shared deployment secret."
   LAB_INTERFACE_KEY: z.string().optional(),
   // Outbound fax. 'srfax' plus the credentials below enables sending; unset
   // means /fax/send queues the job and answers 503 — same honesty rule as
