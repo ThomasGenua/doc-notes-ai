@@ -489,33 +489,6 @@ Rules:
   },
 
   /**
-   * Checks a generated note against the transcript it was generated from.
-   *
-   * voice-to-note is instructed to write "Not documented" rather than invent,
-   * and nothing ever checked whether it complied. That instruction is a
-   * request, not a control — the same gap verify-citations was built to close
-   * for references, except a fabricated finding in a SOAP note is worse than a
-   * fabricated citation: the note is the legal record of the encounter, it gets
-   * signed, and downstream coding and care decisions read it as fact.
-   *
-   * The classification has four values rather than a supported/unsupported
-   * boolean because a SOAP note legitimately contains material the transcript
-   * does not:
-   *
-   *   supported    — stated in the transcript.
-   *   chart        — not said aloud, but present in the patient context that
-   *                  was injected into generation (allergies, medications,
-   *                  problems). Correct content; flagging it would train the
-   *                  clinician to dismiss the whole panel.
-   *   unsupported  — in neither. The model produced it.
-   *   contradicted — the transcript says something materially different. Rarer
-   *                  than unsupported and much worse, so it is ranked first.
-   *
-   * Advisory, like citation verification. It runs on the model's own reading of
-   * the transcript, so it can miss things and can flag a correct paraphrase; it
-   * is a prompt to re-read a specific line before signing, not a gate.
-   */
-  /**
    * Pulls the facts that change management out of the encounter.
    *
    * Not clinical: it reports what was SAID and where it ended up, and never
@@ -560,7 +533,43 @@ Rules:
     patientIdFrom: (b) => b.patientId ?? null,
   },
 
+  /**
+   * Checks a generated note against the transcript it was generated from.
+   *
+   * voice-to-note is instructed to write "Not documented" rather than invent,
+   * and nothing ever checked whether it complied. That instruction is a
+   * request, not a control — the same gap verify-citations was built to close
+   * for references, except a fabricated finding in a SOAP note is worse than a
+   * fabricated citation: the note is the legal record of the encounter, it gets
+   * signed, and downstream coding and care decisions read it as fact.
+   *
+   * The classification has four values rather than a supported/unsupported
+   * boolean because a SOAP note legitimately contains material the transcript
+   * does not:
+   *
+   *   supported    — stated in the transcript.
+   *   chart        — not said aloud, but present in the patient context that
+   *                  was injected into generation (allergies, medications,
+   *                  problems). Correct content; flagging it would train the
+   *                  clinician to dismiss the whole panel.
+   *   unsupported  — in neither. The model produced it.
+   *   contradicted — the transcript says something materially different. Rarer
+   *                  than unsupported and much worse, so it is ranked first.
+   *
+   * Advisory, like citation verification. It runs on the model's own reading of
+   * the transcript, so it can miss things and can flag a correct paraphrase; it
+   * is a prompt to re-read a specific line before signing, not a gate.
+   *
+   * Carries encounter consent like the six functions above it. This is the one
+   * that sends the MOST encounter content — the whole transcript and the whole
+   * note together — and it was the only one missing the flag, so it reached the
+   * gateway without checking that the named patient had an active grant or that
+   * the grant matched this deployment's processing boundary. The panel is also
+   * mounted on stored notes long after the visit, which is exactly when a
+   * withdrawal or a gateway change should stop the transcript being sent again.
+   */
   'verify-note-grounding': {
+    requiresEncounterConsent: true,
     model: PRO,
     json: true,
     systemPrompt: `You are a clinical documentation auditor. You are given the transcript of an encounter, the chart context available when the note was written, and a generated SOAP note. Determine which assertions in the note are supported by those sources.
