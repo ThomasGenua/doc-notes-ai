@@ -232,36 +232,44 @@ GRANT EXECUTE ON FUNCTION public.create_note_follow_up_tasks(uuid, integer, json
 -- since" comparison is computed where the note version lives, instead of the
 -- browser holding both and deciding. The flag is advisory: it says the text
 -- this task was justified by has been edited, not that the task is wrong.
+-- Returns ONE jsonb array rather than a set of rows. The generic /rpc route
+-- (server/src/data/rpc.ts) reads `rows[0]`, so a set-returning function would
+-- silently hand back its first row and the screen would show one task out of
+-- however many the note produced — a wrong answer that looks like a right one.
 CREATE OR REPLACE FUNCTION public.note_follow_up_tasks(p_note_id uuid)
-RETURNS TABLE (
-  id uuid,
-  title text,
-  description text,
-  task_type text,
-  priority text,
-  status text,
-  due_date date,
-  source_note_version integer,
-  source_quote text,
-  proposal_fingerprint text,
-  source_changed boolean,
-  source_reconciled_at timestamptz,
-  created_at timestamptz
-)
+RETURNS jsonb
 LANGUAGE sql
 SECURITY INVOKER
 SET search_path = public
 AS $$
-  SELECT t.id, t.title, t.description, t.task_type, t.priority, t.status,
-         t.due_date, t.source_note_version, t.source_quote, t.proposal_fingerprint,
-         (n.version IS DISTINCT FROM t.source_note_version) AS source_changed,
-         t.source_reconciled_at,
-         t.created_at
+  SELECT COALESCE(
+    jsonb_agg(
+      jsonb_build_object(
+        'id', t.id,
+        'title', t.title,
+        'description', t.description,
+        'task_type', t.task_type,
+        'priority', t.priority,
+        'status', t.status,
+        -- to_char, not a cast: ::text on a date is locale-independent here,
+        -- but being explicit keeps it 'YYYY-MM-DD' whatever DateStyle is set
+        -- to, which is the shape the client parses as a calendar date.
+        'due_date', to_char(t.due_date, 'YYYY-MM-DD'),
+        'source_note_version', t.source_note_version,
+        'source_quote', t.source_quote,
+        'proposal_fingerprint', t.proposal_fingerprint,
+        'source_changed', (n.version IS DISTINCT FROM t.source_note_version),
+        'source_reconciled_at', t.source_reconciled_at,
+        'created_at', t.created_at
+      )
+      ORDER BY t.created_at
+    ),
+    '[]'::jsonb
+  )
     FROM public.tasks t
     JOIN public.patient_notes n ON n.id = t.source_note_id
    WHERE t.source_note_id = p_note_id
-     AND t.physician_id = auth.uid()
-   ORDER BY t.created_at;
+     AND t.physician_id = auth.uid();
 $$;
 
 REVOKE ALL ON FUNCTION public.note_follow_up_tasks(uuid) FROM PUBLIC;

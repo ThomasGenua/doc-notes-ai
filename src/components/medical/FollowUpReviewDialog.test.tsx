@@ -230,6 +230,35 @@ describe('dates', () => {
     expect((screen.getByRole('button', { name: /Create selected/ }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it('will not create the rest while a selected row still needs a date confirmed', async () => {
+    // Two commitments, one of which has a calculated date. Creating only the
+    // other one would report "1 task created" for a selection of two, and the
+    // clinician would believe both exist.
+    invoke.mockResolvedValue({
+      data: {
+        actions: [
+          action(),
+          action({ title: 'Review appointment', taskType: 'follow-up', timingText: 'in two weeks' }),
+        ],
+      },
+      error: null,
+    });
+    mount();
+    await readActions();
+
+    expect(screen.getByText(/1 selected action needs attention/i)).toBeTruthy();
+    expect((screen.getByRole('button', { name: /Create selected/ }) as HTMLButtonElement).disabled).toBe(true);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('checkbox', { name: /This date is right/i }));
+    });
+    expect((screen.getByRole('button', { name: /Create selected/ }) as HTMLButtonElement).disabled).toBe(false);
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Create selected/ })); });
+    const call = rpc.mock.calls.find(([name]) => name === 'create_note_follow_up_tasks')!;
+    expect(JSON.parse(call[1].p_tasks)).toHaveLength(2);
+  });
+
   it('leaves vague timing unset and says why', async () => {
     invoke.mockResolvedValue({
       data: { actions: [action({ timingText: 'soon' })] },
@@ -262,8 +291,10 @@ describe('creating', () => {
     const call = rpc.mock.calls.find(([name]) => name === 'create_note_follow_up_tasks')!;
     expect(call[1].p_note_id).toBe('note-1');
     expect(call[1].p_note_version).toBe(3);
-    expect(call[1].p_tasks).toHaveLength(1);
-    expect(call[1].p_tasks[0]).toMatchObject({
+    // Serialised: a JS array becomes a Postgres ARRAY literal, not jsonb.
+    const sent = JSON.parse(call[1].p_tasks);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
       title: 'Refer to cardiology',
       source_quote: 'I will refer him to cardiology',
     });

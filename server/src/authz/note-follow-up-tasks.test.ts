@@ -69,6 +69,17 @@ describe('note follow-up tasks', { skip: !HAS_DB }, () => {
     return rows[0]!.result;
   }
 
+  /** The note's tasks, as the /rpc route reads them: one jsonb array. */
+  async function listFor(noteId: string, who = actor) {
+    const { rows } = await db.withActor(who, (tx) =>
+      tx.query<{ result: Array<Record<string, any>> }>(
+        `SELECT public.note_follow_up_tasks($1) AS result`,
+        [noteId],
+      ),
+    );
+    return rows[0]!.result;
+  }
+
   before(async () => {
     db = await import('../db.js');
     await db.withoutActor(async (tx) => {
@@ -289,15 +300,8 @@ describe('note follow-up tasks', { skip: !HAS_DB }, () => {
     const note = await newNote();
     await create(note.id, note.version, [proposal({ fingerprint: 'visible-1' })]);
 
-    const mine = await db.withActor(actor, (tx) =>
-      tx.query(`SELECT * FROM public.note_follow_up_tasks($1)`, [note.id]),
-    );
-    assert.equal(mine.rows.length, 1);
-
-    const theirs = await db.withActor(otherActor, (tx) =>
-      tx.query(`SELECT * FROM public.note_follow_up_tasks($1)`, [note.id]),
-    );
-    assert.equal(theirs.rows.length, 0);
+    assert.equal((await listFor(note.id)).length, 1);
+    assert.equal((await listFor(note.id, otherActor)).length, 0);
   });
 
   it('flags a task whose source note was revised, without touching the task', async () => {
@@ -307,39 +311,26 @@ describe('note follow-up tasks', { skip: !HAS_DB }, () => {
     const note = await newNote();
     const created = await create(note.id, note.version, [proposal({ fingerprint: 'revise-1' })]);
 
-    const before = await db.withActor(actor, (tx) =>
-      tx.query<{ source_changed: boolean }>(`SELECT source_changed FROM public.note_follow_up_tasks($1)`, [note.id]),
-    );
-    assert.equal(before.rows[0]?.source_changed, false);
+    assert.equal((await listFor(note.id))[0]?.source_changed, false);
 
     await db.withActor(actor, (tx) =>
       tx.query(`UPDATE public.patient_notes SET notes = 'PLAN: revised.' WHERE id = $1`, [note.id]),
     );
 
-    const after = await db.withActor(actor, (tx) =>
-      tx.query<{ source_changed: boolean; status: string; title: string }>(
-        `SELECT source_changed, status, title FROM public.note_follow_up_tasks($1)`,
-        [note.id],
-      ),
-    );
-    assert.equal(after.rows[0]?.source_changed, true);
-    assert.equal(after.rows[0]?.status, 'pending', 'the task is not cancelled or completed');
-    assert.equal(after.rows[0]?.title, 'Refer to cardiology', 'and it is not rewritten');
+    const after = (await listFor(note.id))[0];
+    assert.equal(after?.source_changed, true);
+    assert.equal(after?.status, 'pending', 'the task is not cancelled or completed');
+    assert.equal(after?.title, 'Refer to cardiology', 'and it is not rewritten');
 
     // Reconciling records that the clinician looked; it does not change the
     // task either.
     await db.withActor(actor, (tx) =>
       tx.query(`SELECT public.reconcile_task_source($1)`, [created.created[0].id]),
     );
-    const reconciled = await db.withActor(actor, (tx) =>
-      tx.query<{ source_changed: boolean; source_reconciled_at: string | null; status: string }>(
-        `SELECT source_changed, source_reconciled_at, status FROM public.note_follow_up_tasks($1)`,
-        [note.id],
-      ),
-    );
-    assert.equal(reconciled.rows[0]?.source_changed, false);
-    assert.ok(reconciled.rows[0]?.source_reconciled_at);
-    assert.equal(reconciled.rows[0]?.status, 'pending');
+    const reconciled = (await listFor(note.id))[0];
+    assert.equal(reconciled?.source_changed, false);
+    assert.ok(reconciled?.source_reconciled_at);
+    assert.equal(reconciled?.status, 'pending');
   });
 
   it('raises the flag again when the note is edited a second time', async () => {
@@ -358,10 +349,41 @@ describe('note follow-up tasks', { skip: !HAS_DB }, () => {
       tx.query(`UPDATE public.patient_notes SET notes = 'PLAN: second revision.' WHERE id = $1`, [note.id]),
     );
 
-    const rows = await db.withActor(actor, (tx) =>
-      tx.query<{ source_changed: boolean }>(`SELECT source_changed FROM public.note_follow_up_tasks($1)`, [note.id]),
+    assert.equal((await listFor(note.id))[0]?.source_changed, true);
+  });
+
+  it('returns every task the note produced, not just the first', async () => {
+    // The bug the end-to-end run caught. This was a set-returning function,
+    // and the generic /rpc route reads rows[0] — so a note with three tasks
+    // reported one, which is a wrong answer that looks like a right one.
+    const note = await newNote();
+    await create(note.id, note.version, [
+      proposal({ title: 'Refer to cardiology', fingerprint: 'many-1' }),
+      proposal({ title: 'Book bloods', fingerprint: 'many-2' }),
+      proposal({ title: 'Call with results', fingerprint: 'many-3' }),
+    ]);
+
+    const listed = await listFor(note.id);
+    assert.equal(listed.length, 3);
+    assert.deepEqual(
+      listed.map((t) => t.title).sort(),
+      ['Book bloods', 'Call with results', 'Refer to cardiology'],
     );
-    assert.equal(rows.rows[0]?.source_changed, true);
+  });
+
+  it('reports a due date as a calendar string, not shifted by a timezone', async () => {
+    const note = await newNote();
+    await create(note.id, note.version, [
+      proposal({ due_date: '2026-09-30', fingerprint: 'shape-date' }),
+    ]);
+    assert.equal((await listFor(note.id))[0]?.due_date, '2026-09-30');
+  });
+
+  it('returns an empty array for a note that produced nothing', async () => {
+    // Not null. The client distinguishes "no tasks" from "the read failed",
+    // and a null would collapse the two.
+    const note = await newNote();
+    assert.deepEqual(await listFor(note.id), []);
   });
 
   it('cannot reconcile another clinician’s task', async () => {

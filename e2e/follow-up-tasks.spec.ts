@@ -38,11 +38,43 @@ const PLAN = [
   '- Review in two weeks.',
 ].join('\n');
 
+/** Screenshots for the docs, written only when asked for. */
+const SHOT_DIR = process.env.E2E_SCREENSHOT_DIR;
+
+async function shot(page: Page, name: string) {
+  if (SHOT_DIR) await page.screenshot({ path: `${SHOT_DIR}/${name}.png` });
+}
+
 function uniqueComplaint() {
   return `E2E plan ${Math.random().toString(36).slice(2, 9)}`;
 }
 
+/**
+ * Records the patient's consent for AI processing, through the screen that
+ * records it.
+ *
+ * Required, and deliberately not worked around. Reading a plan sends the note
+ * to the gateway, so it is gated on the same append-only consent the scribe
+ * writes — and a patient whose chart was never opened in the scribe has none.
+ * Going through ScribeConsent here rather than inserting a row is the point:
+ * it is the same path a clinician takes, and a fixture that bypassed it could
+ * pass while the real gate was broken.
+ */
+async function recordConsent(page: Page) {
+  await page.getByRole('button', { name: 'Voice Notes' }).first().click();
+  await expect(page.getByRole('button', { name: /Generate .* Note/ })).toBeVisible({
+    timeout: 15_000,
+  });
+  await page.locator('#scribe-patient').click();
+  await page.getByRole('option', { name: listName(PATIENTS.alice[0]) }).click();
+  const box = page.getByRole('checkbox', { name: /I have obtained/i });
+  await expect(box).toBeEnabled({ timeout: 15_000 });
+  await box.check();
+  await expect(box).toBeChecked();
+}
+
 async function writeNote(page: Page, complaint: string, body: string) {
+  await page.getByRole('button', { name: 'Patient Notes' }).first().click();
   await page.getByRole('button', { name: 'New Note' }).first().click();
   await page.locator('#note-patient').click();
   await page.getByRole('option', { name: listName(PATIENTS.alice[0]) }).click();
@@ -50,6 +82,25 @@ async function writeNote(page: Page, complaint: string, body: string) {
   await page.locator('#notes').fill(body);
   await page.getByRole('button', { name: 'Save Note' }).click();
   await expect(page.getByText(complaint).first()).toBeVisible({ timeout: 15_000 });
+}
+
+/**
+ * Closes the review dialog and waits for it to be gone.
+ *
+ * Pressing Escape and carrying on is a race: the note underneath is behind an
+ * overlay until the dialog has actually unmounted, and the next click lands on
+ * nothing with no error to say so.
+ *
+ * The confirm handler is load-bearing rather than defensive. Closing a review
+ * that has selections the clinician has not created yet asks them to confirm,
+ * and Playwright dismisses browser dialogs by default — so without this the
+ * Escape is refused, correctly, and the test hangs on a screen that is behaving
+ * exactly as designed.
+ */
+async function closeDialog(page: Page) {
+  page.once('dialog', (d) => void d.accept());
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden({ timeout: 10_000 });
 }
 
 async function openNoteByComplaint(page: Page, complaint: string) {
@@ -67,6 +118,7 @@ test.describe('follow-up tasks from a documented plan', () => {
     const complaint = uniqueComplaint();
 
     await openApp(page);
+    await recordConsent(page);
     await writeNote(page, complaint, PLAN);
     await openNoteByComplaint(page, complaint);
 
@@ -89,11 +141,17 @@ test.describe('follow-up tasks from a documented plan', () => {
     // The passage each proposal came from, looked up in the note rather than
     // taken from the model.
     await expect(page.getByText(/These words are in this source/).first()).toBeVisible();
+    await shot(page, '1-proposals');
 
     // A calculated date shows the documented wording beside it and blocks
     // creation until it is confirmed.
     await expect(page.getByText('“in two weeks”')).toBeVisible();
     await expect(page.getByRole('button', { name: /Create selected/ })).toBeDisabled();
+    // Scrolled into view first: the confirmation sits below the fold on the
+    // second proposal, and a screenshot of the top of the dialog would show
+    // the one thing this image exists to show.
+    await page.getByRole('checkbox', { name: /This date is right/ }).scrollIntoViewIfNeeded();
+    await shot(page, '2-date-confirmation');
     await page.getByRole('checkbox', { name: /This date is right/ }).check();
 
     await page.getByRole('button', { name: /Create selected/ }).click();
@@ -104,36 +162,55 @@ test.describe('follow-up tasks from a documented plan', () => {
     await expect(page.getByText('Already created').first()).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('checkbox', { name: /Refer to cardiology/ })).toBeDisabled();
 
-    await page.keyboard.press('Escape');
+    await closeDialog(page);
+
+    // On the note itself, which is the surface the pilot actually ships — the
+    // task screen is `unreviewed` in viewReadiness.ts and is not in this build.
+    await expect(page.getByTestId('note-follow-up-tasks')).toBeVisible({ timeout: 15_000 });
+    // Both tasks carry their own passage, so this is deliberately .first().
+    await expect(
+      page.getByTestId('note-follow-up-tasks').getByText(/From the plan/).first(),
+    ).toBeVisible();
 
     // The reload. Everything above could be component state; this is the part
     // that says it reached the database.
     await page.reload();
     await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
 
-    await page.getByRole('button', { name: 'Tasks' }).first().click();
-    await expect(page.getByText('Refer to cardiology').first()).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('Review appointment').first()).toBeVisible();
-    // Neither the consideration nor the return precaution became work.
-    await expect(page.getByText('Exercise stress test')).toHaveCount(0);
-    await expect(page.getByText('Return if pain becomes crushing')).toHaveCount(0);
-
-    // And back to the source: the note the tasks were read from is still there,
-    // still carrying the plan they were justified by.
+    // Back to the source: the note the tasks were read from is still there,
+    // still carrying the plan they were justified by, and still listing them.
     await openNoteByComplaint(page, complaint);
     await expect(page.locator('#notes')).toHaveValue(/I will refer him to cardiology/);
+    // Scoped to the list. The note's own text is on the same screen and
+    // contains every phrase below, so an unscoped assertion would be reading
+    // the plan back rather than the tasks.
+    const list = page.getByTestId('note-follow-up-tasks');
+    await expect(list).toBeVisible({ timeout: 15_000 });
+    await expect(list.getByText('Refer to cardiology')).toBeVisible();
+    await expect(list.getByText('Review appointment')).toBeVisible();
+    // Neither the consideration nor the return precaution became work.
+    await expect(list.getByText('Exercise stress test')).toHaveCount(0);
+    await expect(list.getByText('Return if pain becomes crushing')).toHaveCount(0);
+    await shot(page, '3-tasks-on-the-note');
 
     await page.getByRole('button', { name: 'Review follow-up actions' }).click();
     await expect(page.getByText(/Already created from this note/i)).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('Refer to cardiology').first()).toBeVisible();
   });
 
-  test('refuses a selection reviewed against a note that has since changed', async ({
-    alicePage: page,
-  }) => {
+  /**
+   * The task list screen, which is NOT in the pilot surface.
+   *
+   * Tagged so it runs against the build with VITE_ENABLE_ALL_VIEWS set, the
+   * same way prescribing-safety and form-drafting are. Tasks created from a
+   * note have to appear on the existing task list as well as on the note; that
+   * screen simply is not shipped yet, and promoting it here would be claiming
+   * a readiness nothing has verified.
+   */
+  test('created tasks appear on the task list @full-surface', async ({ alicePage: page }) => {
     const complaint = uniqueComplaint();
 
     await openApp(page);
+    await recordConsent(page);
     await writeNote(page, complaint, PLAN);
     await openNoteByComplaint(page, complaint);
 
@@ -143,19 +220,82 @@ test.describe('follow-up tasks from a documented plan', () => {
       timeout: 30_000,
     });
     await page.getByRole('checkbox', { name: /This date is right/ }).check();
+    await page.getByRole('button', { name: /Create selected/ }).click();
+    await expect(page.getByText(/Already created from this note/i)).toBeVisible({ timeout: 20_000 });
+    await closeDialog(page);
 
-    // The note is edited underneath the open review.
-    await page.keyboard.press('Escape');
-    await page.locator('#notes').fill(`${PLAN}\n- Added after the review started.`);
-    await page.getByRole('button', { name: 'Save Note' }).click();
+    await page.getByRole('button', { name: 'Tasks' }).first().click();
+    await expect(page.getByText('Refer to cardiology').first()).toBeVisible({ timeout: 15_000 });
+    // The due date the review resolved, on the day it resolved to — not the
+    // day before, which is what parsing a `date` column through Date produces.
+    await expect(page.getByText(/Sep|September/).first()).toBeVisible();
+    // The note is not on this screen, so nothing else can supply these words.
+    await expect(page.getByText('Exercise stress test')).toHaveCount(0);
+  });
+
+  /**
+   * The other half of requirement 6: a note revised AFTER its tasks exist.
+   *
+   * The guard for a note changing DURING a review is covered by the dialog's
+   * own tests, which drive the version change while the dialog stays mounted.
+   * It cannot be driven here, because editing the note means closing the
+   * dialog and the review goes with it — which is itself the correct
+   * behaviour, and is why the discard is confirmed rather than silent.
+   *
+   * What this covers instead is the part that outlives the session: the task
+   * stays exactly as it was, and the screen says its source moved.
+   */
+  test('flags a task whose source note was revised, and changes nothing else', async ({
+    alicePage: page,
+  }) => {
+    const complaint = uniqueComplaint();
+
+    await openApp(page);
+    await recordConsent(page);
+    await writeNote(page, complaint, PLAN);
+    await openNoteByComplaint(page, complaint);
 
     await page.getByRole('button', { name: 'Review follow-up actions' }).click();
-    await expect(page.getByText(/changed since these actions were read/i)).toBeVisible({
+    await page.getByRole('button', { name: /Read follow-up actions/ }).click();
+    await expect(page.getByRole('checkbox', { name: /Refer to cardiology/ })).toBeChecked({
+      timeout: 30_000,
+    });
+    await page.getByRole('checkbox', { name: /This date is right/ }).check();
+    await page.getByRole('button', { name: /Create selected/ }).click();
+    await expect(page.getByText(/Already created from this note/i)).toBeVisible({ timeout: 20_000 });
+    await closeDialog(page);
+
+    const list = page.getByTestId('note-follow-up-tasks');
+    await expect(list).toBeVisible({ timeout: 15_000 });
+    await expect(list.getByText(/edited since this task was created/i)).toHaveCount(0);
+
+    // The plan is revised after the tasks exist.
+    await page.locator('#notes').fill(`${PLAN}\n- Added after the tasks were created.`);
+    await page.getByRole('button', { name: 'Save Note' }).click();
+    await expect(page.getByText(complaint).first()).toBeVisible({ timeout: 15_000 });
+    await openNoteByComplaint(page, complaint);
+
+    const revised = page.getByTestId('note-follow-up-tasks');
+    await expect(revised.getByText(/edited since this task was created/i).first()).toBeVisible({
       timeout: 15_000,
     });
-    // Blocked, and the clinician's selection is still on screen — losing it
-    // would be a second penalty for an edit they made deliberately.
-    await expect(page.getByRole('button', { name: /Create selected/ })).toBeDisabled();
-    await expect(page.getByRole('checkbox', { name: /Refer to cardiology/ })).toBeChecked();
+    // Flagged, and nothing else. The task is not cancelled, not completed, not
+    // rewritten — a note being edited says nothing about whether the referral
+    // it promised should still be sent.
+    await expect(revised.getByText('Refer to cardiology')).toBeVisible();
+    await expect(revised.getByText('pending').first()).toBeVisible();
+
+    // Both tasks came from this note, so both are flagged.
+    await expect(revised.getByText(/edited since this task was created/i)).toHaveCount(2);
+    await shot(page, '4-source-changed');
+
+    // Reconciling records that the clinician looked at ONE of them. The other
+    // stays flagged — the flag is per task, because checking a referral still
+    // stands says nothing about whether the review interval does.
+    await revised.getByRole('button', { name: /I have checked this/ }).first().click();
+    await expect(revised.getByText(/edited since this task was created/i)).toHaveCount(1, {
+      timeout: 15_000,
+    });
+    await expect(revised.getByText('Refer to cardiology')).toBeVisible();
   });
 });

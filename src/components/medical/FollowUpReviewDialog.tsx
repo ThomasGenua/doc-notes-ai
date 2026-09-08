@@ -246,7 +246,11 @@ export function FollowUpReviewDialog({
       // the call if the note has moved, which is what stops a selection read
       // from replaced text being applied to it.
       p_note_version: reviewedRef.current?.version ?? noteVersion,
-      p_tasks: payload,
+      // Serialised, not passed as an array. node-postgres turns a JS array
+      // into a Postgres ARRAY literal — correct for `uuid[]` params like
+      // archive_patients', and invalid for a `jsonb` one, which is why the
+      // objects other callers pass work and an array does not.
+      p_tasks: JSON.stringify(payload),
       p_idempotency_key: idempotencyRef.current,
     });
 
@@ -382,8 +386,9 @@ export function FollowUpReviewDialog({
               </p>
               {!aiConsented && (
                 <Banner tone="warning">
-                  This patient has no recorded consent for AI processing of this encounter, so the
-                  note cannot be sent for reading. You can still create a task by hand.
+                  This patient has no recorded consent for AI processing, so the note cannot be
+                  sent to be read. Consent is recorded on the scribe screen, against the patient
+                  rather than against this note. You can still add a task by hand.
                 </Banner>
               )}
             </div>
@@ -452,7 +457,18 @@ export function FollowUpReviewDialog({
           <Button
             variant="medical"
             onClick={create}
-            disabled={creatable === 0 || staleNote || phase === "creating" || phase === "extracting"}
+            // Blocked while ANY selected row has an unresolved issue, not just
+            // when nothing is creatable. Creating the rest would silently drop
+            // a row the clinician had ticked — they would read "2 tasks
+            // created" and have one, which is the partial application this is
+            // built to avoid. The banner above says how many need attention.
+            disabled={
+              creatable === 0 ||
+              issues.length > 0 ||
+              staleNote ||
+              phase === "creating" ||
+              phase === "extracting"
+            }
             className="gap-2"
           >
             {phase === "creating" ? (

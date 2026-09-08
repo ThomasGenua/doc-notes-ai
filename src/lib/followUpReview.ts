@@ -67,6 +67,8 @@ export interface ExistingTask {
   status: string;
   source_changed: boolean;
   source_note_version: number | null;
+  /** The passage the task was justified by, stored with it. */
+  source_quote?: string | null;
 }
 
 export interface DraftInput {

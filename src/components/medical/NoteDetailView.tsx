@@ -44,6 +44,7 @@ import { TreatmentSuggestionsWidget } from "./TreatmentSuggestionsWidget";
 import { NotePresenceIndicator } from "./NotePresenceIndicator";
 import { AICodingSuggestionsWidget } from "./AICodingSuggestionsWidget";
 import { NoteGroundingPanel } from "./NoteGroundingPanel";
+import { NoteFollowUpTasks } from "./NoteFollowUpTasks";
 import { CriticalFactsTray } from "./CriticalFactsTray";
 import { EmrHandoffCard } from "./EmrHandoffCard";
 import { recordEmrExportAttempt } from "@/lib/emrHandoff";
@@ -1255,6 +1256,15 @@ export function NoteDetailView({
           )}
         </div>
       </div>
+
+      {/* On the note as well as on the task list. The task screen is not in
+          the pilot surface (viewReadiness.ts), so without this a clinician
+          creates tasks from a note and has nowhere to see them — and "what did
+          this visit commit us to" is a question asked while reading the visit
+          anyway. */}
+      {!isNew && note?.id && (
+        <NoteFollowUpTasks noteId={note.id} epoch={followUpTaskEpoch} />
+      )}
 
       {isLocked && note?.id && (
         <EmrHandoffCard
