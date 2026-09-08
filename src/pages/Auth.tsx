@@ -46,7 +46,12 @@ export default function Auth() {
   // still owed. Independent of `user`/`session` on purpose: unlike the old
   // Supabase flow, no session exists yet at this point, so there is nothing
   // for `user` to gate on until verifyTwoFactor() below actually succeeds.
-  const [pendingTwoFactor, setPendingTwoFactor] = useState<{ pendingToken: string } | null>(null);
+  // `pendingToken: null` means the server is holding it in an httpOnly cookie,
+  // which is how the OAuth callback hands it over — a redirect has nowhere else
+  // to put it that is not the URL. Password and magic-link sign-in carry the
+  // token here in hand.
+  const [pendingTwoFactor, setPendingTwoFactor] =
+    useState<{ pendingToken: string | null } | null>(null);
   // Stashed from ?mode=reset&token=... so the update-password form below can
   // submit it alongside the new password — password-reset/confirm needs both
   // at once, unlike GoTrue's flow where the token was already exchanged for a
@@ -72,6 +77,12 @@ export default function Auth() {
     const modeParam = searchParams.get('mode');
     if (modeParam === 'signup') {
       setMode('signup');
+    } else if (modeParam === 'verify-2fa') {
+      // Where the OAuth callback sends an account that owes a second factor.
+      // The pending token is deliberately NOT in this URL — the server set it
+      // as an httpOnly cookie on the same response — so there is nothing to
+      // read here beyond the fact that a code is owed.
+      setPendingTwoFactor({ pendingToken: null });
     }
 
     // Listen for password recovery event
@@ -131,6 +142,13 @@ export default function Auth() {
         .then(async (res) => {
           const body = await res.json().catch(() => null);
           if (!res.ok) throw new Error(body?.error ?? 'Sign-in link is invalid or has expired');
+          // Clicking a link sent to the address on file is one factor. An
+          // account with 2FA enrolled gets a pending token here instead of a
+          // session, exactly as it would from /auth/login.
+          if (body?.requiresTwoFactor) {
+            setPendingTwoFactor({ pendingToken: body.pendingToken });
+            return;
+          }
           // Hands the already-issued access token to the client adapter so it
           // hydrates the in-memory session and fires SIGNED_IN, exactly as a
           // normal login does — the token exchange already happened above.

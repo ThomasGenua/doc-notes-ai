@@ -4,6 +4,7 @@ import { SignJWT, jwtVerify } from 'jose';
 import { config, isProduction } from '../config.js';
 import { withoutActor } from '../db.js';
 import { createSessionFor } from './service.js';
+import { PENDING_2FA_COOKIE, pending2faCookieOptions } from './cookies.js';
 
 /**
  * Replaces GoTrue's Google OAuth. GoTrue handled the whole redirect/exchange
@@ -184,12 +185,25 @@ export function oauthRoutes(app: Express): void {
         oauth_provider: 'google',
       });
 
-      const session = await createSessionFor(userId, {
+      const outcome = await createSessionFor(userId, {
         ip: req.ip,
         userAgent: req.headers['user-agent'],
       });
 
-      res.cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions);
+      // A Google account proves an identity, not two factors. An account with
+      // TOTP enrolled owes its code here exactly as it does at /auth/login —
+      // otherwise enrolling in 2FA would lock the password door and leave this
+      // one open, which is worse than not offering 2FA at all.
+      //
+      // The pending token travels as a cookie rather than in the redirect URL;
+      // see cookies.ts for why. The frontend never reads it — it lands on the
+      // 2FA screen, posts the code, and the server pairs the two up.
+      if (outcome.requiresTwoFactor) {
+        res.cookie(PENDING_2FA_COOKIE, outcome.pendingToken, pending2faCookieOptions);
+        return res.redirect(twoFactorRedirect());
+      }
+
+      res.cookie(REFRESH_COOKIE, outcome.session.refreshToken, refreshCookieOptions);
       return res.redirect(redirectTo);
     } catch (err) {
       req.log.error({ err }, 'oauth: callback failed');
@@ -251,4 +265,13 @@ function normalizeRedirect(raw: unknown): string {
 function errorRedirect(code: string): string {
   const appUrl = process.env.APP_URL ?? 'http://localhost:5173';
   return `${appUrl}/auth?error=${encodeURIComponent(code)}`;
+}
+
+/**
+ * Where the browser lands when the account owes a second factor. The pending
+ * token is not in this URL — it is in the cookie set alongside the redirect.
+ */
+function twoFactorRedirect(): string {
+  const appUrl = process.env.APP_URL ?? 'http://localhost:5173';
+  return `${appUrl}/auth?mode=verify-2fa`;
 }

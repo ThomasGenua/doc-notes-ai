@@ -23,6 +23,7 @@ import {
   resetPassword,
   verifyEmail,
 } from './registration.js';
+import { PENDING_2FA_COOKIE, pending2faCookieOptions } from './cookies.js';
 
 const REFRESH_COOKIE = 'gptdoc_rt';
 
@@ -46,7 +47,10 @@ const credentialsSchema = z.object({
 });
 
 const twoFactorLoginSchema = z.object({
-  pendingToken: z.string().min(1),
+  // Optional because the OAuth callback cannot hand the token to the client —
+  // it is a redirect — so it leaves it in a cookie instead and the client posts
+  // only the code. Password and magic-link sign-in both send it in the body.
+  pendingToken: z.string().min(1).optional(),
   // 6-digit TOTP or an 8+ character backup code (two-factor.ts's shape).
   code: z.string().min(6).max(64),
 });
@@ -105,12 +109,25 @@ export function authRoutes(app: Express): void {
         return res.status(400).json({ error: 'A pending token and code are required' });
       }
 
+      // Body first, then the cookie the OAuth callback left.
+      const pendingToken = parsed.data.pendingToken ?? req.cookies[PENDING_2FA_COOKIE];
+      if (!pendingToken) {
+        return res.status(400).json({ error: 'A pending token and code are required' });
+      }
+
       try {
         const session = await completeTwoFactorLogin(
-          parsed.data.pendingToken,
+          pendingToken,
           parsed.data.code,
           contextOf(req),
         );
+        // Cleared only once the code is accepted. Clearing it on a wrong code
+        // would make a typo cost the whole Google round trip, where the
+        // password path just lets the clinician type it again — and it would
+        // buy nothing: the pending token expires in five minutes either way,
+        // and repeated wrong codes are already bounded by the per-account
+        // lockout in completeTwoFactorLogin.
+        res.clearCookie(PENDING_2FA_COOKIE, pending2faCookieOptions);
         return res
           .cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions)
           .json({ accessToken: session.accessToken, user: session.user });
@@ -238,7 +255,13 @@ export function authRoutes(app: Express): void {
 
     try {
       const user = await consumeToken(token, 'magic_link');
-      const session = await createSessionFor(user.id, contextOf(req));
+      const outcome = await createSessionFor(user.id, contextOf(req));
+      // Following a link sent to the address on file is one factor. An account
+      // with TOTP enrolled still owes its code, exactly as at /auth/login.
+      if (outcome.requiresTwoFactor) {
+        return res.json({ requiresTwoFactor: true, pendingToken: outcome.pendingToken });
+      }
+      const { session } = outcome;
       return res
         .cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions)
         .json({ accessToken: session.accessToken, user: session.user });
