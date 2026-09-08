@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { Mic, MicOff, Wand2, FileText, AlertCircle, Copy, Check, Loader2, Sparkles, Radio, Save, Undo2, Users, AudioLines } from "lucide-react";
+import { Mic, MicOff, Wand2, FileText, AlertCircle, Copy, Check, Loader2, Sparkles, Radio, Save, Undo2, Users, AudioLines, Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -10,6 +10,15 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
+import { MicrophoneSetup } from '@/components/medical/MicrophoneSetup';
+import {
+  canChangeDevice,
+  canPause,
+  canResume,
+  describeInterruption,
+  isActiveEncounter,
+  patientLocked,
+} from '@/lib/recordingState';
 import { useLiveSoapDraft } from "@/hooks/useLiveSoapDraft";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -95,6 +104,12 @@ interface VoiceNoteGeneratorProps {
    * belongs to someone.
    */
   onReleaseEncounter?: () => void;
+}
+
+/** mm:ss, for the two encounter clocks. */
+function formatClock(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
 
 export function VoiceNoteGenerator({
@@ -360,6 +375,15 @@ export function VoiceNoteGenerator({
     [appointmentId, encounterPatientId, user],
   );
 
+  /**
+   * The microphone the clinician chose for this workstation.
+   *
+   * Held here rather than inside the hook so the picker and the recorder agree
+   * on one value: the screen names the device the encounter is actually opened
+   * with, which is the whole point of letting it be chosen.
+   */
+  const [microphoneId, setMicrophoneId] = useState<string | null>(null);
+
   const {
     isListening,
     transcript: liveTranscript,
@@ -380,12 +404,22 @@ export function VoiceNoteGenerator({
     clearTranscript,
     clearAudio,
     discardFailedRecording,
+    recordingState,
+    isRecording,
+    interruption,
+    lowInput,
+    capturedSeconds,
+    elapsedSeconds,
+    previewUnavailableForDevice,
+    pauseListening,
+    resumeListening,
   } = useVoiceDictation({
     retainAudio: true,
     patientId: encounterPatientId,
     onFlushSegment: handleFlushSegment,
     language: preferences.encounterLanguage,
     aiConsent: aiConsented,
+    deviceId: microphoneId,
     onLifecycle: (event, reason) => {
       emitPilotMetric(user?.id, event, {
         sessionId: metricSession(),
@@ -423,7 +457,7 @@ export function VoiceNoteGenerator({
    * belong to whoever was in the room, and repointing the session would file
    * their words to someone else's chart.
    */
-  const sessionStarted = Boolean(isListening || transcript.trim() || audio);
+  const sessionStarted = Boolean(patientLocked(recordingState) || transcript.trim() || audio);
   useEffect(() => {
     if (!audioUrl) return;
     return () => URL.revokeObjectURL(audioUrl);
@@ -867,7 +901,7 @@ export function VoiceNoteGenerator({
    */
   const { isDrafting, reset: resetDraft } = useLiveSoapDraft({
     transcript,
-    active: isListening && ambientMode,
+    active: isRecording && ambientMode,
     patientContext,
     sections: activeSections.map((s) => ({ heading: s.heading, instruction: s.instruction })),
     noteLanguage: preferences.noteLanguage,
@@ -886,13 +920,18 @@ export function VoiceNoteGenerator({
   // The trigger is deferred until transcription has settled because on the
   // server path the transcript arrives after recording ends — firing on the
   // recording state alone would generate a note from an empty transcript.
+  // Keyed on the encounter being over, not on capture having stopped. Pausing
+  // also clears isListening, and generating a note from half a consultation
+  // because the clinician stepped out to take a call would be worse than not
+  // generating one at all.
+  const encounterActive = isActiveEncounter(recordingState);
   useEffect(() => {
-    if (wasListeningRef.current && !isListening && ambientMode) {
+    if (wasListeningRef.current && !encounterActive && ambientMode) {
       pendingAmbientRef.current = true;
       resetDraft();
     }
-    wasListeningRef.current = isListening;
-  }, [isListening, ambientMode, resetDraft]);
+    wasListeningRef.current = encounterActive;
+  }, [encounterActive, ambientMode, resetDraft]);
 
   useEffect(() => {
     if (!pendingAmbientRef.current || isListening || isTranscribing) return;
@@ -1032,6 +1071,37 @@ export function VoiceNoteGenerator({
             </div>
           )}
 
+          {/* Capture stopped without anybody asking. Never resumed
+              automatically and never finished automatically: both would be
+              guesses about a consultation still happening in the room. */}
+          {interruption && recordingState === 'interrupted' && (
+            <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+              <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+              <div className="space-y-1">
+                <span className="block font-medium">{describeInterruption(interruption)}</span>
+                <span className="block text-xs">
+                  The {formatClock(capturedSeconds)} recorded so far is kept and saved.
+                  Resume to carry on with this patient, or finish to transcribe what
+                  there is.
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Deliberately not an error, and deliberately not the same banner:
+              the recording is running and everything captured is being kept.
+              A quiet room is not a broken microphone. */}
+          {lowInput && isRecording && (
+            <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm">
+              <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0 text-warning" />
+              <span>
+                Very little sound is reaching the microphone. Recording is still
+                running — check the right microphone is selected and that it is not
+                muted.
+              </span>
+            </div>
+          )}
+
           {flushFailed && isListening && (
             <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-3">
               <p className="text-sm text-foreground">
@@ -1092,6 +1162,17 @@ export function VoiceNoteGenerator({
               </p>
             </div>
           )}
+
+          {/* Chosen before the encounter, and locked once one is under way: a
+              microphone that changed mid-consultation would record the rest of
+              it from somewhere nobody selected. Changing it while paused is
+              deliberate and allowed — that is what the pause is for. */}
+          <MicrophoneSetup
+            deviceId={microphoneId}
+            onDeviceChange={setMicrophoneId}
+            canChange={canChangeDevice(recordingState) && !busy}
+            lockedReason="The microphone cannot be changed while recording. Pause first."
+          />
 
           {/* Consent is not obtainable before the patient is known. Ticked with
               no patient, ScribeConsent returns early and records nothing, so
@@ -1180,10 +1261,10 @@ export function VoiceNoteGenerator({
             )}
           >
             <Button
-              variant={isListening ? "destructive" : "medical"}
+              variant={encounterActive ? "destructive" : "medical"}
               size="lg"
               onClick={() => {
-                if (!isListening && !aiConsented) {
+                if (!encounterActive && !aiConsented) {
                   toast({
                     title: "Consent required",
                     description: "Record the patient's consent before recording the encounter.",
@@ -1193,13 +1274,17 @@ export function VoiceNoteGenerator({
                 }
                 toggleListening();
               }}
-              disabled={!isListening && (!aiConsented || !encounterPatientId)}
+              disabled={
+                (!encounterActive && (!aiConsented || !encounterPatientId)) ||
+                recordingState === 'starting' ||
+                recordingState === 'finishing'
+              }
               className="gap-2 w-full min-h-11 sm:w-auto"
             >
-              {isListening ? (
+              {encounterActive ? (
                 <>
                   <MicOff className="w-5 h-5" />
-                  Stop Recording
+                  Finish Recording
                 </>
               ) : (
                 <>
@@ -1209,11 +1294,67 @@ export function VoiceNoteGenerator({
               )}
             </Button>
 
-            {isListening && (
+            {/* Pause genuinely stops capturing and releases the microphone, so
+                it is offered as its own control rather than as a second meaning
+                for Stop. */}
+            {canPause(recordingState) && (
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                onClick={pauseListening}
+                className="gap-2 min-h-11"
+              >
+                <Pause className="w-5 h-5" />
+                Pause
+              </Button>
+            )}
+
+            {canResume(recordingState) && (
+              <Button
+                type="button"
+                variant="medical"
+                size="lg"
+                onClick={() => void resumeListening()}
+                className="gap-2 min-h-11"
+              >
+                <Play className="w-5 h-5" />
+                Resume
+              </Button>
+            )}
+
+            {/* The one place that may say "Recording", and only in the one
+                state where audio is genuinely being captured. Every other
+                state says what is actually happening instead. */}
+            {isRecording && (
               <div className="flex items-center gap-2 text-destructive">
                 <div className="w-3 h-3 bg-destructive rounded-full animate-pulse" />
-                <span className="text-sm font-medium">Recording...</span>
+                <span className="text-sm font-medium">Recording…</span>
               </div>
+            )}
+
+            {recordingState === 'starting' && (
+              <span className="text-sm text-muted-foreground">Opening the microphone…</span>
+            )}
+            {recordingState === 'pausing' && (
+              <span className="text-sm text-muted-foreground">Pausing — saving audio…</span>
+            )}
+            {recordingState === 'paused' && (
+              <span className="text-sm font-medium text-warning">Paused — not recording</span>
+            )}
+            {recordingState === 'interrupted' && (
+              <span className="text-sm font-medium text-destructive">Stopped — not recording</span>
+            )}
+
+            {encounterActive && (
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {formatClock(capturedSeconds)} captured
+                {/* Shown separately because they answer different questions:
+                    how long the visit has taken, and how much audio exists. */}
+                {Math.round(elapsedSeconds - capturedSeconds) > 2 && (
+                  <> · {formatClock(elapsedSeconds)} elapsed</>
+                )}
+              </span>
             )}
 
             {isDrafting && (
@@ -1236,7 +1377,16 @@ export function VoiceNoteGenerator({
             and a secure page (HTTPS). Safari will not grant the mic to a background tab.
           </p>
 
-          {mode === 'server' && !isListening && (
+          {previewUnavailableForDevice && (
+            <p className="text-xs text-muted-foreground">
+              Live words are not shown when a specific microphone is chosen: the
+              browser&apos;s preview can only listen to the system default, so it
+              would be showing a different microphone than the one being recorded.
+              The recording and the transcript are unaffected.
+            </p>
+          )}
+
+          {mode === 'server' && !encounterActive && (
             <p className="text-xs text-muted-foreground">
               {browserSupported
                 ? 'Words appear as you speak, then the recording is transcribed for the note when you stop.'

@@ -135,8 +135,32 @@ const dictation = {
   // Releasing an encounter abandons the audio captured for that patient, so
   // the screen calls this on the way out.
   discardFailedRecording: vi.fn(),
+
+  // The scribe's recording controls. `recordingState` is null by default and
+  // derived from isListening below, so the tests that predate the state
+  // machine keep driving the screen the way they always did; a test that cares
+  // about pausing or an interruption sets it explicitly.
+  recordingState: null as string | null,
+  interruption: null as string | null,
+  lowInput: false,
+  capturedSeconds: 0,
+  elapsedSeconds: 0,
+  previewUnavailableForDevice: false,
+  flushFailed: false,
+  canRetryTranscription: false,
+  retryTranscription: vi.fn(),
+  pauseListening: vi.fn(),
+  resumeListening: vi.fn(),
 };
-vi.mock('@/hooks/useVoiceDictation', () => ({ useVoiceDictation: () => dictation }));
+vi.mock('@/hooks/useVoiceDictation', () => ({
+  useVoiceDictation: () => ({
+    ...dictation,
+    recordingState: dictation.recordingState ?? (dictation.isListening ? 'recording' : 'ready'),
+    isRecording: dictation.recordingState
+      ? dictation.recordingState === 'recording'
+      : dictation.isListening,
+  }),
+}));
 
 // The live draft is exercised in its own suite; here it must simply not fire.
 vi.mock('@/hooks/useLiveSoapDraft', () => ({
@@ -198,6 +222,14 @@ function resetDictation() {
     audio: null,
     audioTooLarge: false,
     error: null,
+    recordingState: null,
+    interruption: null,
+    lowInput: false,
+    capturedSeconds: 0,
+    elapsedSeconds: 0,
+    previewUnavailableForDevice: false,
+    flushFailed: false,
+    canRetryTranscription: false,
   });
 }
 
@@ -1111,5 +1143,167 @@ describe('the clinician’s note style', () => {
       fireEvent.click(screen.getByRole('button', { name: /Use the order this shape defines/ }));
     });
     expect(order()).toEqual(['Subjective', 'Objective', 'Assessment', 'Plan']);
+  });
+});
+
+describe('VoiceNoteGenerator — recording controls', () => {
+  const mount = () => {
+    const { rerender } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    return () => rerender(<VoiceNoteGenerator {...ENCOUNTER} />);
+  };
+
+  it('says "Recording" only while audio is actually being captured', async () => {
+    // The safety property, at the screen. Every other state has to say what is
+    // really happening, because a clinician who reads "Recording" while capture
+    // has stopped is being told their consultation is safe when it is not.
+    const rerender = mount();
+    await acceptConsent();
+
+    await applyDictation({ recordingState: 'recording', isListening: true }, rerender);
+    expect(screen.getByText(/^Recording…$/)).toBeTruthy();
+
+    for (const [state, label] of [
+      ['paused', /Paused — not recording/],
+      ['interrupted', /Stopped — not recording/],
+      ['pausing', /Pausing — saving audio/],
+      ['starting', /Opening the microphone/],
+    ] as const) {
+      await applyDictation({ recordingState: state, isListening: false }, rerender);
+      expect(screen.queryByText(/^Recording…$/)).toBeNull();
+      expect(screen.getByText(label)).toBeTruthy();
+    }
+  });
+
+  it('offers Pause while recording and Resume while paused, never both', async () => {
+    const rerender = mount();
+    await acceptConsent();
+
+    await applyDictation({ recordingState: 'recording', isListening: true }, rerender);
+    expect(screen.getByRole('button', { name: /^Pause$/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Resume$/ })).toBeNull();
+
+    await applyDictation({ recordingState: 'paused', isListening: false }, rerender);
+    expect(screen.getByRole('button', { name: /^Resume$/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Pause$/ })).toBeNull();
+  });
+
+  it('can finish an encounter that is paused', async () => {
+    // Audio already captured is worth transcribing. Requiring a resume first
+    // would mean re-opening a microphone purely to close it again — and would
+    // fail outright if it had been unplugged in the meantime.
+    const rerender = mount();
+    await acceptConsent();
+    await applyDictation({ recordingState: 'paused', isListening: false }, rerender);
+
+    const finish = screen.getByRole('button', { name: /Finish Recording/i });
+    expect((finish as HTMLButtonElement).disabled).toBe(false);
+    await act(async () => { fireEvent.click(finish); });
+    expect(dictation.toggleListening).toHaveBeenCalled();
+  });
+
+  it('keeps the patient locked while paused', async () => {
+    // A paused encounter holds audio that belongs to the patient it was
+    // captured for. Repointing the session would file their words to someone
+    // else's chart — the hazard arriving through the new pause button, since
+    // pausing also clears isListening and the lock used to be keyed on that.
+    const props = { ...ENCOUNTER, onReleaseEncounter: vi.fn() };
+    const { rerender } = render(<VoiceNoteGenerator {...props} />);
+    const update = () => rerender(<VoiceNoteGenerator {...props} />);
+
+    // Free before anything is captured.
+    expect(screen.getByRole('button', { name: /different patient/i })).toBeTruthy();
+
+    await applyDictation({ recordingState: 'recording', isListening: true }, update);
+    expect(screen.queryByRole('button', { name: /different patient/i })).toBeNull();
+
+    // Still locked once paused: the audio has not gone anywhere.
+    await applyDictation({ recordingState: 'paused', isListening: false }, update);
+    expect(screen.queryByRole('button', { name: /different patient/i })).toBeNull();
+
+    // And released again only when the encounter is genuinely over.
+    await applyDictation({ recordingState: 'ready', isListening: false }, update);
+    expect(screen.getByRole('button', { name: /different patient/i })).toBeTruthy();
+  });
+
+  it('explains an interruption and what survived it, without resuming by itself', async () => {
+    const rerender = mount();
+    await acceptConsent();
+    await applyDictation(
+      {
+        recordingState: 'interrupted',
+        isListening: false,
+        interruption: 'device-disconnected',
+        capturedSeconds: 125,
+      },
+      rerender,
+    );
+
+    expect(screen.getByText(/microphone was disconnected/i)).toBeTruthy();
+    // Says what was preserved, in the units the clinician is watching.
+    expect(screen.getByText(/2:05 recorded so far is kept/i)).toBeTruthy();
+    // And offers the deliberate action rather than taking it.
+    expect(screen.getByRole('button', { name: /^Resume$/ })).toBeTruthy();
+    expect(dictation.resumeListening).not.toHaveBeenCalled();
+  });
+
+  it('keeps a quiet room visibly distinct from a capture failure', async () => {
+    // Same screen, different claim: one says the recording is still running.
+    const rerender = mount();
+    await acceptConsent();
+    await applyDictation(
+      { recordingState: 'recording', isListening: true, lowInput: true },
+      rerender,
+    );
+
+    expect(screen.getByText(/Recording is still\s+running/i)).toBeTruthy();
+    expect(screen.queryByText(/not recording/i)).toBeNull();
+  });
+
+  it('shows captured time apart from elapsed time once they diverge', async () => {
+    const rerender = mount();
+    await acceptConsent();
+    await applyDictation(
+      { recordingState: 'paused', isListening: false, capturedSeconds: 65, elapsedSeconds: 185 },
+      rerender,
+    );
+
+    expect(screen.getByText(/1:05 captured/)).toBeTruthy();
+    expect(screen.getByText(/3:05 elapsed/)).toBeTruthy();
+  });
+
+  it('does not draft a note when the encounter is merely paused', async () => {
+    // Pausing clears isListening exactly as stopping does. Keyed on that, the
+    // ambient pipeline would generate a note from half a consultation because
+    // the clinician stepped out to take a call.
+    dictation.mode = 'server' as never;
+    const rerender = mount();
+    await acceptConsent();
+    await act(async () => { fireEvent.click(screen.getByRole('switch')); });
+
+    await applyDictation(
+      { recordingState: 'recording', isListening: true, transcript: 'chest tightness on exertion' },
+      rerender,
+    );
+    await applyDictation({ recordingState: 'paused', isListening: false }, rerender);
+
+    expect(invoke.mock.calls.map(([name]) => name)).not.toContain('voice-to-note');
+
+    // The same transition, but ending the encounter, still generates.
+    await applyDictation({ recordingState: 'ready', isListening: false }, rerender);
+    await waitFor(() =>
+      expect(invoke.mock.calls.map(([name]) => name)).toContain('voice-to-note'),
+    );
+  });
+
+  it('says why live words are missing on a chosen microphone', async () => {
+    // Otherwise the absence of a preview reads exactly like a failed recording.
+    const rerender = mount();
+    await acceptConsent();
+    await applyDictation(
+      { recordingState: 'recording', isListening: true, previewUnavailableForDevice: true },
+      rerender,
+    );
+
+    expect(screen.getByText(/only listen to the system default/i)).toBeTruthy();
   });
 });

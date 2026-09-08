@@ -37,6 +37,17 @@ import { test, expect, openApp, listName } from './fixtures';
  * recorder would make them slower and would fail for two unrelated reasons.
  */
 
+/**
+ * Screenshots for the docs, written only when asked for. Same convention as
+ * finish-day.spec.ts: the spec asserts either way, so an image can never be
+ * the thing that makes a test pass.
+ */
+const SHOT_DIR = process.env.E2E_SCREENSHOT_DIR;
+
+async function shot(page: Page, name: string) {
+  if (SHOT_DIR) await page.screenshot({ path: `${SHOT_DIR}/${name}.png` });
+}
+
 function caseMarker() {
   return `CASE-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 }
@@ -290,12 +301,12 @@ test.describe('the scribe workflow', () => {
     await openScribe(page, patient);
 
     await page.getByRole('button', { name: 'Start Recording' }).click();
-    await expect(page.getByRole('button', { name: 'Stop Recording' })).toBeVisible({
+    await expect(page.getByRole('button', { name: 'Finish Recording' })).toBeVisible({
       timeout: 20_000,
     });
-    await expect(page.getByText('Recording...')).toBeVisible();
+    await expect(page.getByText('Recording…')).toBeVisible();
     await page.waitForTimeout(3_000);
-    await page.getByRole('button', { name: 'Stop Recording' }).click();
+    await page.getByRole('button', { name: 'Finish Recording' }).click();
 
     await expect(page.locator('#transcript')).toHaveValue(/stub transcription/i, {
       timeout: 45_000,
@@ -358,22 +369,104 @@ test.describe('the scribe workflow', () => {
     await page.getByRole('button', { name: 'Start Recording' }).click();
     // The button flipping is the app's own confirmation that getUserMedia was
     // answered — without the fake device it would still be asking, or refused.
-    await expect(page.getByRole('button', { name: 'Stop Recording' })).toBeVisible({
+    await expect(page.getByRole('button', { name: 'Finish Recording' })).toBeVisible({
       timeout: 20_000,
     });
 
     // Long enough for MediaRecorder to emit frames worth encoding. An empty
     // recording would upload and transcribe just as happily and assert nothing.
-    await expect(page.getByText('Recording...')).toBeVisible();
+    await expect(page.getByText('Recording…')).toBeVisible();
     await page.waitForTimeout(3_000);
 
-    await page.getByRole('button', { name: 'Stop Recording' }).click();
+    await page.getByRole('button', { name: 'Finish Recording' }).click();
 
     // Server-side transcription is the authoritative path — see
     // useVoiceDictation, where browser recognition is a preview that is
     // discarded when the server transcript arrives. The stub gateway answers
     // /audio/transcriptions with fixed text, so this asserts the round trip:
     // captured in the browser, uploaded, transcribed, rendered.
+    await expect(page.locator('#transcript')).toHaveValue(/stub transcription/i, {
+      timeout: 45_000,
+    });
+  });
+
+  /**
+   * The recording controls, end to end, through a real capture graph.
+   *
+   * Chromium's fake device answers getUserMedia with a generated tone, so the
+   * whole path is the real one: a MediaStream, an AudioContext, the
+   * ScriptProcessor the scribe actually uses, the downsample, the durable
+   * flush, the upload and the transcription. What the audio CONTAINS is not
+   * the point and nothing asserts on it — the stub gateway returns fixed text.
+   * The claim is that a recording paused in the middle still arrives whole.
+   *
+   * WHAT THIS DOES NOT COVER. The fake device is one synthetic input; it
+   * cannot exercise choosing between two real microphones, unplugging one, or
+   * an operating system taking the device away. Those are in the manual matrix
+   * (docs/scribe-recording-test-matrix.md) and are marked there as hardware
+   * checks, not simulated ones.
+   */
+  test('an encounter paused mid-recording is resumed and transcribed whole', async ({
+    alicePage: page,
+  }) => {
+    const patient = { first: 'Scribe', last: `Pause-${caseMarker()}` };
+
+    await openApp(page);
+    await createPatient(page, patient);
+    await openScribe(page, patient);
+
+    // The picker names a device before anything is recorded. With the fake
+    // device there is one input, so this asserts the control exists and is
+    // usable rather than that a particular headset was chosen.
+    await expect(page.getByLabel('Microphone')).toBeVisible();
+    await shot(page, '1-microphone-setup');
+
+    // The local input test: a meter, and copy that does not overclaim.
+    await page.getByRole('button', { name: 'Test microphone' }).click();
+    await expect(page.getByRole('meter', { name: /input level/i })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByText(/not a check of\s+transcription accuracy/i)).toBeVisible();
+    await shot(page, '2-microphone-test');
+    await page.getByRole('button', { name: 'Stop test' }).click();
+
+    await expect(page.locator('#transcript')).toHaveValue('');
+
+    await page.getByRole('button', { name: 'Start Recording' }).click();
+    await expect(page.getByText('Recording…')).toBeVisible({ timeout: 20_000 });
+    await shot(page, '3-recording');
+
+    // First half of the encounter.
+    await page.waitForTimeout(2_000);
+
+    await page.getByRole('button', { name: 'Pause' }).click();
+
+    // "Recording" must be gone the moment capture stops — the whole point of
+    // the state machine. Paused says so in its own words.
+    await expect(page.getByText('Paused — not recording')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Recording…')).toBeHidden();
+    // The fixture's "Patient Created" toast otherwise sits over the status
+    // line in the captured image. Bounded and ignored: a screenshot must not
+    // be able to fail a spec.
+    await page
+      .getByText('Patient Created')
+      .waitFor({ state: 'hidden', timeout: 8_000 })
+      .catch(() => undefined);
+    await shot(page, '4-paused');
+
+    // The patient stays locked while paused: the audio already captured
+    // belongs to this chart.
+    await expect(page.getByRole('button', { name: /different patient/i })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Resume' }).click();
+    await expect(page.getByText('Recording…')).toBeVisible({ timeout: 20_000 });
+
+    // Second half, into the same encounter.
+    await page.waitForTimeout(2_000);
+
+    await page.getByRole('button', { name: 'Finish Recording' }).click();
+
+    // Captured across two graphs, uploaded and transcribed as one encounter.
     await expect(page.locator('#transcript')).toHaveValue(/stub transcription/i, {
       timeout: 45_000,
     });
