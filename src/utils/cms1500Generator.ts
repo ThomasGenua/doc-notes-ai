@@ -1,4 +1,5 @@
 import { format } from "date-fns";
+import { escapeHtml } from "@/lib/htmlEscape";
 
 interface DiagnosisCode {
   code: string;
@@ -77,7 +78,7 @@ export function generateCMS1500Pdf(data: CMS1500Data): void {
 <!DOCTYPE html>
 <html>
 <head>
-  <title>CMS-1500 Claim Form - ${patientName}</title>
+  <title>CMS-1500 Claim Form - ${escapeHtml(patientName)}</title>
   <style>
     * {
       margin: 0;
@@ -262,15 +263,15 @@ export function generateCMS1500Pdf(data: CMS1500Data): void {
       </div>
       <div class="form-cell w-25">
         <div class="cell-label">1a. Insured's I.D. Number</div>
-        <div class="cell-value">${insurance?.memberId || ''}</div>
+        <div class="cell-value">${escapeHtml(insurance?.memberId || '')}</div>
       </div>
       <div class="form-cell w-25">
         <div class="cell-label">11. Insured's Policy Group</div>
-        <div class="cell-value">${insurance?.groupNumber || ''}</div>
+        <div class="cell-value">${escapeHtml(insurance?.groupNumber || '')}</div>
       </div>
       <div class="form-cell w-25">
         <div class="cell-label">Insurance Plan Name</div>
-        <div class="cell-value">${insurance?.payerName || ''}</div>
+        <div class="cell-value">${escapeHtml(insurance?.payerName || '')}</div>
       </div>
     </div>
 
@@ -279,7 +280,7 @@ export function generateCMS1500Pdf(data: CMS1500Data): void {
     <div class="form-row">
       <div class="form-cell w-40">
         <div class="cell-label">2. Patient's Name (Last, First, Middle)</div>
-        <div class="cell-value">${patient ? `${patient.lastName}, ${patient.firstName}` : patientName}</div>
+        <div class="cell-value">${patient ? `${escapeHtml(patient.lastName)}, ${escapeHtml(patient.firstName)}` : escapeHtml(patientName)}</div>
       </div>
       <div class="form-cell w-20">
         <div class="cell-label">3. Patient's Birth Date</div>
@@ -294,13 +295,13 @@ export function generateCMS1500Pdf(data: CMS1500Data): void {
       </div>
       <div class="form-cell w-30">
         <div class="cell-label">5. Patient's Address</div>
-        <div class="cell-value">${patient?.address || ''}</div>
+        <div class="cell-value">${escapeHtml(patient?.address || '')}</div>
       </div>
     </div>
     <div class="form-row">
       <div class="form-cell w-40">
         <div class="cell-label">4. Insured's Name (Last, First, Middle)</div>
-        <div class="cell-value">${insurance?.subscriberName || (patient ? `${patient.lastName}, ${patient.firstName}` : patientName)}</div>
+        <div class="cell-value">${escapeHtml(insurance?.subscriberName || (patient ? `${patient.lastName}, ${patient.firstName}` : patientName))}</div>
       </div>
       <div class="form-cell w-20">
         <div class="cell-label">Insured's Birth Date</div>
@@ -316,7 +317,7 @@ export function generateCMS1500Pdf(data: CMS1500Data): void {
       </div>
       <div class="form-cell w-20">
         <div class="cell-label">Telephone</div>
-        <div class="cell-value">${patient?.phone || ''}</div>
+        <div class="cell-value">${escapeHtml(patient?.phone || '')}</div>
       </div>
     </div>
 
@@ -326,7 +327,7 @@ export function generateCMS1500Pdf(data: CMS1500Data): void {
       ${diagnosisCodes.slice(0, 12).map((dx, idx) => `
         <div class="diagnosis-item">
           <span class="diagnosis-letter">${String.fromCharCode(65 + idx)}.</span>
-          ${dx.code} - ${dx.description.substring(0, 30)}${dx.description.length > 30 ? '...' : ''}
+          ${escapeHtml(dx.code)} - ${escapeHtml(dx.description.substring(0, 30))}${dx.description.length > 30 ? '...' : ''}
         </div>
       `).join('')}
       ${Array(Math.max(0, 4 - diagnosisCodes.length)).fill(0).map((_, idx) => `
@@ -354,12 +355,12 @@ export function generateCMS1500Pdf(data: CMS1500Data): void {
         <div class="service-cell" style="flex: 0 0 12%;">${format(serviceDate, 'MM/dd/yy')}</div>
         <div class="service-cell" style="flex: 0 0 8%;">11</div>
         <div class="service-cell" style="flex: 0 0 8%;"></div>
-        <div class="service-cell" style="flex: 0 0 15%; font-weight: bold;">${proc.code}</div>
+        <div class="service-cell" style="flex: 0 0 15%; font-weight: bold;">${escapeHtml(proc.code)}</div>
         <div class="service-cell" style="flex: 0 0 8%;"></div>
         <div class="service-cell" style="flex: 0 0 8%;">${diagnosisPointers.slice(0, Math.min(4, diagnosisCodes.length)).join(',')}</div>
         <div class="service-cell" style="flex: 0 0 13%; font-weight: bold;">$${proc.fee.toFixed(2)}</div>
         <div class="service-cell" style="flex: 0 0 8%;">1</div>
-        <div class="service-cell" style="flex: 0 0 20%; font-size: 8px;">${proc.description.substring(0, 25)}${proc.description.length > 25 ? '...' : ''}</div>
+        <div class="service-cell" style="flex: 0 0 20%; font-size: 8px;">${escapeHtml(proc.description.substring(0, 25))}${proc.description.length > 25 ? '...' : ''}</div>
       </div>
     `).join('')}
     ${Array(Math.max(0, 6 - procedureCodes.length)).fill(0).map(() => `
@@ -388,18 +389,18 @@ export function generateCMS1500Pdf(data: CMS1500Data): void {
       <div class="form-cell w-33">
         <div class="cell-label">33. Billing Provider Name & Address</div>
         <div class="cell-value">
-          ${provider?.practiceName || ''}<br/>
-          ${provider?.name || ''}<br/>
-          ${provider?.address || ''}
+          ${escapeHtml(provider?.practiceName || '')}<br/>
+          ${escapeHtml(provider?.name || '')}<br/>
+          ${escapeHtml(provider?.address || '')}
         </div>
       </div>
       <div class="form-cell w-33">
         <div class="cell-label">33a. NPI</div>
-        <div class="cell-value">${provider?.npi || ''}</div>
+        <div class="cell-value">${escapeHtml(provider?.npi || '')}</div>
       </div>
       <div class="form-cell w-33">
         <div class="cell-label">25. Federal Tax I.D.</div>
-        <div class="cell-value">${provider?.taxId || ''}</div>
+        <div class="cell-value">${escapeHtml(provider?.taxId || '')}</div>
       </div>
     </div>
 
