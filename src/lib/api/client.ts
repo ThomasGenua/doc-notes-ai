@@ -1125,10 +1125,49 @@ export const api = {
       return { data: { user: session?.user ?? null }, error: null };
     },
 
-    async signInWithPassword({ email, password }: { email: string; password: string }) {
-      const result = await request<{ accessToken: string; user: SessionUser }>('/auth/login', {
+    async signInWithPassword({ email, password }: { email: string; password: string }): Promise<{
+      data: { session: Session | null; requiresTwoFactor?: boolean; pendingToken?: string };
+      error: ApiError | null;
+    }> {
+      const result = await request<
+        | { accessToken: string; user: SessionUser }
+        | { requiresTwoFactor: true; pendingToken: string }
+      >('/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, password }),
+      });
+      if (result.error || !result.data) return { data: { session: null }, error: result.error };
+
+      // The password was correct, but a second factor is still owed — no
+      // session exists yet, so nothing is set here. verifyTwoFactor() below is
+      // the only thing that can turn this into one. This is not an error: the
+      // credentials were right, which is exactly what callers like
+      // SecuritySettingsView's re-authentication check care about.
+      if ('requiresTwoFactor' in result.data) {
+        return {
+          data: { session: null, requiresTwoFactor: true, pendingToken: result.data.pendingToken },
+          error: null,
+        };
+      }
+
+      setSessionState({ access_token: result.data.accessToken, user: toSessionUser(result.data.user) }, 'SIGNED_IN');
+      return { data: { session }, error: null };
+    },
+
+    /**
+     * The second half of a 2FA sign-in: exchanges the pending token
+     * signInWithPassword() returned, plus a TOTP or backup code, for a real
+     * session. Mirrors signInWithPassword()'s shape rather than supabase-js
+     * (which had no equivalent) since it is only ever called from the same
+     * sign-in flow.
+     */
+    async verifyTwoFactor({ pendingToken, code }: { pendingToken: string; code: string }): Promise<{
+      data: { session: Session | null };
+      error: ApiError | null;
+    }> {
+      const result = await request<{ accessToken: string; user: SessionUser }>('/auth/login/verify-2fa', {
+        method: 'POST',
+        body: JSON.stringify({ pendingToken, code }),
       });
       if (result.error || !result.data) return { data: { session: null }, error: result.error };
 
