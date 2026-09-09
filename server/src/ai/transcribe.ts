@@ -4,6 +4,7 @@ import { patientConsentRefusal, transcribeConsentRefusal } from './consent.js';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor, type Actor } from '../db.js';
 import { readLanguage } from './language.js';
+import { describeUpstreamFailure } from './upstreamFailure.js';
 
 /**
  * Speech-to-text for dictation and re-transcription.
@@ -253,10 +254,7 @@ export function transcribeRoutes(app: Express): void {
             .status(402)
             .json({ error: 'AI credits exhausted. Add credits to continue.' });
         }
-        request.log.error(
-          { status: res.status, detail: await res.text().catch(() => '') },
-          'transcription gateway error',
-        );
+        request.log.error(await describeUpstreamFailure(res), 'transcription gateway error');
         return void response.status(502).json({ error: 'Transcription failed' });
       }
 
