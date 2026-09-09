@@ -16,6 +16,58 @@ export interface Mail {
   text: string;
 }
 
+/**
+ * How long one delivery attempt may hold its caller.
+ *
+ * This is not a network preference. send() runs *inside* the transaction that
+ * issues the token — registration.ts's issueToken() does that deliberately, so
+ * a failed delivery rolls back rather than invalidating a link the user still
+ * holds — and that transaction occupies one of adminPool's five connections
+ * (db.ts). The same five serve login and refresh.
+ *
+ * So an unbounded call here is not a slow email. It is a clinic-wide sign-in
+ * outage, reachable without credentials: POST /auth/password-reset takes an
+ * address and nothing else, its limiter allows five an hour per source, and
+ * five concurrent stalled deliveries are the whole pool. Nobody signs in until
+ * they clear.
+ *
+ * They clear, by default, after undici's headersTimeout — five minutes. Ten
+ * seconds is many multiples of Resend's own p99 and short enough that a bad
+ * provider day is a delay rather than an outage.
+ *
+ * MAIL_TIMEOUT_MS overrides it, for a deployment whose relay is genuinely
+ * slower than Resend — a self-hosted SMTP bridge, say. Nonsense is ignored
+ * rather than obeyed: a mistyped value that parsed as 0 or NaN would disable
+ * the bound this exists to impose, which is the one outcome worse than the
+ * default being wrong for you.
+ */
+export const DEFAULT_DELIVERY_TIMEOUT_MS = 10_000;
+
+/**
+ * Exported so the rule can be tested directly. The module reads the
+ * environment once at import, which makes the override itself awkward to
+ * exercise from a test in the same process — and the rule is the part worth
+ * pinning: a mistyped override must not be able to remove the bound.
+ */
+export function deliveryTimeoutMs(raw: string | undefined): number {
+  const value = Number(raw);
+  return Number.isInteger(value) && value > 0 ? value : DEFAULT_DELIVERY_TIMEOUT_MS;
+}
+
+const DELIVERY_TIMEOUT_MS = deliveryTimeoutMs(process.env.MAIL_TIMEOUT_MS);
+
+/**
+ * How much of a failed provider response may be quoted in the error.
+ *
+ * The error text reaches the logs (app.ts logs the whole error and returns a
+ * fixed message to the client, so this is a logging question, not a response
+ * one). A provider that echoes the request it rejected would put the message
+ * body — which carries a sign-in token and a clinician's address — into the
+ * log aggregator, a system with different retention and access rules than the
+ * chart. A short prefix diagnoses the failure; the rest only adds risk.
+ */
+const ERROR_DETAIL_CHARS = 200;
+
 const FROM = config.MAIL_FROM ?? 'GPTDoc <no-reply@gptdoc.example>';
 const RESEND_KEY = process.env.RESEND_API_KEY;
 const CAPTURE_DIR = process.env.MAIL_CAPTURE_DIR;
@@ -42,17 +94,55 @@ export async function send(mail: Mail): Promise<void> {
     return;
   }
 
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${RESEND_KEY}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ from: FROM, to: mail.to, subject: mail.subject, text: mail.text }),
-  });
+  // One budget for the whole exchange, body read included: a provider that
+  // returns headers promptly and then trickles the body holds the connection
+  // just as effectively as one that never answers.
+  const signal = AbortSignal.timeout(DELIVERY_TIMEOUT_MS);
+
+  let response: Response;
+  try {
+    response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${RESEND_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ from: FROM, to: mail.to, subject: mail.subject, text: mail.text }),
+      signal,
+    });
+  } catch (cause) {
+    // A timeout surfaces here as a thrown TimeoutError, not as a !ok response,
+    // and it has to be named. "fetch failed" in a log during an incident is
+    // the difference between suspecting the mail provider and suspecting the
+    // database, and the symptom of this one is that sign-in stops working —
+    // which points at the database first.
+    const timedOut = cause instanceof Error && cause.name === 'TimeoutError';
+    throw new Error(
+      timedOut
+        ? `Mail delivery timed out after ${DELIVERY_TIMEOUT_MS}ms`
+        : 'Mail delivery could not reach the provider',
+      { cause },
+    );
+  }
 
   if (!response.ok) {
-    throw new Error(`Mail delivery failed: ${response.status} ${await response.text()}`);
+    throw new Error(`Mail delivery failed: ${response.status} ${await failureDetail(response)}`);
+  }
+}
+
+/**
+ * A bounded, non-throwing quote of a failed response body.
+ *
+ * Non-throwing because this runs on the way to reporting a failure: a body
+ * read that hangs past the shared deadline, or a connection that drops
+ * mid-read, must not replace "the provider rejected this" with an abort error
+ * from three lines later.
+ */
+async function failureDetail(response: Response): Promise<string> {
+  try {
+    return (await response.text()).slice(0, ERROR_DETAIL_CHARS);
+  } catch {
+    return '(no readable body)';
   }
 }
 

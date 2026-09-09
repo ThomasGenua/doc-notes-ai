@@ -5,6 +5,7 @@ import { patientConsentRefusal, requestConsentRefusal } from './consent.js';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
 import { isAiFunction, resolveSpec, type MessageContent } from './registry.js';
+import { describeUpstreamFailure } from './upstreamFailure.js';
 
 const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
 
@@ -139,10 +140,7 @@ export function aiRoutes(app: Express): void {
         if (upstream.status === 402) {
           return void response.status(402).json({ error: 'AI credits exhausted.' });
         }
-        request.log.error(
-          { status: upstream.status, detail: await upstream.text() },
-          'AI gateway error',
-        );
+        request.log.error(await describeUpstreamFailure(upstream), 'AI gateway error');
         return void response.status(502).json({ error: 'AI service error' });
       }
 
