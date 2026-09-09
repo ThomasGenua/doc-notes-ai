@@ -87,7 +87,6 @@ const ReportsView = lazy(() => import("@/components/medical/ReportsView").then(m
 const ClaimsTrackingView = lazy(() => import("@/components/medical/ClaimsTrackingView").then(m => ({ default: m.ClaimsTrackingView })));
 const SecuritySettingsView = lazy(() => import("@/components/medical/SecuritySettingsView").then(m => ({ default: m.SecuritySettingsView })));
 const DataExportView = lazy(() => import("@/components/medical/DataExportView").then(m => ({ default: m.DataExportView })));
-const OnboardingWizard = lazy(() => import("@/components/medical/OnboardingWizard").then(m => ({ default: m.OnboardingWizard })));
 const ProviderMessaging = lazy(() => import("@/components/medical/ProviderMessaging").then(m => ({ default: m.ProviderMessaging })));
 const PatientFeedbackView = lazy(() => import("@/components/medical/PatientFeedbackView").then(m => ({ default: m.PatientFeedbackView })));
 const ConsentFormView = lazy(() => import("@/components/medical/ConsentFormView").then(m => ({ default: m.ConsentFormView })));
@@ -209,7 +208,6 @@ export default function Index() {
   const [isNewAppointment, setIsNewAppointment] = useState(false);
   const [isNewTask, setIsNewTask] = useState(false);
   const [isNewImmunization, setIsNewImmunization] = useState(false);
-  const [showOnboarding, setShowOnboarding] = useState(false);
   const [evidenceContext, setEvidenceContext] = useState<{
     patientId: string | null;
     patientLabel: string | null;
@@ -231,24 +229,6 @@ export default function Index() {
 
   // Effective user for demo mode
   const effectiveUser = isDemoMode ? DEMO_USER : user;
-
-  // Check if onboarding is needed
-  useEffect(() => {
-    if (isDemoMode) return; // demo fixtures are already populated
-    if (user) {
-      const onboardingComplete = localStorage.getItem(`onboarding_complete_${user.id}`);
-      if (!onboardingComplete) {
-        supabase.from('patients').select('id').eq('physician_id', user.id).limit(1)
-          .then(({ data }) => {
-            if (!data || data.length === 0) {
-              setShowOnboarding(true);
-            } else {
-              localStorage.setItem(`onboarding_complete_${user.id}`, 'true');
-            }
-          });
-      }
-    }
-  }, [user, isDemoMode]);
 
   useEffect(() => {
     // In demo mode the backend shim serves fixtures for these same queries,
@@ -985,11 +965,6 @@ export default function Index() {
           onLogout={logout}
         />
       </Suspense>
-      {showOnboarding && (
-        <Suspense fallback={null}>
-          <OnboardingWizard onComplete={() => setShowOnboarding(false)} />
-        </Suspense>
-      )}
     </div>
     </>
   );

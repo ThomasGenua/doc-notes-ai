@@ -302,7 +302,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
       </div>
 
       {/* Onboarding checklist (first-run) */}
-      <OnboardingChecklist onNavigate={onNavigate} />
+      <OnboardingChecklist />
 
       {/* Clinical Alerts Widget */}
       <ClinicalAlertsWidget compact />
