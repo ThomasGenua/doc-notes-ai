@@ -65,6 +65,11 @@ export function SecuritySettingsView() {
   const [changingPassword, setChangingPassword] = useState(false);
   const [signingOutAll, setSigningOutAll] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  // Re-authentication for the deletion itself. The server requires whatever
+  // the account actually has, so a password-only account never sees the code
+  // field and an OAuth account with 2FA never sees the password one.
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteCode, setDeleteCode] = useState('');
   
   // Password change form
   const [currentPassword, setCurrentPassword] = useState('');
@@ -697,14 +702,65 @@ export function SecuritySettingsView() {
                           className="mt-2"
                         />
                       </div>
+                      {/*
+                        Typing DELETE is this browser checking itself, and it is
+                        worth keeping — it stops the wrong button being clicked.
+                        It is not what makes the deletion safe. The credential
+                        below is, and it is checked by the server.
+                      */}
+                      <div className="pt-2">
+                        <Label htmlFor="delete-password" className="text-foreground">
+                          Confirm your password{twoFactorEnabled ? ' (if you have one)' : ''}:
+                        </Label>
+                        <Input
+                          id="delete-password"
+                          type="password"
+                          autoComplete="current-password"
+                          value={deletePassword}
+                          onChange={(e) => setDeletePassword(e.target.value)}
+                          className="mt-2"
+                        />
+                      </div>
+                      {twoFactorEnabled && (
+                        <div className="pt-2">
+                          <Label htmlFor="delete-code" className="text-foreground">
+                            Authenticator code, or a backup code:
+                          </Label>
+                          <Input
+                            id="delete-code"
+                            inputMode="text"
+                            autoComplete="one-time-code"
+                            value={deleteCode}
+                            onChange={(e) => setDeleteCode(e.target.value)}
+                            className="mt-2"
+                          />
+                        </div>
+                      )}
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
-                    <AlertDialogCancel onClick={() => setDeleteConfirmText('')}>
+                    <AlertDialogCancel
+                      onClick={() => {
+                        setDeleteConfirmText('');
+                        setDeletePassword('');
+                        setDeleteCode('');
+                      }}
+                    >
                       Cancel
                     </AlertDialogCancel>
                     <AlertDialogAction
-                      disabled={deleteConfirmText !== 'DELETE' || isDeleting}
+                      // At least one credential, not a guess about which. Only
+                      // the server knows whether this account has a password —
+                      // an OAuth account that has enabled 2FA has none — and
+                      // requiring the wrong one here would lock it out of its
+                      // own deletion. Requiring *something* is what stops an
+                      // empty submit spending one of three attempts an hour on
+                      // a message the client could have given for free.
+                      disabled={
+                        deleteConfirmText !== 'DELETE' ||
+                        (!deletePassword && !deleteCode) ||
+                        isDeleting
+                      }
                       onClick={async (e) => {
                         e.preventDefault();
                         if (deleteConfirmText !== 'DELETE') return;
@@ -722,6 +778,10 @@ export function SecuritySettingsView() {
                             headers: {
                               Authorization: `Bearer ${session.access_token}`,
                             },
+                            // The server decides which of these it needs; an
+                            // account with no password ignores the first and an
+                            // account without 2FA ignores the second.
+                            body: { password: deletePassword, code: deleteCode },
                           });
 
                           if (response.error) {
