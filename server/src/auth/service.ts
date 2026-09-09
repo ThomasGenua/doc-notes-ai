@@ -485,6 +485,11 @@ async function twoFactorEnabled(tx: Pick<PoolClient, 'query'>, userId: string): 
  * protected at all through Google sign-in or a magic link — the enrolment gave
  * an assurance the other two doors did not honour. Proving control of an
  * address or a Google account is a first factor; it is not the second one.
+ *
+ * It also owns what happens to an account that had never confirmed its address
+ * until this call: it is confirmed here, and any password already on it is
+ * cleared, because confirming is precisely what would otherwise make that
+ * password usable. See the note at the UPDATE below.
  */
 export async function createSessionFor(
   userId: string,
@@ -501,13 +506,52 @@ export async function createSessionFor(
 
     // Following a link from the address on file proves control of it, so this
     // doubles as verification for an account that had not confirmed yet.
+    //
+    // And that confirmation is exactly what makes any password already on the
+    // account dangerous. An unconfirmed account with a password got it from
+    // register(), the only place that sets one without proof of the address:
+    // resetPassword() needs a token mailed to it and changePassword() needs a
+    // session. So the password was chosen by somebody who never showed they
+    // own this mailbox — while the person standing at this door just did.
+    //
+    // Confirming without dropping it is the pre-hijack: an attacker registers
+    // victim@clinic.ca with a password of their choosing, login refuses them
+    // at the email_unconfirmed gate above, and they wait. The victim signs in
+    // with Google, or clicks a magic link, and this line lifts that gate — for
+    // both of them. The victim's own sign-in is what arms the attacker's
+    // dormant password, and nothing about the account looks wrong afterwards.
+    //
+    // The CASE reads the pre-UPDATE value (SET expressions always see the old
+    // row), so the clear and the confirmation are decided from the same state
+    // in the same statement — a concurrent confirmation cannot land between
+    // them.
     await tx.query(
       `UPDATE public.users
           SET last_sign_in_at = now(),
-              email_confirmed_at = COALESCE(email_confirmed_at, now())
+              email_confirmed_at = COALESCE(email_confirmed_at, now()),
+              encrypted_password = CASE
+                WHEN email_confirmed_at IS NULL THEN NULL
+                ELSE encrypted_password
+              END
         WHERE id = $1`,
       [user.id],
     );
+
+    if (!user.email_confirmed_at) {
+      // Sessions belonging to whoever set that password go with it. An
+      // unconfirmed account should not have any — login() refuses it and this
+      // function is the only other minter — but "should not" is the assumption
+      // the pre-hijack was built on, and revoking nothing costs nothing.
+      //
+      // Ordered before mintRefreshToken() below so this sign-in's own token,
+      // issued moments later in the same transaction, survives it.
+      await tx.query(
+        `UPDATE public.refresh_tokens
+            SET revoked_at = now(), revoked_reason = 'unverified_password_cleared'
+          WHERE user_id = $1 AND revoked_at IS NULL`,
+        [user.id],
+      );
+    }
 
     if (await twoFactorEnabled(tx, user.id)) {
       const pendingToken = await issuePending2FAToken({ userId: user.id, email: user.email });
