@@ -1,77 +1,9 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useOptionalAuth } from '@/hooks/useAuth';
+import { REGIONAL_CONFIGS, type Country, type RegionalConfig } from '@/lib/regionalConfigs';
 
-export type Country = 'US' | 'CA' | 'EU';
-
-export interface RegionalConfig {
-  country: Country;
-  label: string;
-  flag: string;
-  glucoseUnit: string;
-  cholesterolUnit: string;
-  weightUnit: string;
-  heightUnit: string;
-  temperatureUnit: string;
-  drugDatabase: string;
-  billingSystem: string;
-  codingSystem: string;
-  currency: string;
-  currencySymbol: string;
-  dateFormat: string;
-}
-
-const REGIONAL_CONFIGS: Record<Country, RegionalConfig> = {
-  US: {
-    country: 'US',
-    label: 'United States',
-    flag: '🇺🇸',
-    glucoseUnit: 'mg/dL',
-    cholesterolUnit: 'mg/dL',
-    weightUnit: 'lbs',
-    heightUnit: 'in',
-    temperatureUnit: '°F',
-    drugDatabase: 'FDA/NDC',
-    billingSystem: 'CMS-1500 / EDI 837',
-    codingSystem: 'CPT / ICD-10-CM',
-    currency: 'USD',
-    currencySymbol: '$',
-    dateFormat: 'MM/DD/YYYY',
-  },
-  CA: {
-    country: 'CA',
-    label: 'Canada',
-    flag: '🇨🇦',
-    glucoseUnit: 'mmol/L',
-    cholesterolUnit: 'mmol/L',
-    weightUnit: 'kg',
-    heightUnit: 'cm',
-    temperatureUnit: '°C',
-    drugDatabase: 'Health Canada/DIN',
-    billingSystem: 'Provincial Fee Codes',
-    codingSystem: 'CCI / ICD-10-CA',
-    currency: 'CAD',
-    currencySymbol: '$',
-    dateFormat: 'YYYY-MM-DD',
-  },
-  EU: {
-    country: 'EU',
-    label: 'European Union',
-    flag: '🇪🇺',
-    glucoseUnit: 'mmol/L',
-    cholesterolUnit: 'mmol/L',
-    weightUnit: 'kg',
-    heightUnit: 'cm',
-    temperatureUnit: '°C',
-    drugDatabase: 'EMA/ATC',
-    billingSystem: 'DRG / Tariff-based',
-    codingSystem: 'ICD-10 / SNOMED CT',
-    currency: 'EUR',
-    currencySymbol: '€',
-    dateFormat: 'DD/MM/YYYY',
-  },
-};
-
+export type { Country, RegionalConfig } from '@/lib/regionalConfigs';
 interface CountryContextType {
   country: Country;
   setCountry: (country: Country) => void;
@@ -136,5 +68,3 @@ export function useCountry() {
   }
   return context;
 }
-
-export { REGIONAL_CONFIGS };

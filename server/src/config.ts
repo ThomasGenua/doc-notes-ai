@@ -215,9 +215,80 @@ const schema = z.object({
   FAX_PASSWORD: z.string().optional(),
   FAX_SENDER_EMAIL: z.string().optional(),
   FAX_SENDER_FAX: z.string().optional(),
+  /**
+   * Where the browser app lives. Every link this server mails points at it.
+   *
+   * It was read straight out of process.env in four places in auth/oauth.ts and
+   * once in email/mailer.ts, each falling back to `http://localhost:5173`. A
+   * production deployment that forgets it does not fail: it sends verification,
+   * password-reset and magic-link mail whose links point at the recipient's own
+   * machine. The mail sends successfully, the token is real, the log says
+   * nothing, and a clinician locked out of their account gets an email that
+   * goes nowhere.
+   *
+   * Required in production for that reason, and parsed as a URL so a value
+   * with a typo in the scheme is refused rather than concatenated into a link.
+   * The development default stays, because a local checkout should still boot
+   * with an empty environment.
+   */
+  APP_URL: z.string().url().optional(),
+  /**
+   * Where this server lives, used to build the OAuth callback URL Google is
+   * told to come back to.
+   *
+   * A wrong value here is at least loud — Google refuses the exchange with a
+   * redirect_uri mismatch — but it is loud at the wrong moment, in front of a
+   * clinician trying to sign in, and the message names Google rather than this
+   * variable. Also required in production.
+   */
+  API_URL: z.string().url().optional(),
+  /**
+   * Shared secret for the /cron routes.
+   *
+   * The routes already fail closed without it (cron/routes.ts), so the absent
+   * case is safe. The dangerous case is a short one: the guard is a constant-
+   * time compare against whatever is set, and "changeme" compares just as
+   * constantly as 32 bytes of entropy. Anything present must be long enough to
+   * be worth comparing.
+   */
+  CRON_SECRET: z.string().min(16, 'CRON_SECRET must be at least 16 characters').optional(),
+  /**
+   * The From address on every mail this server sends.
+   *
+   * Not validated as an email, because the format Resend wants is
+   * `Name <address>` rather than a bare address. Validated as containing one,
+   * which is the mistake worth catching: a value with no address in it is
+   * rejected by the provider for every message, and the only place that
+   * surfaces is a delivery failure per mail rather than anything at boot.
+   */
+  MAIL_FROM: z
+    .string()
+    .regex(/[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+/, 'MAIL_FROM must contain an email address')
+    .optional(),
   PORT: z.coerce.number().int().positive().default(8080),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-});
+})
+  /**
+   * The two that must not be guessed in production.
+   *
+   * A default is right for a local checkout and wrong for a deployment: the
+   * failure it produces is not an error, it is a working system sending links
+   * to localhost. Checked here rather than as `.min(1)` above so development
+   * keeps booting with an empty environment.
+   */
+  .superRefine((env, ctx) => {
+    if (env.NODE_ENV !== 'production') return;
+    for (const key of ['APP_URL', 'API_URL'] as const) {
+      if (!env[key]) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [key],
+          message: `${key} is required in production; a localhost default here sends real users to their own machine`,
+        });
+      }
+    }
+  });
+
 
 const parsed = schema.safeParse(process.env);
 
