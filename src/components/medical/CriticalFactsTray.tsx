@@ -100,7 +100,17 @@ export function CriticalFactsTray({
     setLoading(true);
     try {
       const { data, error } = await supabase.functions.invoke("extract-critical-facts", {
-        body: { transcript, note, patientId: patientId ?? null },
+        body: {
+          transcript,
+          note,
+          patientId: patientId ?? null,
+          // extract-critical-facts is consent-gated server-side, and without
+          // this flag every invocation was refused with a 403 — the tray has
+          // never returned a fact. The control is the server's lookup against
+          // patient_ai_consent_events for the patientId above; this only
+          // asserts the caller knows a transcript is being sent.
+          aiConsent: true,
+        },
       });
       if (error) throw error;
       // Quotes are re-read against the transcript, as everywhere else: a

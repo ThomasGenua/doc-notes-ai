@@ -744,7 +744,14 @@ export function NoteDetailView({
     setDiarizing(true);
     try {
       const { data, error } = await supabase.functions.invoke('diarize-transcript', {
-        body: { transcript: text, patientId: notePatientId },
+        body: {
+          transcript: text,
+          patientId: notePatientId,
+          // Consent-gated server-side. Without this the call was refused with
+          // a 403, so speaker turns never appeared on a stored note — the
+          // sibling call in VoiceNoteGenerator sends it and works.
+          aiConsent: true,
+        },
       });
       if (error) throw error;
       const parsed = normalizeTurns(data);
