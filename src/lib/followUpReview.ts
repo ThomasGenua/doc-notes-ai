@@ -56,6 +56,22 @@ export interface Draft {
   edited: { title: boolean; description: boolean; dueDate: boolean; type: boolean; priority: boolean };
   /** This exact proposal has already been created from this note. */
   alreadyCreated: boolean;
+  /**
+   * The day this review was built against.
+   *
+   * Carried on the draft so one review is judged against one day. `buildDrafts`
+   * takes `today` and `blockingIssue` read the wall clock, which meant the same
+   * due date could be offered by one and refused by the other — a clinician
+   * reviewing at 23:59 confirmed a same-day task and had Create blocked at
+   * 00:00 with "That due date has already passed", about a date they had
+   * already been asked to confirm and no longer had a way to satisfy.
+   *
+   * Fixing it the other way — re-reading the clock everywhere — would keep
+   * that. The date a task is due is the day the clinician decided it, not the
+   * day they happened to finish clicking, and refusing it mid-review is the
+   * worse of the two failures.
+   */
+  asOf: CalendarDate;
 }
 
 /** A task already created from this note, as the server reports it. */
@@ -122,6 +138,7 @@ export function buildDrafts({ proposals, encounterDate, existing, today = clinic
       dateConfirmed: false,
       edited: { title: false, description: false, dueDate: false, type: false, priority: false },
       alreadyCreated,
+      asOf: today,
     };
   });
 }
@@ -144,7 +161,7 @@ export function blockingIssue(draft: Draft): string | null {
   if (draft.dueDate && !draft.edited.dueDate && !draft.dateConfirmed) {
     return 'Confirm the calculated due date, or clear it.';
   }
-  if (draft.dueDate && !dueDateAllowed(draft.dueDate)) {
+  if (draft.dueDate && !dueDateAllowed(draft.dueDate, draft.asOf)) {
     return 'That due date has already passed.';
   }
   return null;
