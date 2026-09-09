@@ -122,7 +122,12 @@ export function rpcRoutes(app: Express): void {
 
   router.post('/rpc/:function', authenticate, limiter(60, 60_000), async (request, response) => {
     const { function: name } = request.params as { function: string };
-    const spec = FUNCTIONS[name];
+    // Object.hasOwn, not a plain index — `FUNCTIONS['constructor']` or
+    // `FUNCTIONS['toString']` resolves through the prototype chain to a real
+    // function object, which passes a bare `!spec` check and then throws
+    // trying to read `.params` off it. Not an injection (the query never
+    // runs), but an unhandled exception where a clean 404 belongs.
+    const spec = Object.hasOwn(FUNCTIONS, name) ? FUNCTIONS[name] : undefined;
     if (!spec) {
       // Same answer whether the function is unknown or merely not exposed, so
       // the API does not confirm what exists in the schema.

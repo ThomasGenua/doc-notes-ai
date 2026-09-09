@@ -61,9 +61,13 @@ export function formDraftingRoutes(app: Express): void {
       const boundary = dataBoundaryRefusal();
       if (boundary) return { kind: 'boundary_refused' as const, error: boundary };
 
-      // The draft is read under the caller's own RLS, so another clinician's
-      // draft simply is not here. The patient comes from the row, never from
-      // the request — the whole authorization chain hangs off this.
+      // Filtered by physician explicitly, not left to RLS alone —
+      // ENFORCE_DATABASE_RLS=false is a supported configuration (config.ts),
+      // and under it withActor() sets no claim for a policy to key off. Every
+      // sibling route (reminders.ts, telehealth.ts, pre-chart-brief.ts,
+      // interop/routes.ts) already filters this way; this one did not. The
+      // patient comes from the row, never from the request — the rest of the
+      // authorization chain still hangs off that.
       const { rows: draftRows } = await tx.query<{
         id: string;
         patient_id: string;
@@ -72,8 +76,8 @@ export function formDraftingRoutes(app: Express): void {
         template_snapshot: unknown;
       }>(
         `SELECT id, patient_id, version, status, template_snapshot
-           FROM public.form_drafts WHERE id = $1`,
-        [draftId],
+           FROM public.form_drafts WHERE id = $1 AND physician_id = $2`,
+        [draftId, req.actor.userId],
       );
       const draft = draftRows[0];
       if (!draft) return { kind: 'not_found' as const };
