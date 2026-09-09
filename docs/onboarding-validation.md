@@ -1,9 +1,9 @@
 # Validation notes
 
 The onboarding change was initially tested on main `02460b3`, then rebased onto
-`36693ea` while upstream dependency updates were landing.
+`ed8c36f` while upstream dependency updates were landing.
 
-Verified on the last working frontend dependency installation:
+Feature verification (repeated with the final locked dependencies as noted below):
 
 - Full frontend suite after rebase: 1,290 tests pass across 103 test files.
 - Focused Playwright run: both onboarding browser tests and both authentication
@@ -20,22 +20,32 @@ Verified on the last working frontend dependency installation:
 - Seven API/RLS transaction tests pass, including injected profile-write failure
   rollback and concurrent retries. Tests use a non-superuser, non-BYPASSRLS API role.
 
-## Upstream clean-install blocker
+## Final locked-dependency verification
 
-After rebasing onto `36693ea`, a normal `npm ci --ignore-scripts` fails before
-installation: `date-fns@4.4.0` does not satisfy `react-day-picker@8.10.2`'s peer
-range (`^2.28.0 || ^3.0.0`). This change does not modify either dependency or
-either lockfile. Do not use `--force` or `--legacy-peer-deps` as release validation.
-Restore a compatible upstream dependency set and run the locked CI pipeline
-before merging or releasing this PR. Builds using the pre-existing local
-installation are feature checks, not evidence of a reproducible clean install.
+Upstream PRs #123 and #124 resolved the date-fns peer conflict and server Zod 4
+type errors encountered on `36693ea`. On `ed8c36f`, a fresh
+`npm ci --ignore-scripts` succeeds without force or legacy peer resolution.
+This feature change does not modify dependencies or lockfiles.
 
-The updated server lockfile installs, but its upstream Zod 4 upgrade also leaves
-three type errors in unchanged `server/src/auth/routes.ts:61` and
-`server/src/config.ts:46` (the one-argument `z.record` call and the old refinement
-message callback). The onboarding files introduce none of those errors. The
-server typecheck passed before the upstream dependency update; the updated
-server needs that compatibility work before a release can pass the locked checks.
+Confirmed again with the current locked dependencies: server typecheck, all
+seven onboarding API/RLS tests, production build, bundle-scope check, full-surface
+build and lint (0 errors; unchanged 240/118 warnings). The full frontend suite
+passes again: 1,290 tests across 103 files using `--pool=threads --maxWorkers=4`.
+The final production-build Playwright run also passes all four tests.
+
+Remaining merge/release checks:
+
+- Frontend typecheck reports five errors in unchanged
+  `src/components/ui/resizable.tsx`: its `PanelGroup`/`PanelResizeHandle` API is
+  incompatible with the upgraded `react-resizable-panels` v4 dependency.
+- The upgraded Vitest fork workers time out during startup on this Windows
+  host. The thread-pool run passes without a project configuration change;
+  require the normal CI runner to pass before merging.
+- This host runs Node 24.11.0; locked jsdom 30 requests Node >=24.15.0 on the
+  Node 24 line. Treat that engine warning as an environment limitation.
+- `npm audit` reports one high-severity development-tool dependency advisory,
+  GHSA-2883-xcg3-v3hh, in js-yaml 4.3.1 via ESLint. Address in the upstream
+  dependency maintenance work; no production dependency finding was reported.
 
 Windows-only verification details: the Vitest alias now uses `fileURLToPath`
 instead of URL.pathname. Existing PDF source regex tests and generated-types
