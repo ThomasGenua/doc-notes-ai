@@ -146,6 +146,10 @@ function demoFrom(table: string) {
 
 const DEMO_FUNCTION_RESPONSES: Record<string, unknown> = {
   'voice-to-note': { soapNote: DEMO_SOAP_NOTE },
+  // The style preview moved off 'voice-to-note' onto its own function;
+  // without an entry here the settings screen would start reporting a
+  // blocked write in demo mode instead of showing a sample note.
+  'note-style-preview': { soapNote: DEMO_SOAP_NOTE },
   'regenerate-soap-from-transcript': { soapNote: DEMO_SOAP_NOTE },
   'ai-coding-suggestions': {
     icd10: [{ code: 'E11.9', description: 'Type 2 diabetes mellitus without complications' }],
