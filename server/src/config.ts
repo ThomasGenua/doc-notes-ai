@@ -22,6 +22,35 @@ const schema = z.object({
   JWT_SIGNING_KEY: z
     .string()
     .min(32, 'JWT_SIGNING_KEY must be at least 32 bytes of entropy'),
+  /**
+   * AES-256 key for the TOTP shared secret, base64, decoding to exactly 32
+   * bytes.
+   *
+   * Optional, because a deployment that never offers two-factor has nothing to
+   * encrypt and should still boot. Validated when it IS set, which is the case
+   * that matters: a key somebody believed they had configured correctly, and
+   * which cannot work.
+   *
+   * It used to be read straight out of process.env by auth/secretBox.ts, so a
+   * wrong-length key was accepted at boot and failed at use — the first
+   * clinician to enable two-factor got a 500 while trying to secure their own
+   * account, and nothing before that moment said anything was wrong. CI ran
+   * for weeks on a key that decoded to 36 bytes without noticing, which is the
+   * evidence that use-time validation is not validation.
+   */
+  TOTP_ENCRYPTION_KEY: z
+    .string()
+    .optional()
+    .refine(
+      (v) => v === undefined || Buffer.from(v, 'base64').length === 32,
+      (v) =>
+        ({
+          message:
+            `TOTP_ENCRYPTION_KEY must be base64 decoding to exactly 32 bytes ` +
+            `(got ${Buffer.from(v ?? '', 'base64').length}). ` +
+            `Generate one with: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`,
+        }),
+    ),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
   /**

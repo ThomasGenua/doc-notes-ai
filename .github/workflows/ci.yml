@@ -103,7 +103,7 @@ jobs:
       DATABASE_ADMIN_URL: postgres://gptdoc_admin:ci@localhost:5432/gptdoc_ci
       # Test-only values. Length is what the config schema enforces.
       JWT_SIGNING_KEY: ci-signing-key-that-is-long-enough-to-pass-validation
-      TOTP_ENCRYPTION_KEY: ci-totp-encryption-key-for-tests-only-0123456789
+      TOTP_ENCRYPTION_KEY: dGVzdC1vbmx5LXRvdHAta2V5LTMyLWJ5dGVzLXh4eHg=
       CORS_ORIGINS: http://localhost:5173
       ENFORCE_DATABASE_RLS: 'true'
     steps:
@@ -227,7 +227,7 @@ jobs:
       DATABASE_URL: postgres://gptdoc_api:ci@localhost:5432/gptdoc_e2e
       DATABASE_ADMIN_URL: postgres://gptdoc_admin:ci@localhost:5432/gptdoc_e2e
       JWT_SIGNING_KEY: ci-signing-key-that-is-long-enough-to-pass-validation
-      TOTP_ENCRYPTION_KEY: ci-totp-encryption-key-for-tests-only-0123456789
+      TOTP_ENCRYPTION_KEY: dGVzdC1vbmx5LXRvdHAta2V5LTMyLWJ5dGVzLXh4eHg=
       # Must match the origin Playwright serves the build from, or every
       # authenticated request is refused by CORS and every spec fails at login.
       CORS_ORIGINS: http://localhost:4173
@@ -437,7 +437,7 @@ jobs:
           # Compose requires these to be non-empty; dummy values only.
           cat >> .env <<'ENV'
           JWT_SIGNING_KEY=ci-signing-key-that-is-long-enough-to-pass-validation
-          TOTP_ENCRYPTION_KEY=ci-totp-encryption-key-for-tests-only-0123456789
+          TOTP_ENCRYPTION_KEY=dGVzdC1vbmx5LXRvdHAta2V5LTMyLWJ5dGVzLXh4eHg=
           APP_DOMAIN=app.example.test
           API_DOMAIN=api.example.test
           TLS_EMAIL=ops@example.test
