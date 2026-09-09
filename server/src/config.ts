@@ -150,6 +150,22 @@ const schema = z.object({
   ACCOUNT_DELETE_ATTEMPTS_PER_HOUR: z.coerce.number().int().positive().default(3),
 
   /**
+   * Requests per minute per IP allowed on POST /public/symptom-checker.
+   *
+   * The only rate limit in the app that exists purely for cost and abuse
+   * control rather than for an authorization reason — this route has no
+   * account behind it to lock out. Five is enough for a real visitor filling
+   * the form a few times and not enough for a script.
+   *
+   * Configurable for the same reason ACCOUNT_DELETE_ATTEMPTS_PER_HOUR is: the
+   * suite that proves the safety gates (emergency short-circuit, the
+   * clinical-functions switch, the data-boundary refusal) needs more than
+   * five requests to prove all of them from one shared server, and the real
+   * limit is proven separately against its own instance.
+   */
+  SYMPTOM_CHECKER_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(5),
+
+  /**
    * Requests per minute per IP allowed on /auth/refresh.
    *
    * This endpoint was missed by the issue #36 sweep and still carried the

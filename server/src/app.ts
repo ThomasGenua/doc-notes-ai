@@ -19,6 +19,9 @@ import { riskCalculatorRoutes } from './clinical/risk-calculator.js';
 import { eligibilityRoutes } from './clinical/eligibility.js';
 import { reminderRoutes } from './clinical/reminders.js';
 import { accountRoutes } from './account/delete.js';
+import { directoryListingRoutes } from './account/directoryListing.js';
+import { directorySearchRoutes } from './public/directorySearch.js';
+import { publicSymptomCheckerRoutes } from './public/symptomChecker.js';
 import { cronRoutes } from './cron/routes.js';
 import { interopRoutes } from './interop/routes.js';
 import { billingRoutes } from './billing/routes.js';
@@ -182,6 +185,12 @@ export function buildApp(): Express {
   billingRoutes(app);
   faxRoutes(app);
   accountRoutes(app);
+  directoryListingRoutes(app);
+  // Unauthenticated: no actor, no consent flow, nothing PHI-shaped. See
+  // public/symptomChecker.ts and public/directorySearch.ts for why that is
+  // safe here in a way it is not for every other route in this file.
+  directorySearchRoutes(app);
+  publicSymptomCheckerRoutes(app);
   cronRoutes(app);
   citationRoutes(app);
   observabilityRoutes(app);

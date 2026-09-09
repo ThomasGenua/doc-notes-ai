@@ -149,6 +149,7 @@ const Landing = () => {
               <a href="#how-it-works" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.how")}</a>
               <a href="#pilot" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.pilot")}</a>
               <a href="#faq" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.faq")}</a>
+              <Link to="/find-care" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.findcare")}</Link>
             </div>
             <div className="hidden md:flex items-center gap-2">
               <ThemeToggle />
@@ -195,6 +196,13 @@ const Landing = () => {
                   {l.label}
                 </a>
               ))}
+              <Link
+                to="/find-care"
+                className="block min-h-11 py-3 text-foreground hover:text-primary transition-colors"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                {t("nav.findcare")}
+              </Link>
               <div className="pt-4 border-t border-border space-y-3">
                 <Button variant="outline" className="w-full" onClick={() => { setMobileMenuOpen(false); handleTryDemo(); }}>
                   <Play className="w-4 h-4 mr-2" />
