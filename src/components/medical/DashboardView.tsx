@@ -22,6 +22,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { format, isPast, isToday } from "date-fns";
+import { formatDocumentCalendarDate } from "@/lib/clinicTime";
+import { isOverdueDate } from "@/lib/followUpDates";
 import { ViewType, Task, Patient } from "@/types/medical";
 import { isViewEnabled } from "@/lib/viewReadiness";
 import { ClinicalAlertsWidget } from "./ClinicalAlertsWidget";
@@ -201,7 +203,9 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
         taskType: task.task_type as Task['taskType'],
         priority: task.priority as Task['priority'],
         status: task.status as Task['status'],
-        dueDate: task.due_date ? new Date(task.due_date) : undefined,
+        // A `date` column kept as its calendar string: parsing it makes
+        // every task due today read as overdue west of Greenwich.
+        dueDate: task.due_date ? String(task.due_date).slice(0, 10) : undefined,
         completedAt: task.completed_at ? new Date(task.completed_at) : undefined,
         createdAt: new Date(task.created_at),
         updatedAt: new Date(task.updated_at),
@@ -211,7 +215,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
 
   const isOverdue = (task: Task) => {
     if (!task.dueDate) return false;
-    return isPast(task.dueDate) && !isToday(task.dueDate);
+    return isOverdueDate(task.dueDate);
   };
 
   const getPriorityColor = (priority: Task['priority']) => {
@@ -397,7 +401,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                         )}
                         {task.dueDate && (
                           <span className={`text-xs ${isOverdue(task) ? 'text-destructive font-medium' : 'text-muted-foreground'}`}>
-                            {isOverdue(task) ? 'Overdue: ' : ''}{format(task.dueDate, 'MMM d')}
+                            {isOverdue(task) ? 'Overdue: ' : ''}{formatDocumentCalendarDate(task.dueDate)}
                           </span>
                         )}
                       </div>

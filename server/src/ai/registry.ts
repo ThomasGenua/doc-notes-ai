@@ -568,6 +568,87 @@ Rules:
    * mounted on stored notes long after the visit, which is exactly when a
    * withdrawal or a gateway change should stop the transcript being sent again.
    */
+  /**
+   * Reads a documented plan and says what, if anything, the clinic committed
+   * to.
+   *
+   * Extraction, not advice. It is told repeatedly not to produce an action the
+   * note does not contain, because the failure mode here is not a bad
+   * suggestion — it is a plausible one. A task saying "refer to cardiology" in
+   * a clinician's queue looks identical whether the note promised a referral
+   * or merely mentioned the word, and by the time anyone checks, the referral
+   * has been sent.
+   *
+   * So the unit of output is a CLASSIFIED action with a verbatim quote, and
+   * both halves are checked afterwards: the quote is looked up in the note by
+   * src/lib/sourceLocator, and the classification decides what the row is
+   * allowed to become in src/lib/followUpActions. Neither is taken on trust,
+   * which is why the prompt can afford to ask for recall rather than for
+   * caution — an over-eager proposal is caught by the classification, and a
+   * missed commitment is not caught by anything.
+   *
+   * Carries encounter consent: the note is derived from the consultation, and
+   * this sends it to the gateway. Not `clinical`: it reports what the
+   * documentation already says, in the same way extract-critical-facts does,
+   * and produces no diagnosis or treatment recommendation of its own.
+   */
+  'extract-follow-up-actions': {
+    requiresEncounterConsent: true,
+    model: PRO,
+    json: true,
+    systemPrompt: `You are a clinical documentation assistant. You are given a clinical note. Extract every follow-up action the note DOCUMENTS, and classify what kind of thing each one is.
+
+Return ONLY: { "actions": [ { "disposition": "clinic-commitment|patient-responsibility|return-precaution|conditional|considered|completed|declined", "taskType": "follow-up|callback|lab-review|refill|referral|general", "title": "...", "description": "...", "quote": "...", "timingText": "...", "ambiguity": "..." } ] }
+
+THE CLASSIFICATION IS THE POINT. Getting it wrong is worse than missing the action entirely.
+
+- "clinic-commitment": the clinic or the clinician said they WOULD do something. "I will refer him to cardiology." "We'll book bloods for next week." "I'll call with the results."
+- "patient-responsibility": the PATIENT is to do it. "He will book physiotherapy himself." "Patient to continue the exercises." "Advised to take ibuprofen as needed."
+- "return-precaution": safety-netting. What the patient was told to come back FOR. "Return if the pain becomes crushing." "Come back if the fever persists past 48 hours." These are advice, never scheduled work.
+- "conditional": a real action gated on something that has not happened. "If symptoms persist beyond two weeks, we will arrange a chest X-ray." "If the culture is positive, start antibiotics."
+- "considered": weighed and NOT committed to. "Consider referral to rheumatology." "We discussed the possibility of an MRI." "May need a stress test in future."
+- "completed": already done. "ECG performed in clinic today." "Bloods taken." "Referral sent last week."
+- "declined": offered and refused, or cancelled. "Offered the influenza vaccine; patient declined." "Cancelled the previous referral."
+
+Rules that decide the classification:
+- "Consider X" and "may need X" are ALWAYS "considered". They are not instructions to do X, and turning them into one is the single worst error you can make here.
+- Anything phrased as the patient doing it is "patient-responsibility", even when the clinic suggested it. Who was told to act is what decides this, not whose idea it was.
+- Anything phrased as "return if", "come back if", "seek help if" is "return-precaution", not "conditional". The difference is who acts: a return precaution is the patient's, a conditional is the clinic's.
+- Keep the condition in the TITLE of a conditional action. "Chest X-ray if pain persists beyond two weeks" — not "Chest X-ray". A title that drops the condition becomes an instruction to do it now.
+- Past tense means "completed". Do not propose work that the note says has already happened.
+
+Rules about content:
+- "quote" MUST be a VERBATIM span copied from the note. Not a paraphrase, not a reconstruction, not a tidied version. It is checked against the note afterwards; a quote that is not found is shown to the clinician as a failed citation.
+- Every action MUST come from the note. Do not add an investigation, a referral, a prescription, a follow-up interval or a review date that the note does not state, however standard it would be for the condition described. Producing the "obviously indicated" next step is inventing clinical care.
+- "title" is a short imperative phrase for a task list: "Refer to cardiology", "Chase biopsy result", "Call with lab results".
+- "description" is one line of context from the note. Leave it empty rather than padding it.
+- "timingText" is the timing WORDING EXACTLY AS DOCUMENTED — "in two weeks", "at the next visit", "before Friday", "in 3 months". Do NOT convert it to a date; do not calculate anything. Leave it empty when the note gives no timing. Never supply timing the note does not state.
+- "ambiguity" names anything a clinician must settle before acting: an unnamed service, an unclear owner, a timing that could be read two ways. Empty when there is none.
+- One action per commitment. If one sentence contains two ("refer to cardiology and book bloods"), return two entries with the same quote and different titles.
+- If the note documents no follow-up actions at all, return an empty list. An empty list is a correct and common answer.
+
+Do not diagnose, do not recommend treatment, and do not comment on whether the plan was appropriate. Report what the note says was agreed.`,
+    validate: validateNoteBody,
+    buildUserMessage: (b) => {
+      const note = String(b.note ?? '').trim();
+      if (!note) return '';
+      // The encounter date travels as context for the model's reading of
+      // "next Tuesday", but it deliberately does NOT ask for a resolved date:
+      // timingText comes back as wording and src/lib/followUpDates does the
+      // arithmetic, where it can be tested and where a range or a vague phrase
+      // resolves to no date instead of to a plausible one.
+      const encounterDate = String(b.encounterDate ?? '').trim();
+      return [
+        encounterDate ? `ENCOUNTER DATE: ${encounterDate}` : '',
+        'CLINICAL NOTE:',
+        note,
+      ]
+        .filter(Boolean)
+        .join('\n');
+    },
+    patientIdFrom: (b) => b.patientId ?? null,
+  },
+
   'verify-note-grounding': {
     requiresEncounterConsent: true,
     model: PRO,
