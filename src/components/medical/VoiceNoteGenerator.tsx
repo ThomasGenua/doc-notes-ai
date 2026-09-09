@@ -25,6 +25,8 @@ import { useAuth } from "@/hooks/useAuth";
 import { TranscriptTurns } from "./TranscriptTurns";
 import { NoteGroundingPanel } from "./NoteGroundingPanel";
 import { ScribeSettings } from "./ScribeSettings";
+import { MIXED_LANGUAGE } from '@/lib/languages';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { ScribeTemplateEditor } from "./ScribeTemplateEditor";
 import { ScribeConsent } from "./ScribeConsent";
 import type { ConsentKind } from "@/lib/aiConsent";
@@ -260,6 +262,8 @@ export function VoiceNoteGenerator({
   const metricSession = () => (metricSessionRef.current ??= newMetricSession());
 
   const { preferences, update: updatePreferences } = useScribePreferences();
+  const ui = useUiTranslation();
+  const mixedNeedsNoteLanguage = preferences.encounterLanguage === MIXED_LANGUAGE && !preferences.noteLanguage;
   const { save: saveNoteStyle, loading: styleLoading, error: styleError, ...noteStyle } =
     useNoteStylePreferences();
   // Destructured so the generation callback depends on two strings rather than
@@ -786,6 +790,10 @@ export function VoiceNoteGenerator({
   };
 
   const handleGenerateNote = useCallback(async (textOverride?: string, turnsOverride?: TranscriptTurn[]) => {
+    if (mixedNeedsNoteLanguage) {
+      toast({ title: ui('Choose a note language'), variant: 'destructive' });
+      return;
+    }
     if (!aiConsented) {
       toast({
         title: "Consent required",
@@ -886,7 +894,7 @@ export function VoiceNoteGenerator({
     // in place before the templates have loaded.
   }, [
     aiConsented, ambientMode, onNoteGenerated, patientContext, toast, transcript, turns,
-    activeSections, activeTemplate, preferences.noteLanguage, noteStyleLength, noteStyleFormat,
+    activeSections, activeTemplate, preferences.noteLanguage, noteStyleLength, noteStyleFormat, mixedNeedsNoteLanguage, ui,
     // The patient and the clinician: the coding call is made for one and the
     // pilot metric is attributed to the other. Frozen from the first render,
     // both are whatever they were before the encounter was bound — which is
@@ -901,7 +909,7 @@ export function VoiceNoteGenerator({
    */
   const { isDrafting, reset: resetDraft } = useLiveSoapDraft({
     transcript,
-    active: isRecording && ambientMode,
+    active: isRecording && ambientMode && !mixedNeedsNoteLanguage,
     patientContext,
     sections: activeSections.map((s) => ({ heading: s.heading, instruction: s.instruction })),
     noteLanguage: preferences.noteLanguage,
@@ -1199,7 +1207,7 @@ export function VoiceNoteGenerator({
             encounterLanguage={preferences.encounterLanguage}
             noteLanguage={preferences.noteLanguage}
             onChange={updatePreferences}
-            disabled={isListening || busy}
+            disabled={encounterActive || busy}
           />
 
           {/* Authorship beside selection. A clinician could already pick a
@@ -1510,7 +1518,9 @@ export function VoiceNoteGenerator({
             <TabsContent value="speakers" className="mt-0">
               {turns.length > 0 ? (
                 <div className="rounded-lg border border-border p-4 max-h-[300px] overflow-y-auto">
-                  <TranscriptTurns turns={turns} />
+                  <TranscriptTurns turns={turns} onSpeakerChange={!generatedNote && !busy && !encounterActive
+                    ? (index, speaker) => setTurns(previous => previous.map((turn, i) => i === index ? { ...turn, speaker } : turn))
+                    : undefined} />
                 </div>
               ) : (
                 <div className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">

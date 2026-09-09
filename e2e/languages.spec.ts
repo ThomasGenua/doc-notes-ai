@@ -3,6 +3,27 @@ import { UI_LANGUAGES } from '../src/lib/uiLanguage';
 import { uiMessage } from '../src/lib/uiMessages';
 
 for (const { code } of UI_LANGUAGES) {
+  test(`${code} auth locale preserves form fields across sign-in, signup and password reset`, async ({ page }) => {
+    // No real authentication, account creation or mail delivery in this smoke test.
+    await page.route('http://localhost:8080/**', route => route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"Not signed in"}' }));
+    await page.addInitScript(language => localStorage.setItem('gptdoc-lang', language), code);
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.goto('/auth');
+    await expect(page.locator('html')).toHaveAttribute('lang', code);
+    await expect(page.getByRole('button', { name: uiMessage(code, 'Sign In'), exact: true })).toBeVisible();
+    await page.locator('#email').fill('fictional@example.test');
+    await page.getByRole('button', { name: uiMessage(code, 'Sign Up'), exact: true }).click();
+    await expect(page.getByLabel(uiMessage(code, 'Full Name'), { exact: true })).toBeVisible();
+    await page.getByRole('combobox', { name: uiMessage(code, 'Interface language') }).selectOption('ja');
+    await expect(page.locator('#email')).toHaveValue('fictional@example.test');
+    await expect(page.getByRole('button', { name: uiMessage('ja', 'Create Account'), exact: true })).toBeVisible();
+    await page.getByRole('button', { name: uiMessage('ja', 'Sign In'), exact: true }).click();
+    await page.getByRole('button', { name: uiMessage('ja', 'Forgot password?') }).click();
+    await expect(page.getByRole('button', { name: uiMessage('ja', 'Send Reset Link'), exact: true })).toBeVisible();
+    await expect(page.locator('#email')).toHaveValue('fictional@example.test');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+
   for (const width of [390, 1280]) {
     test(`${code} practice interface at ${width}px preserves source, state, and isolation`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });

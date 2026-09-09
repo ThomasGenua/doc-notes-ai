@@ -4,7 +4,8 @@ import { uiMessage, type UiParams } from '@/lib/uiMessages';
 
 // Shared presentation components also render in standalone tests/previews.
 // Production roots always install the provider; absent one, render source English.
+const english = (source: string, params?: UiParams) => uiMessage('en', source, params);
 export const useUiTranslation = () => {
   const context = useContext(LanguageContext);
-  return context?.ui ?? ((source: string, params?: UiParams) => uiMessage('en', source, params));
+  return context?.ui ?? english;
 };

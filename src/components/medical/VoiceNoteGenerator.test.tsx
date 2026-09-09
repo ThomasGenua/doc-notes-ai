@@ -276,6 +276,16 @@ async function applyDictation(patch: Partial<typeof dictation>, rerender: () => 
 }
 
 describe('VoiceNoteGenerator — ambient pipeline', () => {
+  it('refuses a mixed-language draft until an output language is chosen', async () => {
+    localStorage.setItem('scribe_preferences_v1', JSON.stringify({ encounterLanguage: 'mul', noteLanguage: null }));
+    const { container } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await acceptConsent();
+    fireEvent.change(container.querySelector('#transcript')!, { target: { value: 'The patient says hola. Please draft this encounter.' } });
+    fireEvent.click(screen.getByRole('button', { name: /Generate .* Note/ }));
+    expect(invoke.mock.calls.some(call => call[0] === 'voice-to-note')).toBe(false);
+    expect(screen.getByText('Choose a note language')).toBeTruthy();
+  });
+
   it('does not generate while recording is still running', async () => {
     const { rerender } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
     await applyDictation(

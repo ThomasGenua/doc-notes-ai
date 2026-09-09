@@ -1,8 +1,11 @@
-# Multilingual interface: first implementation slice
+# Multilingual interface roadmap
 
 The requested end state is the **whole interface** in English, Spanish, French,
-Portuguese, Chinese, Japanese and Italian. This PR is the tested foundation and
-first migrated workflows, **not completion of full-app localization**.
+Portuguese, Chinese, Japanese and Italian. PR #127 supplied the foundation.
+The follow-up adds authentication form text, scribe settings and bilingual
+handouts, **not completion of full-app localization**. See
+[multilingual clinical workflows](multilingual-clinical-workflows.md) for the
+implementation, tests and limitations of mixed mode and handouts.
 
 ## Implemented
 
@@ -17,7 +20,11 @@ first migrated workflows, **not completion of full-app localization**.
   isolated practice document without mounting auth, API, or telemetry in practice.
 - Setup instructions, fields, validation feedback, microphone panel copy,
   practice instructions, common sidebar labels and shared source/diff labels.
-- Selectors on the public site, clinical sidebar, setup and practice screens.
+- Selectors on the public site, clinical sidebar, setup, practice and auth screens.
+- Sign-in, signup and password-reset form labels and navigation; scribe language
+  settings; interpreter-role labels; bilingual handout actions and review text.
+  Auth server errors, strength rules, verification/2FA/magic-link subcomponents
+  and legal text still require migration/review.
 - All catalog entries have all six non-English translations and matching
   interpolation placeholders. Translation is static and local: no translation
   service, runtime DOM rewriting or extra AI calls.
@@ -40,7 +47,7 @@ with qualified reviewers before relying on a localized real-patient workflow.
 
 ## Required work to finish the user's full-app request
 
-1. Migrate authentication, recovery, navigation remnants, dashboard, schedule,
+1. Finish authentication/recovery subcomponents and errors; migrate navigation remnants, dashboard, schedule,
    patient screens, scribe recording/generation/review, note detail, handoff,
    finish-day, vitals, profile and settings. Include toasts, empty/error states,
    accessibility labels, dialogs, capture failure explanations, and exports.
@@ -58,7 +65,7 @@ with qualified reviewers before relying on a localized real-patient workflow.
 6. Obtain native-speaker reviews and expand browser coverage to the full clinical
    workflow in each language. Fall back visibly until each screen is complete.
 
-## Verification
+## Foundation verification (PR #127; historical)
 
 - 1,305 frontend tests pass in 105 files (`--pool=threads --maxWorkers=4`),
   including full fictional practice completion in all seven languages and
@@ -87,16 +94,15 @@ server uses port 4181 and refuses to reuse an existing server.
 These are extensions of existing capabilities, not claims that the repository
 has no note review, recovery, follow-up extraction or translated instructions.
 
-1. **Mixed-language and interpreter-aware encounters.** Keep independent UI,
-   spoken, note and patient-document preferences; permit declared multiple spoken
-   languages and an explicit interpreter role rather than lumping them into
-   `other`. Preserve original utterances and clinician confirmation of attribution.
-   Existing code accepts one spoken language or automatic detection.
-2. **A bilingual reviewable patient handout.** Extend the existing translated
-   instructions workflow with paired original/translation, printable layout,
-   teach-back checklist and source-to-output checks for medication names, doses,
-   units and follow-up timing. Keep clinician release mandatory. This is not
-   automatic patient delivery or a substitute for interpreter review.
+1. **Validate mixed-language and interpreter-aware encounters.** The follow-up
+   adds explicit mixed auto-detect mode and a correctable interpreter role.
+   It does not declare a set of expected spoken languages or establish actual
+   code-switching accuracy. Next: language-pair evaluation and clinician review.
+2. **Validate bilingual handouts.** The follow-up implements paired source and
+   translation, version-scoped review, printable layout, a teach-back reminder
+   and explicit portal release. Numeric comparison only flags differences; it
+   cannot check clinical equivalence. Next: qualified language review, native
+   print QA and durable server-side review attestations.
 3. **Opt-in personal terminology and correction preferences.** The server already
    uses chart vocabulary as transcription context. Add a clinician-managed glossary
    with preview, scope, audit and undo; never learn silently from patient records

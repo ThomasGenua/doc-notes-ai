@@ -14,6 +14,7 @@ import { languageSpec, validateLanguageBody } from './language.js';
 import { styleSpec, validateStyleBody } from './style.js';
 import { readSupplement, supplementToPrompt, validateSupplementBody } from './supplement.js';
 import { STYLE_PREVIEW_TRANSCRIPT } from './noteStylePreview.js';
+import { validateInstructionTranslation, instructionTranslationPrompt, INSTRUCTION_TRANSLATION_SYSTEM } from './instructionTranslation.js';
 
 /** A gateway "content" value: plain text, or vision blocks for image input. */
 export type MessageContent =
@@ -104,6 +105,7 @@ const NOTE_SYSTEM_PROMPT = `You are a medical transcription AI. Convert the phys
 - Use standard medical abbreviations
 - Never invent findings, vitals or diagnoses that are not stated or clearly implied
 - Include pertinent positives and negatives
+- An Interpreter label marks translated speech, not a second patient or independent corroboration. Preserve attribution, negation and uncertainty; never count a repeated translation as another clinical event. If source and interpreted versions conflict, surface the discrepancy for clinician review instead of guessing.
 - Add ICD-10 codes only where you are confident of them, and only in a section about impression or diagnosis`;
 
 /**
@@ -530,17 +532,28 @@ Return the note itself. No preamble, no explanation, no code fences.`,
 
 Split it into consecutive speaker turns.
 
-Return ONLY: { "turns": [ { "speaker": "clinician" | "patient" | "other", "text": "..." } ] }
+Return ONLY: { "turns": [ { "speaker": "clinician" | "patient" | "interpreter" | "other", "text": "..." } ] }
 
 Rules:
 - "clinician" for the physician, nurse, or other care team member: history-taking questions, exam narration, counselling, plan statements.
 - "patient" for the person being seen: symptom reports, history, questions about their own care.
-- "other" for a family member, caregiver, or interpreter when the transcript makes that clear. Do not guess "other" — prefer "patient" or "clinician" when uncertain.
+- "interpreter" only when the text explicitly establishes that the person is interpreting. Never infer this role merely because the language changes. Do not treat an interpreter's translation as a separate clinical fact.
+- "other" for a family member, caregiver, or an uncertain speaker. Do not guess a clinical role when the text does not establish one.
+- In mixed-language speech, preserve each original language. Never translate or remove a repeated translated utterance.
 - Preserve the original wording exactly. Do not paraphrase, correct grammar, summarise, or add content. You are only inserting turn boundaries and labels.
 - Every word of the input must appear in exactly one turn, in the original order.
 - Merge consecutive turns by the same speaker into one turn.
 - If the transcript is clearly a single-speaker dictation rather than a conversation, return one turn with speaker "clinician".`,
     buildUserMessage: (b) => `Transcript:\n\n${b.transcript ?? ''}`,
+    patientIdFrom: (b) => b.patientId ?? null,
+  },
+
+  'translate-patient-instructions': {
+    requiresEncounterConsent: true,
+    model: FLASH,
+    systemPrompt: INSTRUCTION_TRANSLATION_SYSTEM,
+    validate: validateInstructionTranslation,
+    buildUserMessage: instructionTranslationPrompt,
     patientIdFrom: (b) => b.patientId ?? null,
   },
 

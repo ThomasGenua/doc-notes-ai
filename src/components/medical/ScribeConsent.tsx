@@ -10,6 +10,7 @@ import { consentKindOf, consentNotice, type ConsentKind } from '@/lib/aiConsent'
 import { toast } from 'sonner';
 
 interface ScribeConsentProps {
+  id?: string;
   patientId?: string | null;
   consented: boolean;
   onConsented: (value: boolean, kind: ConsentKind) => void;
@@ -24,7 +25,7 @@ interface ScribeConsentProps {
  * clinician confirming they obtained it, not a substitute for the patient
  * signing something — the notice says so.
  */
-export function ScribeConsent({ patientId, consented, onConsented, disabled }: ScribeConsentProps) {
+export function ScribeConsent({ id = 'scribe-ai-consent', patientId, consented, onConsented, disabled }: ScribeConsentProps) {
   const [boundary, setBoundary] = useState<AiBoundary | null>(null);
   const [boundaryFailed, setBoundaryFailed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -85,12 +86,12 @@ export function ScribeConsent({ patientId, consented, onConsented, disabled }: S
     <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
       <div className="flex items-start gap-3">
         <Checkbox
-          id="scribe-ai-consent"
+          id={id}
           checked={visualChecked}
           disabled={disabled || saving || Boolean(patientId && (!boundary || boundaryFailed))}
           onCheckedChange={(v) => void persist(v === true)}
         />
-        <Label htmlFor="scribe-ai-consent" className="text-sm font-normal leading-snug cursor-pointer">
+        <Label htmlFor={id} className="text-sm font-normal leading-snug cursor-pointer">
           {notice}
         </Label>
       </div>

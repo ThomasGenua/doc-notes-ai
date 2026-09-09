@@ -8,7 +8,8 @@ import {
 } from "@/components/ui/command";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { groupedLanguages, languageLabel } from "@/lib/languages";
+import { groupedLanguages, languageLabel, MIXED_LANGUAGE } from "@/lib/languages";
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import type { NoteTemplate } from "@/types/medical";
 
 /**
@@ -41,9 +42,11 @@ interface LanguagePickerProps {
   value: string | null;
   onChange: (code: string | null) => void;
   disabled?: boolean;
+  allowMixed?: boolean;
 }
 
-function LanguagePicker({ id, label, autoLabel, value, onChange, disabled }: LanguagePickerProps) {
+function LanguagePicker({ id, label, autoLabel, value, onChange, disabled, allowMixed }: LanguagePickerProps) {
+  const ui = useUiTranslation();
   const [open, setOpen] = useState(false);
   const { common, rest } = groupedLanguages();
 
@@ -56,7 +59,7 @@ function LanguagePicker({ id, label, autoLabel, value, onChange, disabled }: Lan
     <div className="space-y-1.5">
       <Label htmlFor={id} className="flex items-center gap-1.5 text-xs">
         <Languages className="w-3.5 h-3.5" />
-        {label}
+        {ui(label)}
       </Label>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
@@ -68,22 +71,26 @@ function LanguagePicker({ id, label, autoLabel, value, onChange, disabled }: Lan
             disabled={disabled}
             className="w-full justify-between font-normal"
           >
-            <span className="truncate">{value ? languageLabel(value) : autoLabel}</span>
+            <span className="truncate">{value === MIXED_LANGUAGE ? ui('Mixed languages (auto-detect)') : value ? languageLabel(value) : ui(autoLabel)}</span>
             <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
           </Button>
         </PopoverTrigger>
         <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
           <Command>
-            <CommandInput placeholder="Search languages…" />
+            <CommandInput placeholder={ui('Search languages…')} />
             <CommandList>
-              <CommandEmpty>No language found.</CommandEmpty>
+              <CommandEmpty>{ui('No language found.')}</CommandEmpty>
               <CommandGroup>
                 <CommandItem value={autoLabel} onSelect={() => choose(null)}>
                   <Check className={cn("mr-2 h-4 w-4", value ? "opacity-0" : "opacity-100")} />
-                  {autoLabel}
+                  {ui(autoLabel)}
                 </CommandItem>
+                {allowMixed && <CommandItem value="mixed multilingual" onSelect={() => choose(MIXED_LANGUAGE)}>
+                  <Check className={cn('mr-2 h-4 w-4', value === MIXED_LANGUAGE ? 'opacity-100' : 'opacity-0')} />
+                  {ui('Mixed languages (auto-detect)')}
+                </CommandItem>}
               </CommandGroup>
-              <CommandGroup heading="Common">
+              <CommandGroup heading={ui('Common')}>
                 {common.map((language) => (
                   <CommandItem
                     key={language.code}
@@ -97,7 +104,7 @@ function LanguagePicker({ id, label, autoLabel, value, onChange, disabled }: Lan
                   </CommandItem>
                 ))}
               </CommandGroup>
-              <CommandGroup heading="All languages">
+              <CommandGroup heading={ui('All languages')}>
                 {rest.map((language) => (
                   <CommandItem
                     key={language.code}
@@ -140,6 +147,7 @@ export function ScribeSettings({
   onChange,
   disabled = false,
 }: ScribeSettingsProps) {
+  const ui = useUiTranslation();
   // Only templates that define sections can shape generation. The rest are
   // fill-in templates for the editor, and offering them here would let a
   // clinician pick one and get an unchanged SOAP note with no explanation.
@@ -150,7 +158,7 @@ export function ScribeSettings({
       <div className="space-y-1.5">
         <Label htmlFor="scribe-template" className="flex items-center gap-1.5 text-xs">
           <LayoutTemplate className="w-3.5 h-3.5" />
-          Note template
+          {ui('Note template')}
         </Label>
         <Select
           value={templateId ?? SOAP_TEMPLATE}
@@ -159,7 +167,7 @@ export function ScribeSettings({
         >
           <SelectTrigger id="scribe-template"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value={SOAP_TEMPLATE}>SOAP (default)</SelectItem>
+            <SelectItem value={SOAP_TEMPLATE}>{ui('SOAP (default)')}</SelectItem>
             {generating.map((template) => (
               <SelectItem key={template.id} value={template.id}>{template.name}</SelectItem>
             ))}
@@ -167,7 +175,7 @@ export function ScribeSettings({
         </Select>
         {generating.length === 0 && (
           <p className="text-[11px] text-muted-foreground">
-            Add sections to a template in Templates to use it here.
+            {ui('Add sections to a template in Templates to use it here.')}
           </p>
         )}
       </div>
@@ -179,16 +187,20 @@ export function ScribeSettings({
         value={encounterLanguage}
         onChange={(code) => onChange({ encounterLanguage: code })}
         disabled={disabled}
+        allowMixed
       />
 
       <LanguagePicker
         id="scribe-note-language"
         label="Write the note in"
-        autoLabel="Same as spoken"
+        autoLabel={encounterLanguage === MIXED_LANGUAGE ? 'Choose a note language' : 'Same as spoken'}
         value={noteLanguage}
         onChange={(code) => onChange({ noteLanguage: code })}
         disabled={disabled}
       />
+      {encounterLanguage === MIXED_LANGUAGE && <p role="status" className="sm:col-span-3 text-xs text-muted-foreground">
+        {ui('Mixed mode uses automatic detection without forcing one spoken language. Select a note language and verify every segment; this does not guarantee code-switching accuracy or replace an interpreter.')}
+      </p>}
     </div>
   );
 }

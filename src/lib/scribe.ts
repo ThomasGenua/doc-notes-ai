@@ -9,7 +9,7 @@ import type { TranscriptTurn, TranscriptSpeaker } from '@/types/medical';
  * here.
  */
 
-const SPEAKERS: readonly TranscriptSpeaker[] = ['clinician', 'patient', 'other'];
+const SPEAKERS: readonly TranscriptSpeaker[] = ['clinician', 'patient', 'interpreter', 'other'];
 
 /**
  * The generic `/ai/:name` route on the standalone server wraps free-text
@@ -80,6 +80,7 @@ export function turnsToJson(turns: TranscriptTurn[]): Json {
 export const SPEAKER_LABELS: Record<TranscriptSpeaker, string> = {
   clinician: 'Clinician',
   patient: 'Patient',
+  interpreter: 'Interpreter',
   other: 'Other',
 };
 

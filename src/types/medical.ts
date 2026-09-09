@@ -34,10 +34,10 @@ export type NoteStatus = 'draft' | 'pending_review' | 'approved' | 'rejected';
 /**
  * Who is speaking in a stretch of transcript. Inferred by an AI pass over the
  * transcript text rather than from the audio itself, so `speaker` is a
- * best-effort label — 'other' covers family, interpreters, and anything the
+ * best-effort label — 'other' covers family and anything the
  * model could not place.
  */
-export type TranscriptSpeaker = 'clinician' | 'patient' | 'other';
+export type TranscriptSpeaker = 'clinician' | 'patient' | 'interpreter' | 'other';
 
 export interface TranscriptTurn {
   speaker: TranscriptSpeaker;
