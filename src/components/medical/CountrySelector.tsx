@@ -1,4 +1,5 @@
-import { useCountry, Country, REGIONAL_CONFIGS } from '@/hooks/useCountry';
+import { useCountry } from '@/hooks/useCountry';
+import { REGIONAL_CONFIGS, type Country } from '@/lib/regionalConfigs';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
