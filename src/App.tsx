@@ -7,7 +7,6 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { ThemeProvider } from "next-themes";
 import { AuthProvider } from "@/hooks/useAuth";
 import { DemoModeProvider } from "@/hooks/useDemoMode";
-import { LanguageProvider } from "@/hooks/useLanguage";
 import { CountryProvider } from "@/hooks/useCountry";
 import { Loader2 } from "lucide-react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -33,7 +32,6 @@ const AppLoader = () => (
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} storageKey="gptdoc-theme-v2">
-      <LanguageProvider>
       <AuthProvider>
         <DemoModeProvider>
           <CountryProvider>
@@ -67,7 +65,6 @@ const App = () => (
           </CountryProvider>
         </DemoModeProvider>
       </AuthProvider>
-      </LanguageProvider>
     </ThemeProvider>
   </QueryClientProvider>
 );

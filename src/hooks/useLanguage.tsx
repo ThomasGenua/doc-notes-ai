@@ -1,10 +1,13 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import { useContext, useState, useEffect, ReactNode } from "react";
+import { initialUiLanguage, UI_LANGUAGE_KEY, type Language } from '@/lib/uiLanguage';
+import { uiMessage, type UiParams } from '@/lib/uiMessages';
+import { LanguageContext } from '@/lib/uiLanguageContext';
 
-export type Language = "en" | "fr";
+export type { Language } from '@/lib/uiLanguage';
 
 type Dict = Record<string, string>;
 
-const translations: Record<Language, Dict> = {
+const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
   en: {
     "nav.features": "Features",
     "nav.how": "How It Works",
@@ -247,34 +250,27 @@ const translations: Record<Language, Dict> = {
   },
 };
 
-type LanguageContextValue = {
-  language: Language;
-  setLanguage: (lang: Language) => void;
-  t: (key: string) => string;
-};
-
-const LanguageContext = createContext<LanguageContextValue | undefined>(undefined);
-
 export const LanguageProvider = ({ children }: { children: ReactNode }) => {
   const [language, setLanguageState] = useState<Language>(() => {
     if (typeof window === "undefined") return "en";
-    const stored = window.localStorage.getItem("gptdoc-lang");
-    if (stored === "en" || stored === "fr") return stored;
-    return window.navigator.language?.toLowerCase().startsWith("fr") ? "fr" : "en";
+    let storage: Storage | null = null;
+    try { storage = window.localStorage; } catch { /* Disabled storage. */ }
+    return initialUiLanguage(storage, window.navigator.languages ?? [window.navigator.language]);
   });
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      window.localStorage.setItem("gptdoc-lang", language);
+      try { window.localStorage.setItem(UI_LANGUAGE_KEY, language); } catch { /* In-memory switching still works. */ }
       document.documentElement.lang = language;
     }
   }, [language]);
 
   const setLanguage = (lang: Language) => setLanguageState(lang);
-  const t = (key: string) => translations[language][key] ?? translations.en[key] ?? key;
+  const t = (key: string) => translations[language]?.[key] ?? translations.en[key] ?? key;
+  const ui = (source: string, params?: UiParams) => uiMessage(language, source, params);
 
   return (
-    <LanguageContext.Provider value={{ language, setLanguage, t }}>
+    <LanguageContext.Provider value={{ language, setLanguage, t, ui }}>
       {children}
     </LanguageContext.Provider>
   );

@@ -1,3 +1,5 @@
+import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { LanguageToggle } from '@/components/LanguageToggle';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -14,6 +16,7 @@ const TITLES = { identify: 'Confirm the fictional patient', review: 'Compare the
 
 /** No auth/data/telemetry imports. Only fixed fixtures and pure presentation. */
 export default function PracticeEncounter() {
+  const ui = useUiTranslation();
   const [state, dispatch] = useReducer(practiceReducer, undefined, () => {
     try { return restorePractice(sessionStorage.getItem(PRACTICE_KEY)); }
     catch { return { ...INITIAL_PRACTICE }; }
@@ -42,77 +45,79 @@ export default function PracticeEncounter() {
     <div className="min-h-dvh bg-background text-foreground">
       <header className="sticky top-0 z-20 border-b bg-amber-50 text-amber-950 p-4 shadow-sm">
         <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div><p className="font-semibold">Practice mode · Fictional patient · Nothing saved to a chart</p>
-            <p className="text-sm">No recording, AI calls, notifications, signatures or EMR transmission.</p></div>
-          <Button variant="outline" asChild><a href="/app">Pause and return to workspace</a></Button>
+          <div><p className="font-semibold">{ui("Practice mode · Fictional patient · Nothing saved to a chart")}</p>
+            <p className="text-sm">{ui("No recording, AI calls, notifications, signatures or EMR transmission.")}</p></div>
+          <Button variant="outline" asChild><a href="/app">{ui("Pause and return to workspace")}</a></Button>
         </div>
       </header>
       <main className="max-w-5xl mx-auto p-4 sm:p-8 space-y-6">
+        <LanguageToggle showNotice />
+        <p className="text-sm text-muted-foreground">{ui('The fictional transcript and note stay in English so you can compare the original source.')}</p>
         <div className="flex flex-wrap justify-between items-center gap-2">
-          <p className="text-sm text-muted-foreground">Guided encounter · Step {PRACTICE_PHASES.indexOf(state.phase) + 1} of 5</p>
-          <Button variant="ghost" onClick={restart}>Restart practice</Button>
+          <p className="text-sm text-muted-foreground">{ui('Guided encounter · Step {step} of 5', { step: PRACTICE_PHASES.indexOf(state.phase) + 1 })}</p>
+          <Button variant="ghost" onClick={restart}>{ui("Restart practice")}</Button>
         </div>
-        <h1 ref={heading} tabIndex={-1} className="text-2xl sm:text-3xl font-semibold outline-none">{TITLES[state.phase]}</h1>
-        <p className="text-sm text-muted-foreground">Only tutorial progress is kept in this tab until you close it. It is not a clinician competency check or permission to sign real notes.</p>
-        {storageError && <p role="alert">This browser cannot remember practice progress. You can continue, but reloading will restart the exercise.</p>}
-        {state.phase === 'identify' && <Card><CardHeader><CardTitle>{PRACTICE_NAME} · Fictional</CardTitle></CardHeader>
+        <h1 ref={heading} tabIndex={-1} className="text-2xl sm:text-3xl font-semibold outline-none">{ui(TITLES[state.phase])}</h1>
+        <p className="text-sm text-muted-foreground">{ui("Only tutorial progress is kept in this tab until you close it. It is not a clinician competency check or permission to sign real notes.")}</p>
+        {storageError && <p role="alert">{ui("This browser cannot remember practice progress. You can continue, but reloading will restart the exercise.")}</p>}
+        {state.phase === 'identify' && <Card><CardHeader><CardTitle>{PRACTICE_NAME} · {ui('Fictional')}</CardTitle></CardHeader>
           <CardContent className="space-y-5">
-            <p>Date of birth: {PRACTICE_PATIENT.date_of_birth}. This is a fixed sample, not a patient search.</p>
-            <label className="flex gap-3"><input type="checkbox" checked={identity} onChange={e => setIdentity(e.target.checked)} />I checked the sample name and date of birth.</label>
+            <p>{ui('Date of birth: {dob}. This is a fixed sample, not a patient search.', { dob: PRACTICE_PATIENT.date_of_birth })}</p>
+            <label className="flex gap-3"><input type="checkbox" checked={identity} onChange={e => setIdentity(e.target.checked)} />{ui("I checked the sample name and date of birth.")}</label>
             <label className="flex items-start gap-3"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} className="mt-1" />
-              <span>I understand that a real encounter requires the applicable consent workflow before recording. This exercise uses prewritten text and records no consent for a real patient.</span></label>
-            <Button disabled={!identity || !consent} onClick={() => dispatch('identify')}>Load sample transcript and draft</Button>
+              <span>{ui("I understand that a real encounter requires the applicable consent workflow before recording. This exercise uses prewritten text and records no consent for a real patient.")}</span></label>
+            <Button disabled={!identity || !consent} onClick={() => dispatch('identify')}>{ui("Load sample transcript and draft")}</Button>
           </CardContent></Card>}
         {(state.phase === 'review' || state.phase === 'sign') && <>
           <div className="grid md:grid-cols-2 gap-5">
-            <Card><CardHeader><CardTitle className="text-lg">Sample transcript</CardTitle></CardHeader>
-              <CardContent><TranscriptTurns turns={PRACTICE_TURNS} /></CardContent></Card>
-            <Card><CardHeader><CardTitle className="text-lg">{state.corrected ? 'Corrected practice draft' : 'Draft with an intentional error'}</CardTitle></CardHeader>
-              <CardContent><pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed">{note}</pre></CardContent></Card>
+            <Card><CardHeader><CardTitle className="text-lg">{ui("Sample transcript")}</CardTitle></CardHeader>
+              <CardContent><TranscriptTurns turns={PRACTICE_TURNS} contentLanguage="en" /></CardContent></Card>
+            <Card><CardHeader><CardTitle className="text-lg">{ui(state.corrected ? 'Corrected practice draft' : 'Draft with an intentional error')}</CardTitle></CardHeader>
+              <CardContent><pre lang="en" translate="no" className="whitespace-pre-wrap font-sans text-sm leading-relaxed">{note}</pre></CardContent></Card>
           </div>
           {state.phase === 'review' ? <Card><CardContent className="pt-6 space-y-4">
-            <p>Find the duration discrepancy: the draft says <strong>three months</strong>, but the patient says <strong>three weeks</strong>. Review the proposed change before accepting it.</p>
+            <p>{ui('The original English draft says “three months”; the source says “three weeks”. Review the correction before accepting it.')}</p>
             <div className="flex flex-wrap gap-3">
-              <Button onClick={() => setDiffOpen(true)}>Review correction diff</Button>
-              <Button variant="outline" disabled={!state.corrected} onClick={() => { dispatch('undo'); setReviewed(false); }}>Undo correction</Button>
-              <Button disabled={!state.corrected} onClick={() => dispatch('review')}>Continue to signing review</Button>
+              <Button onClick={() => setDiffOpen(true)}>{ui("Review correction diff")}</Button>
+              <Button variant="outline" disabled={!state.corrected} onClick={() => { dispatch('undo'); setReviewed(false); }}>{ui("Undo correction")}</Button>
+              <Button disabled={!state.corrected} onClick={() => dispatch('review')}>{ui("Continue to signing review")}</Button>
             </div>
           </CardContent></Card> : <Card><CardContent className="pt-6 space-y-4">
-            <p>This fixed draft was not generated by an AI model. In real work, check all facts, missing information and speaker attribution — not just this one discrepancy.</p>
-            <label className="flex items-start gap-3"><input type="checkbox" checked={reviewed} onChange={e => setReviewed(e.target.checked)} className="mt-1" />I reviewed the corrected practice note against the displayed source.</label>
-            <div className="flex flex-wrap gap-3"><Button disabled={!reviewed} onClick={() => dispatch('sign')}>Simulate signing — practice only</Button>
-              <Button variant="outline" onClick={() => { dispatch('undo'); setReviewed(false); }}>Undo correction and review again</Button></div>
+            <p>{ui("This fixed draft was not generated by an AI model. In real work, check all facts, missing information and speaker attribution — not just this one discrepancy.")}</p>
+            <label className="flex items-start gap-3"><input type="checkbox" checked={reviewed} onChange={e => setReviewed(e.target.checked)} className="mt-1" />{ui("I reviewed the corrected practice note against the displayed source.")}</label>
+            <div className="flex flex-wrap gap-3"><Button disabled={!reviewed} onClick={() => dispatch('sign')}>{ui("Simulate signing — practice only")}</Button>
+              <Button variant="outline" onClick={() => { dispatch('undo'); setReviewed(false); }}>{ui("Undo correction and review again")}</Button></div>
           </CardContent></Card>}
         </>}
         {state.phase === 'handoff' && <Card><CardContent className="pt-6 space-y-5">
-          <p>The practice note is simulated as signed. It still needs a verified handoff. The buttons below do not copy, download, transmit or file anything.</p>
-          <Button onClick={() => dispatch('preview')}>Preview practice export</Button>
+          <p>{ui("The practice note is simulated as signed. It still needs a verified handoff. The buttons below do not copy, download, transmit or file anything.")}</p>
+          <Button onClick={() => dispatch('preview')}>{ui("Preview practice export")}</Button>
           {state.previewed && <>
-            <pre className="whitespace-pre-wrap rounded-md border p-4 bg-muted/30 font-sans text-sm">{exportText}</pre>
-            <Button variant="outline" disabled={state.exported} onClick={() => dispatch('export')}>Simulate copy/export</Button>
+            <pre lang="en" translate="no" className="whitespace-pre-wrap rounded-md border p-4 bg-muted/30 font-sans text-sm">{exportText}</pre>
+            <Button variant="outline" disabled={state.exported} onClick={() => dispatch('export')}>{ui("Simulate copy/export")}</Button>
           </>}
           {state.exported && <div className="space-y-4" role="status">
-            <p>Export simulated. <strong>Still not confirmed in the EMR.</strong></p>
-            <p>In real work, open the correct patient and encounter in your EMR, paste or import, save, then verify the filed note before confirming here.</p>
-            <label className="flex items-start gap-3"><input type="checkbox" checked={verified} onChange={e => setVerified(e.target.checked)} className="mt-1" />I understand that filing must be verified in the destination EMR. Here, that verification is only simulated.</label>
-            <Button disabled={!verified} onClick={() => dispatch('confirm')}>Simulate EMR filing confirmation</Button>
+            <p>{ui('Export simulated. Still not confirmed in the EMR.')}</p>
+            <p>{ui("In real work, open the correct patient and encounter in your EMR, paste or import, save, then verify the filed note before confirming here.")}</p>
+            <label className="flex items-start gap-3"><input type="checkbox" checked={verified} onChange={e => setVerified(e.target.checked)} className="mt-1" />{ui("I understand that filing must be verified in the destination EMR. Here, that verification is only simulated.")}</label>
+            <Button disabled={!verified} onClick={() => dispatch('confirm')}>{ui("Simulate EMR filing confirmation")}</Button>
           </div>}
         </CardContent></Card>}
-        {state.phase === 'done' && <Card><CardHeader><CardTitle>Practice complete</CardTitle></CardHeader>
+        {state.phase === 'done' && <Card><CardHeader><CardTitle>{ui("Practice complete")}</CardTitle></CardHeader>
           <CardContent className="space-y-4">
-            <p>You checked identity and consent, corrected the source discrepancy, reviewed the diff, simulated signing, and distinguished export from confirmed EMR filing.</p>
-            <p>No real encounter was created, signed or marked finished. Your real setup progress and pilot metrics are unchanged.</p>
-            <div className="flex flex-wrap gap-3"><Button asChild><a href="/app">Return to workspace</a></Button>
-              <Button variant="outline" onClick={restart}>Replay practice</Button></div>
+            <p>{ui("You checked identity and consent, corrected the source discrepancy, reviewed the diff, simulated signing, and distinguished export from confirmed EMR filing.")}</p>
+            <p>{ui("No real encounter was created, signed or marked finished. Your real setup progress and pilot metrics are unchanged.")}</p>
+            <div className="flex flex-wrap gap-3"><Button asChild><a href="/app">{ui("Return to workspace")}</a></Button>
+              <Button variant="outline" onClick={restart}>{ui("Replay practice")}</Button></div>
           </CardContent></Card>}
-        {state.phase !== 'identify' && <aside className="border rounded-lg p-4 space-y-2" aria-label="Practice finish-day status">
-          <h2 className="font-semibold">Practice finish-day status</h2>
-          <p>{outstanding.length ? outstanding.map(row => STAGE_LABELS[row.stage]).join(', ') : 'No outstanding work in this fictional encounter.'}</p>
-          <p className="text-xs text-muted-foreground">Uses the same status rules as the real worklist, with fictional data only.</p>
+        {state.phase !== 'identify' && <aside className="border rounded-lg p-4 space-y-2" aria-label={ui("Practice finish-day status")}>
+          <h2 className="font-semibold">{ui("Practice finish-day status")}</h2>
+          <p>{outstanding.length ? outstanding.map(row => ui(STAGE_LABELS[row.stage])).join(', ') : ui('No outstanding work in this fictional encounter.')}</p>
+          <p className="text-xs text-muted-foreground">{ui("Uses the same status rules as the real worklist, with fictional data only.")}</p>
         </aside>}
       </main>
       <SoapDiffDialog open={diffOpen} onOpenChange={setDiffOpen} previous={PRACTICE_DRAFT} next={PRACTICE_CORRECTED}
-        title="Practice correction diff · Fictional" keepLabel="Accept practice correction"
+        title={ui("Practice correction diff · Fictional")} keepLabel={ui("Accept practice correction")}
         onKeepNew={() => { dispatch('correct'); setDiffOpen(false); }} onRevert={() => { dispatch('undo'); setDiffOpen(false); setReviewed(false); }} />
     </div>
   );

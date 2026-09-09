@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Helmet } from "react-helmet-async";
 import { DemoTour } from "@/components/landing/DemoTour";
 import { Link, useNavigate } from "react-router-dom";
-import { LanguageToggle } from "@/components/LanguageToggle";
+import { LanguageToggle, LanguageCoverageNotice } from "@/components/LanguageToggle";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useLanguage } from "@/hooks/useLanguage";
 import { useDemoMode } from "@/hooks/useDemoMode";
@@ -135,7 +135,8 @@ const Landing = () => {
         <meta name="twitter:title" content="GPTDoc — Ontario-first ambient documentation companion" />
         <meta name="twitter:description" content="Ambient documentation for independent Ontario clinicians. Not a replacement EMR." />
       </Helmet>
-    <div className="min-h-dvh bg-background">
+    <div lang={language === 'fr' ? 'fr' : 'en'} className="min-h-dvh bg-background">
+      <LanguageCoverageNotice className="mx-auto max-w-5xl px-4 pt-24" />
       {/* Navigation */}
       <nav className="fixed top-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-lg border-b border-border pt-safe">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8">

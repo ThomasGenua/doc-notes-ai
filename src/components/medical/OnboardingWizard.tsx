@@ -1,3 +1,5 @@
+import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { LanguageToggle } from '@/components/LanguageToggle';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,6 +17,7 @@ import { DEFAULT_NOTE_STYLE, NOTE_LENGTHS, NOTE_FORMATS, NOTE_ORGANIZATIONS,
 interface Props { completed?: boolean; onComplete: () => void }
 
 export function OnboardingWizard({ completed = false, onComplete }: Props) {
+  const ui = useUiTranslation();
   const { user } = useAuth();
   const [profile, setProfile] = useState({ fullName: '', specialty: '', license: '', country: 'CA' });
   const [style, setStyle] = useState<NoteStyle>(DEFAULT_NOTE_STYLE);
@@ -83,70 +86,71 @@ export function OnboardingWizard({ completed = false, onComplete }: Props) {
     <main className="min-h-dvh bg-background p-4 sm:p-8">
       <Card className="max-w-2xl mx-auto">
         <CardHeader>
-          <p className="text-sm text-primary font-medium">GPTDoc · Scribe setup</p>
-          <CardTitle className="text-2xl">Make the scribe yours</CardTitle>
-          <p className="text-muted-foreground">Set your identity and note style, then rehearse a visit. No sample patients will be added to your practice.</p>
+          <LanguageToggle showNotice />
+          <p className="text-sm text-primary font-medium">{ui("GPTDoc · Scribe setup")}</p>
+          <CardTitle className="text-2xl">{ui("Make the scribe yours")}</CardTitle>
+          <p className="text-muted-foreground">{ui("Set your identity and note style, then rehearse a visit. No sample patients will be added to your practice.")}</p>
         </CardHeader>
         <CardContent className="space-y-6">
           {completed ? <>
-            <p>Your setup is already saved. Change your identity in Profile Settings, and templates or note style in the scribe settings.</p>
-            <Button onClick={onComplete}>Return to workspace</Button>
+            <p>{ui("Your setup is already saved. Change your identity in Profile Settings, and templates or note style in the scribe settings.")}</p>
+            <Button onClick={onComplete}>{ui("Return to workspace")}</Button>
           </> : <form onSubmit={(event) => { event.preventDefault(); void save(false); }} className="space-y-5">
-            {error && <p role="alert" className="text-destructive">{error}</p>}
+            {error && <p role="alert" className="text-destructive">{ui(error)}</p>}
             {!loaded ? <>
-              {!error && <p role="status">Loading your existing settings…</p>}
-              {error && <Button type="button" onClick={() => setAttempt(attempt + 1)}>Retry loading settings</Button>}
+              {!error && <p role="status">{ui("Loading your existing settings…")}</p>}
+              {error && <Button type="button" onClick={() => setAttempt(attempt + 1)}>{ui("Retry loading settings")}</Button>}
             </> : <fieldset disabled={busy} className="space-y-4">
-              <legend className="font-semibold mb-3">Clinician and practice</legend>
-              <div className="space-y-1"><Label htmlFor="setup-name">Clinician name</Label>
+              <legend className="font-semibold mb-3">{ui("Clinician and practice")}</legend>
+              <div className="space-y-1"><Label htmlFor="setup-name">{ui("Clinician name")}</Label>
                 <Input id="setup-name" required maxLength={150} value={profile.fullName} onChange={e => setProfile({ ...profile, fullName: e.target.value })} /></div>
               <div className="grid sm:grid-cols-2 gap-4">
-                <div className="space-y-1"><Label htmlFor="setup-specialty">Specialty (optional)</Label>
+                <div className="space-y-1"><Label htmlFor="setup-specialty">{ui("Specialty (optional)")}</Label>
                   <Input id="setup-specialty" maxLength={100} value={profile.specialty} onChange={e => setProfile({ ...profile, specialty: e.target.value })} /></div>
-                <div className="space-y-1"><Label htmlFor="setup-license">License / registration (optional)</Label>
+                <div className="space-y-1"><Label htmlFor="setup-license">{ui("License / registration (optional)")}</Label>
                   <Input id="setup-license" maxLength={100} value={profile.license} onChange={e => setProfile({ ...profile, license: e.target.value })} /></div>
               </div>
-              <p className="text-sm">Account region: {profile.country}. Clinic timezone: <strong>{CLINIC_TIME_ZONE}</strong>.
-                <span className="block text-muted-foreground">The clinic timezone is deployment-wide. Ask your administrator to change it if it is incorrect.</span></p>
-              {hasPractice ? <p className="text-sm">Your existing practice membership will be kept.</p> : <>
-                <div className="space-y-1"><Label htmlFor="setup-practice">New practice name (optional)</Label>
+              <p className="text-sm">{ui('Account region: {region}. Clinic timezone: {timezone}.', { region: profile.country, timezone: CLINIC_TIME_ZONE })}
+                <span className="block text-muted-foreground">{ui("The clinic timezone is deployment-wide. Ask your administrator to change it if it is incorrect.")}</span></p>
+              {hasPractice ? <p className="text-sm">{ui("Your existing practice membership will be kept.")}</p> : <>
+                <div className="space-y-1"><Label htmlFor="setup-practice">{ui("New practice name (optional)")}</Label>
                   <Input id="setup-practice" maxLength={150} value={practiceName} onChange={e => setPracticeName(e.target.value)} />
-                  <p className="text-xs text-muted-foreground">Leave blank if your clinic will invite you to an existing practice.</p></div>
-                {profile.country === 'US' && practiceName.trim() && <div className="space-y-1"><Label htmlFor="setup-npi">Practice NPI (optional)</Label>
+                  <p className="text-xs text-muted-foreground">{ui("Leave blank if your clinic will invite you to an existing practice.")}</p></div>
+                {profile.country === 'US' && practiceName.trim() && <div className="space-y-1"><Label htmlFor="setup-npi">{ui("Practice NPI (optional)")}</Label>
                   <Input id="setup-npi" inputMode="numeric" pattern="[0-9]{10}" maxLength={10} value={npi} onChange={e => setNpi(e.target.value)} /></div>}
               </>}
-              <h2 className="font-semibold pt-2">Default note style</h2>
+              <h2 className="font-semibold pt-2">{ui("Default note style")}</h2>
               <div className="grid sm:grid-cols-3 gap-3">
-                <div><Label htmlFor="setup-organization">Built-in structure</Label>
+                <div><Label htmlFor="setup-organization">{ui("Built-in structure")}</Label>
                   <select id="setup-organization" className="w-full border rounded-md p-2 bg-background" value={style.organization} onChange={e => setStyle({ ...style, organization: e.target.value as NoteStyle['organization'] })}>
-                    {NOTE_ORGANIZATIONS.map(v => <option key={v} value={v}>{NOTE_ORGANIZATION_LABELS[v].label}</option>)}
+                    {NOTE_ORGANIZATIONS.map(v => <option key={v} value={v}>{ui(NOTE_ORGANIZATION_LABELS[v].label)}</option>)}
                   </select></div>
-                <div><Label htmlFor="setup-length">Length</Label>
+                <div><Label htmlFor="setup-length">{ui("Length")}</Label>
                   <select id="setup-length" className="w-full border rounded-md p-2 bg-background" value={style.length} onChange={e => setStyle({ ...style, length: e.target.value as NoteStyle['length'] })}>
-                    {NOTE_LENGTHS.map(v => <option key={v} value={v}>{NOTE_LENGTH_LABELS[v].label}</option>)}
+                    {NOTE_LENGTHS.map(v => <option key={v} value={v}>{ui(NOTE_LENGTH_LABELS[v].label)}</option>)}
                   </select></div>
-                <div><Label htmlFor="setup-format">Format</Label>
+                <div><Label htmlFor="setup-format">{ui("Format")}</Label>
                   <select id="setup-format" className="w-full border rounded-md p-2 bg-background" value={style.format} onChange={e => setStyle({ ...style, format: e.target.value as NoteStyle['format'] })}>
-                    {NOTE_FORMATS.map(v => <option key={v} value={v}>{NOTE_FORMAT_LABELS[v].label}</option>)}
+                    {NOTE_FORMATS.map(v => <option key={v} value={v}>{ui(NOTE_FORMAT_LABELS[v].label)}</option>)}
                   </select></div>
               </div>
-              <p className="text-xs text-muted-foreground">Custom templates can be selected in the scribe. An already-selected template takes precedence over this built-in structure. Style never substitutes for source review.</p>
+              <p className="text-xs text-muted-foreground">{ui("Custom templates can be selected in the scribe. An already-selected template takes precedence over this built-in structure. Style never substitutes for source review.")}</p>
               <label className="flex items-start gap-3 text-sm"><input type="checkbox" checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} className="mt-1" />
-                <span>I have checked the clinic timezone. I understand that drafts need clinician review, signing is separate from export, and copying a note does not confirm it was filed in the EMR.</span></label>
-              <Button type="submit" disabled={!acknowledged || !profile.fullName.trim()}>{busy ? 'Saving…' : 'Save setup'}</Button>
+                <span>{ui("I have checked the clinic timezone. I understand that drafts need clinician review, signing is separate from export, and copying a note does not confirm it was filed in the EMR.")}</span></label>
+              <Button type="submit" disabled={!acknowledged || !profile.fullName.trim()}>{ui(busy ? 'Saving…' : 'Save setup')}</Button>
             </fieldset>}
-            <Button type="button" variant="ghost" disabled={busy} onClick={() => void save(true)}>Skip setup for now</Button>
+            <Button type="button" variant="ghost" disabled={busy} onClick={() => void save(true)}>{ui("Skip setup for now")}</Button>
           </form>}
           <section className="border-t pt-4 space-y-3">
-            <h2 className="font-semibold">Optional microphone check</h2>
-            <p className="text-sm text-muted-foreground">A local level meter only — no recording is stored or uploaded. You may skip this and return later.</p>
-            <Button variant="outline" disabled={busy} onClick={() => setMicOpen(!micOpen)}>{micOpen ? 'Close microphone check' : 'Open microphone check'}</Button>
+            <h2 className="font-semibold">{ui("Optional microphone check")}</h2>
+            <p className="text-sm text-muted-foreground">{ui("A local level meter only — no recording is stored or uploaded. You may skip this and return later.")}</p>
+            <Button variant="outline" disabled={busy} onClick={() => setMicOpen(!micOpen)}>{ui(micOpen ? 'Close microphone check' : 'Open microphone check')}</Button>
             {micOpen && <MicrophoneSetup deviceId={device} onDeviceChange={setDevice} canChange />}
           </section>
           <section className="border-t pt-4 space-y-3">
-            <h2 className="font-semibold">Try one fictional visit</h2>
-            <p className="text-sm text-muted-foreground">Practice review, correction, signing and handoff. The tutorial never changes your clinical records or marks real work complete. Unsaved setup entries will be discarded when you leave this page.</p>
-            <Button variant="outline" asChild><a href="/practice">Practice an encounter</a></Button>
+            <h2 className="font-semibold">{ui("Try one fictional visit")}</h2>
+            <p className="text-sm text-muted-foreground">{ui("Practice review, correction, signing and handoff. The tutorial never changes your clinical records or marks real work complete. Unsaved setup entries will be discarded when you leave this page.")}</p>
+            <Button variant="outline" asChild><a href="/practice">{ui("Practice an encounter")}</a></Button>
           </section>
         </CardContent>
       </Card>
