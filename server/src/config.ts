@@ -133,6 +133,22 @@ const schema = z.object({
   LOGIN_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(60),
 
   /**
+   * Attempts per hour per IP allowed on POST /account/delete.
+   *
+   * Small on purpose, and unlike the sign-in limits this one is not sized for
+   * a clinic behind one address: deleting an account is a once-ever action,
+   * and three tries an hour from a whole practice is not a constraint anyone
+   * will meet by accident. What it bounds is a token that has already been
+   * taken — the route asks for a password now, and this stops that becoming a
+   * place to grind at one free of the sign-in lockout, which it must stay free
+   * of (a typo here cannot be allowed to lock a clinician out of signing in).
+   *
+   * Configurable only because the suite that proves the re-authentication
+   * works needs more than three requests to prove it.
+   */
+  ACCOUNT_DELETE_ATTEMPTS_PER_HOUR: z.coerce.number().int().positive().default(3),
+
+  /**
    * Requests per minute per IP allowed on /auth/refresh.
    *
    * This endpoint was missed by the issue #36 sweep and still carried the

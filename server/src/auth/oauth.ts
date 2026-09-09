@@ -179,6 +179,23 @@ export function oauthRoutes(app: Express): void {
 
       if (!profile.email) return res.redirect(errorRedirect('no_email'));
 
+      // The whole of upsertOAuthUser's identity model is "this address is
+      // you". `email_verified` is the only thing in the response that says
+      // Google agrees, and it was being destructured and then ignored.
+      //
+      // Without it, an address Google has not verified is enough to adopt an
+      // existing account by ON CONFLICT (email) — a confirmed clinician's
+      // account, with their charts on it — because the upsert matches on the
+      // email alone and does not care where the claim came from. Requiring
+      // `true` rather than merely not-false is deliberate: Google documents
+      // this field as always present for the `email` scope, so an absent one
+      // means the response is not what we think it is, and guessing in the
+      // permissive direction here costs a patient record.
+      if (profile.email_verified !== true) {
+        req.log.warn({ verified: profile.email_verified }, 'oauth: unverified email refused');
+        return res.redirect(errorRedirect('email_unverified'));
+      }
+
       const userId = await upsertOAuthUser(profile.email, {
         full_name: profile.name,
         avatar_url: profile.picture,
@@ -220,6 +237,13 @@ export function oauthRoutes(app: Express): void {
  * an OAuth-only account cannot be logged into with a guessed password) while
  * still allowing the account to add a password later via the normal
  * change-password flow if it ever needs one.
+ *
+ * ON CONFLICT adopts an existing account with this address, which is the
+ * point — one clinician, one account, whichever door they came through. It is
+ * safe only because the caller has checked `email_verified` first; matching on
+ * an address nobody verified would make this an account-takeover primitive
+ * rather than account linking. A previously-unconfirmed account being adopted
+ * has its password cleared by createSessionFor(); see the note there.
  */
 async function upsertOAuthUser(
   email: string,
