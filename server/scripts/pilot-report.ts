@@ -43,6 +43,19 @@ import { PILOT_ACCEPTANCE } from '../../src/lib/pilotAcceptance.ts';
 
 const TZ = process.env.PILOT_TZ ?? 'America/Toronto';
 
+// Checked here rather than in config.ts, because this script never imports it
+// — it takes a connection string and exits before any of the server's own
+// wiring loads. A validation somewhere the only reader does not run is not
+// coverage, it just looks like it. An unrecognised zone otherwise surfaces as
+// a RangeError thrown by Intl from somewhere in the middle of a report, which
+// names neither this variable nor the value it was given.
+try {
+  new Intl.DateTimeFormat('en-CA', { timeZone: TZ });
+} catch {
+  console.error(`PILOT_TZ is not an IANA time zone: ${TZ}. Try America/Toronto.`);
+  process.exit(2);
+}
+
 const client = new pg.Client({ connectionString: url });
 await client.connect();
 

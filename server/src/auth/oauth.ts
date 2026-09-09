@@ -252,18 +252,18 @@ async function upsertOAuthUser(
 }
 
 function callbackUrl(): string {
-  return `${process.env.API_URL ?? 'http://localhost:8080'}/auth/google/callback`;
+  return `${config.API_URL ?? 'http://localhost:8080'}/auth/google/callback`;
 }
 
 /** Only same-origin app paths are honoured — an open redirect otherwise. */
 function normalizeRedirect(raw: unknown): string {
-  const appUrl = process.env.APP_URL ?? 'http://localhost:5173';
+  const appUrl = config.APP_URL ?? 'http://localhost:5173';
   if (typeof raw !== 'string' || !raw.startsWith('/')) return appUrl;
   return `${appUrl}${raw}`;
 }
 
 function errorRedirect(code: string): string {
-  const appUrl = process.env.APP_URL ?? 'http://localhost:5173';
+  const appUrl = config.APP_URL ?? 'http://localhost:5173';
   return `${appUrl}/auth?error=${encodeURIComponent(code)}`;
 }
 
@@ -272,6 +272,6 @@ function errorRedirect(code: string): string {
  * token is not in this URL — it is in the cookie set alongside the redirect.
  */
 function twoFactorRedirect(): string {
-  const appUrl = process.env.APP_URL ?? 'http://localhost:5173';
+  const appUrl = config.APP_URL ?? 'http://localhost:5173';
   return `${appUrl}/auth?mode=verify-2fa`;
 }

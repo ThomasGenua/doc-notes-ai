@@ -379,7 +379,7 @@ export function cronRoutes(app: Express): void {
  * that passes, so both routes refuse every request rather than falling open.
  */
 function requireCronSecret(req: Request, res: Response, next: NextFunction): void {
-  const secret = process.env.CRON_SECRET;
+  const secret = config.CRON_SECRET;
   const provided = req.headers['x-cron-secret'];
 
   if (!secret || typeof provided !== 'string' || !secretMatches(provided, secret)) {
