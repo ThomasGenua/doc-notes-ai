@@ -37,8 +37,8 @@ describe('form drafts are scoped by physician independent of RLS', () => {
   });
 });
 
-describe('the lab interface key is compared in constant time', () => {
-  it('does not use a plain !== on the shared secret', () => {
+describe('lab interface identity is resolved server-side from key ownership', () => {
+  it('does not trust caller-supplied physician identity headers', () => {
     const src = read('../interop/routes.ts');
     const fn = src.match(/function labKeyActor[\s\S]*?\n}/);
     assert.ok(fn, 'labKeyActor has moved or been renamed');
@@ -47,7 +47,9 @@ describe('the lab interface key is compared in constant time', () => {
       /provided !== key/,
       'reintroduces a non-constant-time comparison of a request header against a long-lived shared secret',
     );
-    assert.match(fn[0], /secretMatches\(/, 'no longer routes through the timing-safe comparison');
+    assert.match(fn[0], /hashLabKey\(provided\)/, 'no longer hashes the presented key before lookup');
+    assert.match(fn[0], /SELECT physician_id FROM public\.lab_integration_keys/, 'no longer resolves identity from stored key ownership');
+    assert.doesNotMatch(fn[0], /x-physician-id/i, 'trusts caller-provided physician id header again');
   });
 });
 
