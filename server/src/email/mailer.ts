@@ -1,6 +1,6 @@
 import { writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isProduction } from '../config.js';
+import { config, isProduction } from '../config.js';
 
 /**
  * GoTrue sent verification, reset and magic-link mail. This replaces it.
@@ -68,7 +68,7 @@ const DELIVERY_TIMEOUT_MS = deliveryTimeoutMs(process.env.MAIL_TIMEOUT_MS);
  */
 const ERROR_DETAIL_CHARS = 200;
 
-const FROM = process.env.MAIL_FROM ?? 'GPTDoc <no-reply@gptdoc.example>';
+const FROM = config.MAIL_FROM ?? 'GPTDoc <no-reply@gptdoc.example>';
 const RESEND_KEY = process.env.RESEND_API_KEY;
 const CAPTURE_DIR = process.env.MAIL_CAPTURE_DIR;
 
@@ -146,7 +146,7 @@ async function failureDetail(response: Response): Promise<string> {
   }
 }
 
-const APP_URL = process.env.APP_URL ?? 'http://localhost:5173';
+const APP_URL = config.APP_URL ?? 'http://localhost:5173';
 
 export const templates = {
   verifyEmail: (token: string): Omit<Mail, 'to'> => ({
