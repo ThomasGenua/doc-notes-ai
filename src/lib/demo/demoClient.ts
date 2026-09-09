@@ -162,9 +162,51 @@ const DEMO_FUNCTION_RESPONSES: Record<string, unknown> = {
 };
 
 /**
+ * A channel that connects to nothing.
+ *
+ * The demo client used to let `channel()` through to the real backend, and its
+ * own comment said so — "behaves like the real one for anything demo mode does
+ * not intercept (auth, realtime)". Reads were fixtures and writes were
+ * blocked, so realtime was the one path left by which live data could reach a
+ * screen showing invented data.
+ *
+ * That is not theoretical. Demo mode is entered by a client-side navigation
+ * (`enterDemoMode(); navigate('/app')`) which keeps the session, the tokens
+ * and the socket exactly as they were. A clinician who clicks "Try the demo"
+ * lands on /app, NotificationCenter mounts, and it subscribes to
+ * `clinical_alerts` and `tasks` with their real credentials — so a real
+ * patient's alert title arrives as a toast, over a demo chart, on a screen
+ * somebody is being shown precisely because it was supposed to contain
+ * nothing real.
+ *
+ * Every method is the real shape and does nothing: callers chain
+ * `.on(...).subscribe()` synchronously and hand the result back to
+ * `removeChannel()` later, so anything less than the whole surface breaks a
+ * component rather than quieting it. `subscribe` reports SUBSCRIBED because a
+ * demo is not the place to render a connection error, and presence state is
+ * empty rather than absent — nobody else is here.
+ */
+function inertChannel(): Record<string, unknown> {
+  const channel: Record<string, unknown> = {
+    on: () => channel,
+    subscribe: (statusCallback?: (status: string) => void) => {
+      statusCallback?.('SUBSCRIBED');
+      return channel;
+    },
+    unsubscribe: () => {},
+    track: async () => {},
+    untrack: async () => {},
+    presenceState: () => ({}),
+    send: async () => {},
+    topic: 'demo',
+  };
+  return channel;
+}
+
+/**
  * Returns a client that behaves like the real one for anything demo mode does
- * not intercept (auth, realtime), but serves fixtures for table reads and
- * blocks writes.
+ * not intercept (auth), but serves fixtures for table reads, blocks writes,
+ * and gives realtime nothing to connect to.
  */
 export function createDemoClient<T extends object>(real: T): T {
   return new Proxy(real, {
@@ -186,6 +228,12 @@ export function createDemoClient<T extends object>(real: T): T {
           },
         };
       }
+      // No live socket in demo mode. See inertChannel() for what was arriving
+      // through this before: real alerts, as toasts, over a demo chart.
+      if (prop === 'channel') return () => inertChannel();
+      if (prop === 'removeChannel') return () => {};
+      if (prop === 'removeAllChannels') return () => {};
+      if (prop === 'getChannels') return () => [];
       if (prop === 'storage') {
         return {
           from: () => ({
