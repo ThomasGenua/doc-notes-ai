@@ -9,6 +9,7 @@ import {
   type ExistingTask,
 } from './followUpReview';
 import { verifyActions, type RawAction } from './followUpActions';
+import { addCalendarDays, clinicTodayDate } from './followUpDates';
 import type { ReviewSource } from './sourceLocator';
 
 const ENCOUNTER = '2026-09-08';
@@ -134,6 +135,46 @@ describe('dates', () => {
     const [draft] = draftsFor([raw({ timingText: 'today' })]);
     expect(draft.dueDate).toBe(ENCOUNTER);
     expect(blockingIssue({ ...draft, dateConfirmed: true })).toBeNull();
+  });
+
+  it('does not change its mind about a date because the review ran past midnight', () => {
+    // buildDrafts took a `today` and blockingIssue read the wall clock, so the
+    // same due date could be offered by one and refused by the other. A
+    // clinician reviewing at 23:59 confirmed a same-day task and had Create
+    // blocked at 00:00 with "That due date has already passed" — about a date
+    // they had just been asked to confirm, with nothing they could do to
+    // satisfy it.
+    //
+    // It is written with a real clock rather than a fixture because that is
+    // the bug: this whole suite pins `today`, and the mismatch was only
+    // visible where something did not. The dates are derived from the actual
+    // date so the test cannot decay into passing — which is how the defect
+    // stayed hidden until the fixtures aged past it.
+    const yesterday = addCalendarDays(clinicTodayDate(), -1);
+    const [draft] = buildDrafts({
+      proposals: verifyActions([raw({ timingText: 'today' })], NOTE_SOURCE),
+      encounterDate: yesterday,
+      existing: [],
+      today: yesterday,
+    });
+
+    expect(draft.dueDate).toBe(yesterday);
+    expect(blockingIssue({ ...draft, dateConfirmed: true })).toBeNull();
+    expect(selectedPayload([{ ...draft, selected: true, dateConfirmed: true }])).toHaveLength(1);
+  });
+
+  it('measures a hand-typed date against the review, not the visit', () => {
+    // The other half of what `asOf` has to be. Anchoring it to the encounter
+    // would pass every test above — the resolved dates are already filtered
+    // against `today` in buildDrafts — and would quietly allow this: a note
+    // from a month ago, cleared today, with a date the clinician typed that
+    // sits between the visit and now. It would be created already overdue,
+    // which is the one outcome the rule exists to prevent.
+    const [draft] = draftsFor([raw()], [], '2026-10-08');
+    const edited = editDraft(draft, { dueDate: '2026-09-20' });
+
+    expect(edited.dueDate).toBe('2026-09-20');
+    expect(blockingIssue({ ...edited, selected: true })).toMatch(/already passed/);
   });
 
   it('treats a date the clinician sets as already confirmed', () => {
