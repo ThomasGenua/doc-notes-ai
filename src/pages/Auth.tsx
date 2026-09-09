@@ -34,7 +34,7 @@ type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset-sent' | 'update-password
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
 
 export default function Auth() {
-  const { user, loading, signIn, signUp, session } = useAuth();
+  const { user, loading, signIn, signUp, verifyTwoFactor } = useAuth();
   const { enterDemoMode } = useDemoMode();
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -42,7 +42,16 @@ export default function Auth() {
   const initialMode = searchParams.get('mode') === 'signup' ? 'signup' : 'signin';
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [pending2FAVerification, setPending2FAVerification] = useState(false);
+  // Set once signIn() reports the password was correct but a second factor is
+  // still owed. Independent of `user`/`session` on purpose: unlike the old
+  // Supabase flow, no session exists yet at this point, so there is nothing
+  // for `user` to gate on until verifyTwoFactor() below actually succeeds.
+  // `pendingToken: null` means the server is holding it in an httpOnly cookie,
+  // which is how the OAuth callback hands it over — a redirect has nowhere else
+  // to put it that is not the URL. Password and magic-link sign-in carry the
+  // token here in hand.
+  const [pendingTwoFactor, setPendingTwoFactor] =
+    useState<{ pendingToken: string | null } | null>(null);
   // Stashed from ?mode=reset&token=... so the update-password form below can
   // submit it alongside the new password — password-reset/confirm needs both
   // at once, unlike GoTrue's flow where the token was already exchanged for a
@@ -68,6 +77,12 @@ export default function Auth() {
     const modeParam = searchParams.get('mode');
     if (modeParam === 'signup') {
       setMode('signup');
+    } else if (modeParam === 'verify-2fa') {
+      // Where the OAuth callback sends an account that owes a second factor.
+      // The pending token is deliberately NOT in this URL — the server set it
+      // as an httpOnly cookie on the same response — so there is nothing to
+      // read here beyond the fact that a code is owed.
+      setPendingTwoFactor({ pendingToken: null });
     }
 
     // Listen for password recovery event
@@ -127,6 +142,13 @@ export default function Auth() {
         .then(async (res) => {
           const body = await res.json().catch(() => null);
           if (!res.ok) throw new Error(body?.error ?? 'Sign-in link is invalid or has expired');
+          // Clicking a link sent to the address on file is one factor. An
+          // account with 2FA enrolled gets a pending token here instead of a
+          // session, exactly as it would from /auth/login.
+          if (body?.requiresTwoFactor) {
+            setPendingTwoFactor({ pendingToken: body.pendingToken });
+            return;
+          }
           // Hands the already-issued access token to the client adapter so it
           // hydrates the in-memory session and fires SIGNED_IN, exactly as a
           // normal login does — the token exchange already happened above.
@@ -215,48 +237,19 @@ export default function Auth() {
     }
   };
 
-  // Check if user needs 2FA verification
-  const check2FARequired = async () => {
-    if (!session) return false;
-    
-    try {
-      const { data, error } = await supabase.functions.invoke('two-factor-auth', {
-        body: { action: 'status' },
-      });
-      
-      if (error) {
-        console.error('Error checking 2FA status:', error);
-        return false;
-      }
-      
-      return data?.enabled || false;
-    } catch (err) {
-      console.error('Error checking 2FA:', err);
-      return false;
-    }
-  };
-
-  // Handle 2FA verification after login
+  // The second half of a 2FA sign-in: exchanges the pending token signIn()
+  // returned, plus the code from the form, for a real session. Unlike the old
+  // flow this cannot be bypassed by not calling it — no session exists until
+  // this succeeds, so there is nothing for the rest of the app to read.
   const handle2FAVerify = async (code: string): Promise<{ success: boolean; error?: string }> => {
-    try {
-      const { data, error } = await supabase.functions.invoke('two-factor-auth', {
-        body: { action: 'verify', code },
-      });
+    if (!pendingTwoFactor) return { success: false, error: 'This sign-in has expired. Sign in again.' };
 
-      if (error) {
-        return { success: false, error: error.message };
-      }
+    const { error } = await verifyTwoFactor(pendingTwoFactor.pendingToken, code);
+    if (error) return { success: false, error: error.message };
 
-      if (data?.success) {
-        setPending2FAVerification(false);
-        navigate('/app');
-        return { success: true };
-      }
-
-      return { success: false, error: data?.error || 'Invalid code' };
-    } catch (err) {
-      return { success: false, error: err.message || 'Verification failed' };
-    }
+    setPendingTwoFactor(null);
+    navigate('/app');
+    return { success: true };
   };
 
   if (loading) {
@@ -267,21 +260,20 @@ export default function Auth() {
     );
   }
 
-  // If user is logged in but needs 2FA verification
-  if (user && pending2FAVerification) {
+  // Password verified, second factor still owed. No session exists yet — see
+  // pendingTwoFactor's declaration — so this is checked ahead of and
+  // independently of `user`.
+  if (pendingTwoFactor) {
     return (
       <TwoFactorVerify
         onVerify={handle2FAVerify}
-        onBack={() => {
-          supabase.auth.signOut();
-          setPending2FAVerification(false);
-        }}
+        onBack={() => setPendingTwoFactor(null)}
         isProcessing={isSubmitting}
       />
     );
   }
 
-  if (user && !pending2FAVerification) {
+  if (user) {
     return <Navigate to="/app" replace />;
   }
 
@@ -373,7 +365,7 @@ export default function Auth() {
           });
         }
       } else {
-        const { error } = await signIn(formData.email, formData.password);
+        const { error, requiresTwoFactor, pendingToken } = await signIn(formData.email, formData.password);
         if (error) {
           // Check if error is due to unverified email
           if (error.message.includes('Email not confirmed')) {
@@ -390,14 +382,10 @@ export default function Auth() {
               variant: 'destructive',
             });
           }
-        } else {
-          // Check if user has 2FA enabled
-          const needs2FA = await check2FARequired();
-          if (needs2FA) {
-            setPending2FAVerification(true);
-          }
-          // Navigation will happen automatically via the user check
+        } else if (requiresTwoFactor && pendingToken) {
+          setPendingTwoFactor({ pendingToken });
         }
+        // Otherwise navigation happens automatically via the user check.
       }
     } finally {
       setIsSubmitting(false);

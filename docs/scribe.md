@@ -3,6 +3,61 @@
 What the scribe does, what shapes its output, and what it deliberately does not
 claim.
 
+## The microphone, and the states a recording can be in
+
+The clinician chooses which input to record from. The choice is remembered per
+workstation, because it is a property of the room — the headset plugged into
+this machine is the right microphone for whoever sits down at it — and it is
+pinned with an `exact` constraint so a device that has been unplugged since it
+was chosen fails loudly instead of being silently swapped for another one.
+
+"Test microphone" is a level meter and nothing more. It runs entirely in the
+browser: no audio is uploaded, no encounter recording is opened, no PHI
+disclosure is written, because none is made. It proves that samples are
+arriving and are not silence, and the screen says exactly that — it is not a
+check of transcription accuracy, which depends on the room, the accent and the
+vocabulary rather than on whether the cable works.
+
+A recording is in one of seven states (`src/lib/recordingState.ts`), and only
+one of them — `recording` — may put the word "Recording" on screen. Everything
+else says what is actually happening. The rules that look like UI concerns are
+really the transition table: a second Record click is not an event the machine
+has in `starting`, and a `getUserMedia` promise that resolves after the
+clinician has moved on cannot drag it back into `recording`.
+
+**Pause genuinely stops capturing.** The stream is stopped and the context
+closed, so the browser's recording indicator goes out — a "paused" recording
+that still held the device would be the exact thing the button was pressed to
+prevent. The tail is flushed on the way out, so a pause is also a save point.
+The sample buffer stays append-only and the durable boundary keeps moving, so
+resuming appends after what is already there: segments stay in order and none
+is written twice.
+
+**Capture stopping is detected and reported, never worked around.** A
+disconnected device, revoked permission and a suspended audio context all
+raise events; the case no event covers — capture stalling silently — is caught
+by watching that audio buffers are still arriving. Buffers arrive every ~85 ms
+even in a silent room, so "no buffers" and "no sound" stay different
+observations: the first stops the recording and asks for a deliberate resume,
+the second is a warning beside a recording that is still running. Nothing
+resumes itself and nothing finishes itself; both would be guesses about a
+consultation still happening in the room.
+
+A failed *resume* returns the encounter to paused rather than to ready.
+Dropping it to ready would put minutes of already-captured consultation beyond
+both Finish and a second Resume, losing it to a device merely unplugged during
+the pause.
+
+The browser's live preview cannot follow the device: `SpeechRecognition` takes
+no device parameter and always opens the system default. On a deliberately
+chosen non-default microphone it would be transcribing a different microphone
+than the one being recorded, and words from the wrong room look like evidence
+the recording is working — so it is suppressed there and the screen says why.
+
+Hardware behaviour that simulation cannot settle is in
+[the manual test matrix](scribe-recording-test-matrix.md), which also lists the
+browser limitations above in checkable form.
+
 ## Templates shape the note
 
 `note_templates` rows can carry a `sections` array:

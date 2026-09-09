@@ -105,6 +105,71 @@ function groundingAudit(userMessage) {
 }
 
 /**
+ * Follow-up actions read from a documented plan.
+ *
+ * Every quote is copied VERBATIM out of the note it was given, because the
+ * client looks each one up and refuses to display one it cannot find. A canned
+ * quote would render as "source could not be verified" — a real state worth
+ * having, but not the one a success-path test is asserting.
+ *
+ * Deterministic and derived from the note: it looks for the plan lines the e2e
+ * note actually contains and classifies them the way a correct model would.
+ * No mode to set, no state to reset between tests.
+ */
+function followUpActions(userMessage) {
+  const noteStart = userMessage.indexOf('CLINICAL NOTE:');
+  const note = noteStart >= 0 ? userMessage.slice(noteStart + 'CLINICAL NOTE:'.length) : userMessage;
+
+  // Quote spans lifted straight out of whatever plan lines are present. A line
+  // the note does not contain produces no action at all, which is what keeps
+  // this honest about invention.
+  const rules = [
+    {
+      needle: 'I will refer him to cardiology',
+      disposition: 'clinic-commitment',
+      taskType: 'referral',
+      title: 'Refer to cardiology',
+      timingText: '',
+    },
+    {
+      needle: 'Review in two weeks',
+      disposition: 'clinic-commitment',
+      taskType: 'follow-up',
+      title: 'Review appointment',
+      timingText: 'in two weeks',
+    },
+    {
+      needle: 'Consider an exercise stress test',
+      disposition: 'considered',
+      taskType: 'general',
+      title: 'Exercise stress test',
+      timingText: '',
+    },
+    {
+      needle: 'Return immediately if the pain becomes crushing',
+      disposition: 'return-precaution',
+      taskType: 'general',
+      title: 'Return if pain becomes crushing',
+      timingText: '',
+    },
+  ];
+
+  const actions = rules
+    .filter((rule) => note.includes(rule.needle))
+    .map((rule) => ({
+      disposition: rule.disposition,
+      taskType: rule.taskType,
+      title: rule.title,
+      description: '',
+      quote: rule.needle,
+      timingText: rule.timingText,
+      ambiguity: '',
+    }));
+
+  return JSON.stringify({ actions });
+}
+
+/**
  * A scoped revision of a note.
  *
  * refine-note is asked to change one section and return the whole note, so the
@@ -253,7 +318,11 @@ const server = createServer((req, res) => {
     // The grounding auditor's user message opens with the transcript block.
     const content = userMessage.startsWith('TRANSCRIPT:')
       ? groundingAudit(userMessage)
-      : userMessage.startsWith('Appointment:')
+      : // extract-follow-up-actions is the only function whose message carries
+        // a CLINICAL NOTE: block, with an optional encounter date above it.
+        userMessage.includes('CLINICAL NOTE:')
+        ? followUpActions(userMessage)
+        : userMessage.startsWith('Appointment:')
         ? visitBrief(userMessage)
         : userMessage.startsWith('Fields to answer:')
           ? formDraftAnswers(userMessage)

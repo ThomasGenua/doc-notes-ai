@@ -1080,11 +1080,35 @@ export const api = {
          * PatientPhotoUpload.tsx is the worked example.
          */
 
+        /**
+         * Reports failure instead of always claiming success.
+         *
+         * This used to discard each request's Result and return
+         * `{ error: null }` unconditionally, which silently defeated every
+         * caller that reasons about a failed delete — and all of them do,
+         * because an undeleted object here is consultation audio left in
+         * storage. closeRecording() leaves the encounter_recordings row open
+         * so the abandoned-audio purge can collect the segments on a later
+         * pass; swallowing the error let it mark the row claimed and clear
+         * segment_keys, after which nothing knew the objects existed.
+         * handleReleaseEncounter() refuses to point the session at another
+         * chart while the previous patient's audio is still stored, and that
+         * refusal could never fire.
+         *
+         * Every key is attempted even after one fails, so a single bad key
+         * does not strand the rest: S3 deletes are idempotent, so the retry
+         * path costs nothing, and deleting what can be deleted is the point.
+         * The first error is what comes back.
+         */
         async remove(keys: string[]) {
+          let failure: ApiError | null = null;
           for (const key of keys) {
-            await request(`/storage/object?key=${encodeURIComponent(key)}`, { method: 'DELETE' });
+            const result = await request(`/storage/object?key=${encodeURIComponent(key)}`, {
+              method: 'DELETE',
+            });
+            if (result.error && !failure) failure = result.error;
           }
-          return { data: null, error: null };
+          return { data: null, error: failure };
         },
       };
     },
@@ -1101,10 +1125,52 @@ export const api = {
       return { data: { user: session?.user ?? null }, error: null };
     },
 
-    async signInWithPassword({ email, password }: { email: string; password: string }) {
-      const result = await request<{ accessToken: string; user: SessionUser }>('/auth/login', {
+    async signInWithPassword({ email, password }: { email: string; password: string }): Promise<{
+      data: { session: Session | null; requiresTwoFactor?: boolean; pendingToken?: string };
+      error: ApiError | null;
+    }> {
+      const result = await request<
+        | { accessToken: string; user: SessionUser }
+        | { requiresTwoFactor: true; pendingToken: string }
+      >('/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, password }),
+      });
+      if (result.error || !result.data) return { data: { session: null }, error: result.error };
+
+      // The password was correct, but a second factor is still owed — no
+      // session exists yet, so nothing is set here. verifyTwoFactor() below is
+      // the only thing that can turn this into one. This is not an error: the
+      // credentials were right, which is exactly what callers like
+      // SecuritySettingsView's re-authentication check care about.
+      if ('requiresTwoFactor' in result.data) {
+        return {
+          data: { session: null, requiresTwoFactor: true, pendingToken: result.data.pendingToken },
+          error: null,
+        };
+      }
+
+      setSessionState({ access_token: result.data.accessToken, user: toSessionUser(result.data.user) }, 'SIGNED_IN');
+      return { data: { session }, error: null };
+    },
+
+    /**
+     * The second half of a 2FA sign-in: exchanges the pending token
+     * signInWithPassword() returned, plus a TOTP or backup code, for a real
+     * session. Mirrors signInWithPassword()'s shape rather than supabase-js
+     * (which had no equivalent) since it is only ever called from the same
+     * sign-in flow.
+     */
+    async verifyTwoFactor({ pendingToken, code }: { pendingToken?: string | null; code: string }): Promise<{
+      data: { session: Session | null };
+      error: ApiError | null;
+    }> {
+      const result = await request<{ accessToken: string; user: SessionUser }>('/auth/login/verify-2fa', {
+        method: 'POST',
+        // Omitted entirely when absent: the OAuth callback cannot hand the
+        // token to the browser, so it leaves it in an httpOnly cookie and the
+        // server reads it from there. request() already sends credentials.
+        body: JSON.stringify(pendingToken ? { pendingToken, code } : { code }),
       });
       if (result.error || !result.data) return { data: { session: null }, error: result.error };
 

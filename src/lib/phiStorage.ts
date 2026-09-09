@@ -166,6 +166,15 @@ export const NON_PHI_BROWSER_KEYS: readonly string[] = [
   'gptdoc.ohipProviderParticulars',
   // Which EMR the practice files notes into. A product name.
   'gptdoc.emrExportProfile',
+  // Which microphone the scribe records from on this workstation. An opaque
+  // device id the browser re-randomises when site data is cleared — it names a
+  // piece of hardware in the room, never a patient or a clinician.
+  //
+  // Deliberately survives sign-out. It describes the workstation, not the
+  // person sitting at it, so clearing it would make every clinician on a shared
+  // machine re-pick the headset that is plugged into it — the exact chore the
+  // setting exists to remove.
+  'gptdoc_preferred_microphone',
 ] as const;
 
 /**

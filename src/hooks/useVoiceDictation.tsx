@@ -2,6 +2,15 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { FLUSH_SECONDS, pendingSeconds, shouldFlush } from '@/lib/recordingRecovery';
 import { transcribeAudio } from '@/lib/api/client';
 import {
+  canFinish,
+  isActiveEncounter,
+  nextState,
+  type InterruptionReason,
+  type RecordingEvent,
+  type RecordingState,
+} from '@/lib/recordingState';
+import { constraintsFor, previewMatchesCapture } from '@/lib/audioDevices';
+import {
   BYTES_PER_SECOND,
   downsampleToInt16,
   durationSeconds,
@@ -73,6 +82,40 @@ const MAX_SEGMENT_SECONDS = 8 * 60;
  * transcript is unaffected either way — only the audio is dropped.
  */
 const MAX_RETAINED_BYTES = 45 * 1024 * 1024;
+
+/**
+ * No audio buffer for this long means capture has actually stopped.
+ *
+ * This, rather than an enumeration of the ways a microphone can die, is the
+ * detector that matters. onaudioprocess fires on a fixed cadence — every
+ * 4096 samples, about 85 ms — for as long as the graph is alive, and a silent
+ * room still delivers buffers of zeros. So "no buffers" and "no sound" are
+ * different observations, and only the first one means the consultation has
+ * stopped being recorded. It catches the causes we know about (unplugged
+ * device, suspended context, a backgrounded tab whose graph was throttled to a
+ * halt) and the ones we do not, without having to name them.
+ *
+ * Six seconds is roughly seventy missed buffers: far past scheduler jitter,
+ * and short enough that a clinician notices before saying much.
+ */
+const CAPTURE_STALL_MS = 6_000;
+
+/** How often the recorder checks that audio is still arriving. */
+const WATCHDOG_MS = 1_000;
+
+/**
+ * Below this RMS the input is indistinguishable from a muted or dead
+ * microphone.
+ *
+ * Deliberately reported as a *warning* and never as an interruption. A quiet
+ * conversation, a patient who is hard to hear, a long pause while someone
+ * undresses behind a curtain — all produce this, and none of them is a device
+ * failure. The recording continues and nothing is thrown away.
+ */
+const LOW_INPUT_RMS = 0.004;
+
+/** Silence is only worth mentioning once it has persisted this long. */
+const LOW_INPUT_GRACE_MS = 12_000;
 
 export interface CapturedAudio {
   blob: Blob;
@@ -146,6 +189,22 @@ export interface VoiceDictationOptions {
   aiConsent?: boolean;
 
   /**
+   * Which microphone to record from.
+   *
+   * Null — the default, and what every short-field dictation call site passes
+   * by omitting it — asks for `{ audio: true }` exactly as before, leaving the
+   * choice to the operating system. Naming a device pins it with an `exact`
+   * constraint, so a device that has since been unplugged fails loudly instead
+   * of being quietly swapped for another one.
+   *
+   * Read at capture time rather than held: the value is only consulted when
+   * the microphone is opened, so changing it mid-encounter does nothing until
+   * the next start or resume. That is the point — the device cannot change
+   * under a running recording.
+   */
+  deviceId?: string | null;
+
+  /**
    * Recording lifecycle, reported as it happens.
    *
    * The hook stays ignorant of what the caller does with these — the scribe
@@ -181,6 +240,7 @@ export function useVoiceDictation({
   authoritative = 'server',
   language = null,
   aiConsent = false,
+  deviceId = null,
   onLifecycle,
 }: VoiceDictationOptions = {}) {
   const [isListening, setIsListening] = useState(false);
@@ -250,6 +310,52 @@ export function useVoiceDictation({
   // the microphone prompt resolves. Without this, a second click during that
   // window opens a second capture graph and orphans the first stream.
   const startingRef = useRef(false);
+
+  /**
+   * The recorder's state, for the scribe.
+   *
+   * `isListening` is kept exactly as it was and still means what it always
+   * meant, because the chat box, the vitals form and the note editor are built
+   * on it and none of them can pause. The state machine runs *alongside* it and
+   * only on the server path, where an encounter can also be pausing, paused,
+   * interrupted or finishing — distinctions a single boolean cannot carry and
+   * which the screen has to be able to draw.
+   *
+   * The ref shadows the state because the audio callbacks, the watchdog and the
+   * MediaStreamTrack listeners are all installed once and would otherwise close
+   * over the state from the render that installed them.
+   */
+  const [recordingState, setRecordingState] = useState<RecordingState>('ready');
+  const stateRef = useRef<RecordingState>('ready');
+
+  /** Why capture stopped on its own, when it did. Null while nothing is wrong. */
+  const [interruption, setInterruption] = useState<InterruptionReason | null>(null);
+
+  /** Wall-clock start of the encounter, for elapsed time. */
+  const encounterStartRef = useRef<number | null>(null);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [capturedSeconds, setCapturedSeconds] = useState(0);
+
+  /** When a buffer last arrived, and when one last contained sound. */
+  const lastBufferAtRef = useRef(0);
+  const lastLoudAtRef = useRef(0);
+  const [lowInput, setLowInput] = useState(false);
+
+  /**
+   * Moves the machine, and reports whether the event applied.
+   *
+   * A false return is not an error — it is the guard. A second Record click, a
+   * getUserMedia promise resolving after the clinician paused, a track ending
+   * after an interruption has already been reported: all of them arrive here,
+   * are refused, and change nothing.
+   */
+  const dispatch = useCallback((event: RecordingEvent): boolean => {
+    const next = nextState(stateRef.current, event);
+    if (next === null) return false;
+    stateRef.current = next;
+    setRecordingState(next);
+    return true;
+  }, []);
 
   useEffect(() => {
     const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -337,16 +443,37 @@ export function useVoiceDictation({
   // server regardless on browsers with no SpeechRecognition at all.
   const mode: DictationMode = authoritative === 'server' || !browserSupported ? 'server' : 'browser';
 
+  /**
+   * Whether the browser preview would be describing a different microphone.
+   *
+   * SpeechRecognition has no device parameter anywhere in its API — it opens
+   * its own capture on the system default. So when the clinician has
+   * deliberately chosen a non-default microphone, the words on screen come
+   * from the laptop lid while the encounter is being recorded from the headset.
+   * That is worse than showing nothing: it looks like evidence the recording is
+   * working, from audio that is not being recorded.
+   */
+  const previewWouldMismatch = mode === 'server' && !previewMatchesCapture(deviceId);
+
   // Recognition runs alongside the recording purely to show words as they are
   // spoken. Without it a server-transcribed consultation shows nothing at all
-  // until the clinician stops talking.
-  const livePreview = browserSupported && mode === 'server';
+  // until the clinician stops talking — so it is suppressed only when it would
+  // be transcribing the wrong microphone.
+  const livePreview = browserSupported && mode === 'server' && !previewWouldMismatch;
 
   const cleanupRecorder = useCallback(() => {
     nodeRef.current?.disconnect();
     sourceRef.current?.disconnect();
-    streamRef.current?.getTracks().forEach(t => t.stop());
+    // Detached before stopping, so our own teardown does not arrive back as an
+    // interruption: track.stop() fires 'ended' just like an unplugged device.
+    streamRef.current?.getTracks().forEach(t => {
+      t.onended = null;
+      t.onmute = null;
+      t.stop();
+    });
+    if (ctxRef.current) ctxRef.current.onstatechange = null;
     ctxRef.current?.close().catch(() => undefined);
+    if (nodeRef.current) nodeRef.current.onaudioprocess = null;
     nodeRef.current = null;
     sourceRef.current = null;
     streamRef.current = null;
@@ -354,14 +481,58 @@ export function useVoiceDictation({
   }, []);
 
   /**
+   * Lets the interruption path reach flushPending, which is defined below it.
+   * They are mutually recursive in construction order only.
+   */
+  const flushPendingRef = useRef<((stopping?: boolean) => Promise<void>) | null>(null);
+
+  /**
+   * Records that capture stopped without being asked to.
+   *
+   * Never resumes and never finishes on its own. Both would be guesses about a
+   * consultation that is still happening in the room: an automatic finish files
+   * a half-recorded encounter as complete, and an automatic resume produces a
+   * recording with a hole in it that nobody knows the shape of. The audio
+   * captured so far is flushed, the microphone is released, and the clinician
+   * is told — the decision is theirs.
+   */
+  const interrupt = useCallback((reason: InterruptionReason) => {
+    // Refused when the encounter is already interrupted, finishing or stopped,
+    // so the first cause reported is the one shown — a dying device tends to
+    // fire several of these within a few milliseconds of each other.
+    if (!dispatch('interrupt')) return;
+    setInterruption(reason);
+    listeningRef.current = false;
+    if (previewOnlyRef.current) {
+      recognitionRef.current?.stop();
+      previewOnlyRef.current = false;
+    }
+    setIsListening(false);
+    // The tail is written durably before the graph goes away. Samples already
+    // in pcmRef survive regardless; this is what makes them survive a crash.
+    void flushPendingRef.current?.(true);
+    cleanupRecorder();
+    setCapturedSeconds(durationSeconds(pcmRef.current));
+  }, [cleanupRecorder, dispatch]);
+
+
+  /**
    * Opens the capture graph. Resolves false when the microphone is unavailable
    * so the caller can decide whether that is fatal: on the server path it is,
    * on the browser path recognition can still run and only the recording is
    * lost.
    */
-  const startCapture = useCallback(async (): Promise<boolean> => {
+  const startCapture = useCallback(async (
+    /**
+     * False when resuming. The samples captured before the pause are still in
+     * pcmRef and flushedRef still marks how much of them is durable; resetting
+     * either would either discard the first half of the consultation or upload
+     * it a second time as a duplicate segment.
+     */
+    resetBuffer = true,
+  ): Promise<boolean> => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia(constraintsFor(deviceId));
       streamRef.current = stream;
       const ctx = new AudioContext();
       ctxRef.current = ctx;
@@ -369,15 +540,50 @@ export function useVoiceDictation({
       sourceRef.current = source;
       const node = ctx.createScriptProcessor(4096, 1, 1);
       nodeRef.current = node;
-      pcmRef.current = [];
-      flushedRef.current = 0;
+      if (resetBuffer) {
+        pcmRef.current = [];
+        flushedRef.current = 0;
+      }
       setFlushFailed(false);
+      const now = performance.now();
+      lastBufferAtRef.current = now;
+      lastLoudAtRef.current = now;
+      setLowInput(false);
       const inputRate = ctx.sampleRate;
       node.onaudioprocess = (e) => {
         // Copied because the event's buffer is reused between callbacks.
         const block = new Float32Array(e.inputBuffer.getChannelData(0));
+        // Proof that the graph is alive, recorded before anything can go wrong
+        // with the sample itself. A silent room still lands here every ~85 ms,
+        // which is exactly why an absence of buffers means something different
+        // from an absence of sound.
+        lastBufferAtRef.current = performance.now();
+        let sum = 0;
+        for (let i = 0; i < block.length; i++) sum += block[i] * block[i];
+        if (Math.sqrt(sum / block.length) > LOW_INPUT_RMS) {
+          lastLoudAtRef.current = lastBufferAtRef.current;
+        }
         pcmRef.current.push(downsampleToInt16(block, inputRate));
       };
+
+      // The microphone going away mid-consultation. track.stop() raises this
+      // too, which is why cleanupRecorder detaches the handler before stopping.
+      for (const track of stream.getTracks()) {
+        track.onended = () => interrupt('device-disconnected');
+      }
+
+      // iOS Safari suspends the context for a phone call or a Siri invocation
+      // and reports 'interrupted'; a backgrounded tab can land on 'suspended'.
+      // Either way the graph has stopped pulling audio.
+      ctx.onstatechange = () => {
+        if (ctxRef.current !== ctx) return;
+        // Only once capture is actually under way. A context can be born
+        // suspended under an autoplay policy and report itself before the first
+        // buffer ever arrives, which is a slow start, not an interruption.
+        if (stateRef.current !== 'recording') return;
+        if (ctx.state !== 'running') interrupt('audio-suspended');
+      };
+
       source.connect(node);
       // ScriptProcessorNode only pulls audio while connected to a destination.
       // A zero gain keeps the clinician's own voice from being played back
@@ -391,7 +597,7 @@ export function useVoiceDictation({
       cleanupRecorder();
       return false;
     }
-  }, [cleanupRecorder]);
+  }, [cleanupRecorder, deviceId, interrupt]);
 
   /** Finalises the capture graph and returns the recording, if any. */
   const finishCapture = useCallback((): CapturedAudio | null => {
@@ -448,6 +654,8 @@ export function useVoiceDictation({
     }
   }, [onFlushSegment]);
 
+  flushPendingRef.current = flushPending;
+
   /**
    * The flush loop, alive only while recording.
    *
@@ -459,6 +667,65 @@ export function useVoiceDictation({
     const timer = setInterval(() => { void flushPending(); }, FLUSH_SECONDS * 1000);
     return () => clearInterval(timer);
   }, [flushPending, isListening, onFlushSegment]);
+
+  /**
+   * Watches that audio is still arriving, and keeps the two clocks apart.
+   *
+   * Runs for the whole encounter rather than only while capturing, because the
+   * elapsed clock has to keep moving through a pause — that is the difference
+   * the clinician is being shown. Captured seconds come from the samples
+   * themselves, so a paused encounter's captured time simply stops advancing
+   * while elapsed time does not.
+   */
+  useEffect(() => {
+    if (mode !== 'server' || !isActiveEncounter(recordingState)) return;
+    const tick = () => {
+      setCapturedSeconds(durationSeconds(pcmRef.current));
+      if (encounterStartRef.current !== null) {
+        setElapsedSeconds((performance.now() - encounterStartRef.current) / 1000);
+      }
+      if (stateRef.current !== 'recording') return;
+      const now = performance.now();
+      if (now - lastBufferAtRef.current > CAPTURE_STALL_MS) {
+        interrupt('capture-stalled');
+        return;
+      }
+      // A warning, never an interruption: the recording is running fine and
+      // the room is simply quiet.
+      setLowInput(now - lastLoudAtRef.current > LOW_INPUT_GRACE_MS);
+    };
+    const timer = setInterval(tick, WATCHDOG_MS);
+    return () => clearInterval(timer);
+  }, [interrupt, mode, recordingState]);
+
+  /**
+   * Permission being withdrawn from the browser's own UI while recording.
+   *
+   * Chrome ends the track as well, so this mostly just gives the clinician the
+   * accurate reason rather than "disconnected" — but whichever arrives first
+   * wins and the other is refused by the state machine, so the message matches
+   * whichever the browser actually told us.
+   */
+  useEffect(() => {
+    if (mode !== 'server' || !isActiveEncounter(recordingState)) return;
+    if (!navigator.permissions?.query) return;
+    let status: PermissionStatus | null = null;
+    const onChange = () => {
+      if (status && status.state !== 'granted' && stateRef.current === 'recording') {
+        interrupt('permission-revoked');
+      }
+    };
+    navigator.permissions
+      // Not in every lib.dom's PermissionName union, though the browsers that
+      // matter here implement it.
+      .query({ name: 'microphone' as PermissionName })
+      .then((s) => {
+        status = s;
+        s.addEventListener('change', onChange);
+      })
+      .catch(() => undefined);
+    return () => status?.removeEventListener('change', onChange);
+  }, [interrupt, mode, recordingState]);
 
   /**
    * Sends captured audio for transcription, in segments when the recording is
@@ -564,16 +831,38 @@ export function useVoiceDictation({
     setError(null);
     setAudioTooLarge(false);
 
+    // The duplicate-start guard, as a transition rather than a flag: 'start'
+    // applies in 'ready' and nowhere else, so a second click during the
+    // permission prompt is simply not an event the machine has.
+    if (mode === 'server' && !dispatch('start')) {
+      startingRef.current = false;
+      return;
+    }
+
     try {
       const captured = capturing ? await startCapture() : false;
       captureFailedRef.current = capturing && !captured;
 
       if (mode === 'server') {
         if (!captured) {
+          dispatch('startFailed');
           setError('Microphone access is needed to record. Allow it and try again.');
           onLifecycle?.('recording_failed', 'mic_permission_denied');
           return;
         }
+        // The stale-callback guard. A permission prompt can sit open for a long
+        // time; by the time it resolves the clinician may have reset the panel.
+        // 'started' is only accepted from 'starting', so a superseded reply
+        // releases the microphone it was just handed instead of quietly
+        // recording with it.
+        if (!dispatch('started')) {
+          cleanupRecorder();
+          return;
+        }
+        setInterruption(null);
+        encounterStartRef.current = performance.now();
+        setElapsedSeconds(0);
+        setCapturedSeconds(0);
         setPreview('');
         setIsListening(true);
         onLifecycle?.('recording_started');
@@ -604,12 +893,102 @@ export function useVoiceDictation({
     } finally {
       startingRef.current = false;
     }
-  }, [capturing, cleanupRecorder, isListening, livePreview, mode, onLifecycle, startCapture]);
+  }, [capturing, cleanupRecorder, dispatch, isListening, livePreview, mode, onLifecycle, startCapture]);
+
+  /**
+   * Stops capturing without ending the encounter.
+   *
+   * The microphone is genuinely released — the stream stopped and the context
+   * closed — rather than merely ignored. A paused recording that still holds
+   * the device leaves the browser's recording indicator lit through a
+   * conversation the clinician has just stepped out of, which is precisely the
+   * thing a pause button is pressed to prevent.
+   *
+   * pcmRef is left alone. It is append-only for the whole encounter and
+   * flushedRef keeps marking how much of it is durable, so resuming appends
+   * after what is already there: the segments stay in order and none is written
+   * twice. The tail is flushed on the way out, so a pause is also a save point.
+   */
+  const pauseListening = useCallback(() => {
+    if (mode !== 'server') return;
+    if (!dispatch('pause')) return;
+
+    // Cleared first so onend does not restart the preview we are stopping.
+    listeningRef.current = false;
+    if (previewOnlyRef.current) {
+      recognitionRef.current?.stop();
+      previewOnlyRef.current = false;
+    }
+    setIsListening(false);
+    setLowInput(false);
+
+    void (async () => {
+      try {
+        await flushPending(true);
+      } finally {
+        cleanupRecorder();
+        setCapturedSeconds(durationSeconds(pcmRef.current));
+        dispatch('paused');
+      }
+    })();
+  }, [cleanupRecorder, dispatch, flushPending, mode]);
+
+  /**
+   * Re-opens the microphone and carries on the same encounter.
+   *
+   * Deliberate in every case, including after an interruption: there is no path
+   * from 'interrupted' back to 'recording' that does not go through somebody
+   * pressing this. Re-opening can fail — the device may be gone, or permission
+   * withdrawn, in the minutes since it was released — which is why resume goes
+   * back through 'starting' and can land on 'ready' rather than pretending.
+   */
+  const resumeListening = useCallback(async () => {
+    if (mode !== 'server') return;
+    if (!dispatch('resume')) return;
+    setError(null);
+    // Acknowledged by the act of pressing Resume. If re-opening then fails, the
+    // error says so — one current message beats a stale banner beside a new one.
+    setInterruption(null);
+
+    // resetBuffer false: everything captured before the pause stays, and
+    // flushedRef still marks the durable boundary within it.
+    const captured = await startCapture(false);
+    if (!captured) {
+      // Back to 'paused', not 'ready'. The encounter is still live and still
+      // holds everything captured before the pause — which stays finishable,
+      // and resumable again once the device is plugged back in.
+      dispatch('resumeFailed');
+      setError('The microphone could not be re-opened. Check it is connected, then resume again.');
+      // Deliberately not an interruption: nothing was interrupted, a restart
+      // failed. The audio already captured is untouched.
+      return;
+    }
+    if (!dispatch('started')) {
+      cleanupRecorder();
+      return;
+    }
+
+    setIsListening(true);
+    listeningRef.current = true;
+
+    if (livePreview && recognitionRef.current) {
+      previewOnlyRef.current = true;
+      try {
+        recognitionRef.current.start();
+      } catch {
+        /* The preview is optional; the recording has already resumed. */
+      }
+    }
+  }, [cleanupRecorder, dispatch, livePreview, mode, startCapture]);
 
   const stopListening = useCallback(() => {
-    if (!isListening) return;
+    // Finishing is allowed from paused and from interrupted, where isListening
+    // is already false: audio captured before a pause or a dead microphone is
+    // still a consultation and still worth transcribing.
+    if (!isListening && !(mode === 'server' && canFinish(stateRef.current))) return;
 
     if (mode === 'server') {
+      if (!dispatch('finish')) return;
       // Cleared first so onend does not restart the preview we are stopping.
       listeningRef.current = false;
       if (previewOnlyRef.current) {
@@ -624,8 +1003,13 @@ export function useVoiceDictation({
       const recording = finishCapture();
       if (recording && retainAudio) setAudio(recording);
       setIsListening(false);
+      setLowInput(false);
+      setInterruption(null);
+      encounterStartRef.current = null;
       void transcribeCaptured(chunks);
       pcmRef.current = [];
+      flushedRef.current = 0;
+      dispatch('finished');
       return;
     }
 
@@ -639,7 +1023,7 @@ export function useVoiceDictation({
       if (recording) setAudio(recording);
     }
     pcmRef.current = [];
-  }, [capturing, finishCapture, isListening, mode, retainAudio, transcribeCaptured]);
+  }, [capturing, dispatch, finishCapture, flushPending, isListening, mode, retainAudio, transcribeCaptured]);
 
   /**
    * Recognition can end on its own — a mic error, or the browser's own silence
@@ -650,12 +1034,19 @@ export function useVoiceDictation({
    */
   useEffect(() => {
     if (isListening || !streamRef.current) return;
+    // Not during an encounter. Pause, interruption and finish all tear the
+    // graph down themselves, and this net would otherwise fire on the way into
+    // a pause and discard the samples the pause exists to keep.
+    if (isActiveEncounter(stateRef.current)) return;
     const recording = finishCapture();
     if (recording && retainAudio) setAudio(recording);
     pcmRef.current = [];
   }, [finishCapture, isListening, retainAudio]);
 
-  useEffect(() => cleanupRecorder, [cleanupRecorder]);
+  useEffect(() => () => {
+    stateRef.current = 'ready';
+    cleanupRecorder();
+  }, [cleanupRecorder]);
 
   const toggleListening = useCallback(() => {
     if (isListening) {
@@ -694,7 +1085,11 @@ export function useVoiceDictation({
    * The listener is attached only while something is genuinely at risk, so a
    * clinician who has finished a note can close the tab without being asked.
    */
-  const audioOnlyInMemory = mode === 'server' && (isListening || isTranscribing || canRetry);
+  const audioOnlyInMemory =
+    mode === 'server' &&
+    // Paused and interrupted encounters hold captured audio too, and closing
+    // the tab on one loses whatever has not been flushed yet.
+    (isListening || isTranscribing || canRetry || isActiveEncounter(recordingState));
   useEffect(() => {
     if (!audioOnlyInMemory) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -722,6 +1117,36 @@ export function useVoiceDictation({
 
   return {
     isListening,
+    /**
+     * The scribe's view of the recorder. Server path only — short-field
+     * dictation stays on `isListening`, which is unchanged.
+     */
+    recordingState,
+    /**
+     * True only while audio is genuinely being captured. The screen may say
+     * "Recording" when this is true and must not when it is false.
+     */
+    isRecording: recordingState === 'recording',
+    /** Why capture stopped on its own, or null. Needs a deliberate resume. */
+    interruption,
+    /**
+     * The input has been near-silent for a while. A warning about the room or
+     * the headset, deliberately not an error: the recording is running and
+     * everything captured is being kept.
+     */
+    lowInput,
+    /** Seconds of audio actually captured — does not advance while paused. */
+    capturedSeconds,
+    /** Seconds since the encounter began, including time spent paused. */
+    elapsedSeconds,
+    /**
+     * The browser preview is suppressed because a non-default microphone was
+     * chosen and SpeechRecognition cannot be pointed at it. Callers show this
+     * so the absence of live words is not read as a failed recording.
+     */
+    previewUnavailableForDevice: previewWouldMismatch && browserSupported,
+    pauseListening,
+    resumeListening,
     /** Authoritative text only. Empty until server transcription returns. */
     transcript,
     interimTranscript,

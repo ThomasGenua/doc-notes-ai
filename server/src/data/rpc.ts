@@ -100,6 +100,21 @@ export const FUNCTIONS: Record<string, RpcSpec> = {
     params: ['p_note_id', 'p_destination', 'p_method', 'p_document_hash'],
     required: ['p_note_id'],
   },
+  // The reviewed selection, created in one transaction. p_note_version is the
+  // staleness gate rather than an optional extra: without it a selection
+  // reviewed against text that has since been rewritten still applies.
+  create_note_follow_up_tasks: {
+    params: ['p_note_id', 'p_note_version', 'p_tasks', 'p_idempotency_key'],
+    required: ['p_note_id', 'p_tasks'],
+  },
+  note_follow_up_tasks: {
+    params: ['p_note_id'],
+    required: ['p_note_id'],
+  },
+  reconcile_task_source: {
+    params: ['p_task_id'],
+    required: ['p_task_id'],
+  },
 };
 
 export function rpcRoutes(app: Express): void {

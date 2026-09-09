@@ -22,7 +22,11 @@ interface AuthContextType {
   session: Session | null;
   loading: boolean;
   signUp: (email: string, password: string, fullName: string, country: Country) => Promise<{ error: Error | null }>;
-  signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
+  signIn: (
+    email: string,
+    password: string,
+  ) => Promise<{ error: Error | null; requiresTwoFactor?: boolean; pendingToken?: string }>;
+  verifyTwoFactor: (pendingToken: string | null, code: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
 }
 
@@ -84,10 +88,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signIn = async (email: string, password: string) => {
-    const { error } = await supabase.auth.signInWithPassword({
+    const { data, error } = await supabase.auth.signInWithPassword({
       email,
       password,
     });
+    if (error) return { error: error as Error | null };
+    if (data.requiresTwoFactor) {
+      return { error: null, requiresTwoFactor: true as const, pendingToken: data.pendingToken };
+    }
+    return { error: null };
+  };
+
+  const verifyTwoFactor = async (pendingToken: string | null, code: string) => {
+    const { error } = await supabase.auth.verifyTwoFactor({ pendingToken, code });
     return { error: error as Error | null };
   };
 
@@ -125,7 +138,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, signUp, signIn, signOut }}>
+    <AuthContext.Provider value={{ user, session, loading, signUp, signIn, verifyTwoFactor, signOut }}>
       {children}
     </AuthContext.Provider>
   );
