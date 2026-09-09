@@ -14,7 +14,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { RateLimitNotice } from "@/components/RateLimitNotice";
 
 const Landing = lazy(() => import("./pages/Landing"));
-const Index = lazy(() => import("./pages/Index"));
+const ScribeAppGate = lazy(() => import("./components/medical/ScribeAppGate"));
 const Auth = lazy(() => import("./pages/Auth"));
 const PatientPortal = lazy(() => import("./pages/PatientPortal"));
 const Terms = lazy(() => import("./pages/Terms"));
@@ -49,7 +49,8 @@ const App = () => (
                 <Routes>
                   <Route path="/" element={<Landing />} />
                   <Route path="/landing" element={<Landing />} />
-                  <Route path="/app" element={<Index />} />
+                  <Route path="/app" element={<ScribeAppGate />} />
+                  <Route path="/setup" element={<ScribeAppGate revisit />} />
                   <Route path="/auth" element={<Auth />} />
                   <Route path="/portal" element={<PatientPortal />} />
                   <Route path="/terms" element={<Terms />} />

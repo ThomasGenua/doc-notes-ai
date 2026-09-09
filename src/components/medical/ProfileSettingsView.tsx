@@ -154,6 +154,10 @@ export function ProfileSettingsView() {
       {/* Header */}
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-foreground">Profile Settings</h1>
+        <div className="flex flex-wrap gap-3 my-3">
+          <Button variant="outline" asChild><a href="/setup">Revisit scribe setup</a></Button>
+          <Button variant="outline" asChild><a href="/practice">Practice an encounter</a></Button>
+        </div>
         <p className="text-muted-foreground">Manage your account and preferences</p>
       </div>
 

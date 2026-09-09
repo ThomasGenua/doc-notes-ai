@@ -153,6 +153,8 @@ export const PHI_BROWSER_STORES: readonly PhiStore[] = [
  * writes.
  */
 export const NON_PHI_BROWSER_KEYS: readonly string[] = [
+  // Tab-session rehearsal flags only; no text, chart IDs or clinician state.
+  'gptdoc.practice-encounter.v1',
   'selected_country',
   'gptdoc-lang',
   'reminder_settings',

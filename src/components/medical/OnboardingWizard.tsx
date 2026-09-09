@@ -1,389 +1,155 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Checkbox } from '@/components/ui/checkbox';
-import { 
-  Building2, 
-  Stethoscope, 
-  ClipboardList, 
-  Sparkles, 
-  ChevronRight, 
-  ChevronLeft,
-  Users,
-  Calendar,
-  FileText,
-  Pill,
-  FlaskConical,
-  CheckCircle
-} from 'lucide-react';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { MicrophoneSetup } from './MicrophoneSetup';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
-import { toast } from 'sonner';
+import { CLINIC_TIME_ZONE } from '@/lib/clinicTime';
+import { readScribeSetup } from '@/lib/scribeOnboarding';
+import { DEFAULT_NOTE_STYLE, NOTE_LENGTHS, NOTE_FORMATS, NOTE_ORGANIZATIONS,
+  NOTE_LENGTH_LABELS, NOTE_FORMAT_LABELS, NOTE_ORGANIZATION_LABELS, parseNoteStyle,
+  type NoteStyle } from '@/lib/noteStyle';
 
-interface OnboardingWizardProps {
-  onComplete: () => void;
-}
+interface Props { completed?: boolean; onComplete: () => void }
 
-const SPECIALTIES = [
-  'Family Medicine',
-  'Internal Medicine',
-  'Pediatrics',
-  'Cardiology',
-  'Dermatology',
-  'Neurology',
-  'Orthopedics',
-  'Psychiatry',
-  'General Surgery',
-  'Other',
-];
-
-const FEATURES = [
-  { id: 'patients', name: 'Patient Management', icon: Users, description: 'Add and manage patient records' },
-  { id: 'appointments', name: 'Scheduling', icon: Calendar, description: 'Schedule and track appointments' },
-  { id: 'notes', name: 'Clinical Notes', icon: FileText, description: 'Create SOAP notes with AI assistance' },
-  { id: 'prescriptions', name: 'E-Prescribing', icon: Pill, description: 'Manage prescriptions and refills' },
-  { id: 'labs', name: 'Lab Management', icon: FlaskConical, description: 'Order and review lab results' },
-];
-
-export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
+export function OnboardingWizard({ completed = false, onComplete }: Props) {
   const { user } = useAuth();
-  const [step, setStep] = useState(1);
-  const [loading, setLoading] = useState(false);
-  const [formData, setFormData] = useState({
-    practiceName: '',
-    specialty: '',
-    npi: '',
-    licenseNumber: '',
-    addSampleData: true,
-  });
+  const [profile, setProfile] = useState({ fullName: '', specialty: '', license: '', country: 'CA' });
+  const [style, setStyle] = useState<NoteStyle>(DEFAULT_NOTE_STYLE);
+  const [practiceName, setPracticeName] = useState('');
+  const [npi, setNpi] = useState('');
+  const [hasPractice, setHasPractice] = useState(false);
+  const [device, setDevice] = useState<string | null>(null);
+  const [micOpen, setMicOpen] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [acknowledged, setAcknowledged] = useState(false);
 
-  const totalSteps = 3;
+  useEffect(() => {
+    if (!user || completed) return;
+    let cancelled = false;
+    setLoaded(false);
+    setError(null);
+    void (async () => {
+      const [saved, memberships] = await Promise.all([
+        supabase.from('profiles').select('full_name,specialty,license_number,country,note_style_length,note_style_format,note_style_organization,note_section_order')
+          .eq('user_id', user.id).maybeSingle(),
+        supabase.from('practice_members').select('id').eq('user_id', user.id).eq('is_active', true).limit(1),
+      ]);
+      if (cancelled) return;
+      if (saved.error || memberships.error) {
+        setError('Your existing settings could not be loaded. Retry before making changes.');
+        return;
+      }
+      setProfile({ fullName: saved.data?.full_name ?? user.user_metadata.full_name ?? '',
+        specialty: saved.data?.specialty ?? '', license: saved.data?.license_number ?? '',
+        country: saved.data?.country ?? user.user_metadata.country ?? 'CA' });
+      setStyle(parseNoteStyle(saved.data));
+      setHasPractice(!!memberships.data?.length);
+      setLoaded(true);
+    })();
+    return () => { cancelled = true; };
+  }, [user, attempt, completed]);
 
-  const handleSaveProfile = async () => {
-    if (!user) return;
-    
-    setLoading(true);
+  const save = async (skip: boolean) => {
+    if (busy || !user) return;
+    setBusy(true);
+    setError(null);
     try {
-      // Update profile
-      await supabase.from('profiles').upsert({
-        user_id: user.id,
-        specialty: formData.specialty,
-        license_number: formData.licenseNumber,
+      const result = await supabase.rpc('complete_scribe_setup', skip ? { p_skip: true } : {
+        p_full_name: profile.fullName.trim(), p_specialty: profile.specialty.trim(),
+        p_license: profile.license.trim(), p_country: profile.country,
+        p_practice_name: hasPractice ? '' : practiceName.trim(),
+        p_npi: profile.country === 'US' && !hasPractice && practiceName.trim() ? npi.trim() : null,
+        p_note_length: style.length, p_note_format: style.format,
+        p_note_organization: style.organization, p_clinic_time_zone: CLINIC_TIME_ZONE,
       });
-
-      // Create practice if name provided.
-      //
-      // The membership row is not optional bookkeeping: the SELECT policy on
-      // `practices` requires an active `practice_members` row for the caller,
-      // and no trigger creates one. Inserting the practice alone — which is
-      // what this did — wrote a row the physician who had just named it could
-      // not read, update or delete, so their own practice vanished the instant
-      // setup finished. PracticeManagementView.handleCreatePractice has always
-      // done both halves; this path simply omitted the second.
-      if (formData.practiceName) {
-        // One call, one transaction: the practice and the owner membership are
-        // written together or not at all. As two requests, a failure between
-        // them left a practice nobody was a member of.
-        const { error: practiceError } = await supabase.rpc('create_practice', {
-          p_name: formData.practiceName,
-          p_npi: formData.npi || null,
-        });
-
-        if (practiceError) throw practiceError;
+      const savedSetup = readScribeSetup(result.data);
+      if (result.error || !savedSetup || (!skip && savedSetup.status !== 'completed')) {
+        setError('Setup was not confirmed. Your entries are still here; retry is safe, even if the connection dropped after saving.');
+        return;
       }
-
-      // Add sample data if selected
-      if (formData.addSampleData) {
-        await addSampleData();
-      }
-
-      // Mark onboarding complete in localStorage
-      localStorage.setItem(`onboarding_complete_${user.id}`, 'true');
-      
-      toast.success('Setup complete! Welcome to your EHR.');
       onComplete();
-    } catch (error) {
-      console.error('Error saving profile:', error);
-      toast.error('Failed to save profile');
-    }
-    setLoading(false);
-  };
-
-  const addSampleData = async () => {
-    if (!user) return;
-
-    // Add sample patients
-    const { data: patients } = await supabase.from('patients').insert([
-      {
-        physician_id: user.id,
-        first_name: 'John',
-        last_name: 'Smith',
-        date_of_birth: '1985-03-15',
-        gender: 'Male',
-        phone: '555-0101',
-        email: 'john.smith@email.com',
-        allergies: ['Penicillin'],
-        medical_history: ['Hypertension', 'Type 2 Diabetes'],
-      },
-      {
-        physician_id: user.id,
-        first_name: 'Sarah',
-        last_name: 'Johnson',
-        date_of_birth: '1990-07-22',
-        gender: 'Female',
-        phone: '555-0102',
-        email: 'sarah.j@email.com',
-        allergies: [],
-        medical_history: ['Asthma'],
-      },
-      {
-        physician_id: user.id,
-        first_name: 'Michael',
-        last_name: 'Williams',
-        date_of_birth: '1978-11-08',
-        gender: 'Male',
-        phone: '555-0103',
-        email: 'm.williams@email.com',
-        allergies: ['Sulfa drugs', 'Aspirin'],
-        medical_history: ['GERD', 'Anxiety'],
-      },
-    ]).select();
-
-    // Add sample appointment
-    if (patients && patients.length > 0) {
-      const tomorrow = new Date();
-      tomorrow.setDate(tomorrow.getDate() + 1);
-      tomorrow.setHours(10, 0, 0, 0);
-
-      await supabase.from('appointments').insert({
-        physician_id: user.id,
-        patient_id: patients[0].id,
-        patient_name: `${patients[0].first_name} ${patients[0].last_name}`,
-        scheduled_at: tomorrow.toISOString(),
-        appointment_type: 'Follow-up',
-        duration_minutes: 30,
-        status: 'scheduled',
-      });
-
-      // Add sample task
-      await supabase.from('tasks').insert({
-        physician_id: user.id,
-        patient_id: patients[0].id,
-        patient_name: `${patients[0].first_name} ${patients[0].last_name}`,
-        title: 'Review lab results',
-        description: 'Review recent HbA1c and lipid panel results',
-        priority: 'medium',
-        status: 'pending',
-        task_type: 'clinical',
-      });
-    }
-  };
-
-  const renderStep = () => {
-    switch (step) {
-      case 1:
-        return (
-          <div className="space-y-6">
-            <div className="text-center mb-8">
-              <div className="w-16 h-16 mx-auto bg-primary/10 rounded-2xl flex items-center justify-center mb-4">
-                <Sparkles className="w-8 h-8 text-primary" />
-              </div>
-              <h2 className="text-2xl font-semibold text-foreground">Welcome to Your EHR</h2>
-              <p className="text-muted-foreground mt-2">Let's set up your practice in just a few steps</p>
-            </div>
-
-            <div className="grid grid-cols-3 gap-4 mb-8">
-              {[
-                { icon: Building2, label: 'Practice Setup' },
-                { icon: Stethoscope, label: 'Quick Tour' },
-                { icon: ClipboardList, label: 'Get Started' },
-              ].map((item, i) => (
-                <div 
-                  key={i} 
-                  className={`flex flex-col items-center p-4 rounded-xl border ${
-                    i === 0 ? 'border-primary bg-primary/5' : 'border-border'
-                  }`}
-                >
-                  <item.icon className={`w-6 h-6 mb-2 ${i === 0 ? 'text-primary' : 'text-muted-foreground'}`} />
-                  <span className={`text-sm ${i === 0 ? 'font-medium' : 'text-muted-foreground'}`}>{item.label}</span>
-                </div>
-              ))}
-            </div>
-
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="practiceName">Practice Name (Optional)</Label>
-                <Input
-                  id="practiceName"
-                  value={formData.practiceName}
-                  onChange={(e) => setFormData({ ...formData, practiceName: e.target.value })}
-                  placeholder="e.g., Sunrise Medical Clinic"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="specialty">Specialty</Label>
-                <Select value={formData.specialty} onValueChange={(v) => setFormData({ ...formData, specialty: v })}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select your specialty" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {SPECIALTIES.map((s) => (
-                      <SelectItem key={s} value={s}>{s}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="npi">NPI Number (Optional)</Label>
-                  <Input
-                    id="npi"
-                    value={formData.npi}
-                    onChange={(e) => setFormData({ ...formData, npi: e.target.value })}
-                    placeholder="1234567890"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="license">License Number (Optional)</Label>
-                  <Input
-                    id="license"
-                    value={formData.licenseNumber}
-                    onChange={(e) => setFormData({ ...formData, licenseNumber: e.target.value })}
-                    placeholder="MD12345"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-
-      case 2:
-        return (
-          <div className="space-y-6">
-            <div className="text-center mb-8">
-              <div className="w-16 h-16 mx-auto bg-primary/10 rounded-2xl flex items-center justify-center mb-4">
-                <Stethoscope className="w-8 h-8 text-primary" />
-              </div>
-              <h2 className="text-2xl font-semibold text-foreground">Quick Feature Tour</h2>
-              <p className="text-muted-foreground mt-2">Here's what you can do with your new EHR</p>
-            </div>
-
-            <div className="space-y-3">
-              {FEATURES.map((feature) => (
-                <div
-                  key={feature.id}
-                  className="flex items-center gap-4 p-4 border border-border rounded-xl hover:border-primary/30 transition-colors"
-                >
-                  <div className="w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center flex-shrink-0">
-                    <feature.icon className="w-6 h-6 text-primary" />
-                  </div>
-                  <div>
-                    <h3 className="font-medium text-foreground">{feature.name}</h3>
-                    <p className="text-sm text-muted-foreground">{feature.description}</p>
-                  </div>
-                  <CheckCircle className="w-5 h-5 text-primary ml-auto" />
-                </div>
-              ))}
-            </div>
-          </div>
-        );
-
-      case 3:
-        return (
-          <div className="space-y-6">
-            <div className="text-center mb-8">
-              <div className="w-16 h-16 mx-auto bg-primary/10 rounded-2xl flex items-center justify-center mb-4">
-                <ClipboardList className="w-8 h-8 text-primary" />
-              </div>
-              <h2 className="text-2xl font-semibold text-foreground">Ready to Go!</h2>
-              <p className="text-muted-foreground mt-2">One last thing before we start</p>
-            </div>
-
-            <div className="p-6 bg-muted/50 rounded-xl">
-              <div className="flex items-start gap-3">
-                <Checkbox
-                  id="sampleData"
-                  checked={formData.addSampleData}
-                  onCheckedChange={(checked) => setFormData({ ...formData, addSampleData: checked as boolean })}
-                />
-                <div>
-                  <Label htmlFor="sampleData" className="font-medium cursor-pointer">
-                    Add sample data to explore
-                  </Label>
-                  <p className="text-sm text-muted-foreground mt-1">
-                    We'll add a few example patients and appointments so you can see how everything works. 
-                    You can delete them anytime.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-6 border border-primary/20 bg-primary/5 rounded-xl">
-              <h3 className="font-medium text-foreground mb-2">Pro Tips</h3>
-              <ul className="text-sm text-muted-foreground space-y-2">
-                <li>• Press <kbd className="px-1.5 py-0.5 bg-muted rounded text-xs">⌘K</kbd> for quick search</li>
-                <li>• Use the AI chat for clinical decision support</li>
-                <li>• Pin frequently accessed patients for quick access</li>
-              </ul>
-            </div>
-          </div>
-        );
-
-      default:
-        return null;
-    }
+    } catch {
+      setError('Setup was not confirmed. Retry with the same entries; no duplicate practice will be created.');
+    } finally { setBusy(false); }
   };
 
   return (
-    <div className="fixed inset-0 bg-background/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <Card className="w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+    <main className="min-h-dvh bg-background p-4 sm:p-8">
+      <Card className="max-w-2xl mx-auto">
         <CardHeader>
-          <div className="flex items-center justify-between">
-            <div className="flex gap-2">
-              {Array.from({ length: totalSteps }).map((_, i) => (
-                <div
-                  key={i}
-                  className={`h-2 w-8 rounded-full transition-colors ${
-                    i + 1 <= step ? 'bg-primary' : 'bg-muted'
-                  }`}
-                />
-              ))}
-            </div>
-            <span className="text-sm text-muted-foreground">Step {step} of {totalSteps}</span>
-          </div>
+          <p className="text-sm text-primary font-medium">GPTDoc · Scribe setup</p>
+          <CardTitle className="text-2xl">Make the scribe yours</CardTitle>
+          <p className="text-muted-foreground">Set your identity and note style, then rehearse a visit. No sample patients will be added to your practice.</p>
         </CardHeader>
-        <CardContent>
-          {renderStep()}
-
-          <div className="flex justify-between mt-8 pt-6 border-t border-border">
-            <Button
-              variant="outline"
-              onClick={() => setStep(step - 1)}
-              disabled={step === 1}
-            >
-              <ChevronLeft className="w-4 h-4 mr-2" />
-              Back
-            </Button>
-
-            {step < totalSteps ? (
-              <Button onClick={() => setStep(step + 1)}>
-                Next
-                <ChevronRight className="w-4 h-4 ml-2" />
-              </Button>
-            ) : (
-              <Button onClick={handleSaveProfile} disabled={loading}>
-                {loading ? 'Setting up...' : 'Complete Setup'}
-                <Sparkles className="w-4 h-4 ml-2" />
-              </Button>
-            )}
-          </div>
+        <CardContent className="space-y-6">
+          {completed ? <>
+            <p>Your setup is already saved. Change your identity in Profile Settings, and templates or note style in the scribe settings.</p>
+            <Button onClick={onComplete}>Return to workspace</Button>
+          </> : <form onSubmit={(event) => { event.preventDefault(); void save(false); }} className="space-y-5">
+            {error && <p role="alert" className="text-destructive">{error}</p>}
+            {!loaded ? <>
+              {!error && <p role="status">Loading your existing settings…</p>}
+              {error && <Button type="button" onClick={() => setAttempt(attempt + 1)}>Retry loading settings</Button>}
+            </> : <fieldset disabled={busy} className="space-y-4">
+              <legend className="font-semibold mb-3">Clinician and practice</legend>
+              <div className="space-y-1"><Label htmlFor="setup-name">Clinician name</Label>
+                <Input id="setup-name" required maxLength={150} value={profile.fullName} onChange={e => setProfile({ ...profile, fullName: e.target.value })} /></div>
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div className="space-y-1"><Label htmlFor="setup-specialty">Specialty (optional)</Label>
+                  <Input id="setup-specialty" maxLength={100} value={profile.specialty} onChange={e => setProfile({ ...profile, specialty: e.target.value })} /></div>
+                <div className="space-y-1"><Label htmlFor="setup-license">License / registration (optional)</Label>
+                  <Input id="setup-license" maxLength={100} value={profile.license} onChange={e => setProfile({ ...profile, license: e.target.value })} /></div>
+              </div>
+              <p className="text-sm">Account region: {profile.country}. Clinic timezone: <strong>{CLINIC_TIME_ZONE}</strong>.
+                <span className="block text-muted-foreground">The clinic timezone is deployment-wide. Ask your administrator to change it if it is incorrect.</span></p>
+              {hasPractice ? <p className="text-sm">Your existing practice membership will be kept.</p> : <>
+                <div className="space-y-1"><Label htmlFor="setup-practice">New practice name (optional)</Label>
+                  <Input id="setup-practice" maxLength={150} value={practiceName} onChange={e => setPracticeName(e.target.value)} />
+                  <p className="text-xs text-muted-foreground">Leave blank if your clinic will invite you to an existing practice.</p></div>
+                {profile.country === 'US' && practiceName.trim() && <div className="space-y-1"><Label htmlFor="setup-npi">Practice NPI (optional)</Label>
+                  <Input id="setup-npi" inputMode="numeric" pattern="[0-9]{10}" maxLength={10} value={npi} onChange={e => setNpi(e.target.value)} /></div>}
+              </>}
+              <h2 className="font-semibold pt-2">Default note style</h2>
+              <div className="grid sm:grid-cols-3 gap-3">
+                <div><Label htmlFor="setup-organization">Built-in structure</Label>
+                  <select id="setup-organization" className="w-full border rounded-md p-2 bg-background" value={style.organization} onChange={e => setStyle({ ...style, organization: e.target.value as NoteStyle['organization'] })}>
+                    {NOTE_ORGANIZATIONS.map(v => <option key={v} value={v}>{NOTE_ORGANIZATION_LABELS[v].label}</option>)}
+                  </select></div>
+                <div><Label htmlFor="setup-length">Length</Label>
+                  <select id="setup-length" className="w-full border rounded-md p-2 bg-background" value={style.length} onChange={e => setStyle({ ...style, length: e.target.value as NoteStyle['length'] })}>
+                    {NOTE_LENGTHS.map(v => <option key={v} value={v}>{NOTE_LENGTH_LABELS[v].label}</option>)}
+                  </select></div>
+                <div><Label htmlFor="setup-format">Format</Label>
+                  <select id="setup-format" className="w-full border rounded-md p-2 bg-background" value={style.format} onChange={e => setStyle({ ...style, format: e.target.value as NoteStyle['format'] })}>
+                    {NOTE_FORMATS.map(v => <option key={v} value={v}>{NOTE_FORMAT_LABELS[v].label}</option>)}
+                  </select></div>
+              </div>
+              <p className="text-xs text-muted-foreground">Custom templates can be selected in the scribe. An already-selected template takes precedence over this built-in structure. Style never substitutes for source review.</p>
+              <label className="flex items-start gap-3 text-sm"><input type="checkbox" checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} className="mt-1" />
+                <span>I have checked the clinic timezone. I understand that drafts need clinician review, signing is separate from export, and copying a note does not confirm it was filed in the EMR.</span></label>
+              <Button type="submit" disabled={!acknowledged || !profile.fullName.trim()}>{busy ? 'Saving…' : 'Save setup'}</Button>
+            </fieldset>}
+            <Button type="button" variant="ghost" disabled={busy} onClick={() => void save(true)}>Skip setup for now</Button>
+          </form>}
+          <section className="border-t pt-4 space-y-3">
+            <h2 className="font-semibold">Optional microphone check</h2>
+            <p className="text-sm text-muted-foreground">A local level meter only — no recording is stored or uploaded. You may skip this and return later.</p>
+            <Button variant="outline" disabled={busy} onClick={() => setMicOpen(!micOpen)}>{micOpen ? 'Close microphone check' : 'Open microphone check'}</Button>
+            {micOpen && <MicrophoneSetup deviceId={device} onDeviceChange={setDevice} canChange />}
+          </section>
+          <section className="border-t pt-4 space-y-3">
+            <h2 className="font-semibold">Try one fictional visit</h2>
+            <p className="text-sm text-muted-foreground">Practice review, correction, signing and handoff. The tutorial never changes your clinical records or marks real work complete. Unsaved setup entries will be discarded when you leave this page.</p>
+            <Button variant="outline" asChild><a href="/practice">Practice an encounter</a></Button>
+          </section>
         </CardContent>
       </Card>
-    </div>
+    </main>
   );
 }

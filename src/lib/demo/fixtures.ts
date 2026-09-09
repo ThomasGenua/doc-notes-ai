@@ -79,6 +79,9 @@ const patients = [
   },
 ];
 
+/** Identity reused by the isolated rehearsal; never looked up in a real chart. */
+export const DEMO_PRACTICE_PATIENT = patients[1];
+
 const nameOf = (id: string) => {
   const p = patients.find((x) => x.id === id)!;
   return `${p.first_name} ${p.last_name}`;

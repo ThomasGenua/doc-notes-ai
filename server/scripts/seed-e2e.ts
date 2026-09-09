@@ -118,6 +118,20 @@ export async function seed(): Promise<{ alice: string; bob: string }> {
   await ensurePatients(alice, PATIENTS.alice);
   await ensurePatients(bob, PATIENTS.bob);
 
+  // Existing clinical-workflow fixtures have deliberately skipped setup.
+  // Patient count must never be the application's first-run heuristic.
+  await withoutActor(async tx => {
+    for (const id of [alice, bob]) await tx.query(
+      `INSERT INTO public.onboarding_progress(user_id,completed)
+       VALUES($1,'{"scribe_v1":{"version":1,"status":"skipped"}}')
+       ON CONFLICT(user_id) DO NOTHING`, [id]);
+  });
+  // A dedicated first-login account for onboarding.spec.ts, with NO patients.
+  const newcomer = await ensurePhysician('e2e.onboarding@example.test', 'Onboarding Clinician');
+  await withoutActor(async tx => {
+    await tx.query('DELETE FROM public.onboarding_progress WHERE user_id=$1', [newcomer]);
+  });
+
   return { alice, bob };
 }
 

@@ -13,9 +13,12 @@ interface SoapDiffDialogProps {
   next: string;
   onKeepNew: () => void;
   onRevert: () => void;
+  title?: string;
+  keepLabel?: string;
 }
 
-export function SoapDiffDialog({ open, onOpenChange, previous, next, onKeepNew, onRevert }: SoapDiffDialogProps) {
+export function SoapDiffDialog({ open, onOpenChange, previous, next, onKeepNew, onRevert,
+  title = 'SOAP diff', keepLabel = 'Keep regenerated' }: SoapDiffDialogProps) {
   const ops = diffLines(previous || "", next || "");
   const { added, removed } = diffStat(ops);
 
@@ -24,7 +27,7 @@ export function SoapDiffDialog({ open, onOpenChange, previous, next, onKeepNew, 
       <DialogContent className="max-w-4xl max-h-[85vh] overflow-hidden flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-3 flex-wrap">
-            <span>SOAP diff</span>
+            <span>{title}</span>
             <span className="text-xs font-normal text-muted-foreground">
               <span className="text-success dark:text-success">+{added}</span>{" "}
               <span className="text-destructive">-{removed}</span> lines changed
@@ -59,7 +62,7 @@ export function SoapDiffDialog({ open, onOpenChange, previous, next, onKeepNew, 
             Revert to previous
           </Button>
           <Button variant="medical" onClick={onKeepNew}>
-            Keep regenerated
+            {keepLabel}
           </Button>
         </div>
       </DialogContent>
