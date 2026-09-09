@@ -64,7 +64,7 @@ export function OnboardingWizard({ completed = false, onComplete }: Props) {
         p_full_name: profile.fullName.trim(), p_specialty: profile.specialty.trim(),
         p_license: profile.license.trim(), p_country: profile.country,
         p_practice_name: hasPractice ? '' : practiceName.trim(),
-        p_npi: profile.country === 'US' ? npi.trim() : null,
+        p_npi: profile.country === 'US' && !hasPractice && practiceName.trim() ? npi.trim() : null,
         p_note_length: style.length, p_note_format: style.format,
         p_note_organization: style.organization, p_clinic_time_zone: CLINIC_TIME_ZONE,
       });
@@ -112,7 +112,7 @@ export function OnboardingWizard({ completed = false, onComplete }: Props) {
                 <div className="space-y-1"><Label htmlFor="setup-practice">New practice name (optional)</Label>
                   <Input id="setup-practice" maxLength={150} value={practiceName} onChange={e => setPracticeName(e.target.value)} />
                   <p className="text-xs text-muted-foreground">Leave blank if your clinic will invite you to an existing practice.</p></div>
-                {profile.country === 'US' && <div className="space-y-1"><Label htmlFor="setup-npi">Practice NPI (optional)</Label>
+                {profile.country === 'US' && practiceName.trim() && <div className="space-y-1"><Label htmlFor="setup-npi">Practice NPI (optional)</Label>
                   <Input id="setup-npi" inputMode="numeric" pattern="[0-9]{10}" maxLength={10} value={npi} onChange={e => setNpi(e.target.value)} /></div>}
               </>}
               <h2 className="font-semibold pt-2">Default note style</h2>

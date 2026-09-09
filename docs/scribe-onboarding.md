@@ -93,7 +93,7 @@ Do not use production accounts, mail delivery, AI gateways or patient data.
 During a pilot observation, ask a clinician to:
 
 1. Explain which settings were actually saved and where to change them later.
-2. Find the intentional source discrepancy without being told its location.
+2. Explain the duration discrepancy and point to the supporting source sentence.
 3. Accept the diff, undo it, then explain why signing review is required again.
 4. Say whether the note is in an EMR immediately after simulated export.
 5. Pause/reload and finish the exercise, then locate their real workspace again.
