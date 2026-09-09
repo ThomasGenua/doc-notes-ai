@@ -4,12 +4,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { User, Save, Key, Shield, Mail, Loader2 } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Textarea } from "@/components/ui/textarea";
+import { User, Save, Key, Shield, Mail, Loader2, Globe } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { validatePassword } from "@/lib/passwordPolicy";
 import { PasswordStrengthIndicator } from "@/components/auth/PasswordStrengthIndicator";
+import { fetchOwnListing, saveOwnListing, type DirectoryListing } from "@/lib/findCare";
+import { PROVINCIAL_REGISTRIES } from "@/lib/provincialRegistries";
 
 const SPECIALTIES = [
   "Family Medicine",
@@ -45,6 +49,56 @@ export function ProfileSettingsView() {
   });
   const [newEmail, setNewEmail] = useState("");
   const [showEmailChange, setShowEmailChange] = useState(false);
+
+  const [listing, setListing] = useState<DirectoryListing>({
+    listed_publicly: false,
+    display_name: "",
+    specialty: "",
+    city: "",
+    region: "",
+    accepting_new_patients: true,
+    contact_url: "",
+    bio: "",
+  });
+  const [isListingLoading, setIsListingLoading] = useState(false);
+
+  useEffect(() => {
+    if (!user) return;
+    (async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session) return;
+        const existing = await fetchOwnListing(session.access_token);
+        setListing(existing);
+      } catch {
+        // No listing yet is the common case for every physician who has not
+        // opted in, and is not worth a toast on a settings page nobody has
+        // touched yet.
+      }
+    })();
+  }, [user]);
+
+  const handleSaveListing = async () => {
+    setIsListingLoading(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        toast.error("Please sign in again to save your directory listing");
+        return;
+      }
+      const saved = await saveOwnListing(session.access_token, listing);
+      setListing(saved);
+      toast.success(
+        saved.listed_publicly
+          ? "You're now listed in the public doctor directory"
+          : "Directory listing updated",
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save your directory listing");
+    } finally {
+      setIsListingLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (user) fetchProfile();
@@ -300,6 +354,115 @@ export function ProfileSettingsView() {
             <Button variant="outline" onClick={handleChangePassword} disabled={isLoading || !passwords.new}>
               <Shield className="w-4 h-4 mr-2" />
               Update Password
+            </Button>
+          </CardContent>
+        </Card>
+
+        {/* Public Doctor Directory */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Globe className="w-5 h-5 text-primary" />
+              Public Doctor Directory
+            </CardTitle>
+            <CardDescription>
+              Let people using the free symptom-checker and doctor-search tool find you.
+              Nothing here is visible to anyone until you turn this on.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={listing.listed_publicly}
+                onCheckedChange={(checked) =>
+                  setListing((prev) => ({ ...prev, listed_publicly: checked === true }))
+                }
+              />
+              List me publicly
+            </label>
+
+            {listing.listed_publicly && (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label>Display Name</Label>
+                    <Input
+                      placeholder="Dr. Jane Smith"
+                      value={listing.display_name}
+                      onChange={(e) => setListing((prev) => ({ ...prev, display_name: e.target.value }))}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Specialty</Label>
+                    <Select
+                      value={listing.specialty}
+                      onValueChange={(value) => setListing((prev) => ({ ...prev, specialty: value }))}
+                    >
+                      <SelectTrigger><SelectValue placeholder="Select specialty" /></SelectTrigger>
+                      <SelectContent>
+                        {SPECIALTIES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>City</Label>
+                    <Input
+                      value={listing.city}
+                      onChange={(e) => setListing((prev) => ({ ...prev, city: e.target.value }))}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Province / Territory</Label>
+                    <Select
+                      value={listing.region}
+                      onValueChange={(value) => setListing((prev) => ({ ...prev, region: value }))}
+                    >
+                      <SelectTrigger><SelectValue placeholder="Select province" /></SelectTrigger>
+                      <SelectContent>
+                        {PROVINCIAL_REGISTRIES.map((r) => (
+                          <SelectItem key={r.code} value={r.code}>{r.nameEn}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={listing.accepting_new_patients}
+                    onCheckedChange={(checked) =>
+                      setListing((prev) => ({ ...prev, accepting_new_patients: checked === true }))
+                    }
+                  />
+                  Accepting new patients
+                </label>
+
+                <div className="space-y-2">
+                  <Label>Public Contact (booking link, phone, or website)</Label>
+                  <Input
+                    placeholder="https://..."
+                    value={listing.contact_url}
+                    onChange={(e) => setListing((prev) => ({ ...prev, contact_url: e.target.value }))}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Shown to the public instead of your account email, which is never published.
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <Label>Short Bio (optional)</Label>
+                  <Textarea
+                    maxLength={1000}
+                    value={listing.bio}
+                    onChange={(e) => setListing((prev) => ({ ...prev, bio: e.target.value }))}
+                  />
+                </div>
+              </>
+            )}
+
+            <Button variant="medical" onClick={handleSaveListing} disabled={isListingLoading}>
+              <Save className="w-4 h-4 mr-2" />
+              {isListingLoading ? "Saving..." : "Save Directory Listing"}
             </Button>
           </CardContent>
         </Card>

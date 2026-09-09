@@ -77,6 +77,53 @@ const translations: Record<Language, Dict> = {
     "footer.hipaa": "Privacy",
     "footer.security": "Safety",
     "footer.rights": "All rights reserved.",
+
+    "nav.findcare": "Check symptoms",
+
+    "findcare.title": "Check your symptoms, find a doctor",
+    "findcare.subtitle":
+      "Free, no account needed. General information only — not a diagnosis.",
+    "findcare.emergency.banner":
+      "If this is a medical emergency, call 911 (or your local emergency number) now.",
+    "findcare.emergency.result.title": "Seek emergency care now",
+    "findcare.checker.heading": "1. Describe what you're feeling",
+    "findcare.checker.placeholder":
+      "Describe your symptoms in your own words — for example, “I've had a sore throat and fever for two days.”",
+    "findcare.checker.ageRange": "Age range (optional)",
+    "findcare.checker.sex": "Sex (optional)",
+    "findcare.checker.duration": "How many days? (optional)",
+    "findcare.checker.submit": "Check my symptoms",
+    "findcare.checker.checking": "Checking…",
+    "findcare.checker.disclaimer":
+      "This tool gives general information only. It cannot examine you and cannot diagnose a condition — only a clinician who sees you in person can do that.",
+    "findcare.checker.error": "Something went wrong. Please try again in a moment.",
+    "findcare.result.possibleConditions": "This could be related to",
+    "findcare.result.watchFor": "Seek care sooner if:",
+    "findcare.result.advice": "What to do next",
+    "findcare.result.findSpecialty": "Find a",
+    "findcare.result.near.you": "near you",
+    "findcare.urgency.emergency": "Emergency",
+    "findcare.urgency.urgent": "See a doctor soon",
+    "findcare.urgency.routine": "See a doctor when convenient",
+    "findcare.urgency.self_care": "Usually manageable at home",
+    "findcare.doctors.heading": "2. Find a doctor near you",
+    "findcare.doctors.city": "City",
+    "findcare.doctors.region": "Province / territory",
+    "findcare.doctors.specialty": "Specialty",
+    "findcare.doctors.acceptingOnly": "Accepting new patients only",
+    "findcare.doctors.submit": "Search",
+    "findcare.doctors.searching": "Searching…",
+    "findcare.doctors.needsFilter": "Enter a city, province, or specialty to search.",
+    "findcare.doctors.noResults":
+      "No listed doctors matched that search yet — this directory is new and only includes physicians who opted in.",
+    "findcare.doctors.acceptingBadge": "Accepting new patients",
+    "findcare.doctors.notAcceptingBadge": "Not accepting new patients",
+    "findcare.doctors.contact": "Contact",
+    "findcare.doctors.registryFallback.title": "Or search your provincial registry directly",
+    "findcare.doctors.registryFallback.body":
+      "Every province and territory publishes its own complete list of licensed physicians.",
+    "findcare.doctors.registryFallback.selectRegion": "Choose a province or territory above to see its registry",
+    "findcare.doctors.healthLine": "Non-emergency health line:",
   },
   fr: {
     "nav.features": "Fonctionnalités",
@@ -150,6 +197,53 @@ const translations: Record<Language, Dict> = {
     "footer.hipaa": "Confidentialité",
     "footer.security": "Sécurité",
     "footer.rights": "Tous droits réservés.",
+
+    "nav.findcare": "Vérifier mes symptômes",
+
+    "findcare.title": "Vérifiez vos symptômes, trouvez un médecin",
+    "findcare.subtitle":
+      "Gratuit, aucun compte requis. Renseignements généraux seulement — pas un diagnostic.",
+    "findcare.emergency.banner":
+      "S'il s'agit d'une urgence médicale, appelez le 911 (ou votre numéro d'urgence local) maintenant.",
+    "findcare.emergency.result.title": "Consultez les urgences maintenant",
+    "findcare.checker.heading": "1. Décrivez ce que vous ressentez",
+    "findcare.checker.placeholder":
+      "Décrivez vos symptômes dans vos propres mots — par exemple, « J'ai mal à la gorge et de la fièvre depuis deux jours. »",
+    "findcare.checker.ageRange": "Tranche d'âge (facultatif)",
+    "findcare.checker.sex": "Sexe (facultatif)",
+    "findcare.checker.duration": "Depuis combien de jours? (facultatif)",
+    "findcare.checker.submit": "Vérifier mes symptômes",
+    "findcare.checker.checking": "Vérification…",
+    "findcare.checker.disclaimer":
+      "Cet outil fournit des renseignements généraux seulement. Il ne peut pas vous examiner ni diagnostiquer une condition — seul un clinicien qui vous voit en personne le peut.",
+    "findcare.checker.error": "Une erreur est survenue. Veuillez réessayer dans un instant.",
+    "findcare.result.possibleConditions": "Cela pourrait être lié à",
+    "findcare.result.watchFor": "Consultez plus tôt si :",
+    "findcare.result.advice": "Que faire ensuite",
+    "findcare.result.findSpecialty": "Trouver un(e)",
+    "findcare.result.near.you": "près de chez vous",
+    "findcare.urgency.emergency": "Urgence",
+    "findcare.urgency.urgent": "Consultez bientôt",
+    "findcare.urgency.routine": "Consultez quand cela vous convient",
+    "findcare.urgency.self_care": "Généralement gérable à la maison",
+    "findcare.doctors.heading": "2. Trouvez un médecin près de chez vous",
+    "findcare.doctors.city": "Ville",
+    "findcare.doctors.region": "Province / territoire",
+    "findcare.doctors.specialty": "Spécialité",
+    "findcare.doctors.acceptingOnly": "Accepte de nouveaux patients seulement",
+    "findcare.doctors.submit": "Rechercher",
+    "findcare.doctors.searching": "Recherche…",
+    "findcare.doctors.needsFilter": "Entrez une ville, une province ou une spécialité pour rechercher.",
+    "findcare.doctors.noResults":
+      "Aucun médecin inscrit ne correspond à cette recherche — cet annuaire est nouveau et n'inclut que les médecins qui ont choisi d'y figurer.",
+    "findcare.doctors.acceptingBadge": "Accepte de nouveaux patients",
+    "findcare.doctors.notAcceptingBadge": "N'accepte pas de nouveaux patients",
+    "findcare.doctors.contact": "Contact",
+    "findcare.doctors.registryFallback.title": "Ou consultez directement votre registre provincial",
+    "findcare.doctors.registryFallback.body":
+      "Chaque province et territoire publie sa propre liste complète de médecins autorisés.",
+    "findcare.doctors.registryFallback.selectRegion": "Choisissez une province ou un territoire ci-dessus pour voir son registre",
+    "findcare.doctors.healthLine": "Ligne santé non urgente :",
   },
 };
 

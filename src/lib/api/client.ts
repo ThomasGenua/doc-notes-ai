@@ -16,7 +16,7 @@
 
 import type { Database } from '@/integrations/supabase/types';
 
-const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
+export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
 const WS_URL = API_URL.replace(/^http/, 'ws');
 
 type Tables = Database['public']['Tables'];

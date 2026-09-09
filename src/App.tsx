@@ -18,6 +18,7 @@ const ScribeAppGate = lazy(() => import("./components/medical/ScribeAppGate"));
 const Auth = lazy(() => import("./pages/Auth"));
 const PatientPortal = lazy(() => import("./pages/PatientPortal"));
 const Terms = lazy(() => import("./pages/Terms"));
+const FindCare = lazy(() => import("./pages/FindCare"));
 const Privacy = lazy(() => import("./pages/Privacy"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
@@ -54,6 +55,7 @@ const App = () => (
                   <Route path="/auth" element={<Auth />} />
                   <Route path="/portal" element={<PatientPortal />} />
                   <Route path="/terms" element={<Terms />} />
+                  <Route path="/find-care" element={<FindCare />} />
                   <Route path="/privacy" element={<Privacy />} />
                   {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
                   <Route path="*" element={<NotFound />} />
