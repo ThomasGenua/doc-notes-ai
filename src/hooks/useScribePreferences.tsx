@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { isSupportedLanguage } from '@/lib/languages';
+import { isSupportedLanguage, MIXED_LANGUAGE } from '@/lib/languages';
 
 /**
  * What the scribe was last set to: which note template, and which languages.
@@ -44,7 +44,7 @@ function read(): ScribePreferences {
       // A code dropped from the list would 400 at the point of use, which is
       // after the clinician has finished speaking. Treat it as unset instead.
       encounterLanguage:
-        typeof parsed.encounterLanguage === 'string' && isSupportedLanguage(parsed.encounterLanguage)
+        typeof parsed.encounterLanguage === 'string' && (parsed.encounterLanguage === MIXED_LANGUAGE || isSupportedLanguage(parsed.encounterLanguage))
           ? parsed.encounterLanguage
           : null,
       noteLanguage:

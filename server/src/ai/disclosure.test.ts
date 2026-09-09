@@ -229,11 +229,12 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
    */
   const WAV = Buffer.alloc(4096, 1);
 
-  const callTranscribe = (patientId?: string) => {
+  const callTranscribe = (patientId?: string, language?: string) => {
     const form = new FormData();
     form.append('file', new Blob([WAV], { type: 'audio/wav' }), 'recording.wav');
     form.append('aiConsent', 'true');
     if (patientId) form.append('patientId', patientId);
+    if (language) form.append('language', language);
     return fetch(`${baseUrl}/transcribe-audio`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
@@ -255,6 +256,51 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
       before + 1,
       'a disclosure row should exist for the audio transmission',
     );
+  });
+
+  it('mixed-language mode reaches transcription without forcing a single upstream language', async () => {
+    received = [];
+    const res = await callTranscribe(undefined, 'mul');
+    assert.equal(res.status, 200);
+    assert.equal(received.length, 1);
+    assert.doesNotMatch(received[0]!, /name="language"/);
+    received = [];
+    const single = await callTranscribe(undefined, 'es');
+    assert.equal(single.status, 200);
+    assert.match(received[0]!, /name="language"/);
+  });
+
+  it('instruction translation enforces consent, validates language, and audits before transmitting', async () => {
+    const db = await import('../db.js');
+    const patientId = randomUUID();
+    await db.withoutActor(async tx => {
+      await tx.query("INSERT INTO public.patients (id,physician_id,first_name,last_name) VALUES ($1,$2,'Fictional','Handout')", [patientId, physicianId]);
+      await tx.query(`INSERT INTO public.patient_ai_consent_events (physician_id,patient_id,recorded_by,action,consent_kind,notice_version,notice_text,gateway_host,boundary_acknowledged)
+        VALUES ($1,$2,$1,'granted','cross-border','test','test notice','127.0.0.1',true)`, [physicianId, patientId]);
+    });
+    const translate = (body: unknown, authenticated = true) => fetch(baseUrl + '/ai/translate-patient-instructions', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...(authenticated ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body),
+    });
+    const body = { patientId, sourceText: 'FICTIONAL-HANDOUT 5 mg.', targetLanguage: 'ja', aiConsent: true };
+    received = [];
+    assert.equal((await translate(body, false)).status, 401);
+    assert.equal((await translate({ ...body, aiConsent: false })).status, 403);
+    assert.equal((await translate({ ...body, patientId: randomUUID() })).status, 403);
+    assert.equal((await translate({ ...body, targetLanguage: 'mul' })).status, 400);
+    assert.equal(received.length, 0);
+    const before = await disclosureCount();
+    const result = await translate(body);
+    assert.equal(result.status, 200);
+    assert.equal(received.length, 1);
+    assert.match(received[0]!, /Japanese/);
+    assert.match(received[0]!, /FICTIONAL-HANDOUT/);
+    assert.equal(await disclosureCount(), before + 1);
+    received = [];
+    await breakDisclosureFunction();
+    try {
+      assert.equal((await translate(body)).status, 500);
+      assert.equal(received.length, 0);
+    } finally { await restoreDisclosureFunction(); }
   });
 
   it('sends no audio when the disclosure cannot be recorded', async () => {

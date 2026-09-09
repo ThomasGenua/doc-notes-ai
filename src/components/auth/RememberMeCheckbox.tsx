@@ -1,4 +1,5 @@
 import { Checkbox } from '@/components/ui/checkbox';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { Label } from '@/components/ui/label';
 
 interface RememberMeCheckboxProps {
@@ -7,6 +8,7 @@ interface RememberMeCheckboxProps {
 }
 
 export function RememberMeCheckbox({ checked, onCheckedChange }: RememberMeCheckboxProps) {
+  const ui = useUiTranslation();
   return (
     <div className="flex items-center space-x-2">
       <Checkbox
@@ -15,7 +17,7 @@ export function RememberMeCheckbox({ checked, onCheckedChange }: RememberMeCheck
         onCheckedChange={(checked) => onCheckedChange(checked === true)}
       />
       <Label htmlFor="remember" className="text-sm text-muted-foreground cursor-pointer">
-        Remember me for 30 days
+        {ui('Remember me for 30 days')}
       </Label>
     </div>
   );

@@ -19,6 +19,8 @@ import { PasswordStrengthIndicator } from '@/components/auth/PasswordStrengthInd
 import { MagicLinkButton } from '@/components/auth/MagicLinkButton';
 import { TwoFactorVerify } from '@/components/auth/TwoFactorVerify';
 import { validatePassword, PASSWORD_MIN_LENGTH } from '@/lib/passwordPolicy';
+import { LanguageToggle } from '@/components/LanguageToggle';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { publicSiteUrl } from '@/lib/publicSite';
 
 type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset-sent' | 'update-password' | 'password-updated' | 'verify-email' | 'verify-2fa';
@@ -34,6 +36,11 @@ type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset-sent' | 'update-password
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
 
 export default function Auth() {
+  return <><div className="border-b bg-background p-3"><div className="mx-auto max-w-md"><LanguageToggle showNotice /></div></div><AuthForm /></>;
+}
+
+function AuthForm() {
+  const ui = useUiTranslation();
   const { user, loading, signIn, signUp, verifyTwoFactor } = useAuth();
   const { enterDemoMode } = useDemoMode();
   const navigate = useNavigate();
@@ -410,13 +417,9 @@ export default function Auth() {
           <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
             <Check className="w-8 h-8 text-primary-foreground" />
           </div>
-          <h1 className="text-2xl font-bold text-foreground">GPTDoc — Password Updated</h1>
-          <p className="text-muted-foreground">
-            Your password has been successfully changed. You can now sign in with your new password.
-          </p>
-          <Button variant="medical" onClick={() => setMode('signin')} className="mt-4">
-            Continue to Sign In
-          </Button>
+          <h1 className="text-2xl font-bold text-foreground">GPTDoc — {ui('Password Updated')}</h1>
+          <p className="text-muted-foreground">{ui("Your password has been successfully changed. You can now sign in with your new password.")}</p>
+          <Button variant="medical" onClick={() => setMode('signin')} className="mt-4">{ui("Continue to Sign In")}</Button>
         </div>
       </div>
     );
@@ -431,15 +434,13 @@ export default function Auth() {
             <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
               <Stethoscope className="w-8 h-8 text-primary-foreground" />
             </div>
-            <h1 className="text-2xl font-bold text-foreground">GPTDoc — Set New Password</h1>
-            <p className="text-muted-foreground mt-2">
-              Enter your new password below
-            </p>
+            <h1 className="text-2xl font-bold text-foreground">GPTDoc — {ui('Set New Password')}</h1>
+            <p className="text-muted-foreground mt-2">{ui("Enter your new password below")}</p>
           </div>
 
           <form onSubmit={handleUpdatePassword} className="bg-card border border-border rounded-xl p-6 shadow-card space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="new-password">New Password</Label>
+              <Label htmlFor="new-password">{ui("New Password")}</Label>
               <Input
                 id="new-password"
                 type="password"
@@ -453,7 +454,7 @@ export default function Auth() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="confirm-password">Confirm New Password</Label>
+              <Label htmlFor="confirm-password">{ui("Confirm New Password")}</Label>
               <Input
                 id="confirm-password"
                 type="password"
@@ -469,7 +470,7 @@ export default function Auth() {
               {isSubmitting ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
-                'Update Password'
+                ui('Update Password')
               )}
             </Button>
           </form>
@@ -486,14 +487,12 @@ export default function Auth() {
           <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
             <Stethoscope className="w-8 h-8 text-primary-foreground" />
           </div>
-          <h1 className="text-2xl font-bold text-foreground">GPTDoc — Check Your Email</h1>
+          <h1 className="text-2xl font-bold text-foreground">GPTDoc — {ui('Check Your Email')}</h1>
           <p className="text-muted-foreground">
-            We've sent a password reset link to <strong>{formData.email}</strong>
+            {ui('We sent a password reset link to:')} <strong translate="no">{formData.email}</strong>
           </p>
           <Button variant="outline" onClick={() => setMode('signin')} className="mt-4">
-            <ArrowLeft className="w-4 h-4 mr-2" />
-            Back to Sign In
-          </Button>
+            <ArrowLeft className="w-4 h-4 mr-2" />{ui("Back to Sign In")}</Button>
         </div>
       </div>
     );
@@ -508,15 +507,13 @@ export default function Auth() {
             <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
               <Stethoscope className="w-8 h-8 text-primary-foreground" />
             </div>
-            <h1 className="text-2xl font-bold text-foreground">GPTDoc — Reset Password</h1>
-            <p className="text-muted-foreground mt-2">
-              Enter your email to receive a reset link
-            </p>
+            <h1 className="text-2xl font-bold text-foreground">GPTDoc — {ui('Reset Password')}</h1>
+            <p className="text-muted-foreground mt-2">{ui("Enter your email to receive a reset link")}</p>
           </div>
 
           <form onSubmit={handleForgotPassword} className="bg-card border border-border rounded-xl p-6 shadow-card space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
+              <Label htmlFor="email">{ui("Email")}</Label>
               <Input
                 id="email"
                 type="email"
@@ -531,7 +528,7 @@ export default function Auth() {
               {isSubmitting ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
-                'Send Reset Link'
+                ui('Send Reset Link')
               )}
             </Button>
           </form>
@@ -542,9 +539,7 @@ export default function Auth() {
               onClick={() => setMode('signin')}
               className="text-primary hover:underline font-medium flex items-center justify-center gap-1 mx-auto"
             >
-              <ArrowLeft className="w-3 h-3" />
-              Back to Sign In
-            </button>
+              <ArrowLeft className="w-3 h-3" />{ui("Back to Sign In")}</button>
           </p>
         </div>
       </div>
@@ -554,7 +549,7 @@ export default function Auth() {
   return (
     <>
       <Helmet>
-        <title>{mode === 'signup' ? 'Create account' : 'Sign in'} — GPTDoc</title>
+        <title>{ui(mode === 'signup' ? 'Create Account' : 'Sign In')} — GPTDoc</title>
         <meta name="description" content="Sign in or create your GPTDoc physician account. Try demo mode without credentials." />
         <link rel="canonical" href={publicSiteUrl('/auth')} />
         <meta property="og:title" content="Sign in — GPTDoc" />
@@ -564,18 +559,16 @@ export default function Auth() {
       <div className="w-full max-w-md space-y-6 animate-fade-in">
         {/* Back to Home */}
         <Link to="/" className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors">
-          <ArrowLeft className="w-4 h-4" />
-          Back to Home
-        </Link>
+          <ArrowLeft className="w-4 h-4" />{ui("Back to Home")}</Link>
 
         {/* Logo */}
         <div className="text-center">
           <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
             <Stethoscope className="w-8 h-8 text-primary-foreground" />
           </div>
-          <h1 className="text-2xl font-bold text-foreground">GPTDoc — Physician Login</h1>
+          <h1 className="text-2xl font-bold text-foreground">GPTDoc — {ui('Physician Login')}</h1>
           <p className="text-muted-foreground mt-2">
-            {mode === 'signup' ? 'Create your physician account' : 'Sign in to your account'}
+            {ui(mode === 'signup' ? 'Create your physician account' : 'Sign in to your account')}
           </p>
         </div>
 
@@ -588,9 +581,7 @@ export default function Auth() {
               <span className="w-full border-t border-border" />
             </div>
             <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-background px-2 text-muted-foreground">
-                Or continue with email
-              </span>
+              <span className="bg-background px-2 text-muted-foreground">{ui("Or continue with email")}</span>
             </div>
           </div>
         </div>
@@ -600,7 +591,7 @@ export default function Auth() {
           {mode === 'signup' && (
             <>
               <div className="space-y-2">
-                <Label htmlFor="fullName">Full Name</Label>
+                <Label htmlFor="fullName">{ui("Full Name")}</Label>
                 <Input
                   id="fullName"
                   type="text"
@@ -612,38 +603,36 @@ export default function Auth() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="country">Country / Region</Label>
+                <Label htmlFor="country">{ui("Country / Region")}</Label>
                 <Select
                   value={formData.country}
                   onValueChange={(value: Country) => setFormData({ ...formData, country: value })}
                 >
                   <SelectTrigger id="country" className="w-full">
-                    <SelectValue placeholder="Select your country" />
+                    <SelectValue placeholder={ui('Select your country')} />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="US">
                       <div className="flex items-center gap-2">
                         <span className="text-lg">🇺🇸</span>
-                        <span>United States</span>
+                        <span>{ui("United States")}</span>
                       </div>
                     </SelectItem>
                     <SelectItem value="CA">
                       <div className="flex items-center gap-2">
                         <span className="text-lg">🇨🇦</span>
-                        <span>Canada</span>
+                        <span>{ui("Canada")}</span>
                       </div>
                     </SelectItem>
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-muted-foreground">
-                  This determines units, drug databases, and billing codes
-                </p>
+                <p className="text-xs text-muted-foreground">{ui("This determines units, drug databases, and billing codes")}</p>
               </div>
             </>
           )}
 
           <div className="space-y-2">
-            <Label htmlFor="email">Email</Label>
+            <Label htmlFor="email">{ui("Email")}</Label>
             <Input
               id="email"
               type="email"
@@ -656,15 +645,13 @@ export default function Auth() {
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <Label htmlFor="password">Password</Label>
+              <Label htmlFor="password">{ui("Password")}</Label>
               {mode === 'signin' && (
                 <button
                   type="button"
                   onClick={() => setMode('forgot')}
                   className="text-xs text-primary hover:underline"
-                >
-                  Forgot password?
-                </button>
+                >{ui("Forgot password?")}</button>
               )}
             </div>
             <Input
@@ -703,22 +690,22 @@ export default function Auth() {
             {isSubmitting ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : mode === 'signup' ? (
-              'Create Account'
+              ui('Create Account')
             ) : (
-              'Sign In'
+              ui('Sign In')
             )}
           </Button>
         </form>
 
         {/* Toggle */}
         <p className="text-center text-sm text-muted-foreground">
-          {mode === 'signup' ? 'Already have an account?' : "Don't have an account?"}{' '}
+          {ui(mode === 'signup' ? 'Already have an account?' : "Don't have an account?")}{' '}
           <button
             type="button"
             onClick={() => setMode(mode === 'signup' ? 'signin' : 'signup')}
             className="text-primary hover:underline font-medium"
           >
-            {mode === 'signup' ? 'Sign In' : 'Sign Up'}
+            {ui(mode === 'signup' ? 'Sign In' : 'Sign Up')}
           </button>
         </p>
 
@@ -728,21 +715,15 @@ export default function Auth() {
             <MagicLinkButton email={formData.email} />
           )}
           
-          <p className="text-center text-sm text-muted-foreground">
-            Want to explore without an account?
-          </p>
+          <p className="text-center text-sm text-muted-foreground">{ui("Want to explore without an account?")}</p>
           <DemoExplainer compact />
-          <p className="text-[11px] text-muted-foreground text-center">
-            Demo data is fictional and never saved. Exit any time from the banner at the top of the app.
-          </p>
+          <p className="text-[11px] text-muted-foreground text-center">{ui("Demo data is fictional and never saved. Exit any time from the banner at the top of the app.")}</p>
           <Button 
             variant="outline" 
             className="w-full" 
             onClick={handleTryDemo}
           >
-            <Play className="w-4 h-4 mr-2" />
-            Try Live Demo
-          </Button>
+            <Play className="w-4 h-4 mr-2" />{ui("Try Live Demo")}</Button>
 
         </div>
       </div>

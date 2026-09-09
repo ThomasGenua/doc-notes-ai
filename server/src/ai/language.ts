@@ -95,6 +95,12 @@ export function readLanguage(raw: unknown): { code: string | null; error: string
   return { code, error: null };
 }
 
+/** Mixed-language recording deliberately omits the upstream single-language hint. */
+export function readSpokenLanguage(raw: unknown): { code: string | null; mixed: boolean; error: string | null } {
+  if (typeof raw === 'string' && raw.trim().toLowerCase() === 'mul') return { code: null, mixed: true, error: null };
+  return { ...readLanguage(raw), mixed: false };
+}
+
 /** The English name to put in a prompt, or an error if it cannot be named. */
 export function noteLanguageName(raw: unknown): { name: string | null; error: string | null } {
   const { code, error } = readLanguage(raw);

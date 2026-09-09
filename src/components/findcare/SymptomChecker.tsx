@@ -69,7 +69,9 @@ export function SymptomChecker({ onSpecialtyFound }: Props) {
         sex: sex || undefined,
         durationDays:
           parsedDuration !== undefined && Number.isFinite(parsedDuration) ? parsedDuration : undefined,
-        language,
+        // This public service currently supports English/French only, matching
+        // its existing UI fallback. Interface locale is not a clinical locale.
+        language: language === 'fr' ? 'fr' : 'en',
       });
       setResult(outcome);
     } catch (err) {

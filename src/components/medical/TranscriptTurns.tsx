@@ -13,12 +13,14 @@ interface TranscriptTurnsProps {
   showDisclaimer?: boolean;
   className?: string;
   contentLanguage?: string;
+  onSpeakerChange?: (index: number, speaker: TranscriptSpeaker) => void;
 }
 
 const SPEAKER_STYLES: Record<TranscriptSpeaker, string> = {
   clinician: "bg-primary/10 text-primary border-primary/20",
   patient: "bg-accent text-accent-foreground border-border",
   other: "bg-muted text-muted-foreground border-border",
+  interpreter: "bg-primary/5 text-foreground border-primary/30",
 };
 
 /**
@@ -30,7 +32,7 @@ const SPEAKER_STYLES: Record<TranscriptSpeaker, string> = {
  * them without that caveat would invite a clinician to rely on "the patient
  * said X" in a way the data does not support.
  */
-export function TranscriptTurns({ turns, showDisclaimer = true, className, contentLanguage }: TranscriptTurnsProps) {
+export function TranscriptTurns({ turns, showDisclaimer = true, className, contentLanguage, onSpeakerChange }: TranscriptTurnsProps) {
   const ui = useUiTranslation();
   if (turns.length === 0) return null;
 
@@ -45,12 +47,21 @@ export function TranscriptTurns({ turns, showDisclaimer = true, className, conte
       <div className="space-y-2">
         {turns.map((turn, i) => (
           <div key={i} className="flex gap-3">
+            {onSpeakerChange ? <select className="h-fit max-w-32 rounded border bg-background p-1 text-xs"
+              aria-label={ui('Speaker for turn {turn}', { turn: i + 1 })} value={turn.speaker}
+              onChange={event => {
+                const speaker = event.target.value as TranscriptSpeaker;
+                if (Object.prototype.hasOwnProperty.call(SPEAKER_LABELS, speaker)) onSpeakerChange(i, speaker);
+              }}>
+              {Object.entries(SPEAKER_LABELS).map(([code, label]) => <option key={code} value={code}>{ui(label)}</option>)}
+            </select> : <>
             <Badge
               variant="outline"
               className={`h-fit shrink-0 text-[10px] font-medium uppercase tracking-wide ${SPEAKER_STYLES[turn.speaker]}`}
             >
               {ui(SPEAKER_LABELS[turn.speaker])}
             </Badge>
+            </>}
             <p lang={contentLanguage} translate="no" className="text-sm leading-relaxed">{turn.text}</p>
           </div>
         ))}

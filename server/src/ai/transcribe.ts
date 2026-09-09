@@ -3,7 +3,7 @@ import { dataBoundaryRefusal } from './boundary.js';
 import { patientConsentRefusal, transcribeConsentRefusal } from './consent.js';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor, type Actor } from '../db.js';
-import { readLanguage } from './language.js';
+import { readSpokenLanguage } from './language.js';
 import { describeUpstreamFailure } from './upstreamFailure.js';
 
 /**
@@ -186,7 +186,7 @@ export function transcribeRoutes(app: Express): void {
       // the model transcribe confidently into the wrong language instead of
       // working it out from the audio, so an unrecognised code is refused
       // rather than dropped.
-      const { code: language, error: languageError } = readLanguage(form.get('language'));
+      const { code: language, mixed, error: languageError } = readSpokenLanguage(form.get('language'));
       if (languageError) {
         return void response.status(400).json({ error: languageError });
       }
@@ -219,6 +219,7 @@ export function transcribeRoutes(app: Express): void {
               // their voice. It is a smaller disclosure than the audio it rides
               // with, but it is a separate one and the record says so.
               vocabulary_chars: bias.length,
+              language_mode: mixed ? 'mixed' : language ? 'single' : 'auto',
             }),
           ]);
         });

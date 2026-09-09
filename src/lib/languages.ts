@@ -23,6 +23,9 @@ export interface LanguageOption {
   endonym?: string;
 }
 
+// An encounter mode, never a note-output language or a model language code.
+export const MIXED_LANGUAGE = 'mul';
+
 /**
  * Listed first in the picker.
  *

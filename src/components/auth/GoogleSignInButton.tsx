@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { Button } from '@/components/ui/button';
 import { Loader2 } from 'lucide-react';
 import { lovable } from '@/integrations/lovable/index';
@@ -8,6 +9,7 @@ import { useToast } from '@/hooks/use-toast';
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
 
 export function GoogleSignInButton() {
+  const ui = useUiTranslation();
   const [isLoading, setIsLoading] = useState(false);
   const { toast } = useToast();
 
@@ -81,7 +83,7 @@ export function GoogleSignInButton() {
           />
         </svg>
       )}
-      Continue with Google
+      {ui('Continue with Google')}
     </Button>
   );
 }
