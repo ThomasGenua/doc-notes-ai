@@ -41,16 +41,17 @@ const schema = z.object({
   TOTP_ENCRYPTION_KEY: z
     .string()
     .optional()
-    .refine(
-      (v) => v === undefined || Buffer.from(v, 'base64').length === 32,
-      (v) =>
-        ({
-          message:
-            `TOTP_ENCRYPTION_KEY must be base64 decoding to exactly 32 bytes ` +
-            `(got ${Buffer.from(v ?? '', 'base64').length}). ` +
-            `Generate one with: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`,
-        }),
-    ),
+    .refine((v) => v === undefined || Buffer.from(v, 'base64').length === 32, {
+      // zod 4 takes the message in an options object rather than as a second
+      // function, and it does not throw on the old shape — it ignores it. The
+      // whole point of this check was a message naming the length it got and
+      // the command to generate a right one; under zod 4 it had quietly become
+      // "Invalid input", which is the failure it exists to prevent.
+      error: (issue) =>
+        `TOTP_ENCRYPTION_KEY must be base64 decoding to exactly 32 bytes ` +
+        `(got ${Buffer.from(String(issue.input ?? ''), 'base64').length}). ` +
+        `Generate one with: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`,
+    }),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
   /**

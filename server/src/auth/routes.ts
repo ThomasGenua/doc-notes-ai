@@ -58,7 +58,11 @@ const twoFactorLoginSchema = z.object({
 const registerSchema = z.object({
   email: z.string().email().max(320),
   password: z.string().min(8).max(512),
-  userMetadata: z.record(z.unknown()).optional(),
+  // Two arguments since zod 4: the key schema, then the value schema. The
+  // one-argument form still parses at runtime — which is why nothing caught
+  // this except tsc — but it reads the lone argument as the KEY schema, so
+  // what looked like "any values" was "keys that are unknown".
+  userMetadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 export function authRoutes(app: Express): void {
