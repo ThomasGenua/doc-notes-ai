@@ -1,3 +1,4 @@
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useState, useEffect } from "react";
 import { 
   MessageSquare, 
@@ -58,6 +59,7 @@ import { Button } from "@/components/ui/button";
 import { ViewType } from "@/types/medical";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { LanguageToggle } from '@/components/LanguageToggle';
 import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode } from "@/hooks/useDemoMode";
 import { useTheme } from "next-themes";
@@ -78,6 +80,7 @@ interface SidebarProps {
 }
 
 export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: SidebarProps) {
+  const ui = useUiTranslation();
   const { user, signOut } = useAuth();
   const { isDemoMode } = useDemoMode();
   const { theme, setTheme } = useTheme();
@@ -296,18 +299,14 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
       {/* Quick Actions */}
       <div className="p-3 md:p-4 space-y-2">
         <Button variant="medical" className="w-full min-h-11 justify-start" onClick={() => { onNewChat(); setMobileOpen(false); }}>
-          <Plus className="w-4 h-4" />
-          New Consultation
-        </Button>
+          <Plus className="w-4 h-4" />{ui("New Consultation")}</Button>
         <Button variant="outline" className="w-full min-h-11 justify-start" onClick={() => { onNewNote(); setMobileOpen(false); }}>
-          <Plus className="w-4 h-4" />
-          New Note
-        </Button>
+          <Plus className="w-4 h-4" />{ui("New Note")}</Button>
       </div>
 
       {/* Main Navigation */}
       <ScrollArea className="flex-1 p-3 md:p-4">
-        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2 px-4">Main</p>
+        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2 px-4">{ui("Main")}</p>
         <ul className="space-y-1 mb-4">
           {filteredMainNavItems.map((item) => (
             <li key={item.id}>
@@ -321,7 +320,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
                 )}
               >
                 <item.icon className="w-4 h-4 flex-shrink-0" />
-                <span className="truncate">{item.label}</span>
+                <span className="truncate">{ui(item.label)}</span>
               </button>
             </li>
           ))}
@@ -329,7 +328,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
 
         <Collapsible open={toolsExpanded} onOpenChange={setToolsExpanded}>
           <CollapsibleTrigger className="flex items-center justify-between w-full px-4 py-2 text-xs font-medium text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors">
-            <span>Tools</span>
+            <span>{ui("Tools")}</span>
             {toolsExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
           </CollapsibleTrigger>
           <CollapsibleContent>
@@ -346,7 +345,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
                     )}
                   >
                     <item.icon className="w-4 h-4 flex-shrink-0" />
-                    <span className="truncate">{item.label}</span>
+                    <span className="truncate">{ui(item.label)}</span>
                   </button>
                 </li>
               ))}
@@ -363,7 +362,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
             variant="ghost" 
             size="icon" 
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-            aria-label="Toggle theme"
+            aria-label={ui("Toggle theme")}
             className="flex-shrink-0 touch-target"
           >
             {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
@@ -377,9 +376,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
               currentView === 'settings' && "bg-accent"
             )}
           >
-            <Settings className="w-4 h-4" />
-            Settings
-          </Button>
+            <Settings className="w-4 h-4" />{ui("Settings")}</Button>
           {canAccessView('security-settings') && (
             <Button
               variant="ghost"
@@ -390,14 +387,13 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
                 currentView === 'security-settings' && "bg-accent"
               )}
             >
-              <Shield className="w-4 h-4" />
-              Security
-            </Button>
+              <Shield className="w-4 h-4" />{ui("Security")}</Button>
           )}
         </div>
 
         {/* Country Selector */}
         <CountrySelector />
+        <LanguageToggle showNotice />
 
         {/* User Info */}
         <div className="flex items-center gap-3 px-2">
@@ -419,7 +415,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
             variant="ghost"
             size="icon"
             onClick={signOut}
-            aria-label="Sign out"
+            aria-label={ui("Sign out")}
             className="flex-shrink-0 touch-target"
           >
             <LogOut className="w-4 h-4" />
@@ -443,15 +439,13 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
         <div className="flex items-center gap-2">
           <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="Open menu" className="touch-target">
+              <Button variant="ghost" size="icon" aria-label={ui("Open menu")} className="touch-target">
                 <Menu className="w-5 h-5" />
               </Button>
             </SheetTrigger>
             <SheetContent side="left" className="w-[280px] p-0">
-              <SheetTitle className="sr-only">Clinic menu</SheetTitle>
-              <SheetDescription className="sr-only">
-                Dashboard, notes, patients, settings, and the rest of the clinic.
-              </SheetDescription>
+              <SheetTitle className="sr-only">{ui("Clinic menu")}</SheetTitle>
+              <SheetDescription className="sr-only">{ui("Dashboard, notes, patients, settings, and the rest of the clinic.")}</SheetDescription>
               <div className="flex flex-col h-full">
                 <SidebarContent />
               </div>

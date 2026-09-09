@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
+import { LanguageProvider } from '@/hooks/useLanguage';
+import type { ReactElement } from 'react';
+const render = (element: ReactElement) => rtlRender(element, { wrapper: LanguageProvider });
 import { afterEach, beforeEach, it, expect, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react';
 
 const { rpc, from, profile, memberships, user } = vi.hoisted(() => ({
   rpc: vi.fn(), from: vi.fn(), profile: vi.fn(), memberships: vi.fn(),
@@ -10,9 +13,11 @@ vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user }) }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc, from } }));
 vi.mock('./MicrophoneSetup', () => ({ MicrophoneSetup: () => <div>Local microphone check</div> }));
 import { OnboardingWizard } from './OnboardingWizard';
+import { uiMessage } from '@/lib/uiMessages';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
   profile.mockResolvedValue({ data: { full_name: 'Existing Clinician', country: 'CA', note_style_length: 'brief' }, error: null });
   memberships.mockResolvedValue({ data: [], error: null });
   from.mockImplementation((table: string) => {
@@ -76,4 +81,15 @@ it('does not offer to create another practice for an existing member', async () 
   render(<OnboardingWizard onComplete={vi.fn()} />);
   await screen.findByText('Your existing practice membership will be kept.');
   expect(screen.queryByLabelText('New practice name (optional)')).toBeNull();
+});
+
+it('changes interface language without reloading settings, losing input, or saving preferences', async () => {
+  render(<OnboardingWizard onComplete={vi.fn()} />);
+  fireEvent.change(await screen.findByLabelText('Clinician name'), { target: { value: 'Keep My Name' } });
+  const readsBefore = from.mock.calls.length;
+  fireEvent.change(screen.getByLabelText('Interface language'), { target: { value: 'es' } });
+  expect((screen.getByLabelText(uiMessage('es', 'Clinician name')) as HTMLInputElement).value).toBe('Keep My Name');
+  expect(screen.getByText(uiMessage('es', 'Make the scribe yours'))).toBeTruthy();
+  expect(from).toHaveBeenCalledTimes(readsBefore);
+  expect(rpc).not.toHaveBeenCalled();
 });

@@ -1,8 +1,13 @@
 // @vitest-environment jsdom
+import { LanguageProvider } from '@/hooks/useLanguage';
+import type { ReactElement } from 'react';
+const render = (element: ReactElement) => rtlRender(element, { wrapper: LanguageProvider });
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render as rtlRender, screen } from '@testing-library/react';
 import PracticeEncounter from './PracticeEncounter';
 import { PRACTICE_KEY } from '@/lib/practiceEncounter';
+import { UI_LANGUAGES } from '@/lib/uiLanguage';
+import { uiMessage } from '@/lib/uiMessages';
 
 beforeEach(() => { sessionStorage.clear(); localStorage.clear(); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -29,7 +34,7 @@ it('completes a simulated encounter without fetch, sockets, clipboard, or clinic
   fireEvent.click(button('Simulate signing — practice only'));
   fireEvent.click(button('Preview practice export'));
   fireEvent.click(button('Simulate copy/export'));
-  expect(screen.getByText('Still not confirmed in the EMR.')).toBeTruthy();
+  expect(screen.getByText('Export simulated. Still not confirmed in the EMR.')).toBeTruthy();
   fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.click(button('Simulate EMR filing confirmation'));
   expect(screen.getByText('Practice complete')).toBeTruthy();
@@ -47,4 +52,25 @@ it('continues with an honest warning when session storage is unavailable', () =>
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
   render(<PracticeEncounter />);
   expect(screen.getByRole('alert').textContent).toContain('cannot remember practice progress');
+});
+
+it.each(UI_LANGUAGES)('completes the translated practice flow in $code without translating its source', ({ code }) => {
+  localStorage.setItem('gptdoc-lang', code);
+  const fetch = vi.fn();
+  const socket = vi.fn();
+  vi.stubGlobal('fetch', fetch); vi.stubGlobal('WebSocket', socket);
+  render(<PracticeEncounter />);
+  const click = (source: string) => fireEvent.click(screen.getByRole('button', { name: uiMessage(code, source) }));
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(uiMessage(code, 'Confirm the fictional patient'));
+  screen.getAllByRole('checkbox').forEach(box => fireEvent.click(box));
+  click('Load sample transcript and draft');
+  expect(screen.getByText('About three weeks. Never at rest, only when I push myself.').getAttribute('lang')).toBe('en');
+  click('Review correction diff'); click('Accept practice correction');
+  click('Continue to signing review');
+  fireEvent.click(screen.getByRole('checkbox'));
+  click('Simulate signing — practice only'); click('Preview practice export'); click('Simulate copy/export');
+  fireEvent.click(screen.getByRole('checkbox'));
+  click('Simulate EMR filing confirmation');
+  expect(screen.getByText(uiMessage(code, 'Practice complete'))).toBeTruthy();
+  expect(fetch).not.toHaveBeenCalled(); expect(socket).not.toHaveBeenCalled();
 });

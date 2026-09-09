@@ -1,3 +1,4 @@
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { Info } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { SPEAKER_LABELS } from "@/lib/scribe";
@@ -11,6 +12,7 @@ interface TranscriptTurnsProps {
    */
   showDisclaimer?: boolean;
   className?: string;
+  contentLanguage?: string;
 }
 
 const SPEAKER_STYLES: Record<TranscriptSpeaker, string> = {
@@ -28,7 +30,8 @@ const SPEAKER_STYLES: Record<TranscriptSpeaker, string> = {
  * them without that caveat would invite a clinician to rely on "the patient
  * said X" in a way the data does not support.
  */
-export function TranscriptTurns({ turns, showDisclaimer = true, className }: TranscriptTurnsProps) {
+export function TranscriptTurns({ turns, showDisclaimer = true, className, contentLanguage }: TranscriptTurnsProps) {
+  const ui = useUiTranslation();
   if (turns.length === 0) return null;
 
   return (
@@ -36,10 +39,7 @@ export function TranscriptTurns({ turns, showDisclaimer = true, className }: Tra
       {showDisclaimer && (
         <div className="flex items-start gap-2 mb-3 text-xs text-muted-foreground">
           <Info className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
-          <span>
-            Speakers are inferred from the wording, not from the audio. Check attribution before
-            relying on it.
-          </span>
+          <span>{ui("Speakers are inferred from the wording, not from the audio. Check attribution before relying on it.")}</span>
         </div>
       )}
       <div className="space-y-2">
@@ -49,9 +49,9 @@ export function TranscriptTurns({ turns, showDisclaimer = true, className }: Tra
               variant="outline"
               className={`h-fit shrink-0 text-[10px] font-medium uppercase tracking-wide ${SPEAKER_STYLES[turn.speaker]}`}
             >
-              {SPEAKER_LABELS[turn.speaker]}
+              {ui(SPEAKER_LABELS[turn.speaker])}
             </Badge>
-            <p className="text-sm leading-relaxed">{turn.text}</p>
+            <p lang={contentLanguage} translate="no" className="text-sm leading-relaxed">{turn.text}</p>
           </div>
         ))}
       </div>

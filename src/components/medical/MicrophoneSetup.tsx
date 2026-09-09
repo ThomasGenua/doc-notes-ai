@@ -1,3 +1,4 @@
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, Mic, Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -50,6 +51,7 @@ export function MicrophoneSetup({
   canChange,
   lockedReason,
 }: MicrophoneSetupProps) {
+  const ui = useUiTranslation();
   const [devices, setDevices] = useState<AudioInput[]>([]);
   const [missingRemembered, setMissingRemembered] = useState(false);
   const test = useMicrophoneTest(deviceId);
@@ -109,9 +111,7 @@ export function MicrophoneSetup({
 
   return (
     <div className="space-y-2">
-      <Label htmlFor="scribe-microphone" className="text-sm font-medium">
-        Microphone
-      </Label>
+      <Label htmlFor="scribe-microphone" className="text-sm font-medium">{ui("Microphone")}</Label>
 
       <div className="flex flex-wrap items-center gap-2">
         <Select
@@ -123,7 +123,7 @@ export function MicrophoneSetup({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={SYSTEM_DEFAULT}>System default microphone</SelectItem>
+            <SelectItem value={SYSTEM_DEFAULT}>{ui("System default microphone")}</SelectItem>
             {devices
               .filter((d) => d.deviceId && d.deviceId !== 'default')
               .map((device, index) => (
@@ -142,9 +142,9 @@ export function MicrophoneSetup({
           className="gap-2"
         >
           {test.testing ? (
-            <><Square className="w-4 h-4" /> Stop test</>
+            <><Square className="w-4 h-4" />{ui("Stop test")}</>
           ) : (
-            <><Mic className="w-4 h-4" /> Test microphone</>
+            <><Mic className="w-4 h-4" />{ui("Test microphone")}</>
           )}
         </Button>
       </div>
@@ -154,17 +154,11 @@ export function MicrophoneSetup({
       )}
 
       {missingRemembered && (
-        <p className="text-xs text-warning">
-          The microphone saved for this workstation is no longer connected. The system
-          default is selected instead — check it before recording.
-        </p>
+        <p className="text-xs text-warning">{ui("The microphone saved for this workstation is no longer connected. The system default is selected instead — check it before recording.")}</p>
       )}
 
       {devices.length === 0 && (
-        <p className="text-xs text-muted-foreground">
-          No microphones are listed yet. Connect one, or run the test once to let the
-          browser name the devices it has.
-        </p>
+        <p className="text-xs text-muted-foreground">{ui("No microphones are listed yet. Connect one, or run the test once to let the browser name the devices it has.")}</p>
       )}
 
       {test.testing && (
@@ -172,7 +166,7 @@ export function MicrophoneSetup({
           <div
             className="h-2 w-full rounded bg-muted overflow-hidden"
             role="meter"
-            aria-label="Microphone input level"
+            aria-label={ui("Microphone input level")}
             aria-valuenow={meter}
             aria-valuemin={0}
             aria-valuemax={100}
@@ -183,18 +177,15 @@ export function MicrophoneSetup({
             />
           </div>
           <p className="text-xs text-muted-foreground">
-            {test.noInputDetected
+            {ui(test.noInputDetected
               ? 'No sound is reaching this microphone. Check it is not muted, and that the right one is selected.'
-              : 'Speak normally — the bar should move.'}
+              : 'Speak normally — the bar should move.')}
           </p>
           {/* A level meter proves samples are arriving and are not silence. It
               says nothing about whether the transcript will be any good, which
               depends on the room, the accent and the vocabulary. Claiming more
               than it shows is how a clinician ends up trusting a bad setup. */}
-          <p className="text-xs text-muted-foreground">
-            This checks that audio reaches the browser. It is not a check of
-            transcription accuracy.
-          </p>
+          <p className="text-xs text-muted-foreground">{ui("This checks that audio reaches the browser. It is not a check of transcription accuracy.")}</p>
         </div>
       )}
 
