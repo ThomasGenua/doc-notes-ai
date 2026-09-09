@@ -3,7 +3,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { DEFAULT_NOTE_STYLE, type NoteStyle } from '@/lib/noteStyle';
 import { SOAP_SECTIONS } from '@/lib/noteTemplate';
-import { STYLE_PREVIEW_TRANSCRIPT } from '@/lib/noteStyleFixture';
 
 const invoke = vi.fn();
 vi.mock('@/integrations/supabase/client', () => ({
@@ -43,10 +42,17 @@ function choose(id: string) {
 }
 
 describe('the preview', () => {
-  it('never names a patient and always uses the same invented encounter', async () => {
-    // The whole reason a preview is safe to run at all: no chart is involved,
-    // nothing is written, and the transcript is fixed so the difference on
-    // screen is the setting rather than the consultation.
+  it('sends no encounter content at all', async () => {
+    // The whole reason a preview is safe to run at all. It used to be
+    // `voice-to-note` with the patient omitted, and it carried the transcript
+    // up from here — so "no patient is involved" was a claim this component
+    // made about itself, on the one request shape that skipped the recorded
+    // consent check.
+    //
+    // Now it is a function of its own and the transcript is the server's. The
+    // assertion is about absence rather than about the right value being sent,
+    // because there is no longer a right value to send: any transcript in this
+    // body would be encounter content going out under a consent exemption.
     renderPanel();
     await openPanel();
 
@@ -54,10 +60,12 @@ describe('the preview', () => {
     await waitFor(() => expect(invoke).toHaveBeenCalled());
 
     const [name, options] = invoke.mock.calls[0] as [string, { body: Record<string, unknown> }];
-    expect(name).toBe('voice-to-note');
-    expect(options.body.transcript).toBe(STYLE_PREVIEW_TRANSCRIPT);
+    expect(name).toBe('note-style-preview');
+    expect(options.body.transcript).toBeUndefined();
     expect(options.body.patientId).toBeUndefined();
     expect(options.body.patientContext).toBeUndefined();
+    // No consent flag either: there is no patient to have consented.
+    expect(options.body.aiConsent).toBeUndefined();
   });
 
   it('generates both sides so the clinician sees the change, not just the result', async () => {

@@ -130,19 +130,32 @@ describe('clinical function boundary', { skip: !HAS_DB }, () => {
 
   it('refuses a scribe function without encounter consent, and nothing reaches the gateway', async () => {
     received = [];
-    const refused = await call('voice-to-note', { transcript: 'patient is well', patientId: null });
+    const refused = await call('voice-to-note', { transcript: 'patient is well' });
     assert.equal(refused.status, 403);
     assert.match(((await refused.json()) as { error?: string }).error ?? '', /aiConsent/);
     assert.equal(received.length, 0);
 
+    // Supplying the flag gets past the flag, and no further. This second half
+    // used to assert a 200 with the gateway reached, on a body naming no
+    // patient — which was the hole, written down as an expectation: a
+    // transcript went out under a boolean the client set about itself, with
+    // the recorded-consent check skipped and the disclosure filed against
+    // nobody.
+    //
+    // Naming a patient and checking their grant needs a chart, and this suite
+    // deliberately has none — it is about the clinical boundary. The whole
+    // allowed path is exercised in request-body-gates.test.ts, which does.
     received = [];
-    const allowed = await call('voice-to-note', {
+    const stillRefused = await call('voice-to-note', {
       transcript: 'patient is well',
-      patientId: null,
       aiConsent: true,
     });
-    assert.equal(allowed.status, 200);
-    assert.equal(received.length, 1);
+    assert.equal(stillRefused.status, 403);
+    assert.match(
+      ((await stillRefused.json()) as { error?: string }).error ?? '',
+      /identify the patient/,
+    );
+    assert.equal(received.length, 0, 'the transcript reached the gateway anyway');
   });
 
   it('documentation functions still work — the boundary is a line, not a wall', async () => {

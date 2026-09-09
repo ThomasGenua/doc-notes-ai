@@ -52,7 +52,29 @@ export function aiRoutes(app: Express): void {
       }
 
       if (spec.requiresEncounterConsent) {
-        const patientMissing = await patientConsentRefusal(request.actor, spec.patientIdFrom(body));
+        const patientId = spec.patientIdFrom(body);
+
+        // Naming the patient is not optional here. The consent check used to
+        // apply only "when a patient is named", so a caller could decline to
+        // name one and skip it — on functions whose entire purpose is to send
+        // an encounter, which always has a patient. What was left was
+        // `aiConsent: true`, a boolean the client sets about itself, and the
+        // disclosure was then filed against nobody, so nothing downstream
+        // could find it either. Every /ai function is reachable with a session
+        // token and a curl.
+        //
+        // The one real no-patient case, previewing a note style on an invented
+        // transcript, is its own function with the transcript held server-side
+        // — so it cannot carry an encounter, rather than promising not to.
+        if (!patientId) {
+          return void response.status(403).json({
+            error:
+              'This call sends encounter content to an AI processor and must identify ' +
+              'the patient it belongs to, so their recorded consent can be checked.',
+          });
+        }
+
+        const patientMissing = await patientConsentRefusal(request.actor, patientId);
         if (patientMissing) {
           return void response.status(403).json({ error: patientMissing });
         }
@@ -84,6 +106,11 @@ export function aiRoutes(app: Express): void {
         return void response.status(400).json({ error: 'Nothing to send' });
       }
 
+      const history = readHistory(body, Boolean(spec.acceptsHistory));
+      if (typeof history === 'string') {
+        return void response.status(400).json({ error: history });
+      }
+
       try {
         await withActor(request.actor, async (tx) => {
           await tx.query(
@@ -94,7 +121,13 @@ export function aiRoutes(app: Express): void {
               `ai:${name}`,
               JSON.stringify({
                 provider: `${spec.model} via ${new URL(GATEWAY).host}`,
-                prompt_chars: contentLength(userMessage),
+                // Every character that leaves, not just the ones this
+                // function composed. History used to be spread into the
+                // request without ever being counted, so the audit understated
+                // a chat disclosure by the whole conversation behind it.
+                prompt_chars:
+                  contentLength(userMessage) +
+                  history.reduce((sum, m) => sum + m.content.length, 0),
               }),
             ],
           );
@@ -116,7 +149,7 @@ export function aiRoutes(app: Express): void {
           model: spec.model,
           messages: [
             { role: 'system', content: spec.systemPrompt },
-            ...(Array.isArray(body.messages) ? body.messages : []),
+            ...history,
             { role: 'user', content: userMessage },
           ],
           ...(spec.stream ? { stream: true } : {}),
@@ -201,6 +234,66 @@ export function aiRoutes(app: Express): void {
 
 function stripFence(content: string): string {
   return content.replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '').trim();
+}
+
+interface HistoryTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+/**
+ * The prior turns of a conversation, or the reason this request may not have
+ * any. Returns a string to refuse, an array to proceed.
+ *
+ * `body.messages` was spread into the gateway request for every function, with
+ * no spec involved and no shape checked. Three things followed:
+ *
+ *   The content skipped every gate. `validate`, the "nothing to send" check
+ *   and `buildUserMessage` all operate on the fields a spec knows about;
+ *   anything in `messages` went around them.
+ *
+ *   The disclosure audit understated what was sent, because `prompt_chars`
+ *   counted only the composed message. On a system whose audit log is the
+ *   record of what left the country, that is the log being wrong, not merely
+ *   incomplete.
+ *
+ *   Any role could be supplied, including a second `system` turn placed after
+ *   the real one — on functions whose entire safety story is a fixed
+ *   instruction ("never invent findings", "documentation only").
+ *
+ * A function that does not hold conversations is refused rather than quietly
+ * stripped. Only `medical-chat` has history to carry, so anything else sending
+ * it is a client doing something it does not understand, and dropping the
+ * field silently would hide that from whoever wrote it.
+ */
+function readHistory(
+  body: Record<string, unknown>,
+  acceptsHistory: boolean,
+): HistoryTurn[] | string {
+  if (body.messages === undefined || body.messages === null) return [];
+
+  if (!acceptsHistory) {
+    return 'This function does not take a conversation. Remove `messages`.';
+  }
+  if (!Array.isArray(body.messages)) {
+    return '`messages` must be an array of prior turns.';
+  }
+
+  const turns: HistoryTurn[] = [];
+  for (const raw of body.messages) {
+    const turn = raw as { role?: unknown; content?: unknown };
+    // 'system' is deliberately not accepted. The system prompt belongs to the
+    // spec, and a caller-supplied one placed after it is an instruction to
+    // ignore the first.
+    if (turn?.role !== 'user' && turn?.role !== 'assistant') {
+      return 'Each entry in `messages` needs a role of "user" or "assistant".';
+    }
+    if (typeof turn.content !== 'string') {
+      return 'Each entry in `messages` needs string content.';
+    }
+    turns.push({ role: turn.role, content: turn.content });
+  }
+  return turns;
 }
 
 function isEmptyContent(content: MessageContent): boolean {

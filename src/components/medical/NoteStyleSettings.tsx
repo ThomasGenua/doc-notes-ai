@@ -25,7 +25,7 @@ import {
   type NoteOrganization,
   type NoteStyle,
 } from "@/lib/noteStyle";
-import { STYLE_PREVIEW_CAPTION, STYLE_PREVIEW_TRANSCRIPT } from "@/lib/noteStyleFixture";
+import { STYLE_PREVIEW_CAPTION } from "@/lib/noteStyleFixture";
 import type { TemplateSection } from "@/lib/noteTemplate";
 
 /**
@@ -139,17 +139,16 @@ export function NoteStyleSettings({
     forStyle: NoteStyle,
     forSections: readonly TemplateSection[],
   ): Promise<string> => {
-    const { data, error } = await supabase.functions.invoke("voice-to-note", {
+    // A function of its own, not `voice-to-note` with the patient left out.
+    // That shape is what skipped the recorded-consent check, and the server
+    // now refuses it. The transcript is the server's; there is no field here
+    // one could arrive in, which is what makes the exemption safe rather than
+    // asserted. No `aiConsent` either — nothing about a patient is being sent.
+    const { data, error } = await supabase.functions.invoke("note-style-preview", {
       body: {
-        transcript: STYLE_PREVIEW_TRANSCRIPT,
         sections: forSections.map((s) => ({ heading: s.heading, instruction: s.instruction })),
         noteLanguage,
         ...noteStyleRequestFields(forStyle),
-        // No patient is named and none is involved: the transcript is invented
-        // and the result is not written anywhere. The flag is what it says —
-        // this send was asked for deliberately — and the disclosure is still
-        // recorded, against a null patient.
-        aiConsent: true,
       },
     });
     if (error) throw error;
