@@ -148,3 +148,74 @@ describe('encounter consent covers every function that sends a transcript', () =
     }
   });
 });
+
+describe('prior-auth-letter prompt', () => {
+  const spec = AI_FUNCTIONS['prior-auth-letter']!;
+
+  it('is documentation, not decision support', () => {
+    // The bug this function exists to fix: it used to reuse medical-chat,
+    // which is clinical:true and streams. A prior-auth letter restates a
+    // decision the clinician already made in the fields on the form — the
+    // same category as after-visit-summary, not decision support.
+    assert.equal(spec.clinical, undefined);
+    assert.equal(spec.stream, undefined);
+  });
+
+  it('never reads a transcript, so it needs no consent gate', () => {
+    assert.equal(spec.requiresEncounterConsent, undefined);
+  });
+
+  it('refuses to draft with no medication named', () => {
+    assert.match(
+      spec.validate!({ diagnosisDescription: 'Type 2 diabetes' }) ?? '',
+      /medication/i,
+    );
+  });
+
+  it('refuses to draft with no diagnosis at all', () => {
+    assert.match(spec.validate!({ medicationName: 'Ozempic' }) ?? '', /diagnosis/i);
+  });
+
+  it('accepts a diagnosis code alone, without a description', () => {
+    assert.equal(spec.validate!({ medicationName: 'Ozempic', diagnosisCode: 'E11.9' }), null);
+  });
+
+  it('assembles the fields a clinician actually filled in', () => {
+    const prompt = String(
+      spec.buildUserMessage({
+        patientName: 'J. Doe',
+        medicationName: 'Ozempic',
+        diagnosisCode: 'E11.9',
+        diagnosisDescription: 'Type 2 diabetes mellitus',
+        insuranceName: 'Blue Cross',
+        policyNumber: 'ABC123',
+        justification: 'Failed metformin and lifestyle modification over 6 months.',
+      }),
+    );
+    assert.match(prompt, /J\. Doe/);
+    assert.match(prompt, /Ozempic/);
+    assert.match(prompt, /E11\.9/);
+    assert.match(prompt, /Type 2 diabetes mellitus/);
+    assert.match(prompt, /Blue Cross/);
+    assert.match(prompt, /ABC123/);
+    assert.match(prompt, /Failed metformin/);
+  });
+
+  it('says so rather than inventing a justification when none was given yet', () => {
+    // The prompt itself must not quietly hand the model nothing and let it
+    // fill the gap — that is exactly how a fabricated medical-necessity
+    // claim would enter a real submission.
+    const prompt = String(
+      spec.buildUserMessage({ medicationName: 'Ozempic', diagnosisCode: 'E11.9' }),
+    );
+    assert.match(prompt, /note that justification should be added/i);
+  });
+
+  it('attributes the disclosure to a patient only when the form names one', () => {
+    // patientName is free text on this form, not a chart reference — there
+    // is no patient_id column on prior_authorizations — so this is
+    // best-effort attribution, the same as after-visit-summary's own.
+    assert.equal(spec.patientIdFrom({ patientId: 'pat-1' }), 'pat-1');
+    assert.equal(spec.patientIdFrom({}), null);
+  });
+});

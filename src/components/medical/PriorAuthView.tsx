@@ -69,32 +69,36 @@ export function PriorAuthView() {
   const generateAILetter = async () => {
     setGenerating(true);
 
-    const prompt = `Generate a prior authorization letter for the following:
-Patient: ${newAuth.patientName}
-Medication: ${newAuth.medicationName}
-Diagnosis: ${newAuth.diagnosisDescription} (ICD-10: ${newAuth.diagnosisCode})
-Insurance: ${newAuth.insuranceName}
-Policy: ${newAuth.policyNumber}
-
-Clinical Justification: ${newAuth.justification}
-
-Generate a professional prior authorization letter that includes medical necessity justification.`;
-
     try {
-      const { data, error } = await supabase.functions.invoke('medical-chat', {
-        body: { 
-          messages: [{ role: 'user', content: prompt }],
-          systemPrompt: 'You are a medical professional writing prior authorization letters. Be concise, professional, and focus on medical necessity.'
-        }
+      // A dedicated, non-streaming function — not 'medical-chat', which
+      // expects a single `message` string and streams its answer as
+      // server-sent events rather than the JSON `{ content }` this reads.
+      // Drafting a letter from fields already filled in on this form is
+      // documentation, not decision support, so it carries none of
+      // medical-chat's clinical gate either.
+      const { data, error } = await supabase.functions.invoke('prior-auth-letter', {
+        body: {
+          patientName: newAuth.patientName,
+          medicationName: newAuth.medicationName,
+          diagnosisCode: newAuth.diagnosisCode,
+          diagnosisDescription: newAuth.diagnosisDescription,
+          insuranceName: newAuth.insuranceName,
+          policyNumber: newAuth.policyNumber,
+          justification: newAuth.justification,
+        },
       });
 
       if (error) throw error;
+      if (!data?.content) throw new Error('AI returned nothing to use');
 
-      const letter = data?.response || data?.message || 'Failed to generate letter';
-      setNewAuth({ ...newAuth, justification: letter });
+      setNewAuth({ ...newAuth, justification: data.content });
       toast({ title: 'Letter Generated', description: 'AI-generated prior auth letter is ready.' });
     } catch (error) {
-      toast({ title: 'Error', description: 'Failed to generate letter.', variant: 'destructive' });
+      toast({
+        title: 'Error',
+        description: error instanceof Error ? error.message : 'Failed to generate letter.',
+        variant: 'destructive',
+      });
     }
 
     setGenerating(false);

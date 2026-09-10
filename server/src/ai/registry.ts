@@ -406,6 +406,54 @@ Return ONLY a JSON object: { "answer": "markdown with inline [1][2] citations", 
     patientIdFrom: (b) => b.patientId ?? null,
   },
 
+  /**
+   * Drafts a prior-authorization letter from the structured fields a
+   * clinician fills in on the request form — never a transcript, never a
+   * chart. It used to reuse 'medical-chat': a streaming, clinical-gated chat
+   * function that expects a single `message` string. The caller sent
+   * `messages: [...]` instead, so `buildUserMessage` read an absent
+   * `body.message`, produced an empty string, and every call landed on the
+   * "Nothing to send" 400 before the gateway was ever reached — silently,
+   * because the UI's own catch block shows one generic toast regardless of
+   * why. Even a caller sending the right field would have received an SSE
+   * stream where the code expected a JSON `{ response }` or `{ message }`.
+   *
+   * Not `clinical: true`. A prior-auth letter restates a decision the
+   * clinician already made — the medication, the diagnosis, the
+   * justification are typed in before this is ever called — the same
+   * category as after-visit-summary just above, which also drafts a document
+   * from clinician-supplied text rather than recommending anything.
+   *
+   * `patientName` is a free-text field on this form, not a chart reference —
+   * prior_authorizations has no patient_id column — so there is no consent
+   * grant to look up and none is required, the same reasoning
+   * after-visit-summary applies to its own `patientName`.
+   */
+  'prior-auth-letter': {
+    model: FLASH,
+    systemPrompt: `You draft prior-authorization letters for physicians to submit to insurers. Write a professional, concise letter establishing medical necessity from the details given. Do not invent a diagnosis, medication, dose, or clinical detail beyond what is provided — restate and organize it. If the justification given is thin, say so plainly in the letter rather than inventing supporting detail.`,
+    validate: (b) => {
+      if (!String(b.medicationName ?? '').trim()) return 'A medication name is needed to draft the letter.';
+      if (!String(b.diagnosisDescription ?? '').trim() && !String(b.diagnosisCode ?? '').trim()) {
+        return 'A diagnosis is needed to draft the letter.';
+      }
+      return null;
+    },
+    buildUserMessage: (b) =>
+      `Patient: ${b.patientName || 'Unknown'}
+` +
+      `Medication requested: ${b.medicationName || 'Not specified'}
+` +
+      `Diagnosis: ${b.diagnosisDescription || 'Not specified'}${b.diagnosisCode ? ` (ICD-10: ${b.diagnosisCode})` : ''}
+` +
+      `Insurance: ${b.insuranceName || 'Not specified'}${b.policyNumber ? `, policy ${b.policyNumber}` : ''}
+
+` +
+      `Clinical justification provided by the physician:
+${b.justification || 'None provided yet — draft around the above and note that justification should be added.'}`,
+    patientIdFrom: (b) => b.patientId ?? null,
+  },
+
   'regenerate-soap-from-transcript': {
     requiresEncounterConsent: true,
     model: FLASH,
