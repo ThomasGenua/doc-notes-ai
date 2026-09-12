@@ -35,7 +35,7 @@ describe('rate limit responses', () => {
     // Placeholders only. Nothing here connects to anything: the rate limiter
     // never touches the pool, and pg does not dial on construction.
     process.env.JWT_SIGNING_KEY ??= 'middleware-test-signing-key-long-enough-to-pass';
-    process.env.TOTP_ENCRYPTION_KEY ??= 'middleware-test-totp-key-not-used-by-these-tests';
+    process.env.TOTP_ENCRYPTION_KEY ??= Buffer.from('a'.repeat(32)).toString('base64');
     process.env.DATABASE_URL ??= 'postgres://unused:unused@127.0.0.1:1/unused';
     ({ limiter } = await import('./middleware.js'));
 
@@ -50,7 +50,7 @@ describe('rate limit responses', () => {
   });
 
   after(async () => {
-    await new Promise<void>((r) => api?.close(() => r()));
+    if (api) await new Promise<void>((r) => api.close(() => r()));
   });
 
   it('allows requests up to the limit, then refuses with 429', async () => {

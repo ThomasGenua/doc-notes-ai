@@ -29,7 +29,7 @@ afterEach(() => {
 
 describe('checkSymptoms', () => {
   it('posts with no Authorization header', async () => {
-    const fetchMock = vi.fn(async () => okJson(sampleResult()));
+    const fetchMock = vi.fn<typeof fetch>(async () => okJson(sampleResult()));
     vi.stubGlobal('fetch', fetchMock);
 
     await checkSymptoms({ symptoms: 'sore throat', language: 'en' });
@@ -59,7 +59,7 @@ describe('checkSymptoms', () => {
 
 describe('searchDoctors', () => {
   it('gets with no Authorization header and encodes filters as query params', async () => {
-    const fetchMock = vi.fn(async () => okJson({ doctors: [] }));
+    const fetchMock = vi.fn<typeof fetch>(async () => okJson({ doctors: [] }));
     vi.stubGlobal('fetch', fetchMock);
 
     await searchDoctors({ city: 'Ottawa', specialty: 'Dermatology', acceptingOnly: true });
@@ -94,7 +94,7 @@ describe('directory listing management', () => {
   };
 
   it('fetchOwnListing sends the bearer token — this one is authenticated', async () => {
-    const fetchMock = vi.fn(async () => okJson(sample));
+    const fetchMock = vi.fn<typeof fetch>(async () => okJson(sample));
     vi.stubGlobal('fetch', fetchMock);
 
     await fetchOwnListing('a-token');
@@ -104,7 +104,7 @@ describe('directory listing management', () => {
   });
 
   it('saveOwnListing sends the camelCase shape the server route expects', async () => {
-    const fetchMock = vi.fn(async () => okJson(sample));
+    const fetchMock = vi.fn<typeof fetch>(async () => okJson(sample));
     vi.stubGlobal('fetch', fetchMock);
 
     await saveOwnListing('a-token', sample);

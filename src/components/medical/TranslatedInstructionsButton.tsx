@@ -3,14 +3,14 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { supabase } from '@/integrations/supabase/client';
+import { apiPost } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useDemoMode, DEMO_USER } from '@/hooks/useDemoMode';
 import { useToast } from '@/hooks/use-toast';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { LANGUAGES, languageLabel } from '@/lib/languages';
 import { ScribeConsent } from './ScribeConsent';
-import { instructionVersion, canReviewInstructions, instructionNumbersDiffer, extractInstructionTranslation, isInstructionRow,
+import { instructionVersion, canReviewInstructions, instructionNumbersDiffer, isInstructionRow,
   printBilingualInstructions, type InstructionRow } from '@/lib/bilingualInstructions';
 
 interface Props { noteId?: string | null; patientId: string; patientName: string; defaultText?: string }
@@ -37,36 +37,41 @@ function Instructions({ noteId, patientId, patientName, defaultText }: Props) {
   const [reviewed, setReviewed] = useState<Record<string, string>>({});
   const mounted = useRef(true);
   const busyRef = useRef(false);
+  // A key is reused after an ambiguous response, but never for edited content.
+  const submission = useRef<{ signature: string; key: string } | null>(null);
   const loads = useRef(0);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
-  const fetchRows = useCallback(async () => {
+  const fetchRows = useCallback(async (silent = false) => {
+    if (isDemoMode) { setRows([]); setLoading(false); return; }
     if (!effectiveUser || !patientId) return;
     const request = ++loads.current;
-    setLoading(true);
-    let query = supabase.from('patient_instructions')
-      .select('id,title,source_text,language,translated_text,status,error,released_to_patient,updated_at')
-      .eq('patient_id', patientId).order('created_at', { ascending: false });
-    if (noteId) query = query.eq('note_id', noteId);
-    const { data, error } = await query;
+    if (!silent) setLoading(true);
+    const { data, error } = await apiPost<InstructionRow[]>('/instructions/list', { patientId, noteId });
     if (!mounted.current || request !== loads.current) return;
     if (error) toast({ title: ui('Could not load instructions'), description: error.message, variant: 'destructive' });
     const validRows = Array.isArray(data) ? data.filter(isInstructionRow) : [];
-    setRows(error ? [] : validRows);
-    setReviewed({});
+    // Keep a queued job visible through transient list failures so polling can
+    // recover. A different row finishing must not erase review of unchanged text.
+    if (!error) {
+      setRows(validRows);
+      setReviewed(previous => Object.fromEntries(validRows.filter(row => previous[row.id] === instructionVersion(row)).map(row => [row.id, previous[row.id]])));
+    }
     setLoading(false);
-  }, [effectiveUser, patientId, noteId, toast, ui]);
+  }, [effectiveUser, isDemoMode, patientId, noteId, toast, ui]);
 
   useEffect(() => { if (open) void fetchRows(); }, [open, fetchRows]);
 
-  // Checked, version-bound writes. A changed/deleted row is not success.
-  const updateRow = async (row: InstructionRow, values: Record<string, unknown>) => {
-    const { data, error } = await supabase.from('patient_instructions').update(values)
-      .eq('id', row.id).eq('patient_id', patientId).eq('updated_at', row.updated_at)
-      .select('id').maybeSingle();
+  const mutate = async (operation: string, row: InstructionRow, extra: Record<string, unknown> = {}) => {
+    const { error } = await apiPost('/instructions/' + operation, { id: row.id, contentHash: row.content_hash, ...extra });
     if (error) throw new Error(error.message);
-    if (!data) throw new Error(ui('Instructions changed. Reload and review the current version.'));
   };
+
+  useEffect(() => {
+    if (!open || !rows.some(row => row.job_status === 'queued' || row.job_status === 'running')) return;
+    const timer = setInterval(() => { if (!busyRef.current) void fetchRows(true); }, 3000);
+    return () => clearInterval(timer);
+  }, [open, rows, fetchRows]);
 
   const action = async (id: string, work: () => Promise<void>) => {
     if (busyRef.current) return;
@@ -84,47 +89,39 @@ function Instructions({ noteId, patientId, patientName, defaultText }: Props) {
     if (!effectiveUser || !consented || isDemoMode || (!existing && !sourceText.trim())) return;
     if (existing?.released_to_patient) return;
     void action(existing?.id ?? 'new', async () => {
-      let row = existing;
-      if (!row) {
-        const { data, error } = await supabase.from('patient_instructions').insert({
-          physician_id: effectiveUser.id, patient_id: patientId, note_id: noteId ?? null,
-          title: 'Instructions — ' + patientName, source_text: sourceText.trim(), language,
-          status: 'pending_translation',
-        }).select('id,title,source_text,language,translated_text,status,error,released_to_patient,updated_at').single();
-        if (error || !isInstructionRow(data)) throw new Error(error?.message ?? ui('Could not save instructions'));
-        row = data;
-        if (mounted.current) setSourceText(''); // source now exists in a retryable row
-      }
-      const result = await supabase.functions.invoke('translate-patient-instructions', {
-        body: { patientId, sourceText: row.source_text, targetLanguage: row.language, aiConsent: true },
+      if (existing) return mutate('retry', existing, { aiConsent: true });
+      const signature = JSON.stringify([patientId, noteId, sourceText.trim(), language]);
+      if (submission.current?.signature !== signature) submission.current = { signature, key: crypto.randomUUID() };
+      const { error } = await apiPost('/instructions/enqueue', {
+        patientId, noteId, sourceText: sourceText.trim(), targetLanguage: language,
+        aiConsent: true, idempotencyKey: submission.current.key,
       });
-      const translated = extractInstructionTranslation(result.data);
-      if (result.error || !translated) {
-        await updateRow(row, { status: 'translation_failed', error: ui('Translation failed. The original instructions are saved; retry this row.') });
-        throw new Error(result.error?.message ?? ui('No translation was returned.'));
-      }
-      await updateRow(row, { translated_text: translated, status: 'translated', error: null, released_to_patient: false, released_at: null });
+      if (error) throw new Error(error.message);
+      if (mounted.current) { setSourceText(''); submission.current = null; }
     });
   };
 
-  const release = (row: InstructionRow, value: boolean) => {
-    if (value && (!canReviewInstructions(row) || reviewed[row.id] !== instructionVersion(row))) return;
-    void action(row.id, () => updateRow(row, {
-      released_to_patient: value, released_at: value ? new Date().toISOString() : null,
-      status: value ? 'released' : 'translated',
-    }));
+  const requireReview = async (row: InstructionRow) => {
+    if (!canReviewInstructions(row) || reviewed[row.id] !== instructionVersion(row)) throw new Error(ui('Review this version before printing'));
+    await mutate('review', row, { attested: true });
   };
-
+  const release = (row: InstructionRow, value: boolean) => {
+    void action(row.id, async () => {
+      if (value) await requireReview(row);
+      await mutate(value ? 'release' : 'unrelease', row);
+    });
+  };
   const print = (row: InstructionRow) => {
-    try {
+    void action(row.id, async () => {
+      await requireReview(row);
+      await mutate('print', row); // rechecks current server version immediately before opening print
+      if (!mounted.current) return;
       printBilingualInstructions(row, patientName, {
         title: ui('Bilingual patient instructions'), original: ui('Original instructions'),
         translated: languageLabel(row.language), review: ui('Reviewed by the clinician before printing.'),
         teachBack: ui('Ask the patient to explain the plan in their own words and clarify questions.'),
       }, reviewed[row.id]);
-    } catch (error) {
-      toast({ title: ui('Could not print'), description: error instanceof Error ? error.message : undefined, variant: 'destructive' });
-    }
+    });
   };
 
   return <>
@@ -136,18 +133,22 @@ function Instructions({ noteId, patientId, patientName, defaultText }: Props) {
           <DialogDescription>{ui('Compare the original and translation before printing or releasing. Nothing is sent to the patient automatically.')}</DialogDescription>
         </DialogHeader>
         {isDemoMode && <p role="status">{ui('Demo only. Translation and release are disabled.')}</p>}
+        <p className="text-xs text-muted-foreground">{ui('Release is an internal record only. Patient portal delivery is not enabled; withdrawing release cannot recall a printed handout.')}</p>
         {loading ? <p role="status">{ui('Loading…')}</p> : <div className="space-y-5">
           {rows.map(row => {
             const ready = canReviewInstructions(row);
+            const pending = row.job_status === 'queued' || row.job_status === 'running';
             const checked = reviewed[row.id] === instructionVersion(row);
             return <section key={row.id} className="rounded-lg border p-4 space-y-3">
               <h3 className="font-semibold">{languageLabel(row.language)} · {ui(row.released_to_patient ? 'Released' : 'Draft translation')}</h3>
+              {row.job_status && <p role="status" className="text-xs text-muted-foreground">{ui({ queued: 'Translation queued', running: 'Translation running', failed: 'Translation failed — retry available', completed: 'Translation complete' }[row.job_status])}</p>}
+              {row.reviewed_at && <p className="text-xs text-muted-foreground">{ui('Review recorded on the server')}</p>}
               <div className="grid md:grid-cols-2 gap-5">
                 <div><h4 className="text-sm font-medium">{ui('Original instructions')}</h4>
                   <p translate="no" dir="auto" className="whitespace-pre-wrap break-words text-sm">{row.source_text}</p></div>
                 <div><h4 className="text-sm font-medium">{ui('Translation')}</h4>
                   {row.translated_text ? <p lang={row.language} translate="no" dir="auto" className="whitespace-pre-wrap break-words text-sm">{row.translated_text}</p>
-                    : <p role="status">{ui(row.error ? 'Translation failed. The original instructions are saved; retry this row.' : 'Translation pending…')}</p>}</div>
+                    : <p role="status">{ui(row.error || row.job_status === 'failed' ? 'Translation failed. The original instructions are saved; retry this row.' : 'Translation pending…')}</p>}</div>
               </div>
               {ready && <>
                 {instructionNumbersDiffer(row.source_text, row.translated_text ?? '') && <p role="alert" className="text-sm text-amber-700">{ui('Numeric expressions differ. Check doses, units and timing; this check cannot establish clinical accuracy.')}</p>}
@@ -158,16 +159,10 @@ function Instructions({ noteId, patientId, patientName, defaultText }: Props) {
               <div className="flex flex-wrap gap-2">
                 {ready && <Button variant="outline" disabled={!checked || !!working || isDemoMode} onClick={() => print(row)}>{ui('Print bilingual handout')}</Button>}
                 {row.released_to_patient
-                  ? <Button variant="outline" disabled={!!working || isDemoMode} onClick={() => release(row, false)}>{ui('Remove from patient portal')}</Button>
-                  : ready ? <Button disabled={!checked || !!working || isDemoMode} onClick={() => release(row, true)}>{ui('Release to patient portal')}</Button>
-                    : <Button variant="outline" disabled={!consented || !!working || isDemoMode} onClick={() => translate(row)}>{ui('Retry translation')}</Button>}
-                {!row.released_to_patient && <Button variant="ghost" disabled={!!working || isDemoMode} onClick={() => {
-                  void action(row.id, async () => {
-                    const result = await supabase.from('patient_instructions').delete().eq('id', row.id).eq('patient_id', patientId)
-                      .eq('updated_at', row.updated_at).select('id').maybeSingle();
-                    if (result.error || !result.data) throw new Error(result.error?.message ?? ui('Instructions changed. Reload and review the current version.'));
-                  });
-                }}>{ui('Delete draft')}</Button>}
+                  ? <Button variant="outline" disabled={!!working || isDemoMode} onClick={() => release(row, false)}>{ui('Withdraw release')}</Button>
+                  : ready ? <Button disabled={!checked || !!working || isDemoMode} onClick={() => release(row, true)}>{ui('Mark handout released')}</Button>
+                    : <Button variant="outline" disabled={pending || !consented || !!working || isDemoMode} onClick={() => translate(row)}>{ui('Retry translation')}</Button>}
+                {!row.released_to_patient && <Button variant="ghost" disabled={pending || !!working || isDemoMode} onClick={() => void action(row.id, () => mutate('delete', row))}>{ui('Delete draft')}</Button>}
               </div>
             </section>;
           })}

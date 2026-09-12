@@ -48,13 +48,13 @@ test('a bilingual draft is consent-gated, explicitly reviewed, and persisted thr
   await expect(translated).toHaveAttribute('lang', 'es');
   await expect(dialog.getByText('Synthetic original. <img src=x onerror=alert(1)>', { exact: true })).toHaveAttribute('translate', 'no');
   await expect(dialog.locator('img')).toHaveCount(0);
-  const release = dialog.getByRole('button', { name: 'Release to patient portal', exact: true });
+  const release = dialog.getByRole('button', { name: 'Mark handout released', exact: true });
   await expect(release).toBeDisabled();
   await expect(dialog.getByRole('button', { name: 'Print bilingual handout' })).toBeDisabled();
   await dialog.getByRole('checkbox', { name: /I reviewed both versions/ }).check();
   await expect(dialog.getByRole('button', { name: 'Print bilingual handout' })).toBeEnabled();
   await release.click();
-  await expect(dialog.getByRole('button', { name: 'Remove from patient portal', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Withdraw release', exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByText('Welcome back')).toBeVisible();
   await page.getByRole('button', { name: 'Patient Notes' }).first().click();
@@ -62,7 +62,7 @@ test('a bilingual draft is consent-gated, explicitly reviewed, and persisted thr
   await page.getByRole('button', { name: 'Bilingual instructions', exact: true }).click();
   await expect(translated).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Print bilingual handout' })).toBeDisabled();
-  await dialog.getByRole('button', { name: 'Remove from patient portal', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Withdraw release', exact: true }).click();
   await expect(release).toBeDisabled();
   await dialog.getByRole('button', { name: 'Delete draft', exact: true }).click();
   await expect(translated).toHaveCount(0);

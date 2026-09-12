@@ -1,3 +1,4 @@
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useCallback, useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,7 @@ interface DailyScheduleViewProps {
 }
 
 export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleViewProps) {
+  const ui = useUiTranslation();
   const { user } = useAuth();
   const { toast } = useToast();
   const [selectedDate, setSelectedDate] = useState<Date>(() => clinicToday());
@@ -74,8 +76,8 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
       if (error) {
         console.error('Error fetching appointments:', error);
         toast({
-          title: "Error",
-          description: "Failed to load today's appointments.",
+          title: ui("Error"),
+          description: ui("Failed to load today's appointments."),
           variant: "destructive",
         });
         return;
@@ -104,7 +106,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
     } finally {
       setLoading(false);
     }
-  }, [selectedDate, toast, user]);
+  }, [selectedDate, toast, user, ui]);
 
   useEffect(() => {
     if (!user) return;
@@ -153,15 +155,15 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
       if (error) throw error;
 
       toast({
-        title: "Patient Checked In",
-        description: `${selectedAppointmentForCheckIn.patientName} has been checked in.`,
+        title: ui("Patient Checked In"),
+        description: ui('{name} has been checked in.', { name: selectedAppointmentForCheckIn.patientName }),
       });
       await fetchAppointments();
     } catch (error) {
       console.error('Check-in error:', error);
       toast({
-        title: "Error",
-        description: "Failed to check in patient.",
+        title: ui("Error"),
+        description: ui("Failed to check in patient."),
         variant: "destructive",
       });
     }
@@ -170,8 +172,8 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
   const startEncounter = async (appointment: Appointment) => {
     if (!appointment.patientId) {
       toast({
-        title: "Patient record required",
-        description: "This visit is not linked to a patient chart.",
+        title: ui("Patient record required"),
+        description: ui("This visit is not linked to a patient chart."),
         variant: "destructive",
       });
       return;
@@ -187,8 +189,8 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
         .eq('id', appointment.id);
       if (error) {
         toast({
-          title: "Error",
-          description: "Could not start the encounter.",
+          title: ui("Error"),
+          description: ui("Could not start the encounter."),
           variant: "destructive",
         });
         return;
@@ -211,8 +213,8 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
       if (error) throw error;
 
       toast({
-        title: "Status Updated",
-        description: `Appointment status changed to ${newStatus}.`,
+        title: ui("Status Updated"),
+        description: ui('Appointment status changed to {status}.', { status: getStatusLabel(newStatus) }),
       });
       await fetchAppointments();
     } catch (error) {
@@ -243,14 +245,14 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
 
   const getStatusLabel = (status: string) => {
     switch (status) {
-      case 'scheduled': return 'Scheduled';
-      case 'confirmed': return 'Confirmed';
-      case 'checked-in': return 'Checked In';
-      case 'in-room': return 'In Room';
-      case 'with-provider': return 'With Provider';
-      case 'checkout': return 'Checkout';
-      case 'completed': return 'Completed';
-      case 'no-show': return 'No Show';
+      case 'scheduled': return ui('Scheduled');
+      case 'confirmed': return ui('Confirmed');
+      case 'checked-in': return ui('Checked In');
+      case 'in-room': return ui('In Room');
+      case 'with-provider': return ui('With Provider');
+      case 'checkout': return ui('Checkout');
+      case 'completed': return ui('Completed');
+      case 'no-show': return ui('No Show');
       default: return status;
     }
   };
@@ -265,11 +267,11 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
 
   const getTypeLabel = (type: string) => {
     switch (type) {
-      case 'new-patient': return 'New Patient';
-      case 'follow-up': return 'Follow-up';
-      case 'urgent': return 'Urgent';
-      case 'telehealth': return 'Telehealth';
-      case 'annual-physical': return 'Annual';
+      case 'new-patient': return ui('New Patient');
+      case 'follow-up': return ui('Follow-up');
+      case 'urgent': return ui('Urgent');
+      case 'telehealth': return ui('Telehealth');
+      case 'annual-physical': return ui('Annual');
       default: return type;
     }
   };
@@ -303,15 +305,13 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-            <CalendarIcon className="w-6 h-6 text-primary" />
-            Daily Schedule
-          </h1>
+            <CalendarIcon className="w-6 h-6 text-primary" />{ui("Daily Schedule")}</h1>
           <p className="text-muted-foreground mt-1">
             {format(selectedDate, 'EEEE, MMMM d, yyyy')} · {CLINIC_TIME_ZONE}
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <Button variant="outline" size="icon" className="touch-target" aria-label="Previous day" onClick={() => setSelectedDate(subDays(selectedDate, 1))}>
+          <Button variant="outline" size="icon" className="touch-target" aria-label={ui("Previous day")} onClick={() => setSelectedDate(subDays(selectedDate, 1))}>
             <ChevronLeft className="w-4 h-4" />
           </Button>
           <Popover>
@@ -334,10 +334,8 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
             variant="outline" 
             onClick={() => setSelectedDate(clinicToday())}
             className={cn(isSameDay(selectedDate, clinicToday()) && "bg-primary text-primary-foreground")}
-          >
-            Today
-          </Button>
-          <Button variant="outline" size="icon" className="touch-target" aria-label="Next day" onClick={() => setSelectedDate(addDays(selectedDate, 1))}>
+          >{ui("Today")}</Button>
+          <Button variant="outline" size="icon" className="touch-target" aria-label={ui("Next day")} onClick={() => setSelectedDate(addDays(selectedDate, 1))}>
             <ChevronRight className="w-4 h-4" />
           </Button>
           <Button
@@ -346,9 +344,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
               setBookDialogOpen(true);
             }}
             className="w-full sm:w-auto min-h-11"
-          >
-            New Appointment
-          </Button>
+          >{ui("New Appointment")}</Button>
         </div>
       </div>
 
@@ -362,7 +358,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
               </div>
               <div>
                 <p className="text-2xl font-bold">{todayStats.total}</p>
-                <p className="text-sm text-muted-foreground">Total</p>
+                <p className="text-sm text-muted-foreground">{ui("Total")}</p>
               </div>
             </div>
           </CardContent>
@@ -375,7 +371,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
               </div>
               <div>
                 <p className="text-2xl font-bold">{todayStats.checkedIn}</p>
-                <p className="text-sm text-muted-foreground">Checked In</p>
+                <p className="text-sm text-muted-foreground">{ui("Checked In")}</p>
               </div>
             </div>
           </CardContent>
@@ -388,7 +384,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
               </div>
               <div>
                 <p className="text-2xl font-bold">{todayStats.upcoming}</p>
-                <p className="text-sm text-muted-foreground">Upcoming</p>
+                <p className="text-sm text-muted-foreground">{ui("Upcoming")}</p>
               </div>
             </div>
           </CardContent>
@@ -401,7 +397,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
               </div>
               <div>
                 <p className="text-2xl font-bold">{todayStats.completed}</p>
-                <p className="text-sm text-muted-foreground">Completed</p>
+                <p className="text-sm text-muted-foreground">{ui("Completed")}</p>
               </div>
             </div>
           </CardContent>
@@ -468,7 +464,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
                           </div>
                           <div className="flex items-center justify-between mt-2">
                             <div className="text-sm text-muted-foreground flex items-center gap-4">
-                              <span>{appointment.durationMinutes} min</span>
+                              <span>{ui('{count} min', { count: appointment.durationMinutes })}</span>
                               {appointment.notes && <span className="truncate max-w-[200px]">{appointment.notes}</span>}
                             </div>
                             <div className="flex items-center gap-1">
@@ -478,18 +474,14 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
                                   variant="outline"
                                   onClick={() => handleCheckIn(appointment)}
                                 >
-                                  <UserCheck className="w-3 h-3 mr-1" />
-                                  Check In
-                                </Button>
+                                  <UserCheck className="w-3 h-3 mr-1" />{ui("Check In")}</Button>
                               )}
                               {canStartEncounter(appointment.status) && (
                                 <Button
                                   size="sm"
                                   onClick={() => void startEncounter(appointment)}
                                 >
-                                  <Stethoscope className="w-3 h-3 mr-1" />
-                                  Start Encounter
-                                </Button>
+                                  <Stethoscope className="w-3 h-3 mr-1" />{ui("Start Encounter")}</Button>
                               )}
                               {getNextStatus(appointment.status) && appointment.status !== 'scheduled' && appointment.status !== 'confirmed' && (
                                 <Button

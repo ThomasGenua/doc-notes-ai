@@ -3696,6 +3696,7 @@ export type Database = {
       }
       patient_instructions: {
         Row: {
+          content_version: number
           created_at: string
           error: string | null
           id: string
@@ -3712,6 +3713,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          content_version?: number
           created_at?: string
           error?: string | null
           id?: string
@@ -3728,6 +3730,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          content_version?: number
           created_at?: string
           error?: string | null
           id?: string

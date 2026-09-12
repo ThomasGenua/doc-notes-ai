@@ -467,7 +467,7 @@ describe('unsaved edits', () => {
         patients={PATIENTS}
       />,
     );
-    await waitFor(() => expect(screen.getByText(/saved from somewhere else since/i)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/saved elsewhere since/i)).toBeTruthy());
   });
 
   it('offers nothing on a signed note', async () => {

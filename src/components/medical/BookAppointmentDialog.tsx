@@ -1,3 +1,4 @@
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useEffect, useState } from "react";
 import {
   Dialog,
@@ -61,6 +62,7 @@ export function BookAppointmentDialog({
   appointment,
   onBooked,
 }: BookAppointmentDialogProps) {
+  const ui = useUiTranslation();
   const { user } = useAuth();
   const { logAction } = useAuditLog();
   const [patientId, setPatientId] = useState("");
@@ -115,7 +117,7 @@ export function BookAppointmentDialog({
   const handleBook = async () => {
     if (!user) return;
     if (!patientName || (!appointment && !patient)) {
-      toast.error("Select a patient");
+      toast.error(ui("Select a patient"));
       return;
     }
     const effectivePatientId = patient?.id ?? appointment?.patientId;
@@ -144,10 +146,10 @@ export function BookAppointmentDialog({
     if (error) {
       if (error.status === 409) {
         setHasConflict(true);
-        toast.error("This time overlaps another appointment");
+        toast.error(ui("This time overlaps another appointment"));
         return;
       }
-      toast.error(appointment ? "Failed to reschedule appointment" : "Failed to book appointment");
+      toast.error(appointment ? ui("Failed to reschedule appointment") : ui("Failed to book appointment"));
       console.error(error);
       return;
     }
@@ -162,7 +164,7 @@ export function BookAppointmentDialog({
     });
 
     toast.success(
-      `${appointment ? "Rescheduled" : "Booked"} ${patientName} at ${formatClinicTime(scheduledAt, "h:mm a")}`,
+      ui(appointment ? 'Rescheduled {name} at {time}' : 'Booked {name} at {time}', { name: patientName, time: formatClinicTime(scheduledAt, 'HH:mm') }),
     );
     reset();
     onOpenChange(false);
@@ -182,10 +184,10 @@ export function BookAppointmentDialog({
       .eq("id", appointment.id);
     setSaving(false);
     if (error) {
-      toast.error("Failed to cancel appointment");
+      toast.error(ui("Failed to cancel appointment"));
       return;
     }
-    toast.success(`Cancelled ${appointment.patientName}'s appointment`);
+    toast.success(ui('Cancelled appointment for {name}', { name: appointment.patientName }));
     reset();
     onOpenChange(false);
     onBooked();
@@ -203,29 +205,27 @@ export function BookAppointmentDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <CalendarIcon className="w-5 h-5 text-primary" />
-            {appointment ? "Manage Appointment" : "New Appointment"}
+            {appointment ? ui("Manage Appointment") : ui("New Appointment")}
           </DialogTitle>
           <DialogDescription>
-            {appointment ? "Reschedule or cancel" : "Book onto"}{" "}
-            {format(selectedDate, "EEEE, MMMM d, yyyy")}. Times use {CLINIC_TIME_ZONE}.
+            {ui(appointment ? 'Reschedule or cancel on {date}. Times use {timezone}.' : 'Book on {date}. Times use {timezone}.', { date: format(selectedDate, 'yyyy-MM-dd'), timezone: CLINIC_TIME_ZONE })}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-2">
           {browserTimeZone() !== CLINIC_TIME_ZONE && (
             <Alert>
-              <AlertTitle>Clinic time</AlertTitle>
+              <AlertTitle>{ui("Clinic time")}</AlertTitle>
               <AlertDescription>
-                Your device is set to {browserTimeZone()}; appointments are stored and shown in{" "}
-                {CLINIC_TIME_ZONE}.
+                {ui('Your device uses {device}. Appointments are stored and shown in {clinic}.', { device: browserTimeZone(), clinic: CLINIC_TIME_ZONE })}
               </AlertDescription>
             </Alert>
           )}
           <div className="space-y-2">
-            <Label htmlFor="book-patient">Patient</Label>
+            <Label htmlFor="book-patient">{ui("Patient")}</Label>
             <Select value={patientId} onValueChange={setPatientId}>
               <SelectTrigger id="book-patient">
-                <SelectValue placeholder="Choose a patient..." />
+                <SelectValue placeholder={ui("Choose a patient...")} />
               </SelectTrigger>
               <SelectContent>
                 {patients.map((p) => (
@@ -238,14 +238,14 @@ export function BookAppointmentDialog({
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2">
-              <Label htmlFor="book-time">Time</Label>
+              <Label htmlFor="book-time">{ui("Time")}</Label>
               <Select value={time} onValueChange={(value) => {
                 setTime(value);
                 setHasConflict(false);
                 setOverlapAcknowledged(false);
               }}>
                 <SelectTrigger id="book-time">
-                  <SelectValue placeholder="Choose a time..." />
+                  <SelectValue placeholder={ui("Choose a time...")} />
                 </SelectTrigger>
                 <SelectContent>
                   {TIME_SLOTS.map((slot) => (
@@ -257,7 +257,7 @@ export function BookAppointmentDialog({
               </Select>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="book-duration">Duration</Label>
+              <Label htmlFor="book-duration">{ui("Duration")}</Label>
               <Select value={durationMinutes} onValueChange={(value) => {
                 setDurationMinutes(value);
                 setHasConflict(false);
@@ -266,28 +266,28 @@ export function BookAppointmentDialog({
                 <SelectTrigger id="book-duration"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {[15, 30, 45, 60, 90].map((minutes) => (
-                    <SelectItem key={minutes} value={String(minutes)}>{minutes} minutes</SelectItem>
+                    <SelectItem key={minutes} value={String(minutes)}>{ui('{count} minutes', { count: minutes })}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="book-type">Visit type</Label>
+            <Label htmlFor="book-type">{ui("Visit type")}</Label>
             <Select value={appointmentType} onValueChange={(value) => setAppointmentType(value as Appointment["appointmentType"])}>
               <SelectTrigger id="book-type"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="new-patient">New patient</SelectItem>
-                <SelectItem value="follow-up">Follow-up</SelectItem>
-                <SelectItem value="urgent">Urgent</SelectItem>
-                <SelectItem value="telehealth">Telehealth</SelectItem>
-                <SelectItem value="annual-physical">Annual physical</SelectItem>
+                <SelectItem value="new-patient">{ui("New patient")}</SelectItem>
+                <SelectItem value="follow-up">{ui("Follow-up")}</SelectItem>
+                <SelectItem value="urgent">{ui("Urgent")}</SelectItem>
+                <SelectItem value="telehealth">{ui("Telehealth")}</SelectItem>
+                <SelectItem value="annual-physical">{ui("Annual physical")}</SelectItem>
               </SelectContent>
             </Select>
           </div>
           {appointment && events.length > 0 && (
             <div className="space-y-2">
-              <Label>History</Label>
+              <Label>{ui("History")}</Label>
               <ul className="text-sm text-muted-foreground space-y-1 max-h-32 overflow-y-auto">
                 {events.map((event) => (
                   <li key={event.id}>
@@ -300,19 +300,14 @@ export function BookAppointmentDialog({
           )}
           {hasConflict && (
             <Alert variant="destructive">
-              <AlertTitle>Scheduling conflict</AlertTitle>
-              <AlertDescription className="space-y-3">
-                This visit overlaps another active appointment. Choose another time, or confirm
-                that this is an intentional overbook.
-                <div className="flex items-start gap-2">
+              <AlertTitle>{ui("Scheduling conflict")}</AlertTitle>
+              <AlertDescription className="space-y-3">{ui("This visit overlaps another active appointment. Choose another time, or confirm that this is an intentional overbook.")}<div className="flex items-start gap-2">
                   <Checkbox
                     id="allow-overlap"
                     checked={overlapAcknowledged}
                     onCheckedChange={(value) => setOverlapAcknowledged(value === true)}
                   />
-                  <Label htmlFor="allow-overlap" className="font-normal">
-                    Allow this intentional overlap
-                  </Label>
+                  <Label htmlFor="allow-overlap" className="font-normal">{ui("Allow this intentional overlap")}</Label>
                 </div>
               </AlertDescription>
             </Alert>
@@ -321,18 +316,14 @@ export function BookAppointmentDialog({
 
         <DialogFooter>
           {appointment && (
-            <Button variant="destructive" onClick={() => void cancelAppointment()} disabled={saving}>
-              Cancel Appointment
-            </Button>
+            <Button variant="destructive" onClick={() => void cancelAppointment()} disabled={saving}>{ui("Cancel Appointment")}</Button>
           )}
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Close
-          </Button>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>{ui("Close")}</Button>
           <Button
             onClick={() => void handleBook()}
             disabled={saving || (!patientId && !appointment?.patientId) || (hasConflict && !overlapAcknowledged)}
           >
-            {appointment ? "Save Changes" : "Book Appointment"}
+            {appointment ? ui("Save Changes") : ui("Book Appointment")}
           </Button>
         </DialogFooter>
       </DialogContent>

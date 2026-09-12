@@ -1,3 +1,4 @@
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare, Users, AudioLines, Sparkles } from "lucide-react";
 import { SoapDiffDialog } from "./SoapDiffDialog";
@@ -170,6 +171,7 @@ export function NoteDetailView({
   onNavigate,
   patients = [],
 }: NoteDetailViewProps) {
+  const ui = useUiTranslation();
 
   const { user } = useAuth();
   const { logAction } = useAuditLog();
@@ -321,7 +323,7 @@ export function NoteDetailView({
     const { data, error } = await recordEmrExportAttempt({ noteId, method, documentHash });
     if (error) {
       toast({
-        title: "Export not recorded",
+        title: ui("Export not recorded"),
         description:
           `The document was produced, but the handoff could not be recorded (${error.message}). ` +
           "Confirm the handoff by hand once it is filed.",
@@ -417,7 +419,7 @@ export function NoteDetailView({
 
     if (!recorded) {
       toast({
-        title: "Export cancelled",
+        title: ui("Export cancelled"),
         description:
           "The disclosure could not be recorded, so the note has not been exported. " +
           "Exports of patient information have to leave an audit trail.",
@@ -444,7 +446,7 @@ export function NoteDetailView({
     });
     setShowPdfFormatDialog(false);
     toast({
-      title: "PDF downloaded",
+      title: ui("PDF downloaded"),
       description: `${record.templateLabel} has been exported.`,
     });
     // Only a document that IS the signed note answers the question the ledger
@@ -465,8 +467,8 @@ export function NoteDetailView({
   const generateAVS = async () => {
     if (!formData.notes.trim()) {
       toast({
-        title: "No notes to summarize",
-        description: "Please add clinical notes first.",
+        title: ui("No notes to summarize"),
+        description: ui("Please add clinical notes first."),
         variant: "destructive",
       });
       return;
@@ -573,7 +575,7 @@ export function NoteDetailView({
       notes: soapNote,
     }));
     toast({
-      title: 'Template Applied',
+      title: ui("Template Applied"),
       description: `${template.name} template loaded.`,
     });
   };
@@ -770,8 +772,8 @@ export function NoteDetailView({
     const found = await diarize(formData.transcript);
     toast(
       found.length
-        ? { title: "Speakers identified", description: `${found.length} turns. Labels are inferred — check them.` }
-        : { title: "Could not identify speakers", description: "The transcript may be too short or the service is unavailable.", variant: "destructive" },
+        ? { title: ui("Speakers identified"), description: `${found.length} turns. Labels are inferred — check them.` }
+        : { title: ui("Could not identify speakers"), description: ui("The transcript may be too short or the service is unavailable."), variant: "destructive" },
     );
   };
 
@@ -808,11 +810,11 @@ export function NoteDetailView({
       // The old turns described the old transcript.
       setTurns([]);
       toast({
-        title: "Re-transcribed",
-        description: "Transcript replaced from the recording. Regenerate the SOAP note to apply it.",
+        title: ui("Re-transcribed"),
+        description: ui("Transcript replaced from the recording. Regenerate the SOAP note to apply it."),
       });
     } catch (e) {
-      toast({ title: "Re-transcription failed", description: e?.message || "Unknown error", variant: "destructive" });
+      toast({ title: ui("Re-transcription failed"), description: e?.message || "Unknown error", variant: "destructive" });
     } finally {
       setRetranscribing(false);
     }
@@ -821,7 +823,7 @@ export function NoteDetailView({
   const handleRegenerateSoap = async () => {
     if (isLocked) return;
     if (!formData.transcript.trim() || formData.transcript.trim().length < 10) {
-      toast({ title: "Transcript too short", description: "Add at least a few sentences of transcript first.", variant: "destructive" });
+      toast({ title: ui("Transcript too short"), description: ui("Add at least a few sentences of transcript first."), variant: "destructive" });
       return;
     }
     setRegenerating(true);
@@ -852,9 +854,9 @@ export function NoteDetailView({
       setPreviousSoap(priorSoap);
       setFormData((prev) => ({ ...prev, notes: soap, status: "pending_review", rejectionReason: "" }));
       setShowDiffDialog(true);
-      toast({ title: "SOAP regenerated", description: "Review the diff before approving." });
+      toast({ title: ui("SOAP regenerated"), description: ui("Review the diff before approving.") });
     } catch (e) {
-      toast({ title: "Regeneration failed", description: e?.message || "Unknown error", variant: "destructive" });
+      toast({ title: ui("Regeneration failed"), description: e?.message || "Unknown error", variant: "destructive" });
     } finally {
       setRegenerating(false);
     }
@@ -885,7 +887,7 @@ export function NoteDetailView({
     if (previousSoap === null) return;
     setFormData((prev) => ({ ...prev, notes: previousSoap }));
     setShowDiffDialog(false);
-    toast({ title: "Reverted", description: "Restored the previous SOAP note." });
+    toast({ title: ui("Reverted"), description: ui("Restored the previous SOAP note.") });
   };
 
   /**
@@ -922,12 +924,12 @@ export function NoteDetailView({
       chars: formData.notes.length,
       retainedRatio: note?.aiDraft ? retainedRatio(note.aiDraft, formData.notes) : null,
     });
-    toast({ title: "Note approved", description: "Marked as approved and saved." });
+    toast({ title: ui("Note approved"), description: ui("Marked as approved and saved.") });
   };
 
   const handleReject = async () => {
     if (!rejectDraft.trim()) {
-      toast({ title: "Reason required", description: "Add a short rejection reason.", variant: "destructive" });
+      toast({ title: ui("Reason required"), description: ui("Add a short rejection reason."), variant: "destructive" });
       return;
     }
     const ok = await onSave(buildSaveNote({ status: "rejected", rejectionReason: rejectDraft.trim() }));
@@ -937,7 +939,7 @@ export function NoteDetailView({
     // corrections metric. The reason itself stays on the note, not here.
     emitPilotMetric(user?.id, 'note_rejected', { noteId: note?.id ?? null });
     setShowRejectDialog(false);
-    toast({ title: "Note rejected", description: "Reason saved with the note." });
+    toast({ title: ui("Note rejected"), description: ui("Reason saved with the note.") });
   };
 
 
@@ -1028,7 +1030,7 @@ export function NoteDetailView({
     const { error } = await deleteDraft(pendingDraft.noteId);
     if (error) {
       toast({
-        title: 'Could not discard the draft',
+        title: ui("Could not discard the draft"),
         description: error.message,
         variant: 'destructive',
       });
@@ -1041,17 +1043,17 @@ export function NoteDetailView({
     if (isLocked) return;
     if (!notePatientId) {
       toast({
-        title: "Choose a patient",
+        title: ui("Choose a patient"),
         description:
-          "A note has to be on a chart. Without one it is filed against a name and appears on nobody's record.",
+          ui("A note has to be on a chart. Without one it is filed against a name and appears on nobody's record."),
         variant: "destructive",
       });
       return;
     }
     if (!formData.chiefComplaint.trim()) {
       toast({
-        title: "Missing Information",
-        description: "Please fill in the chief complaint.",
+        title: ui("Missing Information"),
+        description: ui("Please fill in the chief complaint."),
         variant: "destructive",
       });
       return;
@@ -1084,8 +1086,8 @@ export function NoteDetailView({
     const ok = await onDelete(note.id);
     if (ok === false) return;
     toast({
-      title: "Note Deleted",
-      description: "The patient note has been removed.",
+      title: ui("Note Deleted"),
+      description: ui("The patient note has been removed."),
     });
     onBack();
   };
@@ -1113,8 +1115,8 @@ export function NoteDetailView({
     if (!note?.id) return;
     if (addendumBody.trim().length < 1 || addendumReason.trim().length < 3) {
       toast({
-        title: "Addendum needs a correction reason",
-        description: "Write the addendum and a reason of at least three characters.",
+        title: ui("Addendum needs a correction reason"),
+        description: ui("Write the addendum and a reason of at least three characters."),
         variant: "destructive",
       });
       return;
@@ -1127,12 +1129,12 @@ export function NoteDetailView({
     });
     setRecordBusy(false);
     if (error) {
-      toast({ title: "Could not add addendum", description: error.message, variant: "destructive" });
+      toast({ title: ui("Could not add addendum"), description: error.message, variant: "destructive" });
       return;
     }
     setAddendumBody("");
     setAddendumReason("");
-    toast({ title: "Addendum recorded", description: "The signed note itself was not changed." });
+    toast({ title: ui("Addendum recorded"), description: ui("The signed note itself was not changed.") });
     await loadRecordHistory(note.id);
   };
 
@@ -1145,11 +1147,11 @@ export function NoteDetailView({
     const { error } = await supabase.rpc("cosign_note", args);
     setRecordBusy(false);
     if (error) {
-      toast({ title: "Could not co-sign", description: error.message, variant: "destructive" });
+      toast({ title: ui("Could not co-sign"), description: error.message, variant: "destructive" });
       return;
     }
     setCosignerId("");
-    toast({ title: "Co-signature recorded" });
+    toast({ title: ui("Co-signature recorded") });
     await loadRecordHistory(note.id);
   };
 
@@ -1158,12 +1160,12 @@ export function NoteDetailView({
       {/* Header */}
       <div className="flex flex-col gap-3 p-4 md:p-6 border-b border-border sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-center gap-3 min-w-0">
-          <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back" className="touch-target shrink-0">
+          <Button variant="ghost" size="icon" onClick={onBack} aria-label={ui("Back")} className="touch-target shrink-0">
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div className="flex flex-col">
             <h1 className="text-xl font-semibold text-foreground">
-              {isNew ? "New Patient Note" : isLocked ? "Signed Note" : "Edit Note"}
+              {isNew ? ui("New Patient Note") : isLocked ? ui("Signed Note") : ui("Edit Note")}
             </h1>
             <div className="flex items-center gap-2 mt-1">
               <Badge
@@ -1178,7 +1180,7 @@ export function NoteDetailView({
                     : "bg-muted text-muted-foreground border-0"
                 }
               >
-                {formData.status === "pending_review" ? "Pending review" : formData.status.charAt(0).toUpperCase() + formData.status.slice(1)}
+                {ui(formData.status === 'pending_review' ? 'Pending review' : formData.status === 'approved' ? 'Approved' : formData.status === 'rejected' ? 'Rejected' : 'Draft')}
               </Badge>
               {note?.id && !isNew && (
                 <NotePresenceIndicator noteId={note.id} isEditing={!isLocked} />
@@ -1191,9 +1193,7 @@ export function NoteDetailView({
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline">
-                  <LayoutTemplate className="w-4 h-4 mr-2" />
-                  Templates
-                </Button>
+                  <LayoutTemplate className="w-4 h-4 mr-2" />{ui("Templates")}</Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
                 {DEFAULT_TEMPLATES.map((t, i) => (
@@ -1203,9 +1203,7 @@ export function NoteDetailView({
                 ))}
                 {templates.length > 0 && (
                   <>
-                    <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground border-t">
-                      Custom Templates
-                    </div>
+                    <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground border-t">{ui("Custom Templates")}</div>
                     {templates.map((t) => (
                       <DropdownMenuItem key={t.id} onClick={() => applyTemplate(t)}>
                         {t.name}
@@ -1223,17 +1221,11 @@ export function NoteDetailView({
                   review, because a clinician who knows what they want should
                   not have to read a generated list to type it. */}
               <Button variant="outline" onClick={() => setShowFollowUpReview(true)}>
-                <CheckSquare className="w-4 h-4 mr-2" />
-                Review follow-up actions
-              </Button>
+                <CheckSquare className="w-4 h-4 mr-2" />{ui("Review follow-up actions")}</Button>
               <Button variant="outline" onClick={() => setShowTaskDialog(true)}>
-                <CheckSquare className="w-4 h-4 mr-2" />
-                Create Task
-              </Button>
+                <CheckSquare className="w-4 h-4 mr-2" />{ui("Create Task")}</Button>
               <Button variant="outline" onClick={generateAVS}>
-                <FileDown className="w-4 h-4 mr-2" />
-                After-Visit Summary
-              </Button>
+                <FileDown className="w-4 h-4 mr-2" />{ui("After-Visit Summary")}</Button>
               {note.patientId && (
                 <TranslatedInstructionsButton
                   noteId={note.id}
@@ -1244,10 +1236,10 @@ export function NoteDetailView({
               )}
             </>
           )}
-          <Button variant="outline" size="icon" onClick={handlePrint} title="Print Note">
+          <Button variant="outline" size="icon" onClick={handlePrint} title={ui("Print Note")}>
             <Printer className="w-4 h-4" />
           </Button>
-          <Button variant="outline" size="icon" onClick={() => setShowPdfFormatDialog(true)} title="Download Note PDF">
+          <Button variant="outline" size="icon" onClick={() => setShowPdfFormatDialog(true)} title={ui("Download Note PDF")}>
             <FileDown className="w-4 h-4" />
           </Button>
           {!isLocked && !isNew && onDelete && (
@@ -1257,9 +1249,7 @@ export function NoteDetailView({
           )}
           {!isLocked && (
             <Button variant="medical" onClick={handleSave} className="min-h-11">
-              <Save className="w-4 h-4" />
-              Save Note
-            </Button>
+              <Save className="w-4 h-4" />{ui("Save Note")}</Button>
           )}
         </div>
       </div>
@@ -1338,45 +1328,38 @@ export function NoteDetailView({
       <Dialog open={showSignDialog} onOpenChange={(open) => !open && setShowSignDialog(false)}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Sign and lock this note</DialogTitle>
-            <DialogDescription>
-              Check that this is the right patient and encounter before signing.
-            </DialogDescription>
+            <DialogTitle>{ui("Sign and lock this note")}</DialogTitle>
+            <DialogDescription>{ui("Check that this is the right patient and encounter before signing.")}</DialogDescription>
           </DialogHeader>
 
           <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-2 text-sm rounded-md border border-border bg-muted/40 p-3">
-            <dt className="text-muted-foreground">Patient</dt>
-            <dd className="font-medium">{chartPatientName || "Not named"}</dd>
+            <dt className="text-muted-foreground">{ui("Patient")}</dt>
+            <dd className="font-medium">{chartPatientName || ui('Not named')}</dd>
 
-            <dt className="text-muted-foreground">Date of birth</dt>
+            <dt className="text-muted-foreground">{ui("Date of birth")}</dt>
             <dd className="font-medium">
               {/* Spelled, never numeric: 03/04 has two readings a month apart,
                   and a DOB is the identifier another clinic matches on. */}
               {patientData.dateOfBirth
                 ? formatDocumentCalendarDate(patientData.dateOfBirth)
-                : "Not recorded"}
+                : ui("Not recorded")}
             </dd>
 
-            <dt className="text-muted-foreground">Note created</dt>
+            <dt className="text-muted-foreground">{ui("Note created")}</dt>
             <dd className="font-medium">
-              {note?.createdAt ? formatDocumentDate(note.createdAt) : "Now"}
+              {note?.createdAt ? formatDocumentDate(note.createdAt) : ui("Now")}
             </dd>
 
-            <dt className="text-muted-foreground">Clinician</dt>
-            <dd className="font-medium">{user?.email ?? "Signed in clinician"}</dd>
+            <dt className="text-muted-foreground">{ui("Clinician")}</dt>
+            <dd className="font-medium">{user?.email ?? ui('Signed in clinician')}</dd>
 
-            <dt className="text-muted-foreground">Note type</dt>
-            <dd className="font-medium">{note?.templateName || "Clinical note"}</dd>
+            <dt className="text-muted-foreground">{ui("Note type")}</dt>
+            <dd className="font-medium">{note?.templateName || ui('Clinical note')}</dd>
           </dl>
 
           <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
-            <p className="font-medium text-amber-800 dark:text-amber-300">
-              Signing locks this note permanently.
-            </p>
-            <p className="text-muted-foreground mt-1">
-              It cannot be edited or deleted afterwards. A correction has to be added as a dated
-              addendum, which stays visible alongside the original.
-            </p>
+            <p className="font-medium text-amber-800 dark:text-amber-300">{ui("Signing locks this note permanently.")}</p>
+            <p className="text-muted-foreground mt-1">{ui("It cannot be edited or deleted afterwards. A correction has to be added as a dated addendum, which stays visible alongside the original.")}</p>
           </div>
 
           <label className="flex items-start gap-2 text-sm cursor-pointer">
@@ -1386,22 +1369,15 @@ export function NoteDetailView({
               onCheckedChange={(checked) => setAttested(checked === true)}
               className="mt-0.5"
             />
-            <span>
-              I have reviewed this note and confirm it is an accurate record of this encounter with
-              this patient.
-            </span>
+            <span>{ui("I have reviewed this note and confirm it is an accurate record of this encounter with this patient.")}</span>
           </label>
 
           <div className="flex gap-2">
             {/* Disabled until attested: the checkbox is the act, not a formality
                 to click past. */}
             <Button type="button" onClick={handleApprove} disabled={!attested || signing}>
-              {signing ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
-              Sign and lock
-            </Button>
-            <Button type="button" variant="ghost" onClick={() => setShowSignDialog(false)}>
-              Keep editing
-            </Button>
+              {signing ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}{ui("Sign and lock")}</Button>
+            <Button type="button" variant="ghost" onClick={() => setShowSignDialog(false)}>{ui("Keep editing")}</Button>
           </div>
         </DialogContent>
       </Dialog>
@@ -1409,12 +1385,12 @@ export function NoteDetailView({
       <Dialog open={showAVSDialog} onOpenChange={setShowAVSDialog}>
         <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>After-Visit Summary</DialogTitle>
+            <DialogTitle>{ui("After-Visit Summary")}</DialogTitle>
           </DialogHeader>
           {avsLoading ? (
             <div className="flex items-center justify-center py-12">
               <Loader2 className="w-6 h-6 animate-spin text-primary mr-2" />
-              <span className="text-muted-foreground">Generating patient-friendly summary...</span>
+              <span className="text-muted-foreground">{ui("Generating patient-friendly summary...")}</span>
             </div>
           ) : (
             <div className="space-y-4">
@@ -1424,17 +1400,11 @@ export function NoteDetailView({
                 </pre>
               </div>
               <div className="flex justify-end gap-2">
-                <Button variant="outline" onClick={() => setShowAVSDialog(false)}>
-                  Close
-                </Button>
+                <Button variant="outline" onClick={() => setShowAVSDialog(false)}>{ui("Close")}</Button>
                 <Button variant="outline" onClick={() => handleDownloadPdf("after-visit-summary", avsContent)}>
-                  <FileDown className="w-4 h-4 mr-2" />
-                  Download PDF
-                </Button>
+                  <FileDown className="w-4 h-4 mr-2" />{ui("Download PDF")}</Button>
                 <Button variant="medical" onClick={printAVS}>
-                  <Printer className="w-4 h-4 mr-2" />
-                  Print Summary
-                </Button>
+                  <Printer className="w-4 h-4 mr-2" />{ui("Print Summary")}</Button>
               </div>
             </div>
           )}
@@ -1444,7 +1414,7 @@ export function NoteDetailView({
       <Dialog open={showPdfFormatDialog} onOpenChange={setShowPdfFormatDialog}>
         <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Choose PDF format</DialogTitle>
+            <DialogTitle>{ui("Choose PDF format")}</DialogTitle>
           </DialogHeader>
           <div className="grid gap-3 sm:grid-cols-2">
             {CLINICAL_PDF_TEMPLATES.map((template) => (
@@ -1461,9 +1431,7 @@ export function NoteDetailView({
                       {template.audience}
                     </span>
                     {defaultTemplate === template.id && (
-                      <span className="text-[10px] uppercase tracking-wide text-primary border border-primary/40 rounded px-1.5 py-0.5">
-                        Default
-                      </span>
+                      <span className="text-[10px] uppercase tracking-wide text-primary border border-primary/40 rounded px-1.5 py-0.5">{ui("Default")}</span>
                     )}
                   </div>
                   <div className="text-sm text-muted-foreground leading-relaxed">{template.description}</div>
@@ -1473,7 +1441,7 @@ export function NoteDetailView({
           </div>
           {pdfExportHistory.length > 0 && (
             <div className="space-y-2 border-t border-border pt-4">
-              <h3 className="text-sm font-medium text-foreground">Recent exports</h3>
+              <h3 className="text-sm font-medium text-foreground">{ui("Recent exports")}</h3>
               <div className="grid gap-2">
                 {pdfExportHistory.slice(0, 4).map((item) => (
                   <div key={item.id} className="flex items-center justify-between gap-3 rounded-lg border border-border p-3 text-sm">
@@ -1497,10 +1465,8 @@ export function NoteDetailView({
         <div className="max-w-2xl mx-auto space-y-6">
           {isLocked && (
             <div className="rounded-lg border border-border bg-muted/40 p-4 text-sm">
-              <p className="font-medium text-foreground">This note is signed and cannot be edited.</p>
-              <p className="text-muted-foreground mt-1">
-                Clinical text is locked. Record an addendum if the chart needs a correction.
-              </p>
+              <p className="font-medium text-foreground">{ui("This note is signed and cannot be edited.")}</p>
+              <p className="text-muted-foreground mt-1">{ui("Clinical text is locked. Record an addendum if the chart needs a correction.")}</p>
             </div>
           )}
           {/* Patient Info Card */}
@@ -1509,7 +1475,7 @@ export function NoteDetailView({
               <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center">
                 <User className="w-5 h-5 text-accent-foreground" />
               </div>
-              <h2 className="font-medium text-foreground">Patient Information</h2>
+              <h2 className="font-medium text-foreground">{ui("Patient Information")}</h2>
             </div>
 
             <div className="space-y-4">
@@ -1517,23 +1483,14 @@ export function NoteDetailView({
 
               {pendingDraft && (
                 <div className="rounded-lg border border-warning/50 bg-warning/10 p-3 space-y-2">
-                  <p className="text-sm font-medium text-foreground">
-                    Unsaved edits from an earlier session
-                  </p>
+                  <p className="text-sm font-medium text-foreground">{ui("Unsaved edits from an earlier session")}</p>
                   <p className="text-sm text-muted-foreground">
-                    Edited {formatClinicTime(new Date(pendingDraft.updatedAt), "MMM d 'at' h:mm a")}
-                    {' '}and never saved.
-                    {draftIsStale(pendingDraft, note?.version ?? null) &&
-                      ' The note has been saved from somewhere else since, so restoring these would' +
-                        ' put them back over those changes.'}
+                    {ui('Edited {date} and never saved.', { date: formatClinicTime(new Date(pendingDraft.updatedAt), 'yyyy-MM-dd HH:mm') })}
+                    {draftIsStale(pendingDraft, note?.version ?? null) && <> {ui('The note has been saved elsewhere since. Restoring this draft would overwrite those changes.')}</>}
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" onClick={handleRestoreDraft}>
-                      Restore them
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={() => void handleDiscardDraft()}>
-                      Discard
-                    </Button>
+                    <Button size="sm" onClick={handleRestoreDraft}>{ui("Restore them")}</Button>
+                    <Button size="sm" variant="outline" onClick={() => void handleDiscardDraft()}>{ui("Discard")}</Button>
                   </div>
                 </div>
               )}
@@ -1546,7 +1503,7 @@ export function NoteDetailView({
                       : 'text-sm text-muted-foreground'
                   }
                 >
-                  {describeSaveState(saveState)}
+                  {ui(describeSaveState(saveState))}
                 </p>
               )}
 
@@ -1554,15 +1511,15 @@ export function NoteDetailView({
                   reached the database attached to nobody. */}
               {needsChart && !isLocked ? (
                 <div className="space-y-2">
-                  <Label htmlFor="note-patient">Patient</Label>
+                  <Label htmlFor="note-patient">{ui("Patient")}</Label>
                   {formData.patientName && (
                     <p className="text-xs text-muted-foreground">
-                      Written as “{formData.patientName}”. Choose the chart it belongs to.
+                      {ui('Written as “{name}”. Choose the chart it belongs to.', { name: formData.patientName })}
                     </p>
                   )}
                   <Select value={chartPatientId} onValueChange={setChartPatientId}>
                     <SelectTrigger id="note-patient">
-                      <SelectValue placeholder="Choose a patient..." />
+                      <SelectValue placeholder={ui("Choose a patient...")} />
                     </SelectTrigger>
                     <SelectContent>
                       {patients.map((patient) => (
@@ -1575,20 +1532,20 @@ export function NoteDetailView({
                 </div>
               ) : (
                 <div className="space-y-2">
-                  <Label>Patient</Label>
+                  <Label>{ui("Patient")}</Label>
                   <p className="text-sm font-medium text-foreground">{chartPatientName}</p>
                 </div>
               )}
 
               <div className="space-y-2">
-                <Label htmlFor="chiefComplaint">Chief Complaint</Label>
+                <Label htmlFor="chiefComplaint">{ui("Chief Complaint")}</Label>
                 <Input
                   id="chiefComplaint"
                   value={formData.chiefComplaint}
                   onChange={(e) =>
                     setFormData({ ...formData, chiefComplaint: e.target.value })
                   }
-                  placeholder="Primary reason for visit"
+                  placeholder={ui("Primary reason for visit")}
                   disabled={isLocked}
                 />
               </div>
@@ -1603,8 +1560,8 @@ export function NoteDetailView({
                   <ClipboardList className="w-5 h-5 text-accent-foreground" />
                 </div>
                 <div>
-                  <h2 className="font-medium text-foreground">Visit Transcript</h2>
-                  <p className="text-xs text-muted-foreground">Edit the raw transcript, then regenerate the SOAP note.</p>
+                  <h2 className="font-medium text-foreground">{ui("Visit Transcript")}</h2>
+                  <p className="text-xs text-muted-foreground">{ui("Edit the raw transcript, then regenerate the SOAP note.")}</p>
                 </div>
               </div>
               <div className="flex items-center gap-2 flex-wrap">
@@ -1615,9 +1572,7 @@ export function NoteDetailView({
                     onClick={() => setShowDiffDialog(true)}
                     className="gap-2"
                   >
-                    <GitCompare className="w-4 h-4" />
-                    View diff
-                  </Button>
+                    <GitCompare className="w-4 h-4" />{ui("View diff")}</Button>
                 )}
                 {!isLocked && (
                   <>
@@ -1628,9 +1583,7 @@ export function NoteDetailView({
                       disabled={diarizing || !formData.transcript.trim()}
                       className="gap-2"
                     >
-                      {diarizing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />}
-                      Identify speakers
-                    </Button>
+                      {diarizing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />}{ui("Identify speakers")}</Button>
                     <Button
                       variant="outline"
                       size="sm"
@@ -1638,9 +1591,7 @@ export function NoteDetailView({
                       disabled={regenerating || !formData.transcript.trim()}
                       className="gap-2"
                     >
-                      {regenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-                      Regenerate SOAP
-                    </Button>
+                      {regenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}{ui("Regenerate SOAP")}</Button>
                     <Button
                       variant="outline"
                       size="sm"
@@ -1648,9 +1599,7 @@ export function NoteDetailView({
                       disabled={!formData.notes.trim()}
                       className="gap-2"
                     >
-                      <Sparkles className="w-4 h-4" />
-                      Revise
-                    </Button>
+                      <Sparkles className="w-4 h-4" />{ui("Revise")}</Button>
                     {/* Only on a saved draft. A signed note takes an addendum,
                         and the database refuses a supplement on one — this
                         keeps the button from offering what the row would
@@ -1662,9 +1611,7 @@ export function NoteDetailView({
                         onClick={() => setShowDictationDialog(true)}
                         className="gap-2"
                       >
-                        <Mic className="w-4 h-4" />
-                        Dictate an addition
-                      </Button>
+                        <Mic className="w-4 h-4" />{ui("Dictate an addition")}</Button>
                     )}
                   </>
                 )}
@@ -1676,9 +1623,7 @@ export function NoteDetailView({
               <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2 text-sm font-medium">
-                    <AudioLines className="w-4 h-4 text-primary" />
-                    Encounter recording
-                    {note.audioDurationSeconds != null && (
+                    <AudioLines className="w-4 h-4 text-primary" />{ui("Encounter recording")}{note.audioDurationSeconds != null && (
                       <span className="text-xs font-normal text-muted-foreground">
                         {formatDuration(note.audioDurationSeconds)}
                       </span>
@@ -1692,15 +1637,13 @@ export function NoteDetailView({
                       disabled={retranscribing}
                       className="gap-2"
                     >
-                      {retranscribing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-                      Re-transcribe
-                    </Button>
+                      {retranscribing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}{ui("Re-transcribe")}</Button>
                   )}
                 </div>
                 {audioUrl ? (
                   <audio controls src={audioUrl} className="w-full" />
                 ) : (
-                  <p className="text-xs text-muted-foreground">Preparing playback…</p>
+                  <p className="text-xs text-muted-foreground">{ui("Preparing playback…")}</p>
                 )}
               </div>
             )}
@@ -1714,7 +1657,7 @@ export function NoteDetailView({
                   className="gap-2 -ml-2"
                 >
                   <Users className="w-4 h-4" />
-                  {showTurns ? "Hide" : "Show"} speaker view ({turns.length} turns)
+                  {ui(showTurns ? 'Hide speaker view ({count} turns)' : 'Show speaker view ({count} turns)', { count: turns.length })}
                 </Button>
                 {showTurns && (
                   <div className="rounded-lg border border-border p-4 max-h-[300px] overflow-y-auto">
@@ -1731,39 +1674,33 @@ export function NoteDetailView({
                 // Turns describe the text they came from; editing it invalidates them.
                 if (turns.length) { setTurns([]); setShowTurns(false); }
               }}
-              placeholder="Paste or edit the visit transcript here..."
+              placeholder={ui("Paste or edit the visit transcript here...")}
               className="min-h-[180px] resize-y font-mono text-sm"
               disabled={isLocked}
             />
             {formData.status === "rejected" && formData.rejectionReason && (
               <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-                <div className="font-medium mb-1">Rejected</div>
+                <div className="font-medium mb-1">{ui("Rejected")}</div>
                 <div className="text-destructive/90">{formData.rejectionReason}</div>
               </div>
             )}
             {!isLocked && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <Button variant="outline" size="sm" onClick={openSignDialog} className="gap-2 border-success/40 text-success hover:text-success dark:text-success">
-                  <CheckCircle2 className="w-4 h-4" />
-                  Sign and lock
-                </Button>
+                  <CheckCircle2 className="w-4 h-4" />{ui("Sign and lock")}</Button>
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => { setRejectDraft(formData.rejectionReason || ""); setShowRejectDialog(true); }}
                   className="gap-2 border-destructive/40 text-destructive hover:text-destructive"
                 >
-                  <XCircle className="w-4 h-4" />
-                  Reject
-                </Button>
+                  <XCircle className="w-4 h-4" />{ui("Reject")}</Button>
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => setFormData((p) => ({ ...p, status: "pending_review" }))}
                   className="gap-2"
-                >
-                  Mark pending
-                </Button>
+                >{ui("Mark pending")}</Button>
               </div>
             )}
           </div>
@@ -1771,20 +1708,20 @@ export function NoteDetailView({
           <Dialog open={showRejectDialog} onOpenChange={setShowRejectDialog}>
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>Reject note</DialogTitle>
+                <DialogTitle>{ui("Reject note")}</DialogTitle>
               </DialogHeader>
               <div className="space-y-3">
-                <Label htmlFor="reject-reason">Reason</Label>
+                <Label htmlFor="reject-reason">{ui("Reason")}</Label>
                 <Textarea
                   id="reject-reason"
                   value={rejectDraft}
                   onChange={(e) => setRejectDraft(e.target.value)}
-                  placeholder="e.g. Missing physical exam; regenerate after adding vitals."
+                  placeholder={ui("e.g. Missing physical exam; regenerate after adding vitals.")}
                   className="min-h-[100px]"
                 />
                 <div className="flex justify-end gap-2">
-                  <Button variant="ghost" onClick={() => setShowRejectDialog(false)}>Cancel</Button>
-                  <Button variant="destructive" onClick={handleReject}>Reject note</Button>
+                  <Button variant="ghost" onClick={() => setShowRejectDialog(false)}>{ui("Cancel")}</Button>
+                  <Button variant="destructive" onClick={handleReject}>{ui("Reject note")}</Button>
                 </div>
               </div>
             </DialogContent>
@@ -1849,7 +1786,7 @@ export function NoteDetailView({
                 <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center">
                   <FileText className="w-5 h-5 text-accent-foreground" />
                 </div>
-                <h2 className="font-medium text-foreground">Clinical Notes</h2>
+                <h2 className="font-medium text-foreground">{ui("Clinical Notes")}</h2>
               </div>
               {isSupported && !isLocked && (
                 <Button
@@ -1860,14 +1797,10 @@ export function NoteDetailView({
                 >
                   {isListening ? (
                     <>
-                      <MicOff className="w-4 h-4" />
-                      Stop Dictation
-                    </>
+                      <MicOff className="w-4 h-4" />{ui("Stop Dictation")}</>
                   ) : (
                     <>
-                      <Mic className="w-4 h-4" />
-                      Dictate
-                    </>
+                      <Mic className="w-4 h-4" />{ui("Dictate")}</>
                   )}
                 </Button>
               )}
@@ -1876,14 +1809,13 @@ export function NoteDetailView({
             {isListening && (
               <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-center gap-3">
                 <div className="w-3 h-3 bg-destructive rounded-full animate-pulse" />
-                <span className="text-sm text-destructive">
-                  Listening... {interimTranscript && <span className="text-muted-foreground">"{interimTranscript}"</span>}
+                <span className="text-sm text-destructive">{ui("Listening...")} {interimTranscript && <span className="text-muted-foreground">"{interimTranscript}"</span>}
                 </span>
               </div>
             )}
 
             <div className="space-y-2">
-              <Label htmlFor="notes">Notes</Label>
+              <Label htmlFor="notes">{ui("Notes")}</Label>
               <Textarea
                 id="notes"
                 ref={notesRef}
@@ -1891,7 +1823,7 @@ export function NoteDetailView({
                 onChange={(e) =>
                   setFormData({ ...formData, notes: e.target.value })
                 }
-                placeholder="Enter clinical notes, observations, assessment, and plan..."
+                placeholder={ui("Enter clinical notes, observations, assessment, and plan...")}
                 className="min-h-[300px] resize-y"
                 disabled={isLocked}
               />
@@ -1900,26 +1832,24 @@ export function NoteDetailView({
 
           {isLocked && note?.id && (
             <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
-              <h2 className="font-medium text-foreground">Addenda and history</h2>
+              <h2 className="font-medium text-foreground">{ui("Addenda and history")}</h2>
               <div className="space-y-2">
-                <Label htmlFor="addendum-body">Addendum</Label>
+                <Label htmlFor="addendum-body">{ui("Addendum")}</Label>
                 <Textarea
                   id="addendum-body"
                   value={addendumBody}
                   onChange={(e) => setAddendumBody(e.target.value)}
-                  placeholder="Correction or clarification. The signed note above stays as it was."
+                  placeholder={ui("Correction or clarification. The signed note above stays as it was.")}
                   className="min-h-[100px]"
                 />
-                <Label htmlFor="addendum-reason">Reason</Label>
+                <Label htmlFor="addendum-reason">{ui("Reason")}</Label>
                 <Input
                   id="addendum-reason"
                   value={addendumReason}
                   onChange={(e) => setAddendumReason(e.target.value)}
-                  placeholder="Why this addendum is needed"
+                  placeholder={ui("Why this addendum is needed")}
                 />
-                <Button variant="medical" onClick={handleAddAddendum} disabled={recordBusy}>
-                  Record addendum
-                </Button>
+                <Button variant="medical" onClick={handleAddAddendum} disabled={recordBusy}>{ui("Record addendum")}</Button>
               </div>
               {addenda.length > 0 && (
                 <div className="space-y-2">
@@ -1935,7 +1865,7 @@ export function NoteDetailView({
               )}
               {revisions.length > 0 && (
                 <div className="space-y-1">
-                  <h3 className="text-sm font-medium">Revisions</h3>
+                  <h3 className="text-sm font-medium">{ui("Revisions")}</h3>
                   <ul className="text-xs text-muted-foreground space-y-1">
                     {revisions.map((r) => (
                       <li key={r.id}>
@@ -1946,22 +1876,19 @@ export function NoteDetailView({
                 </div>
               )}
               <div className="space-y-2 border-t border-border pt-4">
-                <h3 className="text-sm font-medium">Co-signature</h3>
+                <h3 className="text-sm font-medium">{ui("Co-signature")}</h3>
                 {cosignatures.map((c) => (
-                  <p key={c.id} className="text-xs text-muted-foreground">
-                    Co-signed {new Date(c.signed_at).toLocaleString()}
+                  <p key={c.id} className="text-xs text-muted-foreground">{ui("Co-signed")} {new Date(c.signed_at).toLocaleString()}
                   </p>
                 ))}
-                <Label htmlFor="cosigner-id">Co-signer user id (leave blank to co-sign as yourself)</Label>
+                <Label htmlFor="cosigner-id">{ui("Co-signer user id (leave blank to co-sign as yourself)")}</Label>
                 <Input
                   id="cosigner-id"
                   value={cosignerId}
                   onChange={(e) => setCosignerId(e.target.value)}
-                  placeholder="UUID of another clinician, if attesting for them"
+                  placeholder={ui("UUID of another clinician, if attesting for them")}
                 />
-                <Button variant="outline" onClick={handleCosign} disabled={recordBusy}>
-                  Record co-signature
-                </Button>
+                <Button variant="outline" onClick={handleCosign} disabled={recordBusy}>{ui("Record co-signature")}</Button>
               </div>
             </div>
           )}
@@ -1972,11 +1899,9 @@ export function NoteDetailView({
               <CollapsibleTrigger asChild>
                 <Button variant="outline" className="w-full justify-between">
                   <span className="flex items-center gap-2">
-                    <Lightbulb className="w-4 h-4 text-warning" />
-                    AI Treatment Suggestions
-                  </span>
+                    <Lightbulb className="w-4 h-4 text-warning" />{ui("AI Treatment Suggestions")}</span>
                   <span className="text-muted-foreground text-xs">
-                    {showTreatmentSuggestions ? "Hide" : "Show"}
+                    {showTreatmentSuggestions ? ui("Hide") : ui("Show")}
                   </span>
                 </Button>
               </CollapsibleTrigger>
@@ -2062,8 +1987,8 @@ export function NoteDetailView({
           {/* Timestamps */}
           {!isNew && note && (
             <div className="text-sm text-muted-foreground text-center space-y-1">
-              <p>Created: {note.createdAt.toLocaleString()}</p>
-              <p>Last updated: {note.updatedAt.toLocaleString()}</p>
+              <p>{ui("Created:")} {note.createdAt.toLocaleString()}</p>
+              <p>{ui("Last updated:")} {note.updatedAt.toLocaleString()}</p>
             </div>
           )}
         </div>

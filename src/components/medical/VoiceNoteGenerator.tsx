@@ -27,6 +27,7 @@ import { NoteGroundingPanel } from "./NoteGroundingPanel";
 import { ScribeSettings } from "./ScribeSettings";
 import { MIXED_LANGUAGE } from '@/lib/languages';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { PersonalDictionary } from './PersonalDictionary';
 import { ScribeTemplateEditor } from "./ScribeTemplateEditor";
 import { ScribeConsent } from "./ScribeConsent";
 import type { ConsentKind } from "@/lib/aiConsent";
@@ -47,7 +48,7 @@ import {
   transcribeRecording,
   type RecordingHandle,
 } from "@/lib/recordingStore";
-import { describeDuration, pickRecoverable, type OpenRecording } from "@/lib/recordingRecovery";
+import { pickRecoverable, type OpenRecording } from "@/lib/recordingRecovery";
 import {
   consentCovers,
   describeIdentityViolation,
@@ -517,7 +518,7 @@ export function VoiceNoteGenerator({
     setRecovering(false);
     if (error || data === null) {
       toast({
-        title: "Could not recover the recording",
+        title: ui("Could not recover the recording"),
         description: `${error?.message ?? "The audio could not be read."} The recording has been kept.`,
         variant: "destructive",
       });
@@ -534,14 +535,14 @@ export function VoiceNoteGenerator({
     });
     if (closed.error) {
       toast({
-        title: "Recovered, but the recording could not be closed",
-        description: "The transcript is here. The audio was not removed from storage.",
+        title: ui("Recovered, but the recording could not be closed"),
+        description: ui("The transcript is here. The audio was not removed from storage."),
         variant: "destructive",
       });
     }
     settledRecordingsRef.current.add(recoverable.id);
     setRecoverable(null);
-    toast({ title: "Recording recovered", description: "The transcript is in the box below." });
+    toast({ title: ui("Recording recovered"), description: ui("The transcript is in the box below.") });
   };
 
   const handleDiscardRecoverable = async () => {
@@ -553,7 +554,7 @@ export function VoiceNoteGenerator({
     });
     if (error) {
       toast({
-        title: "Could not discard the recording",
+        title: ui("Could not discard the recording"),
         description: error.message,
         variant: "destructive",
       });
@@ -589,7 +590,7 @@ export function VoiceNoteGenerator({
         // Refused rather than released. Going ahead would leave that patient's
         // audio in storage with the session already pointed elsewhere.
         toast({
-          title: "Could not release this encounter",
+          title: ui("Could not release this encounter"),
           description: `The recording could not be discarded: ${closed.error.message}`,
           variant: "destructive",
         });
@@ -627,8 +628,8 @@ export function VoiceNoteGenerator({
       setIdentityError(violation ? describeIdentityViolation(violation) : null);
       if (!violation) {
         toast({
-          title: "Select a patient",
-          description: "A note has to be attached to a named patient on the chart.",
+          title: ui("Select a patient"),
+          description: ui("A note has to be attached to a named patient on the chart."),
           variant: "destructive",
         });
       }
@@ -713,7 +714,7 @@ export function VoiceNoteGenerator({
         chars: generatedNote.length,
       });
       toast({
-        title: "Attached to encounter",
+        title: ui("Attached to encounter"),
         description: audio && !uploaded
           ? "SOAP note and transcript saved. The recording could not be stored."
           : "SOAP note saved with transcript" + (uploaded ? ", recording" : "") + " and codes.",
@@ -735,7 +736,7 @@ export function VoiceNoteGenerator({
         return;
       }
       toast({
-        title: "Could not attach",
+        title: ui("Could not attach"),
         description: e instanceof Error ? e.message : "Try again.",
         variant: "destructive",
       });
@@ -782,8 +783,8 @@ export function VoiceNoteGenerator({
     const found = await runDiarization(transcript);
     if (found.length === 0) {
       toast({
-        title: "Could not identify speakers",
-        description: "The transcript may be too short or the service is unavailable.",
+        title: ui("Could not identify speakers"),
+        description: ui("The transcript may be too short or the service is unavailable."),
         variant: "destructive",
       });
     }
@@ -796,8 +797,8 @@ export function VoiceNoteGenerator({
     }
     if (!aiConsented) {
       toast({
-        title: "Consent required",
-        description: "Record the patient's consent before sending a transcript to the AI service.",
+        title: ui("Consent required"),
+        description: ui("Record the patient's consent before sending a transcript to the AI service."),
         variant: "destructive",
       });
       return;
@@ -805,8 +806,8 @@ export function VoiceNoteGenerator({
     const text = (textOverride ?? transcript).trim();
     if (!text) {
       toast({
-        title: "No transcript",
-        description: "Please record or enter a transcript first.",
+        title: ui("No transcript"),
+        description: ui("Please record or enter a transcript first."),
         variant: "destructive",
       });
       return;
@@ -881,8 +882,8 @@ export function VoiceNoteGenerator({
     } catch (error) {
       console.error('Error generating note:', error);
       toast({
-        title: "Generation Failed",
-        description: "Could not generate SOAP note. Please try again.",
+        title: ui("Generation Failed"),
+        description: ui("Could not generate SOAP note. Please try again."),
         variant: "destructive",
       });
     } finally {
@@ -987,7 +988,7 @@ export function VoiceNoteGenerator({
     await navigator.clipboard.writeText(generatedNote);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
-    toast({ title: "Copied to clipboard" });
+    toast({ title: ui("Copied to clipboard") });
   };
 
   const handleClear = () => {
@@ -1012,7 +1013,7 @@ export function VoiceNoteGenerator({
         <CardContent className="p-6">
           <div className="flex items-center gap-3 text-warning">
             <AlertCircle className="w-5 h-5" />
-            <p>Voice dictation is not supported in this browser. Please use Chrome or Edge.</p>
+            <p>{ui("Voice dictation is not supported in this browser. Please use Chrome or Edge.")}</p>
           </div>
         </CardContent>
       </Card>
@@ -1027,17 +1028,15 @@ export function VoiceNoteGenerator({
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2">
-            <Mic className="w-5 h-5" />
-            Voice-to-Note Generator
-          </CardTitle>
+            <Mic className="w-5 h-5" />{ui("Voice-to-Note Generator")}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           {/* Patient Context */}
           {patientContext?.name && (
             <div className="p-3 bg-muted rounded-lg text-sm">
-              <span className="font-medium">Encounter:</span> {patientContext.name}
-              {patientContext.age && ` (${patientContext.age}y)`}
-              {appointmentId && " · started from the daily schedule"}
+              <span className="font-medium">{ui("Encounter:")}</span> {patientContext.name}
+              {patientContext.age && ` (${ui('{age} years old', { age: patientContext.age })})`}
+              {appointmentId && <> · {ui('Started from the daily schedule')}</>}
             </div>
           )}
 
@@ -1046,35 +1045,30 @@ export function VoiceNoteGenerator({
               role="alert"
               className="rounded-lg border border-destructive bg-destructive/10 p-3 space-y-1"
             >
-              <p className="text-sm font-medium text-foreground">
-                This encounter is for two different patients
-              </p>
+              <p className="text-sm font-medium text-foreground">{ui("This encounter is for two different patients")}</p>
               <p className="text-sm text-muted-foreground">{identityError}</p>
             </div>
           )}
 
           {recoverable && (
             <div className="rounded-lg border border-warning/50 bg-warning/10 p-3 space-y-2">
-              <p className="text-sm font-medium text-foreground">
-                An unfinished recording is waiting
-              </p>
+              <p className="text-sm font-medium text-foreground">{ui("An unfinished recording is waiting")}</p>
               <p className="text-sm text-muted-foreground">
-                Started {formatClinicTime(new Date(recoverable.started_at), "MMM d 'at' h:mm a")},
-                {' '}{describeDuration(recoverable.duration_seconds)} of audio. It was never
-                turned into a note.
+                {ui('Started {date}. Audio duration: {duration}. It was never turned into a note.', {
+                  date: formatClinicTime(new Date(recoverable.started_at), 'yyyy-MM-dd HH:mm'),
+                  duration: formatClock(recoverable.duration_seconds),
+                })}
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" onClick={() => void handleRecover()} disabled={recovering}>
-                  {recovering ? 'Transcribing…' : 'Recover it'}
+                  {recovering ? ui("Transcribing…") : ui("Recover it")}
                 </Button>
                 <Button
                   size="sm"
                   variant="outline"
                   onClick={() => void handleDiscardRecoverable()}
                   disabled={recovering}
-                >
-                  Discard
-                </Button>
+                >{ui("Discard")}</Button>
               </div>
             </div>
           )}
@@ -1086,11 +1080,9 @@ export function VoiceNoteGenerator({
             <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
               <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
               <div className="space-y-1">
-                <span className="block font-medium">{describeInterruption(interruption)}</span>
+                <span className="block font-medium">{ui(describeInterruption(interruption))}</span>
                 <span className="block text-xs">
-                  The {formatClock(capturedSeconds)} recorded so far is kept and saved.
-                  Resume to carry on with this patient, or finish to transcribe what
-                  there is.
+                  {ui('The {duration} recorded so far is kept and saved. Resume to carry on with this patient, or finish to transcribe what there is.', { duration: formatClock(capturedSeconds) })}
                 </span>
               </div>
             </div>
@@ -1102,20 +1094,13 @@ export function VoiceNoteGenerator({
           {lowInput && isRecording && (
             <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm">
               <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0 text-warning" />
-              <span>
-                Very little sound is reaching the microphone. Recording is still
-                running — check the right microphone is selected and that it is not
-                muted.
-              </span>
+              <span>{ui("Very little sound is reaching the microphone. Recording is still running — check the right microphone is selected and that it is not muted.")}</span>
             </div>
           )}
 
           {flushFailed && isListening && (
             <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-3">
-              <p className="text-sm text-foreground">
-                This recording is not being saved. It is still being captured, but if this tab
-                closes now the audio will be lost.
-              </p>
+              <p className="text-sm text-foreground">{ui("This recording is not being saved. It is still being captured, but if this tab closes now the audio will be lost.")}</p>
             </div>
           )}
 
@@ -1125,35 +1110,27 @@ export function VoiceNoteGenerator({
               first patient's. */}
           {patientIsFixed ? (
             <div className="space-y-2">
-              <Label>Patient</Label>
+              <Label>{ui("Patient")}</Label>
               <p className="text-sm font-medium text-foreground">{encounterPatientName}</p>
               {onReleaseEncounter && !sessionStarted ? (
                 <>
-                  <p className="text-xs text-muted-foreground">
-                    Fixed for this encounter. Nothing has been recorded yet, so this is still
-                    the wrong-visit escape hatch.
-                  </p>
-                  <Button variant="outline" size="sm" onClick={() => void handleReleaseEncounter()}>
-                    This is a different patient
-                  </Button>
+                  <p className="text-xs text-muted-foreground">{ui("Fixed for this encounter. Nothing has been recorded yet, so this is still the wrong-visit escape hatch.")}</p>
+                  <Button variant="outline" size="sm" onClick={() => void handleReleaseEncounter()}>{ui("This is a different patient")}</Button>
                 </>
               ) : (
-                <p className="text-xs text-muted-foreground">
-                  Fixed for this encounter. To document a different patient, start their visit
-                  from the schedule.
-                </p>
+                <p className="text-xs text-muted-foreground">{ui("Fixed for this encounter. To document a different patient, start their visit from the schedule.")}</p>
               )}
             </div>
           ) : (
             <div className="space-y-2">
-              <Label htmlFor="scribe-patient">Patient</Label>
+              <Label htmlFor="scribe-patient">{ui("Patient")}</Label>
               <Select
                 value={selectedPatientId}
                 onValueChange={setSelectedPatientId}
                 disabled={sessionStarted}
               >
                 <SelectTrigger id="scribe-patient">
-                  <SelectValue placeholder="Choose a patient..." />
+                  <SelectValue placeholder={ui("Choose a patient...")} />
                 </SelectTrigger>
                 <SelectContent>
                   {patients.map((patient) => (
@@ -1165,8 +1142,8 @@ export function VoiceNoteGenerator({
               </Select>
               <p className="text-xs text-muted-foreground">
                 {sessionStarted
-                  ? 'Fixed for this encounter — the transcript already belongs to this patient.'
-                  : 'Choose the patient before recording. This cannot be changed once the encounter starts.'}
+                  ? ui("Fixed for this encounter — the transcript already belongs to this patient.")
+                  : ui("Choose the patient before recording. This cannot be changed once the encounter starts.")}
               </p>
             </div>
           )}
@@ -1179,7 +1156,7 @@ export function VoiceNoteGenerator({
             deviceId={microphoneId}
             onDeviceChange={setMicrophoneId}
             canChange={canChangeDevice(recordingState) && !busy}
-            lockedReason="The microphone cannot be changed while recording. Pause first."
+            lockedReason={ui('The microphone cannot be changed while recording. Pause first.')}
           />
 
           {/* Consent is not obtainable before the patient is known. Ticked with
@@ -1236,10 +1213,7 @@ export function VoiceNoteGenerator({
                 disabled={styleLoading}
               />
               {styleError && (
-                <p className="text-xs text-destructive">
-                  Your saved note style could not be read, so notes are being written in the default
-                  style.
-                </p>
+                <p className="text-xs text-destructive">{ui("Your saved note style could not be read, so notes are being written in the default style.")}</p>
               )}
             </div>
           )}
@@ -1249,10 +1223,8 @@ export function VoiceNoteGenerator({
             <div className="flex items-start gap-3">
               <Radio className={`w-5 h-5 mt-0.5 ${ambientMode ? "text-primary" : "text-muted-foreground"}`} />
               <div>
-                <Label className="text-sm font-medium cursor-pointer">Ambient scribe mode</Label>
-                <p className="text-xs text-muted-foreground">
-                  Drafts the note as you talk, then identifies speakers and finalises it with ICD/CPT codes when you stop.
-                </p>
+                <Label className="text-sm font-medium cursor-pointer">{ui("Ambient scribe mode")}</Label>
+                <p className="text-xs text-muted-foreground">{ui("Drafts the note as you talk, then identifies speakers and finalises it with ICD/CPT codes when you stop.")}</p>
               </div>
             </div>
             <Switch checked={ambientMode} onCheckedChange={setAmbientMode} />
@@ -1274,8 +1246,8 @@ export function VoiceNoteGenerator({
               onClick={() => {
                 if (!encounterActive && !aiConsented) {
                   toast({
-                    title: "Consent required",
-                    description: "Record the patient's consent before recording the encounter.",
+                    title: ui("Consent required"),
+                    description: ui("Record the patient's consent before recording the encounter."),
                     variant: "destructive",
                   });
                   return;
@@ -1291,14 +1263,10 @@ export function VoiceNoteGenerator({
             >
               {encounterActive ? (
                 <>
-                  <MicOff className="w-5 h-5" />
-                  Finish Recording
-                </>
+                  <MicOff className="w-5 h-5" />{ui("Finish Recording")}</>
               ) : (
                 <>
-                  <Mic className="w-5 h-5" />
-                  Start Recording
-                </>
+                  <Mic className="w-5 h-5" />{ui("Start Recording")}</>
               )}
             </Button>
 
@@ -1313,9 +1281,7 @@ export function VoiceNoteGenerator({
                 onClick={pauseListening}
                 className="gap-2 min-h-11"
               >
-                <Pause className="w-5 h-5" />
-                Pause
-              </Button>
+                <Pause className="w-5 h-5" />{ui("Pause")}</Button>
             )}
 
             {canResume(recordingState) && (
@@ -1326,9 +1292,7 @@ export function VoiceNoteGenerator({
                 onClick={() => void resumeListening()}
                 className="gap-2 min-h-11"
               >
-                <Play className="w-5 h-5" />
-                Resume
-              </Button>
+                <Play className="w-5 h-5" />{ui("Resume")}</Button>
             )}
 
             {/* The one place that may say "Recording", and only in the one
@@ -1337,68 +1301,56 @@ export function VoiceNoteGenerator({
             {isRecording && (
               <div className="flex items-center gap-2 text-destructive">
                 <div className="w-3 h-3 bg-destructive rounded-full animate-pulse" />
-                <span className="text-sm font-medium">Recording…</span>
+                <span className="text-sm font-medium">{ui("Recording…")}</span>
               </div>
             )}
 
             {recordingState === 'starting' && (
-              <span className="text-sm text-muted-foreground">Opening the microphone…</span>
+              <span className="text-sm text-muted-foreground">{ui("Opening the microphone…")}</span>
             )}
             {recordingState === 'pausing' && (
-              <span className="text-sm text-muted-foreground">Pausing — saving audio…</span>
+              <span className="text-sm text-muted-foreground">{ui("Pausing — saving audio…")}</span>
             )}
             {recordingState === 'paused' && (
-              <span className="text-sm font-medium text-warning">Paused — not recording</span>
+              <span className="text-sm font-medium text-warning">{ui("Paused — not recording")}</span>
             )}
             {recordingState === 'interrupted' && (
-              <span className="text-sm font-medium text-destructive">Stopped — not recording</span>
+              <span className="text-sm font-medium text-destructive">{ui("Stopped — not recording")}</span>
             )}
 
             {encounterActive && (
               <span className="text-xs text-muted-foreground tabular-nums">
-                {formatClock(capturedSeconds)} captured
+                {ui('{duration} captured', { duration: formatClock(capturedSeconds) })}
                 {/* Shown separately because they answer different questions:
                     how long the visit has taken, and how much audio exists. */}
                 {Math.round(elapsedSeconds - capturedSeconds) > 2 && (
-                  <> · {formatClock(elapsedSeconds)} elapsed</>
+                  <> · {ui('{duration} elapsed', { duration: formatClock(elapsedSeconds) })}</>
                 )}
               </span>
             )}
 
             {isDrafting && (
               <Badge variant="secondary" className="gap-1">
-                <Loader2 className="w-3 h-3 animate-spin" />
-                Drafting note…
-              </Badge>
+                <Loader2 className="w-3 h-3 animate-spin" />{ui("Drafting note…")}</Badge>
             )}
 
             {isTranscribing && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Transcribing recording…
-              </div>
+                <Loader2 className="w-4 h-4 animate-spin" />{ui("Transcribing recording…")}</div>
             )}
           </div>
 
-          <p className="text-xs text-muted-foreground md:hidden">
-            Recording uses this phone&apos;s microphone. It needs a tap on Start
-            and a secure page (HTTPS). Safari will not grant the mic to a background tab.
-          </p>
+          <p className="text-xs text-muted-foreground md:hidden">{ui("Recording uses this phone's microphone. It needs a tap on Start and a secure page (HTTPS). Safari will not grant the mic to a background tab.")}</p>
 
           {previewUnavailableForDevice && (
-            <p className="text-xs text-muted-foreground">
-              Live words are not shown when a specific microphone is chosen: the
-              browser&apos;s preview can only listen to the system default, so it
-              would be showing a different microphone than the one being recorded.
-              The recording and the transcript are unaffected.
-            </p>
+            <p className="text-xs text-muted-foreground">{ui("Live words are not shown when a specific microphone is chosen: the browser's preview can only listen to the system default, so it would be showing a different microphone than the one being recorded. The recording and the transcript are unaffected.")}</p>
           )}
 
           {mode === 'server' && !encounterActive && (
             <p className="text-xs text-muted-foreground">
               {browserSupported
-                ? 'Words appear as you speak, then the recording is transcribed for the note when you stop.'
-                : 'Audio is recorded and transcribed when you stop.'}
+                ? ui("Words appear as you speak, then the recording is transcribed for the note when you stop.")
+                : ui("Audio is recorded and transcribed when you stop.")}
             </p>
           )}
 
@@ -1412,18 +1364,14 @@ export function VoiceNoteGenerator({
                     back rather than just reporting that it failed. */}
                 {canRetryTranscription && (
                   <>
-                    <span className="block text-xs">
-                      The recording is still here. Nothing has been lost.
-                    </span>
+                    <span className="block text-xs">{ui("The recording is still here. Nothing has been lost.")}</span>
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
                       onClick={retryTranscription}
                       disabled={isTranscribing}
-                    >
-                      Retry transcription
-                    </Button>
+                    >{ui("Retry transcription")}</Button>
                   </>
                 )}
               </div>
@@ -1434,8 +1382,7 @@ export function VoiceNoteGenerator({
             <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm">
               <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0 text-warning" />
               <span>
-                That recording was longer than {maxRetainedMinutes} minutes and was not kept. The transcript
-                is unaffected.
+                {ui('That recording was longer than {minutes} minutes and was not kept. The transcript is unaffected.', { minutes: maxRetainedMinutes })}
               </span>
             </div>
           )}
@@ -1447,9 +1394,7 @@ export function VoiceNoteGenerator({
               source. */}
           {isListening && (previewTranscript || interimTranscript) && (
             <div className="p-3 bg-primary/5 border border-primary/20 rounded-lg space-y-1">
-              <p className="text-xs text-muted-foreground">
-                Live preview — the recording is transcribed when you stop
-              </p>
+              <p className="text-xs text-muted-foreground">{ui("Live preview — the recording is transcribed when you stop")}</p>
               <p className="text-sm text-muted-foreground italic">
                 {previewTranscript}
                 {interimTranscript}
@@ -1461,30 +1406,25 @@ export function VoiceNoteGenerator({
           {audioUrl && audio && (
             <div className="space-y-2 rounded-lg border border-border p-3">
               <div className="flex items-center gap-2 text-sm font-medium">
-                <AudioLines className="w-4 h-4 text-primary" />
-                Recording
-                <span className="text-xs font-normal text-muted-foreground">
+                <AudioLines className="w-4 h-4 text-primary" />{ui("Recording")}<span className="text-xs font-normal text-muted-foreground">
                   {formatDuration(audio.durationSeconds)}
                 </span>
               </div>
               <audio controls src={audioUrl} className="w-full" />
-              <p className="text-xs text-muted-foreground">
-                Saved with the note when you attach it, so the note can be checked against what was said.
-              </p>
+              <p className="text-xs text-muted-foreground">{ui("Saved with the note when you attach it, so the note can be checked against what was said.")}</p>
             </div>
           )}
 
+          <PersonalDictionary disabled={encounterActive || busy} />
           {/* Transcript */}
           <Tabs defaultValue="raw" className="space-y-2">
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <Label>Transcript</Label>
+              <Label>{ui("Transcript")}</Label>
               <div className="flex items-center gap-2">
                 <TabsList className="h-8">
-                  <TabsTrigger value="raw" className="text-xs">Raw</TabsTrigger>
+                  <TabsTrigger value="raw" className="text-xs">{ui("Raw")}</TabsTrigger>
                   <TabsTrigger value="speakers" className="text-xs gap-1">
-                    <Users className="w-3 h-3" />
-                    Speakers
-                    {turns.length > 0 && <span className="text-muted-foreground">({turns.length})</span>}
+                    <Users className="w-3 h-3" />{ui("Speakers")}{turns.length > 0 && <span className="text-muted-foreground">({turns.length})</span>}
                   </TabsTrigger>
                 </TabsList>
                 <Button
@@ -1494,9 +1434,7 @@ export function VoiceNoteGenerator({
                   disabled={!transcript.trim() || isDiarizing || isListening}
                   className="gap-1 h-8"
                 >
-                  {isDiarizing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Users className="w-3 h-3" />}
-                  Identify speakers
-                </Button>
+                  {isDiarizing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Users className="w-3 h-3" />}{ui("Identify speakers")}</Button>
               </div>
             </div>
 
@@ -1510,7 +1448,7 @@ export function VoiceNoteGenerator({
                   // edited they no longer do.
                   if (turns.length) setTurns([]);
                 }}
-                placeholder="Speak or type the encounter notes here..."
+                placeholder={ui("Speak or type the encounter notes here...")}
                 className="min-h-[150px]"
               />
             </TabsContent>
@@ -1525,8 +1463,8 @@ export function VoiceNoteGenerator({
               ) : (
                 <div className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
                   {isDiarizing
-                    ? "Identifying speakers…"
-                    : "No speaker turns yet. Use \"Identify speakers\", or turn on ambient mode to do it automatically."}
+                    ? ui("Identifying speakers…")
+                    : ui("No speaker turns yet. Use \"Identify speakers\", or turn on ambient mode to do it automatically.")}
                 </div>
               )}
             </TabsContent>
@@ -1548,11 +1486,9 @@ export function VoiceNoteGenerator({
               {/* Named after the shape it will actually produce. "Generate SOAP
                   Note" was accurate while SOAP was the only option and became a
                   quiet lie the moment templates could change it. */}
-              Generate {activeTemplate ? activeTemplate.name : "SOAP"} Note
+              {ui('Generate {template} Note', { template: activeTemplate?.name ?? 'SOAP' })}
             </Button>
-            <Button variant="outline" onClick={handleClear}>
-              Clear
-            </Button>
+            <Button variant="outline" onClick={handleClear}>{ui("Clear")}</Button>
           </div>
         </CardContent>
       </Card>
@@ -1563,13 +1499,9 @@ export function VoiceNoteGenerator({
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <CardTitle className="flex items-center gap-2">
-                <FileText className="w-5 h-5" />
-                Generated SOAP Note
-                {isDraft && (
+                <FileText className="w-5 h-5" />{ui("Generated SOAP Note")}{isDraft && (
                   <Badge variant="secondary" className="gap-1 font-normal">
-                    <Radio className="w-3 h-3" />
-                    Live draft
-                  </Badge>
+                    <Radio className="w-3 h-3" />{ui("Live draft")}</Badge>
                 )}
               </CardTitle>
               <div className="flex items-center gap-2">
@@ -1587,7 +1519,7 @@ export function VoiceNoteGenerator({
                   ) : (
                     <Save className="w-4 h-4" />
                   )}
-                  {attachedId ? "Attached" : "Attach to encounter"}
+                  {attachedId ? ui("Attached") : ui("Attach to encounter")}
                 </Button>
                 <Button
                   variant="outline"
@@ -1595,11 +1527,9 @@ export function VoiceNoteGenerator({
                   onClick={() => setRefineOpen(true)}
                   disabled={isDraft || busy}
                   className="gap-1"
-                  title={isDraft ? "Finalise the note before revising it" : undefined}
+                  title={isDraft ? ui("Finalise the note before revising it") : undefined}
                 >
-                  <Sparkles className="w-4 h-4" />
-                  Revise
-                </Button>
+                  <Sparkles className="w-4 h-4" />{ui("Revise")}</Button>
                 {noteHistory.length > 0 && (
                   // Only after a revision has been applied. A permanently
                   // visible Undo with nothing to undo is a button that lies.
@@ -1624,29 +1554,21 @@ export function VoiceNoteGenerator({
                       onNoteGenerated?.(previous);
                     }}
                   >
-                    <Undo2 className="w-4 h-4" />
-                    Undo revision
-                  </Button>
+                    <Undo2 className="w-4 h-4" />{ui("Undo revision")}</Button>
                 )}
                 <Button variant="outline" size="sm" onClick={handleCopy}>
                   {copied ? (
                     <>
-                      <Check className="w-4 h-4 mr-1" />
-                      Copied
-                    </>
+                      <Check className="w-4 h-4 mr-1" />{ui("Copied")}</>
                   ) : (
                     <>
-                      <Copy className="w-4 h-4 mr-1" />
-                      Copy
-                    </>
+                      <Copy className="w-4 h-4 mr-1" />{ui("Copy")}</>
                   )}
                 </Button>
               </div>
             </div>
             {isDraft && (
-              <p className="text-xs text-muted-foreground">
-                Drafted from the encounter so far. Stop recording to finalise it before attaching.
-              </p>
+              <p className="text-xs text-muted-foreground">{ui("Drafted from the encounter so far. Stop recording to finalise it before attaching.")}</p>
             )}
           </CardHeader>
           <CardContent className="space-y-3">
@@ -1657,10 +1579,7 @@ export function VoiceNoteGenerator({
               <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">
                 <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-destructive" />
                 <p>
-                  The model did not use the{" "}
-                  <span className="font-medium">{activeTemplate?.name ?? "SOAP"}</span> headings, so
-                  this note has not been split into sections. It is shown exactly as written — read
-                  it before attaching, and regenerate if it is not usable.
+                  {ui('The model did not use the {template} headings, so this note has not been split into sections. It is shown exactly as written — read it before attaching, and regenerate if it is not usable.', { template: activeTemplate?.name ?? 'SOAP' })}
                 </p>
               </div>
             )}
@@ -1711,16 +1630,12 @@ export function VoiceNoteGenerator({
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-base">
-              <Sparkles className="w-4 h-4 text-primary" />
-              AI coding suggestions
-            </CardTitle>
+              <Sparkles className="w-4 h-4 text-primary" />{ui("AI coding suggestions")}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             {isCoding && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Analyzing for ICD-10 and CPT codes…
-              </div>
+                <Loader2 className="w-4 h-4 animate-spin" />{ui("Analyzing for ICD-10 and CPT codes…")}</div>
             )}
             {codes && (
               <>
@@ -1728,7 +1643,7 @@ export function VoiceNoteGenerator({
                   <div className="text-xs font-medium text-muted-foreground mb-2">ICD-10</div>
                   <div className="flex flex-wrap gap-2">
                     {codes.icd10.length === 0 ? (
-                      <span className="text-sm text-muted-foreground">None suggested.</span>
+                      <span className="text-sm text-muted-foreground">{ui("None suggested.")}</span>
                     ) : codes.icd10.map((c: any, i: number) => (
                       <Badge key={i} variant="secondary" className="font-mono">
                         {c.code} — {c.description}
@@ -1740,7 +1655,7 @@ export function VoiceNoteGenerator({
                   <div className="text-xs font-medium text-muted-foreground mb-2">CPT</div>
                   <div className="flex flex-wrap gap-2">
                     {codes.cpt.length === 0 ? (
-                      <span className="text-sm text-muted-foreground">None suggested.</span>
+                      <span className="text-sm text-muted-foreground">{ui("None suggested.")}</span>
                     ) : codes.cpt.map((c: any, i: number) => (
                       <Badge key={i} variant="outline" className="font-mono">
                         {c.code} — {c.description}

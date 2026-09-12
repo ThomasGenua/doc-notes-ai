@@ -1,3 +1,4 @@
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { FileText, Clock, ChevronRight, Search } from "lucide-react";
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
@@ -26,6 +27,7 @@ const FILTERS: Array<{ id: "all" | NoteStatus; label: string }> = [
 ];
 
 export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
+  const ui = useUiTranslation();
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | NoteStatus>("all");
 
@@ -42,13 +44,13 @@ export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
   return (
     <div className="flex flex-col h-full">
       <div className="p-4 md:p-6 border-b border-border space-y-4">
-        <h1 className="text-2xl font-semibold text-foreground">Patient Notes</h1>
+        <h1 className="text-2xl font-semibold text-foreground">{ui("Patient Notes")}</h1>
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by patient name or complaint..."
+            placeholder={ui("Search by patient name or complaint...")}
             className="pl-10"
           />
         </div>
@@ -66,7 +68,7 @@ export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
                     : "bg-card border-border text-muted-foreground hover:text-foreground"
                 )}
               >
-                {f.label} <span className="opacity-70">({count})</span>
+                {ui(f.label)} <span className="opacity-70">({count})</span>
               </button>
             );
           })}
@@ -81,8 +83,8 @@ export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
             </div>
             <p className="text-muted-foreground">
               {notes.length === 0
-                ? "No patient notes yet. Create your first note!"
-                : "No notes match your filters."}
+                ? ui("No patient notes yet. Create your first note!")
+                : ui("No notes match your filters.")}
             </p>
           </div>
         ) : (
@@ -118,7 +120,7 @@ export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
                           <div className="flex items-center gap-2 flex-wrap">
                             <h3 className="font-medium text-foreground truncate">{note.patientName}</h3>
                             <Badge variant="outline" className={cn("text-[10px] font-medium border-0", meta.className)}>
-                              {meta.label}
+                              {ui(meta.label)}
                             </Badge>
                           </div>
                           <p className="text-sm text-muted-foreground truncate">
