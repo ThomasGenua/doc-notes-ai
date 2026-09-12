@@ -6,6 +6,7 @@ import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
 import { isAiFunction, resolveSpec, type MessageContent } from './registry.js';
 import { describeUpstreamFailure } from './upstreamFailure.js';
+import { terminologyHint } from '../terminology/routes.js';
 
 const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
 
@@ -101,7 +102,11 @@ export function aiRoutes(app: Express): void {
         return void response.status(400).json({ error: invalid });
       }
 
-      const userMessage = spec.buildUserMessage(body);
+      let userMessage = spec.buildUserMessage(body);
+      if (name === 'voice-to-note' && typeof userMessage === 'string') {
+        const terms = await terminologyHint(request.actor, typeof body.noteLanguage === 'string' ? body.noteLanguage : null);
+        if (terms) userMessage += '\n\nClinician spelling preferences (use only for facts supported by the source; never add facts to use these terms):\n' + terms;
+      }
 
       if (isEmptyContent(userMessage)) {
         return void response.status(400).json({ error: 'Nothing to send' });

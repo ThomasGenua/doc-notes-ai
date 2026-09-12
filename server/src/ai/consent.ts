@@ -54,6 +54,12 @@ export async function patientConsentRefusal(
   patientId: string | null,
 ): Promise<string | null> {
   if (!patientId) return null;
+  // Do not let an unscoped deployment reuse another physician's consent.
+  const owned = await withActor(actor, async tx => (await tx.query(
+    'SELECT id FROM public.patients WHERE id = $1 AND physician_id = $2 AND archived_at IS NULL',
+    [patientId, actor.userId],
+  )).rowCount);
+  if (!owned) return 'Patient is not available in your active charts';
   const latest = await withActor(actor, async (tx) => {
     const { rows } = await tx.query<{ action: string; consent_kind: string | null }>(
       `SELECT action, consent_kind

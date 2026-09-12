@@ -8,6 +8,10 @@ export interface InstructionRow {
   error: string | null;
   released_to_patient: boolean;
   updated_at: string;
+  content_hash?: string;
+  reviewed_at?: string | null;
+  job_status?: 'queued' | 'running' | 'failed' | 'completed' | null;
+  job_error?: string | null;
 }
 
 export function isInstructionRow(value: unknown): value is InstructionRow {
@@ -20,7 +24,7 @@ export function isInstructionRow(value: unknown): value is InstructionRow {
 
 /** A local review applies only to the exact version that was displayed. */
 export function instructionVersion(row: InstructionRow): string {
-  return JSON.stringify([row.id, row.source_text, row.translated_text, row.language, row.status, row.updated_at]);
+  return JSON.stringify([row.id, row.source_text, row.translated_text, row.language, row.status, row.updated_at, row.content_hash]);
 }
 
 export function canReviewInstructions(row: InstructionRow): boolean {

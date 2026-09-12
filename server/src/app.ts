@@ -10,6 +10,8 @@ import { dataRoutes } from './data/routes.js';
 import { rpcRoutes } from './data/rpc.js';
 import { storageRoutes } from './storage/routes.js';
 import { aiRoutes } from './ai/routes.js';
+import { instructionRoutes } from './instructions/routes.js';
+import { terminologyRoutes } from './terminology/routes.js';
 import { aiConsentRoutes } from './ai/consent-routes.js';
 import { transcribeRoutes } from './ai/transcribe.js';
 import { preChartBriefRoutes } from './clinical/pre-chart-brief.js';
@@ -173,6 +175,8 @@ export function buildApp(): Express {
   storageRoutes(app);
   aiConsentRoutes(app);
   aiRoutes(app);
+  instructionRoutes(app);
+  terminologyRoutes(app);
   transcribeRoutes(app);
   preChartBriefRoutes(app);
   formDraftingRoutes(app);

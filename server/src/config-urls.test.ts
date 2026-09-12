@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 
 /**
@@ -31,7 +31,7 @@ function boot(env: Record<string, string | undefined>): { ok: boolean; stderr: s
   try {
     execFileSync(
       process.execPath,
-      ['--import', 'tsx', '-e', `import(${JSON.stringify(configModule)})`],
+      ['--import', 'tsx', '-e', `import(${JSON.stringify(pathToFileURL(configModule).href)})`],
       {
         env: {
           PATH: process.env.PATH,

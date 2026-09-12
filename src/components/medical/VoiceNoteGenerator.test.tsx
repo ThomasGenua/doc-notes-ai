@@ -108,6 +108,7 @@ vi.mock('@/integrations/supabase/client', () => ({
 
 /** One object, not a fresh one per render: an unstable user re-runs effects. */
 const SESSION = { user: { id: 'phys-1' } };
+vi.mock('@/hooks/useDemoMode', () => ({ useDemoMode: () => ({ isDemoMode: false }) }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => SESSION }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 
@@ -981,7 +982,7 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
     render(<VoiceNoteGenerator {...bound} />);
     await waitFor(() => expect(screen.getByText(/unfinished recording is waiting/i)).toBeTruthy());
     // The duration is there so a clinician can tell which encounter it was.
-    expect(screen.getByText(/about 4 minutes/)).toBeTruthy();
+    expect(screen.getByText(/Audio duration: 4:00/)).toBeTruthy();
   });
 
   it('never offers a recording belonging to another patient', async () => {

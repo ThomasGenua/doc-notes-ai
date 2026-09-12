@@ -15,6 +15,7 @@
     "test": "tsx --test 'src/**/*.test.ts'",
     "migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts",
     "eval": "tsx --env-file-if-exists=.env scripts/eval-notes.ts",
+    "eval:languages": "tsx scripts/eval-languages.ts",
     "_comment_eval_style": "Separate from `test` on purpose. It calls a real model, costs money, and measures the model rather than the code — a green test suite is not evidence that a style keeps the doses.",
     "eval:style": "tsx --env-file-if-exists=.env scripts/eval-note-style.ts",
     "eval:supplement": "tsx --env-file-if-exists=.env scripts/eval-supplement.ts",

@@ -8,7 +8,7 @@ const row: InstructionRow = { id: 'one', title: 'Instructions', source_text: 'Ke
 const labels = { title: 'Instructions', original: 'Original', translated: 'Spanish', review: 'Reviewed', teachBack: 'Explain the plan in your words.' };
 
 it('binds review to exact source, translation, locale, status and version', () => {
-  for (const patch of [{ source_text: 'Changed' }, { translated_text: 'Changed' }, { language: 'ja' }, { status: 'translation_failed' }, { updated_at: 'later' }]) {
+  for (const patch of [{ source_text: 'Changed' }, { translated_text: 'Changed' }, { language: 'ja' }, { status: 'translation_failed' }, { updated_at: 'later' }, { content_hash: 'changed-server-content-identity' }]) {
     expect(instructionVersion({ ...row, ...patch })).not.toBe(instructionVersion(row));
   }
   expect(canReviewInstructions(row)).toBe(true);

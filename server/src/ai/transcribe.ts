@@ -4,6 +4,7 @@ import { patientConsentRefusal, transcribeConsentRefusal } from './consent.js';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor, type Actor } from '../db.js';
 import { readSpokenLanguage } from './language.js';
+import { terminologyHint } from '../terminology/routes.js';
 import { describeUpstreamFailure } from './upstreamFailure.js';
 
 /**
@@ -204,6 +205,9 @@ export function transcribeRoutes(app: Express): void {
         }
       }
 
+      let personalTerms = '';
+      try { personalTerms = await terminologyHint(request.actor, language); } catch { /* Optional hints must not block transcription. */ }
+      if (personalTerms) bias = [bias, personalTerms].filter(Boolean).join('\n');
       try {
         await withActor(request.actor, async (tx) => {
           await tx.query(`SELECT public.log_phi_disclosure($1, $2, $3, $4)`, [
