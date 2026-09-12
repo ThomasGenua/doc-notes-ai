@@ -1,3 +1,4 @@
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ShieldCheck,
@@ -133,6 +134,7 @@ export function NoteGroundingPanel({
   readOnly = false,
   onRevealInNote,
 }: NoteGroundingPanelProps) {
+  const ui = useUiTranslation();
   const { toast } = useToast();
 
   const [status, setStatus] = useState<CheckStatus>("not-checked");
@@ -263,8 +265,8 @@ export function NoteGroundingPanel({
   const runCheck = async () => {
     if (!composed.trim() || !note.trim()) {
       toast({
-        title: "Nothing to check",
-        description: "A transcript and a generated note are both needed.",
+        title: ui("Nothing to check"),
+        description: ui("A transcript and a generated note are both needed."),
         variant: "destructive",
       });
       return;
@@ -358,8 +360,8 @@ export function NoteGroundingPanel({
     onApplyNote?.(next);
     setUndoState({ from: next, to: previous });
     toast({
-      title: "Revision applied",
-      description: "The note was updated. Undo is offered until you edit it yourself.",
+      title: ui("Revision applied"),
+      description: ui("The note was updated. Undo is offered until you edit it yourself."),
     });
   };
 
@@ -383,73 +385,51 @@ export function NoteGroundingPanel({
             <ShieldAlert className="w-4 h-4 text-destructive" />
           ) : (
             <ShieldCheck className="w-4 h-4 text-muted-foreground" />
-          )}
-          Review with sources
-        </CardTitle>
+          )}{ui("Review with sources")}</CardTitle>
       </CardHeader>
 
       <CardContent className="space-y-3">
         {status === "not-checked" && !discarded && (
-          <p className="text-sm text-muted-foreground">
-            Checks every assertion in the note against what was actually said, the chart material
-            it was generated from, and anything you dictated afterwards — and shows you the
-            passage behind each one. Advisory: it can miss things, and it does not replace reading
-            the note.
-          </p>
+          <p className="text-sm text-muted-foreground">{ui("Checks note assertions against the transcript, chart sources and later dictation. Advisory only; read the note yourself.")}</p>
         )}
 
         {discarded && (
           <p className="text-sm text-amber-700 dark:text-amber-400 flex items-start gap-1.5">
-            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-            The note changed while the check was running, so its result was discarded rather than
-            shown against text it never read. Check again when you are ready.
-          </p>
+            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />{ui("The note changed during the check. The result was discarded; check the current version again.")}</p>
         )}
 
         {status === "checking" && (
           <p className="text-sm text-muted-foreground flex items-center gap-1.5">
             <Loader2 className="w-4 h-4 animate-spin" />
-            Checking this note against {sources.length} source{sources.length === 1 ? "" : "s"}…
+            {ui('Checking {count} sources…', { count: sources.length })}
           </p>
         )}
 
         {status === "failed" && (
           <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm space-y-1">
             <p className="font-medium flex items-center gap-1.5">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              The check could not be completed.
-            </p>
+              <AlertTriangle className="w-4 h-4 shrink-0" />{ui("The check could not be completed.")}</p>
             <p className="text-muted-foreground break-words">{failure}</p>
             <p className="text-muted-foreground">
               {/* The point worth making when the model is unavailable: this was
-                  never the thing that made the note safe. */}
-              Nothing about the note has changed, and reading it yourself is the check that counts.
-              Anything already reviewed below is still here.
-            </p>
+                  never the thing that made the note safe. */}{ui("The note is unchanged. Review it yourself; previously reviewed findings remain below.")}</p>
           </div>
         )}
 
         {stale && showFindings && (
           <p className="text-sm text-amber-700 dark:text-amber-400 flex items-start gap-1.5">
-            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-            The note has changed since this check ran, so what is below describes an earlier
-            version. Check again to see the note as it stands.
-          </p>
+            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />{ui("These findings describe an earlier version. Check the current note again.")}</p>
         )}
 
         {showFindings && inconclusive && !stale && (
           <p className="text-sm text-amber-700 dark:text-amber-400 flex items-start gap-1.5">
-            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-            Check inconclusive — nothing usable came back for this note. Read it yourself.
-          </p>
+            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />{ui("Check inconclusive — nothing usable came back for this note. Read it yourself.")}</p>
         )}
 
         {showFindings && !inconclusive && findings.length === 0 && !stale && (
           <p className="text-sm text-muted-foreground flex items-start gap-1.5">
             <ShieldCheck className="w-4 h-4 mt-0.5 shrink-0" />
-            No issues were flagged by this check, across {claims?.length ?? 0} assertions in{" "}
-            {sources.length} source{sources.length === 1 ? "" : "s"}. That is one model's reading;
-            it does not mean the note is correct.
+            {ui('No issues flagged across {assertions} assertions and {sources} sources. This does not establish correctness.', { assertions: claims?.length ?? 0, sources: sources.length })}
           </p>
         )}
 
@@ -460,18 +440,16 @@ export function NoteGroundingPanel({
                 variant="outline"
                 className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30"
               >
-                {progress.open} to review
-              </Badge>
+                {progress.open} {ui("to review")}</Badge>
               {progress.reviewed > 0 && (
                 // Deliberately its own badge and its own words. What a person
                 // read is not what the check concluded, and one number
                 // covering both would let a clinician's own work read as the
                 // model's endorsement.
                 <Badge variant="outline" className="bg-muted text-muted-foreground border-border">
-                  {progress.reviewed} marked reviewed by you
-                </Badge>
+                  {progress.reviewed} {ui("marked reviewed by you")}</Badge>
               )}
-              <span className="text-muted-foreground">of {progress.total} findings</span>
+              <span className="text-muted-foreground">of {progress.total} {ui("findings")}</span>
 
               <div className="ml-auto flex items-center gap-1">
                 <span className="text-xs text-muted-foreground">
@@ -483,18 +461,14 @@ export function NoteGroundingPanel({
                   className="h-7 px-2"
                   disabled={activeIndex === 0}
                   onClick={() => focusFinding(activeIndex - 1)}
-                >
-                  Previous finding
-                </Button>
+                >{ui("Previous finding")}</Button>
                 <Button
                   variant="ghost"
                   size="sm"
                   className="h-7 px-2"
                   disabled={activeIndex >= findings.length - 1}
                   onClick={() => focusFinding(activeIndex + 1)}
-                >
-                  Next finding
-                </Button>
+                >{ui("Next finding")}</Button>
               </div>
             </div>
 
@@ -554,14 +528,10 @@ export function NoteGroundingPanel({
                               variant="outline"
                               className="bg-muted text-muted-foreground border-border gap-1"
                             >
-                              <Check className="w-3 h-3" />
-                              Reviewed by you
-                            </Badge>
+                              <Check className="w-3 h-3" />{ui("Reviewed by you")}</Badge>
                           )}
                           {changedSinceCheck && (
-                            <span className="text-xs text-muted-foreground">
-                              This line is no longer in the note
-                            </span>
+                            <span className="text-xs text-muted-foreground">{ui("This line is no longer in the note")}</span>
                           )}
                         </span>
                       </span>
@@ -599,20 +569,15 @@ export function NoteGroundingPanel({
                                 };
                                 onRevealInNote(located.range);
                               }}
-                            >
-                              Show in note
-                            </Button>
+                            >{ui("Show in note")}</Button>
                           )}
                           {finding.inNote.status === "ambiguous" && (
-                            <span className="text-xs text-muted-foreground self-center">
-                              This line appears more than once in the note, so it is not shown —
-                              find it yourself before changing it.
-                            </span>
+                            <span className="text-xs text-muted-foreground self-center">{ui("This line appears more than once in the note, so it is not shown — find it yourself before changing it.")}</span>
                           )}
 
                           {canCorrect && headings.length > 0 && (
                             <Button variant="outline" size="sm" onClick={() => setRevising(finding)}>
-                              {finding.kind === "omission" ? "Add to the note" : "Correct this"}
+                              {finding.kind === "omission" ? ui("Add to the note") : "Correct this"}
                             </Button>
                           )}
 
@@ -638,18 +603,14 @@ export function NoteGroundingPanel({
         )}
 
         {readOnly && showFindings && findings.length > 0 && (
-          <p className="text-xs text-muted-foreground">
-            This note is signed, so nothing here can change it. A correction goes in an addendum.
-          </p>
+          <p className="text-xs text-muted-foreground">{ui("This note is signed, so nothing here can change it. A correction goes in an addendum.")}</p>
         )}
 
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={runCheck} disabled={status === "checking"}>
             {status === "checking" ? (
               <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                Checking
-              </>
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />{ui("Checking")}</>
             ) : (
               <>
                 <ShieldCheck className="w-4 h-4 mr-2" />
@@ -660,9 +621,7 @@ export function NoteGroundingPanel({
 
           {canUndo && canCorrect && (
             <Button variant="ghost" size="sm" onClick={undo}>
-              <Undo2 className="w-4 h-4 mr-2" />
-              Undo the last revision
-            </Button>
+              <Undo2 className="w-4 h-4 mr-2" />{ui("Undo the last revision")}</Button>
           )}
         </div>
       </CardContent>

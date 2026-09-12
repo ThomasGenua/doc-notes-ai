@@ -2,6 +2,9 @@ import type { Language } from './uiLanguage';
 import { WORKFLOW_MESSAGES } from './workflowMessages';
 import { AUTH_MESSAGES } from './authMessages';
 import { CLINICAL_MESSAGES } from './clinicalMessages';
+import { CONTINUATION_MESSAGES } from './continuationMessages';
+import { REVIEW_MESSAGES } from './reviewMessages';
+import { EMR_MESSAGES } from './emrMessages';
 
 // Static interface copy only. Never translate patient records, transcript turns,
 // model output, or form values here. Order: French, Spanish, Brazilian Portuguese,
@@ -11,6 +14,9 @@ export const UI_MESSAGES = {
   ...WORKFLOW_MESSAGES,
   ...AUTH_MESSAGES,
   ...CLINICAL_MESSAGES,
+  ...CONTINUATION_MESSAGES,
+  ...REVIEW_MESSAGES,
+  ...EMR_MESSAGES,
   'Interface language': ['Langue de l’interface', 'Idioma de la interfaz', 'Idioma da interface', '界面语言', '表示言語', 'Lingua dell’interfaccia'],
   'Dashboard': ['Tableau de bord', 'Panel', 'Painel', '概览', 'ダッシュボード', 'Panoramica'],
   'Appointments': ['Rendez-vous', 'Citas', 'Agendamentos', '预约', '予約', 'Appuntamenti'],

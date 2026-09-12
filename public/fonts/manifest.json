@@ -1,0 +1,29 @@
+[
+  {
+    "family": "Clinical Document Latin",
+    "file": "ClinicalDocumentLatin-Regular.ttf",
+    "source": "https://raw.githubusercontent.com/google/fonts/809e4d8b8d7e9364a914909bb777679606c178b8/ofl/notosans/NotoSans%5Bwdth,wght%5D.ttf",
+    "sourceSha256": "bfb7bb691513f12e734dc346c03a03f784912432d7e3fa8e56efcf906fe86b3d",
+    "sha256": "e0596c0b2583ed22d4863466d338bc5bedc972c520588dc05f41b5ab9efd7c93",
+    "glyphs": 3094,
+    "weight": 400
+  },
+  {
+    "family": "Clinical Document SC",
+    "file": "ClinicalDocumentSC-Regular.ttf",
+    "source": "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/Variable/TTF/Subset/NotoSansSC-VF.ttf",
+    "sourceSha256": "d68bafcb48a2707749396aa12bbbd833cb70401f3a9a689fd2902c7e0d295964",
+    "sha256": "7b62b3cc3e77250d24bbe33134fd7d16402142717ef957a9f7fd3a00e74fe496",
+    "glyphs": 30890,
+    "weight": 400
+  },
+  {
+    "family": "Clinical Document JP",
+    "file": "ClinicalDocumentJP-Regular.ttf",
+    "source": "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/Variable/TTF/Subset/NotoSansJP-VF.ttf",
+    "sourceSha256": "f4b373b226668ee33a6e54b02823dcd2d1209f17159f777421ae8c2275160369",
+    "sha256": "07bbdc1d54e462bf596a2df73541b816ee05c12167c46dad9521b78b2b9c3cb6",
+    "glyphs": 16732,
+    "weight": 400
+  }
+]

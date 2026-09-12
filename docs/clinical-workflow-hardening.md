@@ -155,7 +155,95 @@ independent and still runs.
   before marking interface delivery confirmed. Test wrong-chart rejection,
   stale content, auth expiry, retries and amendment delivery with fictional data.
 
-## Local verification — September 12, 2026
+## Continuation: editable handouts, recovery and document fonts
+
+Migration `20260912110000_instruction-edits-and-drafts.sql` adds physician-scoped
+server drafts and append-only content snapshots. Saving a revision requires the
+displayed content hash, a reason, and explicit alignment confirmation when a
+translation is retained. It invalidates prior review. Released copies must be
+withdrawn before editing; downloaded or printed copies cannot be recalled.
+History starts with the version present at migration, not reconstructed earlier
+versions. The UI shows the latest 50 snapshots. Chart/account deletion still
+cascades through these records; this is not immutable external archival storage.
+
+Drafts autosave after 700 ms and can be explicitly saved, recovered or discarded.
+Only server-acknowledged text is recoverable. A version conflict preserves local
+edits until the clinician chooses to reload; no last-writer-wins overwrite.
+Ambiguous saves replay the same mutation key, and submission uses a stable
+request key. Discard/submission clears source text and leaves a version tombstone
+to prevent delayed saves resurrecting it. There is no automatic draft expiry;
+retention follows explicit discard/submission and chart/account deletion. No
+browser-persistent draft cache was added. Existing unrelated local storage is
+not covered by that claim.
+
+Clinical-note PDF export now loads self-hosted modified Noto Latin, Simplified
+Chinese or Japanese fonts and waits for download completion. The document
+language changes presentation labels, never clinical text. Unsupported glyphs
+fail explicitly instead of silently disappearing. Supplementary-plane characters
+are currently refused by the jsPDF path. The font licenses, pinned upstream
+revisions and build hashes are in `public/fonts`; rebuild with the pinned
+fontTools version in `scripts/build-document-fonts.py`. Large CJK fonts load only
+when needed. Seven fictional, multi-page QA documents are generated with
+`node scripts/qa-document-pdfs.mjs`; visual rendering is a required check, not a
+substitute for native clinical-language review. Legacy HTML print paths remain
+separate from this PDF implementation.
+
+## Capturing and qualifying actual model outputs
+
+Do not run a capture without the owner's explicit gateway and spending approval.
+Use a dedicated gateway credential and provider-side budget restriction: the
+13-call / 1,024-output-token-per-call bounds are not a currency cap. The capture
+uses only the repository's synthetic fixtures and the production default
+`voice-to-note` prompt builder. It does not qualify audio recognition, custom
+templates, chart context, personal terminology or every possible clinical case.
+
+From a clean committed tree, with `LANGUAGE_EVAL_GATEWAY_URL` and
+`LANGUAGE_EVAL_GATEWAY_KEY` supplied through an approved credential mechanism:
+
+```sh
+cd server
+npm run eval:languages:capture -- --allow-paid --max-calls 13 --out NEW_DIRECTORY
+```
+
+The directory must not already exist. Append-only numbered JSON/HTML snapshots
+retain completed responses if a later call fails; failed/ambiguous calls are not
+retried. No credential is written into evidence. Capture never populates review
+approvals. Qualified reviewers must examine fixtures and outputs, record findings
+and provenance in the controlled review process, then add the matching reviews
+to the final JSON. Conservative substring flags must be resolved through fixture
+revision and a new capture, not silently overridden.
+
+```sh
+npm run check:language-release -- --revision EXACT_CAPTURE_COMMIT --evidence APPROVED_JSON
+```
+
+This fails closed for missing cases, review, changed output, stale prompt/model
+contract, different source revision or future review dates. The Unicode scorer
+preserves accented and CJK characters. Metadata cannot prove reviewer identity
+or gateway authenticity: evidence needs access-controlled independent review.
+
+Commit approved synthetic evidence separately at
+`release-evidence/languages.json`, preserving its original capture source SHA.
+Run the **Language release evidence** manual workflow with that source commit
+and the separate evidence commit. It executes no paid calls and performs no
+deployment. The release checklist requires this check, but external hosting and
+branch-protection settings are not modified or made mandatory by this workflow.
+
+Continuation verification on September 12, 2026: 1,354 frontend tests across
+115 files, 20 offline language capture/scorer tests, frontend/API typechecks,
+zero ESLint errors with the existing 240 explicit-any and 118 other-warning
+ceilings, production build, and bundle-scope check (12 pilot screens present,
+119 non-pilot screens absent). Seven three-page synthetic PDFs were rendered
+and visually inspected in every supported interface language, including CJK
+glyphs, page breaks, translated headings, footers and attestation placement.
+The new database migration was applied earlier to the isolated synthetic
+database and all 10 instruction workflow tests passed. A later full API/browser
+rerun could not connect after that isolated Docker database stopped responding;
+no shared Docker engine restart was attempted. Hosted Actions also remain
+blocked by the account budget. These two reruns and qualified clinical-language
+review remain release dependencies, not implied passes.
+
+## Earlier local verification — September 12, 2026 (before continuation)
 
 - Frontend: 1,340 tests passed across 113 files.
 - API: 583 passed, 3 skipped, 0 failed across 586 tests with application-role RLS

@@ -10,6 +10,8 @@ import { useToast } from '@/hooks/use-toast';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { LANGUAGES, languageLabel } from '@/lib/languages';
 import { ScribeConsent } from './ScribeConsent';
+import { useInstructionDraft } from '@/hooks/useInstructionDraft';
+import { InstructionEditor, InstructionHistory } from './InstructionEditor';
 import { instructionVersion, canReviewInstructions, instructionNumbersDiffer, isInstructionRow,
   printBilingualInstructions, type InstructionRow } from '@/lib/bilingualInstructions';
 
@@ -18,7 +20,8 @@ interface Props { noteId?: string | null; patientId: string; patientName: string
 // Changing charts resets the entire form/consent/review state before rendering.
 // A response to an old chart can never become the new chart's local review.
 export function TranslatedInstructionsButton(props: Props) {
-  return <Instructions key={props.patientId + ':' + (props.noteId ?? '')} {...props} />;
+  const { user } = useAuth();
+  return <Instructions key={(user?.id ?? 'demo') + ':' + props.patientId + ':' + (props.noteId ?? '')} {...props} />;
 }
 
 function Instructions({ noteId, patientId, patientName, defaultText }: Props) {
@@ -30,15 +33,14 @@ function Instructions({ noteId, patientId, patientName, defaultText }: Props) {
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<InstructionRow[]>([]);
   const [loading, setLoading] = useState(false);
-  const [sourceText, setSourceText] = useState(defaultText ?? '');
-  const [language, setLanguage] = useState('es');
+  const draft = useInstructionDraft(patientId, noteId, open && !isDemoMode && !!user, defaultText);
+  const { sourceText, targetLanguage: language } = draft;
+  const [editing, setEditing] = useState<InstructionRow | null>(null);
   const [working, setWorking] = useState<string | null>(null);
   const [consented, setConsented] = useState(false);
   const [reviewed, setReviewed] = useState<Record<string, string>>({});
   const mounted = useRef(true);
   const busyRef = useRef(false);
-  // A key is reused after an ambiguous response, but never for edited content.
-  const submission = useRef<{ signature: string; key: string } | null>(null);
   const loads = useRef(0);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
@@ -90,14 +92,14 @@ function Instructions({ noteId, patientId, patientName, defaultText }: Props) {
     if (existing?.released_to_patient) return;
     void action(existing?.id ?? 'new', async () => {
       if (existing) return mutate('retry', existing, { aiConsent: true });
-      const signature = JSON.stringify([patientId, noteId, sourceText.trim(), language]);
-      if (submission.current?.signature !== signature) submission.current = { signature, key: crypto.randomUUID() };
+      const saved = await draft.save();
+      if (!saved) throw new Error(ui('Save the draft before translation'));
       const { error } = await apiPost('/instructions/enqueue', {
-        patientId, noteId, sourceText: sourceText.trim(), targetLanguage: language,
-        aiConsent: true, idempotencyKey: submission.current.key,
+        patientId, noteId, sourceText: saved.source_text, targetLanguage: saved.language,
+        aiConsent: true, idempotencyKey: saved.request_key, draftId: saved.id, draftVersion: saved.version,
       });
       if (error) throw new Error(error.message);
-      if (mounted.current) { setSourceText(''); submission.current = null; }
+      if (mounted.current) await draft.load();
     });
   };
 
@@ -124,9 +126,15 @@ function Instructions({ noteId, patientId, patientName, defaultText }: Props) {
     });
   };
 
+  const close = async () => {
+    if (busyRef.current || editing) return;
+    try { if (draft.dirty) await draft.save(); }
+    catch { return; }
+    setOpen(false); setReviewed({}); setConsented(false);
+  };
   return <>
     <Button variant="outline" className="min-h-11" onClick={() => setOpen(true)}>{ui('Bilingual instructions')}</Button>
-    <Dialog open={open} onOpenChange={value => { if (!busyRef.current) { setOpen(value); setReviewed({}); setConsented(false); } }}>
+    <Dialog open={open} onOpenChange={value => { if (value) setOpen(true); else void close(); }}>
       <DialogContent className="sm:max-w-4xl max-h-[90dvh] overflow-auto">
         <DialogHeader>
           <DialogTitle>{ui('Patient instructions')} — <span translate="no">{patientName}</span></DialogTitle>
@@ -157,13 +165,16 @@ function Instructions({ noteId, patientId, patientName, defaultText }: Props) {
                   {ui('I reviewed both versions, including names, medication doses, units, negation and follow-up timing. I can verify this translation or have obtained qualified language review.')}</label>
               </>}
               <div className="flex flex-wrap gap-2">
-                {ready && <Button variant="outline" disabled={!checked || !!working || isDemoMode} onClick={() => print(row)}>{ui('Print bilingual handout')}</Button>}
+                {ready && <Button variant="outline" disabled={!checked || !!working || !!editing || isDemoMode} onClick={() => print(row)}>{ui('Print bilingual handout')}</Button>}
                 {row.released_to_patient
                   ? <Button variant="outline" disabled={!!working || isDemoMode} onClick={() => release(row, false)}>{ui('Withdraw release')}</Button>
-                  : ready ? <Button disabled={!checked || !!working || isDemoMode} onClick={() => release(row, true)}>{ui('Mark handout released')}</Button>
+                  : ready ? <Button disabled={!checked || !!working || !!editing || isDemoMode} onClick={() => release(row, true)}>{ui('Mark handout released')}</Button>
                     : <Button variant="outline" disabled={pending || !consented || !!working || isDemoMode} onClick={() => translate(row)}>{ui('Retry translation')}</Button>}
-                {!row.released_to_patient && <Button variant="ghost" disabled={pending || !!working || isDemoMode} onClick={() => void action(row.id, () => mutate('delete', row))}>{ui('Delete draft')}</Button>}
+                {!row.released_to_patient && <Button variant="ghost" disabled={pending || !!working || !!editing || isDemoMode} onClick={() => void action(row.id, () => mutate('delete', row))}>{ui('Delete draft')}</Button>}
+                <Button variant="outline" disabled={row.released_to_patient || pending || !!working || !!editing || isDemoMode} onClick={() => { setEditing({ ...row }); setReviewed({}); }}>{ui('Edit handout')}</Button>
               </div>
+              {editing?.id === row.id && <InstructionEditor row={editing} onCancel={() => setEditing(null)} onSaved={async () => { setEditing(null); setReviewed({}); await fetchRows(); }} />}
+              {!isDemoMode && <InstructionHistory key={row.id + ':' + row.content_hash} id={row.id} />}
             </section>;
           })}
         </div>}
@@ -172,15 +183,23 @@ function Instructions({ noteId, patientId, patientName, defaultText }: Props) {
           <ScribeConsent id="handout-ai-consent" patientId={patientId} consented={consented} onConsented={value => setConsented(value)} disabled={!!working} />
           <div className="space-y-3 border-t pt-4">
             <Label htmlFor="instr-source">{ui('Original instructions')}</Label>
-            <Textarea id="instr-source" value={sourceText} maxLength={30_000} disabled={!!working} onChange={event => setSourceText(event.target.value)} className="min-h-24" />
+            <Textarea id="instr-source" value={sourceText} maxLength={30_000} disabled={!!working || !draft.ready} onChange={event => draft.update({ sourceText: event.target.value })} className="min-h-24" />
             <Label htmlFor="instr-language">{ui('Translate into')}</Label>
-            <select id="instr-language" value={language} disabled={!!working} onChange={event => setLanguage(event.target.value)} className="block w-full rounded border bg-background p-2">
+            <select id="instr-language" value={language} disabled={!!working || !draft.ready} onChange={event => draft.update({ targetLanguage: event.target.value })} className="block w-full rounded border bg-background p-2">
               {LANGUAGES.map(option => <option key={option.code} value={option.code}>{languageLabel(option.code)}</option>)}
             </select>
-            <Button disabled={!consented || !sourceText.trim() || !!working || loading} onClick={() => translate()}>{ui(working ? 'Working…' : 'Translate instructions')}</Button>
+            <p className="text-xs">{ui('Unfinished text is saved to this chart on the server. Only acknowledged saves can be recovered; nothing is stored in browser storage.')}</p>
+            <p role="status" className="text-sm">{ui({ loading: 'Loading saved draft…', idle: 'No saved draft', unsaved: 'Unsaved changes', saving: 'Saving draft…', saved: 'Draft saved on server', failed: 'Draft save not confirmed', conflict: 'Draft changed in another tab' }[draft.status])}</p>
+            {draft.error && <p role="alert" className="text-sm">{ui(draft.error)}</p>}
+            <div className="flex flex-wrap gap-2">
+              <Button disabled={!consented || !sourceText.trim() || !!working || loading || !draft.ready || draft.status === 'conflict'} onClick={() => translate()}>{ui(working ? 'Working…' : 'Translate instructions')}</Button>
+              <Button variant="outline" disabled={!draft.ready || !!working || draft.status === 'saving' || draft.status === 'conflict'} onClick={() => void draft.save().catch(() => undefined)}>{ui('Save unfinished draft')}</Button>
+              <Button variant="outline" disabled={!!working || draft.status === 'saving'} onClick={() => { if (!draft.dirty || window.confirm(ui('Discard this tab’s unsaved text and load the saved draft?'))) void draft.load(); }}>{ui('Reload saved draft')}</Button>
+              <Button variant="ghost" disabled={!draft.ready || !!working || draft.status === 'saving'} onClick={() => { if (window.confirm(ui('Discard this unfinished draft?'))) void action('discard', () => draft.discard()); }}>{ui('Discard unfinished draft')}</Button>
+            </div>
           </div>
         </>}
-        <DialogFooter><Button variant="outline" disabled={!!working} onClick={() => { setOpen(false); setReviewed({}); setConsented(false); }}>{ui('Done')}</Button></DialogFooter>
+        <DialogFooter><Button variant="outline" disabled={!!working || !!editing} onClick={() => void close()}>{ui('Done')}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   </>;

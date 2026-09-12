@@ -116,7 +116,7 @@ export function AutoAVSView() {
   const handleDownloadPdf = async () => {
     const pdfNote = buildNoteForPdf();
     if (!pdfNote || !avsContent) return;
-    const record = generateClinicalNotePdf({ note: pdfNote, format: "after-visit-summary", avsContent });
+    const record = await generateClinicalNotePdf({ note: pdfNote, format: "after-visit-summary", avsContent });
     await logAction({
       action: "export",
       tableName: "patient_notes",

@@ -206,6 +206,6 @@ describe('organisation', () => {
     expect(
       document.getElementById('note-style-organization-problem-oriented')?.hasAttribute('disabled'),
     ).toBe(true);
-    expect(screen.getByText(/has no effect while it is selected/)).toBeTruthy();
+    expect(screen.getByText(/applies only without a template/)).toBeTruthy();
   });
 });

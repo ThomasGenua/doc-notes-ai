@@ -134,4 +134,62 @@ describe('durable instruction workflow', { skip: !process.env.DATABASE_URL }, ()
     const history = await db.withActor(alice, tx => tx.query<{ action: string }>('SELECT action FROM public.patient_instruction_reviews WHERE instruction_id=$1 ORDER BY occurred_at', [id]));
     assert.deepEqual(history.rows.map(item => item.action), ['reviewed', 'released', 'unreleased', 'released']);
   });
+
+  it('preserves edited versions, rejects stale edits, and requires new review after correction', async () => {
+    const { id } = await (await call('/instructions/enqueue', enqueue())).json() as { id: string };
+    let row = await get(id);
+    const correction = { id, contentHash: row.content_hash, sourceText: 'Corrected fictional 5 mg.', translatedText: 'Correction fictive 5 mg.', reason: 'Synthetic correction', translationAligned: true };
+    assert.equal((await call('/instructions/edit', correction)).status, 409); // active job
+    await service.processNextInstruction(); row = await get(id); correction.contentHash = row.content_hash;
+    assert.equal((await call('/instructions/edit', correction, bobToken)).status, 404);
+    await call('/instructions/review', { id, contentHash: row.content_hash, attested: true });
+    await call('/instructions/release', { id, contentHash: row.content_hash });
+    assert.equal((await call('/instructions/edit', correction)).status, 409);
+    await call('/instructions/unrelease', { id, contentHash: row.content_hash });
+    assert.equal((await call('/instructions/edit', { ...correction, translationAligned: false })).status, 400);
+    assert.equal((await call('/instructions/edit', correction)).status, 200);
+    const changed = await get(id);
+    assert.equal(changed.reviewed_at, null); assert.notEqual(changed.content_hash, row.content_hash);
+    assert.equal((await call('/instructions/edit', correction)).status, 409);
+    assert.equal((await call('/instructions/release', { id, contentHash: changed.content_hash })).status, 409);
+    const history = await (await call('/instructions/history', { id })).json() as { rows: Array<{ source_text: string; change_reason: string }>; hasMore: boolean };
+    assert.equal(history.rows[0]?.source_text, correction.sourceText);
+    assert.equal(history.rows[0]?.change_reason, correction.reason);
+    assert.ok(history.rows.some(version => version.source_text === row.source_text));
+    assert.equal((await call('/instructions/history', { id }, bobToken)).status, 404);
+  });
+
+  it('recovers server drafts with idempotent saves and rejects stale tabs and wrong charts', async () => {
+    const body = { patientId: patient, sourceText: 'Unsent fictional text', targetLanguage: 'ja', expectedVersion: 0, mutationId: randomUUID() };
+    assert.equal((await call('/instructions/draft-load', { patientId: patient }, bobToken)).status, 404);
+    assert.equal((await call('/instructions/draft-save', { ...body, targetLanguage: '' })).status, 400);
+    const first = await call('/instructions/draft-save', body); assert.equal(first.status, 200);
+    const draft = await first.json() as { id: string; version: number; request_key: string };
+    const replay = await (await call('/instructions/draft-save', body)).json() as typeof draft;
+    assert.equal(replay.version, draft.version); assert.equal(replay.request_key, draft.request_key);
+    assert.equal((await call('/instructions/draft-save', { ...body, sourceText: 'Different' })).status, 409);
+    assert.equal((await call('/instructions/draft-save', { ...body, mutationId: randomUUID() })).status, 409);
+    const loaded = await (await call('/instructions/draft-load', { patientId: patient })).json() as { source_text: string };
+    assert.equal(loaded.source_text, body.sourceText);
+    const submission = enqueue({ sourceText: body.sourceText, targetLanguage: 'ja', idempotencyKey: draft.request_key, draftId: draft.id, draftVersion: draft.version });
+    const a = await (await call('/instructions/enqueue', submission)).json() as { id: string };
+    const b = await (await call('/instructions/enqueue', submission)).json() as { id: string };
+    assert.equal(a.id, b.id);
+    const tombstone = await (await call('/instructions/draft-load', { patientId: patient })).json() as { state: string; source_text: string };
+    assert.equal(tombstone.state, 'submitted'); assert.equal(tombstone.source_text, '');
+    assert.equal((await call('/instructions/draft-save', { ...body, mutationId: randomUUID(), expectedVersion: draft.version })).status, 409);
+    await service.processNextInstruction();
+  });
+
+  it('discard clears draft text and leaves a version tombstone against delayed autosaves', async () => {
+    const loaded = await (await call('/instructions/draft-load', { patientId: patient })).json() as { version: number };
+    const body = { patientId: patient, sourceText: 'Discardable fictional text', targetLanguage: 'fr', expectedVersion: loaded.version, mutationId: randomUUID() };
+    const draft = await (await call('/instructions/draft-save', body)).json() as { version: number };
+    const discard = { patientId: patient, expectedVersion: draft.version, mutationId: randomUUID() };
+    assert.equal((await call('/instructions/draft-discard', discard)).status, 200);
+    assert.equal((await call('/instructions/draft-discard', discard)).status, 200);
+    const gone = await (await call('/instructions/draft-load', { patientId: patient })).json() as { state: string; source_text: string };
+    assert.equal(gone.state, 'discarded'); assert.equal(gone.source_text, '');
+    assert.equal((await call('/instructions/draft-save', { ...body, expectedVersion: draft.version, mutationId: randomUUID() })).status, 409);
+  });
 });

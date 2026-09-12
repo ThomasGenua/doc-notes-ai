@@ -1,4 +1,5 @@
-import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { useUiTranslation, useUiLanguage } from '@/hooks/useUiTranslation';
+import { UI_LANGUAGES, type Language } from '@/lib/uiLanguage';
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare, Users, AudioLines, Sparkles } from "lucide-react";
 import { SoapDiffDialog } from "./SoapDiffDialog";
@@ -172,6 +173,10 @@ export function NoteDetailView({
   patients = [],
 }: NoteDetailViewProps) {
   const ui = useUiTranslation();
+  const interfaceLanguage = useUiLanguage();
+  const [documentLanguage, setDocumentLanguage] = useState<Language>(interfaceLanguage);
+  const [pdfExporting, setPdfExporting] = useState(false);
+  const pdfExportBusy = useRef(false);
 
   const { user } = useAuth();
   const { logAction } = useAuditLog();
@@ -394,12 +399,15 @@ export function NoteDetailView({
   };
 
   const handleDownloadPdf = async (format: ClinicalNotePdfFormat, avsOverride?: string) => {
+    if (pdfExportBusy.current) return;
+    pdfExportBusy.current = true; setPdfExporting(true);
+    try {
     const currentNote = buildCurrentNote();
 
     // Recorded BEFORE the file is produced, not after.
     //
-    // generateClinicalNotePdf calls doc.save() synchronously, so the PDF has
-    // already left the browser by the time anything downstream runs — a chart
+    // generateClinicalNotePdf downloads after fonts and glyphs are validated.
+    // The PDF has left the browser by the time the promise resolves — a chart
     // on a clinician's disk, ready to be attached to an email. Logging
     // afterwards meant a failed audit write left no record that it had gone,
     // and the write was failing silently anyway. The AI route takes the same
@@ -429,7 +437,8 @@ export function NoteDetailView({
       return;
     }
 
-    const record = generateClinicalNotePdf({
+    let record: PdfExportRecord;
+    try { record = await generateClinicalNotePdf({
       note: currentNote,
       format,
       avsContent: avsOverride,
@@ -438,7 +447,11 @@ export function NoteDetailView({
       // written for.
       addenda: noteAddenda,
       physicianName: user?.user_metadata?.full_name || undefined,
-    });
+      documentLanguage: documentLanguage,
+    }); } catch (error) {
+      toast({ title: ui('Export cancelled'), description: ui(error instanceof Error ? error.message : 'PDF font could not be loaded. No document was downloaded.'), variant: 'destructive' });
+      return;
+    }
     setPdfExportHistory(prev => {
       const next = [record, ...prev].slice(0, 8);
       localStorage.setItem("pdf_export_history", JSON.stringify(next));
@@ -447,7 +460,7 @@ export function NoteDetailView({
     setShowPdfFormatDialog(false);
     toast({
       title: ui("PDF downloaded"),
-      description: `${record.templateLabel} has been exported.`,
+      description: ui('{template} has been exported.', { template: record.templateLabel }),
     });
     // Only a document that IS the signed note answers the question the ledger
     // asks. An after-visit summary, a work note or a referral letter leaving
@@ -462,6 +475,7 @@ export function NoteDetailView({
         note.contentHash ?? currentNote.contentHash ?? null,
       );
     }
+    } finally { pdfExportBusy.current = false; setPdfExporting(false); }
   };
 
   const generateAVS = async () => {
@@ -1416,6 +1430,11 @@ export function NoteDetailView({
           <DialogHeader>
             <DialogTitle>{ui("Choose PDF format")}</DialogTitle>
           </DialogHeader>
+          <Label htmlFor="pdf-document-language">{ui('Document language')}</Label>
+          <select id="pdf-document-language" value={documentLanguage} disabled={pdfExporting} onChange={event => setDocumentLanguage(event.target.value as Language)} className="rounded border bg-background p-2">
+            {UI_LANGUAGES.map(language => <option key={language.code} value={language.code}>{language.label}</option>)}
+          </select>
+          <p className="text-xs text-muted-foreground">{ui('Document labels change; clinical text stays exactly as recorded.')}</p>
           <div className="grid gap-3 sm:grid-cols-2">
             {CLINICAL_PDF_TEMPLATES.map((template) => (
               <Button
@@ -1423,18 +1442,19 @@ export function NoteDetailView({
                 variant="outline"
                 className="h-auto min-h-11 justify-start p-4 whitespace-normal"
                 onClick={() => handleDownloadPdf(template.id)}
+                disabled={pdfExporting}
               >
                 <div className="text-left space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-medium">{template.label}</span>
+                    <span className="font-medium">{ui(template.label)}</span>
                     <span className="text-[10px] uppercase tracking-wide text-muted-foreground border border-border rounded px-1.5 py-0.5">
-                      {template.audience}
+                      {ui(template.audience)}
                     </span>
                     {defaultTemplate === template.id && (
                       <span className="text-[10px] uppercase tracking-wide text-primary border border-primary/40 rounded px-1.5 py-0.5">{ui("Default")}</span>
                     )}
                   </div>
-                  <div className="text-sm text-muted-foreground leading-relaxed">{template.description}</div>
+                  <div className="text-sm text-muted-foreground leading-relaxed">{ui(template.description)}</div>
                 </div>
               </Button>
             ))}

@@ -1,3 +1,4 @@
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Loader2, Mic, MicOff, Sparkles } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -89,6 +90,7 @@ export function DictationSupplementDialog({
   noteLanguage = null,
   onApply,
 }: DictationSupplementDialogProps) {
+  const ui = useUiTranslation();
   const { user } = useAuth();
   const [stage, setStage] = useState<Stage>("capture");
   const [body, setBody] = useState("");
@@ -253,8 +255,7 @@ export function DictationSupplementDialog({
             {stage === "review" && !unchanged && (
               <span className="text-xs font-normal text-muted-foreground">
                 <span className="text-success">+{added}</span>{" "}
-                <span className="text-destructive">-{removed}</span> lines
-              </span>
+                <span className="text-destructive">-{removed}</span> {ui("lines")}</span>
             )}
           </DialogTitle>
         </DialogHeader>
@@ -263,7 +264,7 @@ export function DictationSupplementDialog({
           <div className="space-y-4 overflow-y-auto">
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <Label htmlFor="supplement-body">What do you want to add?</Label>
+                <Label htmlFor="supplement-body">{ui("What do you want to add?")}</Label>
                 {isSupported && (
                   <Button
                     type="button"
@@ -273,7 +274,7 @@ export function DictationSupplementDialog({
                     className="gap-1"
                   >
                     {isListening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-                    {isListening ? "Stop" : "Dictate"}
+                    {isListening ? "Stop" : ui("Dictate")}
                   </Button>
                 )}
               </div>
@@ -281,23 +282,19 @@ export function DictationSupplementDialog({
                 id="supplement-body"
                 autoFocus
                 rows={4}
-                placeholder="e.g. “on examination there was swelling over the lateral malleolus, no bony tenderness”"
+                placeholder={ui("Describe only findings or instructions you want documented.")}
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
               />
               {isListening && (
-                <p className="text-xs text-muted-foreground">
-                  Listening. {interimTranscript || "…"}
+                <p className="text-xs text-muted-foreground">{ui("Listening.")} {interimTranscript || "…"}
                 </p>
               )}
-              <p className="text-xs text-muted-foreground">
-                Dictation lands here first so you can correct it. Nothing reaches the note until you
-                have read the change.
-              </p>
+              <p className="text-xs text-muted-foreground">{ui("Dictation lands here first so you can correct it. Nothing reaches the note until you have read the change.")}</p>
             </div>
 
             <div className="space-y-2">
-              <Label>Is this a finding or an instruction?</Label>
+              <Label>{ui("Is this a finding or an instruction?")}</Label>
               <RadioGroup
                 value={kind}
                 onValueChange={(next) => {
@@ -322,13 +319,13 @@ export function DictationSupplementDialog({
 
             {headings.length > 0 && (
               <div className="space-y-2">
-                <Label htmlFor="supplement-section">Where should it go?</Label>
+                <Label htmlFor="supplement-section">{ui("Where should it go?")}</Label>
                 <Select value={section} onValueChange={setSection}>
                   <SelectTrigger id="supplement-section">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={WHOLE_NOTE}>Wherever it belongs</SelectItem>
+                    <SelectItem value={WHOLE_NOTE}>{ui("Wherever it belongs")}</SelectItem>
                     {headings.map((heading) => (
                       <SelectItem key={heading} value={heading}>{heading}</SelectItem>
                     ))}
@@ -338,10 +335,7 @@ export function DictationSupplementDialog({
             )}
 
             {!transcript?.trim() && (
-              <p className="text-xs text-muted-foreground">
-                No transcript is stored for this note, so what you dictate is the only source for
-                what is added.
-              </p>
+              <p className="text-xs text-muted-foreground">{ui("No transcript is stored for this note, so what you dictate is the only source for what is added.")}</p>
             )}
             {error && <p className="text-sm text-destructive">{error}</p>}
           </div>
@@ -354,13 +348,11 @@ export function DictationSupplementDialog({
               <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
                 <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-warning" />
                 <div>
-                  <p className="font-medium">This disagrees with what the note already says</p>
+                  <p className="font-medium">{ui("This disagrees with what the note already says")}</p>
                   {contradictions.map((line, i) => (
                     <p key={i}>{line}</p>
                   ))}
-                  <p className="text-muted-foreground">
-                    Nothing has been resolved for you. Apply it and edit, or go back.
-                  </p>
+                  <p className="text-muted-foreground">{ui("Nothing has been resolved for you. Apply it and edit, or go back.")}</p>
                 </div>
               </div>
             )}
@@ -368,17 +360,12 @@ export function DictationSupplementDialog({
             {stale && (
               <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">
                 <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-destructive" />
-                <p>
-                  The note changed while this was being prepared, so this addition describes a
-                  version that no longer exists. Go back and add it again.
-                </p>
+                <p>{ui("The note changed while this was being prepared, so this addition describes a version that no longer exists. Go back and add it again.")}</p>
               </div>
             )}
 
             {unchanged ? (
-              <p className="text-sm text-muted-foreground">
-                The note came back unchanged. Nothing to apply.
-              </p>
+              <p className="text-sm text-muted-foreground">{ui("The note came back unchanged. Nothing to apply.")}</p>
             ) : (
               <pre className="rounded-lg bg-muted p-3 text-xs font-mono leading-relaxed overflow-x-auto">
                 {ops.map((op, i) => (
@@ -403,25 +390,19 @@ export function DictationSupplementDialog({
         <DialogFooter>
           {stage === "capture" ? (
             <>
-              <Button variant="outline" onClick={() => close(false)}>Cancel</Button>
+              <Button variant="outline" onClick={() => close(false)}>{ui("Cancel")}</Button>
               <Button
                 variant="medical"
                 onClick={() => void generate()}
                 disabled={busy || !body.trim() || !noteId}
               >
-                {busy ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Sparkles className="w-4 h-4 mr-1" />}
-                Add to the note
-              </Button>
+                {busy ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Sparkles className="w-4 h-4 mr-1" />}{ui("Add to the note")}</Button>
             </>
           ) : (
             <>
-              <Button variant="outline" onClick={() => { setStage("capture"); setProposed(null); setContradictions([]); }}>
-                Back
-              </Button>
-              <Button variant="outline" onClick={() => close(false)}>Discard</Button>
-              <Button variant="medical" disabled={unchanged || stale} onClick={() => void accept()}>
-                Apply
-              </Button>
+              <Button variant="outline" onClick={() => { setStage("capture"); setProposed(null); setContradictions([]); }}>{ui("Back")}</Button>
+              <Button variant="outline" onClick={() => close(false)}>{ui("Discard")}</Button>
+              <Button variant="medical" disabled={unchanged || stale} onClick={() => void accept()}>{ui("Apply")}</Button>
             </>
           )}
         </DialogFooter>

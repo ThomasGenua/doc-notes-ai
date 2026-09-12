@@ -57,7 +57,7 @@ describe('NoteGroundingPanel — the check itself', () => {
     await check();
 
     await screen.findByText(/check inconclusive/i);
-    expect(screen.queryByText(/no issues were flagged/i)).toBeNull();
+    expect(screen.queryByText(/no issues flagged/i)).toBeNull();
   });
 
   it('does not report a pass when the response is malformed', async () => {
@@ -85,8 +85,8 @@ describe('NoteGroundingPanel — the check itself', () => {
     render(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} />);
     await check();
 
-    await screen.findByText(/no issues were flagged by this check/i);
-    expect(screen.queryByText(/does not mean the note is correct/i)).toBeTruthy();
+    await screen.findByText(/no issues flagged/i);
+    expect(screen.queryByText(/does not establish correctness/i)).toBeTruthy();
   });
 
   it('keeps a contradiction whose quote could not be verified, and says the citation failed', async () => {
@@ -255,7 +255,7 @@ describe('NoteGroundingPanel — review marks', () => {
     // Two separate statements, never merged into one reassuring number.
     await screen.findByText('1 marked reviewed by you');
     await screen.findByText('0 to review');
-    expect(screen.queryByText(/no issues were flagged/i)).toBeNull();
+    expect(screen.queryByText(/no issues flagged/i)).toBeNull();
   });
 
   it('lets a mark be taken back', async () => {
@@ -291,28 +291,28 @@ describe('NoteGroundingPanel — staleness', () => {
     invoke.mockResolvedValue(supported);
     const { rerender } = render(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} />);
     await check();
-    await screen.findByText(/no issues were flagged/i);
+    await screen.findByText(/no issues flagged/i);
 
     // The clinician edits precisely BECAUSE of the result.
     await act(async () => {
       rerender(<NoteGroundingPanel transcript={TRANSCRIPT} note={`${NOTE}\nStarted Tuesday.`} />);
     });
 
-    expect(screen.queryByText(/no issues were flagged/i)).toBeNull();
-    await screen.findByText(/the note has changed since this check ran/i);
+    expect(screen.queryByText(/no issues flagged/i)).toBeNull();
+    await screen.findByText(/findings describe an earlier version/i);
   });
 
   it('starts over when the transcript is replaced', async () => {
     invoke.mockResolvedValue(supported);
     const { rerender } = render(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} />);
     await check();
-    await screen.findByText(/no issues were flagged/i);
+    await screen.findByText(/no issues flagged/i);
 
     await act(async () => {
       rerender(<NoteGroundingPanel transcript="An entirely different consultation." note={NOTE} />);
     });
 
-    expect(screen.queryByText(/no issues were flagged/i)).toBeNull();
+    expect(screen.queryByText(/no issues flagged/i)).toBeNull();
     expect(screen.getByRole('button', { name: /check note/i })).toBeTruthy();
   });
 
@@ -322,13 +322,13 @@ describe('NoteGroundingPanel — staleness', () => {
       <NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} patientId="patient-1" />,
     );
     await check();
-    await screen.findByText(/no issues were flagged/i);
+    await screen.findByText(/no issues flagged/i);
 
     await act(async () => {
       rerender(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} patientId="patient-2" />);
     });
 
-    expect(screen.queryByText(/no issues were flagged/i)).toBeNull();
+    expect(screen.queryByText(/no issues flagged/i)).toBeNull();
   });
 
   it('starts over for a second visit by the same patient on the same day', async () => {
@@ -337,7 +337,7 @@ describe('NoteGroundingPanel — staleness', () => {
       <NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} patientId="p1" encounterId="note-1" />,
     );
     await check();
-    await screen.findByText(/no issues were flagged/i);
+    await screen.findByText(/no issues flagged/i);
 
     await act(async () => {
       rerender(
@@ -345,7 +345,7 @@ describe('NoteGroundingPanel — staleness', () => {
       );
     });
 
-    expect(screen.queryByText(/no issues were flagged/i)).toBeNull();
+    expect(screen.queryByText(/no issues flagged/i)).toBeNull();
   });
 
   it('discards a reply that arrives after the note has moved on', async () => {
@@ -371,8 +371,8 @@ describe('NoteGroundingPanel — staleness', () => {
       settle(supported);
     });
 
-    expect(screen.queryByText(/no issues were flagged/i)).toBeNull();
-    await screen.findByText(/discarded rather than shown against text it never read/i);
+    expect(screen.queryByText(/no issues flagged/i)).toBeNull();
+    await screen.findByText(/result was discarded/i);
   });
 
   it('ignores a superseded check when two are in flight for different patients', async () => {
@@ -461,11 +461,11 @@ describe('NoteGroundingPanel — staleness', () => {
       settle({ data: { claims: [] }, error: null });
     });
 
-    await screen.findByText(/discarded rather than shown against text it never read/i);
+    await screen.findByText(/result was discarded/i);
     // The earlier finding is still there, under the banner saying it describes
     // an earlier version.
     expect(screen.getByText('Ibuprofen 400 mg three times daily.')).toBeTruthy();
-    await screen.findByText(/the note has changed since this check ran/i);
+    await screen.findByText(/findings describe an earlier version/i);
   });
 
   it('discards a reply that arrives after the patient changed', async () => {
@@ -490,7 +490,7 @@ describe('NoteGroundingPanel — staleness', () => {
       settle(supported);
     });
 
-    expect(screen.queryByText(/no issues were flagged/i)).toBeNull();
+    expect(screen.queryByText(/no issues flagged/i)).toBeNull();
   });
 });
 
@@ -516,7 +516,7 @@ describe('NoteGroundingPanel — failure and read-only', () => {
     await screen.findByText(/the check could not be completed/i);
     // A model outage must not delete a clinician's work.
     expect(screen.getByText('1 marked reviewed by you')).toBeTruthy();
-    await screen.findByText(/reading it yourself is the check that counts/i);
+    await screen.findByText(/Review it yourself/i);
   });
 
   it('offers no correction on a signed note, and says why', async () => {
