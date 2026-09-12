@@ -1,3 +1,4 @@
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useCallback, useEffect, useState } from "react";
 import { Copy, Loader2, Plus, Archive, Star, Eye, LayoutTemplate } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -57,6 +58,7 @@ const STARTER: TemplateSection[] = [
 ];
 
 export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateEditorProps) {
+  const ui = useUiTranslation();
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<EditableTemplate[]>([]);
@@ -75,7 +77,7 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
       .is("archived_at", null);
     setLoading(false);
     if (error) {
-      toast({ title: "Templates could not be loaded", description: error.message, variant: "destructive" });
+      toast({ title: ui("Templates could not be loaded"), description: error.message, variant: "destructive" });
       return;
     }
     setRows(
@@ -93,7 +95,7 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
         // editor and belong to a different screen.
         .filter((t) => t.sections.length > 0),
     );
-  }, [physicianId, toast]);
+  }, [physicianId, toast, ui]);
 
   useEffect(() => {
     if (open) void load();
@@ -122,13 +124,13 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
   const save = async () => {
     const sections = preview;
     if (!name.trim()) {
-      toast({ title: "Name the template", description: "A template needs a name to be selectable.", variant: "destructive" });
+      toast({ title: ui("Name the template"), description: ui("A template needs a name to be selectable."), variant: "destructive" });
       return;
     }
     if (sections.length === 0) {
       toast({
-        title: "Add at least one section",
-        description: "A template with no headings cannot shape a note.",
+        title: ui("Add at least one section"),
+        description: ui("A template with no headings cannot shape a note."),
         variant: "destructive",
       });
       return;
@@ -142,7 +144,7 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
     setSaving(false);
 
     if (error) {
-      toast({ title: "Template not saved", description: error.message, variant: "destructive" });
+      toast({ title: ui("Template not saved"), description: error.message, variant: "destructive" });
       return;
     }
     toast({ title: editing?.id ? "Template updated" : "Template created" });
@@ -157,12 +159,12 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
       .update({ archived_at: new Date().toISOString() })
       .eq("id", row.id);
     if (error) {
-      toast({ title: "Template not archived", description: error.message, variant: "destructive" });
+      toast({ title: ui("Template not archived"), description: error.message, variant: "destructive" });
       return;
     }
     // Notes already written with it keep their provenance: template_name is
     // stored on the note itself and nothing here touches it.
-    toast({ title: "Template archived", description: "Existing notes are unaffected." });
+    toast({ title: ui("Template archived"), description: ui("Existing notes are unaffected.") });
     await load();
     onChanged();
   };
@@ -173,15 +175,15 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
       .update({ is_default: false })
       .eq("physician_id", physicianId);
     if (clearError) {
-      toast({ title: "Default not changed", description: clearError.message, variant: "destructive" });
+      toast({ title: ui("Default not changed"), description: clearError.message, variant: "destructive" });
       return;
     }
     const { error } = await supabase.from("note_templates").update({ is_default: true }).eq("id", row.id);
     if (error) {
-      toast({ title: "Default not changed", description: error.message, variant: "destructive" });
+      toast({ title: ui("Default not changed"), description: error.message, variant: "destructive" });
       return;
     }
-    toast({ title: "Default template set" });
+    toast({ title: ui("Default template set") });
     await load();
     onChanged();
   };
@@ -190,33 +192,28 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button type="button" variant="outline" size="sm" className="gap-1.5">
-          <LayoutTemplate className="w-3.5 h-3.5" />
-          Manage templates
-        </Button>
+          <LayoutTemplate className="w-3.5 h-3.5" />{ui("Manage templates")}</Button>
       </DialogTrigger>
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Note templates</DialogTitle>
-          <DialogDescription>
-            The headings here are what the scribe is asked to write. Archived templates stop
-            appearing as choices; notes already written with them are unchanged.
-          </DialogDescription>
+          <DialogTitle>{ui("Note templates")}</DialogTitle>
+          <DialogDescription>{ui("Templates define requested note headings. Archiving hides a template; existing notes remain unchanged.")}</DialogDescription>
         </DialogHeader>
 
         {editing ? (
           <div className="space-y-4">
             <div className="space-y-1.5">
-              <Label htmlFor="template-name">Name</Label>
+              <Label htmlFor="template-name">{ui("Name")}</Label>
               <Input
                 id="template-name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Follow-up visit"
+                placeholder={ui("e.g. Follow-up visit")}
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="template-sections">Sections</Label>
+              <Label htmlFor="template-sections">{ui("Sections")}</Label>
               <Textarea
                 id="template-sections"
                 value={text}
@@ -225,21 +222,15 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
                 className="font-mono text-sm"
                 placeholder={"Subjective\nObjective :: include vitals\nAssessment\nPlan"}
               />
-              <p className="text-xs text-muted-foreground">
-                One heading per line. Add an instruction for the scribe after “::”. Move a line to
-                reorder.
-              </p>
+              <p className="text-xs text-muted-foreground">{ui("One heading per line. Add an instruction for the scribe after “::”. Move a line to reorder.")}</p>
             </div>
 
             <div className="rounded-md border border-border bg-muted/40 p-3 space-y-1.5">
               <p className="flex items-center gap-1.5 text-xs font-medium">
-                <Eye className="w-3.5 h-3.5" />
-                Preview — {preview.length} section{preview.length === 1 ? "" : "s"}
+                <Eye className="w-3.5 h-3.5" />{ui('Preview — {count} sections', { count: preview.length })}
               </p>
               {preview.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  Nothing yet. A template with no headings cannot shape a note.
-                </p>
+                <p className="text-xs text-muted-foreground">{ui("Nothing yet. A template with no headings cannot shape a note.")}</p>
               ) : (
                 <ol className="text-xs text-muted-foreground space-y-1">
                   {preview.map((s, i) => (
@@ -257,53 +248,39 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
                 {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
                 {editing.id ? "Save template" : "Create template"}
               </Button>
-              <Button type="button" variant="ghost" onClick={() => setEditing(null)}>
-                Cancel
-              </Button>
+              <Button type="button" variant="ghost" onClick={() => setEditing(null)}>{ui("Cancel")}</Button>
             </div>
           </div>
         ) : (
           <div className="space-y-3">
             <Button type="button" size="sm" onClick={startNew} className="gap-1.5">
-              <Plus className="w-4 h-4" />
-              New template
-            </Button>
+              <Plus className="w-4 h-4" />{ui("New template")}</Button>
 
             {loading ? (
-              <p className="text-sm text-muted-foreground">Loading…</p>
+              <p className="text-sm text-muted-foreground">{ui("Loading…")}</p>
             ) : rows.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No templates yet. The scribe uses SOAP until you create one.
-              </p>
+              <p className="text-sm text-muted-foreground">{ui("No templates yet. The scribe uses SOAP until you create one.")}</p>
             ) : (
               <ul className="space-y-2">
                 {rows.map((row) => (
                   <li key={row.id} className="rounded-md border border-border p-3 space-y-2">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-sm font-medium">{row.name}</span>
-                      {row.isDefault && <Badge variant="secondary">Default</Badge>}
+                      {row.isDefault && <Badge variant="secondary">{ui("Default")}</Badge>}
                       <span className="text-xs text-muted-foreground">
                         {row.sections.map((s) => s.heading).join(" · ")}
                       </span>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <Button type="button" size="sm" variant="outline" onClick={() => startEdit(row)}>
-                        Edit
-                      </Button>
+                      <Button type="button" size="sm" variant="outline" onClick={() => startEdit(row)}>{ui("Edit")}</Button>
                       <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => duplicate(row)}>
-                        <Copy className="w-3.5 h-3.5" />
-                        Duplicate
-                      </Button>
+                        <Copy className="w-3.5 h-3.5" />{ui("Duplicate")}</Button>
                       {!row.isDefault && (
                         <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => makeDefault(row)}>
-                          <Star className="w-3.5 h-3.5" />
-                          Make default
-                        </Button>
+                          <Star className="w-3.5 h-3.5" />{ui("Make default")}</Button>
                       )}
                       <Button type="button" size="sm" variant="ghost" className="gap-1.5" onClick={() => archive(row)}>
-                        <Archive className="w-3.5 h-3.5" />
-                        Archive
-                      </Button>
+                        <Archive className="w-3.5 h-3.5" />{ui("Archive")}</Button>
                     </div>
                   </li>
                 ))}

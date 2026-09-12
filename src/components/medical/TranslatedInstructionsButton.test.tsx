@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { InstructionRow } from '@/lib/bilingualInstructions';
+import type { HandoutDraft } from '@/hooks/useInstructionDraft';
 
 const mocks = vi.hoisted(() => ({ demo: false, user: { id: 'doctor' }, post: vi.fn(), toast: vi.fn() }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: mocks.user }) }));
@@ -16,11 +17,19 @@ let rows: InstructionRow[];
 let rejectReview = false;
 let rejectEnqueue = false;
 let rejectList = false;
+let draft: HandoutDraft | null;
 beforeEach(() => {
   mocks.demo = false;
   rows = [{ ...fixture }]; rejectReview = false; rejectEnqueue = false; rejectList = false;
+  draft = null;
   mocks.toast.mockClear(); mocks.post.mockReset();
-  mocks.post.mockImplementation(async (path: string) => {
+  mocks.post.mockImplementation(async (path: string, body: Record<string, unknown>) => {
+    if (path === '/instructions/draft-load') return { data: draft, error: null };
+    if (path === '/instructions/draft-save') {
+      draft = { id: 'draft-1', source_text: String(body.sourceText), language: String(body.targetLanguage), state: 'active', version: Number(body.expectedVersion) + 1,
+        request_key: draft?.source_text === body.sourceText && draft?.language === body.targetLanguage ? draft.request_key : crypto.randomUUID() };
+      return { data: draft, error: null };
+    }
     if (path === '/instructions/list') return rejectList ? { data: null, error: { message: 'Network interrupted' } } : { data: rows, error: null };
     if (path === '/instructions/review' && rejectReview) return { data: null, error: { message: 'Instructions changed' } };
     if (path === '/instructions/enqueue' && rejectEnqueue) return { data: null, error: { message: 'Network interrupted' } };

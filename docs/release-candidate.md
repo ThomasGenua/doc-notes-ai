@@ -80,3 +80,13 @@ Follow [pilot-acceptance.md](./pilot-acceptance.md) on a **real Canadian host** 
 | #20 CodeQL | Workflow exists; **results must be enabled** in GitHub’s Security tab — [protect-main.md](./protect-main.md). |
 
 See [tracker.md](./tracker.md).
+# Multilingual release evidence requirement
+
+Before qualifying the multilingual scribe, run **Language release evidence**
+against the exact captured candidate SHA and the independently reviewed evidence
+commit. All 13 synthetic cases must pass screening and qualified review with
+matching output/request hashes. Missing evidence blocks language qualification;
+unit tests and translated interface labels are not clinical evidence. See
+`docs/clinical-workflow-hardening.md` for capture authorization, limitations and
+the offline release command. This checklist does not configure an external
+deployment gate or authorize paid model calls.

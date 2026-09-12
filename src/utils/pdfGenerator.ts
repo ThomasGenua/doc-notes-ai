@@ -1,9 +1,12 @@
 import { Prescription, Patient, PatientNote, LabResult, Immunization, Vitals } from "@/types/medical";
 import { format } from "date-fns";
-import { formatDocumentCalendarDate, formatDocumentDate } from "@/lib/clinicTime";
+import { formatDocumentCalendarDate, formatDocumentDate, formatClinicTime } from "@/lib/clinicTime";
 import { jsPDF } from "jspdf";
 import { addendaBlocks, carriesAddenda, type NoteAddendum } from "@/lib/addenda";
 import { escapeHtml } from "@/lib/htmlEscape";
+import { uiMessage } from '@/lib/uiMessages';
+import type { Language } from '@/lib/uiLanguage';
+import { assertDocumentGlyphs, documentFontFor, loadDocumentFont, registerDocumentFont, type DocumentFont } from './documentFonts';
 
 interface PrescriptionPdfData {
   prescription: Prescription;
@@ -58,6 +61,7 @@ interface ClinicalNotePdfData {
   clinicName?: string;
   format?: ClinicalNotePdfFormat;
   avsContent?: string;
+  documentLanguage?: Language;
   /**
    * Corrections written after the note was signed.
    *
@@ -185,8 +189,10 @@ export function buildNoteDocumentSections(input: {
   avsText: string;
   soapSections: ReturnType<typeof parseSoapSections>;
   addenda: readonly NoteAddendum[];
+  documentLanguage?: Language;
 }): NoteDocumentSection[] {
   const { note, format: pdfFormat, avsText, soapSections, addenda } = input;
+  const ui = (source: string) => uiMessage(input.documentLanguage ?? 'en', source);
   const sections: NoteDocumentSection[] = [];
   const add = (heading: string, body?: string, patientTone?: boolean) => {
     if (body === undefined) return;
@@ -233,8 +239,8 @@ export function buildNoteDocumentSections(input: {
   } else {
     add("Chief Complaint", note.chiefComplaint);
     add("Clinical Note", note.notes);
-    add("Diagnosis", note.diagnosis || "Not specified");
-    add("Treatment Plan", note.treatmentPlan || "Not specified");
+    add("Diagnosis", note.diagnosis || ui("Not specified"));
+    add("Treatment Plan", note.treatmentPlan || ui("Not specified"));
   }
 
   // After the body, never inside it. The signed text has to stay readable as
@@ -281,15 +287,18 @@ export function buildNoteAttestation(note: PatientNote, physicianName: string): 
   };
 }
 
-export function generateClinicalNotePdf(data: ClinicalNotePdfData): PdfExportRecord {
+export async function createClinicalNotePdf(data: ClinicalNotePdfData, fontLoader: (kind: DocumentFont) => Promise<string> = loadDocumentFont) {
   const { note, physicianName = "Clinician", clinicName = "GPTDoc Clinic", format: pdfFormat = "clinical-summary", avsContent } = data;
-  const doc = new jsPDF({ unit: "pt", format: "letter" });
+  const language = data.documentLanguage ?? 'en';
+  const ui = (source: string, params?: Record<string, string | number>) => uiMessage(language, source, params);
+  const doc = new jsPDF({ unit: "pt", format: "letter", compress: true, putOnlyUsedFonts: true });
+  registerDocumentFont(doc, await fontLoader(documentFontFor(language, JSON.stringify(data))));
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 48;
   const contentWidth = pageWidth - margin * 2;
-  const title = getClinicalPdfTemplateLabel(pdfFormat);
-  let y = 118;
+  const title = ui(getClinicalPdfTemplateLabel(pdfFormat));
+  let y = 52;
 
   const ensureSpace = (height = 80) => {
     if (y + height > pageHeight - 70) {
@@ -301,8 +310,9 @@ export function generateClinicalNotePdf(data: ClinicalNotePdfData): PdfExportRec
   const addWrappedText = (text: string, x: number, startY: number, options: { fontSize?: number; lineGap?: number; bold?: boolean; width?: number } = {}) => {
     const fontSize = options.fontSize ?? 10;
     const lineGap = options.lineGap ?? 15;
-    doc.setFont("helvetica", options.bold ? "bold" : "normal");
+    doc.setFont('ClinicalDocument', 'normal');
     doc.setFontSize(fontSize);
+    assertDocumentGlyphs(doc, text);
     const lines = doc.splitTextToSize(text || "—", options.width ?? contentWidth - (x - margin));
     let currentY = startY;
 
@@ -322,10 +332,7 @@ export function generateClinicalNotePdf(data: ClinicalNotePdfData): PdfExportRec
     if (!body && body !== "") return;
     ensureSpace(84);
     doc.setTextColor(45, 156, 145);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(10);
-    doc.text(heading.toUpperCase(), margin, y);
-    y += 16;
+    y = addWrappedText(ui(heading), margin, y, { fontSize: 11, lineGap: 16 });
     doc.setDrawColor(224, 231, 236);
     doc.line(margin, y, pageWidth - margin, y);
     y += 18;
@@ -333,38 +340,28 @@ export function generateClinicalNotePdf(data: ClinicalNotePdfData): PdfExportRec
     y = addWrappedText(body || "—", margin, y, { fontSize: options.patientTone ? 11 : 10, lineGap: options.patientTone ? 17 : 15 }) + 18;
   };
 
-  const addMetaRow = (label: string, value: string, x: number, rowY: number) => {
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(8);
+  const addMetaRow = (label: string, value: string) => {
+    ensureSpace(42);
     doc.setTextColor(95, 103, 112);
-    doc.text(label.toUpperCase(), x, rowY);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(10);
+    y = addWrappedText(ui(label), margin, y, { fontSize: 8, lineGap: 12 });
     doc.setTextColor(26, 26, 26);
-    doc.text(value || "—", x, rowY + 15);
+    y = addWrappedText(value || '—', margin, y) + 10;
   };
 
   doc.setFillColor(45, 156, 145);
-  doc.rect(0, 0, pageWidth, 82, "F");
-  doc.setTextColor(255, 255, 255);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(18);
-  doc.text(title, margin, 38);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(10);
-  doc.text(clinicName, margin, 58);
-  doc.text(`Generated ${format(new Date(), "MMM d, yyyy h:mm a")}`, pageWidth - margin, 58, { align: "right" });
+  doc.rect(margin, 28, contentWidth, 3, 'F');
+  doc.setTextColor(45, 120, 115);
+  y = addWrappedText(title, margin, y, { fontSize: 18, lineGap: 24 });
+  doc.setTextColor(95, 103, 112);
+  y = addWrappedText(clinicName, margin, y, { fontSize: 10, lineGap: 15 });
+  y = addWrappedText(ui('Generated {date}', { date: formatClinicTime(new Date(), 'yyyy-MM-dd HH:mm') }), margin, y, { fontSize: 8, lineGap: 13 }) + 20;
 
   doc.setTextColor(26, 26, 26);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(16);
-  doc.text(note.patientName || "Unnamed Patient", margin, y);
-  y += 28;
+  y = addWrappedText(note.patientName || ui('Unnamed Patient'), margin, y, { fontSize: 16, lineGap: 21 }) + 12;
 
-  addMetaRow("Chief complaint", note.chiefComplaint || "Not specified", margin, y);
-  addMetaRow("Visit date", formatDocumentDate(note.updatedAt || new Date()), margin + 220, y);
-  addMetaRow("Provider", physicianName, margin + 380, y);
-  y += 48;
+  addMetaRow("Chief Complaint", note.chiefComplaint || ui("Not specified"));
+  addMetaRow("Visit date", formatClinicTime(note.updatedAt || new Date(), 'yyyy-MM-dd'));
+  addMetaRow("Provider", physicianName);
 
   doc.setDrawColor(220, 225, 230);
   doc.line(margin, y, pageWidth - margin, y);
@@ -373,25 +370,32 @@ export function generateClinicalNotePdf(data: ClinicalNotePdfData): PdfExportRec
   const soapSections = parseSoapSections(note.notes || "");
   const avsText = avsContent || buildAfterVisitSummaryText(note, { clinicName });
 
-  for (const section of buildNoteDocumentSections({
+  const sections = buildNoteDocumentSections({
     note,
     format: pdfFormat,
     avsText,
     soapSections,
     addenda: data.addenda ?? [],
-  })) {
+    documentLanguage: language,
+  });
+  for (const [index, section] of sections.entries()) {
+    // Keep a short final section with the attestation instead of producing a
+    // signature-only page detached from the clinical content.
+    if (index === sections.length - 1) {
+      doc.setFontSize(section.patientTone ? 11 : 10);
+      const height = doc.splitTextToSize(section.body || '-', contentWidth).length * (section.patientTone ? 17 : 15);
+      if (height < 180) ensureSpace(height + 160);
+    }
     addSection(section.heading, section.body, { patientTone: section.patientTone });
   }
 
-  const attestation = buildNoteAttestation(note, physicianName);
   ensureSpace(90);
   doc.setDrawColor(180, 190, 198);
   doc.line(margin, y + 28, margin + 220, y + 28);
   doc.setTextColor(95, 103, 112);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(9);
-  doc.text(attestation.line, margin, y + 44);
-  doc.text(attestation.date, margin + 300, y + 44);
+  y += 44;
+  y = addWrappedText(ui(note.signedAt ? 'Electronically signed by {name}' : 'Unsigned draft - prepared by {name}', { name: physicianName }), margin, y, { fontSize: 9, lineGap: 14 });
+  y = addWrappedText(note.signedAt ? formatClinicTime(note.signedAt, 'yyyy-MM-dd') : ui('Printed {date}', { date: formatClinicTime(new Date(), 'yyyy-MM-dd') }), margin, y, { fontSize: 9 });
 
   const pageCount = doc.getNumberOfPages();
   for (let page = 1; page <= pageCount; page += 1) {
@@ -399,18 +403,19 @@ export function generateClinicalNotePdf(data: ClinicalNotePdfData): PdfExportRec
     doc.setDrawColor(220, 225, 230);
     doc.line(margin, pageHeight - 42, pageWidth - margin, pageHeight - 42);
     doc.setTextColor(120, 120, 120);
-    doc.setFont("helvetica", "normal");
+    doc.setFont('ClinicalDocument', 'normal');
     doc.setFontSize(8);
-    doc.text("CONFIDENTIAL - Protected Health Information", margin, pageHeight - 24);
-    doc.text(`Page ${page} of ${pageCount}`, pageWidth - margin, pageHeight - 24, { align: "right" });
+    const footer = ui('CONFIDENTIAL - Protected Health Information');
+    const pageNumber = ui('Page {page} of {total}', { page, total: pageCount });
+    assertDocumentGlyphs(doc, footer + pageNumber);
+    doc.text(footer, margin, pageHeight - 24);
+    doc.text(pageNumber, pageWidth - margin, pageHeight - 24, { align: "right" });
   }
 
-  const safePatientName = (note.patientName || "patient").replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "");
+  const safePatientName = (note.patientName || "patient").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "").slice(0, 80) || 'patient';
   const fileLabel = pdfFormat.replace(/-/g, "_");
   const fileName = `${safePatientName}_${fileLabel}_${format(new Date(), "yyyy-MM-dd")}.pdf`;
-  doc.save(fileName);
-
-  return {
+  const record: PdfExportRecord = {
     id: crypto.randomUUID(),
     patientName: note.patientName || "Unnamed Patient",
     template: pdfFormat,
@@ -418,6 +423,13 @@ export function generateClinicalNotePdf(data: ClinicalNotePdfData): PdfExportRec
     fileName,
     exportedAt: new Date().toISOString(),
   };
+  return { doc, record };
+}
+
+export async function generateClinicalNotePdf(data: ClinicalNotePdfData): Promise<PdfExportRecord> {
+  const { doc, record } = await createClinicalNotePdf(data);
+  await doc.save(record.fileName, { returnPromise: true });
+  return record;
 }
 
 function parseSoapSections(notes: string): { subjective: string; objective: string; assessment: string; plan: string } | null {

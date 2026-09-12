@@ -1,3 +1,4 @@
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Loader2, PenLine, RotateCcw, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -93,6 +94,7 @@ export function NoteStyleSettings({
   onSave,
   disabled = false,
 }: NoteStyleSettingsProps) {
+  const ui = useUiTranslation();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<NoteStyle>(style);
   const [saving, setSaving] = useState(false);
@@ -209,27 +211,20 @@ export function NoteStyleSettings({
     <Dialog open={open} onOpenChange={openWith}>
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" className="gap-2" disabled={disabled}>
-          <PenLine className="w-3.5 h-3.5" />
-          Note style
-        </Button>
+          <PenLine className="w-3.5 h-3.5" />{ui("Note style")}</Button>
       </DialogTrigger>
 
       <DialogContent className="max-w-4xl max-h-[85vh] overflow-hidden flex flex-col">
         <DialogHeader>
-          <DialogTitle>How your notes are written</DialogTitle>
-          <DialogDescription>
-            Presentation only. Whatever you choose, the note keeps every finding, dose, allergy,
-            pertinent negative and expression of uncertainty the encounter supports — if a fact will
-            not fit, the fact stays and the note runs long. Applies to drafts; a signed note keeps
-            the text that was signed.
-          </DialogDescription>
+          <DialogTitle>{ui("How your notes are written")}</DialogTitle>
+          <DialogDescription>{ui("Style affects drafts only. Documented findings, doses, allergies, negatives and uncertainty must remain, even when a brief note runs long.")}</DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-5 overflow-y-auto md:grid-cols-2">
           <div className="space-y-5">
             <ChoiceGroup
               id="note-style-length"
-              label="Length"
+              label={ui("Length")}
               value={draft.length}
               values={NOTE_LENGTHS}
               labels={NOTE_LENGTH_LABELS}
@@ -238,7 +233,7 @@ export function NoteStyleSettings({
 
             <ChoiceGroup
               id="note-style-format"
-              label="Bullets or prose"
+              label={ui("Bullets or prose")}
               value={draft.format}
               values={NOTE_FORMATS}
               labels={NOTE_FORMAT_LABELS}
@@ -248,7 +243,7 @@ export function NoteStyleSettings({
             <div className="space-y-2">
               <ChoiceGroup
                 id="note-style-organization"
-                label="Organisation"
+                label={ui("Organisation")}
                 value={draft.organization}
                 values={NOTE_ORGANIZATIONS}
                 labels={NOTE_ORGANIZATION_LABELS}
@@ -259,15 +254,13 @@ export function NoteStyleSettings({
               />
               {templateName && (
                 <p className="text-xs text-muted-foreground">
-                  The <span className="font-medium">{templateName}</span> template defines its own
-                  sections, so this has no effect while it is selected. It applies when you generate
-                  without a template.
+                  {ui('Template “{name}” defines its own sections. This setting applies only without a template.', { name: templateName })}
                 </p>
               )}
             </div>
 
             <div className="space-y-2">
-              <Label className="text-xs">Section order</Label>
+              <Label className="text-xs">{ui("Section order")}</Label>
               <ul className="space-y-1">
                 {draftSections.map((section, index) => (
                   <li
@@ -279,7 +272,7 @@ export function NoteStyleSettings({
                       variant="ghost"
                       size="icon"
                       className="h-7 w-7"
-                      aria-label={`Move ${section.heading} up`}
+                      aria-label={ui('Move {name} up', { name: section.heading })}
                       disabled={index === 0}
                       onClick={() => move(index, -1)}
                     >
@@ -289,7 +282,7 @@ export function NoteStyleSettings({
                       variant="ghost"
                       size="icon"
                       className="h-7 w-7"
-                      aria-label={`Move ${section.heading} down`}
+                      aria-label={ui('Move {name} down', { name: section.heading })}
                       disabled={index === draftSections.length - 1}
                       onClick={() => move(index, 1)}
                     >
@@ -305,24 +298,21 @@ export function NoteStyleSettings({
                   className="gap-1.5 text-xs"
                   onClick={() => setDraft((p) => ({ ...p, sectionOrder: [] }))}
                 >
-                  <RotateCcw className="h-3 w-3" />
-                  Use the order this shape defines
-                </Button>
+                  <RotateCcw className="h-3 w-3" />{ui("Use the order this shape defines")}</Button>
               )}
             </div>
           </div>
 
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <Label className="text-xs">Preview</Label>
+              <Label className="text-xs">{ui("Preview")}</Label>
               {ops.length > 0 && (
                 <span className="text-xs text-muted-foreground">
                   <span className="text-success">+{added}</span>{" "}
-                  <span className="text-destructive">-{removed}</span> lines
-                </span>
+                  <span className="text-destructive">-{removed}</span> {ui("lines")}</span>
               )}
             </div>
-            <p className="text-[11px] text-muted-foreground">{STYLE_PREVIEW_CAPTION}</p>
+            <p className="text-[11px] text-muted-foreground">{ui(STYLE_PREVIEW_CAPTION)}</p>
 
             <Button
               variant="medical"
@@ -336,10 +326,10 @@ export function NoteStyleSettings({
               ) : (
                 <Sparkles className="h-3.5 w-3.5" />
               )}
-              {identical ? "Show the sample note" : "Compare with your current style"}
+              {ui(identical ? "Show the sample note" : "Compare with your current style")}
             </Button>
 
-            {previewError && <p className="text-sm text-destructive">{previewError}</p>}
+            {previewError && <p className="text-sm text-destructive">{ui(previewError)}</p>}
 
             {!identical && savedNote && draftNote ? (
               <pre className="max-h-[45vh] overflow-auto rounded-lg bg-muted p-3 text-xs font-mono leading-relaxed">
@@ -362,24 +352,17 @@ export function NoteStyleSettings({
                 {draftNote}
               </pre>
             ) : (
-              <p className="text-xs text-muted-foreground">
-                Nothing generated yet. The sample encounter is sent to the same model that writes
-                your notes, so this is what the setting actually does — not a mock-up.
-              </p>
+              <p className="text-xs text-muted-foreground">{ui("Nothing generated yet. Preview uses a fictional encounter and the configured model.")}</p>
             )}
           </div>
         </div>
 
-        {saveError && <p className="text-sm text-destructive">{saveError}</p>}
+        {saveError && <p className="text-sm text-destructive">{ui(saveError)}</p>}
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => openWith(false)}>
-            Cancel
-          </Button>
+          <Button variant="outline" onClick={() => openWith(false)}>{ui("Cancel")}</Button>
           <Button variant="medical" onClick={handleSave} disabled={saving}>
-            {saving && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
-            Save note style
-          </Button>
+            {saving && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}{ui("Save note style")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -409,6 +392,7 @@ function ChoiceGroup<T extends string>({
   disabled = false,
   onChange,
 }: ChoiceGroupProps<T>) {
+  const ui = useUiTranslation();
   return (
     <div className="space-y-1.5">
       <Label className="text-xs">{label}</Label>
@@ -422,13 +406,13 @@ function ChoiceGroup<T extends string>({
           <div key={option} className="flex items-start gap-2">
             <RadioGroupItem value={option} id={`${id}-${option}`} className="mt-0.5" />
             <Label htmlFor={`${id}-${option}`} className="cursor-pointer font-normal leading-tight">
-              <span className="text-sm">{labels[option].label}</span>
+              <span className="text-sm">{ui(labels[option].label)}</span>
               {option === "standard" || option === "mixed" ? (
                 <Badge variant="secondary" className="ml-2 font-normal">
-                  default
+                  {ui('default')}
                 </Badge>
               ) : null}
-              <span className="block text-xs text-muted-foreground">{labels[option].hint}</span>
+              <span className="block text-xs text-muted-foreground">{ui(labels[option].hint)}</span>
             </Label>
           </div>
         ))}

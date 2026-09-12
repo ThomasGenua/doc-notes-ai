@@ -3,9 +3,10 @@ import { withActor, adminPool, type Actor } from '../db.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
 import { patientConsentRefusal, consentKindForCurrentGateway } from '../ai/consent.js';
 import { instructionTranslationPrompt, INSTRUCTION_TRANSLATION_SYSTEM, validateInstructionTranslation } from '../ai/instructionTranslation.js';
+import { InstructionError, uuid, requireInstructionChart, lockDraftScope } from './shared.js';
+import type { InstructionDraft } from './drafts.js';
 
-export class InstructionError extends Error { constructor(public status: number, message: string) { super(message); } }
-export const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+export { InstructionError, uuid } from './shared.js';
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const boundaryFingerprint = () => hash([gatewayUrl(), consentKindForCurrentGateway()]);
 
@@ -41,6 +42,7 @@ async function requireConsent(actor: Actor, patientId: string): Promise<void> {
 export async function enqueueInstruction(actor: Actor, body: Record<string, unknown>): Promise<{ id: string }> {
   const { patientId, noteId, idempotencyKey, sourceText, targetLanguage } = body;
   if (!uuid(patientId) || !uuid(idempotencyKey) || (noteId != null && !uuid(noteId))) throw new InstructionError(400, 'Invalid chart reference or request key');
+  if (body.draftId !== undefined && (!uuid(body.draftId) || !Number.isSafeInteger(body.draftVersion))) throw new InstructionError(400, 'Invalid saved draft reference');
   if (body.aiConsent !== true) throw new InstructionError(403, 'Consent is required');
   const invalid = validateInstructionTranslation(body);
   if (invalid) throw new InstructionError(400, invalid);
@@ -54,16 +56,54 @@ export async function enqueueInstruction(actor: Actor, body: Record<string, unkn
       if (prior.request_hash !== requestHash) throw new InstructionError(409, 'Request key already used for different content');
       return { id: prior.instruction_id };
     }
-    if (noteId) {
-      const note = await tx.query('SELECT id FROM public.patient_notes WHERE id=$1 AND patient_id=$2 AND physician_id=$3', [noteId, patientId, actor.userId]);
-      if (!note.rowCount) throw new InstructionError(403, 'Note does not belong to this chart');
+    await requireInstructionChart(tx, actor, patientId, noteId);
+    if (body.draftId !== undefined) {
+      await lockDraftScope(tx, actor, patientId, noteId as string | null);
+      const draft = (await tx.query<InstructionDraft>('SELECT * FROM public.patient_instruction_drafts WHERE id=$1 AND physician_id=$2 FOR UPDATE', [body.draftId, actor.userId])).rows[0];
+      if (!draft || draft.patient_id !== patientId || draft.note_id !== (noteId ?? null) || draft.version !== body.draftVersion || draft.state !== 'active'
+        || draft.request_key !== idempotencyKey || draft.source_text !== sourceText || draft.language !== targetLanguage) throw new InstructionError(409, 'Saved draft changed. Reload it before translation.');
     }
     const id = randomUUID();
     await tx.query(`INSERT INTO public.patient_instructions (id,patient_id,note_id,physician_id,title,source_text,language,status)
       VALUES ($1,$2,$3,$4,'Patient instructions',$5,$6,'pending_translation')`, [id, patientId, noteId ?? null, actor.userId, sourceText, targetLanguage]);
     await tx.query(`INSERT INTO public.instruction_translation_jobs (instruction_id,physician_id,idempotency_key,request_hash,boundary_fingerprint)
       VALUES ($1,$2,$3,$4,$5)`, [id, actor.userId, idempotencyKey, requestHash, boundaryFingerprint()]);
+    if (body.draftId !== undefined) await tx.query(`UPDATE public.patient_instruction_drafts SET state='submitted',source_text='',version=version+1,
+      submitted_instruction_id=$3,updated_at=now() WHERE id=$1 AND physician_id=$2`, [body.draftId, actor.userId, id]);
     return { id };
+  });
+}
+
+export async function editInstruction(actor: Actor, body: Record<string, unknown>): Promise<{ ok: true }> {
+  const { id, sourceText, translatedText, reason } = body;
+  if (!uuid(id) || typeof sourceText !== 'string' || !sourceText.trim() || sourceText.length > 30000
+    || typeof translatedText !== 'string' || translatedText.length > 60000 || typeof reason !== 'string' || !reason.trim() || reason.length > 500) throw new InstructionError(400, 'Provide original text, translation and a short change reason');
+  return withActor(actor, async tx => {
+    const row = (await tx.query<{ row: Instruction }>(`SELECT ${projection} FROM public.patient_instructions i WHERE id=$1 AND physician_id=$2 FOR UPDATE OF i`, [id, actor.userId])).rows[0]?.row;
+    if (!row) throw new InstructionError(404, 'Instructions not found');
+    await requireInstructionChart(tx, actor, row.patient_id, row.note_id);
+    if (row.content_hash !== body.contentHash) throw new InstructionError(409, 'Instructions changed. Reload and review the current version.');
+    if (row.released_to_patient) throw new InstructionError(409, 'Withdraw release before editing. Printed copies cannot be recalled.');
+    if (row.job_status === 'queued' || row.job_status === 'running') throw new InstructionError(409, 'Wait for the active translation before editing');
+    if (translatedText.trim() && body.translationAligned !== true) throw new InstructionError(400, 'Confirm the translation reflects the edited original');
+    await tx.query("SELECT set_config('app.instruction_change_reason',$1,true)", [reason.trim()]);
+    await tx.query(`UPDATE public.patient_instructions SET source_text=$3,translated_text=$4,status=$5,error=NULL,released_to_patient=false,released_at=NULL
+      WHERE id=$1 AND physician_id=$2`, [id, actor.userId, sourceText, translatedText.trim() ? translatedText : null, translatedText.trim() ? 'translated' : 'pending_translation']);
+    await tx.query(`UPDATE public.instruction_translation_jobs SET status=$3,attempts=0,error_code=$4,lease_token=NULL,lease_until=NULL,updated_at=now()
+      WHERE instruction_id=$1 AND physician_id=$2`, [id, actor.userId, translatedText.trim() ? 'completed' : 'failed', translatedText.trim() ? null : 'content_edited']);
+    return { ok: true };
+  });
+}
+
+export async function instructionHistory(actor: Actor, id: unknown) {
+  if (!uuid(id)) throw new InstructionError(400, 'Invalid instruction');
+  return withActor(actor, async tx => {
+    const row = (await tx.query<{ patient_id: string }>('SELECT patient_id FROM public.patient_instructions WHERE id=$1 AND physician_id=$2', [id, actor.userId])).rows[0];
+    if (!row) throw new InstructionError(404, 'Instructions not found');
+    await requireInstructionChart(tx, actor, row.patient_id);
+    const rows = (await tx.query(`SELECT id,content_version,source_text,translated_text,language,change_reason,occurred_at FROM public.patient_instruction_versions
+      WHERE instruction_id=$1 AND physician_id=$2 ORDER BY content_version DESC LIMIT 51`, [id, actor.userId])).rows;
+    return { rows: rows.slice(0, 50), hasMore: rows.length > 50 };
   });
 }
 

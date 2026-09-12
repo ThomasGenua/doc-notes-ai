@@ -4,7 +4,7 @@ import ts from 'typescript';
 // Read-only inventory of literal presentation text. Does not rewrite DOM,
 // patient data, field values, language codes, persistence keys or source text.
 const files = process.argv.slice(2);
-const catalogFiles = ['src/lib/uiMessages.ts', 'src/lib/workflowMessages.ts', 'src/lib/authMessages.ts', 'src/lib/clinicalMessages.ts'];
+const catalogFiles = ['uiMessages', 'workflowMessages', 'authMessages', 'clinicalMessages', 'continuationMessages', 'reviewMessages', 'emrMessages'].map(name => 'src/lib/' + name + '.ts');
 const known = new Set();
 for (const file of catalogFiles.filter(file => fs.existsSync(file))) {
   const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);

@@ -20,7 +20,7 @@ export function languageQualityReport(evidence?: LanguageEvidence) {
     const score = scoreCase(fixture, output);
     const review = reviews.find(item => item && item.caseId === fixture.id && item.outputHash === outputHash(output)
       && item.approved === true && item.fixtureReviewed === true && typeof item.reviewer === 'string' && item.reviewer.trim()
-      && typeof item.reviewedAt === 'string' && Number.isFinite(Date.parse(item.reviewedAt)));
+      && typeof item.reviewedAt === 'string' && Number.isFinite(Date.parse(item.reviewedAt)) && Date.parse(item.reviewedAt) <= Date.now());
     return { id: fixture.id, language: fixture.language, status: !score.passed ? 'failed_screening' : review ? 'reviewed_pass' : 'needs_qualified_review', missed: score.missed, violations: score.violations };
   });
   const languages = [...new Set(LANGUAGE_CASES.map(item => item.language))].map(language => {

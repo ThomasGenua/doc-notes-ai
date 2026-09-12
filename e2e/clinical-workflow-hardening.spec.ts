@@ -10,6 +10,7 @@ const labels = [
 ] as const;
 for (const [language, record, dictionary] of labels) {
   test(`clinical scribe interface ${language} preserves transcript and separate note settings`, async ({ alicePage: page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
     // The clinician context is intentionally shared between specs. Reset only
     // presentation preference so the previous locale cannot rename navigation.
     await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'en'));

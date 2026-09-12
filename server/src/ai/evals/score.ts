@@ -65,9 +65,10 @@ export interface CaseResult {
  */
 export function normalize(value: string): string {
   return value
+    .normalize('NFKC')
     .toLowerCase()
     .replace(/[‘’“”]/g, "'")
-    .replace(/[^a-z0-9'\s]/g, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}'\s]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }

@@ -1,3 +1,4 @@
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useMemo, useState } from "react";
 import { AlertTriangle, Loader2, Sparkles } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -78,6 +79,7 @@ export function NoteRefineDialog({
   patientId = null,
   onApply,
 }: NoteRefineDialogProps) {
+  const ui = useUiTranslation();
   const [instruction, setInstruction] = useState("");
   const [scope, setScope] = useState<string>(WHOLE_NOTE);
   const [busy, setBusy] = useState(false);
@@ -159,8 +161,7 @@ export function NoteRefineDialog({
             {proposed !== null && !unchanged && (
               <span className="text-xs font-normal text-muted-foreground">
                 <span className="text-success">+{added}</span>{" "}
-                <span className="text-destructive">-{removed}</span> lines
-              </span>
+                <span className="text-destructive">-{removed}</span> {ui("lines")}</span>
             )}
           </DialogTitle>
         </DialogHeader>
@@ -169,15 +170,13 @@ export function NoteRefineDialog({
           <div className="space-y-3 overflow-y-auto">
             {scopable && (
               <div className="space-y-1.5">
-                <Label htmlFor="refine-scope" className="text-xs">
-                  What to revise
-                </Label>
+                <Label htmlFor="refine-scope" className="text-xs">{ui("What to revise")}</Label>
                 <Select value={scope} onValueChange={setScope}>
                   <SelectTrigger id="refine-scope">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={WHOLE_NOTE}>The whole note</SelectItem>
+                    <SelectItem value={WHOLE_NOTE}>{ui("The whole note")}</SelectItem>
                     {headings.map((heading) => (
                       <SelectItem key={heading} value={heading}>
                         {heading}
@@ -186,17 +185,14 @@ export function NoteRefineDialog({
                   </SelectContent>
                 </Select>
                 {section && (
-                  <p className="text-xs text-muted-foreground">
-                    The rest of the note is sent for context but should come back unchanged. If any
-                    of it moves, you will see which sections before you apply anything.
-                  </p>
+                  <p className="text-xs text-muted-foreground">{ui("The rest of the note is sent as context. Review changes outside your selected section before applying.")}</p>
                 )}
               </div>
             )}
             <Textarea
               autoFocus
               rows={3}
-              placeholder="What should change? e.g. “shorten the history and add return precautions”"
+              placeholder={ui("Describe the revision you want.")}
               value={instruction}
               onChange={(e) => setInstruction(e.target.value)}
             />
@@ -215,10 +211,7 @@ export function NoteRefineDialog({
             {!transcript?.trim() && (
               // Worth saying plainly. Without the source, the model can only
               // rearrange what the note already claims.
-              <p className="text-xs text-muted-foreground">
-                No transcript is stored for this note, so the revision can only work with what the
-                note already says — it cannot add anything from the encounter.
-              </p>
+              <p className="text-xs text-muted-foreground">{ui("No transcript is stored for this note, so the revision can only work with what the note already says — it cannot add anything from the encounter.")}</p>
             )}
             {error && <p className="text-sm text-destructive">{error}</p>}
           </div>
@@ -228,7 +221,7 @@ export function NoteRefineDialog({
               <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
                 <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-warning" />
                 <p>
-                  <span className="font-medium">Not applied:</span> {refusal}
+                  <span className="font-medium">{ui("Not applied:")}</span> {refusal}
                 </p>
               </div>
             )}
@@ -240,17 +233,12 @@ export function NoteRefineDialog({
               <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
                 <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-warning" />
                 <p>
-                  You asked to revise <span className="font-medium">{section}</span>, but the
-                  revision also changed{" "}
-                  <span className="font-medium">{strayed.join(", ")}</span>. Read those below before
-                  applying.
+                  {ui('Requested section: {section}. Other changed sections: {others}. Review them before applying.', { section: section ?? '', others: strayed.join(', ') })}
                 </p>
               </div>
             )}
             {unchanged ? (
-              <p className="text-sm text-muted-foreground">
-                The revision came back identical to the current note. Nothing to apply.
-              </p>
+              <p className="text-sm text-muted-foreground">{ui("The revision came back identical to the current note. Nothing to apply.")}</p>
             ) : (
               <pre className="rounded-lg bg-muted p-3 text-xs font-mono leading-relaxed overflow-x-auto">
                 {ops.map((op, i) => (
@@ -274,25 +262,19 @@ export function NoteRefineDialog({
         <DialogFooter>
           {proposed === null ? (
             <>
-              <Button variant="outline" onClick={() => close(false)}>Cancel</Button>
+              <Button variant="outline" onClick={() => close(false)}>{ui("Cancel")}</Button>
               <Button variant="medical" onClick={handleRefine} disabled={busy || !instruction.trim()}>
-                {busy ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Sparkles className="w-4 h-4 mr-1" />}
-                Revise
-              </Button>
+                {busy ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Sparkles className="w-4 h-4 mr-1" />}{ui("Revise")}</Button>
             </>
           ) : (
             <>
-              <Button variant="outline" onClick={() => { setProposed(null); setRefusal(null); }}>
-                Back
-              </Button>
-              <Button variant="outline" onClick={() => close(false)}>Discard</Button>
+              <Button variant="outline" onClick={() => { setProposed(null); setRefusal(null); }}>{ui("Back")}</Button>
+              <Button variant="outline" onClick={() => close(false)}>{ui("Discard")}</Button>
               <Button
                 variant="medical"
                 disabled={unchanged}
                 onClick={() => { onApply(proposed); close(false); }}
-              >
-                Apply revision
-              </Button>
+              >{ui("Apply revision")}</Button>
             </>
           )}
         </DialogFooter>
