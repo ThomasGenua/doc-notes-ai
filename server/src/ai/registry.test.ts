@@ -60,6 +60,83 @@ describe('verify-note-grounding prompt', () => {
 });
 
 /**
+ * prior-auth-letter drafts a letter from fields the physician already typed
+ * into the form — medication, diagnosis, insurer — not from a transcript or
+ * recording. It carries `requiresEncounterConsent: true` anyway (a stricter
+ * choice than the transcript-carrier test above requires, since it sends no
+ * transcript), which is what actually fixed the bug this covers: the route
+ * used to be unreachable at all, because the client called `medical-chat`
+ * with a mismatched body shape (`message` instead of these fields), which is
+ * also `clinical: true` and `stream: true` — a 403 without the clinical flag
+ * enabled, and unparseable SSE even past that.
+ */
+describe('prior-auth-letter prompt', () => {
+  const spec = AI_FUNCTIONS['prior-auth-letter']!;
+
+  it('is not clinical decision support — it drafts a letter from given facts', () => {
+    assert.notEqual(spec.clinical, true);
+  });
+
+  it('does not stream — the client reads the letter synchronously', () => {
+    assert.notEqual(spec.stream, true);
+  });
+
+  it('requires encounter consent, so a named, consenting patient is needed', () => {
+    assert.equal(spec.requiresEncounterConsent, true);
+  });
+
+  it('reads the patient id the client actually sends', () => {
+    assert.equal(spec.patientIdFrom({ patientId: 'pat-1' }), 'pat-1');
+    assert.equal(spec.patientIdFrom({}), null);
+  });
+
+  it('refuses with no medication name', () => {
+    assert.match(
+      String(spec.validate?.({ diagnosisDescription: 'Type 2 diabetes' })),
+      /medication/i,
+    );
+  });
+
+  it('refuses with no diagnosis at all', () => {
+    assert.match(String(spec.validate?.({ medicationName: 'Ozempic' })), /diagnosis/i);
+  });
+
+  it('accepts a diagnosis code alone, with no free-text description', () => {
+    assert.equal(spec.validate?.({ medicationName: 'Ozempic', diagnosisCode: 'E11.9' }), null);
+  });
+
+  it('accepts a diagnosis description alone, with no code', () => {
+    assert.equal(
+      spec.validate?.({ medicationName: 'Ozempic', diagnosisDescription: 'Type 2 diabetes' }),
+      null,
+    );
+  });
+
+  it('assembles every supplied field into the prompt', () => {
+    const prompt = String(
+      spec.buildUserMessage({
+        patientName: 'J. Doe',
+        medicationName: 'Ozempic',
+        diagnosisCode: 'E11.9',
+        diagnosisDescription: 'Type 2 diabetes mellitus',
+        insuranceName: 'Blue Cross',
+        policyNumber: 'BC-123',
+        justification: 'Failed metformin over 6 months.',
+      }),
+    );
+    assert.match(prompt, /Ozempic/);
+    assert.match(prompt, /E11\.9/);
+    assert.match(prompt, /Blue Cross/);
+    assert.match(prompt, /Failed metformin/);
+  });
+
+  it('says a field was not supplied rather than inventing one', () => {
+    const prompt = String(spec.buildUserMessage({ medicationName: 'Ozempic', diagnosisCode: 'E11.9' }));
+    assert.match(prompt, /Not supplied/);
+  });
+});
+
+/**
  * Consent, checked against what a function actually sends rather than against
  * a list somebody has to remember to update.
  *
