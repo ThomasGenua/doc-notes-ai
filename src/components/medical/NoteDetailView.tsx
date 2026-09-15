@@ -503,6 +503,11 @@ export function NoteDetailView({
           patientName: formData.patientName,
           chiefComplaint: formData.chiefComplaint,
           noteText: formData.notes,
+          // The server checks the patient's actual recorded consent
+          // (patient_ai_consent_events); this only acknowledges that the
+          // call sends encounter content, the same flag every other
+          // consent-gated /ai function sends.
+          aiConsent: true,
         },
       });
 

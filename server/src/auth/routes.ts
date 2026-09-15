@@ -208,7 +208,7 @@ export function authRoutes(app: Express): void {
     }
   });
 
-  app.post('/auth/verify-email', async (req, res) => {
+  app.post('/auth/verify-email', limiter(5, 60 * 60_000), async (req, res) => {
     const token = tokenFrom(req.body);
     if (!token) return res.status(400).json({ error: 'Missing token' });
 
@@ -233,7 +233,7 @@ export function authRoutes(app: Express): void {
     return res.status(202).json({ sent: true });
   });
 
-  app.post('/auth/password-reset/confirm', async (req, res) => {
+  app.post('/auth/password-reset/confirm', limiter(5, 60 * 60_000), async (req, res) => {
     const body = (req.body ?? {}) as { token?: string; password?: string };
     if (!body.token || !body.password) {
       return res.status(400).json({ error: 'Token and password are required' });
@@ -253,7 +253,7 @@ export function authRoutes(app: Express): void {
     return res.status(202).json({ sent: true });
   });
 
-  app.post('/auth/magic-link/consume', async (req, res) => {
+  app.post('/auth/magic-link/consume', limiter(5, 60 * 60_000), async (req, res) => {
     const token = tokenFrom(req.body);
     if (!token) return res.status(400).json({ error: 'Missing token' });
 

@@ -288,6 +288,7 @@ ${b.extraContext ? `Additional context:\n${b.extraContext}` : ''}`;
   },
 
   'clinical-documentation': {
+    requiresEncounterConsent: true,
     model: FLASH,
     json: true,
     systemPrompt: `You are a Clinical Documentation Improvement specialist. Analyse the note for specificity gaps, undiagnosed conditions mentioned in passing, HCC/RAF-relevant conditions, and ICD-10 coding opportunities.
@@ -300,6 +301,7 @@ Return an empty array if the documentation is already complete and well-coded.`,
   },
 
   'ai-coding-suggestions': {
+    requiresEncounterConsent: true,
     model: FLASH,
     json: true,
     systemPrompt: `You are an expert medical coder specialising in ICD-10-CM and CPT. Suggest accurate, specific codes with confidence levels.
@@ -413,6 +415,7 @@ Return ONLY a JSON object: { "answer": "markdown with inline [1][2] citations", 
    * already wrote, decides nothing, and is reviewed before it is printed.
    */
   'after-visit-summary': {
+    requiresEncounterConsent: true,
     model: FLASH,
     systemPrompt: `You rewrite clinical notes as patient-friendly after-visit summaries. Use simple language, avoid medical jargon, and format clearly with sections for: Visit Summary, Diagnosis, Treatment Plan, Medications, and Follow-up Instructions. Keep it concise. Restate only what the note says — never add advice, diagnoses or instructions the note does not contain.`,
     buildUserMessage: (b) => {

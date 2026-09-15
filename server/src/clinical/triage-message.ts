@@ -1,6 +1,8 @@
 import type { Express } from 'express';
 import { authenticate } from '../middleware.js';
 import { withActor } from '../db.js';
+import { dataBoundaryRefusal } from '../ai/boundary.js';
+import { patientConsentRefusal } from '../ai/consent.js';
 
 const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
 
@@ -52,6 +54,9 @@ const TOOL = {
  */
 export function triageMessageRoutes(app: Express): void {
   app.post('/clinical/triage-messages', authenticate, async (req, res) => {
+    const boundary = dataBoundaryRefusal();
+    if (boundary) return res.status(503).json({ error: boundary });
+
     const { messageIds } = (req.body ?? {}) as { messageIds?: string[] };
     const apiKey = process.env.AI_GATEWAY_API_KEY;
     if (!apiKey) return res.status(503).json({ error: 'AI service is not configured' });
@@ -80,6 +85,18 @@ export function triageMessageRoutes(app: Express): void {
 
     for (const m of messages) {
       const ok = await (async () => {
+        // The scheduled twin (cron/routes.ts) only selects messages whose
+        // patient has a current, matching-boundary consent grant on file.
+        // This on-demand route selected by physician_id + triaged_at alone,
+        // so a physician could reach a patient with no consent — or a
+        // withdrawn one — simply by triaging on demand instead of waiting
+        // for the cron job. Same check, same helper ai/routes.ts uses.
+        const consentProblem = await patientConsentRefusal(req.actor, m.patient_id);
+        if (consentProblem) {
+          req.log.warn({ messageId: m.id }, 'triage-message: no recorded AI consent, skipping');
+          return false;
+        }
+
         // The disclosure commits in its own transaction before the message
         // text reaches the provider. Keeping the fetch inside this transaction
         // meant a throw from it — reset, timeout, malformed JSON, or the

@@ -187,18 +187,20 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
 
     try {
       if (isNew) {
-        const { data } = await supabase.from('appointments').insert(appointmentData).select().single();
+        const { data, error } = await supabase.from('appointments').insert(appointmentData).select().single();
+        if (error || !data) throw error ?? new Error('Appointment not saved');
         await logAction({
           action: 'create',
           tableName: 'appointments',
-          recordId: data?.id,
+          recordId: data.id,
           patientId: formData.patientId || undefined,
           patientName: formData.patientName,
           newValues: appointmentData,
         });
         toast.success('Appointment scheduled');
       } else if (appointment) {
-        await supabase.from('appointments').update(appointmentData).eq('id', appointment.id);
+        const { error } = await supabase.from('appointments').update(appointmentData).eq('id', appointment.id);
+        if (error) throw error;
         await logAction({
           action: 'update',
           tableName: 'appointments',

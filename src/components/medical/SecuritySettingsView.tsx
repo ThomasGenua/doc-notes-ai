@@ -50,6 +50,7 @@ import { toast } from "sonner";
 import { format } from "date-fns";
 import { TwoFactorSetup } from "@/components/auth/TwoFactorSetup";
 import { DisableTwoFactorDialog } from "@/components/auth/DisableTwoFactorDialog";
+import { RegenerateBackupCodesDialog } from "@/components/auth/RegenerateBackupCodesDialog";
 
 export function SecuritySettingsView() {
   const { user, signOut } = useAuth();
@@ -58,6 +59,7 @@ export function SecuritySettingsView() {
   const navigate = useNavigate();
   const [showSetup2FA, setShowSetup2FA] = useState(false);
   const [showDisable2FA, setShowDisable2FA] = useState(false);
+  const [showRegenerateBackupCodes, setShowRegenerateBackupCodes] = useState(false);
   const [sessionTimeoutMinutes, setSessionTimeoutMinutes] = useState(30);
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
@@ -411,9 +413,9 @@ export function SecuritySettingsView() {
                 )}
 
                 {twoFactorEnabled && (
-                  <Button 
-                    variant="outline" 
-                    onClick={() => toast.info('Regenerate backup codes coming soon')}
+                  <Button
+                    variant="outline"
+                    onClick={() => setShowRegenerateBackupCodes(true)}
                     className="w-full"
                   >
                     <RefreshCw className="w-4 h-4 mr-2" />
@@ -438,6 +440,12 @@ export function SecuritySettingsView() {
         open={showDisable2FA}
         onOpenChange={setShowDisable2FA}
         onDisabled={refetchStatus}
+      />
+
+      {/* Regenerate Backup Codes Dialog */}
+      <RegenerateBackupCodesDialog
+        open={showRegenerateBackupCodes}
+        onOpenChange={setShowRegenerateBackupCodes}
       />
 
       {/* Session Timeout */}

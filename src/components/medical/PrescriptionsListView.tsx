@@ -90,11 +90,16 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
     const newRefillsRemaining = (rx.refillsRemaining || 0) - 1;
     const newStatus = newRefillsRemaining <= 0 ? 'needs-refill' : 'active';
 
-    await supabase.from('prescriptions').update({
+    const { error } = await supabase.from('prescriptions').update({
       refills_remaining: newRefillsRemaining,
       last_refill_date: new Date().toISOString(),
       status: newStatus,
     }).eq('id', rx.id);
+
+    if (error) {
+      toast({ title: 'Refill Failed', description: 'Could not process the refill. Please try again.', variant: 'destructive' });
+      return;
+    }
 
     await logAction({
       action: 'update',

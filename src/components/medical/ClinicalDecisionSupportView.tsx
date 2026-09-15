@@ -195,7 +195,7 @@ export function ClinicalDecisionSupportView() {
   const dismissAlert = async (alert: CDSAlert, reason: string) => {
     if (!user || !selectedPatientId) return;
     try {
-      await supabase.from('cds_rule_fires').insert({
+      const { error } = await supabase.from('cds_rule_fires').insert({
         physician_id: user.id,
         patient_id: selectedPatientId,
         rule_id: alert.id,
@@ -206,6 +206,7 @@ export function ClinicalDecisionSupportView() {
         dismissed_by: user.id,
         dismissed_at: new Date().toISOString(),
       });
+      if (error) throw error;
       setAlerts(prev => prev.filter(a => a.id !== alert.id));
       toast.success(`Dismissed: ${reason}`);
     } catch {

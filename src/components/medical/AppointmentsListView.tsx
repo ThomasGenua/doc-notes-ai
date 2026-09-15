@@ -117,13 +117,18 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
       ? `${checkInAppointment.notes || ''}\n\nCheck-in: ${notes}`.trim()
       : checkInAppointment.notes;
 
-    await supabase
+    const { error } = await supabase
       .from('appointments')
-      .update({ 
+      .update({
         status: 'confirmed',
-        notes: updatedNotes 
+        notes: updatedNotes
       })
       .eq('id', checkInAppointment.id);
+
+    if (error) {
+      toast.error('Failed to check in patient');
+      return;
+    }
 
     await logAction({
       action: 'update',

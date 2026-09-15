@@ -869,7 +869,11 @@ export function VoiceNoteGenerator({
           setIsCoding(true);
           try {
             const { data: cd } = await supabase.functions.invoke('ai-coding-suggestions', {
-              body: { noteText: soapNote, patientId: encounterPatientId },
+              // Consent for this patient was already checked above (the
+              // aiConsented gate on handleGenerateNote) before the note this
+              // reads was generated, so this reflects an already-verified
+              // fact rather than asserting a new one.
+              body: { noteText: soapNote, patientId: encounterPatientId, aiConsent: true },
             });
             if (cd?.icd10 || cd?.cpt) setCodes({ icd10: cd.icd10 ?? [], cpt: cd.cpt ?? [] });
           } catch (e) {
