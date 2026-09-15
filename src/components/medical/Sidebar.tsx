@@ -56,6 +56,7 @@ import {
   MessagesSquare,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { ViewType } from "@/types/medical";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -88,6 +89,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
   const [mobileOpen, setMobileOpen] = useState(false);
   const isToolsView = (view: ViewType) => toolsNavItems.some(item => item.id === view);
   const [toolsExpanded, setToolsExpanded] = useState(false);
+  const [toolsSearch, setToolsSearch] = useState("");
 
   // Filter nav items by readiness first, then by user permissions.
   //
@@ -114,40 +116,50 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
 
   const { code: jurisdictionCode } = usePracticeJurisdiction();
 
+  // Minimal and high-level on purpose: a practicing clinician's daily loop —
+  // see today's book, pick a patient, record and document the visit, check
+  // vitals, close out the day. Everything else this application can do
+  // (billing, compliance, population health, dozens of specialty and
+  // back-office screens) lives one click away in Tools below, searchable
+  // there instead of scrolled past here on every visit.
+  //
+  // The set is not a judgment call: it is exactly the pilot-status views from
+  // src/lib/viewReadiness.ts (the ones this product actually carries
+  // end-to-end and is willing to sell), plus nothing else. A screen earns a
+  // place here by graduating readiness status, not by being added to this
+  // array directly.
   const mainNavItems = [
     { id: "dashboard" as ViewType, label: "Dashboard", icon: LayoutDashboard },
+    { id: "daily-schedule" as ViewType, label: "Daily Schedule", icon: ClipboardList },
+    { id: "patients" as ViewType, label: "Patients", icon: Users },
+    { id: "voice-notes" as ViewType, label: "Voice Notes", icon: Mic },
+    { id: "notes" as ViewType, label: "Patient Notes", icon: FileText },
+    { id: "vitals" as ViewType, label: "Vitals", icon: Activity },
+    { id: "day-closeout" as ViewType, label: "End of Day", icon: ListChecks },
+  ];
+
+  // Everything not on the minimal daily-workflow list above. Still fully
+  // functional and fully gated by the same readiness/role/jurisdiction
+  // filters — moved here, not removed — with a search box below so finding
+  // one of these does not mean scrolling past the rest.
+  const toolsNavItems = [
     { id: "worklist" as ViewType, label: "Smart Inbox", icon: Inbox },
     { id: "notifications" as ViewType, label: "Notifications", icon: Bell },
     { id: "chat" as ViewType, label: "AI Assistant", icon: MessageSquare },
     { id: "evidence" as ViewType, label: "Evidence", icon: BookOpen },
     { id: "appointments" as ViewType, label: "Appointments", icon: Calendar },
-    { id: "daily-schedule" as ViewType, label: "Daily Schedule", icon: ClipboardList },
     { id: "telehealth" as ViewType, label: "Telehealth", icon: Video },
     { id: "appointment-calendar" as ViewType, label: "Calendar", icon: Calendar },
     { id: "tasks" as ViewType, label: "Tasks", icon: CheckSquare },
-    // Main nav, not the Tools drawer: this is the screen the pilot is built
-    // on, and it was reachable only through a collapsed drawer — the one
-    // screen being sold took the most clicks to find. (The drawer entry is
-    // gone; ids are unique across both lists.)
-    { id: "voice-notes" as ViewType, label: "Voice Notes", icon: Mic },
-    { id: "notes" as ViewType, label: "Patient Notes", icon: FileText },
-    { id: "day-closeout" as ViewType, label: "End of Day", icon: ListChecks },
-    { id: "patients" as ViewType, label: "Patients", icon: Users },
     { id: "care-gaps" as ViewType, label: "Care Gaps", icon: AlertTriangle },
     { id: "prescriptions" as ViewType, label: "Prescriptions", icon: Pill },
     { id: "medication-favorites" as ViewType, label: "Rx Favorites", icon: Pill },
     { id: "labs" as ViewType, label: "Lab Results", icon: FlaskConical },
     { id: "lab-orders" as ViewType, label: "Lab Orders", icon: FlaskConical },
-    { id: "vitals" as ViewType, label: "Vitals", icon: Activity },
     { id: "growth-charts" as ViewType, label: "Growth Charts", icon: TrendingUp },
     { id: "immunizations" as ViewType, label: "Immunizations", icon: Syringe },
     { id: "documents" as ViewType, label: "Documents", icon: FolderOpen },
-    // Hidden by the readiness gate in the pilot build, like everything else
-    // here that is not marked pilot; this is only a link.
     { id: "form-drafting" as ViewType, label: "Form Drafting", icon: FileText },
-  ];
-
-  const toolsNavItems = [
     { id: "provider-messages" as ViewType, label: "Team Messages", icon: MessageSquare },
     { id: "patient-feedback" as ViewType, label: "Patient Feedback", icon: Star },
     { id: "consent-forms" as ViewType, label: "Consent Forms", icon: ConsentIcon },
@@ -243,10 +255,10 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "patient-kiosk" as ViewType, label: "Patient Kiosk", icon: Monitor },
     { id: "sdoh-screenings" as ViewType, label: "SDOH Screenings", icon: ClipboardList },
     { id: "sdoh-resources" as ViewType, label: "Community Resources", icon: MapPin },
-    // "SDOH Referrals" removed. It was the only one of these 117 entries with
-    // no branch in Index.tsx, so clicking it emptied the main pane with no
-    // error and no way to tell that anything had gone wrong. No such view was
-    // ever written; screenings and community resources below are the two that
+    // "SDOH Referrals" removed. It was the only one of these entries with no
+    // branch in Index.tsx, so clicking it emptied the main pane with no error
+    // and no way to tell that anything had gone wrong. No such view was ever
+    // written; screenings and community resources below are the two that
     // exist.
     { id: "security-settings" as ViewType, label: "Security", icon: Shield },
     { id: "audit-log" as ViewType, label: "Audit Log", icon: FileText },
@@ -261,7 +273,16 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
   const available = (id: ViewType) => canAccessView(id) && viewAvailable(jurisdictionCode, id);
 
   const filteredMainNavItems = mainNavItems.filter(item => available(item.id));
-  const filteredToolsNavItems = toolsNavItems.filter(item => available(item.id));
+  const availableToolsNavItems = toolsNavItems.filter(item => available(item.id));
+
+  // Search narrows what is on screen, not what is reachable: it runs after
+  // the readiness/role/jurisdiction filter above, over the same label the
+  // button already shows, so it can never surface something available()
+  // just hid.
+  const normalizedToolsSearch = toolsSearch.trim().toLowerCase();
+  const filteredToolsNavItems = normalizedToolsSearch
+    ? availableToolsNavItems.filter(item => item.label.toLowerCase().includes(normalizedToolsSearch))
+    : availableToolsNavItems;
 
   const isActiveView = (itemId: ViewType) => {
     if (currentView === itemId) return true;
@@ -332,7 +353,20 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
             {toolsExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <ul className="space-y-1 mt-2">
+            <div className="relative px-4 mt-2 mb-1">
+              <Search className="absolute left-7 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
+              <Input
+                value={toolsSearch}
+                onChange={(e) => setToolsSearch(e.target.value)}
+                placeholder={ui("Search tools...")}
+                aria-label={ui("Search tools")}
+                className="h-9 pl-8 text-sm"
+              />
+            </div>
+            {filteredToolsNavItems.length === 0 && (
+              <p className="px-4 py-2 text-sm text-muted-foreground">{ui("No tools match your search.")}</p>
+            )}
+            <ul className="space-y-1">
               {filteredToolsNavItems.map((item) => (
                 <li key={item.id}>
                   <button
