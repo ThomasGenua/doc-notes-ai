@@ -56,6 +56,19 @@ const patientIsNullOrOwned: Scope = (alias, actor, p) =>
 const writesOwnPatient: Scope = and(ownedByPhysician, patientIsNullOrOwned);
 
 /**
+ * What a portal self-booking may look like: the shape the self-scheduling
+ * screen sends and nothing wider. Without this the row's status, duration,
+ * time and overlap_override were the caller's to choose, and overlap_override
+ * is the one that skips the conflict trigger. Mirrors the RLS policy in
+ * 20260916130000_portal-write-shape-and-append-only-consent.sql.
+ */
+const portalBookingShape: Scope = (alias) =>
+  `(${alias}.status = 'scheduled'
+    AND ${alias}.overlap_override IS NOT TRUE
+    AND ${alias}.duration_minutes BETWEEN 5 AND 60
+    AND ${alias}.scheduled_at > now())`;
+
+/**
  * user_roles.insert: a physician may grant the 'patient' role to someone else,
  * but never to themselves and never to an account that already holds a staff
  * role — otherwise role assignment is admin-only (see the plain hasRole('admin')
@@ -112,13 +125,20 @@ const POLICIES: Record<string, TablePolicy> = {
     select: viaJoin('patient_notes', 'note_id'),
     insert: ownedByPhysician,
   },
+  // Revisions are written by the snapshot trigger on patient_notes and by
+  // cosign_note(); cosignatures only by cosign_note(). Nothing in the app
+  // inserts either through this API, and an insert here was the one path by
+  // which a row could be filed against another physician's note — a
+  // fabricated co-signature, or a revision in someone else's history — with
+  // only the writer's own id checked. Refused, so the SQL functions are the
+  // only way in.
   note_revisions: {
     select: or(ownedByPhysician, viaJoin('patient_notes', 'note_id')),
-    insert: ownedByPhysician,
+    insert: denyAll,
   },
   note_cosignatures: {
     select: or(ownedByPhysician, ownedByColumn('attested_by'), viaJoin('patient_notes', 'note_id')),
-    insert: ownedByColumn('attested_by'),
+    insert: denyAll,
   },
   // Approval is not proof the note reached the clinic EMR. The certified EMR
   // remains the system of record; these rows only track the handoff.
@@ -239,8 +259,9 @@ const POLICIES: Record<string, TablePolicy> = {
   appointments: {
     select: or(ownedByPhysician, isOwnPortalRecord),
     // Self-scheduling. Constraining physician_id as well is what stops a
-    // patient booking into another practice's calendar.
-    insert: or(writesOwnPatient, isOwnPortalRecord),
+    // patient booking into another practice's calendar — the comment said so
+    // while the scope checked only patient_id; it does now.
+    insert: or(writesOwnPatient, and(isOwnPortalRecord, and(isOwnPortalPhysician, portalBookingShape))),
     update: writesOwnPatient,
     delete: ownedByPhysician,
   },
@@ -300,7 +321,9 @@ const POLICIES: Record<string, TablePolicy> = {
   // --- Portal ---------------------------------------------------------------
   portal_messages: {
     select: or(ownedByPhysician, isOwnPortalRecord),
-    insert: or(writesOwnPatient, isOwnPortalRecord),
+    // A patient's message goes to their own physician's inbox, not to a
+    // physician_id of the client's choosing.
+    insert: or(writesOwnPatient, and(isOwnPortalRecord, isOwnPortalPhysician)),
     update: or(writesOwnPatient, isOwnPortalRecord),
   },
   // Read-only through the API. Care gap outreach checks which of the selected

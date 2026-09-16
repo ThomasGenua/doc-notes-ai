@@ -120,6 +120,17 @@ export const FUNCTIONS: Record<string, RpcSpec> = {
     params: ['p_task_id'],
     required: ['p_task_id'],
   },
+  // The one SECURITY DEFINER function on this list, on purpose: the portal
+  // booking screen has to know which slots its physician already has taken,
+  // and the portal row policy — correctly — shows a patient only their own
+  // appointments, so reading the table made every slot look free. The
+  // function returns times and durations only, for the caller's own physician
+  // (private.current_portal_physician_id(), keyed on auth.uid()), over at most
+  // two days. A non-portal caller gets no rows.
+  portal_booked_slots: {
+    params: ['p_from', 'p_to'],
+    required: ['p_from', 'p_to'],
+  },
 };
 
 export function rpcRoutes(app: Express): void {
