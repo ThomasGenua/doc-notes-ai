@@ -129,14 +129,7 @@ CREATE TRIGGER patient_ai_consent_events_no_delete
   BEFORE DELETE ON public.patient_ai_consent_events
   FOR EACH ROW EXECUTE FUNCTION public.patient_ai_consent_events_block_mutations();
 
--- ------------------------------------------------ session-token tables
--- 0004 disabled RLS on these three and 0005's sweep then granted full DML on
--- every public table to `authenticated`, so the API role could read or delete
--- any user's refresh-token rows and clear login_attempts (the lockout
--- counter). Every access the server makes to them runs on the admin
--- connection, which owns the tables and needs no grant; the API role never
--- touches them and now cannot.
-
-REVOKE SELECT, INSERT, UPDATE, DELETE
-  ON public.refresh_tokens, public.one_time_tokens, public.login_attempts
-  FROM authenticated;
+-- The session-token grant revocation that belongs with this change is in
+-- server/migrations/0011_revoke_token_table_grants.sql: those tables are
+-- created by server/migrations/0002, which the runner applies after every
+-- file in this directory, so from here they do not exist yet.

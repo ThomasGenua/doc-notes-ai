@@ -185,7 +185,10 @@ DROP POLICY IF EXISTS "Admins can manage practice members" ON public.practice_me
 CREATE POLICY "Admins can manage practice members"
   ON public.practice_members FOR INSERT
   WITH CHECK (
-    public.is_practice_admin(auth.uid(), practice_id)
+    -- Moved to the private schema in 20260603175244; the original policy
+    -- still works because it binds the function by OID, a fresh reference
+    -- has to name the schema.
+    private.is_practice_admin(auth.uid(), practice_id)
     OR (
       user_id = auth.uid()
       AND role = 'owner'
