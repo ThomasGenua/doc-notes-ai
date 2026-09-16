@@ -39,6 +39,7 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
   let baseUrl = '';
   let token = '';
   let physicianId = '';
+  let consentingPatientId = '';
   let pool: typeof import('../db.js').pool;
 
   before(async () => {
@@ -91,6 +92,25 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
       );
     });
     token = await issueAccessToken({ userId: physicianId, email: `disclosure-${physicianId}@test.local` });
+
+    // clinical-documentation sends the note, so it carries encounter consent
+    // and the route refuses it without a named patient whose grant is on
+    // file. Nothing about the disclosure-ordering property depends on that;
+    // the fixture exists so the request gets far enough to exercise it.
+    consentingPatientId = randomUUID();
+    await db.withoutActor(async (tx) => {
+      await tx.query(
+        `INSERT INTO public.patients (id, physician_id, first_name, last_name)
+         VALUES ($1, $2, 'Disclosure', 'Fixture')`,
+        [consentingPatientId, physicianId],
+      );
+      await tx.query(
+        `INSERT INTO public.patient_ai_consent_events
+           (physician_id, patient_id, recorded_by, action, consent_kind, notice_version, notice_text, gateway_host, boundary_acknowledged)
+         VALUES ($1, $2, $1, 'granted', 'cross-border', 'test', 'test notice', '127.0.0.1', true)`,
+        [physicianId, consentingPatientId],
+      );
+    });
   });
 
   after(async () => {
@@ -156,11 +176,11 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
   // buildUserMessage reads a single field. The property under test is the
   // ordering of the disclosure against the outbound request, which is identical
   // for every function in the registry.
-  const callAi = (body: unknown) =>
+  const callAi = (body: Record<string, unknown>) =>
     fetch(`${baseUrl}/ai/clinical-documentation`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ patientId: consentingPatientId, aiConsent: true, ...body }),
     });
 
   it('records the disclosure and only then transmits', async () => {

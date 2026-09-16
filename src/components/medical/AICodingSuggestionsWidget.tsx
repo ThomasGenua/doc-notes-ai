@@ -19,12 +19,19 @@ interface AICodingSuggestionsWidgetProps {
   diagnosis?: string;
   /**
    * Not used in the prompt — it names the patient in the PHI disclosure the
-   * edge function records before sending the note to the model gateway.
+   * edge function records before sending the note to the model gateway, and
+   * it is who the server checks recorded consent for.
    */
   patientId?: string;
+  /**
+   * Whether this patient's consent for AI processing is on file. The note is
+   * encounter content, so the server refuses without it; knowing here means
+   * the refusal is a sentence rather than a 403 behind a spinner.
+   */
+  aiConsented?: boolean;
 }
 
-export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis, patientId }: AICodingSuggestionsWidgetProps) {
+export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis, patientId, aiConsented }: AICodingSuggestionsWidgetProps) {
   const { toast } = useToast();
   const [icd10Codes, setIcd10Codes] = useState<CodeSuggestion[]>([]);
   const [cptCodes, setCptCodes] = useState<CodeSuggestion[]>([]);
@@ -37,13 +44,29 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
       toast({ title: "No notes", description: "Add clinical notes before requesting suggestions.", variant: "destructive" });
       return;
     }
+    if (!patientId) {
+      toast({
+        title: "Attach this note to a patient first",
+        description: "Coding suggestions send the note to the AI service, which needs a patient whose consent is on file.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (!aiConsented) {
+      toast({
+        title: "Consent required",
+        description: "Record this patient's consent for AI processing before sending their note to the AI service.",
+        variant: "destructive",
+      });
+      return;
+    }
     setLoading(true);
     try {
       const { data, error } = await supabase.functions.invoke("ai-coding-suggestions", {
-        // The server checks the patient's recorded consent
-        // (patient_ai_consent_events); this acknowledges the call sends note
-        // content, as every consent-gated /ai call does.
-        body: { noteText, chiefComplaint, diagnosis, patientId: patientId ?? null, aiConsent: true },
+        // aiConsent acknowledges that this call carries encounter content; the
+        // server independently checks the patient's recorded consent in
+        // patient_ai_consent_events, which is the actual control.
+        body: { noteText, chiefComplaint, diagnosis, patientId, aiConsent: true },
       });
       if (error) throw error;
       setIcd10Codes(data.icd10_codes || []);

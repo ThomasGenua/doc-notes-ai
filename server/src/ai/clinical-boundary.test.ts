@@ -31,6 +31,7 @@ describe('clinical function boundary', { skip: !HAS_DB }, () => {
   let api: Server;
   let baseUrl = '';
   let token = '';
+  let consentingPatientId = '';
   let pool: typeof import('../db.js').pool;
   let config: typeof import('../config.js').config;
 
@@ -72,6 +73,26 @@ describe('clinical function boundary', { skip: !HAS_DB }, () => {
       );
     });
     token = await issueAccessToken({ userId: physicianId, email: `boundary-${physicianId}@test.local` });
+
+    // after-visit-summary rewrites the note, so it carries encounter consent:
+    // a named patient with a grant on file. That is a different control from
+    // the clinical gate these tests are about — the point below is that a
+    // documentation function is not refused for being clinical, and it still
+    // stands with the consent requirement satisfied.
+    consentingPatientId = randomUUID();
+    await db.withoutActor(async (tx) => {
+      await tx.query(
+        `INSERT INTO public.patients (id, physician_id, first_name, last_name)
+         VALUES ($1, $2, 'Boundary', 'Fixture')`,
+        [consentingPatientId, physicianId],
+      );
+      await tx.query(
+        `INSERT INTO public.patient_ai_consent_events
+           (physician_id, patient_id, recorded_by, action, consent_kind, notice_version, notice_text, gateway_host, boundary_acknowledged)
+         VALUES ($1, $2, $1, 'granted', 'cross-border', 'test', 'test notice', '127.0.0.1', true)`,
+        [physicianId, consentingPatientId],
+      );
+    });
   });
 
   after(async () => {
@@ -164,7 +185,8 @@ describe('clinical function boundary', { skip: !HAS_DB }, () => {
       noteText: 'Subjective\nDoing well.\n\nPlan\nContinue current management.',
       patientName: 'Test Patient',
       chiefComplaint: 'Follow-up',
-      patientId: null,
+      patientId: consentingPatientId,
+      aiConsent: true,
     });
     assert.equal(response.status, 200);
     const parsed = (await response.json()) as { content?: string };
@@ -184,14 +206,14 @@ describe('clinical function boundary', { skip: !HAS_DB }, () => {
     try {
       // Even a pure documentation function: the boundary is about where the
       // data goes, not what the function does.
-      const refused = await call('after-visit-summary', { noteText: 'Plan\nContinue.', patientId: null });
+      const refused = await call('after-visit-summary', { noteText: 'Plan\nContinue.', patientId: consentingPatientId, aiConsent: true });
       assert.equal(refused.status, 503);
       const parsed = (await refused.json()) as { error?: string };
       assert.match(parsed.error ?? '', /data-boundary/);
       assert.equal(received.length, 0, 'a refused request must not be transmitted');
 
       c.AI_DATA_BOUNDARY_ACKNOWLEDGED = true;
-      const allowed = await call('after-visit-summary', { noteText: 'Plan\nContinue.', patientId: null });
+      const allowed = await call('after-visit-summary', { noteText: 'Plan\nContinue.', patientId: consentingPatientId, aiConsent: true });
       assert.equal(allowed.status, 200);
       assert.equal(received.length, 1);
     } finally {

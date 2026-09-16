@@ -491,6 +491,27 @@ export function NoteDetailView({
       return;
     }
 
+    // The summary is the note rewritten, so it carries the encounter to the
+    // gateway and the server requires the patient's recorded consent. Checked
+    // here against the state this screen already tracks, so the refusal names
+    // what to do instead of arriving as a 403 from the dialog.
+    if (!note?.patientId) {
+      toast({
+        title: ui("Attach this note to a patient first"),
+        description: ui("An after-visit summary is sent to the AI service, which needs a patient whose consent is on file."),
+        variant: "destructive",
+      });
+      return;
+    }
+    if (aiConsentActive !== true) {
+      toast({
+        title: ui("Consent required"),
+        description: ui("Record this patient's consent for AI processing before sending their note to the AI service."),
+        variant: "destructive",
+      });
+      return;
+    }
+
     setAvsLoading(true);
     setShowAVSDialog(true);
     
@@ -1949,6 +1970,10 @@ export function NoteDetailView({
           {!isNew && note && formData.notes && (
             <AICodingSuggestionsWidget
               patientId={notePatientId ?? undefined}
+              // Same gate as the follow-up review above: the note goes to the
+              // gateway, so the patient's recorded consent decides whether the
+              // widget may ask for anything.
+              aiConsented={aiConsentActive === true}
               noteText={formData.notes}
               chiefComplaint={formData.chiefComplaint}
               diagnosis={note.diagnosis}
