@@ -803,6 +803,12 @@ Then check the other direction. The claims above run from the note to the source
 AI_FUNCTIONS['ocr-chart-import'] = {
   model: FLASH,
   json: true,
+  // The mime type is interpolated into a data: URL as given; only image types
+  // the gateway can read belong there.
+  validate: (b) =>
+    b.mimeType !== undefined && !/^image\/(png|jpe?g|webp|gif)$/i.test(String(b.mimeType))
+      ? 'Unsupported image type; send a PNG, JPEG, WebP or GIF.'
+      : null,
   systemPrompt: `You are a medical records OCR + extraction engine.
 Given an image of a scanned medical chart, extract the structured clinical content.
 Return ONLY valid JSON matching this schema:

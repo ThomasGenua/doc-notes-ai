@@ -159,7 +159,7 @@ export function MedicationFavoritesView({ onSelectFavorite, selectionMode = fals
 
   const handleSelect = async (favorite: MedicationFavorite) => {
     if (onSelectFavorite) {
-      // Increment use count
+      // fire-and-forget: a use counter for sorting; the selection itself does not depend on it.
       await supabase
         .from('medication_favorites')
         .update({ use_count: favorite.useCount + 1 })

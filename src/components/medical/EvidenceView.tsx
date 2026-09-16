@@ -226,6 +226,7 @@ export function EvidenceView({
 
         let savedId: string | undefined;
         if (user) {
+          // fire-and-forget: the answer is already on screen; a lost history row costs a re-ask.
           const { data: inserted } = await supabase
             .from("evidence_queries")
             .insert({
@@ -494,6 +495,7 @@ export function EvidenceView({
   };
 
   const deleteHistory = async (id: string) => {
+    // fire-and-forget: removed optimistically; a failed delete just reappears on the next load.
     await supabase.from("evidence_queries").delete().eq("id", id);
     setHistory((prev) => prev.filter((h) => h.id !== id));
   };

@@ -40,6 +40,22 @@ const validBreakGlassRequest: Scope = (alias, actor, p) =>
   `(${ownedByPhysician(alias, actor, p)} AND length(${alias}.reason) >= 10)`;
 
 /**
+ * A write to a per-patient clinical row: the writer's own physician_id AND,
+ * when the row names a patient, one of the writer's own patients.
+ *
+ * physician_id = actor alone let a physician file a note, prescription,
+ * vital, lab result or appointment against another physician's patient. The
+ * portal then showed it to that patient, and the audit stream filed it under
+ * the writer, so the treating physician never saw it. NULL is allowed because
+ * some of these rows have no patient yet — an appointment for a walk-in. The
+ * RLS policies carry the same predicate (20260916120000_write-policies-
+ * check-patient-ownership.sql); this is the API refusing before they have to.
+ */
+const patientIsNullOrOwned: Scope = (alias, actor, p) =>
+  `(${alias}.patient_id IS NULL OR ${viaPatientOwnership(alias, actor, p)})`;
+const writesOwnPatient: Scope = and(ownedByPhysician, patientIsNullOrOwned);
+
+/**
  * user_roles.insert: a physician may grant the 'patient' role to someone else,
  * but never to themselves and never to an account that already holds a staff
  * role — otherwise role assignment is admin-only (see the plain hasRole('admin')
@@ -87,8 +103,8 @@ const POLICIES: Record<string, TablePolicy> = {
   },
   patient_notes: {
     select: ownedByPhysician,
-    insert: ownedByPhysician,
-    update: ownedByPhysician,
+    insert: writesOwnPatient,
+    update: writesOwnPatient,
     // Unsigned drafts may be deleted. Signed notes are refused by trigger.
     delete: ownedByPhysician,
   },
@@ -182,26 +198,26 @@ const POLICIES: Record<string, TablePolicy> = {
   },
   prescriptions: {
     select: or(ownedByPhysician, isOwnPortalRecord),
-    insert: ownedByPhysician,
-    update: ownedByPhysician,
+    insert: writesOwnPatient,
+    update: writesOwnPatient,
     delete: ownedByPhysician,
   },
   patient_problems: {
     select: or(ownedByPhysician, isOwnPortalRecord),
-    insert: ownedByPhysician,
-    update: ownedByPhysician,
+    insert: writesOwnPatient,
+    update: writesOwnPatient,
     delete: ownedByPhysician,
   },
   vitals: {
     select: or(ownedByPhysician, isOwnPortalRecord),
-    insert: ownedByPhysician,
-    update: ownedByPhysician,
+    insert: writesOwnPatient,
+    update: writesOwnPatient,
     delete: ownedByPhysician,
   },
   immunizations: {
     select: or(ownedByPhysician, isOwnPortalRecord),
-    insert: ownedByPhysician,
-    update: ownedByPhysician,
+    insert: writesOwnPatient,
+    update: writesOwnPatient,
     delete: ownedByPhysician,
   },
 
@@ -209,14 +225,14 @@ const POLICIES: Record<string, TablePolicy> = {
   // it cannot be forgotten at a call site.
   lab_results: {
     select: or(ownedByPhysician, and(isOwnPortalRecord, isReleasedToPatient)),
-    insert: ownedByPhysician,
-    update: ownedByPhysician,
+    insert: writesOwnPatient,
+    update: writesOwnPatient,
     delete: ownedByPhysician,
   },
   lab_orders: {
     select: ownedByPhysician,
-    insert: ownedByPhysician,
-    update: ownedByPhysician,
+    insert: writesOwnPatient,
+    update: writesOwnPatient,
     delete: ownedByPhysician,
   },
 
@@ -224,8 +240,8 @@ const POLICIES: Record<string, TablePolicy> = {
     select: or(ownedByPhysician, isOwnPortalRecord),
     // Self-scheduling. Constraining physician_id as well is what stops a
     // patient booking into another practice's calendar.
-    insert: or(ownedByPhysician, isOwnPortalRecord),
-    update: ownedByPhysician,
+    insert: or(writesOwnPatient, isOwnPortalRecord),
+    update: writesOwnPatient,
     delete: ownedByPhysician,
   },
   appointment_events: {
@@ -284,8 +300,8 @@ const POLICIES: Record<string, TablePolicy> = {
   // --- Portal ---------------------------------------------------------------
   portal_messages: {
     select: or(ownedByPhysician, isOwnPortalRecord),
-    insert: or(ownedByPhysician, isOwnPortalRecord),
-    update: or(ownedByPhysician, isOwnPortalRecord),
+    insert: or(writesOwnPatient, isOwnPortalRecord),
+    update: or(writesOwnPatient, isOwnPortalRecord),
   },
   // Read-only through the API. Care gap outreach checks which of the selected
   // patients can actually receive a portal message before it writes any, and
@@ -303,8 +319,8 @@ const POLICIES: Record<string, TablePolicy> = {
   },
   patient_documents: {
     select: ownedByPhysician,
-    insert: ownedByPhysician,
-    update: ownedByPhysician,
+    insert: writesOwnPatient,
+    update: writesOwnPatient,
     delete: ownedByPhysician,
   },
 

@@ -185,6 +185,7 @@ export function ClinicalDecisionSupportView() {
           severity: a.severity,
           status: 'fired',
         }));
+      // fire-and-forget: a log of which alerts fired, not the alerts themselves; they are already on screen.
       if (rows.length) await supabase.from('cds_rule_fires').insert(rows);
     } catch { /* non-blocking */ }
 

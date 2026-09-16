@@ -130,6 +130,7 @@ export function ProviderMessaging() {
     if (message.is_read || message.recipient_id !== user?.id) return;
 
     try {
+      // fire-and-forget: a read receipt; if it fails the message stays unread, which is the safe way round.
       await supabase
         .from('provider_messages')
         .update({ is_read: true, read_at: new Date().toISOString() })

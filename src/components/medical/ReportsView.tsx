@@ -17,6 +17,7 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { printContent } from '@/utils/printUtils';
+import { escapeHtml } from '@/lib/htmlEscape';
 import { format, subMonths, startOfMonth, endOfMonth } from "date-fns";
 import { toast } from "sonner";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line } from "recharts";
@@ -170,14 +171,14 @@ export function ReportsView() {
       <h3>Appointments by type</h3>
       ${reportData.appointmentsByType.length
         ? `<table><thead><tr><th>Type</th><th>Count</th></tr></thead><tbody>${
-            reportData.appointmentsByType.map(t => `<tr><td>${t.name}</td><td>${t.value}</td></tr>`).join('')
+            reportData.appointmentsByType.map(t => `<tr><td>${escapeHtml(t.name)}</td><td>${t.value}</td></tr>`).join('')
           }</tbody></table>`
         : '<p>No appointment types recorded in this period.</p>'}
 
       <h3>Top diagnoses</h3>
       ${reportData.topDiagnoses.length
         ? `<table><thead><tr><th>Diagnosis</th><th>Count</th></tr></thead><tbody>${
-            reportData.topDiagnoses.map(d => `<tr><td>${d.name}</td><td>${d.count}</td></tr>`).join('')
+            reportData.topDiagnoses.map(d => `<tr><td>${escapeHtml(d.name)}</td><td>${d.count}</td></tr>`).join('')
           }</tbody></table>`
         : '<p>No diagnoses recorded in this period.</p>'}
     `;

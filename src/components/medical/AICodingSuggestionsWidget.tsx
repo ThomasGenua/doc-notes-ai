@@ -40,7 +40,10 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
     setLoading(true);
     try {
       const { data, error } = await supabase.functions.invoke("ai-coding-suggestions", {
-        body: { noteText, chiefComplaint, diagnosis, patientId: patientId ?? null },
+        // The server checks the patient's recorded consent
+        // (patient_ai_consent_events); this acknowledges the call sends note
+        // content, as every consent-gated /ai call does.
+        body: { noteText, chiefComplaint, diagnosis, patientId: patientId ?? null, aiConsent: true },
       });
       if (error) throw error;
       setIcd10Codes(data.icd10_codes || []);

@@ -151,6 +151,7 @@ export default function PortalMessagesView() {
   };
 
   const markAsRead = async (messageId: string) => {
+    // fire-and-forget: a read receipt; if it fails the message stays unread, which is the safe way round.
     await supabase
       .from('portal_messages')
       .update({ is_read: true, read_at: new Date().toISOString() })

@@ -1,10 +1,10 @@
 import { Router, type Express } from 'express';
 import { config } from '../config.js';
 import { limiter } from '../middleware.js';
-import { dataBoundaryRefusal } from '../ai/boundary.js';
+import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
 import { describeUpstreamFailure } from '../ai/upstreamFailure.js';
 
-const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
+const GATEWAY = gatewayUrl();
 // The same model registry.ts's FLASH names for the analogous authenticated
 // function. Not imported from there: this route intentionally shares no code
 // with ai/routes.ts beyond the gateway-call mechanics, because it shares

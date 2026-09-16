@@ -194,4 +194,17 @@ export function clearPhiBrowserStorage(): void {
       // would abort a sign-out.
     }
   }
+
+  // The Evidence → CDS/treatment snippet bus (src/utils/evidenceSnippetBus.ts)
+  // keeps the clinician's question and the excerpt they attached in
+  // sessionStorage, which localStorage.removeItem above never reaches. It
+  // survives sign-out for the life of the tab — on a shared workstation, the
+  // next person's tab.
+  for (const key of ['lovable.evidenceSnippet.cds', 'lovable.evidenceSnippet.treatment']) {
+    try {
+      sessionStorage.removeItem(key);
+    } catch {
+      // As above.
+    }
+  }
 }

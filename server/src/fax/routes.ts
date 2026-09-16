@@ -74,6 +74,17 @@ export function faxRoutes(app: Express): void {
 
       // Step 1: the job exists before anything leaves.
       const jobId = await withActor(req.actor, async (tx) => {
+        // A patient id names who this disclosure is about, in the job row and
+        // in the audit log. It has to be one of this physician's, or the audit
+        // trail can be made to say a fax went out about a patient it did not.
+        if (body.patientId) {
+          const owned = await tx.query(
+            `SELECT id FROM public.patients
+              WHERE id::text = $1 AND physician_id = $2 AND archived_at IS NULL`,
+            [String(body.patientId), req.actor.userId],
+          );
+          if (!owned.rowCount) return null;
+        }
         const { rows } = await tx.query<{ id: string }>(
           `INSERT INTO public.fax_jobs
              (physician_id, patient_id, recipient_name, recipient_fax, document_kind,
@@ -93,6 +104,9 @@ export function faxRoutes(app: Express): void {
         );
         return rows[0]!.id;
       });
+      if (!jobId) {
+        return void res.status(403).json({ error: 'Patient is not available in your active charts' });
+      }
 
       const wire = faxProvider();
       if (!wire) {

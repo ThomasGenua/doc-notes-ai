@@ -1,13 +1,13 @@
 import type { Express } from 'express';
 import { authenticate } from '../middleware.js';
 import { withActor } from '../db.js';
-import { dataBoundaryRefusal } from '../ai/boundary.js';
+import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
 import { consentKindForCurrentGateway } from '../ai/consent.js';
 import { cacheIsForPatient, compareFingerprints, describeStaleness, type SourceFingerprintEntry } from './brief-freshness.js';
 import { buildVisitBrief } from './visit-brief.js';
 import type { ChartChange, CoverageNote } from './chart-changes.js';
 
-const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
+const GATEWAY = gatewayUrl();
 
 const SYSTEM = `You write a short pre-visit brief from a list of documented changes that has already been worked out from the patient's chart. Your job is to summarise that list — not the chart, and not medicine in general.
 
@@ -240,6 +240,7 @@ export function preChartBriefRoutes(app: Express): void {
 
     const aiResp = await fetch(GATEWAY, {
       method: 'POST',
+      signal: AbortSignal.timeout(60_000),
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: 'google/gemini-2.5-flash',

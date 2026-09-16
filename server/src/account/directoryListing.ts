@@ -123,6 +123,13 @@ function validateListing(body: Record<string, unknown>): string | null {
     if (str(key).length > max) return `${key} must be ${max} characters or fewer.`;
   }
 
+  // The contact link renders as an href on a public page. A javascript: URL
+  // is not caught by length or by HTML escaping.
+  const contactUrl = str('contactUrl');
+  if (contactUrl && !/^https?:\/\//i.test(contactUrl)) {
+    return 'Contact link must start with http:// or https://.';
+  }
+
   if (listedPublicly) {
     const required: Array<keyof typeof MAX_LENGTHS> = ['displayName', 'specialty', 'city', 'region'];
     const missing = required.filter((key) => str(key).length === 0);

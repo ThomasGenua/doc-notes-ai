@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { httpHref } from "@/lib/htmlEscape";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -130,9 +131,9 @@ export function DoctorSearch({ prefilledSpecialty }: Props) {
                   <MapPin className="w-3 h-3" />{doctor.city}, {doctor.region}
                 </p>
                 {doctor.bio && <p className="text-sm">{doctor.bio}</p>}
-                {doctor.contact_url && (
+                {httpHref(doctor.contact_url) && (
                   <a
-                    href={doctor.contact_url}
+                    href={httpHref(doctor.contact_url)}
                     target="_blank"
                     rel="noreferrer noopener"
                     className="inline-flex items-center gap-1 text-sm text-primary hover:underline"

@@ -1,13 +1,13 @@
 import type { Express } from 'express';
 import { authenticate } from '../middleware.js';
 import { withActor } from '../db.js';
-import { dataBoundaryRefusal } from '../ai/boundary.js';
+import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
 import { consentKindForCurrentGateway } from '../ai/consent.js';
 import { resolveSources, type SourceKind, SOURCE_KINDS } from './sources.js';
 import { buildFormDraftingMessage, FORM_DRAFTING_SYSTEM_PROMPT, type PromptField } from './prompt.js';
 import { checkProposal, type CheckedProposal } from './evidence.js';
 
-const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
+const GATEWAY = gatewayUrl();
 const MODEL = 'google/gemini-2.5-flash';
 
 /**
@@ -201,6 +201,7 @@ export function formDraftingRoutes(app: Express): void {
     try {
       response = await fetch(GATEWAY, {
         method: 'POST',
+        signal: AbortSignal.timeout(60_000),
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model: MODEL,

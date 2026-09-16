@@ -175,11 +175,15 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
 
     // If setting as primary, unset other primaries
     if (formData.isPrimary) {
-      await supabase
+      const { error: unsetError } = await supabase
         .from('patient_insurance')
         .update({ is_primary: false })
         .eq('patient_id', patientId)
         .neq('id', editingInsurance?.id || '');
+      if (unsetError) {
+        toast({ title: 'Error', description: 'Failed to update primary insurance', variant: 'destructive' });
+        return;
+      }
     }
 
     if (editingInsurance) {

@@ -66,7 +66,8 @@ export function IncidentReportingView() {
   };
 
   const updateStatus = async (id: string, status: string) => {
-    await supabase.from("incident_reports").update({ status }).eq("id", id);
+    const { error } = await supabase.from("incident_reports").update({ status }).eq("id", id);
+    if (error) toast.error("Could not update incident status");
     fetchIncidents();
   };
 

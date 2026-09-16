@@ -1,5 +1,6 @@
 import { supabase } from '@/integrations/supabase/client';
 import type { Json } from '@/integrations/supabase/types';
+import { httpHref } from '@/lib/htmlEscape';
 
 /**
  * Client-side view of citation verification.
@@ -96,7 +97,9 @@ export function citationHref(citation: Citation): string | undefined {
 
   if (resolved && v?.pmid) return `https://pubmed.ncbi.nlm.nih.gov/${v.pmid}/`;
   if (resolved && v?.doi) return `https://doi.org/${v.doi}`;
-  return citation.url;
+  // Unverified: the URL is whatever the model wrote, so only an http(s) link
+  // becomes an href.
+  return httpHref(citation.url);
 }
 
 export interface VerificationSummary {

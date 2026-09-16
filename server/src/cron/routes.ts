@@ -4,10 +4,10 @@ import { adminPool } from '../db.js';
 import { config } from '../config.js';
 import { purgeEncounterAudio } from './purge-encounter-audio.js';
 import { schedulerStatus } from './scheduler.js';
-import { dataBoundaryRefusal } from '../ai/boundary.js';
+import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
 import { consentKindForCurrentGateway } from '../ai/consent.js';
 
-const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
+const GATEWAY = gatewayUrl();
 
 /**
  * Scheduled equivalents of cron-briefs and cron-triage. Neither runs as a
@@ -137,6 +137,9 @@ export function cronRoutes(app: Express): void {
 
           const aiResp = await fetch(GATEWAY, {
             method: 'POST',
+            // This loop holds an admin pool connection; a hung gateway must
+            // not hold it for the whole run.
+            signal: AbortSignal.timeout(60_000),
             headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({
               model: 'google/gemini-2.5-flash',
@@ -225,6 +228,7 @@ export function cronRoutes(app: Express): void {
 
         const resp = await fetch(GATEWAY, {
           method: 'POST',
+          signal: AbortSignal.timeout(60_000),
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
             model: 'google/gemini-2.5-flash',

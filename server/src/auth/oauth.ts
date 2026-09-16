@@ -148,6 +148,7 @@ export function oauthRoutes(app: Express): void {
     try {
       const tokenResp = await fetch(TOKEN_URL, {
         method: 'POST',
+        signal: AbortSignal.timeout(15_000),
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({
           code: query.code,
@@ -166,6 +167,7 @@ export function oauthRoutes(app: Express): void {
       const { access_token } = (await tokenResp.json()) as { access_token: string };
 
       const userInfoResp = await fetch(USERINFO_URL, {
+        signal: AbortSignal.timeout(15_000),
         headers: { Authorization: `Bearer ${access_token}` },
       });
       if (!userInfoResp.ok) return res.redirect(errorRedirect('userinfo_failed'));

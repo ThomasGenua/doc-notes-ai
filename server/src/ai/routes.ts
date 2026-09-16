@@ -1,6 +1,6 @@
 import { Router, type Express } from 'express';
 import { config } from '../config.js';
-import { boundaryPublicState, dataBoundaryRefusal } from './boundary.js';
+import { boundaryPublicState, dataBoundaryRefusal, gatewayUrl } from './boundary.js';
 import { patientConsentRefusal, requestConsentRefusal } from './consent.js';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
@@ -8,7 +8,11 @@ import { isAiFunction, resolveSpec, type MessageContent } from './registry.js';
 import { describeUpstreamFailure } from './upstreamFailure.js';
 import { terminologyHint } from '../terminology/routes.js';
 
-const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
+// One resolution of the gateway URL for every caller (boundary.ts). The `??`
+// this replaced kept an empty AI_GATEWAY_URL — what docker-compose passes when
+// the variable is unset — and then failed on `new URL('')`, while the boundary
+// check reported the default host. Same answer everywhere now.
+const GATEWAY = gatewayUrl();
 
 /**
  * Replaces the Deno edge functions. Two properties carried over deliberately
@@ -147,6 +151,9 @@ export function aiRoutes(app: Express): void {
 
       const upstream = await fetch(GATEWAY, {
         method: 'POST',
+        // Generous because medical-chat streams its answer through this same
+        // response; the cap is for a gateway that never answers, not a slow one.
+        signal: AbortSignal.timeout(120_000),
         headers: {
           Authorization: `Bearer ${apiKey}`,
           'Content-Type': 'application/json',

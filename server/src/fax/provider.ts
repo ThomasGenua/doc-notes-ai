@@ -76,6 +76,9 @@ export function srfaxProvider(cfg: SrfaxConfig): FaxProvider {
       try {
         response = await fetch(cfg.apiUrl, {
           method: 'POST',
+          // Without this a hung provider leaves the fax_jobs row in 'sending'
+          // forever; a timeout lands in the catch below like any other failure.
+          signal: AbortSignal.timeout(60_000),
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: form.toString(),
         });

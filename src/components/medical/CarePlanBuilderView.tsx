@@ -83,7 +83,8 @@ export function CarePlanBuilderView() {
     if (!plan) return;
     const updatedGoals = [...plan.goals];
     updatedGoals[goalIdx] = { ...updatedGoals[goalIdx], progress };
-    await supabase.from("care_plans").update({ goals: updatedGoals }).eq("id", planId);
+    const { error } = await supabase.from("care_plans").update({ goals: updatedGoals }).eq("id", planId);
+    if (error) toast.error("Could not update goal progress");
     fetchPlans();
   };
 

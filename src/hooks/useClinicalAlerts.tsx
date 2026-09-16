@@ -87,6 +87,7 @@ export function useClinicalAlerts(patientId?: string) {
           description = `SpO2: ${vital.oxygen_saturation}%`;
         }
 
+        // fire-and-forget: derived from the vitals table; a lost row is recreated on the next check.
         await supabase.from('clinical_alerts').insert({
           physician_id: user.id,
           patient_id: vital.patient_id,
@@ -115,6 +116,7 @@ export function useClinicalAlerts(patientId?: string) {
       );
 
       if (!existingAlert && imm.patient_id) {
+        // fire-and-forget: derived from immunizations; a lost row is recreated on the next check.
         await supabase.from('clinical_alerts').insert({
           physician_id: user.id,
           patient_id: imm.patient_id,
@@ -142,6 +144,7 @@ export function useClinicalAlerts(patientId?: string) {
       );
 
       if (!existingAlert && lab.patient_id) {
+        // fire-and-forget: derived from lab results; a lost row is recreated on the next check.
         await supabase.from('clinical_alerts').insert({
           physician_id: user.id,
           patient_id: lab.patient_id,
@@ -158,6 +161,7 @@ export function useClinicalAlerts(patientId?: string) {
   }, [user, alerts, fetchAlerts]);
 
   const dismissAlert = useCallback(async (alertId: string) => {
+    // fire-and-forget: dismissed optimistically; a failed dismissal brings the alert back next load, the safe direction.
     await supabase
       .from('clinical_alerts')
       .update({ is_dismissed: true, dismissed_at: new Date().toISOString() })

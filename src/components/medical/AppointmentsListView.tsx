@@ -90,11 +90,18 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment, on
 
   const handleStatusChange = async (appointmentId: string, newStatus: Appointment['status']) => {
     const appt = appointments.find(a => a.id === appointmentId);
-    await supabase
+    const { error } = await supabase
       .from('appointments')
       .update({ status: newStatus })
       .eq('id', appointmentId);
-    
+
+    // Unchecked, this fell through to logAction below and recorded an audit
+    // entry for a status change that never happened.
+    if (error) {
+      toast.error('Failed to update appointment status');
+      return;
+    }
+
     if (appt) {
       await logAction({
         action: 'update',

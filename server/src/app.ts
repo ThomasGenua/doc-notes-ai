@@ -2,6 +2,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import { pinoHttp } from 'pino-http';
+import pino from 'pino';
 import { config, isProduction } from './config.js';
 import { authRoutes } from './auth/routes.js';
 import { oauthRoutes } from './auth/oauth.js';
@@ -57,6 +58,22 @@ export function buildApp(): Express {
   app.use(
     pinoHttp({
       level: isProduction ? 'info' : 'debug',
+      serializers: {
+        // The default serializer copies every enumerable property of an error.
+        // A Postgres error's `detail` quotes the offending value — "Key
+        // (email)=(dr@clinic.ca) already exists", a check violation's row —
+        // and `where`/`internalQuery` carry the statement. The HTTP response
+        // is scrubbed elsewhere; this scrubs the log line, which is the copy
+        // that persists. `message` and `code` stay: they name the failure
+        // without repeating the data.
+        err: (err: unknown) => {
+          const out = pino.stdSerializers.err(err as Error) as Record<string, unknown>;
+          for (const key of ['detail', 'hint', 'where', 'internalQuery', 'internalPosition']) {
+            delete out[key];
+          }
+          return out;
+        },
+      },
       // Request bodies on this API routinely contain PHI. Never let the
       // framework log them, and keep credentials out of the log even in dev.
       redact: {

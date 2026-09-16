@@ -242,6 +242,9 @@ export function transcribeRoutes(app: Express): void {
 
       const res = await fetch(TRANSCRIBE_URL, {
         method: 'POST',
+        // Uploads up to 24 MB of audio and waits for the transcript; long, but
+        // not unbounded.
+        signal: AbortSignal.timeout(300_000),
         headers: { Authorization: `Bearer ${apiKey}` },
         body: upstream,
       });

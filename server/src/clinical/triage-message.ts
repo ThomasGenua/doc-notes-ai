@@ -1,10 +1,10 @@
 import type { Express } from 'express';
 import { authenticate } from '../middleware.js';
 import { withActor } from '../db.js';
-import { dataBoundaryRefusal } from '../ai/boundary.js';
+import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
 import { patientConsentRefusal } from '../ai/consent.js';
 
-const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
+const GATEWAY = gatewayUrl();
 
 const SYSTEM = `You are an inbox triage assistant for a clinical practice. For a patient portal message, classify it and draft a brief, professional reply the clinician can edit.
 
@@ -121,6 +121,7 @@ export function triageMessageRoutes(app: Express): void {
 
         const resp = await fetch(GATEWAY, {
           method: 'POST',
+          signal: AbortSignal.timeout(60_000),
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
             model: 'google/gemini-2.5-flash',

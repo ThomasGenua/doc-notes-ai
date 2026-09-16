@@ -55,7 +55,12 @@ export function PsychConsultsView() {
 
   async function complete(row: Row) {
     const d = draft[row.id] || { rec: row.recommendation || "", med: "", plan: "" };
-    await supabase
+    // This is the review itself — recommendation, medication adjustment,
+    // follow-up plan. It was written unchecked while the caseload flag below
+    // was checked, so a failure here followed by a success there cleared the
+    // patient from the escalation queue with no review on record and
+    // reported "saved".
+    const { error: reviewError } = await supabase
       .from("psych_consult_reviews")
       .update({
         status: "completed",
@@ -65,6 +70,14 @@ export function PsychConsultsView() {
         follow_up_plan: d.plan || null,
       })
       .eq("id", row.id);
+    if (reviewError) {
+      toast({
+        title: "Consult review not saved",
+        description: reviewError.message,
+        variant: "destructive",
+      });
+      return;
+    }
     if (row.caseload_id) {
       // Clears the "awaiting consult" flag the caseload view sorts on. Silently
       // failing leaves a reviewed patient sitting in the escalation queue, which

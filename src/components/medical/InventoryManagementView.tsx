@@ -100,14 +100,20 @@ export function InventoryManagementView() {
     const qty = parseInt(usageQty) || 0;
     if (qty <= 0) return;
 
-    // Insert transaction
-    await supabase.from("inventory_transactions").insert({
+    // Insert transaction. Checked before the count moves: the inverse of the
+    // case below — a lost usage row with a successful count update — is stock
+    // that drops with no record of why.
+    const { error: usageError } = await supabase.from("inventory_transactions").insert({
       physician_id: user.id,
       item_id: selectedItem.id,
       transaction_type: "usage",
       quantity: qty,
       notes: usageNotes || null,
     });
+    if (usageError) {
+      toast.error(`Could not record usage: ${usageError.message}`);
+      return;
+    }
 
     // Update quantity. The usage row above is already written, so a failure
     // here leaves stock counted higher than it is — which is how a clinic runs
