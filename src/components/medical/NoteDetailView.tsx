@@ -41,7 +41,6 @@ import { AICodingSuggestionsWidget } from "./AICodingSuggestionsWidget";
 import { NoteGroundingPanel } from "./NoteGroundingPanel";
 import { CriticalFactsTray } from "./CriticalFactsTray";
 import { EmrHandoffCard } from "./EmrHandoffCard";
-import { OscarNoteSyncCard } from "./OscarNoteSyncCard";
 import { recordEmrExportAttempt } from "@/lib/emrHandoff";
 import { isEmrExportTemplate } from "@/utils/pdfGenerator";
 import { formatChartContext } from "@/lib/chartContext";
@@ -985,7 +984,7 @@ export function NoteDetailView({
 
       {isLocked && note?.id && (
         <>
-          <OscarNoteSyncCard noteId={note.id} />
+
           <EmrHandoffCard
             noteId={note.id}
             documentHash={note.contentHash}

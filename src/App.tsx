@@ -66,6 +66,7 @@ const App = () => (
                     <Route path="/admin" element={<AdminPortal section="dashboard" />} />
                     <Route path="/admin/dashboard" element={<AdminPortal section="dashboard" />} />
                     <Route path="/admin/users" element={<AdminPortal section="users" />} />
+                    <Route path="/admin/verifications" element={<AdminPortal section="verifications" />} />
                     <Route path="/admin/organizations" element={<AdminPortal section="organizations" />} />
                     <Route path="/admin/integrations" element={<AdminPortal section="integrations" />} />
                     <Route path="/admin/subscriptions" element={<AdminPortal section="subscriptions" />} />

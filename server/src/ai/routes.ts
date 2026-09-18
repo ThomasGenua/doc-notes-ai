@@ -2,7 +2,7 @@ import { Router, type Express } from 'express';
 import { config } from '../config.js';
 import { boundaryPublicState, dataBoundaryRefusal } from './boundary.js';
 import { patientConsentRefusal, requestConsentRefusal } from './consent.js';
-import { authenticate, limiter } from '../middleware.js';
+import { authenticate, limiter, requirePaidSubscription } from '../middleware.js';
 import { withActor } from '../db.js';
 import { isAiFunction, resolveSpec, type MessageContent } from './registry.js';
 import { openAiApiKey, openAiChatUrl } from './providers.js';
@@ -27,7 +27,7 @@ export function aiRoutes(app: Express): void {
     response.json(boundaryPublicState());
   });
 
-  router.post('/ai/:function', authenticate, limiter(60, 60_000), async (request, response) => {
+  router.post('/ai/:function', authenticate, requirePaidSubscription, limiter(60, 60_000), async (request, response) => {
       const { function: name } = request.params as { function: string };
       if (!isAiFunction(name)) {
         return void response.status(404).json({ error: 'No such function' });

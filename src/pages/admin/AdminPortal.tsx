@@ -14,11 +14,12 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import logoUrl from '@/assets/gptdoc-logo.png';
 
-export type AdminSection = 'dashboard' | 'users' | 'organizations' | 'integrations' | 'subscriptions' | 'system' | 'audit';
+export type AdminSection = 'dashboard' | 'users' | 'verifications' | 'organizations' | 'integrations' | 'subscriptions' | 'system' | 'audit';
 
 const navigation = [
-  ['dashboard', 'Dashboard', Gauge], ['users', 'Users', Users], ['organizations', 'Organizations', Building2],
-  ['integrations', 'OSCAR integrations', Link2], ['subscriptions', 'Subscriptions', CreditCard],
+  ['dashboard', 'Dashboard', Gauge], ['users', 'Users', Users], ['verifications', 'Verifications', UserCog],
+  ['organizations', 'Organizations', Building2],
+  ['integrations', 'Integrations (future)', Link2], ['subscriptions', 'Subscriptions', CreditCard],
   ['system', 'System health', Activity], ['audit', 'Audit', ShieldCheck],
 ] as const;
 
@@ -59,6 +60,7 @@ export default function AdminPortal({ section }: { section: AdminSection }) {
         <main className="p-4 md:p-6">
           {section === 'dashboard' && <Dashboard />}
           {section === 'users' && <UserManagement />}
+          {section === 'verifications' && <VerificationQueue />}
           {section === 'organizations' && <Organizations />}
           {section === 'integrations' && <Integrations />}
           {section === 'subscriptions' && <Subscriptions />}
@@ -77,7 +79,7 @@ function Dashboard() {
   const metrics: Partial<AdminDashboardData['metrics']> = data?.metrics ?? {};
   const cards = [
     ['Total users', metrics.total_users], ['Active users', metrics.active_users],
-    ['Active subscriptions', metrics.active_subscriptions], ['Free users', metrics.free_users],
+    ['Active subscriptions', metrics.active_subscriptions], ['Pending verifications', (metrics as Record<string, number | undefined>).pending_verifications],
     ['Pro users', metrics.pro_users], ['Connected OSCAR installations', metrics.connected_oscar_installations],
     ['Connected providers', metrics.successful_oscar_connections], ['Connection issues', metrics.failed_oscar_connections],
   ];
@@ -197,6 +199,100 @@ function useAdminLoad<T>(loader: () => Promise<Result<T>>, reloadKey = 'once') {
 
 function Centered({ children }: { children: ReactNode }) { return <div className="flex min-h-dvh items-center justify-center bg-background p-6">{children}</div>; }
 function SectionHeading({ title, description }: { title: string; description: string }) { return <div><h2 className="text-2xl font-semibold tracking-tight">{title}</h2><p className="mt-1 text-sm text-muted-foreground">{description}</p></div>; }
+
+function VerificationQueue() {
+  const [status, setStatus] = useState('pending');
+  const [rows, setRows] = useState<AdminUserSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [reason, setReason] = useState('Reviewed by administrator');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const result = await api.admin.users({});
+    setLoading(false);
+    if (result.error || !result.data) {
+      setError(result.error?.message ?? 'Could not load verification queue');
+      return;
+    }
+    setError(null);
+    const filtered = result.data.users.filter((u) => u.platform_role === 'doctor').filter((u) => status === 'all' || u.professional_verification_status === status);
+    setRows(filtered);
+  }, [status]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const decide = async (id: string, next: 'verified' | 'rejected' | 'needs_more_information' | 'suspended') => {
+    setBusyId(id);
+    const result = await api.admin.setProfessionalVerification(id, next, reason);
+    setBusyId(null);
+    if (result.error) {
+      setError(result.error.message ?? 'Could not update verification');
+      return;
+    }
+    await load();
+  };
+
+  if (loading) return <PageLoading />;
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end gap-3">
+        <div>
+          <Label>Status filter</Label>
+          <Select value={status} onValueChange={setStatus}>
+            <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="pending">Pending</SelectItem>
+              <SelectItem value="needs_more_information">Needs more information</SelectItem>
+              <SelectItem value="verified">Verified</SelectItem>
+              <SelectItem value="rejected">Rejected</SelectItem>
+              <SelectItem value="suspended">Suspended</SelectItem>
+              <SelectItem value="all">All</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="min-w-[240px] flex-1">
+          <Label>Admin note</Label>
+          <Input value={reason} onChange={(e) => setReason(e.target.value)} />
+        </div>
+        <Button variant="outline" onClick={() => void load()}>Refresh</Button>
+      </div>
+      {error && <PageError message={error} />}
+      <div className="space-y-3">
+        {rows.length === 0 && <Card><CardContent className="p-6 text-sm text-muted-foreground">No applications in this filter.</CardContent></Card>}
+        {rows.map((row) => (
+          <Card key={row.id}>
+            <CardContent className="space-y-3 p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-lg font-semibold">{row.name || row.email}</h3>
+                  <p className="text-sm text-muted-foreground">{row.email}</p>
+                </div>
+                <Badge variant="secondary" className="capitalize">{String(row.professional_verification_status || '').replaceAll('_', ' ')}</Badge>
+              </div>
+              <div className="grid gap-1 text-sm md:grid-cols-2">
+                <div>Country: {row.country || '—'}</div>
+                <div>Region: {row.province || '—'}</div>
+                <div>Regulator: {row.licensing_college || '—'}</div>
+                <div>Licence: {row.license_number || '—'}</div>
+                <div>Specialty: {row.specialty || '—'}</div>
+                <div>Subscription: {row.subscription_status || 'inactive'} ({row.plan_key || 'none'})</div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" disabled={busyId === row.id} onClick={() => void decide(row.id, 'verified')}>Verify</Button>
+                <Button size="sm" variant="outline" disabled={busyId === row.id} onClick={() => void decide(row.id, 'needs_more_information')}>Request more info</Button>
+                <Button size="sm" variant="destructive" disabled={busyId === row.id} onClick={() => void decide(row.id, 'rejected')}>Reject</Button>
+                <Button size="sm" variant="destructive" disabled={busyId === row.id} onClick={() => void decide(row.id, 'suspended')}>Suspend</Button>
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function PageLoading() { return <div className="flex min-h-48 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>; }
 function PageError({ message }: { message: string }) { return <Card className="border-destructive/40"><CardContent className="p-5 text-sm text-destructive">{message}</CardContent></Card>; }
 function Status({ value }: { value: string }) { const good = ['active','connected','success','processed','verified'].includes(value); return <Badge variant={good ? 'default' : 'secondary'}>{value}</Badge>; }

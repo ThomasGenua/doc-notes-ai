@@ -150,3 +150,24 @@ export function limiter(max: number, windowMs: number) {
     },
   });
 }
+
+/** Paid clinical features require an active Stripe-synced subscription. */
+export function requirePaidSubscription(req: import('express').Request, res: import('express').Response, next: import('express').NextFunction): void {
+  void adminPool
+    .query<{ status: string; plan_key: string }>(
+      `SELECT status, plan_key FROM public.gptdoc_subscriptions WHERE user_id=$1`,
+      [req.actor.userId],
+    )
+    .then(({ rows }) => {
+      const sub = rows[0];
+      if (!sub || sub.status !== 'active' || !['pro_monthly', 'pro_yearly'].includes(sub.plan_key)) {
+        res.status(402).json({
+          error: 'An active GPTDoc subscription is required.',
+          code: 'subscription_required',
+        });
+        return;
+      }
+      next();
+    })
+    .catch(next);
+}

@@ -28,8 +28,6 @@ import { BookAppointmentDialog } from "./BookAppointmentDialog";
 import { useToast } from "@/hooks/use-toast";
 import { clinicDayRange, clinicToday, CLINIC_TIME_ZONE, formatClinicTime } from "@/lib/clinicTime";
 import { canStartEncounter } from "@/lib/appointmentStatus";
-import { OscarSchedulePanel } from "./OscarSchedulePanel";
-import type { OscarAppointmentSummary, OscarPatientSummary } from "@/lib/api/client";
 
 interface DailyScheduleViewProps {
   patients: Patient[];
@@ -355,12 +353,7 @@ export function DailyScheduleView({ patients, onStartEncounter, onStartOscarEnco
           </Button>
         </div>
       </div>
-
-      <OscarSchedulePanel
-        date={format(selectedDate, 'yyyy-MM-dd')}
-        onStartConsultation={onStartOscarEncounter}
-        onStartPatientConsultation={onStartOscarPatient}
-      />
+      {/* OSCAR schedule panel removed from V1 launch surface. */}
 
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">

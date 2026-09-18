@@ -11,7 +11,6 @@ import { toast } from "sonner";
 import { validatePassword } from "@/lib/passwordPolicy";
 import { PasswordStrengthIndicator } from "@/components/auth/PasswordStrengthIndicator";
 import type { ViewType } from "@/types/medical";
-import { OscarIntegrationSettings } from "@/components/medical/OscarIntegrationSettings";
 
 const SPECIALTIES = [
   "Family Medicine",
@@ -302,7 +301,7 @@ export function ProfileSettingsView({ onNavigate }: { onNavigate?: (view: ViewTy
           </CardContent>
         </Card>
 
-        <OscarIntegrationSettings />
+      {/* OSCAR settings hidden for V1 launch */}
 
         {/* Account Info */}
         <Card>

@@ -69,7 +69,7 @@ export interface AccessContext {
   practiceId: string | null;
   practiceCountry: string | null;
   platformRole: 'doctor' | 'superadmin';
-  verificationStatus: 'pending' | 'verified' | 'rejected';
+  verificationStatus: 'pending' | 'verified' | 'rejected' | 'needs_more_information' | 'suspended';
   verificationDeadline: string | null;
 }
 
@@ -87,7 +87,7 @@ export interface BillingPlan {
 export interface BillingStatus {
   plans: BillingPlan[];
   subscription: {
-    plan_key: BillingPlan['key'];
+    plan_key: BillingPlan['key'] | null;
     status: string;
     current_period_start: string | null;
     current_period_end: string | null;
@@ -1208,7 +1208,7 @@ export const api = {
         method: 'PATCH', body: JSON.stringify({ role }),
       });
     },
-    setProfessionalVerification(userId: string, status: 'verified' | 'rejected', reason: string): Promise<Result<{ id: string; status: string }>> {
+    setProfessionalVerification(userId: string, status: 'verified' | 'rejected' | 'needs_more_information' | 'suspended' | 'pending', reason: string): Promise<Result<{ id: string; status: string }>> {
       return request(`/admin/users/${encodeURIComponent(userId)}/professional-verification`, {
         method: 'PATCH', body: JSON.stringify({ status, reason }),
       });
