@@ -1,13 +1,10 @@
 import {
   Bell,
-  BrainCircuit,
   Calculator,
   CalendarDays,
   FileCode2,
   FileText,
-  GraduationCap,
   LayoutDashboard,
-  MessageSquareText,
   Pill,
   ReceiptText,
   Settings,
@@ -32,15 +29,12 @@ export const V1_PRIMARY_NAVIGATION: readonly V1NavigationItem[] = [
   { id: "notifications", label: "Notifications", icon: Bell },
 ] as const;
 
-/** Secondary utilities that directly help complete or document a consultation. */
+/** Optional utilities under More — not separate primary products. */
 export const V1_CONTEXTUAL_TOOLS: readonly V1NavigationItem[] = [
-  { id: "chat", label: "AI Assistant", icon: BrainCircuit },
   { id: "calculators", label: "Clinical Calculators", icon: Calculator },
   { id: "code-lookup", label: "Clinical Code Lookup", icon: FileCode2 },
   { id: "drug-interactions", label: "Drug Checker", icon: Pill },
   { id: "referral-letter", label: "Referral Letters", icon: ReceiptText },
-  { id: "patient-education", label: "Patient Education", icon: GraduationCap },
-  { id: "med-reconciliation", label: "Medication Reconciliation", icon: MessageSquareText },
 ] as const;
 
 export const V1_ACCOUNT_NAVIGATION: readonly V1NavigationItem[] = [
