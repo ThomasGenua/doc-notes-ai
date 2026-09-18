@@ -213,6 +213,50 @@ const note = (check: string, rows: string[], explain: string) => {
   );
 }
 
+/**
+ * 7. No function body may read auth.users.
+ *
+ * Check 1 forbids a foreign key to auth.users because the table is an empty
+ * shim that no row can satisfy. A function that READS it is the same mistake
+ * with a quieter failure: not an error, just NULL, forever.
+ *
+ * This is not hypothetical either, and it is the most expensive bug this file
+ * has been asked to hold. private.current_portal_patient_id() is the patient
+ * portal's whole identity — every portal policy compares patient_id against
+ * it — and it resolved the caller by joining auth.users to get their email.
+ * 20260730080000 fixed that, with a comment explaining that after the
+ * standalone cutover a user exists only in public.users, so the old lookup
+ * returns NULL and "every portal patient loses access to their own record".
+ * Three weeks later 20260821195648, a generated migration whose stated
+ * purpose was two unrelated policies, re-created the function from its
+ * pre-fix text. Nothing failed. No test covered it. Every portal patient was
+ * refused their own chart, by the policies written to admit them, until it
+ * was found by building this schema from empty and querying the function.
+ *
+ * So: the shim exists so the Supabase-era migrations still parse, nothing
+ * writes to it, and therefore nothing may depend on reading it. A future
+ * migration that reverts this a third time fails here instead of shipping.
+ */
+{
+  const { rows } = await client.query<{ fn: string }>(`
+    SELECT n.nspname || '.' || p.proname AS fn
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname IN ('public', 'private')
+       -- Aggregates and window functions have no body to read, and
+       -- pg_get_functiondef raises on them.
+       AND p.prokind IN ('f', 'p')
+       AND pg_get_functiondef(p.oid) ~ 'auth[.]users'
+     ORDER BY 1`);
+  note(
+    'FUNCTION READS auth.users',
+    rows.map((r) => `${r.fn}()`),
+    'auth.users is an empty shim; accounts are in public.users. A lookup through it ' +
+      'returns NULL rather than failing — which, in an identity function used by RLS ' +
+      'policies, silently refuses every user it was written to admit.',
+  );
+}
+
 await client.end();
 
 if (failures.length > 0) {
