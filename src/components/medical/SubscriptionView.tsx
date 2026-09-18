@@ -33,9 +33,9 @@ export function SubscriptionView() {
     if (searchParams.get("billing") === "cancelled") toast.info("Checkout was cancelled. Your current plan is unchanged.");
   }, [searchParams]);
 
-  const checkout = async () => {
-    setBusy("checkout");
-    const result = await api.billing.checkout();
+  const checkout = async (plan: 'pro_monthly' | 'pro_yearly' = 'pro_monthly') => {
+    setBusy(plan);
+    const result = await api.billing.checkout(plan);
     setBusy(null);
     if (result.error || !result.data?.url) {
       toast.error(result.error?.message ?? "Checkout could not be opened.");
@@ -55,7 +55,7 @@ export function SubscriptionView() {
     window.location.assign(result.data.url);
   };
 
-  const currentKey = billing?.subscription.plan_key ?? "free";
+  const currentKey = billing?.subscription.plan_key ?? null;
   const currentPlan = billing?.plans.find((plan) => plan.key === currentKey);
   const notesLimit = currentPlan?.monthlyNoteLimit ?? null;
   const usagePercent = notesLimit ? Math.min(100, (billing?.usage.notesUsed ?? 0) / notesLimit * 100) : 0;
@@ -76,9 +76,9 @@ export function SubscriptionView() {
           <CardHeader className="flex flex-row items-start justify-between gap-4">
             <div>
               <CardTitle className="text-lg">Current plan</CardTitle>
-              <p className="mt-1 text-sm text-muted-foreground">{loading ? "Loading…" : `GPTDoc ${currentPlan?.name ?? "Free"}`}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{loading ? "Loading…" : `GPTDoc ${currentPlan?.name ?? "No active plan"}`}</p>
             </div>
-            <Badge variant="secondary" className="capitalize">{billing?.subscription.status ?? "active"}</Badge>
+            <Badge variant="secondary" className="capitalize">{billing?.subscription.status ?? "inactive"}</Badge>
           </CardHeader>
           <CardContent className="space-y-4">
             {notesLimit && <div><div className="mb-2 flex justify-between text-sm"><span>AI notes this month</span><span className="text-muted-foreground">{billing?.usage.notesUsed ?? 0} of {notesLimit}</span></div><Progress value={usagePercent} /></div>}
@@ -88,7 +88,7 @@ export function SubscriptionView() {
           </CardContent>
         </Card>
 
-        {error ? <div role="alert" className="flex items-center justify-between gap-4 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm"><span>{error}</span><Button size="sm" variant="outline" onClick={load}><RefreshCw className="mr-2 h-4 w-4" />Retry</Button></div> : loading ? <div className="h-64 animate-pulse rounded-xl bg-muted" /> : <div className="grid gap-4 lg:grid-cols-3">{billing?.plans.map((plan) => <PlanCard key={plan.key} plan={plan} current={plan.key === currentKey} checkoutAvailable={billing.checkoutAvailable} busy={busy} onCheckout={checkout} onManage={openPortal} />)}</div>}
+        {error ? <div role="alert" className="flex items-center justify-between gap-4 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm"><span>{error}</span><Button size="sm" variant="outline" onClick={load}><RefreshCw className="mr-2 h-4 w-4" />Retry</Button></div> : loading ? <div className="h-64 animate-pulse rounded-xl bg-muted" /> : <div className="grid gap-4 lg:grid-cols-3">{billing?.plans.filter((plan) => plan.key !== 'free').map((plan) => <PlanCard key={plan.key} plan={plan} current={plan.key === currentKey} checkoutAvailable={billing.checkoutAvailable} busy={busy} onCheckout={() => checkout(plan.key === 'pro_yearly' ? 'pro_yearly' : 'pro_monthly')} onManage={openPortal} />)}</div>}
 
         <div className="rounded-xl border border-border bg-card p-4 shadow-none">
           <div className="flex items-start gap-3">

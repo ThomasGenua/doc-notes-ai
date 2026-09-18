@@ -74,7 +74,7 @@ export interface AccessContext {
 }
 
 export interface BillingPlan {
-  key: 'free' | 'pro_monthly' | 'pro_yearly';
+  key: 'pro_monthly' | 'pro_yearly';
   name: string;
   amount: number;
   currency: string;
@@ -1173,10 +1173,10 @@ export const api = {
     status(): Promise<Result<BillingStatus>> {
       return request<BillingStatus>('/billing/status');
     },
-    checkout(): Promise<Result<{ url: string }>> {
+    checkout(plan: 'pro_monthly' | 'pro_yearly' = 'pro_monthly'): Promise<Result<{ url: string }>> {
       return request<{ url: string }>('/billing/checkout', {
         method: 'POST',
-        body: JSON.stringify({}),
+        body: JSON.stringify({ plan }),
       });
     },
     portal(): Promise<Result<{ url: string }>> {
