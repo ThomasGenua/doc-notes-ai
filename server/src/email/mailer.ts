@@ -77,4 +77,43 @@ ${APP_URL}/auth?mode=reset&token=${token}
 This link expires in 60 minutes and can be used once. If you did not request a reset, you can ignore this message — your password has not changed.`,
   }),
 
+  doctorVerificationSubmitted: (details: {
+    doctorName: string;
+    accountEmail: string;
+    country: string;
+    region: string;
+    regulator: string;
+    licence: string;
+    specialty: string;
+    practice: string;
+    subscriptionStatus: string;
+    verificationStatus: string;
+    submittedAt: string;
+  }): Omit<Mail, 'to'> => ({
+    subject: `GPTDoc verification pending: ${details.doctorName || details.accountEmail}`,
+    text: `A newly subscribed doctor submitted professional verification.
+
+Doctor name: ${details.doctorName || '(not provided)'}
+Account email: ${details.accountEmail}
+Country: ${details.country || '(not provided)'}
+Province/state/region: ${details.region || '(not provided)'}
+Regulator: ${details.regulator || '(not provided)'}
+Licence/registration: ${details.licence || '(not provided)'}
+Specialty: ${details.specialty || '(not provided)'}
+Practice/hospital: ${details.practice || '(not provided)'}
+Subscription status: ${details.subscriptionStatus}
+Verification status: ${details.verificationStatus}
+Submitted: ${details.submittedAt}
+
+Review in Admin:
+${APP_URL}/admin/verifications
+
+Do not reply with clinical notes or patient data.`,
+  }),
+
 };
+
+export const ADMIN_VERIFICATION_RECIPIENTS = [
+  'segun@oodler.ca',
+  'thomas@oodler.ca',
+] as const;

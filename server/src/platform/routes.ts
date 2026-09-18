@@ -15,7 +15,7 @@ const uuid = z.string().uuid();
 const accountStatus = z.object({ active: z.boolean(), reason: z.string().trim().min(3).max(240) });
 const roleChange = z.object({ role: z.enum(['doctor', 'superadmin']) });
 const verificationChange = z.object({
-  status: z.enum(['verified', 'rejected']),
+  status: z.enum(['verified', 'rejected', 'needs_more_information', 'suspended', 'pending']),
   reason: z.string().trim().min(3).max(500),
 });
 const integrationCreate = z.object({
@@ -46,9 +46,14 @@ export function platformAdminRoutes(app: Express): void {
         SELECT
           (SELECT count(*)::int FROM public.users) AS total_users,
           (SELECT count(*)::int FROM public.users WHERE is_active) AS active_users,
-          (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE status IN ('active','trialing')) AS active_subscriptions,
-          (SELECT count(*)::int FROM public.users u LEFT JOIN public.gptdoc_subscriptions s ON s.user_id=u.id WHERE COALESCE(s.plan_key,'free')='free') AS free_users,
-          (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE plan_key IN ('pro_monthly','pro_yearly') AND status IN ('active','trialing')) AS pro_users,
+          (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE status = 'active') AS active_subscriptions,
+          (SELECT count(*)::int FROM public.users u LEFT JOIN public.gptdoc_subscriptions s ON s.user_id=u.id WHERE s.user_id IS NULL OR s.status IS DISTINCT FROM 'active') AS unsubscribed_users,
+          (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE plan_key='pro_monthly' AND status='active') AS monthly_subscriptions,
+          (SELECT count(*)::int FROM public.gptdoc_subscriptions WHERE plan_key='pro_yearly' AND status='active') AS annual_subscriptions,
+          (SELECT count(*)::int FROM public.users WHERE professional_verification_status='pending') AS pending_verifications,
+          (SELECT count(*)::int FROM public.users WHERE professional_verification_status='verified') AS verified_doctors,
+          (SELECT count(*)::int FROM public.users WHERE professional_verification_status='rejected') AS rejected_doctors,
+          (SELECT count(*)::int FROM public.users WHERE professional_verification_status='suspended' OR is_active=false) AS suspended_doctors,
           (SELECT count(*)::int FROM public.oscar_integrations WHERE status='connected') AS connected_oscar_installations,
           (SELECT count(*)::int FROM public.oscar_provider_connections WHERE status='connected') AS successful_oscar_connections,
           (SELECT count(*)::int FROM public.oscar_provider_connections WHERE status IN ('error','incomplete','requires_reauth')) AS failed_oscar_connections
@@ -181,12 +186,18 @@ export function platformAdminRoutes(app: Express): void {
       res.status(404).json({ error: 'Doctor account not found' });
       return;
     }
-    if (input.status === 'rejected') {
-      await revokeAllSessions(targetId, 'professional_verification_rejected');
+    if (input.status === 'rejected' || input.status === 'suspended') {
+      await revokeAllSessions(targetId, input.status === 'suspended' ? 'professional_verification_suspended' : 'professional_verification_rejected');
     }
+    const eventType =
+      input.status === 'verified' ? 'DOCTOR_VERIFIED'
+      : input.status === 'rejected' ? 'DOCTOR_VERIFICATION_REJECTED'
+      : input.status === 'needs_more_information' ? 'DOCTOR_VERIFICATION_NEEDS_MORE_INFORMATION'
+      : input.status === 'suspended' ? 'DOCTOR_VERIFICATION_SUSPENDED'
+      : 'DOCTOR_VERIFICATION_PENDING';
     await recordPlatformAudit({
       actorUserId: req.actor.userId,
-      eventType: input.status === 'verified' ? 'DOCTOR_VERIFIED' : 'DOCTOR_VERIFICATION_REJECTED',
+      eventType,
       targetType: 'user',
       targetId,
       outcome: 'success',
@@ -196,6 +207,33 @@ export function platformAdminRoutes(app: Express): void {
       detail: { from: changed.previous_status, to: input.status },
     });
     res.json({ id: targetId, status: input.status });
+  });
+
+  app.get('/admin/verifications', async (req, res) => {
+    const status = queryText(req, 'status') || 'pending';
+    const { rows } = await adminPool.query(
+      `SELECT u.id, u.email, u.user_metadata->>'full_name' AS name,
+              u.professional_verification_status AS verification_status,
+              u.professional_verification_deadline AS submitted_or_deadline,
+              u.professional_verified_at, u.professional_verification_notes,
+              u.created_at,
+              prof.specialty, prof.country, prof.province,
+              prof.licensing_college, prof.license_number,
+              COALESCE(s.plan_key, null) AS plan_key,
+              COALESCE(s.status, 'inactive') AS subscription_status
+         FROM public.users u
+         LEFT JOIN public.profiles prof ON prof.user_id=u.id
+         LEFT JOIN public.gptdoc_subscriptions s ON s.user_id=u.id
+        WHERE u.platform_role='doctor'
+          AND ($1='all' OR u.professional_verification_status=$1)
+        ORDER BY
+          CASE WHEN u.professional_verification_status='pending' THEN 0 ELSE 1 END,
+          u.professional_verification_deadline ASC NULLS LAST,
+          u.created_at ASC
+        LIMIT 200`,
+      [status],
+    );
+    res.json({ verifications: rows });
   });
 
   app.get('/admin/organizations', async (_req, res) => {
