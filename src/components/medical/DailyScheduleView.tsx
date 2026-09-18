@@ -32,11 +32,9 @@ import { canStartEncounter } from "@/lib/appointmentStatus";
 interface DailyScheduleViewProps {
   patients: Patient[];
   onStartEncounter?: (appointment: Appointment) => void;
-  onStartOscarEncounter?: (integrationId: string, appointment: OscarAppointmentSummary) => void;
-  onStartOscarPatient?: (integrationId: string, patient: OscarPatientSummary) => void;
 }
 
-export function DailyScheduleView({ patients, onStartEncounter, onStartOscarEncounter, onStartOscarPatient }: DailyScheduleViewProps) {
+export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleViewProps) {
   const { user } = useAuth();
   const { toast } = useToast();
   const [selectedDate, setSelectedDate] = useState<Date>(() => clinicToday());

@@ -88,7 +88,7 @@ export function SubscriptionView() {
           </CardContent>
         </Card>
 
-        {error ? <div role="alert" className="flex items-center justify-between gap-4 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm"><span>{error}</span><Button size="sm" variant="outline" onClick={load}><RefreshCw className="mr-2 h-4 w-4" />Retry</Button></div> : loading ? <div className="h-64 animate-pulse rounded-xl bg-muted" /> : <div className="grid gap-4 lg:grid-cols-3">{billing?.plans.filter((plan) => plan.key !== 'free').map((plan) => <PlanCard key={plan.key} plan={plan} current={plan.key === currentKey} checkoutAvailable={billing.checkoutAvailable} busy={busy} onCheckout={() => checkout(plan.key === 'pro_yearly' ? 'pro_yearly' : 'pro_monthly')} onManage={openPortal} />)}</div>}
+        {error ? <div role="alert" className="flex items-center justify-between gap-4 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm"><span>{error}</span><Button size="sm" variant="outline" onClick={load}><RefreshCw className="mr-2 h-4 w-4" />Retry</Button></div> : loading ? <div className="h-64 animate-pulse rounded-xl bg-muted" /> : <div className="grid gap-4 lg:grid-cols-3">{billing?.plans.filter((plan) => plan.key === 'pro_monthly' || plan.key === 'pro_yearly').map((plan) => <PlanCard key={plan.key} plan={plan} current={plan.key === currentKey} checkoutAvailable={billing.checkoutAvailable} busy={busy} onCheckout={() => checkout(plan.key === 'pro_yearly' ? 'pro_yearly' : 'pro_monthly')} onManage={openPortal} />)}</div>}
 
         <div className="rounded-xl border border-border bg-card p-4 shadow-none">
           <div className="flex items-start gap-3">
@@ -107,7 +107,6 @@ export function SubscriptionView() {
 }
 
 function PlanCard({ plan, current, checkoutAvailable, busy, onCheckout, onManage }: { plan: BillingPlan; current: boolean; checkoutAvailable: boolean; busy: string | null; onCheckout: () => void; onManage: () => void }) {
-  const isFree = plan.key === "free";
   const interval = plan.interval;
   return (
     <Card className={current ? "border-primary/40" : undefined}>
@@ -122,7 +121,7 @@ function PlanCard({ plan, current, checkoutAvailable, busy, onCheckout, onManage
         <ul className="space-y-2 text-sm">
           {plan.features.map((feature) => <li key={feature} className="flex gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />{feature}</li>)}
         </ul>
-        {current ? <Button className="w-full" variant="outline" disabled={isFree || busy !== null} onClick={onManage}>{busy === "portal" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{isFree ? "Current plan" : "Manage plan"}</Button> : isFree ? <Button className="w-full" variant="outline" disabled>Free plan</Button> : <Button className="w-full" variant="medical" disabled={!checkoutAvailable || busy !== null} onClick={onCheckout}>{busy === "checkout" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{checkoutAvailable ? "Choose Professional" : "Checkout not configured"}</Button>}
+        {current ? <Button className="w-full" variant="outline" disabled={busy !== null} onClick={onManage}>{busy === "portal" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Manage plan</Button> : <Button className="w-full" variant="medical" disabled={!checkoutAvailable || busy !== null} onClick={onCheckout}>{busy === "checkout" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{checkoutAvailable ? "Subscribe" : "Checkout not configured"}</Button>}
       </CardContent>
     </Card>
   );

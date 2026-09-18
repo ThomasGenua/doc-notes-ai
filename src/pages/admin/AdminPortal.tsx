@@ -269,7 +269,7 @@ function VerificationQueue() {
                   <h3 className="text-lg font-semibold">{row.name || row.email}</h3>
                   <p className="text-sm text-muted-foreground">{row.email}</p>
                 </div>
-                <Badge variant="secondary" className="capitalize">{String(row.professional_verification_status || '').replaceAll('_', ' ')}</Badge>
+                <Badge variant="secondary" className="capitalize">{String(row.professional_verification_status || '').replace(/_/g, ' ')}</Badge>
               </div>
               <div className="grid gap-1 text-sm md:grid-cols-2">
                 <div>Country: {row.country || '—'}</div>

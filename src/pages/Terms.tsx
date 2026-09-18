@@ -56,7 +56,7 @@ const Terms = () => {
             <p>GPTDoc rédige la documentation à partir de la visite. Les fonctions d'IA clinique qui diagnostiquent ou proposent un traitement sont éteintes par défaut. Rien ici ne remplace le jugement professionnel du médecin. Toute décision de traitement relève de la responsabilité du prescripteur.</p>
 
             <h2>5. Facturation et remboursements</h2>
-            <p>GPTDoc offre un forfait Gratuit à 0 $ et un forfait Professionnel à 12 $ CA par mois. Les conditions affichées au moment de l'abonnement, y compris toute période d'essai ou politique de remboursement, s'appliquent.</p>
+            <p>GPTDoc propose un forfait Professionnel mensuel à 50 $ et un forfait annuel à 550 $. Il n'y a ni forfait gratuit ni essai. Les conditions affichées au moment de l'abonnement, y compris toute période d'essai ou politique de remboursement, s'appliquent.</p>
 
             <h2>6. Utilisation acceptable</h2>
             <ul>
@@ -100,7 +100,7 @@ const Terms = () => {
             <p>GPTDoc drafts documentation from the encounter. Clinical AI functions that diagnose or suggest treatment are off by default. Nothing here replaces the professional judgment of the physician. All treatment decisions remain the prescriber's responsibility.</p>
 
             <h2>5. Billing and refunds</h2>
-            <p>GPTDoc offers a Free plan at $0 and a Professional plan at $12 per month. The terms shown when you subscribe, including the billed currency and any trial or refund terms, apply to your purchase.</p>
+            <p>GPTDoc offers Professional Monthly at $50 per month and Professional Annual at $550 per year. There is no free plan or free trial. The terms shown when you subscribe, including the billed currency and any trial or refund terms, apply to your purchase.</p>
 
             <h2>6. Acceptable use</h2>
             <ul>

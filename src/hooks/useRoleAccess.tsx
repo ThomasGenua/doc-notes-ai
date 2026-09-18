@@ -12,7 +12,7 @@ interface RoleAccess {
   permissions: string[];
   jurisdictionCode: JurisdictionCode;
   platformRole: 'doctor' | 'superadmin';
-  verificationStatus: 'pending' | 'verified' | 'rejected';
+  verificationStatus: 'pending' | 'verified' | 'rejected' | 'needs_more_information' | 'suspended';
   verificationDeadline: string | null;
   loading: boolean;
   /** Non-null when the roles could not be loaded — not the same as having none. */
@@ -235,7 +235,7 @@ export function useRoleAccess(): RoleAccess {
   const [permissions, setPermissions] = useState<string[]>([]);
   const [jurisdictionCode, setJurisdictionCode] = useState<JurisdictionCode>(DEFAULT_JURISDICTION);
   const [platformRole, setPlatformRole] = useState<'doctor' | 'superadmin'>('doctor');
-  const [verificationStatus, setVerificationStatus] = useState<'pending' | 'verified' | 'rejected'>('pending');
+  const [verificationStatus, setVerificationStatus] = useState<'pending' | 'verified' | 'rejected' | 'needs_more_information' | 'suspended'>('pending');
   const [verificationDeadline, setVerificationDeadline] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   /**

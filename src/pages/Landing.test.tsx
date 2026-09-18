@@ -41,7 +41,7 @@ describe('landing page claims', () => {
   it('presents the multi-country doctor product and real registration path', () => {
     renderLanding();
     expect(screen.getAllByText(/Canada, the UK, and the US/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Start free/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Create account/i).length).toBeGreaterThan(0);
     expect(screen.queryByText(/request pilot access/i)).toBeNull();
     expect(screen.queryByText(/try the demo/i)).toBeNull();
     expect(document.documentElement.innerHTML).not.toMatch(/gptdoc\.app/i);
