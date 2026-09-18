@@ -1,7 +1,7 @@
 /**
- * Compatibility layer replacing supabase-js.
+ * Compatibility layer replacing api-js.
  *
- * It reproduces the slice of the supabase-js surface this app actually uses —
+ * It reproduces the slice of the api-js surface this app actually uses —
  * measured, not guessed: 228 `.from()` calls, 15 `.auth.*` calls, 36
  * `functions.invoke`, 5 storage calls, 4 `.upsert()`, 4 realtime channels.
  * Keeping the shape means all 82 files that import the client keep compiling,
@@ -14,7 +14,7 @@
  * dozens of components.
  */
 
-import type { Database } from '@/integrations/supabase/types';
+import type { Database } from '@/lib/api/database.types';
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
 const WS_URL = API_URL.replace(/^http/, 'ws');
@@ -58,9 +58,216 @@ export interface Result<T> {
   error: ApiError | null;
   /**
    * Total matching rows, present only when the caller asked for it with
-   * `.select(cols, { count: 'exact' })`. Null otherwise, matching supabase-js.
+   * `.select(cols, { count: 'exact' })`. Null otherwise, matching api-js.
    */
   count?: number | null;
+}
+
+export interface AccessContext {
+  roles: string[];
+  permissions: string[];
+  practiceId: string | null;
+  practiceCountry: string | null;
+  platformRole: 'doctor' | 'superadmin';
+  verificationStatus: 'pending' | 'verified' | 'rejected';
+  verificationDeadline: string | null;
+}
+
+export interface BillingPlan {
+  key: 'free' | 'pro_monthly' | 'pro_yearly';
+  name: string;
+  amount: number;
+  currency: string;
+  interval: 'month' | 'year' | null;
+  monthlyNoteLimit: number | null;
+  monthlyAudioMinutes: number | null;
+  features: string[];
+}
+
+export interface BillingStatus {
+  plans: BillingPlan[];
+  subscription: {
+    plan_key: BillingPlan['key'];
+    status: string;
+    current_period_start: string | null;
+    current_period_end: string | null;
+    cancel_at_period_end: boolean;
+    stripe_customer_id: string | null;
+  };
+  usage: { notesUsed: number; audioSecondsUsed: number };
+  checkoutAvailable: boolean;
+  portalAvailable: boolean;
+}
+
+export interface OscarIntegrationSummary {
+  id: string;
+  practice_id: string;
+  organization_name: string;
+  display_name: string;
+  base_url: string;
+  time_zone: string;
+  mode: 'live' | 'test';
+  adapter_profile: 'unverified' | 'oscar_rest_v1' | 'mock_test';
+  status: string;
+  capabilities: Record<string, 'unverified' | 'supported' | 'unsupported' | 'requires_reauth' | 'test_supported'>;
+  api_version?: string | null;
+  connection_status?: string | null;
+  provider_display_name?: string | null;
+  connected_at?: string | null;
+  last_success_at?: string | null;
+  last_failure_at?: string | null;
+  last_failure_category?: string | null;
+  last_connection_test_at?: string | null;
+  last_connection_test_status?: 'passed' | 'failed' | null;
+  last_connection_test_error_category?: string | null;
+}
+
+export interface OscarAppointmentSummary {
+  reference: string;
+  demographicReference: string | null;
+  patientLabel: string;
+  startsAt: string;
+  status: string | null;
+  reason: string | null;
+  timeZone: string;
+  selectionToken: string | null;
+  source: 'OSCAR Pro' | 'Mock/Test OSCAR';
+}
+
+export interface AdminDashboardData {
+  metrics: {
+    total_users: number;
+    active_users: number;
+    active_subscriptions: number;
+    free_users: number;
+    pro_users: number;
+    connected_oscar_installations: number;
+    successful_oscar_connections: number;
+    failed_oscar_connections: number;
+  };
+  recentIntegrationActivity: Array<{
+    event_type: string;
+    outcome: string;
+    error_category: string | null;
+    created_at: string;
+    integration_name: string;
+    organization_name: string;
+  }>;
+  recentSystemIssues: Array<{ source: string; category: string; occurred_at: string }>;
+}
+
+export interface AdminUserSummary {
+  id: string;
+  email: string;
+  name: string | null;
+  is_active: boolean;
+  platform_role: 'doctor' | 'superadmin';
+  professional_verification_status: string;
+  professional_verification_deadline: string;
+  professional_verified_at: string | null;
+  specialty: string | null;
+  country: string | null;
+  province: string | null;
+  licensing_college: string | null;
+  license_number: string | null;
+  created_at: string;
+  last_sign_in_at: string | null;
+  plan_key: string;
+  subscription_status: string;
+  organizations: string[];
+  connected_integrations: number;
+}
+
+export interface AdminOrganizationSummary {
+  id: string;
+  name: string;
+  country: string | null;
+  subdivision: string | null;
+  created_at: string;
+  member_count: number;
+  integration_count: number;
+  connected_integrations: number;
+}
+
+export interface AdminIntegrationSummary {
+  id: string;
+  practice_id: string;
+  organization_name: string;
+  display_name: string;
+  base_url: string;
+  time_zone: string;
+  mode: 'live' | 'test';
+  adapter_profile: 'unverified' | 'oscar_rest_v1' | 'mock_test';
+  status: string;
+  api_version: string | null;
+  created_at: string;
+  last_success_at: string | null;
+  last_failure_at: string | null;
+  last_failure_category: string | null;
+  capabilities: OscarIntegrationSummary['capabilities'];
+  last_connection_test_at: string | null;
+  last_connection_test_status: 'passed' | 'failed' | null;
+  last_connection_test_error_category: string | null;
+  provider_count: number;
+  connected_provider_count: number;
+  requires_reauth: boolean;
+  successful_note_writes: number;
+  failed_note_writes: number;
+}
+
+export interface AdminSubscriptionSummary {
+  user_id: string;
+  email: string;
+  name: string | null;
+  plan_key: string;
+  status: string;
+  current_period_start: string | null;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean | null;
+  stripe_customer_id: string | null;
+  stripe_subscription_id: string | null;
+}
+
+export interface AdminSystemData {
+  database: 'reachable';
+  jobs: Array<{ job: string; started_at: string; finished_at: string | null; outcome: string; has_error: boolean }>;
+  stripeWebhooks: Array<{ event_id: string; event_type: string; status: string; received_at: string; processed_at: string | null; has_error: boolean }>;
+  oscarFailures: Array<{ id: string; display_name: string; organization_name: string; mode: 'live' | 'test'; status: string; last_failure_at: string | null; last_failure_category: string | null }>;
+}
+
+export interface AdminAuditEvent {
+  id: string;
+  event_type: string;
+  target_type: string;
+  target_id: string | null;
+  practice_id: string | null;
+  outcome: 'success' | 'failure';
+  detail: Record<string, string | number | boolean | null>;
+  created_at: string;
+  actor_email: string | null;
+  organization_name: string | null;
+}
+
+export interface OscarPatientSummary {
+  demographicReference: string;
+  displayName: string;
+  birthDate: string | null;
+  source: 'OSCAR Pro' | 'Mock/Test OSCAR';
+}
+
+export interface OscarNoteSyncSummary {
+  linked: boolean;
+  consultationId?: string;
+  integrationName?: string;
+  mode?: 'live' | 'test';
+  sync: null | {
+    status: 'NOT_SENT' | 'SENDING' | 'SENT' | 'FAILED' | 'UNKNOWN';
+    attempt_count: number;
+    last_attempt_at?: string | null;
+    sent_at?: string | null;
+    error_category?: string | null;
+    error_detail?: string | null;
+  };
 }
 
 // --- session -----------------------------------------------------------------
@@ -84,7 +291,7 @@ export interface SessionUser {
    * userMetadata and nothing else. ProfileSettingsView reads them and renders
    * an em dash when they are missing, which is what it will do. They are
    * declared here so that call site keeps compiling against a type that admits
-   * they may be absent, instead of against supabase-js's User, which promised
+   * they may be absent, instead of against api-js's User, which promised
    * both were always there.
    */
   created_at?: string;
@@ -100,7 +307,7 @@ type AuthEvent = 'SIGNED_IN' | 'SIGNED_OUT' | 'TOKEN_REFRESHED' | 'PASSWORD_RECO
 type AuthListener = (event: AuthEvent, session: Session | null) => void;
 
 /**
- * The access token is held in memory only. supabase-js persisted the whole
+ * The access token is held in memory only. api-js persisted the whole
  * session to localStorage; the refresh token now lives in an httpOnly cookie
  * instead, so script cannot read the long-lived credential. Losing the access
  * token on reload is fine — `restore()` exchanges the cookie for a new one.
@@ -116,7 +323,7 @@ function emit(event: AuthEvent): void {
  * Normalises the user object the server returns into the shape the app reads.
  *
  * The server sends `userMetadata`; every call site here reads `user_metadata`,
- * which is both the column's real name and what supabase-js exposed. Without
+ * which is both the column's real name and what api-js exposed. Without
  * this the field was simply `undefined` after sign-in, so the physician's own
  * name — written at registration and read straight into JSX in the profile and
  * the sidebar — rendered as nothing. It type-checked perfectly, because the
@@ -132,6 +339,25 @@ function toSessionUser(raw: any): SessionUser {
 function setSessionState(next: Session | null, event: AuthEvent): void {
   session = next;
   emit(event);
+}
+
+const TERMINAL_ACCOUNT_CODES = new Set([
+  'account_inactive',
+  'professional_verification_rejected',
+  'professional_verification_required',
+]);
+
+/** Ends the browser session when the server says this account may no longer act. */
+function handleTerminalAccountRefusal(body: unknown): void {
+  const refusal = body as { code?: unknown; error?: unknown } | null;
+  if (typeof refusal?.code !== 'string' || !TERMINAL_ACCOUNT_CODES.has(refusal.code)) return;
+  try {
+    if (typeof refusal.error === 'string') sessionStorage.setItem('gptdoc_auth_notice', refusal.error);
+  } catch {
+    // Storage can be blocked; ending the session is still mandatory.
+  }
+  setSessionState(null, 'SIGNED_OUT');
+  authBus()?.postMessage({ type: 'signed_out' });
 }
 
 /** Deduplicates concurrent refreshes so a burst of 401s triggers one exchange. */
@@ -226,7 +452,7 @@ export async function restoreSession(): Promise<Session | null> {
  *
  * This exists because of how a 429 fails on this app rather than because of the
  * status code itself. Almost every call site destructures `{ data }` and
- * ignores `error` — `const { count } = await supabase.from('patients')...` —
+ * ignores `error` — `const { count } = await api.from('patients')...` —
  * so a refused request renders as an empty list, a zero tile, a chart with no
  * medications on it. Nothing on screen says the data is missing rather than
  * absent, which in a clinical record is the difference between "this patient
@@ -305,6 +531,7 @@ async function request<T>(
       // Announced before returning, so the notice appears even though the
       // caller is about to discard this error — which almost all of them do.
       if (response.status === 429) announceRateLimit(response, body, path);
+      if (response.status === 403) handleTerminalAccountRefusal(body);
 
       return {
         data: null,
@@ -331,8 +558,8 @@ async function request<T>(
  *
  * `functions.invoke` above cannot do this: it goes through `request`, which
  * awaits the whole body. That is why the medical chat hook had its own fetch —
- * and why it was still pointed at `${VITE_SUPABASE_URL}/functions/v1/
- * medical-chat`, authenticated with the anon publishable key rather than the
+ * and why it was still pointed at a platform-specific function endpoint,
+ * authenticated with the anonymous publishable key rather than the
  * clinician's session, long after everything else had moved. Sending a
  * clinical question to a third-party model under a shared anonymous key means
  * the server-side disclosure record cannot name who asked, which is the one
@@ -364,6 +591,7 @@ export async function streamAi(
 
     if (!response.ok) {
       const parsed = await response.json().catch(() => null);
+      if (response.status === 403) handleTerminalAccountRefusal(parsed);
       return {
         response: null,
         error: {
@@ -387,9 +615,9 @@ export async function streamAi(
  *
  * This lives here, next to `request`, rather than in the hooks that call it,
  * because the three call sites that needed it had each built the URL by hand —
- * `https://${VITE_SUPABASE_PROJECT_ID}.supabase.co/functions/v1/
- * transcribe-audio` — and so were the only calls in the app that the cutover's
- * single switch did not move. They kept pointing at Supabase after everything
+ * a platform-specific `/functions/v1/transcribe-audio` endpoint — and so were
+ * the only calls in the app that the cutover's single switch did not move.
+ * They kept pointing at the old backend after everything
  * else stopped. Routing them through this module puts them back under the one
  * definition of where the backend is.
  *
@@ -492,6 +720,7 @@ export async function transcribeAudio(
 
     const body = await response.json().catch(() => null);
     if (!response.ok) {
+      if (response.status === 403) handleTerminalAccountRefusal(body);
       return {
         data: null,
         error: {
@@ -558,12 +787,12 @@ class QueryBuilder<T = Row[]> implements PromiseLike<Result<T>> {
   constructor(private readonly table: string) {}
 
   /**
-   * `options` mirrors supabase-js. `count` asks the server for the total number
+   * `options` mirrors api-js. `count` asks the server for the total number
    * of matching rows regardless of any limit, and `head` says the caller wants
    * only that total and no rows at all.
    *
    * These were previously accepted and dropped, because the exported client is
-   * cast to supabase-js's type and the compiler checked call sites against that
+   * cast to api-js's type and the compiler checked call sites against that
    * rather than against this class. AnalyticsView, DashboardView and
    * ReportsView all pass them, so every stat tile they render was reading an
    * undefined count off a full page of rows.
@@ -816,7 +1045,7 @@ class RealtimeChannel {
 
   /**
    * Synchronous, like the real subscribe(): callers assign its return value
-   * directly (`const ch = supabase.channel(...).on(...).subscribe()`) and
+   * directly (`const ch = api.channel(...).on(...).subscribe()`) and
    * pass that same reference to removeChannel() later. Returning a Promise
    * here instead would hand callers a Promise where they store — and later
    * try to unsubscribe — a channel, which is exactly the kind of change that
@@ -892,7 +1121,7 @@ export const api = {
    * about, so most call sites — which use the default `select('*')` shape —
    * get real row types instead of `any`. Precision is lost wherever a call
    * narrows columns (`.select('id,name')`) or embeds a resource
-   * (`.select('*, patients(...)')`); supabase-js itself only recovers that
+   * (`.select('*, patients(...)')`); api-js itself only recovers that
    * with an explicit type argument, which existing call sites don't provide
    * either, so this is not a regression so much as an honest reflection of
    * what was already unchecked.
@@ -940,13 +1169,123 @@ export const api = {
     return request<T>(`/rpc/${name}`, { method: 'POST', body: JSON.stringify(args ?? {}) });
   },
 
+  billing: {
+    status(): Promise<Result<BillingStatus>> {
+      return request<BillingStatus>('/billing/status');
+    },
+    checkout(): Promise<Result<{ url: string }>> {
+      return request<{ url: string }>('/billing/checkout', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+    },
+    portal(): Promise<Result<{ url: string }>> {
+      return request<{ url: string }>('/billing/portal', { method: 'POST' });
+    },
+  },
+
+  admin: {
+    session(): Promise<Result<{ role: 'superadmin'; userId: string }>> {
+      return request('/admin/session');
+    },
+    dashboard(): Promise<Result<AdminDashboardData>> {
+      return request('/admin/dashboard');
+    },
+    users(filters: { search?: string; status?: string; role?: string } = {}): Promise<Result<{ users: AdminUserSummary[] }>> {
+      const query = new URLSearchParams();
+      if (filters.search) query.set('search', filters.search);
+      if (filters.status) query.set('status', filters.status);
+      if (filters.role) query.set('role', filters.role);
+      return request(`/admin/users?${query.toString()}`);
+    },
+    setUserStatus(userId: string, active: boolean, reason: string): Promise<Result<{ id: string; active: boolean }>> {
+      return request(`/admin/users/${encodeURIComponent(userId)}/status`, {
+        method: 'PATCH', body: JSON.stringify({ active, reason }),
+      });
+    },
+    setUserRole(userId: string, role: 'doctor' | 'superadmin'): Promise<Result<{ id: string; role: 'doctor' | 'superadmin' }>> {
+      return request(`/admin/users/${encodeURIComponent(userId)}/role`, {
+        method: 'PATCH', body: JSON.stringify({ role }),
+      });
+    },
+    setProfessionalVerification(userId: string, status: 'verified' | 'rejected', reason: string): Promise<Result<{ id: string; status: string }>> {
+      return request(`/admin/users/${encodeURIComponent(userId)}/professional-verification`, {
+        method: 'PATCH', body: JSON.stringify({ status, reason }),
+      });
+    },
+    organizations(): Promise<Result<{ organizations: AdminOrganizationSummary[] }>> { return request('/admin/organizations'); },
+    integrations(): Promise<Result<{ integrations: AdminIntegrationSummary[] }>> { return request('/admin/integrations'); },
+    createIntegration(input: {
+      practiceId: string; displayName: string; baseUrl: string; mode: 'live' | 'test';
+      timeZone: string; adapterProfile?: 'oscar_rest_v1'; clientKey?: string; clientSecret?: string; apiVersion?: string;
+    }): Promise<Result<AdminIntegrationSummary>> {
+      return request('/admin/integrations', { method: 'POST', body: JSON.stringify(input) });
+    },
+    setIntegrationStatus(id: string, status: 'ready' | 'disconnected'): Promise<Result<{ id: string; status: string }>> {
+      return request(`/admin/integrations/${encodeURIComponent(id)}/status`, {
+        method: 'PATCH', body: JSON.stringify({ status }),
+      });
+    },
+    subscriptions(): Promise<Result<{ subscriptions: AdminSubscriptionSummary[] }>> { return request('/admin/subscriptions'); },
+    system(): Promise<Result<AdminSystemData>> { return request('/admin/system'); },
+    audit(eventType = ''): Promise<Result<{ events: AdminAuditEvent[] }>> {
+      const suffix = eventType ? `?eventType=${encodeURIComponent(eventType)}` : '';
+      return request(`/admin/audit${suffix}`);
+    },
+  },
+
+  oscar: {
+    integrations(): Promise<Result<{ integrations: OscarIntegrationSummary[] }>> {
+      return request('/oscar/integrations');
+    },
+    initiate(integrationId: string): Promise<Result<{ authorizationUrl: string; mode: 'live' | 'test' }>> {
+      return request(`/oscar/integrations/${encodeURIComponent(integrationId)}/oauth/initiate`, { method: 'POST' });
+    },
+    callback(input: { state: string; oauthToken: string; oauthVerifier: string }): Promise<Result<{ connected: true; provider: { displayName: string }; mode: 'live' | 'test'; integrationId: string }>> {
+      return request('/oscar/oauth/callback', { method: 'POST', body: JSON.stringify(input) });
+    },
+    disconnect(integrationId: string): Promise<Result<null>> {
+      return request(`/oscar/integrations/${encodeURIComponent(integrationId)}/disconnect`, { method: 'POST' });
+    },
+    testConnection(integrationId: string): Promise<Result<{
+      status: 'passed';
+      provider: { displayName: string };
+      capabilities: OscarIntegrationSummary['capabilities'];
+    }>> {
+      return request(`/oscar/integrations/${encodeURIComponent(integrationId)}/connection-test`, {
+        method: 'POST', body: '{}',
+      });
+    },
+    schedule(integrationId: string, date: string): Promise<Result<{ appointments: OscarAppointmentSummary[]; mode: 'live' | 'test' }>> {
+      return request(`/oscar/integrations/${encodeURIComponent(integrationId)}/schedule?date=${encodeURIComponent(date)}`);
+    },
+    patient(integrationId: string, demographicReference: string): Promise<Result<{ patient: OscarPatientSummary; mode: 'live' | 'test' }>> {
+      return request(`/oscar/integrations/${encodeURIComponent(integrationId)}/patients/${encodeURIComponent(demographicReference)}`);
+    },
+    searchPatients(integrationId: string, query: string): Promise<Result<{ patients: OscarPatientSummary[]; mode: 'live' | 'test' }>> {
+      return request(`/oscar/integrations/${encodeURIComponent(integrationId)}/patients/search?q=${encodeURIComponent(query)}`);
+    },
+    createConsultation(integrationId: string, input: { appointmentSelectionToken: string; noteId?: string | null } | { demographicReference: string; patientLabel?: string; noteId?: string | null }): Promise<Result<{ consultation: { id: string; note_id: string | null; patient_id: string; created_at: string }; localPatient: { id: string; firstName: string; lastName: string }; duplicatePrevented: boolean }>> {
+      return request(`/oscar/integrations/${encodeURIComponent(integrationId)}/consultations`, { method: 'POST', body: JSON.stringify(input) });
+    },
+    attachNote(consultationId: string, noteId: string): Promise<Result<{ consultation: { id: string; note_id: string } }>> {
+      return request(`/oscar/consultations/${encodeURIComponent(consultationId)}/attach-note`, { method: 'POST', body: JSON.stringify({ noteId }) });
+    },
+    noteSync(noteId: string): Promise<Result<OscarNoteSyncSummary>> {
+      return request(`/oscar/notes/${encodeURIComponent(noteId)}/sync`);
+    },
+    sendNote(noteId: string, consultationId?: string): Promise<Result<{ status: 'SENT' | 'FAILED'; mode?: 'test'; duplicatePrevented?: boolean }>> {
+      return request(`/oscar/notes/${encodeURIComponent(noteId)}/send`, { method: 'POST', body: JSON.stringify(consultationId ? { consultationId } : {}) });
+    },
+  },
+
   sendLabOrder(orderId: string) {
     return request(`/interop/lab-orders/${encodeURIComponent(orderId)}/send`, { method: 'POST' });
   },
 
   functions: {
     /**
-     * `headers` is part of supabase-js's invoke options and is forwarded to the
+     * `headers` is part of api-js's invoke options and is forwarded to the
      * request, so a call site that attaches its own header gets it on the wire
      * rather than having it silently dropped.
      *
@@ -978,7 +1317,7 @@ export const api = {
          * `file` is a Blob rather than a File because the voice recorder uploads
          * the WAV it encodes in memory, which never was a File.
          *
-         * Of supabase-js's upload options only `contentType` is honoured: it is
+         * Of api-js's upload options only `contentType` is honoured: it is
          * what /storage/upload-url signs the PUT with, and it is the only way an
          * in-memory Blob whose own `type` is unset can land in S3 as anything
          * other than a generic octet-stream.
@@ -1050,7 +1389,7 @@ export const api = {
         /*
          * There is deliberately no getPublicUrl().
          *
-         * Supabase Storage had public buckets, where an object had a stable URL
+         * api Storage had public buckets, where an object had a stable URL
          * that could be computed synchronously from its path and handed to an
          * <img src> forever. This server has no such bucket: it keeps one
          * private, encrypted, ca-central-1 bucket and hands out short-lived
@@ -1087,6 +1426,10 @@ export const api = {
     async getUser(): Promise<{ data: { user: SessionUser | null }; error: ApiError | null }> {
       if (!session) await refreshSession();
       return { data: { user: session?.user ?? null }, error: null };
+    },
+
+    async accessContext(): Promise<Result<AccessContext>> {
+      return request<AccessContext>('/auth/access-context');
     },
 
     async signInWithPassword({ email, password }: { email: string; password: string }) {
@@ -1130,13 +1473,13 @@ export const api = {
     },
 
     /**
-     * `scope` mirrors supabase-js, and the two scopes that differ take
+     * `scope` mirrors api-js, and the two scopes that differ take
      * different routes because the server distinguishes them.
      *
      * 'local' posts /auth/logout, which revokes the whole token family of the
      * refresh cookie it is handed (logout() in server/src/auth/service.ts). A
      * family is one device's session lineage rather than the account: login()
-     * and createSessionFor() mint a fresh family_id per sign-in and refresh()
+     * mints a fresh family_id per sign-in and refresh()
      * rotates within one. So this ends the current device and leaves the others
      * alone, which is what 'local' means.
      *
@@ -1222,32 +1565,6 @@ export const api = {
       return { data: {}, error: result.error };
     },
 
-    async signInWithOtp({
-      email,
-      options,
-    }: {
-      email: string;
-      options?: {
-        /**
-         * Accepted and dropped, for the same reason as signUp's: the magic-link
-         * mail is composed by server/src/email/mailer.ts and always points at
-         * the server's own APP_URL + /auth?mode=magic, and POST /auth/magic-link
-         * takes an email and nothing else. MagicLinkButton passes
-         * `${origin}/app`; the link in the mail will land on /auth instead,
-         * which then consumes the token and routes onward. Naming the option
-         * here documents that it has no effect rather than implying the caller
-         * chose the destination.
-         */
-        emailRedirectTo?: string;
-      };
-    }) {
-      const result = await request('/auth/magic-link', {
-        method: 'POST',
-        body: JSON.stringify({ email }),
-      });
-      return { data: {}, error: result.error };
-    },
-
     async resend({ email }: { type?: string; email: string }) {
       const result = await request('/auth/resend-verification', {
         method: 'POST',
@@ -1269,7 +1586,7 @@ export const api = {
 
     onAuthStateChange(callback: AuthListener) {
       listeners.add(callback);
-      // supabase-js fires the current state asynchronously on subscribe; several
+      // api-js fires the current state asynchronously on subscribe; several
       // components rely on that to initialise.
       queueMicrotask(() => callback(session ? 'SIGNED_IN' : 'SIGNED_OUT', session));
 

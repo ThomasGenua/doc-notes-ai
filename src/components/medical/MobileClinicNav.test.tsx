@@ -41,13 +41,13 @@ describe("MobileClinicNav", () => {
   it("calls onViewChange with the tab that was tapped", () => {
     const onViewChange = vi.fn();
     render(<MobileClinicNav currentView="dashboard" onViewChange={onViewChange} />);
-    fireEvent.click(screen.getByRole("button", { name: "Voice Notes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Consult" }));
     expect(onViewChange).toHaveBeenCalledWith("voice-notes");
   });
 
   it("marks the parent tab current on a detail screen", () => {
     render(<MobileClinicNav currentView="note-detail" onViewChange={() => {}} />);
     expect(screen.getByRole("button", { name: "Notes" }).getAttribute("aria-current")).toBe("page");
-    expect(screen.getByRole("button", { name: "Dashboard" }).getAttribute("aria-current")).toBeNull();
+    expect(screen.getByRole("button", { name: "Today" }).getAttribute("aria-current")).toBeNull();
   });
 });

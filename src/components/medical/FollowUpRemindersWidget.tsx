@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { CalendarClock, AlertTriangle, User } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format, isToday, isPast, addDays, isBefore } from "date-fns";
 
@@ -30,7 +30,7 @@ export function FollowUpRemindersWidget({ onNavigate }: FollowUpRemindersWidgetP
     if (!user) return;
 
     const sevenDaysFromNow = addDays(new Date(), 7);
-    const { data } = await supabase
+    const { data } = await api
       .from('patient_notes')
       .select('id, patient_name, follow_up_date, chief_complaint')
       .eq('physician_id', user.id)

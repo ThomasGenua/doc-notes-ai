@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { format, addDays, setHours, setMinutes, isAfter, isBefore, isSameDay } from "date-fns";
 
 interface PatientSelfSchedulingProps {
@@ -52,7 +52,7 @@ export default function PatientSelfScheduling({ patientId, patientName }: Patien
     const dayEnd = new Date(date);
     dayEnd.setHours(23, 59, 59, 999);
 
-    const { data } = await supabase
+    const { data } = await api
       .from("appointments")
       .select("scheduled_at, duration_minutes")
       .gte("scheduled_at", dayStart.toISOString())
@@ -77,7 +77,7 @@ export default function PatientSelfScheduling({ patientId, patientName }: Patien
     const typeInfo = APPOINTMENT_TYPES.find(t => t.value === appointmentType);
 
     // Find the physician_id for this patient
-    const { data: patient } = await supabase
+    const { data: patient } = await api
       .from("patients")
       .select("physician_id")
       .eq("id", patientId)
@@ -89,7 +89,7 @@ export default function PatientSelfScheduling({ patientId, patientName }: Patien
       return;
     }
 
-    const { error } = await supabase.from("appointments").insert({
+    const { error } = await api.from("appointments").insert({
       physician_id: patient.physician_id,
       patient_id: patientId,
       patient_name: patientName,

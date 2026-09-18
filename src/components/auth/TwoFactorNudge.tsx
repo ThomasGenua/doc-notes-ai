@@ -3,7 +3,6 @@ import { ShieldAlert, X } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
-import { useDemoMode } from "@/hooks/useDemoMode";
 import { useTwoFactorAuth } from "@/hooks/useTwoFactorAuth";
 import type { ViewType } from "@/types/medical";
 
@@ -22,7 +21,6 @@ interface TwoFactorNudgeProps {
  */
 export function TwoFactorNudge({ currentView, onNavigate }: TwoFactorNudgeProps) {
   const { user } = useAuth();
-  const { isDemoMode } = useDemoMode();
   const { isEnabled, isLoading } = useTwoFactorAuth();
   const [dismissed, setDismissed] = useState(() => {
     try {
@@ -32,7 +30,7 @@ export function TwoFactorNudge({ currentView, onNavigate }: TwoFactorNudgeProps)
     }
   });
 
-  if (!user || isDemoMode || isLoading || isEnabled || dismissed || currentView === "security-settings") {
+  if (!user || isLoading || isEnabled || dismissed || currentView === "security-settings") {
     return null;
   }
 

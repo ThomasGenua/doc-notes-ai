@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
  * is the failure that cannot be corrected afterwards, because by then the data
  * has gone and nothing says so.
  *
- * It had unit coverage under supabase/functions/_shared/phiDisclosure.test.ts,
+ * It had unit coverage under platform/functions/_shared/phiDisclosure.test.ts,
  * which was deleted along with the edge functions it tested. That left the
  * server's equivalent — the try/catch around log_phi_disclosure in routes.ts —
  * with none, so this replaces it, and tests the thing that actually matters
@@ -68,7 +68,7 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
     // Set before importing anything that reads config, which validates at
     // import time.
     process.env.AI_GATEWAY_URL = `http://127.0.0.1:${gatewayPort}/v1/chat/completions`;
-    process.env.AI_GATEWAY_API_KEY = 'test-key';
+    process.env.OPENAI_API_KEY = 'test-key';
     process.env.CORS_ORIGINS ??= 'http://localhost:5173';
 
     const { buildApp } = await import('../app.js');
@@ -216,7 +216,29 @@ describe('PHI disclosure ordering', { skip: !HAS_DB }, () => {
    * runs separate files concurrently — a transcription test in its own file
    * could find the function broken by this one mid-assertion.
    */
-  const WAV = Buffer.alloc(4096, 1);
+  // A real PCM WAV fixture. Transcription is metered by audio duration, so a
+  // bag of bytes with an audio/wav MIME type is correctly rejected before it
+  // can reserve usage or leave the server.
+  const WAV = (() => {
+    const sampleRate = 8_000;
+    const sampleCount = sampleRate / 4;
+    const dataBytes = sampleCount * 2;
+    const wav = Buffer.alloc(44 + dataBytes);
+    wav.write('RIFF', 0);
+    wav.writeUInt32LE(36 + dataBytes, 4);
+    wav.write('WAVE', 8);
+    wav.write('fmt ', 12);
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20);
+    wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(sampleRate, 24);
+    wav.writeUInt32LE(sampleRate * 2, 28);
+    wav.writeUInt16LE(2, 32);
+    wav.writeUInt16LE(16, 34);
+    wav.write('data', 36);
+    wav.writeUInt32LE(dataBytes, 40);
+    return wav;
+  })();
 
   const callTranscribe = (patientId?: string) => {
     const form = new FormData();

@@ -161,8 +161,6 @@ describe('the inventory itself', () => {
     const known = new Set<string>([
       ...PHI_BROWSER_STORES.map((s) => s.key),
       ...NON_PHI_BROWSER_KEYS,
-      // Session plumbing rather than stored records.
-      'demo_mode',
     ]);
 
     // Template-literal keys (e.g. `onboarding_complete_${user.id}`) are not

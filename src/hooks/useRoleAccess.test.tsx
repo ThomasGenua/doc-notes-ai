@@ -2,17 +2,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 
-const rolesQuery = vi.fn();
-const permsQuery = vi.fn();
+const accessContext = vi.fn();
 
-vi.mock('@/integrations/supabase/client', () => ({
-  supabase: {
-    from: (table: string) => ({
-      select: () => ({
-        eq: () => (table === 'user_roles' ? rolesQuery() : permsQuery()),
-        in: () => permsQuery(),
-      }),
-    }),
+vi.mock('@/lib/api/client', () => ({
+  api: {
+    auth: { accessContext },
   },
 }));
 
@@ -27,10 +21,19 @@ vi.mock('@/hooks/useAuth', () => ({
 const { useRoleAccess } = await import('./useRoleAccess');
 
 beforeEach(() => {
-  rolesQuery.mockReset();
-  permsQuery.mockReset();
-  rolesQuery.mockResolvedValue({ data: [{ role: 'physician' }], error: null });
-  permsQuery.mockResolvedValue({ data: [{ permission: 'view_dashboard' }], error: null });
+  accessContext.mockReset();
+  accessContext.mockResolvedValue({
+    data: {
+      roles: ['physician'],
+      permissions: ['view_dashboard'],
+      practiceId: 'practice-1',
+      practiceCountry: 'CA',
+      platformRole: 'doctor',
+      verificationStatus: 'verified',
+      verificationDeadline: null,
+    },
+    error: null,
+  });
 });
 
 afterEach(() => cleanup());
@@ -43,7 +46,7 @@ afterEach(() => cleanup());
  */
 describe('useRoleAccess when the role fetch fails', () => {
   it('reports a failure rather than an empty permission set', async () => {
-    rolesQuery.mockResolvedValue({ data: null, error: { message: 'network down' } });
+    accessContext.mockResolvedValue({ data: null, error: { message: 'network down' } });
     const { result } = renderHook(() => useRoleAccess());
 
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -54,7 +57,7 @@ describe('useRoleAccess when the role fetch fails', () => {
   });
 
   it('stops loading even when the client throws instead of returning an error', async () => {
-    rolesQuery.mockRejectedValue(new Error('boom'));
+    accessContext.mockRejectedValue(new Error('boom'));
     const { result } = renderHook(() => useRoleAccess());
 
     // Without the finally this never resolves, and Index renders its spinner
@@ -64,7 +67,7 @@ describe('useRoleAccess when the role fetch fails', () => {
   });
 
   it('recovers on retry without a page reload', async () => {
-    rolesQuery.mockResolvedValueOnce({ data: null, error: { message: 'network down' } });
+    accessContext.mockResolvedValueOnce({ data: null, error: { message: 'network down' } });
     const { result } = renderHook(() => useRoleAccess());
     await waitFor(() => expect(result.current.error).toBe('network down'));
 

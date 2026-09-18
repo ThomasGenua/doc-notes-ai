@@ -72,6 +72,6 @@ test.describe('password reset', () => {
     await page.locator('#email').fill(email);
     await page.locator('#password').fill(nextPassword);
     await page.getByRole('button', { name: 'Sign In', exact: true }).click();
-    await expect(page.getByText(`Welcome back, Dr. ${fullName}`)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(`Hello, Dr. ${fullName}`)).toBeVisible({ timeout: 20_000 });
   });
 });

@@ -19,18 +19,23 @@
  * anything.
  */
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const CEILINGS = {
-  '@typescript-eslint/no-explicit-any': 240,
+  '@typescript-eslint/no-explicit-any': 216,
   // Everything else at warn severity — today: react-hooks/exhaustive-deps and
   // react-refresh/only-export-components. Deliberately not per-rule: these are
   // small enough to share one number.
-  other: 119,
+  other: 115,
 };
 
 let raw;
 try {
-  raw = execFileSync('npx', ['eslint', '.', '--format', 'json'], {
+  // Invoke ESLint through Node instead of an npm shell shim. `execFileSync`
+  // cannot execute npx.cmd directly on Windows, while this path is portable
+  // across the supported developer workstation and Linux CI.
+  const eslintBin = fileURLToPath(new URL('../node_modules/eslint/bin/eslint.js', import.meta.url));
+  raw = execFileSync(process.execPath, [eslintBin, '.', '--format', 'json'], {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   });

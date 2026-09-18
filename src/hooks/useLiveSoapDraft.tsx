@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { extractSoapNote } from '@/lib/scribe';
 
 /**
@@ -45,16 +45,6 @@ interface UseLiveSoapDraftArgs {
   active: boolean;
   patientContext?: PatientContext;
   onDraft: (soapNote: string) => void;
-  /**
-   * The template's headings and the note language.
-   *
-   * Passed through so the mid-encounter draft has the same shape and language
-   * as the note that replaces it. Without this the draft would be SOAP in
-   * English and the final note the clinician's template in French, and the
-   * screen would appear to rewrite itself from scratch on stop.
-   */
-  sections?: readonly { heading: string; instruction?: string }[];
-  noteLanguage?: string | null;
 }
 
 export function useLiveSoapDraft({
@@ -62,8 +52,6 @@ export function useLiveSoapDraft({
   active,
   patientContext,
   onDraft,
-  sections,
-  noteLanguage = null,
 }: UseLiveSoapDraftArgs) {
   const [isDrafting, setIsDrafting] = useState(false);
   const inFlightRef = useRef(false);
@@ -75,11 +63,9 @@ export function useLiveSoapDraft({
   const transcriptRef = useRef(transcript);
   const onDraftRef = useRef(onDraft);
   const contextRef = useRef(patientContext);
-  const shapeRef = useRef({ sections, noteLanguage });
   transcriptRef.current = transcript;
   onDraftRef.current = onDraft;
   contextRef.current = patientContext;
-  shapeRef.current = { sections, noteLanguage };
 
   const reset = useCallback(() => {
     lastRunAtRef.current = 0;
@@ -102,12 +88,10 @@ export function useLiveSoapDraft({
       lastLengthRef.current = text.length;
       setIsDrafting(true);
       try {
-        const { data, error } = await supabase.functions.invoke('voice-to-note', {
+        const { data, error } = await api.functions.invoke('voice-to-note', {
           body: {
             transcript: text,
             patientContext: contextRef.current,
-            sections: shapeRef.current.sections,
-            noteLanguage: shapeRef.current.noteLanguage,
             aiConsent: true,
           },
         });

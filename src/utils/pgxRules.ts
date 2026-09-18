@@ -89,7 +89,7 @@ export const PGX_RULES: PGxRule[] = [
 // read back through loadPgxPanels/savePgxPanels. Genetic results sitting
 // unencrypted in a browser profile are outside RLS and outside the
 // audit_phi_change trigger, and they survive sign-out on a shared workstation.
-// They now live in public.pgx_panels; the components query Supabase directly.
+// They now live in public.pgx_panels; the components query api directly.
 
 const norm = (s: string) => s.trim().toLowerCase();
 

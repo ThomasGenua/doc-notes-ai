@@ -12,7 +12,7 @@ import {
   FileSignature, Plus, Send, CheckCircle, Clock, 
   XCircle, Download, Eye, Trash2, PenTool 
 } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
 
@@ -135,7 +135,7 @@ export function ConsentFormView({ patientId, practiceId }: ConsentFormViewProps)
   const fetchConsentForms = async () => {
     setIsLoading(true);
     try {
-      let query = supabase.from('consent_forms').select('*').order('created_at', { ascending: false });
+      let query = api.from('consent_forms').select('*').order('created_at', { ascending: false });
       
       if (patientId) {
         query = query.eq('patient_id', patientId);
@@ -153,7 +153,7 @@ export function ConsentFormView({ patientId, practiceId }: ConsentFormViewProps)
 
   const fetchPatients = async () => {
     try {
-      const { data, error } = await supabase
+      const { data, error } = await api
         .from('patients')
         .select('id, first_name, last_name')
         .order('last_name');
@@ -174,7 +174,7 @@ export function ConsentFormView({ patientId, practiceId }: ConsentFormViewProps)
     const template = CONSENT_TEMPLATES[selectedTemplate as keyof typeof CONSENT_TEMPLATES];
     
     try {
-      const { error } = await supabase
+      const { error } = await api
         .from('consent_forms')
         .insert({
           patient_id: selectedPatient,
@@ -250,7 +250,7 @@ export function ConsentFormView({ patientId, practiceId }: ConsentFormViewProps)
     const signatureData = canvas.toDataURL('image/png');
 
     try {
-      const { error } = await supabase
+      const { error } = await api
         .from('consent_forms')
         .update({
           signature_data: signatureData,

@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { FlaskConical, AlertTriangle } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format, subDays } from "date-fns";
 import { isViewEnabled } from "@/lib/viewReadiness";
@@ -35,7 +35,7 @@ export function AbnormalLabsWidget({ onNavigate }: AbnormalLabsWidgetProps) {
     if (!user) return;
 
     const sevenDaysAgo = subDays(new Date(), 7);
-    const { data } = await supabase
+    const { data } = await api
       .from('lab_results')
       .select('*')
       .eq('physician_id', user.id)

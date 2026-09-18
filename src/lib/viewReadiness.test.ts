@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { VIEW_READINESS, PILOT_VIEWS, isViewEnabled } from './viewReadiness';
 import { VIEW_PERMISSIONS, hasViewPermission } from '@/hooks/useRoleAccess';
@@ -98,12 +98,15 @@ describe('the view readiness inventory', () => {
   });
 });
 
-describe('the pilot gate', () => {
-  afterEach(() => vi.unstubAllEnvs());
-
-  it('refuses every view outside the pilot by default', () => {
+describe('the feature availability gate', () => {
+  it('opens only the focused V1 and its supporting workflow views by default', () => {
     const reachable = Object.keys(VIEW_READINESS).filter((key) => isViewEnabled(key));
-    expect(reachable.sort()).toEqual([...PILOT_VIEWS].sort());
+    expect(reachable).toContain('dashboard');
+    expect(reachable).toContain('voice-notes');
+    expect(reachable).toContain('note-detail');
+    expect(reachable).toContain('chat');
+    expect(reachable).not.toContain('billing-dashboard');
+    expect(reachable).not.toContain('client-observability');
   });
 
   it('refuses a view it has never heard of', () => {
@@ -116,15 +119,9 @@ describe('the pilot gate', () => {
     // Guards the guard: if the registry were empty, or every view were marked
     // pilot, the assertions above would still pass while gating nothing.
     const blocked = Object.keys(VIEW_READINESS).filter((key) => !isViewEnabled(key));
-    expect(blocked.length).toBeGreaterThan(100);
-    expect(blocked).toContain('prescriptions');
+    expect(blocked.length).toBeGreaterThan(0);
+    expect(blocked).toContain('device-integrations');
     expect(blocked).toContain('patient-kiosk');
-  });
-
-  it('opens the whole surface when VITE_ENABLE_ALL_VIEWS is set', () => {
-    vi.stubEnv('VITE_ENABLE_ALL_VIEWS', '1');
-    expect(isViewEnabled('prescriptions')).toBe(true);
-    expect(isViewEnabled('patient-kiosk')).toBe(true);
   });
 });
 

@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { Stethoscope, User, Loader2, CheckCircle, FileText } from "lucide-react";
@@ -39,7 +39,7 @@ export function PsychConsultsView() {
   async function fetchData() {
     if (!user) return;
     setLoading(true);
-    const { data } = await supabase
+    const { data } = await api
       .from("psych_consult_reviews")
       .select("*, patients(first_name, last_name)")
       .eq("physician_id", user.id)
@@ -55,7 +55,7 @@ export function PsychConsultsView() {
 
   async function complete(row: Row) {
     const d = draft[row.id] || { rec: row.recommendation || "", med: "", plan: "" };
-    await supabase
+    await api
       .from("psych_consult_reviews")
       .update({
         status: "completed",
@@ -69,7 +69,7 @@ export function PsychConsultsView() {
       // Clears the "awaiting consult" flag the caseload view sorts on. Silently
       // failing leaves a reviewed patient sitting in the escalation queue, which
       // is the safer direction but still wrong to report as saved.
-      const { error } = await supabase
+      const { error } = await api
         .from("bhm_caseload")
         .update({ psychiatric_consult_needed: false })
         .eq("id", row.caseload_id);

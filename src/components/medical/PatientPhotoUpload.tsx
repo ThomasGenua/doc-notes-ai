@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Camera, Upload, X, Loader2 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useToast } from "@/hooks/use-toast";
 
 interface PatientPhotoUploadProps {
@@ -20,7 +20,7 @@ interface PatientPhotoUploadProps {
 }
 
 /**
- * Rows written before the migration hold a full Supabase public URL rather than
+ * Rows written before the migration hold a full api public URL rather than
  * a key. Those are passed through to the <img> untouched: asking the server to
  * sign one would fail (it is not a key this physician owns, and it is not a key
  * at all), while the URL itself still loads from the old public bucket.
@@ -85,7 +85,7 @@ export function PatientPhotoUpload({
 
     let cancelled = false;
     void (async () => {
-      const { data, error } = await supabase.storage
+      const { data, error } = await api.storage
         .from("patient-photos")
         .createSignedUrl(currentPhotoUrl);
       if (cancelled) return;
@@ -155,7 +155,7 @@ export function PatientPhotoUpload({
       const fileName = `${patientId || crypto.randomUUID()}-${Date.now()}.${fileExt}`;
       const filePath = `patient-photos/${fileName}`;
 
-      const { data: uploaded, error: uploadError } = await supabase.storage
+      const { data: uploaded, error: uploadError } = await api.storage
         .from("patient-photos")
         .upload(filePath, file, {
           cacheControl: "3600",

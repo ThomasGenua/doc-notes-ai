@@ -6,7 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FileSignature, Download, Loader2, Sparkles } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Patient } from "@/types/medical";
 import { toast } from "sonner";
@@ -60,7 +60,7 @@ export function ReferralLetterView() {
 
   const fetchPatients = async () => {
     if (!user) return;
-    const { data } = await supabase
+    const { data } = await api
       .from('patients')
       .select('*')
       .eq('physician_id', user.id)
@@ -89,7 +89,7 @@ export function ReferralLetterView() {
 
   const fetchProfile = async () => {
     if (!user) return;
-    const { data } = await supabase
+    const { data } = await api
       .from('profiles')
       .select('*')
       .eq('user_id', user.id)

@@ -15,7 +15,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Plus, Search, Upload, FileText, Image, File, Trash2, ExternalLink, FolderOpen, User, X, CheckCircle, AlertCircle } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { PatientDocument, Patient } from "@/types/medical";
@@ -65,7 +65,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
   const fetchDocuments = async () => {
     if (!user) return;
     setLoading(true);
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('patient_documents')
       .select('*')
       .eq('physician_id', user.id)
@@ -163,7 +163,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
 
     try {
       // Upload to storage
-      const { data: uploaded, error: uploadError } = await supabase.storage
+      const { data: uploaded, error: uploadError } = await api.storage
         .from('patient-documents')
         .upload(filePath, item.file);
 
@@ -173,7 +173,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
       // the standalone API server, /storage/upload-url mints its own key
       // (<userId>/<uuid>.<ext>) and returns it; storing the path we asked for
       // instead left every row pointing at an object that was never there, so
-      // viewing and deleting a document both failed on that backend. Supabase
+      // viewing and deleting a document both failed on that backend. api
       // Storage echoes the requested path, so this is a no-op there.
       const storedPath = uploaded?.path ?? filePath;
 
@@ -182,7 +182,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
       ));
 
       // Save to database
-      const { data: docData, error: dbError } = await supabase.from('patient_documents').insert({
+      const { data: docData, error: dbError } = await api.from('patient_documents').insert({
         physician_id: user.id,
         patient_id: uploadData.patientId || null,
         patient_name: uploadData.patientName,
@@ -258,7 +258,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
   };
 
   const handleView = async (doc: PatientDocument) => {
-    const { data } = await supabase.storage
+    const { data } = await api.storage
       .from('patient-documents')
       .createSignedUrl(doc.filePath, 3600);
 
@@ -270,7 +270,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
   };
 
   const handleDelete = async (doc: PatientDocument) => {
-    const { error: storageError } = await supabase.storage
+    const { error: storageError } = await api.storage
       .from('patient-documents')
       .remove([doc.filePath]);
 
@@ -278,7 +278,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
       console.error('Storage delete error:', storageError);
     }
 
-    const { error: dbError } = await supabase
+    const { error: dbError } = await api
       .from('patient_documents')
       .delete()
       .eq('id', doc.id);

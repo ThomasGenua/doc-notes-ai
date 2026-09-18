@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Checkbox } from "@/components/ui/checkbox";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ArrowLeft, Save, Activity, Mic, MicOff } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
@@ -178,7 +178,7 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
       correction_reason: correcting ? formData.correctionReason.trim() : null,
     };
 
-    const { data, error } = await supabase.from('vitals').insert(vitalsData).select().single();
+    const { data, error } = await api.from('vitals').insert(vitalsData).select().single();
 
     if (error) {
       toast.error("Failed to save vitals");

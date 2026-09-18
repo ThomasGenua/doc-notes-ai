@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/useAuth';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
@@ -71,7 +71,7 @@ export default function PortalMessagesView() {
   const triageInbox = async () => {
     setTriaging(true);
     try {
-      const { data, error } = await supabase.functions.invoke('triage-message', { body: {} });
+      const { data, error } = await api.functions.invoke('triage-message', { body: {} });
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
       toast({ title: 'Inbox triaged', description: `${data.processed} message(s) classified.` });
@@ -87,7 +87,7 @@ export default function PortalMessagesView() {
     if (!selectedMessage) return;
     setDrafting(true);
     try {
-      const { data, error } = await supabase.functions.invoke('draft-message-reply', {
+      const { data, error } = await api.functions.invoke('draft-message-reply', {
         body: {
           subject: selectedMessage.subject,
           content: selectedMessage.content,
@@ -126,7 +126,7 @@ export default function PortalMessagesView() {
 
   const fetchMessages = async () => {
     setLoading(true);
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('portal_messages')
       .select('*')
       .eq('physician_id', user!.id)
@@ -141,7 +141,7 @@ export default function PortalMessagesView() {
   };
 
   const fetchPatients = async () => {
-    const { data } = await supabase
+    const { data } = await api
       .from('patients')
       .select('id, first_name, last_name, email')
       .eq('physician_id', user!.id)
@@ -151,7 +151,7 @@ export default function PortalMessagesView() {
   };
 
   const markAsRead = async (messageId: string) => {
-    await supabase
+    await api
       .from('portal_messages')
       .update({ is_read: true, read_at: new Date().toISOString() })
       .eq('id', messageId);
@@ -182,7 +182,7 @@ export default function PortalMessagesView() {
 
     setSending(true);
 
-    const { error } = await supabase
+    const { error } = await api
       .from('portal_messages')
       .insert({
         patient_id: newPatientId,
@@ -217,7 +217,7 @@ export default function PortalMessagesView() {
   const sendReply = async (content: string, source: 'manual' | 'ai-draft' = 'manual') => {
     if (!content.trim() || !selectedMessage) return false;
 
-    const { error } = await supabase
+    const { error } = await api
       .from('portal_messages')
       .insert({
         patient_id: selectedMessage.patient_id,
@@ -238,7 +238,7 @@ export default function PortalMessagesView() {
       // Housekeeping after a reply that has already been sent successfully, so
       // a failure costs a stale draft being offered again rather than anything
       // reaching the patient twice. Logged rather than surfaced.
-      const { error: clearError } = await supabase
+      const { error: clearError } = await api
         .from('portal_messages')
         .update({ suggested_reply: null })
         .eq('id', selectedMessage.id);

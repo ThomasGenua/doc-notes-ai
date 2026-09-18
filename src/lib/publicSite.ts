@@ -1,7 +1,7 @@
 /**
  * The public origin this deployment claims.
  *
- * Marketing pages, the sitemap and Open Graph tags used to point at a Lovable
+ * Marketing pages, the sitemap and Open Graph tags used to point at a previous application platform
  * preview hostname. That URL is not the product. Production canonicals are
  * `https://gptdoc.ca` unless the operator overrides them at build time with
  * `VITE_PUBLIC_SITE_URL` (Compose sets this from APP_DOMAIN).

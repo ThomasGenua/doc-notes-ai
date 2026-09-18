@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 
 interface CodeSuggestion {
   code: string;
@@ -39,7 +39,7 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
     }
     setLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke("ai-coding-suggestions", {
+      const { data, error } = await api.functions.invoke("ai-coding-suggestions", {
         body: { noteText, chiefComplaint, diagnosis, patientId: patientId ?? null },
       });
       if (error) throw error;

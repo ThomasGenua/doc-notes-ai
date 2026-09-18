@@ -16,7 +16,7 @@ import {
   Clock
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { formatDistanceToNow } from "date-fns";
 import { toast } from "sonner";
 
@@ -37,30 +37,33 @@ export function NotificationCenter() {
   const { user } = useAuth();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState('all');
 
   useEffect(() => {
     if (user) {
-      fetchNotifications();
-      setupRealtimeSubscriptions();
+      void fetchNotifications();
+      return setupRealtimeSubscriptions();
     }
   }, [user]);
 
   const fetchNotifications = async () => {
     if (!user) return;
     setLoading(true);
+    setLoadError(null);
 
     try {
       const allNotifications: Notification[] = [];
 
       // Fetch clinical alerts
-      const { data: alerts } = await supabase
+      const { data: alerts, error: alertsError } = await api
         .from('clinical_alerts')
         .select('*')
         .eq('physician_id', user.id)
         .eq('is_dismissed', false)
         .order('created_at', { ascending: false })
         .limit(20);
+      if (alertsError) throw alertsError;
 
       if (alerts) {
         allNotifications.push(...alerts.map(a => ({
@@ -78,7 +81,7 @@ export function NotificationCenter() {
       }
 
       // Fetch unread portal messages
-      const { data: messages } = await supabase
+      const { data: messages, error: messagesError } = await api
         .from('portal_messages')
         .select('*, patients!inner(first_name, last_name)')
         .eq('physician_id', user.id)
@@ -86,6 +89,7 @@ export function NotificationCenter() {
         .eq('is_read', false)
         .order('created_at', { ascending: false })
         .limit(20);
+      if (messagesError) throw messagesError;
 
       if (messages) {
         allNotifications.push(...messages.map((m: any) => ({
@@ -103,7 +107,7 @@ export function NotificationCenter() {
       }
 
       // Fetch overdue tasks
-      const { data: tasks } = await supabase
+      const { data: tasks, error: tasksError } = await api
         .from('tasks')
         .select('*')
         .eq('physician_id', user.id)
@@ -111,6 +115,7 @@ export function NotificationCenter() {
         .lt('due_date', new Date().toISOString())
         .order('due_date', { ascending: false })
         .limit(10);
+      if (tasksError) throw tasksError;
 
       if (tasks) {
         allNotifications.push(...tasks.map(t => ({
@@ -128,7 +133,7 @@ export function NotificationCenter() {
       }
 
       // Fetch abnormal lab results (recent)
-      const { data: labs } = await supabase
+      const { data: labs, error: labsError } = await api
         .from('lab_results')
         .select('*')
         .eq('physician_id', user.id)
@@ -136,6 +141,7 @@ export function NotificationCenter() {
         .gte('test_date', new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString())
         .order('test_date', { ascending: false })
         .limit(10);
+      if (labsError) throw labsError;
 
       if (labs) {
         allNotifications.push(...labs.map(l => ({
@@ -157,6 +163,7 @@ export function NotificationCenter() {
       setNotifications(allNotifications);
     } catch (error) {
       console.error('Error fetching notifications:', error);
+      setLoadError('Notifications could not be loaded. Your data has not been changed.');
     } finally {
       setLoading(false);
     }
@@ -164,7 +171,7 @@ export function NotificationCenter() {
 
   const setupRealtimeSubscriptions = () => {
     // Subscribe to clinical alerts
-    const alertsChannel = supabase
+    const alertsChannel = api
       .channel('notifications-alerts')
       .on('postgres_changes', 
         { event: 'INSERT', schema: 'public', table: 'clinical_alerts' },
@@ -178,7 +185,7 @@ export function NotificationCenter() {
       .subscribe();
 
     // Subscribe to tasks
-    const tasksChannel = supabase
+    const tasksChannel = api
       .channel('notifications-tasks')
       .on('postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'tasks' },
@@ -192,8 +199,8 @@ export function NotificationCenter() {
       .subscribe();
 
     return () => {
-      supabase.removeChannel(alertsChannel);
-      supabase.removeChannel(tasksChannel);
+      api.removeChannel(alertsChannel);
+      api.removeChannel(tasksChannel);
     };
   };
 
@@ -203,12 +210,12 @@ export function NotificationCenter() {
     // next load — or worse, they stop looking for it while it is still open.
     let error = null;
     if (notification.sourceTable === 'clinical_alerts') {
-      ({ error } = await supabase
+      ({ error } = await api
         .from('clinical_alerts')
         .update({ is_dismissed: true, dismissed_at: new Date().toISOString() })
         .eq('id', notification.sourceId));
     } else if (notification.sourceTable === 'portal_messages') {
-      ({ error } = await supabase
+      ({ error } = await api
         .from('portal_messages')
         .update({ is_read: true, read_at: new Date().toISOString() })
         .eq('id', notification.sourceId));
@@ -224,10 +231,13 @@ export function NotificationCenter() {
   };
 
   const dismissAll = async () => {
-    for (const notification of notifications) {
+    const dismissible = notifications.filter(notification =>
+      notification.sourceTable === 'clinical_alerts' || notification.sourceTable === 'portal_messages'
+    );
+    for (const notification of dismissible) {
       await dismissNotification(notification);
     }
-    toast.success('All notifications dismissed');
+    if (dismissible.length > 0) toast.success('Dismissible notifications cleared');
   };
 
   const getTypeIcon = (type: string) => {
@@ -263,18 +273,18 @@ export function NotificationCenter() {
   };
 
   return (
-    <div className="flex-1 p-6 space-y-6 overflow-auto">
-      <div className="flex items-center justify-between">
+    <div className="flex-1 space-y-6 overflow-auto p-4 sm:p-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
             <Bell className="w-6 h-6 text-primary" />
-            Notification Center
+            Notifications
           </h1>
           <p className="text-muted-foreground mt-1">
-            Real-time alerts, messages, and task reminders
+            Clinical alerts, unread messages, overdue tasks, and recent abnormal results.
           </p>
         </div>
-        {notifications.length > 0 && (
+        {notifications.some(notification => notification.sourceTable === 'clinical_alerts' || notification.sourceTable === 'portal_messages') && (
           <Button variant="outline" onClick={dismissAll}>
             <Check className="w-4 h-4 mr-2" />
             Dismiss All
@@ -283,7 +293,7 @@ export function NotificationCenter() {
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-5 gap-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5 lg:gap-4">
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
@@ -367,6 +377,13 @@ export function NotificationCenter() {
         <CardContent>
           {loading ? (
             <p className="text-muted-foreground text-center py-8">Loading notifications...</p>
+          ) : loadError ? (
+            <div className="py-12 text-center">
+              <AlertTriangle className="mx-auto mb-4 h-10 w-10 text-destructive" />
+              <p className="font-medium">Notifications are temporarily unavailable</p>
+              <p className="mt-1 text-sm text-muted-foreground">{loadError}</p>
+              <Button className="mt-5" variant="outline" onClick={() => void fetchNotifications()}>Try again</Button>
+            </div>
           ) : filteredNotifications.length === 0 ? (
             <div className="text-center py-12">
               <Bell className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
@@ -402,13 +419,16 @@ export function NotificationCenter() {
                             >
                               {notification.severity}
                             </Badge>
-                            <Button 
-                              variant="ghost" 
-                              size="icon"
-                              onClick={() => dismissNotification(notification)}
-                            >
-                              <X className="w-4 h-4" />
-                            </Button>
+                            {(notification.sourceTable === 'clinical_alerts' || notification.sourceTable === 'portal_messages') && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Dismiss ${notification.title}`}
+                                onClick={() => dismissNotification(notification)}
+                              >
+                                <X className="w-4 h-4" />
+                              </Button>
+                            )}
                           </div>
                         </div>
                         <div className="flex items-center gap-2 mt-2 text-xs text-muted-foreground">

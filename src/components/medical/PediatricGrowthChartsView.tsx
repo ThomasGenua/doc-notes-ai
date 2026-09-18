@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, Area } from "recharts";
 import { TrendingUp, Printer, Baby } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 
 // CDC Weight-for-age percentile data (boys, 0-36 months, kg) - simplified
@@ -110,7 +110,7 @@ export function PediatricGrowthChartsView() {
     const fetchPatients = async () => {
       const eighteenYearsAgo = new Date();
       eighteenYearsAgo.setFullYear(eighteenYearsAgo.getFullYear() - 18);
-      const { data } = await supabase
+      const { data } = await api
         .from("patients")
         .select("id, first_name, last_name, date_of_birth, gender")
         .eq("physician_id", user.id)
@@ -131,7 +131,7 @@ export function PediatricGrowthChartsView() {
   useEffect(() => {
     if (!selectedPatientId || !user) return;
     const fetchVitals = async () => {
-      const { data } = await supabase
+      const { data } = await api
         .from("vitals")
         .select("*")
         .eq("physician_id", user.id)

@@ -14,7 +14,7 @@ const Terms = () => {
     <>
       <Helmet>
         <title>Terms of Service — GPTDoc</title>
-        <meta name="description" content="GPTDoc terms of service for the Ontario documentation-companion pilot." />
+        <meta name="description" content="GPTDoc terms of service for physicians and medical practices." />
         <link rel="canonical" href={publicSiteUrl('/terms')} />
         <meta property="og:title" content="Terms of Service — GPTDoc" />
         <meta property="og:url" content={publicSiteUrl('/terms')} />
@@ -43,7 +43,7 @@ const Terms = () => {
             <p>En créant un compte ou en utilisant GPTDoc, vous acceptez d'être lié par ces conditions ainsi que par notre Politique de confidentialité.</p>
 
             <h2>2. Description du service</h2>
-            <p>GPTDoc est un compagnon de documentation ambiante, Ontario d'abord, pour cliniciennes et cliniciens indépendants. Il rédige des notes de visite ; ce n'est pas un DME de remplacement, ni un dispositif de diagnostic ou de traitement, ni une solution certifiée.</p>
+            <p>GPTDoc est un espace de travail clinique destiné aux médecins autorisés au Canada, au Royaume-Uni et aux États-Unis, en pratique privée, en clinique et à l'hôpital. Il prépare des notes et soutient les tâches cliniques sans remplacer le DME officiel de l'organisation.</p>
 
             <h2>3. Comptes et responsabilité</h2>
             <ul>
@@ -56,7 +56,7 @@ const Terms = () => {
             <p>GPTDoc rédige la documentation à partir de la visite. Les fonctions d'IA clinique qui diagnostiquent ou proposent un traitement sont éteintes par défaut. Rien ici ne remplace le jugement professionnel du médecin. Toute décision de traitement relève de la responsabilité du prescripteur.</p>
 
             <h2>5. Facturation et remboursements</h2>
-            <p>Il n'y a pas de forfaits d'abonnement dans ce pilote. L'accès se fait sur invitation de partenaire de conception. Si des frais sont convenus par écrit plus tard, cet écrit prévaut.</p>
+            <p>GPTDoc offre un forfait Gratuit à 0 $ et un forfait Professionnel à 12 $ CA par mois. Les conditions affichées au moment de l'abonnement, y compris toute période d'essai ou politique de remboursement, s'appliquent.</p>
 
             <h2>6. Utilisation acceptable</h2>
             <ul>
@@ -87,7 +87,7 @@ const Terms = () => {
             <p>By creating an account or using GPTDoc, you agree to be bound by these Terms and our Privacy Policy.</p>
 
             <h2>2. Service description</h2>
-            <p>GPTDoc is an Ontario-first ambient documentation companion for independent clinicians. It drafts visit notes; it is not a replacement EMR, not a diagnostic or treatment device, and not operationally certified.</p>
+            <p>GPTDoc is a clinical workspace for licensed doctors in Canada, the United Kingdom, and the United States in private practice, clinics, and hospitals. It prepares notes and supports clinical workflows without replacing the organization's official EMR.</p>
 
             <h2>3. Accounts and responsibility</h2>
             <ul>
@@ -100,7 +100,7 @@ const Terms = () => {
             <p>GPTDoc drafts documentation from the encounter. Clinical AI functions that diagnose or suggest treatment are off by default. Nothing here replaces the professional judgment of the physician. All treatment decisions remain the prescriber's responsibility.</p>
 
             <h2>5. Billing and refunds</h2>
-            <p>There are no paid subscription plans in this pilot. Access is by design-partner invitation. If a fee is later agreed in writing, that writing governs; this page does not sell Pro or Pro+ tiers.</p>
+            <p>GPTDoc offers a Free plan at $0 and a Professional plan at $12 per month. The terms shown when you subscribe, including the billed currency and any trial or refund terms, apply to your purchase.</p>
 
             <h2>6. Acceptable use</h2>
             <ul>

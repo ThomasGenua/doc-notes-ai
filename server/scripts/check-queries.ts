@@ -5,13 +5,13 @@
  *
  * WHY THIS IS NOT THE TYPE CHECKER'S JOB, EVEN THOUGH IT LOOKS LIKE IT
  *
- * `supabase.from('practices').eq('owner_id', id)` is typed, and `owner_id` has
+ * `platform.from('practices').eq('owner_id', id)` is typed, and `owner_id` has
  * never existed. Four call sites did exactly that and every one type-checked
  * green, for two reasons that both have to be closed:
  *
  *   1. types.ts was hand-written, so it was a claim about the schema rather
  *      than a description of it. scripts/generate-types.ts fixes that half.
- *   2. Where the types were inconvenient, call sites wrote `(supabase as any)`.
+ *   2. Where the types were inconvenient, call sites wrote `(platform as any)`.
  *      There are dozens. A cast is a request to stop checking, and tsc grants
  *      it — so however correct types.ts becomes, it cannot see these.
  *
@@ -43,6 +43,7 @@
  * appears to.
  */
 import pg from 'pg';
+import { databaseTls } from '../src/databaseTls.js';
 import ts from 'typescript';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -87,7 +88,7 @@ const COLUMNLESS = new Set([
   'delete', 'csv', 'explain', 'abortSignal', 'returns', 'throwOnError', 'or', 'match', 'rpc',
 ]);
 
-const client = new pg.Client({ connectionString: url });
+const client = new pg.Client({ connectionString: url, ssl: databaseTls() });
 await client.connect();
 
 const { rows } = await client.query<{ table_name: string; column_name: string }>(`
@@ -268,12 +269,12 @@ for (const file of sourceFiles(SRC)) {
       const method = node.expression.name.text;
       const receiver = unwrap(node.expression.expression);
 
-      if (method === 'rpc' && ts.isIdentifier(receiver) && receiver.text === 'supabase') {
+      if (method === 'rpc' && ts.isIdentifier(receiver) && receiver.text === 'api') {
         checkRpc(node);
       } else if (
         method === 'from' &&
         ts.isIdentifier(receiver) &&
-        receiver.text === 'supabase' // excludes Array.from, Buffer.from, supabase.storage.from
+        receiver.text === 'api' // excludes Array.from, Buffer.from and storage.from
       ) {
         checkChain(node);
       }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Shield, TrendingUp, TrendingDown } from "lucide-react";
 
@@ -15,8 +15,8 @@ export function ClaimScrubTrendCard() {
       const since = new Date(Date.now() - 7 * 86400000).toISOString();
       const prev = new Date(Date.now() - 14 * 86400000).toISOString();
       const [{ data: recent }, { data: previous }] = await Promise.all([
-        supabase.from("claim_scrub_results").select("passed").eq("physician_id", user.id).gte("scrubbed_at", since),
-        supabase.from("claim_scrub_results").select("passed").eq("physician_id", user.id).gte("scrubbed_at", prev).lt("scrubbed_at", since),
+        api.from("claim_scrub_results").select("passed").eq("physician_id", user.id).gte("scrubbed_at", since),
+        api.from("claim_scrub_results").select("passed").eq("physician_id", user.id).gte("scrubbed_at", prev).lt("scrubbed_at", since),
       ]);
       const total = recent?.length ?? 0;
       const passed = recent?.filter(r => r.passed).length ?? 0;

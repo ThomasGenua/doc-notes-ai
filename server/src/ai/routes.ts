@@ -5,8 +5,9 @@ import { patientConsentRefusal, requestConsentRefusal } from './consent.js';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
 import { isAiFunction, resolveSpec, type MessageContent } from './registry.js';
+import { openAiApiKey, openAiChatUrl } from './providers.js';
 
-const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
+const GATEWAY = openAiChatUrl();
 
 /**
  * Replaces the Deno edge functions. Two properties carried over deliberately
@@ -37,9 +38,9 @@ export function aiRoutes(app: Express): void {
         return void response.status(503).json({ error: boundary });
       }
 
-      const apiKey = process.env.AI_GATEWAY_API_KEY;
-      if (!apiKey) {
-        request.log.error('AI_GATEWAY_API_KEY is not configured');
+      const apiKey = openAiApiKey();
+      if (!apiKey || !GATEWAY) {
+        request.log.error('OPENAI_API_KEY or AI_GATEWAY_URL is not configured');
         return void response.status(503).json({ error: 'AI service is not configured' });
       }
 

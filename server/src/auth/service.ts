@@ -96,6 +96,9 @@ interface UserRow {
   email_confirmed_at: Date | null;
   is_active: boolean;
   user_metadata: Record<string, unknown>;
+  platform_role: 'doctor' | 'superadmin';
+  professional_verification_status: 'pending' | 'verified' | 'rejected';
+  professional_verification_deadline: Date;
 }
 
 type Outcome<T> = { ok: true; value: T } | { ok: false; error: AuthError };
@@ -133,7 +136,8 @@ export async function login(
     }
 
     const { rows } = await tx.query<UserRow>(
-      `SELECT id, email, encrypted_password, email_confirmed_at, is_active, user_metadata
+      `SELECT id, email, encrypted_password, email_confirmed_at, is_active, user_metadata,
+              platform_role, professional_verification_status, professional_verification_deadline
          FROM public.users WHERE email = $1`,
       [email],
     );
@@ -165,6 +169,30 @@ export async function login(
       return {
         ok: false,
         error: new AuthError('Please verify your email before signing in', 403, 'email_unconfirmed'),
+      };
+    }
+
+    if (user.platform_role === 'doctor' && user.professional_verification_status === 'rejected') {
+      await recordAttempt(tx, email, user.id, false, 'professional_verification_rejected', ctx);
+      return {
+        ok: false,
+        error: new AuthError(
+          'Your medical credentials could not be verified. Please contact the webmaster.',
+          403,
+          'professional_verification_rejected',
+        ),
+      };
+    }
+
+    if (user.platform_role === 'doctor' && user.professional_verification_status === 'pending' && user.professional_verification_deadline <= new Date()) {
+      await recordAttempt(tx, email, user.id, false, 'professional_verification_required', ctx);
+      return {
+        ok: false,
+        error: new AuthError(
+          'Your five-day access period has ended and your medical credentials are still awaiting verification. Please contact the webmaster.',
+          403,
+          'professional_verification_required',
+        ),
       };
     }
 
@@ -207,6 +235,9 @@ interface RefreshRow {
   email: string;
   user_metadata: Record<string, unknown>;
   is_active: boolean;
+  platform_role: 'doctor' | 'superadmin';
+  professional_verification_status: 'pending' | 'verified' | 'rejected';
+  professional_verification_deadline: Date;
 }
 
 /**
@@ -254,7 +285,8 @@ export async function refresh(
   const outcome = await withoutActor<Outcome<SessionResult>>(async (tx) => {
     const { rows } = await tx.query<RefreshRow>(
       `SELECT rt.id, rt.user_id, rt.family_id, rt.expires_at, rt.used_at, rt.revoked_at,
-              rt.issued_at, u.email, u.user_metadata, u.is_active
+              rt.issued_at, u.email, u.user_metadata, u.is_active, u.platform_role,
+              u.professional_verification_status, u.professional_verification_deadline
          FROM public.refresh_tokens rt
          JOIN public.users u ON u.id = rt.user_id
         WHERE rt.token_hash = $1
@@ -267,6 +299,29 @@ export async function refresh(
 
     if (row.revoked_at || row.expires_at <= new Date() || !row.is_active) {
       return { ok: false, error: INVALID_REFRESH() };
+    }
+
+    if (row.platform_role === 'doctor' && (
+        row.professional_verification_status === 'rejected' ||
+        (row.professional_verification_status === 'pending' && row.professional_verification_deadline <= new Date())
+    )) {
+      const rejected = row.professional_verification_status === 'rejected';
+      await tx.query(
+        `UPDATE public.refresh_tokens
+            SET revoked_at = now(), revoked_reason = $2
+          WHERE family_id = $1 AND revoked_at IS NULL`,
+        [row.family_id, rejected ? 'professional_verification_rejected' : 'professional_verification_required'],
+      );
+      return {
+        ok: false,
+        error: new AuthError(
+          rejected
+            ? 'Your medical credentials could not be verified. Please contact the webmaster.'
+            : 'Your five-day access period has ended and your medical credentials are still awaiting verification. Please contact the webmaster.',
+          403,
+          rejected ? 'professional_verification_rejected' : 'professional_verification_required',
+        ),
+      };
     }
 
     const actor: Actor = { userId: row.user_id, email: row.email };
@@ -317,44 +372,6 @@ export async function refresh(
 
   if (!outcome.ok) throw outcome.error;
   return outcome.value;
-}
-
-/**
- * Mints a session without a password check. Only for flows that have already
- * proven possession another way — consuming a single-use magic-link token, or
- * completing an OAuth exchange. Never call it from a path where the caller
- * supplied the user id.
- */
-export async function createSessionFor(
-  userId: string,
-  ctx: RequestContext,
-): Promise<SessionResult> {
-  return withoutActor(async (tx) => {
-    const { rows } = await tx.query<UserRow>(
-      `SELECT id, email, encrypted_password, email_confirmed_at, is_active, user_metadata
-         FROM public.users WHERE id = $1`,
-      [userId],
-    );
-    const user = rows[0];
-    if (!user || !user.is_active) throw INVALID_CREDENTIALS();
-
-    // Following a link from the address on file proves control of it, so this
-    // doubles as verification for an account that had not confirmed yet.
-    await tx.query(
-      `UPDATE public.users
-          SET last_sign_in_at = now(),
-              email_confirmed_at = COALESCE(email_confirmed_at, now())
-        WHERE id = $1`,
-      [user.id],
-    );
-
-    const actor: Actor = { userId: user.id, email: user.email };
-    return {
-      accessToken: await issueAccessToken(actor),
-      refreshToken: await mintRefreshToken(tx, user.id, randomUUID(), ctx),
-      user: { id: user.id, email: user.email, userMetadata: user.user_metadata },
-    };
-  });
 }
 
 /** Revokes the whole family, so signing out on one device ends that session. */

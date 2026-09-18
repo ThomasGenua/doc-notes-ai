@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+﻿import { useEffect, useState, useCallback } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -18,9 +18,8 @@ import {
   Sparkles,
 } from "lucide-react";
 import { PreChartBriefDialog } from "./PreChartBriefDialog";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
-import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { format, isPast, isToday } from "date-fns";
 import { ViewType, Task, Patient } from "@/types/medical";
 import { isViewEnabled } from "@/lib/viewReadiness";
@@ -55,8 +54,6 @@ interface RecentActivity {
 
 export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient }: DashboardViewProps) {
   const { user } = useAuth();
-  const { isDemoMode } = useDemoMode();
-  const effectiveUser = isDemoMode ? DEMO_USER : user;
   const [stats, setStats] = useState<DashboardStats>({
     todayAppointments: 0,
     totalPatients: 0,
@@ -70,16 +67,14 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
   const [briefPatientName, setBriefPatientName] = useState<string>("");
 
   useEffect(() => {
-    // Demo mode goes through the same fetch path; the backend shim serves
-    // fixtures, so there is no separate hardcoded demo dashboard to drift.
-    if (effectiveUser) {
+    if (user) {
       fetchDashboardData();
       fetchPendingTasks();
     }
-  }, [effectiveUser?.id]);
+  }, [user?.id]);
 
   const fetchDashboardData = async () => {
-    if (!effectiveUser) return;
+    if (!user) return;
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -87,45 +82,45 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
     tomorrow.setDate(tomorrow.getDate() + 1);
 
     // Fetch today's appointments
-    const { data: todayAppts } = await supabase
+    const { data: todayAppts } = await api
       .from('appointments')
       .select('*')
-      .eq('physician_id', effectiveUser.id)
+      .eq('physician_id', user.id)
       .gte('scheduled_at', today.toISOString())
       .lt('scheduled_at', tomorrow.toISOString());
 
     // Fetch upcoming appointments (next 5)
-    const { data: upcoming } = await supabase
+    const { data: upcoming } = await api
       .from('appointments')
       .select('*')
-      .eq('physician_id', effectiveUser.id)
+      .eq('physician_id', user.id)
       .gte('scheduled_at', new Date().toISOString())
       .order('scheduled_at', { ascending: true })
       .limit(5);
 
     // Fetch total patients
-    const { count: patientCount } = await supabase
+    const { count: patientCount } = await api
       .from('patients')
       .select('*', { count: 'exact', head: true })
-      .eq('physician_id', effectiveUser.id)
+      .eq('physician_id', user.id)
       .is('archived_at', null);
 
     // Fetch recent notes count (last 7 days)
     const weekAgo = new Date();
     weekAgo.setDate(weekAgo.getDate() - 7);
-    const { count: notesCount } = await supabase
+    const { count: notesCount } = await api
       .from('patient_notes')
       .select('*', { count: 'exact', head: true })
-      .eq('physician_id', effectiveUser.id)
+      .eq('physician_id', user.id)
       .gte('created_at', weekAgo.toISOString());
 
     // Fetch recent prescriptions (last 30 days)
     const monthAgo = new Date();
     monthAgo.setDate(monthAgo.getDate() - 30);
-    const { count: rxCount } = await supabase
+    const { count: rxCount } = await api
       .from('prescriptions')
       .select('*', { count: 'exact', head: true })
-      .eq('physician_id', effectiveUser.id)
+      .eq('physician_id', user.id)
       .gte('created_at', monthAgo.toISOString());
 
     setStats({
@@ -140,10 +135,10 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
     // Build recent activity
     const activities: RecentActivity[] = [];
     
-    const { data: recentNotes } = await supabase
+    const { data: recentNotes } = await api
       .from('patient_notes')
       .select('id, patient_name, updated_at')
-      .eq('physician_id', effectiveUser.id)
+      .eq('physician_id', user.id)
       .order('updated_at', { ascending: false })
       .limit(3);
 
@@ -157,10 +152,10 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
       });
     });
 
-    const { data: recentRx } = await supabase
+    const { data: recentRx } = await api
       .from('prescriptions')
       .select('id, patient_name, medication_name, created_at')
-      .eq('physician_id', effectiveUser.id)
+      .eq('physician_id', user.id)
       .order('created_at', { ascending: false })
       .limit(3);
 
@@ -179,12 +174,12 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
   };
 
   const fetchPendingTasks = async () => {
-    if (!effectiveUser) return;
+    if (!user) return;
 
-    const { data } = await supabase
+    const { data } = await api
       .from('tasks')
       .select('*')
-      .eq('physician_id', effectiveUser.id)
+      .eq('physician_id', user.id)
       .in('status', ['pending', 'in-progress'])
       .order('due_date', { ascending: true, nullsFirst: false })
       .limit(5);
@@ -223,7 +218,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
 
   // Each tile and action declares the view it leads to, so the same rule the
   // sidebar applies can be applied here: do not offer a route the build will
-  // refuse. Without this the landing screen is mostly dead ends — a clinician
+  // refuse. Without this the landing screen is mostly dead ends â€” a clinician
   // clicks "Today's Appointments" and lands on "not part of the pilot", which
   // is a worse first impression than the tile not being there.
   const statCards = [
@@ -292,7 +287,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
       {/* Header */}
       <div>
         <h1 className="text-2xl font-semibold text-foreground">Dashboard</h1>
-        <p className="text-muted-foreground">Welcome back, Dr. {effectiveUser?.user_metadata?.full_name || effectiveUser?.email?.split('@')[0]}</p>
+        <p className="text-muted-foreground">Welcome back, Dr. {user?.user_metadata?.full_name || user?.email?.split('@')[0]}</p>
       </div>
 
       {/* Onboarding checklist (first-run) */}

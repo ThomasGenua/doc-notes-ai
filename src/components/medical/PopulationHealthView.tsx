@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { Users, AlertTriangle, Activity, TrendingUp, Target, PhoneOutgoing, Loader2 } from "lucide-react";
@@ -53,12 +53,12 @@ export function PopulationHealthView() {
     setLoading(true);
 
     const [patientsRes, problemsRes, careGapsRes, labsRes, vitalsRes, apptsRes] = await Promise.all([
-      supabase.from("patients").select("id, first_name, last_name, date_of_birth, gender, medical_history").eq("physician_id", user.id),
-      supabase.from("patient_problems").select("patient_id, problem_name, status").eq("physician_id", user.id).eq("status", "active"),
-      supabase.from("care_gaps").select("status, priority").eq("physician_id", user.id),
-      supabase.from("lab_results").select("patient_id, test_name, test_date").eq("physician_id", user.id),
-      supabase.from("vitals").select("patient_id, blood_pressure_systolic, recorded_at").eq("physician_id", user.id),
-      supabase.from("appointments").select("patient_id, scheduled_at, appointment_type, status").eq("physician_id", user.id).eq("status", "completed"),
+      api.from("patients").select("id, first_name, last_name, date_of_birth, gender, medical_history").eq("physician_id", user.id),
+      api.from("patient_problems").select("patient_id, problem_name, status").eq("physician_id", user.id).eq("status", "active"),
+      api.from("care_gaps").select("status, priority").eq("physician_id", user.id),
+      api.from("lab_results").select("patient_id, test_name, test_date").eq("physician_id", user.id),
+      api.from("vitals").select("patient_id, blood_pressure_systolic, recorded_at").eq("physician_id", user.id),
+      api.from("appointments").select("patient_id, scheduled_at, appointment_type, status").eq("physician_id", user.id).eq("status", "completed"),
     ]);
 
     const patients = (patientsRes.data || []) as PatientRow[];
@@ -146,7 +146,7 @@ export function PopulationHealthView() {
     try {
       const recallType = cohort.key === "diabetes_a1c" ? "lab_followup" : cohort.key === "htn_bp" ? "chronic_care" : "annual_visit";
       const dueDate = new Date(Date.now() + 14 * MS_DAY).toISOString().slice(0, 10);
-      const { error } = await supabase.from("recall_list").insert({
+      const { error } = await api.from("recall_list").insert({
         physician_id: user.id,
         patient_id: p.id,
         patient_name: `${p.first_name} ${p.last_name}`,

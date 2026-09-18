@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Webhook, Plus, Play, Trash2, CheckCircle2, XCircle } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 
@@ -51,18 +51,18 @@ export function FHIRSubscriptionsView() {
   useEffect(() => { if (user) { loadSubs(); loadDeliveries(); } }, [user]);
 
   const loadSubs = async () => {
-    const { data } = await supabase.from("fhir_subscriptions").select("*").order("created_at", { ascending: false });
+    const { data } = await api.from("fhir_subscriptions").select("*").order("created_at", { ascending: false });
     if (data) setSubs(data as Subscription[]);
   };
   const loadDeliveries = async () => {
-    const { data } = await supabase.from("fhir_subscription_deliveries").select("*").order("delivered_at", { ascending: false }).limit(50);
+    const { data } = await api.from("fhir_subscription_deliveries").select("*").order("delivered_at", { ascending: false }).limit(50);
     if (data) setDeliveries(data as Delivery[]);
   };
 
   const create = async () => {
     if (!user || !form.name || !form.endpoint_url) { toast.error("Name and endpoint required"); return; }
     try { new URL(form.endpoint_url); } catch { toast.error("Invalid endpoint URL"); return; }
-    const { error } = await supabase.from("fhir_subscriptions").insert({
+    const { error } = await api.from("fhir_subscriptions").insert({
       physician_id: user.id,
       name: form.name,
       resource_type: form.resource_type,
@@ -81,7 +81,7 @@ export function FHIRSubscriptionsView() {
     // A subscription is an outbound feed of clinical data. Reporting it removed
     // while it still exists means data keeps leaving after someone believes
     // they stopped it.
-    const { error } = await supabase.from("fhir_subscriptions").delete().eq("id", id);
+    const { error } = await api.from("fhir_subscriptions").delete().eq("id", id);
     if (error) { toast.error(`Could not remove the subscription: ${error.message}`); return; }
     toast.success("Subscription removed");
     loadSubs();
@@ -89,7 +89,7 @@ export function FHIRSubscriptionsView() {
 
   const toggleStatus = async (s: Subscription) => {
     const next = s.status === "active" ? "paused" : "active";
-    const { error } = await supabase.from("fhir_subscriptions").update({ status: next }).eq("id", s.id);
+    const { error } = await api.from("fhir_subscriptions").update({ status: next }).eq("id", s.id);
     if (error) { toast.error(`Could not ${next === "paused" ? "pause" : "resume"} the subscription: ${error.message}`); return; }
     loadSubs();
   };
@@ -129,7 +129,7 @@ export function FHIRSubscriptionsView() {
       status = "failed";
       errorMessage = e?.message || "Network error (CORS or unreachable)";
     }
-    const { error: deliveryError } = await supabase.from("fhir_subscription_deliveries").insert({
+    const { error: deliveryError } = await api.from("fhir_subscription_deliveries").insert({
       subscription_id: s.id,
       physician_id: user.id,
       resource_type: s.resource_type,
@@ -142,7 +142,7 @@ export function FHIRSubscriptionsView() {
       setFiring(null);
       return;
     }
-    const { error: fireError } = await supabase.from("fhir_subscriptions")
+    const { error: fireError } = await api.from("fhir_subscriptions")
       .update({ fire_count: s.fire_count + 1, last_fired_at: new Date().toISOString() })
       .eq("id", s.id);
     if (fireError) {

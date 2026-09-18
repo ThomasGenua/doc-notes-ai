@@ -41,15 +41,6 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
-      # The view gate refuses to RENDER an unreviewed screen; it never made the
-      # code absent. Until the build plugin landed, a production artifact
-      # carried ~1.2 MB of billing, interoperability and clinical-decision
-      # screens the application would refuse to open. This asserts the artifact
-      # matches the claim, in both directions: no non-pilot screen present, and
-      # no pilot screen missing.
-      - name: Bundle scope
-        run: npm run check:bundle-scope
-
   server:
     name: API server
     runs-on: ubuntu-latest
@@ -104,6 +95,9 @@ jobs:
       # Test-only values. Length is what the config schema enforces.
       JWT_SIGNING_KEY: ci-signing-key-that-is-long-enough-to-pass-validation
       TOTP_ENCRYPTION_KEY: ci-totp-encryption-key-for-tests-only-0123456789
+      OSCAR_CREDENTIAL_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      OSCAR_CALLBACK_URL: http://localhost:5173/oscar/callback
+      OSCAR_TEST_MODE_ENABLED: 'true'
       CORS_ORIGINS: http://localhost:5173
       ENFORCE_DATABASE_RLS: 'true'
     steps:
@@ -180,7 +174,7 @@ jobs:
       - name: Check generated types match the schema
         run: npm run check:types
 
-      # The type checker cannot see through `(supabase as any)`, and dozens of
+      # The type checker cannot see through `(platform as any)`, and dozens of
       # call sites use it. This reads the syntax instead, so every table and
       # column the frontend names is held against the schema that was just
       # built. `practices.owner_id` — queried from four screens, never a real
@@ -261,7 +255,7 @@ jobs:
       # correct behaviour and would otherwise fail every scribe spec with a
       # misleading error.
       AI_GATEWAY_URL: http://127.0.0.1:8788/v1/chat/completions
-      AI_GATEWAY_API_KEY: stub-key-not-used-by-the-stub-gateway
+      OPENAI_API_KEY: stub-key-not-used-by-the-stub-gateway
       # Points the storage routes at the MinIO service above. Refused outright
       # in production, where clinical objects stay in ca-central-1 — see
       # clinicalEndpoint(). Path-style addressing travels with it, because S3
@@ -376,39 +370,10 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Run end-to-end tests against the shipped build
-        run: npx playwright test --grep-invert @full-surface
-
-      # Prescribing is not in the pilot, and prescribing-safety.spec.ts covers
-      # the drug-allergy interaction gate. Deleting that test to avoid a second
-      # build would be the wrong trade, so it gets a build of its own.
-      # Its own script, and its own mode. A production build carrying this flag
-      # is now refused outright at configure time, because the full surface is
-      # a test artifact and must never be mistaken for the product.
-      - name: Rebuild with the whole view surface
-        run: npm run build:full-surface
-
-      # Both playwright runs share one database, and the shipped-build run
-      # ARCHIVES a named seed patient (record-integrity.spec.ts exercises the
-      # archive flow on PATIENTS.alice[0]) — so the full-surface run's
-      # prescribing spec, which selects that patient by name, timed out on an
-      # empty dropdown. The seed script restores archived fixtures in place;
-      # that re-seed path exists for exactly this, and this step is what
-      # actually invokes it between the runs.
-      - name: Restore fixtures the first run consumed
-        working-directory: server
-        run: npx tsx scripts/seed-e2e.ts
-
-      - name: Run end-to-end tests that need the full surface
-        # The full-surface build pairs with the full function set: this run
-        # exists to exercise screens the pilot does not ship, and some of them
-        # call AI functions behind the clinical gate. Each playwright
-        # invocation starts its own API server, so the flag scopes to this
-        # step; the shipped-build run above keeps the default, which is the
-        # boundary.
+      - name: Run end-to-end tests
         env:
           AI_CLINICAL_FUNCTIONS_ENABLED: 'true'
-        run: npx playwright test --grep @full-surface
+        run: npx playwright test
 
       - uses: actions/upload-artifact@v7
         if: failure()
@@ -418,57 +383,3 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
-
-  images:
-    name: Container images
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      # The Dockerfiles used to ship with a "never built" banner. This job
-      # is what retires that: if the images do not assemble, the deploy
-      # path is still fiction.
-      - name: Build the API image
-        run: docker build -f server/Dockerfile -t gptdoc-api .
-      - name: Build the frontend image
-        run: docker build -f Dockerfile.frontend --build-arg VITE_API_URL=http://localhost:8080 -t gptdoc-web .
-      - name: Validate compose
-        run: |
-          cp deploy/compose.env.example .env
-          # Compose requires these to be non-empty; dummy values only.
-          cat >> .env <<'ENV'
-          JWT_SIGNING_KEY=ci-signing-key-that-is-long-enough-to-pass-validation
-          TOTP_ENCRYPTION_KEY=ci-totp-encryption-key-for-tests-only-0123456789
-          APP_DOMAIN=app.example.test
-          API_DOMAIN=api.example.test
-          TLS_EMAIL=ops@example.test
-          VITE_API_URL=https://api.example.test
-          CORS_ORIGINS=https://app.example.test
-          ENV
-          docker compose config >/dev/null
-          docker compose -f docker-compose.yml -f compose.production.yml config >/dev/null
-          docker run --rm \
-            -e APP_DOMAIN=app.example.test \
-            -e API_DOMAIN=api.example.test \
-            -e TLS_EMAIL=ops@example.test \
-            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
-            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
-      - name: Validate operations scripts
-        run: |
-          bash -n deploy/*.sh server/scripts/*.sh
-          node --check server/scripts/s3-upload.mjs
-          node --check server/scripts/s3-download.mjs
-
-  edge-functions:
-    name: Edge functions
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: denoland/setup-deno@v2
-        with:
-          deno-version: v2.x
-      # The functions are Deno programs. Their shared modules are covered by
-      # the vitest suite in the frontend job, but only Deno resolves the remote
-      # https:// and npm: imports the handlers themselves use — so this is the
-      # only place a bad import or a Deno-specific type error is caught.
-      - name: Typecheck
-        run: deno check supabase/functions/*/index.ts

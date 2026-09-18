@@ -5,10 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { diffLines, diffStat, splitRefusal } from "@/lib/diff";
 import { extractSoapNote } from "@/lib/scribe";
-import type { TemplateSection } from "@/types/medical";
 
 /**
  * Steering a finished note with an instruction.
@@ -40,9 +39,6 @@ interface NoteRefineDialogProps {
   note: string;
   /** What the note was written from. Refinement is much safer with it. */
   transcript?: string;
-  /** The template's headings, so a revision keeps the shape it was written in. */
-  sections?: readonly TemplateSection[];
-  noteLanguage?: string | null;
   patientId?: string | null;
   onApply: (note: string) => void;
 }
@@ -52,8 +48,6 @@ export function NoteRefineDialog({
   onOpenChange,
   note,
   transcript,
-  sections,
-  noteLanguage = null,
   patientId = null,
   onApply,
 }: NoteRefineDialogProps) {
@@ -81,13 +75,11 @@ export function NoteRefineDialog({
     setBusy(true);
     setError(null);
     try {
-      const { data, error: invokeError } = await supabase.functions.invoke("refine-note", {
+      const { data, error: invokeError } = await api.functions.invoke("refine-note", {
         body: {
           note,
           instruction: instruction.trim(),
           transcript: transcript ?? "",
-          sections: sections?.map((s) => ({ heading: s.heading, instruction: s.instruction })),
-          noteLanguage,
           patientId,
           aiConsent: true,
         },

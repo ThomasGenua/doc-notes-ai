@@ -8,7 +8,7 @@ import { quoteIdent } from '../data/filters.js';
 import { changeListener, type ChangeNotification } from './listener.js';
 
 /**
- * Replaces Supabase Realtime for exactly what the frontend uses: two
+ * Replaces previous hosted database platform Realtime for exactly what the frontend uses: two
  * postgres_changes subscriptions (NotificationCenter, DailyScheduleView) and
  * one presence channel (NotePresenceIndicator). Not a general realtime
  * server — see the migration this depends on for why the table list is fixed

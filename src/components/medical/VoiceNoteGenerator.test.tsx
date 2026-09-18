@@ -24,8 +24,8 @@ let templateRows: unknown[] = [];
 let recordingRows: unknown[] = [];
 /** How many times the template list was fetched, to catch a re-fetch loop. */
 let templateFetches = 0;
-vi.mock('@/integrations/supabase/client', () => ({
-  supabase: {
+vi.mock('@/lib/api/client', () => ({
+  api: {
     functions: { invoke: (...args: unknown[]) => invoke(...args) },
     from: (table: string) => ({
       insert: (row: unknown) => {
@@ -47,15 +47,11 @@ vi.mock('@/integrations/supabase/client', () => ({
         for (const method of ['eq', 'is', 'in']) chain[method] = () => chain;
         return chain;
       },
-      // The component reads note_templates on mount to populate the template
-      // picker. Returning no rows leaves the SOAP default selected, which is
-      // what these tests assert against.
+      // Retained as a tripwire: the component must never query the retired
+      // custom note-template table.
       select: () => {
-        // The template query filters archived rows, so the builder has to be
-        // chainable past .eq() the way the real client is: .eq().is(). A mock
-        // that only implements .eq() makes the query return undefined and the
-        // picker silently falls back to SOAP — which looks like a template bug
-        // rather than a mock that stopped matching the code.
+        // Keep the builder chainable so unrelated data queries match the real
+        // client regardless of the filters they use.
         const result = async () => {
           if (table === 'note_templates') templateFetches++;
           if (table === 'encounter_recordings') return { data: recordingRows, error: null };
@@ -121,7 +117,7 @@ vi.mock('@/hooks/useLiveSoapDraft', () => ({
 vi.mock('@/lib/api/client', () => ({
   fetchAiBoundary: async () => ({
     data: {
-      gatewayHost: 'ai.gateway.lovable.dev',
+      gatewayHost: 'ai.example.ca',
       residesInCanada: false,
       acknowledged: true,
       defaultGateway: true,
@@ -134,6 +130,39 @@ vi.mock('@/lib/api/client', () => ({
   }),
   recordPatientAiConsent: async () => ({ data: { id: 'consent-event' }, error: null }),
   transcribeAudio: async () => ({ data: { text: 'recovered speech from the encounter' }, error: null }),
+  api: {
+    functions: { invoke: (...args: unknown[]) => invoke(...args) },
+    from: (table: string) => ({
+      insert: (row: unknown) => {
+        inserted.push({ table, row });
+        return {
+          select: () => ({ single: async () => ({ data: { id: 'note-1' }, error: null }) }),
+          then: (resolve: (value: { error: null }) => void) => resolve({ error: null }),
+        };
+      },
+      update: (row: unknown) => {
+        updated.push({ table, row });
+        const chain: Record<string, unknown> = { then: (resolve: (value: { error: null }) => void) => resolve({ error: null }) };
+        for (const method of ['eq', 'is', 'in']) chain[method] = () => chain;
+        return chain;
+      },
+      select: () => {
+        const result = async () => {
+          if (table === 'note_templates') templateFetches++;
+          if (table === 'encounter_recordings') return { data: recordingRows, error: null };
+          return { data: table === 'note_templates' ? templateRows : null, error: null };
+        };
+        const chain: Record<string, unknown> = { then: (resolve: (value: unknown) => void) => result().then(resolve) };
+        for (const method of ['eq', 'is', 'in', 'gte', 'lt', 'not', 'order', 'limit']) chain[method] = () => chain;
+        return chain;
+      },
+    }),
+    storage: { from: () => ({
+      upload: async () => ({ data: { path: 'seg-key' }, error: null }),
+      createSignedUrl: async () => ({ data: { signedUrl: 'https://signed.example/seg' }, error: null }),
+      remove: async () => ({ error: null }),
+    }) },
+  },
 }));
 
 const { VoiceNoteGenerator } = await import('./VoiceNoteGenerator');
@@ -376,7 +405,7 @@ describe('VoiceNoteGenerator — recording state', () => {
   });
 });
 
-describe('VoiceNoteGenerator — templates and language', () => {
+describe('VoiceNoteGenerator — fixed SOAP documentation', () => {
   const PHYSIO_ROW = {
     id: 'tpl-1',
     name: 'Physiotherapy assessment',
@@ -389,22 +418,17 @@ describe('VoiceNoteGenerator — templates and language', () => {
     ],
   };
 
-  it('reads the template list once, however many times it re-renders', async () => {
-    // Keyed on the user object rather than the id, this effect re-runs on every
-    // render and each run sets a new array, which causes the next render — an
-    // unbounded fetch loop against the database that looks, from the screen,
-    // like the page is merely slow.
+  it('does not query the retired template table when it re-renders', async () => {
     const { rerender } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
     for (let i = 0; i < 5; i++) {
       await act(async () => { rerender(<VoiceNoteGenerator {...ENCOUNTER} />); });
     }
-    expect(templateFetches).toBe(1);
+    expect(templateFetches).toBe(0);
   });
 
-  it('sends the selected template and language, and splits the answer on its headings', async () => {
-    // Selected through the stored preference rather than by driving the
-    // Radix select, because that is the path a clinician takes on every visit
-    // after the first — and it exercises the same read.
+  it('ignores retired preferences and stores an English SOAP note', async () => {
+    // Old browser preferences and rows may still exist after an upgrade. They
+    // must not change the one supported output format.
     localStorage.setItem(
       'scribe_preferences_v1',
       JSON.stringify({ templateId: 'tpl-1', encounterLanguage: 'ar', noteLanguage: 'fr' }),
@@ -415,9 +439,10 @@ describe('VoiceNoteGenerator — templates and language', () => {
         return {
           data: {
             soapNote:
-              'History:\nDeux semaines de douleur.\n\n' +
-              'Impression:\nTendinopathie de la coiffe.\n\n' +
-              'Management Plan:\nRenforcement excentrique.',
+              'Subjective:\nTwo weeks of shoulder pain.\n\n' +
+              'Objective:\nRange of motion is limited.\n\n' +
+              'Assessment:\nRotator cuff tendinopathy.\n\n' +
+              'Plan:\nEccentric strengthening.',
           },
           error: null,
         };
@@ -441,7 +466,6 @@ describe('VoiceNoteGenerator — templates and language', () => {
       appointmentId: 'appt-1',
     };
     const { rerender } = render(<VoiceNoteGenerator {...props} />);
-    await waitFor(() => expect(templateFetches).toBe(1));
     await acceptConsent();
     rerender(<VoiceNoteGenerator {...props} />);
 
@@ -459,15 +483,9 @@ describe('VoiceNoteGenerator — templates and language', () => {
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-to-note', expect.anything()));
     const body = (invoke.mock.calls.find((c) => c[0] === 'voice-to-note')![1] as any).body;
 
-    // The template's headings, not SOAP. This is the whole gap being closed:
-    // before, these three names could not reach the model at all.
-    expect(body.sections.map((s: { heading: string }) => s.heading)).toEqual([
-      'History', 'Impression', 'Management Plan',
-    ]);
-    expect(body.noteLanguage).toBe('fr');
+    expect(body.sections).toBeUndefined();
+    expect(body.noteLanguage).toBeUndefined();
 
-    // And the answer is split on those same headings, so the roles the
-    // template declared reach the structured fields.
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /attach to encounter/i }));
     });
@@ -488,13 +506,13 @@ describe('VoiceNoteGenerator — templates and language', () => {
     expect(row.appointment_id).toBe('appt-1');
     expect(row.ai_draft).toBeTruthy();
     expect(row.sections.map((s: { heading: string }) => s.heading)).toEqual([
-      'History', 'Impression', 'Management Plan',
+      'Subjective', 'Objective', 'Assessment', 'Plan',
     ]);
-    expect(row.diagnosis).toContain('Tendinopathie de la coiffe.');
-    expect(row.treatment_plan).toBe('Renforcement excentrique.');
-    expect(row.template_name).toBe('Physiotherapy assessment');
-    expect(row.encounter_language).toBe('ar');
-    expect(row.note_language).toBe('fr');
+    expect(row.diagnosis).toContain('Rotator cuff tendinopathy.');
+    expect(row.treatment_plan).toBe('Eccentric strengthening.');
+    expect(row.template_name).toBe('SOAP');
+    expect(row.encounter_language).toBeNull();
+    expect(row.note_language).toBe('en');
   });
 
   it('warns rather than showing empty sections when the model ignores the structure', async () => {
@@ -570,7 +588,6 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
   };
 
   async function draftAndAttach(props: Record<string, unknown>, rerender: () => void) {
-    await waitFor(() => expect(templateFetches).toBe(1));
     await acceptConsent();
     rerender();
     await act(async () => {
@@ -646,7 +663,6 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
 
   it('will not start recording until a patient is chosen', async () => {
     render(<VoiceNoteGenerator patients={[ada, ben]} />);
-    await waitFor(() => expect(templateFetches).toBe(1));
     // Consent is unavailable too, and deliberately so — the gate is the whole
     // chain, not one control. A whole encounter used to be recordable on
     // consent alone, with the patient chosen afterwards.
@@ -658,7 +674,6 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
   it('fixes the patient once the first words are captured', async () => {
     const props = { patients: [ada, ben] };
     render(<VoiceNoteGenerator {...props} />);
-    await waitFor(() => expect(templateFetches).toBe(1));
 
     // Free to correct before anything has been said.
     expect(
@@ -686,7 +701,6 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     const onReleaseEncounter = vi.fn();
     const props = { ...bound, onReleaseEncounter };
     const { rerender } = render(<VoiceNoteGenerator {...props} />);
-    await waitFor(() => expect(templateFetches).toBe(1));
 
     const escape = screen.getByRole('button', { name: /different patient/i });
     await act(async () => { fireEvent.click(escape); });
@@ -751,7 +765,6 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     // here would leave the session running on a consent recorded against no
     // chart. The order is patient, then consent, then microphone.
     render(<VoiceNoteGenerator patients={[ada, ben]} />);
-    await waitFor(() => expect(templateFetches).toBe(1));
     expect(
       screen.getByRole('checkbox', { name: /I have obtained/i }).hasAttribute('disabled'),
     ).toBe(true);
@@ -814,14 +827,12 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
     // the note is filed where the session is bound.
     recordingRows = [openRow({ patient_id: 'pat-someone-else' })];
     render(<VoiceNoteGenerator {...bound} />);
-    await waitFor(() => expect(templateFetches).toBe(1));
     expect(screen.queryByText(/unfinished recording is waiting/i)).toBeNull();
   });
 
   it('does not offer a recording that captured nothing', async () => {
     recordingRows = [openRow({ segment_keys: [] })];
     render(<VoiceNoteGenerator {...bound} />);
-    await waitFor(() => expect(templateFetches).toBe(1));
     expect(screen.queryByText(/unfinished recording is waiting/i)).toBeNull();
   });
 

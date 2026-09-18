@@ -9,7 +9,7 @@ import {
   oneTimeTokenExpiry,
 } from './tokens.js';
 
-type Purpose = 'email_verification' | 'password_reset' | 'magic_link';
+type Purpose = 'email_verification' | 'password_reset';
 
 /**
  * Password rules mirror src/lib/passwordPolicy.ts. They are enforced here as
@@ -59,9 +59,25 @@ export async function register(
     // silently breaking 2FA and anything else keyed on profiles (found by
     // actually exercising the 2FA setup flow end to end, not by inspection).
     await tx.query(
-      `INSERT INTO public.profiles (user_id, full_name) VALUES ($1, $2)
-       ON CONFLICT (user_id) DO NOTHING`,
-      [user.id, (userMetadata as { full_name?: string }).full_name ?? null],
+      `INSERT INTO public.profiles
+         (user_id, full_name, specialty, license_number, country, province, licensing_college)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (user_id) DO UPDATE SET
+         full_name = EXCLUDED.full_name,
+         specialty = EXCLUDED.specialty,
+         license_number = EXCLUDED.license_number,
+         country = EXCLUDED.country,
+         province = EXCLUDED.province,
+         licensing_college = EXCLUDED.licensing_college`,
+      [
+        user.id,
+        userMetadata.full_name ?? null,
+        userMetadata.specialty ?? null,
+        userMetadata.license_number ?? null,
+        userMetadata.country ?? null,
+        userMetadata.province ?? null,
+        userMetadata.licensing_college ?? null,
+      ],
     );
 
     await issueToken(tx, user.id, 'email_verification', 60 * 24, (token) =>
@@ -84,21 +100,6 @@ export async function requestPasswordReset(email: string): Promise<void> {
 
     await issueToken(tx, user.id, 'password_reset', 60, (token) =>
       send({ to: email, ...templates.passwordReset(token) }),
-    );
-  });
-}
-
-export async function requestMagicLink(email: string): Promise<void> {
-  await withoutActor(async (tx) => {
-    const { rows } = await tx.query<{ id: string }>(
-      `SELECT id FROM public.users WHERE email = $1 AND is_active = true`,
-      [email],
-    );
-    const user = rows[0];
-    if (!user) return;
-
-    await issueToken(tx, user.id, 'magic_link', 15, (token) =>
-      send({ to: email, ...templates.magicLink(token) }),
     );
   });
 }

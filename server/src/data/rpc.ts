@@ -5,7 +5,7 @@ import { withActor } from '../db.js';
 /**
  * A narrow, allowlisted RPC surface.
  *
- * The client has always exposed `supabase.rpc(name, args)` — it POSTs to
+ * The client has always exposed `platform.rpc(name, args)` — it POSTs to
  * `/rpc/<name>` — and the server had no such route, so every call would have
  * 404'd. Nothing called it, which is the only reason that went unnoticed.
  *
@@ -43,7 +43,7 @@ interface RpcSpec {
 }
 
 /**
- * Exported so scripts/check-queries.ts can hold the frontend's `supabase.rpc()`
+ * Exported so scripts/check-queries.ts can hold the frontend's `platform.rpc()`
  * call sites to this list — a call to a function absent from it is a 404, and
  * that should be a build failure rather than a runtime one.
  */

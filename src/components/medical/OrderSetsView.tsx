@@ -11,7 +11,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Switch } from '@/components/ui/switch';
 import { Plus, Trash2, Search, ClipboardList, Play, Edit, Copy, Loader2, Zap } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 
@@ -121,7 +121,7 @@ export function OrderSetsView() {
   const fetchOrderSets = async () => {
     if (!user) return;
     setLoading(true);
-    const { data } = await supabase
+    const { data } = await api
       .from('order_sets')
       .select('*')
       .eq('physician_id', user.id)
@@ -189,11 +189,11 @@ export function OrderSetsView() {
     };
 
     if (editingSet) {
-      const { error } = await supabase.from('order_sets').update(payload).eq('id', editingSet.id);
+      const { error } = await api.from('order_sets').update(payload).eq('id', editingSet.id);
       if (error) { toast.error('Failed to update'); return; }
       toast.success('Order set updated');
     } else {
-      const { error } = await supabase.from('order_sets').insert(payload);
+      const { error } = await api.from('order_sets').insert(payload);
       if (error) { toast.error('Failed to create'); return; }
       toast.success('Order set created');
     }
@@ -202,7 +202,7 @@ export function OrderSetsView() {
   };
 
   const deleteOrderSet = async (id: string) => {
-    const { error } = await supabase.from('order_sets').delete().eq('id', id);
+    const { error } = await api.from('order_sets').delete().eq('id', id);
     if (error) { toast.error('Failed to delete'); return; }
     toast.success('Order set deleted');
     fetchOrderSets();

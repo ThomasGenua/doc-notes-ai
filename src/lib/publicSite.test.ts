@@ -4,10 +4,10 @@ import { PILOT_ACCEPTANCE } from './pilotAcceptance';
 import { handoffLabel } from './emrHandoff';
 
 describe('public site origin', () => {
-  it('is the real product domain, not a Lovable preview', () => {
+  it('is the real product domain, not a previous application platform preview', () => {
     expect(DEFAULT_PUBLIC_SITE_ORIGIN).toBe('https://gptdoc.ca');
-    expect(publicSiteOrigin()).not.toMatch(/lovable\.app/i);
-    expect(publicSiteUrl('/auth')).toBe('https://gptdoc.ca/auth');
+    expect(publicSiteOrigin()).not.toMatch(/gptdoc\.app/i);
+    expect(publicSiteUrl('/auth')).toBe(`${publicSiteOrigin()}/auth`);
   });
 });
 

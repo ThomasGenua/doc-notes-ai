@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Plus, Search, Activity, Heart, Thermometer, Weight, Wind, Droplets, Download, Pencil } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Vitals } from "@/types/medical";
 import { format } from "date-fns";
@@ -25,7 +25,7 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
 
   const fetchVitals = useCallback(async () => {
     if (!user) return;
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('vitals')
       .select('*')
       .eq('physician_id', user.id)

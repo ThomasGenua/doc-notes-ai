@@ -8,7 +8,7 @@ import { Progress } from "@/components/ui/progress";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { Upload, FileSpreadsheet, CheckCircle2, AlertTriangle, X } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 
@@ -144,7 +144,7 @@ export function PatientImportDialog({ open, onOpenChange, onImportComplete }: Pa
         address: row[mapping.address] || null,
       };
 
-      const { error } = await supabase.from('patients').insert(patientData);
+      const { error } = await api.from('patients').insert(patientData);
       if (!error) {
         imported++;
         setImportedCount(imported);

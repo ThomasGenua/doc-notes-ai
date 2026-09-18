@@ -1,5 +1,5 @@
-import { supabase } from '@/integrations/supabase/client';
-import type { Json } from '@/integrations/supabase/types';
+import { api } from '@/lib/api/client';
+import type { Json } from '@/lib/api/database.types';
 
 /**
  * Client-side view of citation verification.
@@ -68,7 +68,7 @@ export const VERIFICATION_PRESENTATION: Record<
 /**
  * Widens citations to the generated `Json` column type.
  *
- * Supabase's `Json` only admits object types carrying an index signature,
+ * api's `Json` only admits object types carrying an index signature,
  * which a named interface never does. The values are plain strings and numbers
  * that round-trip through jsonb unchanged, so the assertion is kept to this one
  * boundary rather than repeated at each call site.
@@ -135,7 +135,7 @@ export function summarizeVerification(citations: Citation[]): VerificationSummar
 export async function verifyCitations(citations: Citation[]): Promise<Citation[]> {
   if (citations.length === 0) return citations;
   try {
-    const { data, error } = await supabase.functions.invoke('verify-citations', {
+    const { data, error } = await api.functions.invoke('verify-citations', {
       body: { citations },
     });
     if (error) throw error;

@@ -12,7 +12,7 @@ import {
   AlertCircle,
   Clock
 } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { 
   format, 
@@ -51,7 +51,7 @@ export function AppointmentCalendarView({ onNewAppointment, onSelectAppointment 
     const start = startOfWeek(startOfMonth(currentMonth), { weekStartsOn: 0 });
     const end = endOfWeek(endOfMonth(currentMonth), { weekStartsOn: 0 });
 
-    const { data } = await supabase
+    const { data } = await api
       .from('appointments')
       .select('*')
       .eq('physician_id', user.id)

@@ -21,7 +21,7 @@ import {
   Eye,
   EyeOff
 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format } from "date-fns";
 import { LabResult } from "@/types/medical";
@@ -83,7 +83,7 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
   const fetchLabs = async () => {
     if (!user) return;
 
-    const { data } = await supabase
+    const { data } = await api
       .from('lab_results')
       .select('*')
       .eq('physician_id', user.id)
@@ -112,7 +112,7 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
 
   const handleToggleRelease = async (lab: LabResult) => {
     const next = !lab.releasedToPatient;
-    const { error } = await supabase
+    const { error } = await api
       .from('lab_results')
       .update({
         released_to_patient: next,
@@ -144,7 +144,7 @@ export function LabResultsView({ onNewLab }: LabResultsViewProps) {
   }).length;
 
   const handleSaveNote = async (labId: string) => {
-    const { error } = await supabase.from('lab_results').update({ physician_notes: noteText }).eq('id', labId);
+    const { error } = await api.from('lab_results').update({ physician_notes: noteText }).eq('id', labId);
     if (error) {
       // The editor stays open and the text stays on screen, so the note is not
       // lost along with the confirmation that it was saved.

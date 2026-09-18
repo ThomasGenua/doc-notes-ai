@@ -27,7 +27,7 @@ import {
   FileText
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import { Patient } from "@/types/medical";
@@ -108,7 +108,7 @@ export function SuperbillView({ patients }: SuperbillViewProps) {
     setLoading(true);
 
     try {
-      const { data, error } = await supabase
+      const { data, error } = await api
         .from('superbills')
         .select('*')
         .eq('physician_id', user.id)
@@ -153,7 +153,7 @@ export function SuperbillView({ patients }: SuperbillViewProps) {
     const totalCharges = selectedProcedures.reduce((sum, p) => sum + p.fee, 0);
 
     try {
-      const { error } = await supabase
+      const { error } = await api
         .from('superbills')
         .insert([{
           physician_id: user.id,
@@ -263,7 +263,7 @@ export function SuperbillView({ patients }: SuperbillViewProps) {
       }
 
       // Fetch patient's primary insurance
-      const { data: insuranceRecords } = await supabase
+      const { data: insuranceRecords } = await api
         .from('patient_insurance')
         .select('*')
         .eq('patient_id', superbill.patientId)

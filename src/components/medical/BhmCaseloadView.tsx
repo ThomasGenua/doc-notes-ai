@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { Users, Search, Clock, AlertTriangle, Stethoscope, User, Loader2, Phone, TrendingDown, FileText } from "lucide-react";
@@ -47,12 +47,12 @@ export function BhmCaseloadView() {
     if (!user) return;
     setLoading(true);
     const [{ data: cas }, { data: scr }] = await Promise.all([
-      supabase
+      api
         .from("bhm_caseload")
         .select("*, patients(first_name, last_name)")
         .eq("physician_id", user.id)
         .order("enrollment_date", { ascending: false }),
-      supabase
+      api
         .from("behavioral_screenings")
         .select("patient_id, screening_type, total_score, completed_at")
         .eq("physician_id", user.id)
@@ -111,7 +111,7 @@ export function BhmCaseloadView() {
     // whether or not either write landed. Both are checked now, and the flag is
     // only set once the referral itself exists — the reverse order would mark
     // the caseload row as escalated with no consult behind it.
-    const { error: reviewError } = await supabase.from("psych_consult_reviews").insert({
+    const { error: reviewError } = await api.from("psych_consult_reviews").insert({
       patient_id: row.patient_id,
       physician_id: user.id,
       caseload_id: row.id,
@@ -122,7 +122,7 @@ export function BhmCaseloadView() {
       toast({ title: "Could not escalate", description: reviewError.message, variant: "destructive" });
       return;
     }
-    const { error: flagError } = await supabase
+    const { error: flagError } = await api
       .from("bhm_caseload")
       .update({ psychiatric_consult_needed: true })
       .eq("id", row.id);
@@ -142,7 +142,7 @@ export function BhmCaseloadView() {
   async function scheduleFollowUp(row: CaseloadRow, days: number) {
     const next = new Date();
     next.setDate(next.getDate() + days);
-    const { error } = await supabase
+    const { error } = await api
       .from("bhm_caseload")
       .update({
         next_contact_due: next.toISOString(),

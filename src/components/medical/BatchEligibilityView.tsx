@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { format, addDays, startOfToday } from "date-fns";
 import { 
   Shield, 
@@ -74,7 +74,7 @@ export function BatchEligibilityView() {
 
     try {
       // Fetch upcoming appointments
-      const { data: appointments, error: apptError } = await supabase
+      const { data: appointments, error: apptError } = await api
         .from('appointments')
         .select('id, patient_id, patient_name, scheduled_at, appointment_type')
         .eq('physician_id', user.id)
@@ -89,7 +89,7 @@ export function BatchEligibilityView() {
       const patientIds = [...new Set(appointments?.map(a => a.patient_id).filter(Boolean))];
 
       // Fetch insurance for those patients
-      const { data: insurance, error: insError } = await supabase
+      const { data: insurance, error: insError } = await api
         .from('patient_insurance')
         .select('patient_id, payer_name, member_id')
         .in('patient_id', patientIds)
@@ -182,7 +182,7 @@ export function BatchEligibilityView() {
       ));
 
       try {
-        const { data, error } = await supabase.functions.invoke('verify-eligibility', {
+        const { data, error } = await api.functions.invoke('verify-eligibility', {
           body: {
             payerId: item.payerName,
             memberId: item.memberId,

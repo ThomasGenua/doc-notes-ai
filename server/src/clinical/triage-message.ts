@@ -1,8 +1,10 @@
 import type { Express } from 'express';
 import { authenticate } from '../middleware.js';
 import { withActor } from '../db.js';
+import { openAiApiKey, openAiChatUrl, openAiFastModel } from '../ai/providers.js';
 
-const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
+const GATEWAY = openAiChatUrl();
+const AI_MODEL = openAiFastModel();
 
 const SYSTEM = `You are an inbox triage assistant for a clinical practice. For a patient portal message, classify it and draft a brief, professional reply the clinician can edit.
 
@@ -53,8 +55,8 @@ const TOOL = {
 export function triageMessageRoutes(app: Express): void {
   app.post('/clinical/triage-messages', authenticate, async (req, res) => {
     const { messageIds } = (req.body ?? {}) as { messageIds?: string[] };
-    const apiKey = process.env.AI_GATEWAY_API_KEY;
-    if (!apiKey) return res.status(503).json({ error: 'AI service is not configured' });
+    const apiKey = openAiApiKey();
+    if (!apiKey || !GATEWAY) return res.status(503).json({ error: 'AI service is not configured' });
 
     const messages = await withActor(req.actor, (tx) =>
       Array.isArray(messageIds) && messageIds.length > 0
@@ -94,7 +96,7 @@ export function triageMessageRoutes(app: Express): void {
               req.actor.userId,
               m.patient_id,
               'ai:triage-message',
-              JSON.stringify({ provider: `google/gemini-2.5-flash via ${new URL(GATEWAY).host}` }),
+              JSON.stringify({ provider: `${AI_MODEL} via ${new URL(GATEWAY).host}` }),
             ]),
           );
         } catch (err) {
@@ -106,7 +108,7 @@ export function triageMessageRoutes(app: Express): void {
           method: 'POST',
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: 'google/gemini-2.5-flash',
+            model: AI_MODEL,
             messages: [
               { role: 'system', content: SYSTEM },
               { role: 'user', content: `Subject: ${m.subject}\n\nMessage:\n${m.content}` },

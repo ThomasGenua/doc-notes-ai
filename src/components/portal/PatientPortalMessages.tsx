@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -42,7 +42,7 @@ export default function PatientPortalMessages({ patientId }: PatientPortalMessag
 
   const fetchMessages = async () => {
     setLoading(true);
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('portal_messages')
       .select('*')
       .eq('patient_id', patientId)
@@ -57,7 +57,7 @@ export default function PatientPortalMessages({ patientId }: PatientPortalMessag
   };
 
   const markAsRead = async (messageId: string) => {
-    await supabase
+    await api
       .from('portal_messages')
       .update({ is_read: true, read_at: new Date().toISOString() })
       .eq('id', messageId);
@@ -91,7 +91,7 @@ export default function PatientPortalMessages({ patientId }: PatientPortalMessag
     
     if (!physicianId) {
       // Fetch from patient record
-      const { data: patient } = await supabase
+      const { data: patient } = await api
         .from('patients')
         .select('physician_id')
         .eq('id', patientId)
@@ -110,7 +110,7 @@ export default function PatientPortalMessages({ patientId }: PatientPortalMessag
       return;
     }
 
-    const { error } = await supabase
+    const { error } = await api
       .from('portal_messages')
       .insert({
         patient_id: patientId,
@@ -146,7 +146,7 @@ export default function PatientPortalMessages({ patientId }: PatientPortalMessag
 
     setSending(true);
 
-    const { error } = await supabase
+    const { error } = await api
       .from('portal_messages')
       .insert({
         patient_id: patientId,

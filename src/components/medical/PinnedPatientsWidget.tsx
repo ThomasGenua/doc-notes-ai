@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Star, User } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Patient, ViewType } from "@/types/medical";
 
@@ -22,7 +22,7 @@ export function PinnedPatientsWidget({ onNavigate, onSelectPatient }: PinnedPati
   const fetchPinnedPatients = async () => {
     if (!user) return;
 
-    const { data: pinnedData } = await supabase
+    const { data: pinnedData } = await api
       .from('pinned_patients')
       .select('patient_id')
       .eq('physician_id', user.id)
@@ -31,7 +31,7 @@ export function PinnedPatientsWidget({ onNavigate, onSelectPatient }: PinnedPati
 
     if (pinnedData && pinnedData.length > 0) {
       const patientIds = pinnedData.map(p => p.patient_id);
-      const { data: patients } = await supabase
+      const { data: patients } = await api
         .from('patients')
         .select('*')
         .in('id', patientIds);

@@ -1,4 +1,4 @@
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 
 export interface DDIInteraction {
   drugs: [string, string];
@@ -34,7 +34,7 @@ export async function scanDrugInteractions(
     return { noInteractions: true, interactions: [] };
   }
 
-  const { data, error } = await supabase.functions.invoke("drug-interaction", {
+  const { data, error } = await api.functions.invoke("drug-interaction", {
     body: { medications: unique },
   });
 

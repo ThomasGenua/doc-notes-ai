@@ -19,7 +19,7 @@ import {
   FlaskConical,
   CheckCircle
 } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 
@@ -68,7 +68,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
     setLoading(true);
     try {
       // Update profile
-      await supabase.from('profiles').upsert({
+      await api.from('profiles').upsert({
         user_id: user.id,
         specialty: formData.specialty,
         license_number: formData.licenseNumber,
@@ -87,7 +87,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
         // One call, one transaction: the practice and the owner membership are
         // written together or not at all. As two requests, a failure between
         // them left a practice nobody was a member of.
-        const { error: practiceError } = await supabase.rpc('create_practice', {
+        const { error: practiceError } = await api.rpc('create_practice', {
           p_name: formData.practiceName,
           p_npi: formData.npi || null,
         });
@@ -116,7 +116,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
     if (!user) return;
 
     // Add sample patients
-    const { data: patients } = await supabase.from('patients').insert([
+    const { data: patients } = await api.from('patients').insert([
       {
         physician_id: user.id,
         first_name: 'John',
@@ -158,7 +158,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
       tomorrow.setDate(tomorrow.getDate() + 1);
       tomorrow.setHours(10, 0, 0, 0);
 
-      await supabase.from('appointments').insert({
+      await api.from('appointments').insert({
         physician_id: user.id,
         patient_id: patients[0].id,
         patient_name: `${patients[0].first_name} ${patients[0].last_name}`,
@@ -169,7 +169,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
       });
 
       // Add sample task
-      await supabase.from('tasks').insert({
+      await api.from('tasks').insert({
         physician_id: user.id,
         patient_id: patients[0].id,
         patient_name: `${patients[0].first_name} ${patients[0].last_name}`,

@@ -6,7 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ArrowLeft, Save, Trash2, CheckSquare } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { Task, Patient } from "@/types/medical";
@@ -81,7 +81,7 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
     };
 
     if (isNew) {
-      const { data, error } = await supabase.from('tasks').insert(taskData).select().single();
+      const { data, error } = await api.from('tasks').insert(taskData).select().single();
       if (error) {
         toast.error("Failed to create task");
         console.error(error);
@@ -98,7 +98,7 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
         onBack();
       }
     } else if (task) {
-      const { error } = await supabase.from('tasks').update(taskData).eq('id', task.id);
+      const { error } = await api.from('tasks').update(taskData).eq('id', task.id);
       if (error) {
         toast.error("Failed to update task");
         console.error(error);
@@ -119,7 +119,7 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
 
   const handleDelete = async () => {
     if (!task) return;
-    const { error } = await supabase.from('tasks').delete().eq('id', task.id);
+    const { error } = await api.from('tasks').delete().eq('id', task.id);
     if (error) {
       toast.error("Failed to delete task");
     } else {

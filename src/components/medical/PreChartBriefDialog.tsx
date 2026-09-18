@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { Sparkles, RefreshCw, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
@@ -21,7 +21,7 @@ export function PreChartBriefDialog({ open, onOpenChange, appointmentId, patient
   const generate = async (force = false) => {
     setLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke("pre-chart-brief", {
+      const { data, error } = await api.functions.invoke("pre-chart-brief", {
         body: { appointmentId, force },
       });
       if (error) throw error;

@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Monitor, Search, CheckCircle, RotateCcw, Maximize, Minimize, UserCheck } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { format } from "date-fns";
@@ -58,7 +58,7 @@ export function CheckInKioskView() {
       const startOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate()).toISOString();
       const endOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1).toISOString();
       
-      const { data } = await supabase
+      const { data } = await api
         .from("appointments")
         .select("id, patient_name, patient_id, scheduled_at, appointment_type, check_in_status, duration_minutes")
         .eq("physician_id", user.id)
@@ -86,7 +86,7 @@ export function CheckInKioskView() {
   }, [searchQuery, appointments]);
 
   const handleCheckIn = async (appointmentId: string) => {
-    const { error } = await supabase
+    const { error } = await api
       .from("appointments")
       .update({ check_in_status: "checked-in" })
       .eq("id", appointmentId);

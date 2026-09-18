@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Textarea } from '@/components/ui/textarea';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useToast } from '@/hooks/use-toast';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { format } from 'date-fns';
 
@@ -62,7 +62,7 @@ export function PaymentPostingView() {
   const fetchClaims = async () => {
     if (!user) return;
 
-    const { data } = await supabase
+    const { data } = await api
       .from('claims')
       .select('id, patient_name, service_date, total_billed, status')
       .eq('physician_id', user.id)
@@ -83,7 +83,7 @@ export function PaymentPostingView() {
     if (!user) return;
     setLoading(true);
 
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('claim_payments')
       .select(`
         *,
@@ -145,7 +145,7 @@ export function PaymentPostingView() {
       notes: formData.notes || null,
     };
 
-    const { error } = await supabase
+    const { error } = await api
       .from('claim_payments')
       .insert(paymentData);
 
@@ -164,7 +164,7 @@ export function PaymentPostingView() {
 
       // The payment row is already written; this is the claim's running total.
       // Unchecked, a claim shows as unpaid after the money has been posted.
-      const { error } = await supabase
+      const { error } = await api
         .from('claims')
         .update({ 
           total_paid: newTotal,

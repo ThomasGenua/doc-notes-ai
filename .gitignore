@@ -10,10 +10,7 @@ lerna-debug.log*
 node_modules
 *.local
 
-# Local environment. .env was tracked, so every variable added to it was
-# committed by default — fine while it held only the public Supabase client
-# values, and a standing invitation the first time someone pasted a real key
-# into it. .env.example is tracked in its place; copy it to .env to run.
+# Local environment files may contain credentials. Keep only examples tracked.
 .env
 .env.*
 !.env.example

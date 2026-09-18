@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Prescription } from '@/types/medical';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import { generatePrescriptionPdf } from '@/utils/pdfGenerator';
@@ -50,7 +50,7 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
   const fetchPrescriptions = async () => {
     if (!user) return;
     
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('prescriptions')
       .select('*')
       .eq('physician_id', user.id)
@@ -90,7 +90,7 @@ export function PrescriptionsListView({ onNewPrescription }: PrescriptionsListVi
     const newRefillsRemaining = (rx.refillsRemaining || 0) - 1;
     const newStatus = newRefillsRemaining <= 0 ? 'needs-refill' : 'active';
 
-    await supabase.from('prescriptions').update({
+    await api.from('prescriptions').update({
       refills_remaining: newRefillsRemaining,
       last_refill_date: new Date().toISOString(),
       status: newStatus,

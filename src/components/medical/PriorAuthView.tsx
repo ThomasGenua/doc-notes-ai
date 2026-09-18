@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { FileText, Plus, Search, Clock, CheckCircle, XCircle, AlertCircle, Brain, Copy } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { format } from 'date-fns';
 import { useToast } from '@/hooks/use-toast';
 import { TableSkeleton } from "@/components/TableSkeleton";
@@ -56,7 +56,7 @@ export function PriorAuthView() {
     if (!user) return;
     setLoading(true);
 
-    const { data } = await supabase
+    const { data } = await api
       .from('prior_authorizations')
       .select('*')
       .eq('physician_id', user.id)
@@ -81,7 +81,7 @@ Clinical Justification: ${newAuth.justification}
 Generate a professional prior authorization letter that includes medical necessity justification.`;
 
     try {
-      const { data, error } = await supabase.functions.invoke('medical-chat', {
+      const { data, error } = await api.functions.invoke('medical-chat', {
         body: { 
           messages: [{ role: 'user', content: prompt }],
           systemPrompt: 'You are a medical professional writing prior authorization letters. Be concise, professional, and focus on medical necessity.'
@@ -117,7 +117,7 @@ Generate a professional prior authorization letter that includes medical necessi
       .filter(Boolean)
       .join('\n');
 
-    const { error } = await supabase.from('prior_authorizations').insert({
+    const { error } = await api.from('prior_authorizations').insert({
       physician_id: user.id,
       patient_id: null,
       patient_name: newAuth.patientName,
@@ -139,7 +139,7 @@ Generate a professional prior authorization letter that includes medical necessi
   const updateStatus = async (id: string, status: string) => {
     // `decision_at` does not exist; `response_at` is the column, and the one
     // this screen renders as "Response:".
-    const { error } = await supabase.from('prior_authorizations').update({
+    const { error } = await api.from('prior_authorizations').update({
       status,
       submitted_at: status === 'submitted' ? new Date().toISOString() : undefined,
       response_at: ['approved', 'denied'].includes(status) ? new Date().toISOString() : undefined,

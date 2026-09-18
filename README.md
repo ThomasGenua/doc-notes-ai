@@ -1,10 +1,10 @@
 # GPTDoc
 
-Ontario-first ambient documentation companion for independent clinicians.
-Scribing-focused, solo-clinician, clinical AI off by default. Not a
-replacement EMR and not operationally certified.
+Clinical documentation and practice workflow for doctors in Canada, the United Kingdom, and the United States.
+Designed for private practice, clinics, hospitals, and work on the move while
+the organization’s existing EMR remains the system of record.
 
-**This is not production software.** `main` is not currently pilot-ready.
+**This is not production software.** `main` still requires operational review.
 See [docs/release-candidate.md](docs/release-candidate.md) for the sequence
 that has to pass before real patients, and [Before anyone sees a patient with
 this](#before-anyone-sees-a-patient-with-this) for the operational list.
@@ -14,16 +14,15 @@ this](#before-anyone-sees-a-patient-with-this) for the operational list.
 ```
 src/                 Vite + React frontend
 server/              Express API — auth, data, storage, realtime, AI, cron
-supabase/migrations/ The schema. Replay count is the number of `*.sql` files in this directory (currently 95), applied by server/scripts/migrate.ts
+database/migrations/ The schema, applied by server/scripts/migrate.ts
 docs/                Pilot acceptance, audit trail, backup/restore, legal sign-off
 ```
 
-`supabase/migrations` keeps its name for a reason: it is the schema's source of
-truth and the runner replays it by path, so renaming the directory would make an
-already-migrated database re-run every file. There is no Supabase project — the name
-is history, not a dependency.
+`database/migrations` is the application schema source of truth. The migration
+runner retains the historical ledger key for these files so an already-migrated
+PostgreSQL database does not replay them after the directory rename.
 
-## Running it
+## Local setup
 
 Postgres 16, Node 22, and **npm** — not bun. Two stale bun lockfiles were
 removed because CI resolves with `npm ci`, so a tree installed by bun was a tree
@@ -37,13 +36,44 @@ createdb gptdoc
 cd server && cp .env.example .env    # set DATABASE_URL, DATABASE_ADMIN_URL, JWT_SIGNING_KEY
 npm ci && npm run migrate
 
-# API
-npm run dev                          # :8080
+# Optional conventional sample account, patients, appointments, and notes
+npm run seed:demo
+
+# API (from server/)
+npm run dev                          # http://localhost:8080
 
 # Frontend
 cd .. && cp .env.example .env        # set VITE_API_URL
-npm ci && npm run dev                # :5173
+npm ci && npm run dev                # http://localhost:5173
 ```
+
+The two processes use different ports: the Vite frontend is **5173** and the
+Express backend is **8080**. The browser calls the API through
+`VITE_API_URL=http://localhost:8080`. The API requires `DATABASE_URL` and a
+32-byte-or-longer `JWT_SIGNING_KEY`; copy [server/.env.example](server/.env.example)
+to `server/.env` and fill those values before starting it.
+
+## PM2 server deployment
+
+Build the frontend and backend, serve `dist/` through your normal web server,
+then run the API with the committed PM2 configuration:
+
+```bash
+npm ci
+npm run build
+cd server
+npm ci
+npm run migrate
+npm run build
+cd ..
+pm2 start ecosystem.config.cjs
+pm2 save
+pm2 startup
+```
+
+The PM2 process is named `gptdoc-api`, listens on port 8080, restarts on
+failure, and reads `server/.env`. A reverse proxy should send API traffic to
+`127.0.0.1:8080`; static frontend traffic should be served from `dist/`.
 
 `DATABASE_URL` must be a role that is **not** BYPASSRLS. Row-level security is
 the backstop under the application's own authorization, and a superuser
@@ -96,12 +126,9 @@ alerts silently unwritable, and it shipped past a green build.
   (`src/lib/jurisdiction.ts`): X12/ERA/CPT screens are hidden unless the
   practice is set to US. The privacy policy is written around PIPEDA and
   provincial health-information acts, not a HIPAA-only product.
-- **The deployment is code-complete, not operationally approved.**
-  `docker-compose.yml` plus `compose.production.yml` provide Postgres,
-  migrations, API, frontend and automatic TLS. CI builds the images.
-  `deploy/qualify-production.sh --run` must still pass on the real host, and
-  DNS, credentials and the sign-offs in `docs/pilot-acceptance.md` are external
-  prerequisites.
+- **The deployment is not operationally approved.** PM2 keeps the API process
+  alive, but TLS, reverse-proxy configuration, monitoring, backups, DNS,
+  credentials, and privacy sign-off remain server-operator responsibilities.
 - **Backups run in-process but still need an age key and an off-machine target.**
   Production refuses a plaintext dump. Generate a keypair off the host
   (`age-keygen`), set `BACKUP_AGE_RECIPIENT`, and point `BACKUP_S3_DEST` at a
@@ -123,5 +150,7 @@ alerts silently unwritable, and it shipped past a green build.
 - [docs/audit-trail.md](docs/audit-trail.md) — what is audited, and what is not
 - [docs/backup-and-restore.md](docs/backup-and-restore.md) — encryption, RPO/RTO, the restore drill
 - [docs/incident-response.md](docs/incident-response.md) — breach containment, evidence and recovery
-- [docs/migration-to-standalone-postgres.md](docs/migration-to-standalone-postgres.md) — how the Supabase dependency was removed
+- [docs/standalone-postgres.md](docs/standalone-postgres.md) — standalone PostgreSQL architecture
+- [docs/oscar-phase3.md](docs/oscar-phase3.md) — OSCAR connector setup and architecture
+- [docs/oscar-phase4-validation.md](docs/oscar-phase4-validation.md) — reliability audit, test evidence, and live qualification checklist
 - [SECURITY.md](SECURITY.md) — reporting a vulnerability

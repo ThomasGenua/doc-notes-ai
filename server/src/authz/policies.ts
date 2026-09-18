@@ -68,7 +68,7 @@ const ownsOrPracticeMemberOfConsent: Scope = or(
 
 /**
  * The authorization registry: one entry per table, ported from the RLS policies
- * in supabase/migrations. This file is the app-layer equivalent of those 351
+ * in database/migrations. This file is the app-layer equivalent of those 351
  * policies and should be reviewed with the same seriousness.
  *
  * Anything absent is denied — see `scopeFor`. Adding a table to the API without
@@ -213,7 +213,7 @@ const POLICIES: Record<string, TablePolicy> = {
   // reachable through the portal the way screenings are: returning a raw
   // genotype to a patient is a counselling decision, not a display one, and
   // nothing here supports that conversation. Mirrors the RLS policies in
-  // supabase/migrations/20260811130000_pgx-panels-table.sql.
+  // database/migrations/20260811130000_pgx-panels-table.sql.
   pgx_panels: {
     select: ownedByPhysician,
     insert: ownedByPhysician,
@@ -489,12 +489,6 @@ const POLICIES: Record<string, TablePolicy> = {
     update: ownedByPhysician,
     delete: ownedByPhysician,
   },
-  note_templates: {
-    select: ownedByPhysician,
-    insert: ownedByPhysician,
-    update: ownedByPhysician,
-    delete: ownedByPhysician,
-  },
   order_set_fires: {
     select: ownedByPhysician,
     insert: ownedByPhysician,
@@ -626,6 +620,15 @@ const POLICIES: Record<string, TablePolicy> = {
     insert: ownedByColumn('user_id'),
   },
   onboarding_progress: {
+    select: ownedByColumn('user_id'),
+    insert: ownedByColumn('user_id'),
+    update: ownedByColumn('user_id'),
+    delete: ownedByColumn('user_id'),
+  },
+  // Phase 2 stores only the clinician's non-secret OSCAR deployment URL and
+  // readiness state. Authorization credentials and synchronization are not
+  // implemented here.
+  oscar_integration_settings: {
     select: ownedByColumn('user_id'),
     insert: ownedByColumn('user_id'),
     update: ownedByColumn('user_id'),

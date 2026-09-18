@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -23,7 +23,7 @@ interface Props {
 }
 
 /**
- * Live presence indicator for a SOAP note. Uses Supabase Realtime presence
+ * Live presence indicator for a SOAP note. Uses api Realtime presence
  * to show which other clinicians have the same note open and warns if
  * another user is actively editing concurrently.
  */
@@ -33,7 +33,7 @@ export function NotePresenceIndicator({ noteId, isEditing = false }: Props) {
 
   useEffect(() => {
     if (!user || !noteId) return;
-    const channel = supabase.channel(`note:${noteId}`, {
+    const channel = api.channel(`note:${noteId}`, {
       config: { presence: { key: user.id } },
     });
 
@@ -62,7 +62,7 @@ export function NotePresenceIndicator({ noteId, isEditing = false }: Props) {
   // Update editing flag when it changes
   useEffect(() => {
     if (!user || !noteId) return;
-    const ch = supabase.getChannels().find((c) => c.topic === `realtime:note:${noteId}`);
+    const ch = api.getChannels().find((c) => c.topic === `realtime:note:${noteId}`);
     ch?.track({
       user_id: user.id,
       email: user.email,

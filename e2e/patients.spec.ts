@@ -68,7 +68,7 @@ test.describe('patients', () => {
 
     // Back to the dashboard the way a clinician would rather than by URL, so
     // the view remounts and the counts are genuinely re-read.
-    await page.getByRole('button', { name: 'Dashboard' }).first().click();
+    await page.getByRole('button', { name: 'Today' }).first().click();
     await expect(totalPatients(page)).toHaveText(String(before + 1), { timeout: 15_000 });
   });
 
@@ -79,7 +79,7 @@ test.describe('patients', () => {
     await createPatient(page, patient);
 
     await page.reload();
-    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('Hello, Dr.')).toBeVisible({ timeout: 20_000 });
     await page.getByText('Total Patients', { exact: true }).click();
 
     await expect(page.getByText(listName(patient)).first()).toBeVisible({ timeout: 15_000 });

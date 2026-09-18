@@ -5,8 +5,8 @@
  *   npm run check:schema
  *
  * This exists because of a specific bug. `pgx_panels.physician_id` referenced
- * `auth.users`, which under Supabase held the accounts and here is an empty
- * shim kept only so the Supabase-era migrations still parse. Every insert
+ * `auth.users`, which under previous hosted database platform held the accounts and here is an empty
+ * shim kept only so the previous hosted database platform-era migrations still parse. Every insert
  * carrying a physician violated the constraint, so no pharmacogenomic panel
  * could be saved at all — the table behind the DPYD/CYP2C19 prescribing alerts
  * had no way to hold the data those alerts read. It shipped, it typechecked,
@@ -19,6 +19,7 @@
  * told about two-thirds of the permissions the UI gates on.
  */
 import pg from 'pg';
+import { databaseTls } from '../src/databaseTls.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -28,7 +29,7 @@ if (!url) {
   process.exit(2);
 }
 
-const client = new pg.Client({ connectionString: url });
+const client = new pg.Client({ connectionString: url, ssl: databaseTls() });
 await client.connect();
 
 const failures: string[] = [];

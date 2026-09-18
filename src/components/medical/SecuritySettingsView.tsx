@@ -36,6 +36,7 @@ import {
   AudioLines
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
+import type { ViewType } from "@/types/medical";
 import { useLoginHistory } from "@/hooks/useLoginHistory";
 import { useTwoFactorAuth } from "@/hooks/useTwoFactorAuth";
 import {
@@ -44,14 +45,14 @@ import {
   AUDIO_RETENTION_BOUNDS,
 } from "@/hooks/useSecurityPreferences";
 import { useNavigate } from "react-router-dom";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { clearPhiBrowserStorage } from "@/lib/phiStorage";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { TwoFactorSetup } from "@/components/auth/TwoFactorSetup";
 import { DisableTwoFactorDialog } from "@/components/auth/DisableTwoFactorDialog";
 
-export function SecuritySettingsView() {
+export function SecuritySettingsView({ onNavigate }: { onNavigate?: (view: ViewType) => void }) {
   const { user, signOut } = useAuth();
   const { history: loginHistory, isLoading: isLoadingHistory, logEvent } = useLoginHistory();
   const { isEnabled: twoFactorEnabled, isLoading: is2FALoading, refetchStatus } = useTwoFactorAuth();
@@ -138,7 +139,7 @@ export function SecuritySettingsView() {
    * Revokes every refresh token the account holds, not just this tab's.
    *
    * The card below used to offer this as a button that raised a success toast
-   * and did nothing. Supabase exposes no way to *enumerate* a user's sessions —
+   * and did nothing. api exposes no way to *enumerate* a user's sessions —
    * which is why the device list it showed could never have been real — but it
    * can revoke them all at once, and that is the control that matters after a
    * lost laptop. It signs this device out too; the copy says so rather than
@@ -147,13 +148,13 @@ export function SecuritySettingsView() {
   const signOutEverywhere = async () => {
     setSigningOutAll(true);
     try {
-      const { error } = await supabase.auth.signOut({ scope: 'global' });
+      const { error } = await api.auth.signOut({ scope: 'global' });
       if (error) {
         toast.error(error.message);
         return;
       }
       await logEvent('logout');
-      // This path calls supabase.auth.signOut() directly rather than going
+      // This path calls api.auth.signOut() directly rather than going
       // through useAuth's signOut, so it has to clear the browser-local PHI
       // stores itself. Revoking every session and leaving the previous
       // clinician's search history on the machine would be a strange place to
@@ -193,7 +194,7 @@ export function SecuritySettingsView() {
       // password, so without this anyone who reaches an unlocked screen could
       // lock the clinician out of their own account. The form has always
       // collected the current password; it was simply never checked.
-      const { error: reauthError } = await supabase.auth.signInWithPassword({
+      const { error: reauthError } = await api.auth.signInWithPassword({
         email: user.email,
         password: currentPassword,
       });
@@ -205,7 +206,7 @@ export function SecuritySettingsView() {
         return;
       }
 
-      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      const { error } = await api.auth.updateUser({ password: newPassword });
       if (error) throw error;
 
       await logEvent('password_change');
@@ -222,14 +223,15 @@ export function SecuritySettingsView() {
 
   return (
     <div className="flex-1 p-4 md:p-6 space-y-6 overflow-auto">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div><h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
           <Shield className="w-6 h-6 text-primary" />
           Security Settings
         </h1>
         <p className="text-muted-foreground mt-1">
           Manage your account security and access controls
-        </p>
+        </p></div>
+        <div className="flex rounded-lg border border-border bg-muted/40 p-1" aria-label="Settings sections"><Button size="sm" variant="ghost" onClick={() => onNavigate?.("settings")}>Profile</Button><Button size="sm" variant="secondary">Security</Button></div>
       </div>
 
       {/* Security Status */}
@@ -711,14 +713,14 @@ export function SecuritySettingsView() {
                         
                         setIsDeleting(true);
                         try {
-                          const { data: { session } } = await supabase.auth.getSession();
+                          const { data: { session } } = await api.auth.getSession();
                           
                           if (!session) {
                             toast.error('Please sign in again to delete your account');
                             return;
                           }
 
-                          const response = await supabase.functions.invoke('delete-account', {
+                          const response = await api.functions.invoke('delete-account', {
                             headers: {
                               Authorization: `Bearer ${session.access_token}`,
                             },

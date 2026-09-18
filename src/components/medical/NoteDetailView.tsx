@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare, Users, AudioLines, Sparkles } from "lucide-react";
+import { ArrowLeft, Save, Trash2, User, FileText, Mic, MicOff, Printer, CheckSquare, FileDown, Loader2, Lightbulb, CheckCircle2, XCircle, RefreshCw, ClipboardList, GitCompare, Users, AudioLines, Sparkles } from "lucide-react";
 import { SoapDiffDialog } from "./SoapDiffDialog";
 import { NoteRefineDialog } from "./NoteRefineDialog";
 import { TranscriptTurns } from "./TranscriptTurns";
@@ -22,10 +22,10 @@ import {
   type StoredDraft,
 } from "@/lib/noteDraft";
 import { deleteDraft, fetchDraft, saveDraft } from "@/lib/noteDraftStore";
-import { NoteStatus, Patient, PatientNote, NoteTemplate, ViewType } from "@/types/medical";
+import { NoteStatus, Patient, PatientNote, ViewType } from "@/types/medical";
 import { MedReconciliationBanner } from "./MedReconciliationBanner";
 import { useToast } from "@/hooks/use-toast";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { transcribeAudio } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { emitPilotMetric, retainedRatio } from "@/lib/pilotMetrics";
@@ -41,15 +41,10 @@ import { AICodingSuggestionsWidget } from "./AICodingSuggestionsWidget";
 import { NoteGroundingPanel } from "./NoteGroundingPanel";
 import { CriticalFactsTray } from "./CriticalFactsTray";
 import { EmrHandoffCard } from "./EmrHandoffCard";
+import { OscarNoteSyncCard } from "./OscarNoteSyncCard";
 import { recordEmrExportAttempt } from "@/lib/emrHandoff";
 import { isEmrExportTemplate } from "@/utils/pdfGenerator";
 import { formatChartContext } from "@/lib/chartContext";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
   Dialog,
   DialogContent,
@@ -105,37 +100,7 @@ interface NoteCosignRow {
   signed_at: string;
 }
 
-
-const DEFAULT_TEMPLATES: Omit<NoteTemplate, 'id' | 'createdAt' | 'updatedAt'>[] = [
-  {
-    name: 'Annual Physical',
-    templateType: 'annual-physical',
-    subjective: 'Patient presents for annual wellness visit. No acute complaints.',
-    objective: 'Vitals: BP ___, HR ___, RR ___, Temp ___, SpO2 ___\nGeneral: Well-appearing, NAD\nHEENT: NCAT, PERRL, EOMI\nCardiac: RRR, no murmurs\nLungs: CTA bilaterally\nAbdomen: Soft, NT, ND',
-    assessment: '1. Annual wellness examination\n2. Health maintenance',
-    plan: '1. Routine labs ordered\n2. Age-appropriate screenings discussed\n3. Immunizations updated\n4. Follow up in 1 year',
-    isDefault: true,
-  },
-  {
-    name: 'Acute Visit',
-    templateType: 'acute-visit',
-    subjective: 'Chief Complaint: ___\nOnset: ___\nDuration: ___\nSeverity: ___/10\nAssociated symptoms: ___',
-    objective: 'Vitals: BP ___, HR ___, RR ___, Temp ___, SpO2 ___\nGeneral: ___\nPertinent exam: ___',
-    assessment: '1. ',
-    plan: '1. \n2. Follow up as needed',
-    isDefault: true,
-  },
-  {
-    name: 'Follow-up Visit',
-    templateType: 'follow-up',
-    subjective: 'Patient returns for follow-up of ___.\nSymptoms since last visit: ___\nMedication compliance: ___',
-    objective: 'Vitals: BP ___, HR ___, RR ___, Temp ___\nPertinent exam findings: ___',
-    assessment: '1. ___ - stable/improved/worsening',
-    plan: '1. Continue current medications\n2. Follow up in ___',
-    isDefault: true,
-  },
-];
-
+const EMPTY_SOAP_NOTE = "Subjective:\n\nObjective:\n\nAssessment:\n\nPlan:\n";
 export function NoteDetailView({
   note,
   onBack,
@@ -150,7 +115,6 @@ export function NoteDetailView({
   const { logAction } = useAuditLog();
   const { toast } = useToast();
   const { defaultTemplate } = usePdfTemplatePreferences();
-  const [templates, setTemplates] = useState<NoteTemplate[]>([]);
   const [showTaskDialog, setShowTaskDialog] = useState(false);
   const [showAVSDialog, setShowAVSDialog] = useState(false);
   const [showPdfFormatDialog, setShowPdfFormatDialog] = useState(false);
@@ -195,7 +159,7 @@ export function NoteDetailView({
   const [formData, setFormData] = useState({
     patientName: "",
     chiefComplaint: "",
-    notes: "",
+    notes: EMPTY_SOAP_NOTE,
     transcript: "",
     status: "draft" as NoteStatus,
     rejectionReason: "",
@@ -230,7 +194,7 @@ export function NoteDetailView({
   // Fetch patient data for treatment suggestions
   useEffect(() => {
     if (note?.patientId) {
-      supabase
+      api
         .from("patients")
         .select("allergies, current_medications, date_of_birth")
         .eq("id", note.patientId)
@@ -414,7 +378,7 @@ export function NoteDetailView({
       // itself is behind the clinical gate — an after-visit summary restates
       // what the clinician wrote and must keep working in a
       // documentation-only deployment.
-      const { data, error } = await supabase.functions.invoke('after-visit-summary', {
+      const { data, error } = await api.functions.invoke('after-visit-summary', {
         body: {
           patientId: note.patientId ?? null,
           patientName: formData.patientName,
@@ -469,53 +433,11 @@ export function NoteDetailView({
     }
   }, [transcript, clearTranscript]);
 
-  useEffect(() => {
-    if (user) {
-      fetchTemplates();
-    }
-  }, [user]);
-
-  const fetchTemplates = async () => {
-    if (!user) return;
-    const { data } = await supabase
-      .from('note_templates')
-      .select('*')
-      .eq('physician_id', user.id);
-    
-    if (data && data.length > 0) {
-      setTemplates(data.map(t => ({
-        id: t.id,
-        name: t.name,
-        templateType: t.template_type as NoteTemplate['templateType'],
-        subjective: t.subjective || undefined,
-        objective: t.objective || undefined,
-        assessment: t.assessment || undefined,
-        plan: t.plan || undefined,
-        isDefault: t.is_default,
-        createdAt: new Date(t.created_at),
-        updatedAt: new Date(t.updated_at),
-      })));
-    }
-  };
-
-  const applyTemplate = (template: Omit<NoteTemplate, 'id' | 'physicianId' | 'createdAt' | 'updatedAt'> | NoteTemplate) => {
-    if (isLocked) return;
-    const soapNote = `SUBJECTIVE:\n${template.subjective || ''}\n\nOBJECTIVE:\n${template.objective || ''}\n\nASSESSMENT:\n${template.assessment || ''}\n\nPLAN:\n${template.plan || ''}`;
-    setFormData(prev => ({
-      ...prev,
-      notes: soapNote,
-    }));
-    toast({
-      title: 'Template Applied',
-      description: `${template.name} template loaded.`,
-    });
-  };
-
   const loadRecordHistory = useCallback(async (noteId: string) => {
     const [addendaRes, revisionsRes, cosignRes] = await Promise.all([
-      supabase.from("note_addenda").select("id, body, reason, created_at").eq("note_id", noteId).order("created_at", { ascending: false }),
-      supabase.from("note_revisions").select("id, version, action, created_at").eq("note_id", noteId).order("created_at", { ascending: false }),
-      supabase.from("note_cosignatures").select("id, physician_id, attested_by, signed_at").eq("note_id", noteId).order("signed_at", { ascending: false }),
+      api.from("note_addenda").select("id, body, reason, created_at").eq("note_id", noteId).order("created_at", { ascending: false }),
+      api.from("note_revisions").select("id, version, action, created_at").eq("note_id", noteId).order("created_at", { ascending: false }),
+      api.from("note_cosignatures").select("id, physician_id, attested_by, signed_at").eq("note_id", noteId).order("signed_at", { ascending: false }),
     ]);
     setAddenda((addendaRes.data as NoteAddendumRow[]) || []);
     setRevisions((revisionsRes.data as NoteRevisionRow[]) || []);
@@ -546,7 +468,7 @@ export function NoteDetailView({
       setFormData({
         patientName: "",
         chiefComplaint: "",
-        notes: "",
+        notes: EMPTY_SOAP_NOTE,
         transcript: "",
         status: "draft",
         rejectionReason: "",
@@ -569,9 +491,9 @@ export function NoteDetailView({
     let cancelled = false;
     void (async () => {
       const [addendaRes, revisionsRes, cosignRes] = await Promise.all([
-        supabase.from("note_addenda").select("id, body, reason, created_at").eq("note_id", note.id).order("created_at", { ascending: false }),
-        supabase.from("note_revisions").select("id, version, action, created_at").eq("note_id", note.id).order("created_at", { ascending: false }),
-        supabase.from("note_cosignatures").select("id, physician_id, attested_by, signed_at").eq("note_id", note.id).order("signed_at", { ascending: false }),
+        api.from("note_addenda").select("id, body, reason, created_at").eq("note_id", note.id).order("created_at", { ascending: false }),
+        api.from("note_revisions").select("id, version, action, created_at").eq("note_id", note.id).order("created_at", { ascending: false }),
+        api.from("note_cosignatures").select("id, physician_id, attested_by, signed_at").eq("note_id", note.id).order("signed_at", { ascending: false }),
       ]);
       if (cancelled) return;
       setAddenda((addendaRes.data as NoteAddendumRow[]) || []);
@@ -590,7 +512,7 @@ export function NoteDetailView({
     if (!note?.audioPath) return;
 
     void (async () => {
-      const { data, error } = await supabase.storage
+      const { data, error } = await api.storage
         .from('patient-documents')
         .createSignedUrl(note.audioPath!, 3600);
       if (cancelled) return;
@@ -638,7 +560,7 @@ export function NoteDetailView({
     if (text.trim().length < 20) return [];
     setDiarizing(true);
     try {
-      const { data, error } = await supabase.functions.invoke('diarize-transcript', {
+      const { data, error } = await api.functions.invoke('diarize-transcript', {
         body: { transcript: text, patientId: notePatientId },
       });
       if (error) throw error;
@@ -676,7 +598,7 @@ export function NoteDetailView({
     if (isLocked || !note?.audioPath) return;
     setRetranscribing(true);
     try {
-      const { data: signed, error: signError } = await supabase.storage
+      const { data: signed, error: signError } = await api.storage
         .from('patient-documents')
         .createSignedUrl(note.audioPath, 300);
       if (signError || !signed?.signedUrl) throw new Error('Could not read the stored recording');
@@ -715,7 +637,7 @@ export function NoteDetailView({
     setRegenerating(true);
     const priorSoap = formData.notes;
     try {
-      const { data, error } = await supabase.functions.invoke('regenerate-soap-from-transcript', {
+      const { data, error } = await api.functions.invoke('regenerate-soap-from-transcript', {
         body: {
           // Speaker labels sharpen the note when they exist; the flat
           // transcript is the fallback.
@@ -723,18 +645,12 @@ export function NoteDetailView({
           patientName: formData.patientName,
           chiefComplaint: formData.chiefComplaint,
           patientId: notePatientId,
-          // Regenerate in the shape and language the note was written in.
-          // Without these a note built from a physiotherapy template comes back
-          // as SOAP in English, and the diff reads as though the whole note was
-          // rewritten when only the structure was thrown away.
-          sections: note?.sections?.map((section) => ({ heading: section.heading })),
-          noteLanguage: note?.noteLanguage ?? null,
           aiConsent: true,
         },
       });
       if (error) throw error;
       // The edge function returns `soap`, the standalone server returns
-      // `content`, and demo mode returns `soapNote` — all three are this note.
+      // `content`; all supported response shapes represent this note.
       const soap = extractSoapNote(data);
       if (!soap) throw new Error('No SOAP note returned');
       setPreviousSoap(priorSoap);
@@ -968,7 +884,7 @@ export function NoteDetailView({
       return;
     }
     setRecordBusy(true);
-    const { error } = await supabase.rpc("add_note_addendum", {
+    const { error } = await api.rpc("add_note_addendum", {
       p_note_id: note.id,
       p_body: addendumBody.trim(),
       p_reason: addendumReason.trim(),
@@ -990,7 +906,7 @@ export function NoteDetailView({
     const args: { p_note_id: string; p_cosigner_id?: string } = { p_note_id: note.id };
     const other = cosignerId.trim();
     if (other) args.p_cosigner_id = other;
-    const { error } = await supabase.rpc("cosign_note", args);
+    const { error } = await api.rpc("cosign_note", args);
     setRecordBusy(false);
     if (error) {
       toast({ title: "Could not co-sign", description: error.message, variant: "destructive" });
@@ -1035,35 +951,6 @@ export function NoteDetailView({
           </div>
         </div>
         <div className="flex items-center gap-2 flex-wrap justify-end">
-          {!isLocked && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline">
-                  <LayoutTemplate className="w-4 h-4 mr-2" />
-                  Templates
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
-                {DEFAULT_TEMPLATES.map((t, i) => (
-                  <DropdownMenuItem key={i} onClick={() => applyTemplate(t)}>
-                    {t.name}
-                  </DropdownMenuItem>
-                ))}
-                {templates.length > 0 && (
-                  <>
-                    <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground border-t">
-                      Custom Templates
-                    </div>
-                    {templates.map((t) => (
-                      <DropdownMenuItem key={t.id} onClick={() => applyTemplate(t)}>
-                        {t.name}
-                      </DropdownMenuItem>
-                    ))}
-                  </>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
           {!isNew && note && (
             <>
               <Button variant="outline" onClick={() => setShowTaskDialog(true)}>
@@ -1097,11 +984,14 @@ export function NoteDetailView({
       </div>
 
       {isLocked && note?.id && (
-        <EmrHandoffCard
-          noteId={note.id}
-          documentHash={note.contentHash}
-          refreshKey={handoffRefreshKey}
-        />
+        <>
+          <OscarNoteSyncCard noteId={note.id} />
+          <EmrHandoffCard
+            noteId={note.id}
+            documentHash={note.contentHash}
+            refreshKey={handoffRefreshKey}
+          />
+        </>
       )}
 
       {/* Note to Task Dialog */}
@@ -1153,7 +1043,7 @@ export function NoteDetailView({
             <dd className="font-medium">{user?.email ?? "Signed in clinician"}</dd>
 
             <dt className="text-muted-foreground">Note type</dt>
-            <dd className="font-medium">{note?.templateName || "Clinical note"}</dd>
+            <dd className="font-medium">SOAP note</dd>
           </dl>
 
           <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
@@ -1567,8 +1457,6 @@ export function NoteDetailView({
             onOpenChange={setShowRefineDialog}
             note={formData.notes}
             transcript={formData.transcript}
-            sections={note?.sections?.map((s) => ({ heading: s.heading }))}
-            noteLanguage={note?.noteLanguage ?? null}
             patientId={notePatientId}
             onApply={(revised) => {
               // Held in the form, not written. The clinician still has to save,
@@ -1772,9 +1660,8 @@ export function NoteDetailView({
               transcript={turns.length ? turnsToPrompt(turns) : formData.transcript}
               note={formData.notes}
               patientId={notePatientId}
-              /* The note's OWN sections, not a template's: a proposal has to
-                 target a heading that exists in this note, and a note written
-                 under a template that has since changed still has its own. */
+              /* Use the headings stored with the note so a proposal targets
+                 sections that actually exist in this clinical record. */
               headings={note?.sections?.map((s) => s.heading) ?? []}
               locked={isLocked}
               onApplyEdit={(next) => setFormData((prev) => ({ ...prev, notes: next }))}

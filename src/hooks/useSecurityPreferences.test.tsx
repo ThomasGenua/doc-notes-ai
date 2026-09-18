@@ -5,8 +5,8 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 const maybeSingle = vi.fn();
 const update = vi.fn();
 
-vi.mock('@/integrations/supabase/client', () => ({
-  supabase: {
+vi.mock('@/lib/api/client', () => ({
+  api: {
     from: () => ({
       select: () => ({ eq: () => ({ maybeSingle }) }),
       update: (row: unknown) => ({ eq: () => update(row) }),

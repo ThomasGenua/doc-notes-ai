@@ -24,7 +24,7 @@
  * of this setting, not a fork — so a practice that bills CMS changes one field.
  */
 
-export type JurisdictionCode = 'CA' | 'US';
+export type JurisdictionCode = 'CA' | 'GB' | 'US';
 
 /**
  * A capability that exists only where it means something.
@@ -48,13 +48,13 @@ export type JurisdictionModule =
 export interface Jurisdiction {
   code: JurisdictionCode;
   label: string;
-  currency: 'CAD' | 'USD';
+  currency: 'CAD' | 'GBP' | 'USD';
   /** What a diagnosis is coded in. Canada uses the WHO-derived ICD-10-CA. */
   diagnosisSystem: string;
   /** What a procedure or service is coded in. */
   procedureSystem: string;
   /** The name of the subdivision, because "state" is wrong in Canada. */
-  subdivisionLabel: 'Province or territory' | 'State';
+  subdivisionLabel: 'Province or territory' | 'Nation' | 'State';
   modules: readonly JurisdictionModule[];
 }
 
@@ -70,6 +70,17 @@ export const JURISDICTIONS: Record<JurisdictionCode, Jurisdiction> = {
     // fee code is the procedure code — there is no clearinghouse in between and
     // no commercial payer to check eligibility against.
     modules: ['provincial_fee_codes'],
+  },
+  GB: {
+    code: 'GB',
+    label: 'United Kingdom',
+    currency: 'GBP',
+    diagnosisSystem: 'ICD-10',
+    procedureSystem: 'SNOMED CT / OPCS-4',
+    subdivisionLabel: 'Nation',
+    // NHS reimbursement and tariff submission are not part of GPTDoc V1.
+    // Do not expose US or Canadian billing modules to a UK practice.
+    modules: [],
   },
   US: {
     code: 'US',

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 
 export interface LoginHistoryEntry {
@@ -21,7 +21,7 @@ export function useLoginHistory() {
     
     setIsLoading(true);
     try {
-      const { data, error } = await supabase
+      const { data, error } = await api
         .from('login_history')
         .select('*')
         .eq('user_id', user.id)
@@ -49,7 +49,7 @@ export function useLoginHistory() {
     if (!user) return;
 
     try {
-      const { error } = await supabase
+      const { error } = await api
         .from('login_history')
         .insert({
           user_id: user.id,

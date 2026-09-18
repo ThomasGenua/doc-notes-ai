@@ -4,9 +4,6 @@ import {
   FileText, 
   Users, 
   Pill, 
-  Plus, 
-  Stethoscope, 
-  LogOut,
   LayoutDashboard,
   Calendar,
   FlaskConical,
@@ -17,8 +14,6 @@ import {
   AlertTriangle,
   FileSignature,
   Settings,
-  Moon,
-  Sun,
   CheckSquare,
   FolderOpen,
   Syringe,
@@ -35,8 +30,6 @@ import {
   Bell,
   Shield,
   DollarSign,
-  Menu,
-  X,
   ChevronDown,
   ChevronRight,
   Star,
@@ -52,36 +45,27 @@ import {
   Sparkles,
   MapPin,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { ViewType } from "@/types/medical";
 import { cn } from "@/lib/utils";
-import { ThemeToggle } from "@/components/ThemeToggle";
-import { useAuth } from "@/hooks/useAuth";
-import { useDemoMode } from "@/hooks/useDemoMode";
-import { useTheme } from "next-themes";
 import { useRoleAccess, hasViewPermission } from "@/hooks/useRoleAccess";
 import { isViewEnabled } from "@/lib/viewReadiness";
-import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { CountrySelector } from "@/components/medical/CountrySelector";
 import { usePracticeJurisdiction } from "@/hooks/usePracticeJurisdiction";
 import { viewAvailable } from "@/lib/jurisdiction";
+import logoUrl from "@/assets/gptdoc-logo.png";
 
 interface SidebarProps {
   currentView: ViewType;
   onViewChange: (view: ViewType) => void;
-  onNewNote: () => void;
-  onNewChat: () => void;
+  mobileOpen: boolean;
+  onMobileOpenChange: (open: boolean) => void;
 }
 
-export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: SidebarProps) {
-  const { user, signOut } = useAuth();
-  const { isDemoMode } = useDemoMode();
-  const { theme, setTheme } = useTheme();
+export function Sidebar({ currentView, onViewChange, mobileOpen, onMobileOpenChange }: SidebarProps) {
   const { permissions, loading: rolesLoading } = useRoleAccess();
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const isToolsView = (view: ViewType) => toolsNavItems.some(item => item.id === view);
   const [toolsExpanded, setToolsExpanded] = useState(false);
 
   // Filter nav items by readiness first, then by user permissions.
@@ -100,12 +84,6 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     if (!isViewEnabled(viewId)) return false;
     return hasViewPermission(viewId, permissions);
   };
-
-  useEffect(() => {
-    if (isToolsView(currentView)) {
-      setToolsExpanded(true);
-    }
-  }, [currentView]);
 
   const { code: jurisdictionCode } = usePracticeJurisdiction();
 
@@ -178,7 +156,6 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     { id: "code-lookup" as ViewType, label: "ICD-10 / CPT", icon: FileCode },
     { id: "drug-interactions" as ViewType, label: "Drug Checker", icon: AlertTriangle },
     { id: "referral-letter" as ViewType, label: "Referral Letters", icon: FileSignature },
-    { id: "templates" as ViewType, label: "Note Templates", icon: FileText },
     { id: "waitlist" as ViewType, label: "Waitlist", icon: Calendar },
     { id: "check-in-kiosk" as ViewType, label: "Check-In Kiosk", icon: Monitor },
     { id: "provider-productivity" as ViewType, label: "Productivity", icon: BarChart3 },
@@ -236,7 +213,6 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
     // error and no way to tell that anything had gone wrong. No such view was
     // ever written; screenings and community resources below are the two that
     // exist.
-    { id: "security-settings" as ViewType, label: "Security", icon: Shield },
     { id: "audit-log" as ViewType, label: "Audit Log", icon: FileText },
     { id: "break-glass" as ViewType, label: "Break-Glass Log", icon: Shield },
   ];
@@ -250,6 +226,15 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
 
   const filteredMainNavItems = mainNavItems.filter(item => available(item.id));
   const filteredToolsNavItems = toolsNavItems.filter(item => available(item.id));
+  const accountNavItems = [
+    { id: "settings" as ViewType, label: "Settings", icon: Settings },
+    { id: "security-settings" as ViewType, label: "Security", icon: Shield },
+  ].filter(item => available(item.id));
+  const currentViewIsTool = toolsNavItems.some((item) => item.id === currentView);
+
+  useEffect(() => {
+    if (currentViewIsTool) setToolsExpanded(true);
+  }, [currentViewIsTool]);
 
   const isActiveView = (itemId: ViewType) => {
     if (currentView === itemId) return true;
@@ -266,39 +251,38 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
 
   const handleNavClick = (view: ViewType) => {
     onViewChange(view);
-    setMobileOpen(false);
+    onMobileOpenChange(false);
   };
 
   const SidebarContent = () => (
     <>
       {/* Logo */}
-      <div className="p-4 md:p-6 border-b border-border">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center shadow-glow">
-            <Stethoscope className="w-5 h-5 text-primary-foreground" />
-          </div>
+      <div className="border-b border-border px-5 py-5">
+        <button
+          type="button"
+          onClick={() => handleNavClick("dashboard")}
+          className="flex items-center gap-3 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          aria-label="Go to dashboard"
+        >
           <div>
-            <h1 className="font-semibold text-foreground">GPTDoc</h1>
-            <p className="text-xs text-muted-foreground">Clinical AI</p>
+            <img src={logoUrl} alt="GPTDoc" className="h-9 w-auto max-w-[150px] object-contain" />
+            <p className="mt-1 text-xs text-muted-foreground">Clinical workspace</p>
           </div>
-        </div>
-      </div>
-
-      {/* Quick Actions */}
-      <div className="p-3 md:p-4 space-y-2">
-        <Button variant="medical" className="w-full min-h-11 justify-start" onClick={() => { onNewChat(); setMobileOpen(false); }}>
-          <Plus className="w-4 h-4" />
-          New Consultation
-        </Button>
-        <Button variant="outline" className="w-full min-h-11 justify-start" onClick={() => { onNewNote(); setMobileOpen(false); }}>
-          <Plus className="w-4 h-4" />
-          New Note
-        </Button>
+        </button>
       </div>
 
       {/* Main Navigation */}
-      <ScrollArea className="flex-1 p-3 md:p-4">
-        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2 px-4">Main</p>
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="p-3 md:p-4">
+        <p className="mb-2 px-4 text-xs font-medium uppercase tracking-wider text-muted-foreground">Main</p>
+        {rolesLoading && (
+          <div className="space-y-2 px-4 py-2" aria-label="Loading navigation">
+            {[0, 1, 2, 3].map((item) => (
+              <div key={item} className="h-9 animate-pulse rounded-lg bg-muted" />
+            ))}
+          </div>
+        )}
+        {!rolesLoading && (
         <ul className="space-y-1 mb-4">
           {filteredMainNavItems.map((item) => (
             <li key={item.id}>
@@ -317,8 +301,9 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
             </li>
           ))}
         </ul>
+        )}
 
-        <Collapsible open={toolsExpanded} onOpenChange={setToolsExpanded}>
+        {!rolesLoading && filteredToolsNavItems.length > 0 && <Collapsible open={toolsExpanded} onOpenChange={setToolsExpanded}>
           <CollapsibleTrigger className="flex items-center justify-between w-full px-4 py-2 text-xs font-medium text-muted-foreground uppercase tracking-wider hover:text-foreground transition-colors">
             <span>Tools</span>
             {toolsExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
@@ -343,133 +328,57 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
               ))}
             </ul>
           </CollapsibleContent>
-        </Collapsible>
+        </Collapsible>}
+
+        {!rolesLoading && accountNavItems.length > 0 && (
+          <div className="mt-5 border-t border-border pt-4">
+            <p className="mb-2 px-4 text-xs font-medium uppercase tracking-wider text-muted-foreground">Account</p>
+            <ul className="space-y-1">
+              {accountNavItems.map((item) => (
+                <li key={item.id}>
+                  <button
+                    onClick={() => handleNavClick(item.id)}
+                    className={cn(
+                      "flex min-h-11 w-full items-center gap-3 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors",
+                      isActiveView(item.id)
+                        ? "bg-accent text-accent-foreground"
+                        : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+                    )}
+                  >
+                    <item.icon className="h-4 w-4 flex-shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div className="mt-5 border-t border-border pt-4">
+          <p className="mb-2 px-4 text-xs font-medium uppercase tracking-wider text-muted-foreground">Practice region</p>
+          <CountrySelector />
+        </div>
+        </div>
       </ScrollArea>
-
-      {/* User Footer */}
-      <div className="p-3 md:p-4 border-t border-border space-y-3">
-        {/* Theme Toggle & Settings */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <Button 
-            variant="ghost" 
-            size="icon" 
-            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-            aria-label="Toggle theme"
-            className="flex-shrink-0 touch-target"
-          >
-            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </Button>
-          <Button 
-            variant="ghost" 
-            size="sm"
-            onClick={() => handleNavClick('settings')}
-            className={cn(
-              "flex-1 min-h-11 justify-start gap-2",
-              currentView === 'settings' && "bg-accent"
-            )}
-          >
-            <Settings className="w-4 h-4" />
-            Settings
-          </Button>
-          {canAccessView('security-settings') && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => handleNavClick('security-settings')}
-              className={cn(
-                "flex-1 min-h-11 justify-start gap-2",
-                currentView === 'security-settings' && "bg-accent"
-              )}
-            >
-              <Shield className="w-4 h-4" />
-              Security
-            </Button>
-          )}
-        </div>
-
-        {/* Country Selector */}
-        <CountrySelector />
-
-        {/* User Info */}
-        <div className="flex items-center gap-3 px-2">
-          <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
-            <span className="text-sm font-medium text-primary">
-              {user?.email?.charAt(0).toUpperCase() || "D"}
-            </span>
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-foreground truncate">
-              {user?.user_metadata?.full_name || user?.email?.split("@")[0] || "Doctor"}
-            </p>
-            <p className="text-xs text-muted-foreground truncate">{user?.email}</p>
-          </div>
-          <ThemeToggle className="flex-shrink-0" />
-          {/* Icon-only, so it needs a name: without one a screen reader
-              announces "button" and there is nothing for a test to select. */}
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={signOut}
-            aria-label="Sign out"
-            className="flex-shrink-0 touch-target"
-          >
-            <LogOut className="w-4 h-4" />
-          </Button>
-        </div>
-      </div>
     </>
   );
 
   return (
     <>
-      {/* Mobile Header. In document flow, not fixed: a second fixed bar
-          stacked with the demo banner and the iOS safe area, and the main
-          pane's pt-14 never quite matched. */}
-      <div
-        className={cn(
-          "md:hidden shrink-0 bg-card border-b border-border px-3 pb-2 flex items-center justify-between",
-          isDemoMode ? "pt-2" : "pt-safe",
-        )}
-      >
-        <div className="flex items-center gap-2">
-          <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-            <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="Open menu" className="touch-target">
-                <Menu className="w-5 h-5" />
-              </Button>
-            </SheetTrigger>
-            <SheetContent side="left" className="w-[280px] p-0">
-              <SheetTitle className="sr-only">Clinic menu</SheetTitle>
-              <SheetDescription className="sr-only">
-                Dashboard, notes, patients, settings, and the rest of the clinic.
-              </SheetDescription>
-              <div className="flex flex-col h-full">
-                <SidebarContent />
-              </div>
-            </SheetContent>
-          </Sheet>
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center">
-              <Stethoscope className="w-4 h-4 text-primary-foreground" />
-            </div>
-            <span className="font-semibold text-foreground">GPTDoc</span>
+      <Sheet open={mobileOpen} onOpenChange={onMobileOpenChange}>
+        <SheetContent side="left" className="w-[280px] p-0">
+          <SheetTitle className="sr-only">Clinic menu</SheetTitle>
+          <SheetDescription className="sr-only">
+            Dashboard, notes, patients, settings, and the rest of the clinic.
+          </SheetDescription>
+          <div className="flex h-full flex-col">
+            <SidebarContent />
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button 
-            variant="ghost" 
-            size="icon"
-            aria-label="Toggle theme"
-            className="touch-target"
-            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-          >
-            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </Button>
-        </div>
-      </div>
+        </SheetContent>
+      </Sheet>
 
       {/* Desktop Sidebar */}
-      <aside className="hidden md:flex w-64 bg-card border-r border-border flex-col">
+      <aside className="hidden w-64 flex-col border-r border-border bg-card md:flex">
         <SidebarContent />
       </aside>
     </>

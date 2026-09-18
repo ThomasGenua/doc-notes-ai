@@ -33,6 +33,7 @@
  *                       week's active clinicians, the share active again
  */
 import pg from 'pg';
+import { databaseTls } from '../src/databaseTls.js';
 
 const url = process.env.DATABASE_ADMIN_URL;
 if (!url) {
@@ -43,7 +44,7 @@ import { PILOT_ACCEPTANCE } from '../../src/lib/pilotAcceptance.ts';
 
 const TZ = process.env.PILOT_TZ ?? 'America/Toronto';
 
-const client = new pg.Client({ connectionString: url });
+const client = new pg.Client({ connectionString: url, ssl: databaseTls() });
 await client.connect();
 
 interface WeekRow {

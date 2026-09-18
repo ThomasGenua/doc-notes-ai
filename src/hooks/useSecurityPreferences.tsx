@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from './useAuth';
 
 /**
@@ -45,7 +45,7 @@ export function useSecurityPreferences() {
     let cancelled = false;
 
     void (async () => {
-      const { data } = await supabase
+      const { data } = await api
         .from('profiles')
         .select('session_timeout_minutes, encounter_audio_retention_days')
         .eq('user_id', userId)
@@ -81,7 +81,7 @@ export function useSecurityPreferences() {
         row.encounter_audio_retention_days = patch.encounterAudioRetentionDays ?? null;
       }
 
-      const { error } = await supabase.from('profiles').update(row).eq('user_id', userId);
+      const { error } = await api.from('profiles').update(row).eq('user_id', userId);
       if (error) return { error };
 
       setPreferences((p) => ({ ...p, ...patch }));

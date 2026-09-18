@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Zap, Loader2 } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
 
@@ -72,7 +72,7 @@ export function OrderSetFireDialog({ open, onOpenChange, matches, patientId, pat
         appliedItems.push(item);
 
         if (item.type === 'lab') {
-          await supabase.from('lab_orders').insert({
+          await api.from('lab_orders').insert({
             physician_id: user.id,
             patient_id: patientId,
             patient_name: patientName,
@@ -83,7 +83,7 @@ export function OrderSetFireDialog({ open, onOpenChange, matches, patientId, pat
           });
           labCount++;
         } else if (item.type === 'medication') {
-          await supabase.from('prescriptions').insert({
+          await api.from('prescriptions').insert({
             physician_id: user.id,
             patient_id: patientId,
             patient_name: patientName,
@@ -95,7 +95,7 @@ export function OrderSetFireDialog({ open, onOpenChange, matches, patientId, pat
           });
           medCount++;
         } else if (item.type === 'task' || item.type === 'referral') {
-          await supabase.from('tasks').insert({
+          await api.from('tasks').insert({
             physician_id: user.id,
             patient_id: patientId,
             patient_name: patientName,
@@ -122,7 +122,7 @@ export function OrderSetFireDialog({ open, onOpenChange, matches, patientId, pat
       });
     }
 
-    if (fireRows.length) await supabase.from('order_set_fires').insert(fireRows);
+    if (fireRows.length) await api.from('order_set_fires').insert(fireRows);
 
     setSubmitting(false);
     const parts = [];
@@ -136,7 +136,7 @@ export function OrderSetFireDialog({ open, onOpenChange, matches, patientId, pat
   const dismissAll = async () => {
     if (!user) return;
     setSubmitting(true);
-    await supabase.from('order_set_fires').insert(
+    await api.from('order_set_fires').insert(
       matches.map(set => ({
         physician_id: user.id,
         patient_id: patientId,

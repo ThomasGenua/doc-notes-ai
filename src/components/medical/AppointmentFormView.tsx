@@ -10,7 +10,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ArrowLeft, Calendar as CalendarIcon, Clock, Save, Repeat, AlertTriangle } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { format, isSameDay } from "date-fns";
@@ -111,7 +111,7 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
     const dayEnd = new Date(selectedDate);
     dayEnd.setHours(23, 59, 59, 999);
 
-    const { data } = await supabase
+    const { data } = await api
       .from('appointments')
       .select('id, patient_name, scheduled_at, duration_minutes, appointment_type')
       .eq('physician_id', user.id)
@@ -187,7 +187,7 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
 
     try {
       if (isNew) {
-        const { data } = await supabase.from('appointments').insert(appointmentData).select().single();
+        const { data } = await api.from('appointments').insert(appointmentData).select().single();
         await logAction({
           action: 'create',
           tableName: 'appointments',
@@ -198,7 +198,7 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
         });
         toast.success('Appointment scheduled');
       } else if (appointment) {
-        await supabase.from('appointments').update(appointmentData).eq('id', appointment.id);
+        await api.from('appointments').update(appointmentData).eq('id', appointment.id);
         await logAction({
           action: 'update',
           tableName: 'appointments',

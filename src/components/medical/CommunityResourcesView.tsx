@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useToast } from "@/hooks/use-toast";
 import { Search, Plus, Loader2, MapPin, Phone, Globe, Mail, Home, Utensils, Bus, Zap, ShieldCheck, Briefcase, GraduationCap } from "lucide-react";
 
@@ -69,7 +69,7 @@ export function CommunityResourcesView() {
 
   const fetchData = async () => {
     setLoading(true);
-    const { data } = await supabase.from("community_resources").select("*").eq("is_active", true).order("name");
+    const { data } = await api.from("community_resources").select("*").eq("is_active", true).order("name");
     setResources(data || []);
     setLoading(false);
   };
@@ -80,7 +80,7 @@ export function CommunityResourcesView() {
       return;
     }
     setSaving(true);
-    const { error } = await supabase.from("community_resources").insert([form]);
+    const { error } = await api.from("community_resources").insert([form]);
     if (error) {
       toast({ title: "Error saving resource", description: error.message, variant: "destructive" });
     } else {

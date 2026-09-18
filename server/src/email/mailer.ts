@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { isProduction } from '../config.js';
 
 /**
- * GoTrue sent verification, reset and magic-link mail. This replaces it.
+ * Sends verification and password-reset mail for the application.
  *
  * Deliverability is a migration risk in its own right: a new sending domain
  * with no reputation lands password resets in spam, and clinicians read that as
@@ -77,12 +77,4 @@ ${APP_URL}/auth?mode=reset&token=${token}
 This link expires in 60 minutes and can be used once. If you did not request a reset, you can ignore this message — your password has not changed.`,
   }),
 
-  magicLink: (token: string): Omit<Mail, 'to'> => ({
-    subject: 'Your GPTDoc sign-in link',
-    text: `Sign in with this link:
-
-${APP_URL}/auth?mode=magic&token=${token}
-
-It expires in 15 minutes and can be used once.`,
-  }),
 };

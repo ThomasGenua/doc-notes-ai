@@ -58,12 +58,12 @@ export async function signIn(page: Page, who: Who): Promise<void> {
   await page.goto('/auth');
   await page.locator('#email').fill(PHYSICIANS[who].email);
   await page.locator('#password').fill(E2E_PASSWORD);
-  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
   // Waiting for the greeting rather than for a URL: the route can change before
   // the session is usable, and a test that proceeds at that point races the
   // first authenticated query.
-  await expect(page.getByText(`Welcome back, Dr. ${PHYSICIANS[who].fullName}`)).toBeVisible({
+  await expect(page.getByText(`Hello, Dr. ${PHYSICIANS[who].fullName}`)).toBeVisible({
     timeout: 20_000,
   });
 }
@@ -128,7 +128,7 @@ export const test = base.extend<
  */
 export async function openApp(page: Page): Promise<void> {
   await page.goto('/app');
-  await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Hello, Dr.')).toBeVisible({ timeout: 20_000 });
 }
 
 export { expect };

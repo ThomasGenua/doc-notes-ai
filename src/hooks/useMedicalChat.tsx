@@ -27,8 +27,8 @@ async function streamChat({
   onError: (error: string) => void;
 }) {
   try {
-    // Goes to the Express server rather than Supabase. This was the last chat
-    // path still addressing `${VITE_SUPABASE_URL}/functions/v1/medical-chat`
+    // Goes to the Express server through the shared API client. This was the
+    // last chat path that constructed a platform-specific function URL
     // directly, because `functions.invoke` buffers and this response is an
     // event stream — so the shim that moved everything else could not carry it.
     // streamAi is that missing piece: same base URL, same bearer token, same

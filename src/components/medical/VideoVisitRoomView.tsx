@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Video, Copy, ExternalLink, ShieldCheck, NotebookPen, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { recordTelehealthDisclosure } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format } from "date-fns";
@@ -97,7 +97,7 @@ export function VideoVisitRoomView() {
   useEffect(() => {
     (async () => {
       if (!user) return;
-      const { data } = await supabase
+      const { data } = await api
         .from("appointments")
         .select("id, patient_id, patient_name, scheduled_at")
         .eq("physician_id", user.id)
@@ -171,7 +171,7 @@ export function VideoVisitRoomView() {
         );
       }
 
-      const { error } = await supabase.from("consent_forms").insert({
+      const { error } = await api.from("consent_forms").insert({
         patient_id: selected.patient_id,
         form_type: "telehealth",
         form_version: "1",
@@ -207,7 +207,7 @@ export function VideoVisitRoomView() {
 
   async function saveNote() {
     if (!user || !selected || !notes.trim()) return;
-    const { error } = await supabase.from("patient_notes").insert({
+    const { error } = await api.from("patient_notes").insert({
       physician_id: user.id,
       patient_name: selected.patient_name,
       chief_complaint: "Telehealth visit",

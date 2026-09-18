@@ -102,7 +102,7 @@ export function ClientObservabilityView() {
             <Zap className="w-4 h-4" /> Retry / backoff
           </CardTitle>
           <CardDescription>
-            Wrap transient Supabase / fetch calls in <code>retry()</code> from <code>@/lib/retry</code>.
+            Wrap transient api / fetch calls in <code>retry()</code> from <code>@/lib/retry</code>.
             Exponential backoff with jitter; default 3 retries.
           </CardDescription>
         </CardHeader>

@@ -1,764 +1,153 @@
-import { useState, useEffect } from 'react';
-import { Helmet } from "react-helmet-async";
-import { Navigate, Link, useSearchParams, useNavigate } from 'react-router-dom';
-import { useAuth, Country } from '@/hooks/useAuth';
-import { useDemoMode } from '@/hooks/useDemoMode';
-import { DemoExplainer } from '@/components/DemoExplainer';
+import { Children, cloneElement, isValidElement, useEffect, useId, useState, type ReactElement, type ReactNode } from 'react';
+import { Helmet } from 'react-helmet-async';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, CheckCircle2, Loader2, LockKeyhole } from 'lucide-react';
+import { useAuth, type CountryCode } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { useToast } from '@/hooks/use-toast';
-import { Stethoscope, Loader2, ArrowLeft, Play, Check } from 'lucide-react';
-import { supabase, usingApiServer } from '@/integrations/supabase/client';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
+import { useToast } from '@/hooks/use-toast';
 import { TermsCheckbox } from '@/components/auth/TermsCheckbox';
 import { RememberMeCheckbox } from '@/components/auth/RememberMeCheckbox';
 import { EmailVerificationPending } from '@/components/auth/EmailVerificationPending';
 import { PasswordStrengthIndicator } from '@/components/auth/PasswordStrengthIndicator';
-import { MagicLinkButton } from '@/components/auth/MagicLinkButton';
-import { TwoFactorVerify } from '@/components/auth/TwoFactorVerify';
 import { validatePassword, PASSWORD_MIN_LENGTH } from '@/lib/passwordPolicy';
 import { publicSiteUrl } from '@/lib/publicSite';
+import logoUrl from '@/assets/gptdoc-logo.png';
 
-type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset-sent' | 'update-password' | 'password-updated' | 'verify-email' | 'verify-2fa';
-
-// The standalone server (server/src/email/mailer.ts) links back here with
-// ?mode=verify|reset|magic&token=..., a one-time token that must be POSTed to
-// a specific endpoint to be consumed. That's a deliberate difference from
-// GoTrue, which resolved these links itself and redirected back with a
-// session already embedded in the URL fragment for supabase-js to pick up
-// automatically — no application code ever had to touch a raw token. Under
-// the API server there is no such redirect step, so these three fetches are
-// what "click the link in the email" actually does now.
+type Mode = 'signin' | 'signup' | 'forgot' | 'reset-sent' | 'update-password' | 'password-updated' | 'verify-email';
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
+type Jurisdiction = { code: string; name: string; authority?: string };
+const COUNTRIES: Array<{ code: CountryCode; name: string; regionLabel: string }> = [
+  { code: 'CA', name: 'Canada', regionLabel: 'Province or territory' },
+  { code: 'GB', name: 'United Kingdom', regionLabel: 'Nation' },
+  { code: 'US', name: 'United States', regionLabel: 'State or territory' },
+];
+const CANADIAN_JURISDICTIONS: Jurisdiction[] = [
+  { code: 'AB', name: 'Alberta', authority: 'College of Physicians & Surgeons of Alberta' },
+  { code: 'BC', name: 'British Columbia', authority: 'College of Physicians and Surgeons of BC' },
+  { code: 'MB', name: 'Manitoba', authority: 'College of Physicians & Surgeons of Manitoba' },
+  { code: 'NB', name: 'New Brunswick', authority: 'College of Physicians and Surgeons of New Brunswick' },
+  { code: 'NL', name: 'Newfoundland and Labrador', authority: 'College of Physicians and Surgeons of Newfoundland and Labrador' },
+  { code: 'NS', name: 'Nova Scotia', authority: 'College of Physicians and Surgeons of Nova Scotia' },
+  { code: 'NT', name: 'Northwest Territories', authority: 'College and Association of Nurses of the Northwest Territories and Nunavut' },
+  { code: 'NU', name: 'Nunavut', authority: 'Government of Nunavut professional licensing' },
+  { code: 'ON', name: 'Ontario', authority: 'College of Physicians and Surgeons of Ontario' },
+  { code: 'PE', name: 'Prince Edward Island', authority: 'College of Physicians and Surgeons of PEI' },
+  { code: 'QC', name: 'Quebec', authority: 'Collège des médecins du Québec' },
+  { code: 'SK', name: 'Saskatchewan', authority: 'College of Physicians and Surgeons of Saskatchewan' },
+  { code: 'YT', name: 'Yukon', authority: 'Yukon Medical Council' },
+];
+const UK_JURISDICTIONS: Jurisdiction[] = ['England', 'Scotland', 'Wales', 'Northern Ireland'].map(name => ({ code: name, name, authority: 'General Medical Council' }));
+const US_JURISDICTIONS: Jurisdiction[] = [
+  ['AL','Alabama'],['AK','Alaska'],['AZ','Arizona'],['AR','Arkansas'],['CA','California'],['CO','Colorado'],['CT','Connecticut'],['DE','Delaware'],['DC','District of Columbia'],['FL','Florida'],['GA','Georgia'],['HI','Hawaii'],['ID','Idaho'],['IL','Illinois'],['IN','Indiana'],['IA','Iowa'],['KS','Kansas'],['KY','Kentucky'],['LA','Louisiana'],['ME','Maine'],['MD','Maryland'],['MA','Massachusetts'],['MI','Michigan'],['MN','Minnesota'],['MS','Mississippi'],['MO','Missouri'],['MT','Montana'],['NE','Nebraska'],['NV','Nevada'],['NH','New Hampshire'],['NJ','New Jersey'],['NM','New Mexico'],['NY','New York'],['NC','North Carolina'],['ND','North Dakota'],['OH','Ohio'],['OK','Oklahoma'],['OR','Oregon'],['PA','Pennsylvania'],['PR','Puerto Rico'],['RI','Rhode Island'],['SC','South Carolina'],['SD','South Dakota'],['TN','Tennessee'],['TX','Texas'],['UT','Utah'],['VT','Vermont'],['VA','Virginia'],['WA','Washington'],['WV','West Virginia'],['WI','Wisconsin'],['WY','Wyoming'],
+].map(([code, name]) => ({ code, name }));
+
+const JURISDICTIONS: Record<CountryCode, Jurisdiction[]> = {
+  CA: CANADIAN_JURISDICTIONS,
+  GB: UK_JURISDICTIONS,
+  US: US_JURISDICTIONS,
+};
 
 export default function Auth() {
-  const { user, loading, signIn, signUp, session } = useAuth();
-  const { enterDemoMode } = useDemoMode();
-  const navigate = useNavigate();
+  const { user, loading, signIn, signUp } = useAuth();
   const { toast } = useToast();
-  const [searchParams] = useSearchParams();
-  const initialMode = searchParams.get('mode') === 'signup' ? 'signup' : 'signin';
-  const [mode, setMode] = useState<AuthMode>(initialMode);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [pending2FAVerification, setPending2FAVerification] = useState(false);
-  // Stashed from ?mode=reset&token=... so the update-password form below can
-  // submit it alongside the new password — password-reset/confirm needs both
-  // at once, unlike GoTrue's flow where the token was already exchanged for a
-  // session before this form ever rendered.
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [params] = useSearchParams();
+  const [mode, setMode] = useState<Mode>(params.get('mode') === 'signup' ? 'signup' : 'signin');
+  const [busy, setBusy] = useState(false);
   const [resetToken, setResetToken] = useState<string | null>(null);
-  const [formData, setFormData] = useState({
-    email: '',
-    password: '',
-    confirmPassword: '',
-    fullName: '',
-    country: 'US' as Country,
-    acceptedTerms: false,
-    rememberMe: false,
-  });
+  const [form, setForm] = useState({ email: '', password: '', confirmPassword: '', fullName: '', country: 'CA' as CountryCode, region: 'ON', licensingAuthority: CANADIAN_JURISDICTIONS[8].authority ?? '', licenseNumber: '', specialty: '', terms: false, remember: false });
 
-  const handleTryDemo = () => {
-    enterDemoMode();
-    navigate('/app');
-  };
-
-  // Sync mode with URL param changes and detect password recovery
   useEffect(() => {
-    const modeParam = searchParams.get('mode');
-    if (modeParam === 'signup') {
-      setMode('signup');
-    }
-
-    // Listen for password recovery event
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'PASSWORD_RECOVERY') {
-        setMode('update-password');
-      }
-    });
-
-    // Braces matter: unsubscribe() returns a boolean and an effect cleanup must
-    // return void, so the call's value is discarded rather than returned.
-    return () => {
-      subscription.unsubscribe();
-    };
-  }, [searchParams]);
-
-  // The API server has no redirect-back-with-session step, so a click on the
-  // verify/reset/magic-link email needs to be turned into a request here.
-  // GoTrue's own hosted verify endpoint made this unnecessary on the Supabase
-  // path — it resolved the token itself and redirected back with a session
-  // already in the URL fragment, which is what the effect above still relies
-  // on for that path. This is intentionally separate rather than folded into
-  // it, since only one of the two paths ever applies for a given deployment.
-  useEffect(() => {
-    if (!usingApiServer) return;
-    const modeParam = searchParams.get('mode');
-    const token = searchParams.get('token');
-    if (!token) return;
-
-    if (modeParam === 'verify') {
-      fetch(`${API_URL}/auth/verify-email`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token }),
-      })
-        .then(async (res) => {
-          if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'Verification failed');
-          toast({ title: 'Email Verified', description: 'You can now sign in.' });
-          setMode('signin');
-        })
-        .catch((err) => {
-          toast({ title: 'Verification Failed', description: err.message, variant: 'destructive' });
-          setMode('signin');
-        });
-    } else if (modeParam === 'reset') {
-      // Just stash it — handleUpdatePassword sends it together with the new
-      // password once the user submits the form below.
-      setResetToken(token);
-      setMode('update-password');
-    } else if (modeParam === 'magic') {
-      fetch(`${API_URL}/auth/magic-link/consume`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ token }),
-      })
-        .then(async (res) => {
-          const body = await res.json().catch(() => null);
-          if (!res.ok) throw new Error(body?.error ?? 'Sign-in link is invalid or has expired');
-          // Hands the already-issued access token to the client adapter so it
-          // hydrates the in-memory session and fires SIGNED_IN, exactly as a
-          // normal login does — the token exchange already happened above.
-          await supabase.auth.setSession({ access_token: body.accessToken, refresh_token: '' });
-          navigate('/app');
-        })
-        .catch((err) => {
-          toast({ title: 'Sign-In Failed', description: err.message, variant: 'destructive' });
-          setMode('signin');
-        });
-    }
-    // Only ever act on the token once per link click.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const handleUpdatePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    
-    if (formData.password !== formData.confirmPassword) {
-      toast({
-        title: 'Passwords do not match',
-        description: 'Please make sure your passwords match.',
-        variant: 'destructive',
-      });
-      return;
-    }
-
-    const passwordError = validatePassword(formData.password);
-    if (passwordError) {
-      toast({
-        title: 'Password too weak',
-        description: passwordError,
-        variant: 'destructive',
-      });
-      return;
-    }
-
-    setIsSubmitting(true);
     try {
-      // supabase.auth.updateUser() needs an existing session — the one GoTrue
-      // would have already established by the time this form renders. The API
-      // server never establishes one for this flow (verifyEmail/resetPassword
-      // return no session — see server/src/auth/routes.ts), so the reset token
-      // stashed from the URL is sent directly instead, alongside the new
-      // password, to the one endpoint that actually consumes it.
-      if (usingApiServer && resetToken) {
-        const res = await fetch(`${API_URL}/auth/password-reset/confirm`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token: resetToken, password: formData.password }),
-        });
-        const body = await res.json().catch(() => null);
-        if (!res.ok) {
-          toast({
-            title: 'Error',
-            description: body?.error ?? 'This link is invalid or has expired.',
-            variant: 'destructive',
-          });
-        } else {
-          setMode('password-updated');
-          toast({
-            title: 'Password Updated',
-            description: 'Your password has been successfully updated.',
-          });
-        }
-        return;
+      const notice = sessionStorage.getItem('gptdoc_auth_notice');
+      if (notice) {
+        sessionStorage.removeItem('gptdoc_auth_notice');
+        toast({ title: 'Account access paused', description: notice, variant: 'destructive' });
       }
-
-      const { error } = await supabase.auth.updateUser({ password: formData.password });
-
-      if (error) {
-        toast({
-          title: 'Error',
-          description: error.message,
-          variant: 'destructive',
-        });
-      } else {
-        setMode('password-updated');
-        toast({
-          title: 'Password Updated',
-          description: 'Your password has been successfully updated.',
-        });
-      }
-    } finally {
-      setIsSubmitting(false);
+    } catch {
+      // Storage may be unavailable; authentication itself still works.
     }
-  };
-
-  // Check if user needs 2FA verification
-  const check2FARequired = async () => {
-    if (!session) return false;
-    
-    try {
-      const { data, error } = await supabase.functions.invoke('two-factor-auth', {
-        body: { action: 'status' },
-      });
-      
-      if (error) {
-        console.error('Error checking 2FA status:', error);
-        return false;
-      }
-      
-      return data?.enabled || false;
-    } catch (err) {
-      console.error('Error checking 2FA:', err);
-      return false;
+    const requested = params.get('mode'); const token = params.get('token');
+    if (requested === 'signup') setMode('signup');
+    if (requested === 'reset' && token) { setResetToken(token); setMode('update-password'); }
+    if (requested === 'verify' && token) {
+      void fetch(`${API_URL}/auth/verify-email`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) })
+        .then(async res => { if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'Verification failed'); toast({ title: 'Email verified', description: 'You can now sign in.' }); setMode('signin'); })
+        .catch(error => toast({ title: 'Verification failed', description: error.message, variant: 'destructive' }));
     }
-  };
+  }, [params, toast]);
 
-  // Handle 2FA verification after login
-  const handle2FAVerify = async (code: string): Promise<{ success: boolean; error?: string }> => {
-    try {
-      const { data, error } = await supabase.functions.invoke('two-factor-auth', {
-        body: { action: 'verify', code },
-      });
+  if (loading) return <div className="flex min-h-dvh items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
+  if (user) return <Navigate to="/app" replace />;
+  if (mode === 'verify-email') return <EmailVerificationPending email={form.email} onBack={() => setMode('signin')} />;
 
-      if (error) {
-        return { success: false, error: error.message };
-      }
-
-      if (data?.success) {
-        setPending2FAVerification(false);
-        navigate('/app');
-        return { success: true };
-      }
-
-      return { success: false, error: data?.error || 'Invalid code' };
-    } catch (err) {
-      return { success: false, error: err.message || 'Verification failed' };
-    }
-  };
-
-  if (loading) {
-    return (
-      <div className="min-h-dvh flex items-center justify-center bg-background">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-      </div>
-    );
-  }
-
-  // If user is logged in but needs 2FA verification
-  if (user && pending2FAVerification) {
-    return (
-      <TwoFactorVerify
-        onVerify={handle2FAVerify}
-        onBack={() => {
-          supabase.auth.signOut();
-          setPending2FAVerification(false);
-        }}
-        isProcessing={isSubmitting}
-      />
-    );
-  }
-
-  if (user && !pending2FAVerification) {
-    return <Navigate to="/app" replace />;
-  }
-
-  const handleForgotPassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.email.trim()) {
-      toast({
-        title: 'Email Required',
-        description: 'Please enter your email address.',
-        variant: 'destructive',
-      });
-      return;
-    }
-    
-    setIsSubmitting(true);
-    try {
-      const { error } = await supabase.auth.resetPasswordForEmail(formData.email, {
-        redirectTo: `${window.location.origin}/auth`,
-      });
-      
-      if (error) {
-        toast({
-          title: 'Error',
-          description: error.message,
-          variant: 'destructive',
-        });
-      } else {
-        setMode('reset-sent');
-        toast({
-          title: 'Email Sent',
-          description: 'Check your inbox for the password reset link.',
-        });
-      }
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsSubmitting(true);
-
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault(); setBusy(true);
     try {
       if (mode === 'signup') {
-        if (!formData.fullName.trim()) {
-          toast({
-            title: 'Name Required',
-            description: 'Please enter your full name.',
-            variant: 'destructive',
-          });
-          setIsSubmitting(false);
-          return;
-        }
-        
-        if (!formData.acceptedTerms) {
-          toast({
-            title: 'Terms Required',
-            description: 'Please accept the Terms of Service and Privacy Policy.',
-            variant: 'destructive',
-          });
-          setIsSubmitting(false);
-          return;
-        }
-
-        const passwordError = validatePassword(formData.password);
-        if (passwordError) {
-          toast({
-            title: 'Password too weak',
-            description: passwordError,
-            variant: 'destructive',
-          });
-          setIsSubmitting(false);
-          return;
-        }
-
-        const { error } = await signUp(formData.email, formData.password, formData.fullName, formData.country);
-        if (error) {
-          toast({
-            title: 'Sign Up Failed',
-            description: error.message,
-            variant: 'destructive',
-          });
-        } else {
-          // Show email verification pending screen
-          setMode('verify-email');
-          toast({
-            title: 'Account Created',
-            description: 'Please check your email to verify your account.',
-          });
-        }
+        if (!form.fullName.trim() || !form.licenseNumber.trim() || !form.specialty.trim()) throw new Error('Complete all professional information fields.');
+        if (!form.terms) throw new Error('Accept the Terms of Service and Privacy Policy to continue.');
+        if (form.password !== form.confirmPassword) throw new Error('Passwords do not match.');
+        const passwordError = validatePassword(form.password); if (passwordError) throw new Error(passwordError);
+        const { error } = await signUp(form.email, form.password, { fullName: form.fullName, country: form.country, region: form.region, licensingAuthority: form.licensingAuthority, licenseNumber: form.licenseNumber, specialty: form.specialty });
+        if (error) throw error;
+        setMode('verify-email');
+        toast({ title: 'Account created', description: 'Verify your email to begin your five-day verification period.' });
       } else {
-        const { error } = await signIn(formData.email, formData.password);
-        if (error) {
-          // Check if error is due to unverified email
-          if (error.message.includes('Email not confirmed')) {
-            setMode('verify-email');
-            toast({
-              title: 'Email Not Verified',
-              description: 'Please verify your email before signing in.',
-              variant: 'destructive',
-            });
-          } else {
-            toast({
-              title: 'Sign In Failed',
-              description: error.message,
-              variant: 'destructive',
-            });
-          }
-        } else {
-          // Check if user has 2FA enabled
-          const needs2FA = await check2FARequired();
-          if (needs2FA) {
-            setPending2FAVerification(true);
-          }
-          // Navigation will happen automatically via the user check
-        }
+        const { error } = await signIn(form.email, form.password); if (error) throw error;
+        const requested = (location.state as { returnTo?: unknown } | null)?.returnTo;
+        const returnTo = typeof requested === 'string' && requested.startsWith('/') && !requested.startsWith('//')
+          ? requested
+          : '/app';
+        navigate(returnTo, { replace: true });
       }
-    } finally {
-      setIsSubmitting(false);
-    }
+    } catch (error) { toast({ title: mode === 'signup' ? 'Sign up failed' : 'Sign in failed', description: error instanceof Error ? error.message : 'Please try again.', variant: 'destructive' }); }
+    finally { setBusy(false); }
   };
 
-  // Email verification pending screen
-  if (mode === 'verify-email') {
-    return (
-      <EmailVerificationPending
-        email={formData.email}
-        onBack={() => setMode('signin')}
-      />
-    );
-  }
+  const sendReset = async (event: React.FormEvent) => {
+    event.preventDefault(); setBusy(true);
+    try { await fetch(`${API_URL}/auth/password-reset`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: form.email }) }); setMode('reset-sent'); }
+    finally { setBusy(false); }
+  };
 
-  // Password updated confirmation
-  if (mode === 'password-updated') {
-    return (
-      <div className="min-h-dvh flex items-center justify-center bg-background p-4">
-        <div className="w-full max-w-md space-y-8 animate-fade-in text-center">
-          <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
-            <Check className="w-8 h-8 text-primary-foreground" />
-          </div>
-          <h1 className="text-2xl font-bold text-foreground">GPTDoc — Password Updated</h1>
-          <p className="text-muted-foreground">
-            Your password has been successfully changed. You can now sign in with your new password.
-          </p>
-          <Button variant="medical" onClick={() => setMode('signin')} className="mt-4">
-            Continue to Sign In
-          </Button>
-        </div>
-      </div>
-    );
-  }
+  const updatePassword = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!resetToken || form.password !== form.confirmPassword) return toast({ title: 'Passwords do not match', variant: 'destructive' });
+    const problem = validatePassword(form.password); if (problem) return toast({ title: problem, variant: 'destructive' });
+    setBusy(true);
+    try { const res = await fetch(`${API_URL}/auth/password-reset/confirm`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: resetToken, password: form.password }) }); if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'Reset failed'); setMode('password-updated'); }
+    catch (error) { toast({ title: 'Password reset failed', description: error instanceof Error ? error.message : 'Please try again.', variant: 'destructive' }); }
+    finally { setBusy(false); }
+  };
 
-  // Update password form (after clicking email link)
-  if (mode === 'update-password') {
-    return (
-      <div className="min-h-dvh flex items-center justify-center bg-background p-4">
-        <div className="w-full max-w-md space-y-8 animate-fade-in">
-          <div className="text-center">
-            <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
-              <Stethoscope className="w-8 h-8 text-primary-foreground" />
-            </div>
-            <h1 className="text-2xl font-bold text-foreground">GPTDoc — Set New Password</h1>
-            <p className="text-muted-foreground mt-2">
-              Enter your new password below
-            </p>
-          </div>
+  const simpleMessage = mode === 'reset-sent' || mode === 'password-updated';
+  return <><Helmet><title>{mode === 'signup' ? 'Create doctor account' : 'Sign in'} — GPTDoc</title><meta name="description" content="Create or access your verified doctor account in Canada, the United Kingdom, or the United States." /><link rel="canonical" href={publicSiteUrl('/auth')} /></Helmet><main className="min-h-dvh bg-muted/20 px-4 py-10"><div className={`mx-auto ${mode === 'signup' ? 'max-w-2xl' : 'max-w-md'}`}><Link to="/" className="mb-8 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" />Back home</Link><div className="mb-7 text-center"><img src={logoUrl} alt="GPTDoc" className="mx-auto h-14 w-auto max-w-[220px] object-contain" /><h1 className="mt-5 text-2xl font-bold">{mode === 'signup' ? 'Create your doctor account' : mode === 'forgot' ? 'Reset your password' : simpleMessage ? 'Check your email' : mode === 'update-password' ? 'Choose a new password' : 'Sign in to GPTDoc'}</h1>{mode === 'signup' && <p className="mt-2 text-sm text-muted-foreground">For licensed doctors practising in Canada, the UK, and the US.</p>}</div>
+    {simpleMessage ? <div className="rounded-2xl border border-border bg-card p-7 text-center"><CheckCircle2 className="mx-auto h-10 w-10 text-primary" /><p className="mt-4 text-muted-foreground">{mode === 'reset-sent' ? 'If that account exists, a password reset link is on its way.' : 'Your password has been updated.'}</p><Button className="mt-6" onClick={() => setMode('signin')}>Continue to sign in</Button></div> :
+    mode === 'forgot' ? <form onSubmit={sendReset} className="space-y-4 rounded-2xl border border-border bg-card p-6"><Field label="Email"><Input type="email" value={form.email} onChange={e => setForm({...form,email:e.target.value})} required /></Field><Button className="w-full" disabled={busy}>Send reset link</Button><button type="button" onClick={() => setMode('signin')} className="w-full text-sm text-primary">Back to sign in</button></form> :
+    mode === 'update-password' ? <form onSubmit={updatePassword} className="space-y-4 rounded-2xl border border-border bg-card p-6"><Field label="New password"><Input type="password" value={form.password} onChange={e => setForm({...form,password:e.target.value})} minLength={PASSWORD_MIN_LENGTH} required /><PasswordStrengthIndicator password={form.password} /></Field><Field label="Confirm password"><Input type="password" value={form.confirmPassword} onChange={e => setForm({...form,confirmPassword:e.target.value})} required /></Field><Button className="w-full" disabled={busy}>Update password</Button></form> :
+    <form onSubmit={submit} className="space-y-4 rounded-2xl border border-border bg-card p-6">{mode === 'signup' && <div className="grid gap-4 sm:grid-cols-2"><Field label="Full legal name"><Input value={form.fullName} onChange={e => setForm({...form,fullName:e.target.value})} placeholder="Dr. Maya Singh" required /></Field><Field label="Specialty"><Input value={form.specialty} onChange={e => setForm({...form,specialty:e.target.value})} placeholder="Family medicine" required /></Field><Field label="Country"><Select value={form.country} onValueChange={(country: CountryCode) => { const first=JURISDICTIONS[country][0]; setForm({...form,country,region:first.code,licensingAuthority:first.authority ?? ''}); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{COUNTRIES.map(country=><SelectItem key={country.code} value={country.code}>{country.name}</SelectItem>)}</SelectContent></Select></Field><Field label={COUNTRIES.find(country => country.code === form.country)?.regionLabel ?? 'Region'}><Select value={form.region} onValueChange={region => { const jurisdiction=JURISDICTIONS[form.country].find(item=>item.code===region); setForm({...form,region,licensingAuthority:jurisdiction?.authority ?? ''}); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{JURISDICTIONS[form.country].map(item=><SelectItem key={item.code} value={item.code}>{item.name}</SelectItem>)}</SelectContent></Select></Field><div className="sm:col-span-2"><Field label="Licensing authority / regulator"><Input value={form.licensingAuthority} onChange={e => setForm({...form,licensingAuthority:e.target.value})} placeholder={form.country === 'GB' ? 'General Medical Council' : 'Enter your medical licensing authority'} required /></Field></div><div className="sm:col-span-2"><Field label="Medical licence or registration number"><Input value={form.licenseNumber} onChange={e => setForm({...form,licenseNumber:e.target.value})} autoComplete="off" required /></Field></div></div>}
+      <Field label="Email"><Input type="email" value={form.email} onChange={e => setForm({...form,email:e.target.value})} placeholder="doctor@clinic.ca" required /></Field><Field label="Password"><Input type="password" value={form.password} onChange={e => setForm({...form,password:e.target.value})} minLength={PASSWORD_MIN_LENGTH} required />{mode === 'signup' && <PasswordStrengthIndicator password={form.password} />}</Field>{mode === 'signup' && <Field label="Confirm password"><Input type="password" value={form.confirmPassword} onChange={e => setForm({...form,confirmPassword:e.target.value})} required /></Field>}{mode === 'signup' ? <><TermsCheckbox checked={form.terms} onCheckedChange={terms => setForm({...form,terms})} /><div className="flex gap-3 rounded-xl bg-primary/10 p-4 text-xs leading-5 text-muted-foreground"><LockKeyhole className="h-5 w-5 shrink-0 text-primary" /><p>Your professional information is confidential and used only to verify eligibility and protect access. You may use GPTDoc for five days while verification is pending; access pauses afterward until approved.</p></div></> : <div className="flex items-center justify-between"><RememberMeCheckbox checked={form.remember} onCheckedChange={remember => setForm({...form,remember})} /><button type="button" onClick={() => setMode('forgot')} className="text-xs text-primary">Forgot password?</button></div>}<Button className="w-full" disabled={busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : mode === 'signup' ? 'Create account' : 'Sign in'}</Button></form>}
+    {!simpleMessage && mode !== 'forgot' && mode !== 'update-password' && <p className="mt-5 text-center text-sm text-muted-foreground">{mode === 'signup' ? 'Already have an account?' : 'New to GPTDoc?'} <button type="button" className="font-medium text-primary" onClick={() => setMode(mode === 'signup' ? 'signin' : 'signup')}>{mode === 'signup' ? 'Sign in' : 'Create an account'}</button></p>}</div></main></>;
+}
 
-          <form onSubmit={handleUpdatePassword} className="bg-card border border-border rounded-xl p-6 shadow-card space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="new-password">New Password</Label>
-              <Input
-                id="new-password"
-                type="password"
-                value={formData.password}
-                onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                placeholder="••••••••"
-                required
-                minLength={PASSWORD_MIN_LENGTH}
-              />
-              <PasswordStrengthIndicator password={formData.password} />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="confirm-password">Confirm New Password</Label>
-              <Input
-                id="confirm-password"
-                type="password"
-                value={formData.confirmPassword}
-                onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
-                placeholder="••••••••"
-                required
-                minLength={PASSWORD_MIN_LENGTH}
-              />
-            </div>
-
-            <Button type="submit" variant="medical" className="w-full min-h-11" disabled={isSubmitting}>
-              {isSubmitting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                'Update Password'
-              )}
-            </Button>
-          </form>
-        </div>
-      </div>
-    );
-  }
-
-  // Reset sent confirmation
-  if (mode === 'reset-sent') {
-    return (
-      <div className="min-h-dvh flex items-center justify-center bg-background p-4">
-        <div className="w-full max-w-md space-y-8 animate-fade-in text-center">
-          <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
-            <Stethoscope className="w-8 h-8 text-primary-foreground" />
-          </div>
-          <h1 className="text-2xl font-bold text-foreground">GPTDoc — Check Your Email</h1>
-          <p className="text-muted-foreground">
-            We've sent a password reset link to <strong>{formData.email}</strong>
-          </p>
-          <Button variant="outline" onClick={() => setMode('signin')} className="mt-4">
-            <ArrowLeft className="w-4 h-4 mr-2" />
-            Back to Sign In
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
-  // Forgot password form
-  if (mode === 'forgot') {
-    return (
-      <div className="min-h-dvh flex items-center justify-center bg-background p-4">
-        <div className="w-full max-w-md space-y-8 animate-fade-in">
-          <div className="text-center">
-            <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
-              <Stethoscope className="w-8 h-8 text-primary-foreground" />
-            </div>
-            <h1 className="text-2xl font-bold text-foreground">GPTDoc — Reset Password</h1>
-            <p className="text-muted-foreground mt-2">
-              Enter your email to receive a reset link
-            </p>
-          </div>
-
-          <form onSubmit={handleForgotPassword} className="bg-card border border-border rounded-xl p-6 shadow-card space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
-              <Input
-                id="email"
-                type="email"
-                value={formData.email}
-                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                placeholder="doctor@hospital.com"
-                required
-              />
-            </div>
-
-            <Button type="submit" variant="medical" className="w-full min-h-11" disabled={isSubmitting}>
-              {isSubmitting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                'Send Reset Link'
-              )}
-            </Button>
-          </form>
-
-          <p className="text-center text-sm text-muted-foreground">
-            <button
-              type="button"
-              onClick={() => setMode('signin')}
-              className="text-primary hover:underline font-medium flex items-center justify-center gap-1 mx-auto"
-            >
-              <ArrowLeft className="w-3 h-3" />
-              Back to Sign In
-            </button>
-          </p>
-        </div>
-      </div>
-    );
-  }
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  const generatedId = useId();
+  const [control, ...supportingContent] = Children.toArray(children);
+  const labelledControl = isValidElement<{ id?: string }>(control)
+    ? cloneElement(control as ReactElement<{ id?: string }>, { id: control.props.id ?? generatedId })
+    : control;
+  const controlId = isValidElement<{ id?: string }>(labelledControl) ? labelledControl.props.id : generatedId;
 
   return (
-    <>
-      <Helmet>
-        <title>{mode === 'signup' ? 'Create account' : 'Sign in'} — GPTDoc</title>
-        <meta name="description" content="Sign in or create your GPTDoc physician account. Try demo mode without credentials." />
-        <link rel="canonical" href={publicSiteUrl('/auth')} />
-        <meta property="og:title" content="Sign in — GPTDoc" />
-        <meta property="og:url" content={publicSiteUrl('/auth')} />
-      </Helmet>
-      <div className="min-h-dvh flex items-center justify-center bg-background p-4 pt-safe pb-safe">
-      <div className="w-full max-w-md space-y-6 animate-fade-in">
-        {/* Back to Home */}
-        <Link to="/" className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors">
-          <ArrowLeft className="w-4 h-4" />
-          Back to Home
-        </Link>
-
-        {/* Logo */}
-        <div className="text-center">
-          <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
-            <Stethoscope className="w-8 h-8 text-primary-foreground" />
-          </div>
-          <h1 className="text-2xl font-bold text-foreground">GPTDoc — Physician Login</h1>
-          <p className="text-muted-foreground mt-2">
-            {mode === 'signup' ? 'Create your physician account' : 'Sign in to your account'}
-          </p>
-        </div>
-
-        {/* Social Sign In */}
-        <div className="space-y-3">
-          <GoogleSignInButton />
-          
-          <div className="relative">
-            <div className="absolute inset-0 flex items-center">
-              <span className="w-full border-t border-border" />
-            </div>
-            <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-background px-2 text-muted-foreground">
-                Or continue with email
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="bg-card border border-border rounded-xl p-6 shadow-card space-y-4">
-          {mode === 'signup' && (
-            <>
-              <div className="space-y-2">
-                <Label htmlFor="fullName">Full Name</Label>
-                <Input
-                  id="fullName"
-                  type="text"
-                  value={formData.fullName}
-                  onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                  placeholder="Dr. John Smith"
-                  required={mode === 'signup'}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="country">Country / Region</Label>
-                <Select
-                  value={formData.country}
-                  onValueChange={(value: Country) => setFormData({ ...formData, country: value })}
-                >
-                  <SelectTrigger id="country" className="w-full">
-                    <SelectValue placeholder="Select your country" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="US">
-                      <div className="flex items-center gap-2">
-                        <span className="text-lg">🇺🇸</span>
-                        <span>United States</span>
-                      </div>
-                    </SelectItem>
-                    <SelectItem value="CA">
-                      <div className="flex items-center gap-2">
-                        <span className="text-lg">🇨🇦</span>
-                        <span>Canada</span>
-                      </div>
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-muted-foreground">
-                  This determines units, drug databases, and billing codes
-                </p>
-              </div>
-            </>
-          )}
-
-          <div className="space-y-2">
-            <Label htmlFor="email">Email</Label>
-            <Input
-              id="email"
-              type="email"
-              value={formData.email}
-              onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-              placeholder="doctor@hospital.com"
-              required
-            />
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="password">Password</Label>
-              {mode === 'signin' && (
-                <button
-                  type="button"
-                  onClick={() => setMode('forgot')}
-                  className="text-xs text-primary hover:underline"
-                >
-                  Forgot password?
-                </button>
-              )}
-            </div>
-            <Input
-              id="password"
-              type="password"
-              value={formData.password}
-              onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-              placeholder="••••••••"
-              required
-              // Only enforce the new minimum on signup — existing accounts
-              // may have shorter passwords and must still be able to sign in.
-              minLength={mode === 'signup' ? PASSWORD_MIN_LENGTH : undefined}
-            />
-            {mode === 'signup' && (
-              <PasswordStrengthIndicator password={formData.password} />
-            )}
-          </div>
-
-          {/* Remember Me for Sign In */}
-          {mode === 'signin' && (
-            <RememberMeCheckbox
-              checked={formData.rememberMe}
-              onCheckedChange={(checked) => setFormData({ ...formData, rememberMe: checked })}
-            />
-          )}
-
-          {/* Terms for Sign Up */}
-          {mode === 'signup' && (
-            <TermsCheckbox
-              checked={formData.acceptedTerms}
-              onCheckedChange={(checked) => setFormData({ ...formData, acceptedTerms: checked })}
-            />
-          )}
-
-          <Button type="submit" variant="medical" className="w-full min-h-11" disabled={isSubmitting}>
-            {isSubmitting ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : mode === 'signup' ? (
-              'Create Account'
-            ) : (
-              'Sign In'
-            )}
-          </Button>
-        </form>
-
-        {/* Toggle */}
-        <p className="text-center text-sm text-muted-foreground">
-          {mode === 'signup' ? 'Already have an account?' : "Don't have an account?"}{' '}
-          <button
-            type="button"
-            onClick={() => setMode(mode === 'signup' ? 'signin' : 'signup')}
-            className="text-primary hover:underline font-medium"
-          >
-            {mode === 'signup' ? 'Sign In' : 'Sign Up'}
-          </button>
-        </p>
-
-        {/* Demo Mode Option */}
-        <div className="pt-4 border-t border-border space-y-3">
-          {mode === 'signin' && (
-            <MagicLinkButton email={formData.email} />
-          )}
-          
-          <p className="text-center text-sm text-muted-foreground">
-            Want to explore without an account?
-          </p>
-          <DemoExplainer compact />
-          <p className="text-[11px] text-muted-foreground text-center">
-            Demo data is fictional and never saved. Exit any time from the banner at the top of the app.
-          </p>
-          <Button 
-            variant="outline" 
-            className="w-full" 
-            onClick={handleTryDemo}
-          >
-            <Play className="w-4 h-4 mr-2" />
-            Try Live Demo
-          </Button>
-
-        </div>
-      </div>
+    <div className="space-y-2">
+      <Label htmlFor={controlId}>{label}</Label>
+      {labelledControl}
+      {supportingContent}
     </div>
-    </>
   );
 }

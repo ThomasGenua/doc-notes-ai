@@ -4,7 +4,7 @@ import { readFileSync, globSync } from 'node:fs';
 /**
  * Writes that report success without checking whether they succeeded.
  *
- * The pattern is `await supabase.from(X).update(…)` with no error check,
+ * The pattern is `await api.from(X).update(…)` with no error check,
  * followed by `toast.success(…)`. The write fails, the clinician is told it
  * worked, and the chart says something different from what they believe.
  *
@@ -23,10 +23,6 @@ import { readFileSync, globSync } from 'node:fs';
  *   * MedicationReconciliationView wrote the reconciled medication list
  *     unchecked, so a failure left the old medications on the chart.
  *   * LabFormView, LabResultsView, ReferralTrackingView.
- *   * TemplateManagementView saved, deleted and re-defaulted templates without
- *     checking any of the four. A failed save reported "Template created" and
- *     the clinician found the template — and the AI sections they had just
- *     built — missing on their next visit, with nothing saying why.
  *
  * The allowlist below is now EMPTY: every write in the tree checks its error.
  * It is kept rather than deleted because the two tests it feeds are what hold
@@ -62,7 +58,7 @@ const KNOWN_UNCHECKED: Readonly<Record<string, number>> = {
   // that never moved.
 };
 
-const WRITE = /await supabase\s*\n?\s*\.from\([^)]*\)\s*\n?\s*\.(update|insert|delete|upsert)\(/g;
+const WRITE = /await api\s*\n?\s*\.from\([^)]*\)\s*\n?\s*\.(update|insert|delete|upsert)\(/g;
 
 function uncheckedWrites(source: string): number {
   let count = 0;

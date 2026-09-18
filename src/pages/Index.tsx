@@ -7,24 +7,23 @@ import { isViewEnabled } from "@/lib/viewReadiness";
 import { hasViewPermission, useRoleAccess } from "@/hooks/useRoleAccess";
 import { ViewNotPermitted } from "@/components/medical/ViewNotPermitted";
 import { PermissionsUnavailable } from "@/components/medical/PermissionsUnavailable";
-import { ViewNotInPilot } from "@/components/medical/ViewNotInPilot";
+import { ViewUnavailable } from "@/components/medical/ViewUnavailable";
 import { toDbStatus, fromDbStatus } from "@/lib/noteStatus";
 import { ageInYears } from "@/lib/appointmentStatus";
 import { useAuth } from "@/hooks/useAuth";
-import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { useMedicalChat } from "@/hooks/useMedicalChat";
 import { useSessionTimeout } from "@/hooks/useSessionTimeout";
 import { useSecurityPreferences } from "@/hooks/useSecurityPreferences";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
-import { supabase } from "@/integrations/supabase/client";
+import { api, type OscarAppointmentSummary, type OscarPatientSummary } from "@/lib/api/client";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, AlertTriangle, LogIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { DemoBanner } from "@/components/DemoBanner";
 
 // Lazy-load layout components to break circular dependency chains
-const Sidebar = lazy(() => import("@/components/medical/Sidebar").then(m => ({ default: m.Sidebar })));
+const Sidebar = lazy(() => import("@/components/medical/V1Sidebar").then(m => ({ default: m.V1Sidebar })));
+const AppHeader = lazy(() => import("@/components/medical/AppHeader").then(m => ({ default: m.AppHeader })));
 const MobileClinicNav = lazy(() => import("@/components/medical/MobileClinicNav").then(m => ({ default: m.MobileClinicNav })));
 const GlobalSearch = lazy(() => import("@/components/medical/GlobalSearch").then(m => ({ default: m.GlobalSearch })));
 const KeyboardShortcutsDialog = lazy(() => import("@/components/medical/KeyboardShortcutsDialog").then(m => ({ default: m.KeyboardShortcutsDialog })));
@@ -32,13 +31,14 @@ const SessionTimeoutWarning = lazy(() => import("@/components/medical/SessionTim
 const TwoFactorNudge = lazy(() => import("@/components/auth/TwoFactorNudge").then(m => ({ default: m.TwoFactorNudge })));
 
 // Lazy-load all view components to avoid circular dependency issues
-const DashboardView = lazy(() => import("@/components/medical/DashboardView").then(m => ({ default: m.DashboardView })));
+const DashboardView = lazy(() => import("@/components/medical/V1TodayView").then(m => ({ default: m.V1TodayView })));
 const ChatView = lazy(() => import("@/components/medical/ChatView").then(m => ({ default: m.ChatView })));
 const NotesListView = lazy(() => import("@/components/medical/NotesListView").then(m => ({ default: m.NotesListView })));
 const DayCloseoutView = lazy(() => import("@/components/medical/DayCloseoutView").then(m => ({ default: m.DayCloseoutView })));
 const NoteDetailView = lazy(() => import("@/components/medical/NoteDetailView").then(m => ({ default: m.NoteDetailView })));
-const PatientsListView = lazy(() => import("@/components/medical/PatientsListView").then(m => ({ default: m.PatientsListView })));
+const PatientsListView = lazy(() => import("@/components/medical/V1PatientsView").then(m => ({ default: m.V1PatientsView })));
 const PatientDetailView = lazy(() => import("@/components/medical/PatientDetailView").then(m => ({ default: m.PatientDetailView })));
+const V1PatientDetailView = lazy(() => import("@/components/medical/V1PatientDetailView").then(m => ({ default: m.V1PatientDetailView })));
 const PrescriptionsListView = lazy(() => import("@/components/medical/PrescriptionsListView").then(m => ({ default: m.PrescriptionsListView })));
 const PrescriptionFormView = lazy(() => import("@/components/medical/PrescriptionFormView").then(m => ({ default: m.PrescriptionFormView })));
 const AppointmentsListView = lazy(() => import("@/components/medical/AppointmentsListView").then(m => ({ default: m.AppointmentsListView })));
@@ -61,7 +61,6 @@ const AnalyticsView = lazy(() => import("@/components/medical/AnalyticsView").th
 const AuditLogView = lazy(() => import("@/components/medical/AuditLogView").then(m => ({ default: m.AuditLogView })));
 const BreakGlassAccessView = lazy(() => import("@/components/medical/BreakGlassAccessView").then(m => ({ default: m.BreakGlassAccessView })));
 const DenialWorkqueueView = lazy(() => import("@/components/medical/DenialWorkqueueView").then(m => ({ default: m.DenialWorkqueueView })));
-const TemplateManagementView = lazy(() => import("@/components/medical/TemplateManagementView").then(m => ({ default: m.TemplateManagementView })));
 const WaitlistView = lazy(() => import("@/components/medical/WaitlistView").then(m => ({ default: m.WaitlistView })));
 const PortalMessagesView = lazy(() => import("@/components/medical/PortalMessagesView"));
 const PracticeManagementView = lazy(() => import("@/components/medical/PracticeManagementView"));
@@ -73,7 +72,7 @@ const DailyScheduleView = lazy(() => import("@/components/medical/DailyScheduleV
 const MessageTemplatesView = lazy(() => import("@/components/medical/MessageTemplatesView").then(m => ({ default: m.MessageTemplatesView })));
 const SuperbillView = lazy(() => import("@/components/medical/SuperbillView").then(m => ({ default: m.SuperbillView })));
 const RiskStratificationView = lazy(() => import("@/components/medical/RiskStratificationView").then(m => ({ default: m.RiskStratificationView })));
-const VoiceNotesView = lazy(() => import("@/components/medical/VoiceNotesView").then(m => ({ default: m.VoiceNotesView })));
+const VoiceNotesView = lazy(() => import("@/components/medical/V1ConsultationsView").then(m => ({ default: m.V1ConsultationsView })));
 const QualityMeasuresView = lazy(() => import("@/components/medical/QualityMeasuresView").then(m => ({ default: m.QualityMeasuresView })));
 const PatientEducationView = lazy(() => import("@/components/medical/PatientEducationView").then(m => ({ default: m.PatientEducationView })));
 const PriorAuthView = lazy(() => import("@/components/medical/PriorAuthView").then(m => ({ default: m.PriorAuthView })));
@@ -85,6 +84,7 @@ const LabOrdersView = lazy(() => import("@/components/medical/LabOrdersView").th
 const ReportsView = lazy(() => import("@/components/medical/ReportsView").then(m => ({ default: m.ReportsView })));
 const ClaimsTrackingView = lazy(() => import("@/components/medical/ClaimsTrackingView").then(m => ({ default: m.ClaimsTrackingView })));
 const SecuritySettingsView = lazy(() => import("@/components/medical/SecuritySettingsView").then(m => ({ default: m.SecuritySettingsView })));
+const SubscriptionView = lazy(() => import("@/components/medical/SubscriptionView").then(m => ({ default: m.SubscriptionView })));
 const DataExportView = lazy(() => import("@/components/medical/DataExportView").then(m => ({ default: m.DataExportView })));
 const OnboardingWizard = lazy(() => import("@/components/medical/OnboardingWizard").then(m => ({ default: m.OnboardingWizard })));
 const ProviderMessaging = lazy(() => import("@/components/medical/ProviderMessaging").then(m => ({ default: m.ProviderMessaging })));
@@ -176,8 +176,16 @@ function turnsOrUndefined(raw: unknown): TranscriptTurn[] | undefined {
 
 export default function Index() {
   const { user, loading: authLoading } = useAuth();
-  const { isDemoMode, exitDemoMode } = useDemoMode();
-  const { permissions, loading: rolesLoading, error: rolesError, retry: retryRoles } = useRoleAccess();
+  const {
+    permissions,
+    jurisdictionCode,
+    platformRole,
+    verificationStatus,
+    verificationDeadline,
+    loading: rolesLoading,
+    error: rolesError,
+    retry: retryRoles,
+  } = useRoleAccess();
   const { logAction } = useAuditLog();
   const { toast } = useToast();
   const { messages, isLoading, error, sendMessage, clearMessages } = useMedicalChat();
@@ -189,7 +197,11 @@ export default function Index() {
     timeoutMinutes: sessionTimeoutMinutes,
     warningMinutes: 2,
   });
-  const [currentView, setCurrentView] = useState<ViewType>("dashboard");
+  const [currentView, setCurrentView] = useState<ViewType>(() => {
+    const requested = new URLSearchParams(window.location.search).get("view");
+    return requested === "subscription" || requested === "settings" ? requested : "dashboard";
+  });
+  const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
   const [showShortcutsDialog, setShowShortcutsDialog] = useState(false);
   const [notes, setNotes] = useState<PatientNote[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
@@ -210,21 +222,18 @@ export default function Index() {
     question: string | null;
   } | null>(null);
   const [activeEncounter, setActiveEncounter] = useState<{
-    appointmentId: string;
+    appointmentId?: string;
+    oscarConsultationId?: string;
     patient: Patient;
   } | null>(null);
   const [correctingVital, setCorrectingVital] = useState<Vitals | null>(null);
 
-  // Effective user for demo mode
-  const effectiveUser = isDemoMode ? DEMO_USER : user;
-
   // Check if onboarding is needed
   useEffect(() => {
-    if (isDemoMode) return; // demo fixtures are already populated
     if (user) {
       const onboardingComplete = localStorage.getItem(`onboarding_complete_${user.id}`);
       if (!onboardingComplete) {
-        supabase.from('patients').select('id').eq('physician_id', user.id).limit(1)
+        api.from('patients').select('id').eq('physician_id', user.id).limit(1)
           .then(({ data }) => {
             if (!data || data.length === 0) {
               setShowOnboarding(true);
@@ -234,23 +243,21 @@ export default function Index() {
           });
       }
     }
-  }, [user, isDemoMode]);
+  }, [user]);
 
   useEffect(() => {
-    // In demo mode the backend shim serves fixtures for these same queries,
-    // so the normal fetch path populates the tour with sample data.
-    if (effectiveUser) {
+    if (user) {
       fetchNotes();
       fetchPatients();
     }
-  }, [effectiveUser?.id]);
+  }, [user?.id]);
 
   const fetchNotes = async (): Promise<PatientNote[]> => {
-    if (!effectiveUser) return [];
-    const { data } = await supabase
+    if (!user) return [];
+    const { data } = await api
       .from('patient_notes')
       .select('*')
-      .eq('physician_id', effectiveUser.id)
+      .eq('physician_id', user.id)
       .order('updated_at', { ascending: false });
 
     if (!data) return [];
@@ -288,11 +295,11 @@ export default function Index() {
   };
 
   const fetchPatients = async () => {
-    if (!effectiveUser) return;
-    const { data } = await supabase
+    if (!user) return;
+    const { data } = await api
       .from('patients')
       .select('*')
-      .eq('physician_id', effectiveUser.id)
+      .eq('physician_id', user.id)
       .is('archived_at', null)
       .order('last_name');
     
@@ -325,6 +332,11 @@ export default function Index() {
     clearMessages();
     setCurrentView("chat");
   }, [clearMessages]);
+
+  const handleNewConsultation = useCallback(() => {
+    setActiveEncounter(null);
+    setCurrentView("voice-notes");
+  }, []);
 
   const handleNewNote = useCallback(() => {
     setSelectedNote(null);
@@ -360,7 +372,7 @@ export default function Index() {
 
     let persistedId = isNewNote ? '' : note.id;
     if (isNewNote) {
-      const { data, error } = await supabase.from('patient_notes').insert(noteData).select('id').single();
+      const { data, error } = await api.from('patient_notes').insert(noteData).select('id').single();
       if (error) {
         toast({ title: 'Could not save note', description: error.message, variant: 'destructive' });
         return false;
@@ -375,7 +387,7 @@ export default function Index() {
         newValues: noteData,
       });
     } else {
-      let q = supabase.from('patient_notes').update(noteData).eq('id', note.id);
+      let q = api.from('patient_notes').update(noteData).eq('id', note.id);
       if (note.version != null) q = q.eq('version', note.version);
       const { data, error } = await q.select('id').maybeSingle();
       if (error) {
@@ -401,7 +413,7 @@ export default function Index() {
       });
     }
     if (note.appointmentId && toDbStatus(note.status) === 'approved') {
-      const { error: apptError } = await supabase
+      const { error: apptError } = await api
         .from('appointments')
         .update({
           status: 'completed',
@@ -445,7 +457,7 @@ export default function Index() {
       });
       return false;
     }
-    const { error } = await supabase.from('patient_notes').delete().eq('id', noteId);
+    const { error } = await api.from('patient_notes').delete().eq('id', noteId);
     if (error) {
       toast({ title: 'Could not delete note', description: error.message, variant: 'destructive' });
       return false;
@@ -456,7 +468,7 @@ export default function Index() {
     // surfaced: the clinical record is already gone and there is nothing the
     // clinician can do about an orphaned object.
     if (note?.audioPath) {
-      const { error: audioError } = await supabase.storage.from('patient-documents').remove([note.audioPath]);
+      const { error: audioError } = await api.storage.from('patient-documents').remove([note.audioPath]);
       if (audioError) console.error('could not delete encounter audio', audioError);
     }
 
@@ -554,6 +566,56 @@ export default function Index() {
     setCurrentView("voice-notes");
   }, [patients]);
 
+  const handleStartPatientConsultation = useCallback((patient: Patient) => {
+    setActiveEncounter({ patient });
+    setCurrentView("voice-notes");
+  }, []);
+
+  const handleStartOscarEncounter = useCallback(async (integrationId: string, appointment: OscarAppointmentSummary) => {
+    if (!appointment.selectionToken) {
+      toast({ title: 'Appointment unavailable', description: 'OSCAR did not provide enough information to start this consultation safely.', variant: 'destructive' });
+      return;
+    }
+    const { data, error: linkError } = await api.oscar.createConsultation(integrationId, {
+      appointmentSelectionToken: appointment.selectionToken,
+    });
+    if (linkError || !data?.consultation || !data?.localPatient) {
+      toast({ title: 'Could not start OSCAR consultation', description: linkError?.message ?? 'The consultation association was not created.', variant: 'destructive' });
+      return;
+    }
+    const now = new Date();
+    const patient: Patient = {
+      id: data.localPatient.id,
+      firstName: data.localPatient.firstName,
+      lastName: data.localPatient.lastName,
+      allergies: [], medicalHistory: [], currentMedications: [], createdAt: now, updatedAt: now,
+    };
+    setPatients((current) => current.some((item) => item.id === patient.id) ? current : [...current, patient]);
+    setActiveEncounter({ oscarConsultationId: data.consultation.id, patient });
+    setCurrentView('voice-notes');
+  }, [toast]);
+
+  const handleStartOscarPatient = useCallback(async (integrationId: string, oscarPatient: OscarPatientSummary) => {
+    const { data, error: linkError } = await api.oscar.createConsultation(integrationId, {
+      demographicReference: oscarPatient.demographicReference,
+      patientLabel: oscarPatient.displayName,
+    });
+    if (linkError || !data?.consultation || !data?.localPatient) {
+      toast({ title: 'Could not start OSCAR consultation', description: linkError?.message ?? 'The patient association was not created.', variant: 'destructive' });
+      return;
+    }
+    const now = new Date();
+    const patient: Patient = {
+      id: data.localPatient.id,
+      firstName: data.localPatient.firstName,
+      lastName: data.localPatient.lastName,
+      allergies: [], medicalHistory: [], currentMedications: [], createdAt: now, updatedAt: now,
+    };
+    setPatients((current) => current.some((item) => item.id === patient.id) ? current : [...current, patient]);
+    setActiveEncounter({ oscarConsultationId: data.consultation.id, patient });
+    setCurrentView('voice-notes');
+  }, [toast]);
+
   /**
    * Starting an encounter from the end-of-day queue, which knows the
    * appointment and patient by id rather than holding the loaded objects.
@@ -648,7 +710,7 @@ export default function Index() {
     }
   }, [patients, notes, handleSelectPatient, handleSelectNote]);
 
-  // Require a Lovable Cloud session at the root route. Demo mode is opt-in only.
+  // Require a valid server session at the application route.
   if (authLoading) {
     return (
       <div className="min-h-dvh flex items-center justify-center bg-background">
@@ -657,19 +719,18 @@ export default function Index() {
     );
   }
 
-  if (!user && !isDemoMode) {
+  if (!user) {
     return <Navigate to="/auth" replace />;
   }
 
   return (
     <>
       <Helmet>
-        <title>Dashboard — GPTDoc</title>
+        <title>Today — GPTDoc</title>
         <meta name="description" content="Your GPTDoc dashboard: patients, notes, appointments, tasks, and clinical tools." />
         <meta name="robots" content="noindex, nofollow" />
       </Helmet>
       <div className="clinic-shell flex flex-col bg-background">
-      <DemoBanner />
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
       <Suspense fallback={null}>
         <GlobalSearch onNavigate={handleGlobalSearch} />
@@ -678,20 +739,38 @@ export default function Index() {
         <Sidebar
           currentView={currentView}
           onViewChange={setCurrentView}
-          onNewNote={handleNewNote}
-          onNewChat={handleNewChat}
+          mobileOpen={mobileNavigationOpen}
+          onMobileOpenChange={setMobileNavigationOpen}
+          permissions={permissions}
+          permissionsLoading={rolesLoading}
+          jurisdictionCode={jurisdictionCode}
         />
       </Suspense>
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <Suspense fallback={<div className="h-[68px] shrink-0 border-b border-border bg-card" />}>
+          <AppHeader
+            onOpenNavigation={() => setMobileNavigationOpen(true)}
+            onNewConsultation={handleNewConsultation}
+            onNewNote={handleNewNote}
+          />
+        </Suspense>
         <Suspense fallback={null}>
           <TwoFactorNudge currentView={currentView} onNavigate={setCurrentView} />
         </Suspense>
+        {platformRole === 'doctor' && verificationStatus === 'pending' && (
+          <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100 md:px-6">
+            <span className="font-medium">Professional verification pending.</span>{' '}
+            You can continue working during review. Access will pause
+            {verificationDeadline ? ` in ${Math.max(0, Math.ceil((new Date(verificationDeadline).getTime() - Date.now()) / 86_400_000))} day(s)` : ''}
+            {' '}if verification is not completed; contact the webmaster if your details need correction.
+          </div>
+        )}
         <Suspense fallback={<ViewLoader />}>
           {/* Gated where views are dispatched, not only where they are listed.
               The sidebar filters its own links, which hides a route without
               refusing it — a dashboard widget, the global search or any in-app
               button sets currentView directly. */}
-          {!isViewEnabled(currentView) && <ViewNotInPilot viewKey={currentView} />}
+          {!isViewEnabled(currentView) && <ViewUnavailable viewKey={currentView} />}
           {/* Permissions are decided here as well as in the sidebar, because
               only this refuses to render. Held until the role has loaded:
               permissions start empty, so deciding early would flash "not
@@ -708,10 +787,9 @@ export default function Index() {
           {isViewEnabled(currentView) && !rolesLoading && !rolesError && hasViewPermission(currentView, permissions) && (<>
           {currentView === "dashboard" && (
             <DashboardView 
-              onNavigate={setCurrentView} 
-              onNewNote={handleNewNote} 
-              onNewTask={handleNewTask}
-              onSelectPatient={handleSelectPatient}
+              patients={patients}
+              onNavigate={setCurrentView}
+              onStartEncounter={handleStartEncounter}
             />
           )}
           {currentView === "chat" && (
@@ -733,10 +811,10 @@ export default function Index() {
             <NoteDetailView note={selectedNote} onBack={handleBackFromNote} onSave={handleSaveNote} onDelete={handleDeleteNote} isNew={isNewNote} onNavigate={setCurrentView} patients={patients} />
           )}
           {currentView === "patients" && (
-            <PatientsListView onSelectPatient={handleSelectPatient} onNewPatient={handleNewPatient} />
+            <PatientsListView patients={patients} notes={notes} onSelectPatient={handleSelectPatient} onNewPatient={handleNewPatient} onStartConsultation={handleStartPatientConsultation} />
           )}
           {currentView === "patient-detail" && (
-            <PatientDetailView
+            isNewPatient ? <PatientDetailView
               patient={selectedPatient}
               onBack={handleBackFromPatient}
               isNew={isNewPatient}
@@ -744,7 +822,7 @@ export default function Index() {
                 setEvidenceContext({ patientId: pid, patientLabel: plabel, question: q });
                 setCurrentView("evidence");
               }}
-            />
+            /> : selectedPatient ? <V1PatientDetailView patient={selectedPatient} notes={notes} onBack={handleBackFromPatient} onStartConsultation={handleStartPatientConsultation} onOpenNote={handleSelectNote} /> : null
           )}
           {currentView === "prescriptions" && (
             <PrescriptionsListView onNewPrescription={handleNewPrescription} />
@@ -772,7 +850,8 @@ export default function Index() {
           {currentView === "code-lookup" && <CodeLookupView />}
           {currentView === "drug-interactions" && <DrugInteractionView />}
           {currentView === "referral-letter" && <ReferralLetterView />}
-          {currentView === "settings" && <ProfileSettingsView />}
+          {currentView === "settings" && <ProfileSettingsView onNavigate={setCurrentView} />}
+          {currentView === "subscription" && <SubscriptionView />}
           {currentView === "tasks" && <TasksView onNewTask={handleNewTask} onSelectTask={handleSelectTask} />}
           {currentView === "task-form" && <TaskFormView task={selectedTask} patients={patients} onBack={handleBackFromTask} isNew={isNewTask} />}
           {currentView === "documents" && <DocumentsView patients={patients} />}
@@ -781,7 +860,6 @@ export default function Index() {
           {currentView === "analytics" && <AnalyticsView />}
           {currentView === "audit-log" && <AuditLogView />}
           {currentView === "break-glass" && <BreakGlassAccessView />}
-          {currentView === "templates" && <TemplateManagementView />}
           {currentView === "waitlist" && <WaitlistView patients={patients} onScheduleFromWaitlist={handleScheduleFromWaitlist} />}
           {currentView === "portal-messages" && <PortalMessagesView />}
           {currentView === "practice" && <PracticeManagementView />}
@@ -813,7 +891,7 @@ export default function Index() {
             }} />
           )}
           {currentView === "daily-schedule" && (
-            <DailyScheduleView patients={patients} onStartEncounter={handleStartEncounter} />
+            <DailyScheduleView patients={patients} onStartEncounter={handleStartEncounter} onStartOscarEncounter={handleStartOscarEncounter} onStartOscarPatient={handleStartOscarPatient} />
           )}
           {currentView === "message-templates" && <MessageTemplatesView />}
           {currentView === "superbills" && <SuperbillView patients={patients} />}
@@ -821,8 +899,22 @@ export default function Index() {
           {currentView === "voice-notes" && (
             <VoiceNotesView
               patients={patients}
+              notes={notes}
               appointmentId={activeEncounter?.appointmentId}
               onReleaseEncounter={() => setActiveEncounter(null)}
+              onOpenNote={handleSelectNote}
+              onHistoryChanged={async (noteId) => {
+                let linked = true;
+                if (activeEncounter?.oscarConsultationId) {
+                  const { error: attachError } = await api.oscar.attachNote(activeEncounter.oscarConsultationId, noteId);
+                  if (attachError) {
+                    linked = false;
+                    toast({ title: 'Note saved, OSCAR link failed', description: attachError.message, variant: 'destructive' });
+                  }
+                }
+                await fetchNotes();
+                return linked;
+              }}
               patientContext={activeEncounter ? {
                 id: activeEncounter.patient.id,
                 name: `${activeEncounter.patient.firstName} ${activeEncounter.patient.lastName}`,
@@ -843,7 +935,7 @@ export default function Index() {
           {currentView === "lab-orders" && <LabOrdersView />}
           {currentView === "reports" && <ReportsView />}
           {currentView === "claims" && <ClaimsTrackingView />}
-          {currentView === "security-settings" && <SecuritySettingsView />}
+          {currentView === "security-settings" && <SecuritySettingsView onNavigate={setCurrentView} />}
           {currentView === "data-export" && <DataExportView />}
           {currentView === "provider-messages" && <ProviderMessaging />}
           {currentView === "patient-feedback" && <PatientFeedbackView />}

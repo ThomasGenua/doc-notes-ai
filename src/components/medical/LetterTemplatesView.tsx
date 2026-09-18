@@ -28,7 +28,7 @@ import {
   updateLetterTemplate,
   type LetterTemplate,
 } from "@/lib/letterTemplates";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import type { Patient } from "@/types/medical";
 import { useToast } from "@/hooks/use-toast";
@@ -96,7 +96,7 @@ export function LetterTemplatesView() {
 
   useEffect(() => {
     if (!user) return;
-    supabase
+    api
       .from("patients")
       .select("id, first_name, last_name, date_of_birth, phone, email, address")
       .eq("physician_id", user.id)

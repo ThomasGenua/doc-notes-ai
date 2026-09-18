@@ -16,9 +16,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Patient } from '@/types/medical';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
-import { useDemoMode } from '@/hooks/useDemoMode';
 import { exportPatientsToCSV } from '@/utils/exportUtils';
 import { toast } from 'sonner';
 import { PatientImportDialog } from './PatientImportDialog';
@@ -31,55 +30,8 @@ interface PatientsListViewProps {
   onNewPatient: () => void;
 }
 
-// Demo patients for demo mode
-const DEMO_PATIENTS: Patient[] = [
-  {
-    id: 'demo-patient-1',
-    firstName: 'Emily',
-    lastName: 'Johnson',
-    dateOfBirth: new Date('1985-03-15'),
-    gender: 'female',
-    phone: '(555) 123-4567',
-    email: 'emily.johnson@example.com',
-    allergies: ['Penicillin', 'Peanuts'],
-    medicalHistory: ['Type 2 Diabetes', 'Hypertension'],
-    currentMedications: ['Metformin 500mg', 'Lisinopril 10mg'],
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  },
-  {
-    id: 'demo-patient-2',
-    firstName: 'Michael',
-    lastName: 'Chen',
-    dateOfBirth: new Date('1972-08-22'),
-    gender: 'male',
-    phone: '(555) 234-5678',
-    email: 'michael.chen@example.com',
-    allergies: [],
-    medicalHistory: ['Hyperlipidemia'],
-    currentMedications: ['Atorvastatin 20mg'],
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  },
-  {
-    id: 'demo-patient-3',
-    firstName: 'Sarah',
-    lastName: 'Williams',
-    dateOfBirth: new Date('1990-11-08'),
-    gender: 'female',
-    phone: '(555) 345-6789',
-    email: 'sarah.williams@example.com',
-    allergies: ['Sulfa drugs'],
-    medicalHistory: ['Asthma', 'Seasonal allergies'],
-    currentMedications: ['Albuterol inhaler PRN', 'Cetirizine 10mg'],
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  },
-];
-
 export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsListViewProps) {
   const { user } = useAuth();
-  const { isDemoMode } = useDemoMode();
   const [searchQuery, setSearchQuery] = useState('');
   const [patients, setPatients] = useState<Patient[]>([]);
   const [loading, setLoading] = useState(true);
@@ -95,20 +47,15 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
   const [archiveReason, setArchiveReason] = useState('Chart no longer active');
 
   useEffect(() => {
-    if (isDemoMode) {
-      setPatients(DEMO_PATIENTS);
-      setLoading(false);
-      return;
-    }
     if (user) {
       fetchPatients();
       fetchPinnedPatients();
     }
-  }, [user, isDemoMode, showArchived]);
+  }, [user, showArchived]);
 
   const fetchPinnedPatients = async () => {
     if (!user) return;
-    const { data } = await supabase
+    const { data } = await api
       .from('pinned_patients')
       .select('patient_id')
       .eq('physician_id', user.id);
@@ -125,7 +72,7 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
     // write left the pin showing as changed until the next reload, so a
     // clinician curating their patient list watched it silently revert.
     if (pinnedPatientIds.has(patientId)) {
-      const { error } = await supabase.from('pinned_patients').delete()
+      const { error } = await api.from('pinned_patients').delete()
         .eq('physician_id', user.id)
         .eq('patient_id', patientId);
       if (error) {
@@ -139,7 +86,7 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
       });
       toast.success('Patient unpinned');
     } else {
-      const { error } = await supabase.from('pinned_patients').insert({
+      const { error } = await api.from('pinned_patients').insert({
         physician_id: user.id,
         patient_id: patientId,
       });
@@ -191,7 +138,7 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
       toast.error('Give a reason of at least three characters');
       return;
     }
-    const { data, error } = await supabase.rpc('archive_patients', {
+    const { data, error } = await api.rpc('archive_patients', {
       p_ids: Array.from(selectedIds),
       p_reason: archiveReason.trim(),
       p_idempotency_key: crypto.randomUUID(),
@@ -215,7 +162,7 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
 
   const handleReactivate = async (patientId: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    const { error } = await supabase.rpc('reactivate_patient', { p_id: patientId });
+    const { error } = await api.rpc('reactivate_patient', { p_id: patientId });
     if (error) {
       toast.error('Could not reactivate this patient', { description: error.message });
       return;
@@ -227,7 +174,7 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
   const fetchPatients = async () => {
     if (!user) return;
     
-    let q = supabase
+    let q = api
       .from('patients')
       .select('*')
       .eq('physician_id', user.id)

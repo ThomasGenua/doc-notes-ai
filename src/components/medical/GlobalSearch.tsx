@@ -9,7 +9,7 @@ import {
   CommandSeparator,
 } from "@/components/ui/command";
 import { User, FileText, Calendar, Pill, FlaskConical, Plus, ExternalLink, History, Filter, X, Clock, Star, Bookmark } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import {
   loadSavedSearches,
   saveSearch as persistSavedSearch,
@@ -18,7 +18,6 @@ import {
 } from '@/lib/savedSearches';
 import { useAuth } from "@/hooks/useAuth";
 import { ViewType } from "@/types/medical";
-import { isViewEnabled } from "@/lib/viewReadiness";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { format, subDays } from "date-fns";
@@ -56,6 +55,7 @@ const VIEW_FOR_RESULT: Record<SearchResult['type'], ViewType> = {
 
 /** The two that open a specific record rather than a list. Appointments land on the day's board. */
 const RESULT_CARRIES_ID = new Set<SearchResult['type']>(['patient', 'note']);
+const V1_SEARCH_RESULT_TYPES = new Set<SearchResult['type']>(['patient', 'note', 'appointment']);
 
 interface SavedSearch {
   query: string;
@@ -113,7 +113,7 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
   const fetchRecentPatients = async () => {
     if (!user) return;
     
-    const { data } = await supabase
+    const { data } = await api
       .from('patients')
       .select('id, first_name, last_name, phone')
       .eq('physician_id', user.id)
@@ -194,7 +194,7 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
 
     // Search patients
     if (typeFilter === 'all' || typeFilter === 'patient') {
-      const { data: patients } = await supabase
+      const { data: patients } = await api
         .from('patients')
         .select('id, first_name, last_name, phone, created_at')
         .eq('physician_id', user.id)
@@ -216,7 +216,7 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
 
     // Search notes
     if (typeFilter === 'all' || typeFilter === 'note') {
-      let notesQuery = supabase
+      let notesQuery = api
         .from('patient_notes')
         .select('id, patient_name, chief_complaint, created_at')
         .eq('physician_id', user.id)
@@ -242,7 +242,7 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
 
     // Search appointments
     if (typeFilter === 'all' || typeFilter === 'appointment') {
-      let apptQuery = supabase
+      let apptQuery = api
         .from('appointments')
         .select('id, patient_name, appointment_type, scheduled_at')
         .eq('physician_id', user.id)
@@ -267,8 +267,8 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
     }
 
     // Search prescriptions
-    if (typeFilter === 'all' || typeFilter === 'prescription') {
-      let rxQuery = supabase
+    if (typeFilter === 'prescription') {
+      let rxQuery = api
         .from('prescriptions')
         .select('id, patient_name, medication_name, created_at')
         .eq('physician_id', user.id)
@@ -293,8 +293,8 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
     }
 
     // Search lab results
-    if (typeFilter === 'all' || typeFilter === 'lab') {
-      let labQuery = supabase
+    if (typeFilter === 'lab') {
+      let labQuery = api
         .from('lab_results')
         .select('id, patient_name, test_name, test_date')
         .eq('physician_id', user.id)
@@ -319,8 +319,8 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
     }
 
     // Search immunizations
-    if (typeFilter === 'all' || typeFilter === 'immunization') {
-      let immQuery = supabase
+    if (typeFilter === 'immunization') {
+      let immQuery = api
         .from('immunizations')
         .select('id, patient_name, vaccine_name, administered_date')
         .eq('physician_id', user.id)
@@ -345,8 +345,8 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
     }
 
     // Search documents
-    if (typeFilter === 'all' || typeFilter === 'document') {
-      let docQuery = supabase
+    if (typeFilter === 'document') {
+      let docQuery = api
         .from('patient_documents')
         .select('id, patient_name, file_name, uploaded_at')
         .eq('physician_id', user.id)
@@ -375,7 +375,7 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
     // the pilot" is worse than not finding it: the clinician concludes the
     // record exists and that they were blocked, when the screen is simply not
     // in this build.
-    setResults(allResults.filter((r) => isViewEnabled(VIEW_FOR_RESULT[r.type])));
+    setResults(allResults.filter((result) => V1_SEARCH_RESULT_TYPES.has(result.type)));
   }, [user, dateFilter, typeFilter]);
 
   useEffect(() => {
@@ -459,7 +459,7 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
           </div>
           <div className="flex items-center gap-2">
             <span className="text-sm font-medium text-muted-foreground">Type:</span>
-            {(['all', 'patient', 'note', 'appointment', 'prescription', 'lab'] as const).map(t => (
+            {(['all', 'patient', 'note', 'appointment'] as const).map(t => (
               <Button
                 key={t}
                 variant={typeFilter === t ? "secondary" : "ghost"}

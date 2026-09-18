@@ -143,7 +143,7 @@ export default defineConfig({
    */
   webServer: [
     {
-      command: 'npx tsx src/index.ts',
+      command: 'npx tsx --env-file-if-exists=.env src/index.ts',
       cwd: 'server',
       url: 'http://localhost:8080/ready',
       reuseExistingServer: !process.env.CI,

@@ -16,11 +16,11 @@ import { test, expect, PHYSICIANS, openApp } from './fixtures';
 const PHONE = { width: 393, height: 851 };
 
 test.describe('mobile clinic shell', () => {
-  test('dashboard, scribe, patients and notes are reachable with a thumb', async ({ alicePage: page }) => {
+  test('dashboard, scribe, patients and notes are reachable with a thumb', async ({ bobPage: page }) => {
     await page.setViewportSize(PHONE);
     await openApp(page);
 
-    await expect(page.getByText(`Welcome back, Dr. ${PHYSICIANS.alice.fullName}`)).toBeVisible();
+    await expect(page.getByText(`Hello, Dr. ${PHYSICIANS.bob.fullName}`)).toBeVisible();
 
     const nav = page.getByRole('navigation', { name: 'Clinic' });
     await expect(nav).toBeVisible();
@@ -28,37 +28,37 @@ test.describe('mobile clinic shell', () => {
 
     // Exact names throughout. Playwright matches an accessible name by
     // SUBSTRING unless told otherwise, and the tab labels are not mutually
-    // exclusive under that rule: 'Notes' also matches 'Voice Notes', which is
-    // a strict-mode violation rather than a wrong click. The icons are
+    // exclusive under that rule as labels evolve, which avoids strict-mode
+    // violations rather than merely avoiding a wrong click. The icons are
     // aria-hidden, so each button's accessible name is exactly its label.
     await nav.getByRole('button', { name: 'Schedule', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Daily Schedule' })).toBeVisible();
 
-    await nav.getByRole('button', { name: 'Voice Notes', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Voice-to-Note Generator' }).first()).toBeVisible();
+    await nav.getByRole('button', { name: 'Consult', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Consultations' }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: /Start Recording/ })).toBeVisible();
 
     await nav.getByRole('button', { name: 'Patients', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Patient Database' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add Patient' }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Patients', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add patient reference' }).first()).toBeVisible();
 
     await nav.getByRole('button', { name: 'Notes', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Patient Notes' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
 
-    await nav.getByRole('button', { name: 'Dashboard', exact: true }).click();
-    await expect(page.getByText(`Welcome back, Dr. ${PHYSICIANS.alice.fullName}`)).toBeVisible();
+    await nav.getByRole('button', { name: 'Today', exact: true }).click();
+    await expect(page.getByText(`Hello, Dr. ${PHYSICIANS.bob.fullName}`)).toBeVisible();
   });
 
-  test('the menu still reaches settings and security', async ({ alicePage: page }) => {
+  test('the menu still reaches settings and security', async ({ bobPage: page }) => {
     await page.setViewportSize(PHONE);
     await openApp(page);
 
     await page.getByRole('button', { name: 'Open menu' }).click();
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Security' }).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Vitals' }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Subscription' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Consultations' })).toBeVisible();
 
     await page.getByRole('button', { name: 'Settings' }).click();
-    await expect(page.getByRole('heading', { name: 'Profile Settings' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
   });
 });

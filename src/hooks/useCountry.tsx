@@ -1,8 +1,8 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useOptionalAuth } from '@/hooks/useAuth';
 
-export type Country = 'US' | 'CA' | 'EU';
+export type Country = 'CA' | 'GB' | 'US';
 
 export interface RegionalConfig {
   country: Country;
@@ -54,20 +54,20 @@ const REGIONAL_CONFIGS: Record<Country, RegionalConfig> = {
     currencySymbol: '$',
     dateFormat: 'YYYY-MM-DD',
   },
-  EU: {
-    country: 'EU',
-    label: 'European Union',
-    flag: '🇪🇺',
+  GB: {
+    country: 'GB',
+    label: 'United Kingdom',
+    flag: '🇬🇧',
     glucoseUnit: 'mmol/L',
     cholesterolUnit: 'mmol/L',
     weightUnit: 'kg',
     heightUnit: 'cm',
     temperatureUnit: '°C',
-    drugDatabase: 'EMA/ATC',
-    billingSystem: 'DRG / Tariff-based',
-    codingSystem: 'ICD-10 / SNOMED CT',
-    currency: 'EUR',
-    currencySymbol: '€',
+    drugDatabase: 'NHS dm+d / MHRA',
+    billingSystem: 'NHS / private practice',
+    codingSystem: 'SNOMED CT / ICD-10',
+    currency: 'GBP',
+    currencySymbol: '£',
     dateFormat: 'DD/MM/YYYY',
   },
 };
@@ -83,7 +83,8 @@ const CountryContext = createContext<CountryContextType | undefined>(undefined);
 
 export function CountryProvider({ children }: { children: ReactNode }) {
   const [country, setCountryState] = useState<Country>(() => {
-    return (localStorage.getItem('selected_country') as Country) || 'US';
+    const stored = localStorage.getItem('selected_country');
+    return stored === 'CA' || stored === 'GB' || stored === 'US' ? stored : 'CA';
   });
 
   const setCountry = (newCountry: Country) => {
@@ -113,13 +114,13 @@ function CountryAuthSync({ setCountry }: { setCountry: (c: Country) => void }) {
 
   useEffect(() => {
     if (userId) {
-      supabase
+      api
         .from('profiles')
         .select('country')
         .eq('user_id', userId)
         .single()
         .then(({ data }) => {
-          if (data?.country && ['US', 'CA', 'EU'].includes(data.country)) {
+          if (data?.country && ['CA', 'GB', 'US'].includes(data.country)) {
             setCountry(data.country as Country);
           }
         });

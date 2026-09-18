@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { BarChart3 } from "lucide-react";
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
@@ -24,8 +24,8 @@ export function DemographicsAnalyticsView() {
     if (!user) return;
     setLoading(true);
 
-    const { data: patients } = await supabase.from("patients").select("date_of_birth, gender, language_preference").eq("physician_id", user.id);
-    const { data: insurance } = await supabase.from("patient_insurance").select("plan_type").eq("physician_id", user.id);
+    const { data: patients } = await api.from("patients").select("date_of_birth, gender, language_preference").eq("physician_id", user.id);
+    const { data: insurance } = await api.from("patient_insurance").select("plan_type").eq("physician_id", user.id);
 
     // Age distribution
     const ageBuckets: Record<string, number> = { "0-17": 0, "18-30": 0, "31-45": 0, "46-60": 0, "61-75": 0, "76+": 0 };

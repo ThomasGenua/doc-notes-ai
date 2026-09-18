@@ -4,6 +4,12 @@ import { patientConsentRefusal, transcribeConsentRefusal } from './consent.js';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor, type Actor } from '../db.js';
 import { readLanguage } from './language.js';
+import {
+  consumeUsage,
+  planLimitMessage,
+  releaseUsage,
+  reserveUsage,
+} from '../billing/entitlements.js';
 
 /**
  * Speech-to-text for dictation and re-transcription.
@@ -12,7 +18,7 @@ import { readLanguage } from './language.js';
  * (src/ai/registry.ts), because it takes multipart audio rather than a JSON
  * prompt and calls a different gateway endpoint. It was therefore the one that
  * got left behind at the cutover: three call sites in the frontend were still
- * POSTing WAV audio straight to `https://<project>.supabase.co/functions/v1/
+ * POSTing WAV audio straight to `https://<project>.platform.co/functions/v1/
  * transcribe-audio` with a hardcoded URL, bypassing the client shim that made
  * the rest of the migration a single environment variable.
  *
@@ -21,7 +27,7 @@ import { readLanguage } from './language.js';
  * project id were ever registered by someone else is a recording of a clinical
  * encounter, in the patient's own voice, delivered to a stranger.
  *
- * Ported from supabase/functions/transcribe-audio/index.ts, keeping both
+ * Ported from platform/functions/transcribe-audio/index.ts, keeping both
  * properties that mattered there:
  *
  *   1. Authenticated. The original ran with verify_jwt = false.
@@ -34,7 +40,7 @@ import { readLanguage } from './language.js';
 
 const GATEWAY_BASE = process.env.AI_GATEWAY_URL
   ? new URL(process.env.AI_GATEWAY_URL).origin
-  : 'https://ai.gateway.lovable.dev';
+  : '';
 const TRANSCRIBE_URL = `${GATEWAY_BASE}/v1/audio/transcriptions`;
 
 const MODEL = 'openai/gpt-4o-mini-transcribe';
@@ -131,7 +137,7 @@ export function transcribeRoutes(app: Express): void {
       }
 
       const apiKey = process.env.AI_GATEWAY_API_KEY;
-      if (!apiKey) {
+      if (!apiKey || !GATEWAY_BASE) {
         request.log.error('AI_GATEWAY_API_KEY is not configured');
         return void response.status(503).json({ error: 'Transcription is not configured' });
       }
@@ -190,6 +196,28 @@ export function transcribeRoutes(app: Express): void {
         return void response.status(400).json({ error: languageError });
       }
 
+      const audioSeconds = await wavDurationSeconds(file);
+      if (audioSeconds === null) {
+        return void response.status(400).json({
+          error: 'GPTDoc could not determine this recording\'s duration. Record or upload WAV audio and try again.',
+          code: 'unsupported_audio_metering',
+        });
+      }
+      const reservation = await reserveUsage(
+        request.actor.userId,
+        'transcription_second',
+        audioSeconds,
+      );
+      if (!reservation.allowed) {
+        return void response.status(402).json({
+          error: planLimitMessage('transcription_second'),
+          code: 'plan_limit_reached',
+          planKey: reservation.planKey,
+          usedSeconds: reservation.used,
+          limitSeconds: reservation.limit,
+        });
+      }
+
       // Read before the disclosure is written, so the disclosure can record
       // that the chart terms went out with the audio. Failure here is not fatal
       // — transcription without biasing is the previous behaviour, not a broken
@@ -222,10 +250,23 @@ export function transcribeRoutes(app: Express): void {
           ]);
         });
       } catch (err) {
+        await releaseUsage(reservation.id).catch(() => undefined);
         request.log.error({ err }, 'transcribe-audio: disclosure audit failed, refusing to send');
         return void response
           .status(500)
           .json({ error: 'Unable to record disclosure; request refused' });
+      }
+
+      // Commit the charge before the paid provider receives the recording.
+      // If metering is unavailable, the disclosure does not leave. Provider
+      // failures below refund this event; an uncertain response remains
+      // charged because the provider may already have processed the audio.
+      try {
+        await consumeUsage(reservation.id);
+      } catch (error) {
+        await releaseUsage(reservation.id).catch(() => undefined);
+        request.log.error({ err: error }, 'transcription usage could not be committed');
+        return void response.status(503).json({ error: 'Usage metering is temporarily unavailable' });
       }
 
       const upstream = new FormData();
@@ -234,13 +275,22 @@ export function transcribeRoutes(app: Express): void {
       if (bias) upstream.append('prompt', bias);
       if (language) upstream.append('language', language);
 
-      const res = await fetch(TRANSCRIBE_URL, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}` },
-        body: upstream,
-      });
+      let res: Response;
+      try {
+        res = await fetch(TRANSCRIBE_URL, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${apiKey}` },
+          body: upstream,
+        });
+      } catch (error) {
+        // No response is not proof the provider did no work; keep this charge
+        // to avoid blind retries bypassing limits after an uncertain outcome.
+        request.log.error({ err: error }, 'transcription gateway unavailable');
+        return void response.status(502).json({ error: 'Transcription service is unavailable' });
+      }
 
       if (!res.ok) {
+        await releaseUsage(reservation.id).catch(() => undefined);
         // The two the frontend handles specially pass through; everything else
         // collapses so gateway internals are not echoed to a browser.
         if (res.status === 429) {
@@ -260,10 +310,51 @@ export function transcribeRoutes(app: Express): void {
         return void response.status(502).json({ error: 'Transcription failed' });
       }
 
-      const data = (await res.json()) as { text?: string };
+      let data: { text?: string };
+      try {
+        data = (await res.json()) as { text?: string };
+      } catch (error) {
+        // The provider returned success and may have billed the request. A
+        // malformed body is an integration failure, not evidence of no usage.
+        request.log.error({ err: error }, 'transcription gateway returned malformed JSON');
+        return void response.status(502).json({ error: 'Transcription service returned an invalid response' });
+      }
       return void response.json({ text: data.text ?? '' });
     },
   );
 
   app.use(router);
+}
+
+/** Reads duration from the WAV container produced by the GPTDoc recorder. */
+async function wavDurationSeconds(file: File): Promise<number | null> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.length < 44 || ascii(bytes, 0, 4) !== 'RIFF' || ascii(bytes, 8, 4) !== 'WAVE') {
+    return null;
+  }
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let byteRate: number | null = null;
+  let dataBytes: number | null = null;
+  let offset = 12;
+  while (offset + 8 <= bytes.length) {
+    const kind = ascii(bytes, offset, 4);
+    const size = view.getUint32(offset + 4, true);
+    const start = offset + 8;
+    if (start + size > bytes.length) return null;
+    if (kind === 'fmt ' && size >= 16) byteRate = view.getUint32(start + 8, true);
+    if (kind === 'data') {
+      dataBytes = size;
+      break;
+    }
+    offset = start + size + (size % 2);
+  }
+
+  if (!byteRate || dataBytes === null) return null;
+  const seconds = dataBytes / byteRate;
+  return Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds) : null;
+}
+
+function ascii(bytes: Uint8Array, offset: number, length: number): string {
+  return String.fromCharCode(...bytes.subarray(offset, offset + length));
 }

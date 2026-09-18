@@ -4,7 +4,6 @@ import cors from 'cors';
 import { pinoHttp } from 'pino-http';
 import { config, isProduction } from './config.js';
 import { authRoutes } from './auth/routes.js';
-import { oauthRoutes } from './auth/oauth.js';
 import { twoFactorRoutes } from './auth/two-factor.js';
 import { dataRoutes } from './data/routes.js';
 import { rpcRoutes } from './data/rpc.js';
@@ -23,6 +22,9 @@ import { cronRoutes } from './cron/routes.js';
 import { interopRoutes } from './interop/routes.js';
 import { citationRoutes } from './citations/routes.js';
 import { observabilityRoutes } from './observability/routes.js';
+import { billingRoutes, billingWebhookRoutes } from './billing/routes.js';
+import { oscarRoutes } from './oscar/routes.js';
+import { platformAdminRoutes } from './platform/routes.js';
 import { limiter } from './middleware.js';
 import { pool } from './db.js';
 
@@ -82,6 +84,10 @@ export function buildApp(): Express {
   // 10MB matches the previous bodyLimit. Uploads do not pass through here —
   // storage issues presigned S3 URLs and the file goes straight to the bucket —
   // so this bounds JSON payloads only.
+  // Stripe signs the exact request bytes, so its webhook must run before the
+  // global JSON parser replaces those bytes with a JavaScript object.
+  billingWebhookRoutes(app);
+
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: false, limit: '10mb' }));
   app.use(cookieParser());
@@ -160,7 +166,6 @@ export function buildApp(): Express {
   });
 
   authRoutes(app);
-  oauthRoutes(app);
   twoFactorRoutes(app);
   dataRoutes(app);
   rpcRoutes(app);
@@ -179,6 +184,9 @@ export function buildApp(): Express {
   cronRoutes(app);
   citationRoutes(app);
   observabilityRoutes(app);
+  billingRoutes(app);
+  oscarRoutes(app);
+  platformAdminRoutes(app);
 
   // Unmatched routes, before the error handler.
   app.use((_req, res) => {

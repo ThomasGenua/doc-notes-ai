@@ -9,8 +9,8 @@
  * audit row names them. Functions that genuinely have no patient in scope
  * return null and are logged with a null patient rather than not logged.
  */
-import { SOAP_SECTIONS, readSections, sectionsToPrompt } from './sections.js';
-import { languageSpec, validateLanguageBody } from './language.js';
+import { SOAP_SECTIONS, sectionsToPrompt } from './sections.js';
+import { openAiFastModel, openAiProModel } from './providers.js';
 
 /** A gateway "content" value: plain text, or vision blocks for image input. */
 export type MessageContent =
@@ -37,13 +37,7 @@ export interface AiFunctionSpec {
   json?: boolean;
   /** Use a tool call rather than free-text/JSON-object output. */
   tool?: { name: string; description: string; parameters: Record<string, any> };
-  /**
-   * Rejects a malformed body before anything is sent, returning the reason.
-   *
-   * Exists so a bad note template fails loudly. Falling back to the default
-   * shape would return a valid-looking SOAP note to a clinician who selected a
-   * different template, and nothing in the result would say so.
-   */
+  /** Rejects a malformed body before anything is sent, returning the reason. */
   validate?: (body: Record<string, any>) => string | null;
   /**
    * True for functions that diagnose, recommend treatment, or answer open
@@ -66,24 +60,14 @@ export interface AiFunctionSpec {
   requiresEncounterConsent?: boolean;
 }
 
-const FLASH = 'google/gemini-2.5-flash';
-const PRO = 'google/gemini-2.5-pro';
+const FLASH = openAiFastModel();
+const PRO = openAiProModel();
 
-/**
- * The section list a note-generating request asked for, or the SOAP default.
- *
- * Callers that send nothing get exactly the shape the prompt used to hardcode,
- * so a client that has not been updated behaves as it always did.
- */
-function sectionSpec(body: Record<string, any>): string {
-  const { sections } = readSections(body.sections);
-  return sectionsToPrompt(sections ?? SOAP_SECTIONS);
-}
-
-/** Shared by every spec that accepts a template and an output language. */
-function validateNoteBody(body: Record<string, any>): string | null {
-  return readSections(body.sections).error ?? validateLanguageBody(body);
-}
+/** These instructions are server-owned; callers cannot select another format. */
+const SOAP_SECTION_SPEC = sectionsToPrompt(SOAP_SECTIONS);
+const ENGLISH_NOTE_SPEC =
+  '\n\nWrite the entire note in English, regardless of the language spoken in the transcript. ' +
+  'Keep drug names, and any measurement written as a number and unit, exactly as recorded.';
 
 export const AI_FUNCTIONS: Record<string, AiFunctionSpec> = {
   'medical-chat': {
@@ -105,33 +89,23 @@ Your responses are clinical decision support only. The treating physician is res
     patientIdFrom: (b) => b.patientContext?.id ?? null,
   },
 
-  /**
-   * The section structure is no longer fixed here.
-   *
-   * It used to name SUBJECTIVE/OBJECTIVE/ASSESSMENT/PLAN in the system prompt,
-   * which meant a physiotherapist, a psychiatrist and a surgeon all received
-   * the same four headings whatever note template they had chosen — the
-   * templates only pre-filled the editor and the scribe never saw them. The
-   * shape now comes from the request, defaulting to the same SOAP wording, and
-   * the client splits the answer on the headings it asked for.
-   */
+  /** Generates the one supported English SOAP note format. */
   'voice-to-note': {
     requiresEncounterConsent: true,
     model: FLASH,
-    systemPrompt: `You are a medical transcription AI. Convert the physician's encounter transcript into a structured clinical note using the section structure given in the user message.
+    systemPrompt: `You are a medical transcription AI. Convert the physician's encounter transcript into a structured English SOAP note using the section structure given in the user message.
 
 - Extract all clinically relevant information from the transcript
 - Use standard medical abbreviations
 - Never invent findings, vitals or diagnoses that are not stated or clearly implied
 - Include pertinent positives and negatives
 - Add ICD-10 codes only where you are confident of them, and only in a section about impression or diagnosis`,
-    validate: validateNoteBody,
     buildUserMessage: (b) => {
       const ctx = b.patientContext;
       const header = ctx
         ? `Patient Context:\n- Name: ${ctx.name ?? 'Unknown'}\n- Age: ${ctx.age ?? 'Unknown'}\n- Known Allergies: ${ctx.allergies?.join(', ') || 'None documented'}\n- Current Medications: ${ctx.medications?.join(', ') || 'None documented'}\n- Active Problems: ${ctx.problems?.join(', ') || 'None documented'}\n\n`
         : '';
-      return `${header}${sectionSpec(b)}${languageSpec(b)}\n\nTranscript:\n\n${b.transcript}`;
+      return `${header}${SOAP_SECTION_SPEC}${ENGLISH_NOTE_SPEC}\n\nTranscript:\n\n${b.transcript}`;
     },
     patientIdFrom: (b) => b.patientContext?.id ?? null,
   },
@@ -349,12 +323,11 @@ Return ONLY a JSON object: { "answer": "markdown with inline [1][2] citations", 
   'regenerate-soap-from-transcript': {
     requiresEncounterConsent: true,
     model: FLASH,
-    systemPrompt: `You are a clinical documentation assistant. Convert the provided visit transcript into a structured clinical note, using the section structure given in the user message.
+    systemPrompt: `You are a clinical documentation assistant. Convert the provided visit transcript into a structured English SOAP note, using the section structure given in the user message.
 Keep language clinical, concise, and faithful to the transcript. Do NOT invent findings, vitals, or diagnoses that are not stated or clearly implied.`,
-    validate: validateNoteBody,
     buildUserMessage: (b) =>
       `Patient: ${b.patientName || 'Unknown'}\nChief Complaint: ${b.chiefComplaint || 'Not specified'}\n\n` +
-      `${sectionSpec(b)}${languageSpec(b)}\n\nTranscript:\n${b.transcript}`,
+      `${SOAP_SECTION_SPEC}${ENGLISH_NOTE_SPEC}\n\nTranscript:\n${b.transcript}`,
     patientIdFrom: (b) => b.patientId ?? null,
   },
 
@@ -381,7 +354,7 @@ Keep language clinical, concise, and faithful to the transcript. Do NOT invent f
 Rules:
 - Apply the instruction. Change nothing the instruction does not ask you to change.
 - Every clinical statement must be supported by the transcript or already present in the note. If the instruction asks for something the source does not support, leave it out and add a final line starting "NOT APPLIED:" saying what you could not do and why.
-- Keep the note's existing section headings and their order unless the instruction asks otherwise.
+- Return the complete note using only the four SOAP headings in their canonical order.
 - Return the note itself. No preamble, no explanation, no code fences.`,
     validate: (b) => {
       if (typeof b.instruction !== 'string' || !b.instruction.trim()) {
@@ -389,15 +362,15 @@ Rules:
       }
       if (b.instruction.length > 1000) return 'instruction is too long';
       if (typeof b.note !== 'string' || !b.note.trim()) return 'a note is required';
-      return validateNoteBody(b);
+      return null;
     },
     buildUserMessage: (b) => {
       const transcript = typeof b.transcript === 'string' && b.transcript.trim()
         ? `Transcript the note was written from:\n${b.transcript}\n\n`
         : 'No transcript is available. Revise only within what the note already states.\n\n';
       return (
-        `${transcript}Current note:\n${b.note}\n\n` +
-        `Instruction:\n${b.instruction}${languageSpec(b)}`
+        `${SOAP_SECTION_SPEC}${ENGLISH_NOTE_SPEC}\n\n${transcript}Current note:\n${b.note}\n\n` +
+        `Instruction:\n${b.instruction}`
       );
     },
     patientIdFrom: (b) => b.patientId ?? null,
@@ -493,7 +466,6 @@ Rules:
 - "noteText" is the conflicting phrase FROM THE NOTE, and only for "contradicted". Empty otherwise. A contradiction the clinician cannot see both sides of is not actionable.
 - Report the facts that matter. A consultation contains a great deal that correctly never reaches the record — chat, repetition, thinking aloud, possibilities the clinician raised and dismissed. None of that belongs here, and a long list is one the clinician stops reading.
 - Do not diagnose, do not suggest treatment, and do not comment on whether the care described was appropriate. Report what was said and where it went.`,
-    validate: validateNoteBody,
     buildUserMessage: (b) => {
       const transcript = String(b.transcript ?? '').trim();
       const note = String(b.note ?? '').trim();

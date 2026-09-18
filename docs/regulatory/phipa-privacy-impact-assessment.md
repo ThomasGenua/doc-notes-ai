@@ -65,7 +65,7 @@ The AI gateway defaults to a third-party service outside Canada:
 
 ```ts
 // server/src/ai/routes.ts:6
-const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
+const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.gptdoc.dev/v1/chat/completions';
 ```
 
 Through it, requests are served by `google/gemini-2.5-flash`,
@@ -102,7 +102,7 @@ the notice version for the deployment's current boundary. Each event records
 the actor, exact notice, gateway host and time; withdrawal immediately closes
 the server-side AI gate, and history cannot be updated or deleted through the
 application role. `AI_GATEWAY_RESIDES_IN_CANADA=true` is honoured only for a
-host that is not the default Lovable gateway. This is the consent record, not
+host that is not the default previous application platform gateway. This is the consent record, not
 the DPA or the Canadian-resident inference option — those remain procurement.
 
 **NEEDS INPUT, and this is the blocking one:**

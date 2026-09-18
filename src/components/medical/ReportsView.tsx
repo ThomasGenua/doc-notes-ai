@@ -15,7 +15,7 @@ import {
   Printer
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { printContent } from '@/utils/printUtils';
 import { format, subMonths, startOfMonth, endOfMonth } from "date-fns";
 import { toast } from "sonner";
@@ -60,34 +60,34 @@ export function ReportsView() {
       const startDate = startOfMonth(subMonths(new Date(), months - 1));
       
       // Fetch patient count
-      const { count: patientCount } = await supabase
+      const { count: patientCount } = await api
         .from('patients')
         .select('*', { count: 'exact', head: true })
         .eq('physician_id', user.id);
 
       // Fetch appointment count
-      const { data: appointments } = await supabase
+      const { data: appointments } = await api
         .from('appointments')
         .select('appointment_type, scheduled_at, status')
         .eq('physician_id', user.id)
         .gte('scheduled_at', startDate.toISOString());
 
       // Fetch prescription count
-      const { count: prescriptionCount } = await supabase
+      const { count: prescriptionCount } = await api
         .from('prescriptions')
         .select('*', { count: 'exact', head: true })
         .eq('physician_id', user.id)
         .gte('created_at', startDate.toISOString());
 
       // Fetch lab count
-      const { count: labCount } = await supabase
+      const { count: labCount } = await api
         .from('lab_results')
         .select('*', { count: 'exact', head: true })
         .eq('physician_id', user.id)
         .gte('test_date', startDate.toISOString());
 
       // Fetch diagnoses from notes
-      const { data: notes } = await supabase
+      const { data: notes } = await api
         .from('patient_notes')
         .select('diagnosis')
         .eq('physician_id', user.id)

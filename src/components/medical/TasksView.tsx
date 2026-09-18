@@ -6,7 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus, Search, Calendar, User, AlertCircle, CheckCircle2, Clock, Filter, CheckCheck } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { Task } from "@/types/medical";
@@ -38,7 +38,7 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
   const fetchTasks = async () => {
     if (!user) return;
     setLoading(true);
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('tasks')
       .select('*')
       .eq('physician_id', user.id)
@@ -70,7 +70,7 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
     if (!user) return;
 
     const newStatus = task.status === 'completed' ? 'pending' : 'completed';
-    const { error } = await supabase
+    const { error } = await api
       .from('tasks')
       .update({
         status: newStatus,
@@ -165,7 +165,7 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
     const idsToComplete = Array.from(selectedIds);
     await Promise.all(
       idsToComplete.map(id => 
-        supabase.from('tasks').update({ 
+        api.from('tasks').update({
           status: 'completed', 
           completed_at: new Date().toISOString() 
         }).eq('id', id)

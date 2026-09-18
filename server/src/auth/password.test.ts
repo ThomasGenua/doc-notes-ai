@@ -13,7 +13,7 @@ import { hashPassword, needsRehash, verifyPassword } from './password.js';
  *
  * Run it against a real hash before building anything else:
  *
- *   # From the Supabase SQL editor, for a test account whose password you know:
+ *   # From the previous hosted database platform SQL editor, for a test account whose password you know:
  *   #   SELECT encrypted_password FROM auth.users WHERE email = '...';
  *   GOTRUE_TEST_HASH='$2a$10$...' GOTRUE_TEST_PASSWORD='...' npm test
  *

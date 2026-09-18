@@ -78,7 +78,7 @@ test.describe('drug-allergy prescribing gate @full-surface', () => {
 
     // Reload — the assertion that this reached Postgres, not only local state.
     await page.reload();
-    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('Hello, Dr.')).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button', { name: 'Prescriptions' }).first().click();
     await expect(page.getByText(dosage).first()).toBeVisible({ timeout: 15_000 });
   });

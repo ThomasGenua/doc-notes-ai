@@ -18,10 +18,10 @@ const s3 = new S3Client(
 );
 
 /**
- * Replaces Supabase Storage. Objects are never proxied through this server —
+ * Replaces previous hosted database platform Storage. Objects are never proxied through this server —
  * it issues short-lived pre-signed URLs and the browser talks to S3 directly.
  *
- * The path convention from the Supabase bucket is preserved: the first segment
+ * The path convention from the previous hosted database platform bucket is preserved: the first segment
  * is the owning physician's id. Keeping it means existing rows in
  * patient_documents still resolve after the migration, and it gives a second,
  * structural check — a key that does not begin with the caller's id is refused

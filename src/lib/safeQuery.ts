@@ -1,12 +1,12 @@
 import { toast } from "@/hooks/use-toast";
 
 /**
- * Wrap a Supabase (or any async) call so failures surface a consistent toast.
+ * Wrap a api (or any async) call so failures surface a consistent toast.
  * Returns `{ data, error }` so call sites can branch without throwing.
  *
  * Usage:
  *   const { data, error } = await safeQuery(
- *     () => supabase.from('patients').select('*'),
+ *     () => api.from('patients').select('*'),
  *     { errorMessage: "Couldn't load patients" }
  *   );
  */
@@ -16,7 +16,7 @@ export async function safeQuery<T>(
 ): Promise<{ data: T | null; error: Error | null }> {
   try {
     const result = await fn();
-    // Supabase-style { data, error }
+    // api-style { data, error }
     if (result && typeof result === "object" && "error" in (result as object)) {
       const r = result as { data: T | null; error: { message: string } | null };
       if (r.error) {

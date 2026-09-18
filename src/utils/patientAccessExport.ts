@@ -1,4 +1,4 @@
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 
 /**
  * HIPAA §164.524 / GDPR Art. 15 — Patient Right-of-Access export.
@@ -60,7 +60,7 @@ export async function buildPatientAccessBundle(
     care_plans: [],
   };
 
-  const { data: patient } = await supabase
+  const { data: patient } = await api
     .from("patients")
     .select("*")
     .eq("id", patientId)
@@ -71,7 +71,7 @@ export async function buildPatientAccessBundle(
 
   await Promise.all(
     TABLE_QUERIES.map(async ({ key, table }) => {
-      const { data } = await supabase
+      const { data } = await api
         .from(table)
         .select("*")
         .eq("patient_id", patientId);

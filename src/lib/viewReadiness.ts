@@ -67,7 +67,38 @@ export interface ViewReadiness {
   note: string;
 }
 
+/**
+ * The focused product surface doctors can enter in V1. Detail/form views are
+ * children of an enabled workflow rather than sidebar destinations. Legacy
+ * components stay in the repository for deliberate future reactivation.
+ */
+const V1_ENABLED_VIEWS = new Set([
+  'dashboard',
+  'daily-schedule',
+  'patients',
+  'patient-detail',
+  'voice-notes',
+  'notes',
+  'note-detail',
+  'notifications',
+  'chat',
+  'calculators',
+  'code-lookup',
+  'drug-interactions',
+  'referral-letter',
+  'patient-education',
+  'med-reconciliation',
+  'subscription',
+  'settings',
+  'security-settings',
+  'appointment-form',
+  'vitals',
+  'vitals-form',
+  'day-closeout',
+]);
+
 export const VIEW_READINESS: Record<string, ViewReadiness> = {
+  'subscription': { status: 'ready', component: 'SubscriptionView', note: "Reads the GPTDoc SaaS entitlement and usage projection. Checkout and Customer Portal are enabled only when Stripe server credentials and price IDs are configured." },
   'ai-observability': { status: 'unreviewed', component: 'AIObservabilityView', note: "Queries real tables (4 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'analytics': { status: 'unreviewed', component: 'AnalyticsView', note: "Queries real tables (13 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'appointment-calendar': { status: 'unreviewed', component: 'AppointmentCalendarView', note: "Queries real tables (3 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
@@ -186,7 +217,6 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
   'task-form': { status: 'unreviewed', component: 'TaskFormView', note: "Queries real tables (6 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'tasks': { status: 'unreviewed', component: 'TasksView', note: "Queries real tables (6 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'telehealth': { status: 'unreviewed', component: 'TelehealthView', note: "Queries real tables (4 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
-  'templates': { status: 'unreviewed', component: 'TemplateManagementView', note: "Queries real tables (8 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'vaccine-lots': { status: 'unreviewed', component: 'VaccineLotTrackerView', note: "Queries real tables (7 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'video-visit-room': { status: 'unreviewed', component: 'VideoVisitRoomView', note: "Queries real tables (5 call sites). Every write in the tree checks its error, but nothing verifies the screen end to end." },
   'vitals': { status: 'pilot', component: 'VitalsView', note: "The vitals list. A recording that lands here is covered end-to-end and survives a reload." },
@@ -199,9 +229,8 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
 /**
  * Whether a view may be reached at all.
  *
- * Default is the pilot surface only. Everything else is off unless
- * VITE_ENABLE_ALL_VIEWS is set, which is how development and demos see the
- * whole tree.
+ * Default is the focused V1 surface only. Everything else is off unless
+ * VITE_ENABLE_LEGACY_VIEWS is deliberately enabled for development.
  *
  * This is enforced where views are DISPATCHED, not only where they are listed.
  * The sidebar already filtered its own links by permission, and that is not an
@@ -215,8 +244,10 @@ export const VIEW_READINESS: Record<string, ViewReadiness> = {
  * This decides what the product presents as finished.
  */
 export function isViewEnabled(key: string): boolean {
-  if (import.meta.env.VITE_ENABLE_ALL_VIEWS) return true;
-  return VIEW_READINESS[key]?.status === 'pilot';
+  const status = VIEW_READINESS[key]?.status;
+  if (!status || status === 'disabled' || status === 'demo') return false;
+  if (import.meta.env.VITE_ENABLE_LEGACY_VIEWS === 'true') return true;
+  return V1_ENABLED_VIEWS.has(key);
 }
 
 /** Views the pilot ships, in workflow order. */

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Pill, TestTube, Syringe, Activity, AlertCircle } from 'lucide-react';
@@ -32,26 +32,26 @@ export default function PatientPortalDashboard({ patient }: PatientPortalDashboa
     setLoading(true);
     
     const [prescriptionsRes, labsRes, immunizationsRes, vitalsRes] = await Promise.all([
-      supabase
+      api
         .from('prescriptions')
         .select('*')
         .eq('patient_id', patient.id)
         .eq('status', 'active')
         .order('created_at', { ascending: false })
         .limit(5),
-      supabase
+      api
         .from('lab_results')
         .select('*')
         .eq('patient_id', patient.id)
         .order('test_date', { ascending: false })
         .limit(5),
-      supabase
+      api
         .from('immunizations')
         .select('*')
         .eq('patient_id', patient.id)
         .order('administered_date', { ascending: false })
         .limit(5),
-      supabase
+      api
         .from('vitals')
         .select('*')
         .eq('patient_id', patient.id)

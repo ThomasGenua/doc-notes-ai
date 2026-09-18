@@ -76,7 +76,7 @@ test.describe('daily schedule', () => {
     await expect(page.getByText('Checked In').first()).toBeVisible({ timeout: 15_000 });
 
     await page.reload();
-    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('Hello, Dr.')).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button', { name: 'Daily Schedule' }).first().click();
     await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText('Checked In').first()).toBeVisible();
@@ -259,8 +259,8 @@ test.describe('daily schedule', () => {
     // Same claim as the scribe spec: the list after a save is component state;
     // surviving a reload is Postgres. Index does not refetch notes on attach.
     await page.reload();
-    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await expect(page.getByText('Hello, Dr.')).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Notes', exact: true }).first().click();
     await expect(page.getByText(id).first()).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button').filter({ hasText: id }).first().click();
     await page.getByRole('button', { name: 'Sign and lock', exact: true }).click();
@@ -282,8 +282,8 @@ test.describe('daily schedule', () => {
     await expect(page.getByRole('heading', { name: 'Filed in clinic EMR' })).toBeVisible({ timeout: 15_000 });
 
     await page.reload();
-    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
-    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await expect(page.getByText('Hello, Dr.')).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Notes', exact: true }).first().click();
     await expect(page.getByText(id).first()).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button').filter({ hasText: id }).first().click();
     await expect(page.getByRole('heading', { name: 'Filed in clinic EMR' })).toBeVisible({ timeout: 20_000 });
@@ -335,7 +335,7 @@ test.describe('vitals', () => {
     await expect(page.getByText('128/76').first()).toBeVisible();
 
     await page.reload();
-    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('Hello, Dr.')).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button', { name: 'Vitals' }).first().click();
     await expect(page.getByText(displayName).first()).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText('128/76').first()).toBeVisible();
@@ -356,7 +356,7 @@ test.describe('chart AI consent', () => {
     await expect(page.getByText(/Active consent recorded/)).toBeVisible({ timeout: 15_000 });
 
     await page.reload();
-    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('Hello, Dr.')).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button', { name: 'Patients' }).first().click();
     await page.getByText(listName(patient)).first().click();
     await expect(page.getByText(/Active consent recorded/)).toBeVisible({ timeout: 15_000 });
@@ -364,7 +364,7 @@ test.describe('chart AI consent', () => {
     await page.getByRole('button', { name: 'Withdraw AI processing consent' }).click();
     await expect(page.getByText(/Consent withdrawn/)).toBeVisible({ timeout: 15_000 });
     await page.reload();
-    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('Hello, Dr.')).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button', { name: 'Patients' }).first().click();
     await page.getByText(listName(patient)).first().click();
     await expect(page.getByText(/Consent withdrawn/)).toBeVisible({ timeout: 15_000 });

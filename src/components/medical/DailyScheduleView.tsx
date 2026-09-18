@@ -19,7 +19,7 @@ import {
   LogOut
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { format, addDays, subDays, isSameDay, setHours, setMinutes } from "date-fns";
 import { cn } from "@/lib/utils";
 import { Appointment, Patient } from "@/types/medical";
@@ -28,13 +28,17 @@ import { BookAppointmentDialog } from "./BookAppointmentDialog";
 import { useToast } from "@/hooks/use-toast";
 import { clinicDayRange, clinicToday, CLINIC_TIME_ZONE, formatClinicTime } from "@/lib/clinicTime";
 import { canStartEncounter } from "@/lib/appointmentStatus";
+import { OscarSchedulePanel } from "./OscarSchedulePanel";
+import type { OscarAppointmentSummary, OscarPatientSummary } from "@/lib/api/client";
 
 interface DailyScheduleViewProps {
   patients: Patient[];
   onStartEncounter?: (appointment: Appointment) => void;
+  onStartOscarEncounter?: (integrationId: string, appointment: OscarAppointmentSummary) => void;
+  onStartOscarPatient?: (integrationId: string, patient: OscarPatientSummary) => void;
 }
 
-export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleViewProps) {
+export function DailyScheduleView({ patients, onStartEncounter, onStartOscarEncounter, onStartOscarPatient }: DailyScheduleViewProps) {
   const { user } = useAuth();
   const { toast } = useToast();
   const [selectedDate, setSelectedDate] = useState<Date>(() => clinicToday());
@@ -62,7 +66,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
     try {
       const { start: dayStart, end: dayEnd } = clinicDayRange(selectedDate);
 
-      const { data, error } = await supabase
+      const { data, error } = await api
         .from('appointments')
         .select('*')
         .eq('physician_id', user.id)
@@ -110,7 +114,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
     if (!user) return;
     void fetchAppointments();
 
-    const channel = supabase
+    const channel = api
       .channel('appointments-realtime')
       .on(
         'postgres_changes',
@@ -127,7 +131,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
       .subscribe();
 
     return () => {
-      void supabase.removeChannel(channel);
+      void api.removeChannel(channel);
     };
   }, [fetchAppointments, user]);
 
@@ -140,7 +144,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
     if (!selectedAppointmentForCheckIn) return;
 
     try {
-      const { error } = await supabase
+      const { error } = await api
         .from('appointments')
         .update({ 
           check_in_status: 'checked-in',
@@ -177,7 +181,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
       return;
     }
     if (appointment.status === 'checked-in' || appointment.status === 'in-room') {
-      const { error } = await supabase
+      const { error } = await api
         .from('appointments')
         .update({
           status: 'with-provider',
@@ -199,7 +203,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
 
   const updateStatus = async (appointmentId: string, newStatus: string) => {
     try {
-      const { error } = await supabase
+      const { error } = await api
         .from('appointments')
         .update({ 
           status: newStatus,
@@ -351,6 +355,12 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
           </Button>
         </div>
       </div>
+
+      <OscarSchedulePanel
+        date={format(selectedDate, 'yyyy-MM-dd')}
+        onStartConsultation={onStartOscarEncounter}
+        onStartPatientConsultation={onStartOscarPatient}
+      />
 
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">

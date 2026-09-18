@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 
 export type AlertType = 'drug-allergy' | 'abnormal-vital' | 'overdue-immunization' | 'lab-abnormal';
@@ -27,7 +27,7 @@ export function useClinicalAlerts(patientId?: string) {
     if (!user) return;
     setLoading(true);
 
-    let query = supabase
+    let query = api
       .from('clinical_alerts')
       .select('*')
       .eq('physician_id', user.id)
@@ -64,7 +64,7 @@ export function useClinicalAlerts(patientId?: string) {
     if (!user) return;
 
     // Check for abnormal vitals
-    const { data: abnormalVitals } = await supabase
+    const { data: abnormalVitals } = await api
       .from('vitals')
       .select('*')
       .eq('physician_id', user.id)
@@ -87,7 +87,7 @@ export function useClinicalAlerts(patientId?: string) {
           description = `SpO2: ${vital.oxygen_saturation}%`;
         }
 
-        await supabase.from('clinical_alerts').insert({
+        await api.from('clinical_alerts').insert({
           physician_id: user.id,
           patient_id: vital.patient_id,
           patient_name: vital.patient_name,
@@ -101,7 +101,7 @@ export function useClinicalAlerts(patientId?: string) {
 
     // Check for overdue immunizations
     const today = new Date().toISOString().split('T')[0];
-    const { data: overdueImms } = await supabase
+    const { data: overdueImms } = await api
       .from('immunizations')
       .select('*')
       .eq('physician_id', user.id)
@@ -115,7 +115,7 @@ export function useClinicalAlerts(patientId?: string) {
       );
 
       if (!existingAlert && imm.patient_id) {
-        await supabase.from('clinical_alerts').insert({
+        await api.from('clinical_alerts').insert({
           physician_id: user.id,
           patient_id: imm.patient_id,
           patient_name: imm.patient_name,
@@ -128,7 +128,7 @@ export function useClinicalAlerts(patientId?: string) {
     }
 
     // Check for abnormal lab results
-    const { data: abnormalLabs } = await supabase
+    const { data: abnormalLabs } = await api
       .from('lab_results')
       .select('*')
       .eq('physician_id', user.id)
@@ -142,7 +142,7 @@ export function useClinicalAlerts(patientId?: string) {
       );
 
       if (!existingAlert && lab.patient_id) {
-        await supabase.from('clinical_alerts').insert({
+        await api.from('clinical_alerts').insert({
           physician_id: user.id,
           patient_id: lab.patient_id,
           patient_name: lab.patient_name,
@@ -158,7 +158,7 @@ export function useClinicalAlerts(patientId?: string) {
   }, [user, alerts, fetchAlerts]);
 
   const dismissAlert = useCallback(async (alertId: string) => {
-    await supabase
+    await api
       .from('clinical_alerts')
       .update({ is_dismissed: true, dismissed_at: new Date().toISOString() })
       .eq('id', alertId);

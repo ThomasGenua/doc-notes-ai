@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { format } from 'date-fns';
 
@@ -71,7 +71,7 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
     if (!user || !patientId) return;
     setLoading(true);
 
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('patient_insurance')
       .select('*')
       .eq('patient_id', patientId)
@@ -175,7 +175,7 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
 
     // If setting as primary, unset other primaries
     if (formData.isPrimary) {
-      await supabase
+      await api
         .from('patient_insurance')
         .update({ is_primary: false })
         .eq('patient_id', patientId)
@@ -183,7 +183,7 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
     }
 
     if (editingInsurance) {
-      const { error } = await supabase
+      const { error } = await api
         .from('patient_insurance')
         .update(insuranceData)
         .eq('id', editingInsurance.id);
@@ -194,7 +194,7 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
       }
       toast({ title: 'Insurance Updated', description: 'Insurance information has been saved' });
     } else {
-      const { error } = await supabase
+      const { error } = await api
         .from('patient_insurance')
         .insert(insuranceData);
 
@@ -210,7 +210,7 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
   };
 
   const handleDelete = async (id: string) => {
-    const { error } = await supabase
+    const { error } = await api
       .from('patient_insurance')
       .delete()
       .eq('id', id);

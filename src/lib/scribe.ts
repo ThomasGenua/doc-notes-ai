@@ -1,9 +1,9 @@
-import type { Json } from '@/integrations/supabase/types';
+import type { Json } from '@/lib/api/database.types';
 import type { TranscriptTurn, TranscriptSpeaker } from '@/types/medical';
 
 /**
  * Shared helpers for the ambient scribe. Both the SOAP and diarization calls
- * are served by three different backends — the Supabase edge functions, the
+ * are served by three different backends — the api edge functions, the
  * standalone API server, and the demo shim — and they do not agree on response
  * shape. Rather than teach every call site all three, the normalising happens
  * here.
@@ -68,7 +68,7 @@ export function normalizeTurns(raw: unknown): TranscriptTurn[] {
 /**
  * Widens turns to the generated `Json` column type.
  *
- * Supabase's `Json` only admits object types carrying an index signature, which
+ * api's `Json` only admits object types carrying an index signature, which
  * a named interface never does — the values are plain strings and round-trip
  * through jsonb unchanged, so the assertion is kept to this one boundary rather
  * than repeated at each insert.

@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { verifyAccessToken } from './auth/tokens.js';
 import type { Actor } from './db.js';
+import { adminPool } from './db.js';
 
 /**
  * Shared HTTP middleware.
@@ -50,8 +51,50 @@ export function authenticate(req: Request, res: Response, next: NextFunction): v
 
   void verifyAccessToken(header.slice(7))
     .then((claims) => {
-      req.actor = { userId: claims.sub, email: claims.email };
-      next();
+      // JWTs are intentionally short-lived, but a suspension must not leave a
+      // clinician or administrator with up to fifteen minutes of access. The
+      // current account state is checked for every protected request; refresh
+      // sessions are revoked separately by the suspension action.
+      void adminPool
+        .query<{
+          is_active: boolean;
+          platform_role: 'doctor' | 'superadmin';
+          professional_verification_status: 'pending' | 'verified' | 'rejected';
+          professional_verification_deadline: Date;
+        }>(
+          `SELECT is_active,platform_role,professional_verification_status,
+                  professional_verification_deadline
+             FROM public.users WHERE id=$1`,
+          [claims.sub],
+        )
+        .then(({ rows }) => {
+          const account = rows[0];
+          if (!account?.is_active) {
+            res.status(403).json({ error: 'This account has been deactivated', code: 'account_inactive' });
+            return;
+          }
+          if (account.platform_role === 'doctor' && account.professional_verification_status === 'rejected') {
+            res.status(403).json({
+              error: 'Your medical credentials could not be verified. Please contact the webmaster.',
+              code: 'professional_verification_rejected',
+            });
+            return;
+          }
+          if (
+            account.platform_role === 'doctor'
+            && account.professional_verification_status === 'pending'
+            && account.professional_verification_deadline <= new Date()
+          ) {
+            res.status(403).json({
+              error: 'Your five-day access period has ended and your medical credentials are still awaiting verification. Please contact the webmaster.',
+              code: 'professional_verification_required',
+            });
+            return;
+          }
+          req.actor = { userId: claims.sub, email: claims.email };
+          next();
+        })
+        .catch(next);
     })
     .catch(() => {
       res.status(401).json({ error: 'Invalid or expired token' });

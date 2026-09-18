@@ -7,7 +7,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Copy, FileText, Save, ClipboardCheck } from "lucide-react";
 import { BH_NOTE_TEMPLATES, BhNoteTemplate, renderNoteBody } from "@/utils/behavioralNoteTemplates";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 
@@ -56,7 +56,7 @@ export function BehavioralNoteTemplatePicker({
   async function saveAsPatientNote() {
     if (!user || !patientId || !patientName || !selected) return;
     setSaving(true);
-    const { error } = await supabase.from("patient_notes").insert({
+    const { error } = await api.from("patient_notes").insert({
       physician_id: user.id,
       patient_id: patientId,
       patient_name: patientName,

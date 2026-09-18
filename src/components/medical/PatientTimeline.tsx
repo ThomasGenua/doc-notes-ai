@@ -11,7 +11,7 @@ import {
   FolderOpen,
   Syringe
 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
@@ -49,7 +49,7 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
     const allEvents: TimelineEvent[] = [];
 
     // Fetch appointments
-    const { data: appointments } = await supabase
+    const { data: appointments } = await api
       .from('appointments')
       .select('*')
       .eq('physician_id', user.id)
@@ -68,7 +68,7 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
     });
 
     // Fetch notes
-    const { data: notes } = await supabase
+    const { data: notes } = await api
       .from('patient_notes')
       .select('*')
       .eq('physician_id', user.id)
@@ -86,7 +86,7 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
     });
 
     // Fetch prescriptions
-    const { data: prescriptions } = await supabase
+    const { data: prescriptions } = await api
       .from('prescriptions')
       .select('*')
       .eq('physician_id', user.id)
@@ -104,7 +104,7 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
     });
 
     // Fetch lab results
-    const { data: labs } = await supabase
+    const { data: labs } = await api
       .from('lab_results')
       .select('*')
       .eq('physician_id', user.id)
@@ -123,7 +123,7 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
     });
 
     // Fetch documents
-    const { data: documents } = await supabase
+    const { data: documents } = await api
       .from('patient_documents')
       .select('*')
       .eq('physician_id', user.id)
@@ -141,7 +141,7 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
     });
 
     // Fetch immunizations
-    const { data: immunizations } = await supabase
+    const { data: immunizations } = await api
       .from('immunizations')
       .select('*')
       .eq('physician_id', user.id)

@@ -1,4 +1,4 @@
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 
 export type EmrHandoffStatus = 'approved' | 'export_attempted' | 'export_confirmed';
 
@@ -32,7 +32,7 @@ export async function fetchEmrHandoff(noteId: string): Promise<{
   data: EmrHandoff | null;
   error: { message: string } | null;
 }> {
-  const { data, error } = await supabase
+  const { data, error } = await api
     .from('emr_handoffs')
     .select('*')
     .eq('note_id', noteId)
@@ -47,7 +47,7 @@ export async function recordEmrExportAttempt(args: {
   documentHash?: string | null;
   failureCode?: EmrFailureCode | null;
 }): Promise<{ data: EmrHandoff | null; error: { message: string } | null }> {
-  const { data, error } = await supabase.rpc('record_emr_export_attempt', {
+  const { data, error } = await api.rpc('record_emr_export_attempt', {
     p_note_id: args.noteId,
     p_destination: args.destination?.trim() || DEFAULT_EMR_DESTINATION,
     p_method: args.method,
@@ -63,7 +63,7 @@ export async function confirmEmrExport(args: {
   method?: EmrExportMethod | null;
   documentHash?: string | null;
 }): Promise<{ data: EmrHandoff | null; error: { message: string } | null }> {
-  const { data, error } = await supabase.rpc('confirm_emr_export', {
+  const { data, error } = await api.rpc('confirm_emr_export', {
     p_note_id: args.noteId,
     p_destination: args.destination?.trim() || null,
     p_method: args.method ?? null,

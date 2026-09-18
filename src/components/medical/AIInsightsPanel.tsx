@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 
 interface PatientData {
   /**
@@ -36,7 +36,7 @@ export function AIInsightsPanel({ patient }: AIInsightsPanelProps) {
   const fetchSuggestions = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke('treatment-suggestions', {
+      const { data, error } = await api.functions.invoke('treatment-suggestions', {
         body: { patient },
       });
 

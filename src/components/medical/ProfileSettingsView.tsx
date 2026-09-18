@@ -5,11 +5,13 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { User, Save, Key, Shield, Mail, Loader2 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { validatePassword } from "@/lib/passwordPolicy";
 import { PasswordStrengthIndicator } from "@/components/auth/PasswordStrengthIndicator";
+import type { ViewType } from "@/types/medical";
+import { OscarIntegrationSettings } from "@/components/medical/OscarIntegrationSettings";
 
 const SPECIALTIES = [
   "Family Medicine",
@@ -29,7 +31,7 @@ const SPECIALTIES = [
   "Other",
 ];
 
-export function ProfileSettingsView() {
+export function ProfileSettingsView({ onNavigate }: { onNavigate?: (view: ViewType) => void }) {
   const { user } = useAuth();
   const [isLoading, setIsLoading] = useState(false);
   const [isEmailLoading, setIsEmailLoading] = useState(false);
@@ -52,7 +54,7 @@ export function ProfileSettingsView() {
 
   const fetchProfile = async () => {
     if (!user) return;
-    const { data } = await supabase
+    const { data } = await api
       .from('profiles')
       .select('*')
       .eq('user_id', user.id)
@@ -71,7 +73,7 @@ export function ProfileSettingsView() {
     if (!user) return;
     setIsLoading(true);
 
-    const { error } = await supabase
+    const { error } = await api
       .from('profiles')
       .update({
         full_name: profile.fullName,
@@ -101,7 +103,7 @@ export function ProfileSettingsView() {
     }
 
     setIsLoading(true);
-    const { error } = await supabase.auth.updateUser({
+    const { error } = await api.auth.updateUser({
       password: passwords.new,
     });
 
@@ -133,7 +135,7 @@ export function ProfileSettingsView() {
       // nothing. The success branch below is therefore unreachable today; it is
       // left in place because it is what should run once the server grows the
       // route, and deleting it would only have to be rewritten then.
-      const { error } = await supabase.auth.updateUser({
+      const { error } = await api.auth.updateUser({
         email: newEmail.trim(),
       });
 
@@ -152,9 +154,9 @@ export function ProfileSettingsView() {
   return (
     <div className="flex-1 flex flex-col p-4 md:p-6 overflow-y-auto">
       {/* Header */}
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-foreground">Profile Settings</h1>
-        <p className="text-muted-foreground">Manage your account and preferences</p>
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div><h1 className="text-2xl font-bold text-foreground">Settings</h1><p className="text-muted-foreground">Manage your profile, preferences and account security</p></div>
+        <div className="flex flex-wrap rounded-lg border border-border bg-muted/40 p-1" aria-label="Settings sections"><Button size="sm" variant="secondary">Profile</Button><Button size="sm" variant="ghost" onClick={() => onNavigate?.("security-settings")}>Security</Button><Button size="sm" variant="ghost" onClick={() => document.getElementById("integrations")?.scrollIntoView({ behavior: "smooth" })}>Integrations</Button><Button size="sm" variant="ghost" onClick={() => onNavigate?.("subscription")}>Subscription</Button></div>
       </div>
 
       <div className="max-w-2xl space-y-6">
@@ -299,6 +301,8 @@ export function ProfileSettingsView() {
             </Button>
           </CardContent>
         </Card>
+
+        <OscarIntegrationSettings />
 
         {/* Account Info */}
         <Card>

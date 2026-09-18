@@ -24,8 +24,8 @@ function builder(table: string): Record<string, unknown> {
   return b;
 }
 
-vi.mock('@/integrations/supabase/client', () => ({
-  supabase: { from: (table: string) => builder(table) },
+vi.mock('@/lib/api/client', () => ({
+  api: { from: (table: string) => builder(table) },
 }));
 
 /**

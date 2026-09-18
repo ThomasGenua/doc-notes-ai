@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { Plus, Search, FileSignature, Calendar, Clock, ArrowRight, FileCheck, CheckCircle2, AlertTriangle } from "lucide-react";
@@ -100,7 +100,7 @@ function ReportDialog({
       return;
     }
     setSaving(true);
-    const { error } = await supabase
+    const { error } = await api
       .from("referrals")
       .update({
         report_received_at: new Date(receivedDate).toISOString(),
@@ -188,7 +188,7 @@ export function ReferralTrackingView() {
 
   const fetchReferrals = async () => {
     if (!user) return;
-    const { data } = await supabase.from("referrals").select("*")
+    const { data } = await api.from("referrals").select("*")
       .eq("physician_id", user.id).order("created_at", { ascending: false });
     setReferrals(((data as unknown) as Referral[]) || []);
     setLoading(false);
@@ -207,7 +207,7 @@ export function ReferralTrackingView() {
     void (async () => {
       const results = await Promise.all(
         missing.map(async (patientId) => {
-          const { data } = await supabase
+          const { data } = await api
             .from("patient_documents")
             .select("id, file_name")
             .eq("physician_id", user.id)
@@ -228,7 +228,7 @@ export function ReferralTrackingView() {
     if (!user || !form.patient_name || !form.specialist_name || !form.specialty || !form.reason) {
       toast.error("Please fill required fields"); return;
     }
-    const { error } = await supabase.from("referrals").insert({
+    const { error } = await api.from("referrals").insert({
       physician_id: user.id, ...form,
       icd_code: form.icd_code || null, notes: form.notes || null,
       scheduled_date: form.scheduled_date || null,
@@ -244,7 +244,7 @@ export function ReferralTrackingView() {
   };
 
   const updateStatus = async (id: string, status: string) => {
-    const { error } = await supabase.from("referrals").update({ status }).eq("id", id);
+    const { error } = await api.from("referrals").update({ status }).eq("id", id);
     if (error) {
       toast.error("Status not updated", { description: error.message });
       return;
@@ -257,7 +257,7 @@ export function ReferralTrackingView() {
   };
 
   const acknowledge = async (referral: Referral) => {
-    const { error } = await supabase.rpc('acknowledge_referral_report', {
+    const { error } = await api.rpc('acknowledge_referral_report', {
       p_referral_id: referral.id,
       p_idempotency_key: `ack:${referral.id}`,
     });

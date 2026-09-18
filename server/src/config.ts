@@ -10,7 +10,7 @@ const schema = z.object({
   DATABASE_URL: z.string().min(1),
   // Connection string for a genuinely BYPASSRLS (or superuser) role, used only
   // for the handful of operations that have no per-user actor to scope by:
-  // login/registration/password-reset/OAuth (before any session exists) and
+  // login/registration/password reset (before any session exists) and
   // scheduled/account-deletion jobs that by design span every physician's
   // data. Defaults to DATABASE_URL for simple single-role deployments where
   // ENFORCE_DATABASE_RLS=false or the one configured role already has
@@ -19,6 +19,7 @@ const schema = z.object({
   // reasonably be a request.jwt.claims trick instead — auth.uid() is NULL
   // throughout these code paths regardless of what claims are set.
   DATABASE_ADMIN_URL: z.string().min(1).optional(),
+  APP_URL: z.string().url().default('http://localhost:5173'),
   JWT_SIGNING_KEY: z
     .string()
     .min(32, 'JWT_SIGNING_KEY must be at least 32 bytes of entropy'),
@@ -62,9 +63,7 @@ const schema = z.object({
     .default('false')
     .transform((v) => v === 'true'),
   // Operator statement that the configured AI_GATEWAY_URL processes in Canada.
-  // Insufficient on its own: the default Lovable gateway is not in Canada, and
-  // gatewayResidesInCanada() refuses to honour this flag for that host. A
-  // Canadian-resident or self-hosted URL plus this flag is the honest path.
+  // A Canadian-resident or self-hosted URL plus this flag is required.
   AI_GATEWAY_RESIDES_IN_CANADA: z
     .enum(['true', 'false'])
     .default('false')
@@ -73,6 +72,26 @@ const schema = z.object({
     .string()
     .default('')
     .transform((v) => v.split(',').map((s) => s.trim()).filter(Boolean)),
+  // GPTDoc SaaS billing. All are optional so development can run without
+  // Stripe; billing endpoints fail closed with a useful 503 until configured.
+  STRIPE_SECRET_KEY: z.string().min(1).optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
+  STRIPE_PRO_PRICE_ID: z.string().min(1).optional(),
+  // Dedicated key for organization and provider OSCAR credentials. It is not
+  // shared with TOTP so rotating one class of secret cannot invalidate the
+  // other. Optional at process boot for installations that have not enabled
+  // OSCAR; configuration and OAuth routes fail closed until it is present.
+  OSCAR_CREDENTIAL_ENCRYPTION_KEY: z.string().min(1).optional(),
+  // Browser route registered with each OSCAR REST client. OSCAR redirects
+  // here, then the authenticated frontend posts the verifier to the API.
+  OSCAR_CALLBACK_URL: z.string().url().optional(),
+  // The deterministic adapter is deliberately opt-in and labelled throughout
+  // the UI. Production may enable it for operator testing, but it never makes
+  // network calls or masquerades as a live connection.
+  OSCAR_TEST_MODE_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   /**
    * Ceiling on requests per minute from one IP address, across every route.
    *
@@ -116,12 +135,6 @@ const schema = z.object({
    * one, and only the operator knows which they are.
    */
   LOGIN_IP_FAILURE_THRESHOLD: z.coerce.number().int().positive().default(100),
-  // Core clinical rows are owned by physician_id. Practice membership exists
-  // for administrative modules, but it does not make a nurse/front-desk user
-  // a shared-chart collaborator. The pilot therefore supports one independent
-  // clinician chart per account, not shared-practice tenancy. No other value
-  // is accepted until shared-practice RLS exists across the clinical record.
-  PILOT_TENANCY_MODE: z.literal('solo-clinician').default('solo-clinician'),
   // Outbound HL7 ORM destination. Unset means lab orders stay queued and
   // the send route returns 503 rather than pretending the message left.
   LAB_INTERFACE_URL: z.string().optional(),

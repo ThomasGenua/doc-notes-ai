@@ -9,7 +9,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { format } from "date-fns";
 import { 
   Upload, 
@@ -83,7 +83,7 @@ export function ERAImportView() {
     const claimNumbers = claims.map(c => c.claimNumber);
 
     // Try to match by claim number
-    const { data: dbClaims } = await supabase
+    const { data: dbClaims } = await api
       .from('claims')
       .select('id, claim_number, patient_name')
       .eq('physician_id', user.id)
@@ -148,7 +148,7 @@ export function ERAImportView() {
 
     try {
       const matchedClaimIds = matchedOnly.map(c => c.matchedClaimId!);
-      const { data: claimsForPatients } = await supabase
+      const { data: claimsForPatients } = await api
         .from('claims')
         .select('id, patient_id')
         .in('id', matchedClaimIds);
@@ -183,7 +183,7 @@ export function ERAImportView() {
         };
       });
 
-      const { data, error } = await supabase.rpc('post_era_batch', {
+      const { data, error } = await api.rpc('post_era_batch', {
         p_payload: {
           file_name: fileName,
           payer_name: parsedData.payerName,

@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { AlertTriangle, User, Calendar, Phone, Mail, Merge, ArrowRight } from "lucide-react";
 import { Patient } from "@/types/medical";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { format } from "date-fns";
@@ -42,7 +42,7 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
     if (!user) return;
     setLoading(true);
 
-    const { data: patients } = await supabase
+    const { data: patients } = await api
       .from('patients')
       .select('*')
       .eq('physician_id', user.id)
@@ -142,7 +142,7 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
 
     try {
       for (const secondaryId of secondaryIds) {
-        const { error } = await supabase.rpc('merge_patients', {
+        const { error } = await api.rpc('merge_patients', {
           p_keep: primaryPatientId,
           p_duplicate: secondaryId,
           p_idempotency_key: `merge:${primaryPatientId}:${secondaryId}`,

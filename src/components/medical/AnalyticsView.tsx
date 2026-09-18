@@ -18,7 +18,7 @@ import {
   FileDown,
   Stethoscope,
 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format, subDays, startOfDay, endOfDay, startOfWeek, differenceInMinutes, eachDayOfInterval, eachWeekOfInterval, isSameDay, isSameWeek } from "date-fns";
 import {
@@ -122,14 +122,14 @@ export function AnalyticsView() {
 
     // Fetch totals
     const [patientsRes, appointmentsRes, notesRes, prescriptionsRes] = await Promise.all([
-      supabase.from('patients').select('*', { count: 'exact', head: true }).eq('physician_id', user.id),
-      supabase.from('appointments').select('*', { count: 'exact', head: true }).eq('physician_id', user.id).gte('scheduled_at', startDate).lte('scheduled_at', endDate),
-      supabase.from('patient_notes').select('*', { count: 'exact', head: true }).eq('physician_id', user.id).gte('created_at', startDate).lte('created_at', endDate),
-      supabase.from('prescriptions').select('*', { count: 'exact', head: true }).eq('physician_id', user.id).gte('created_at', startDate).lte('created_at', endDate),
+      api.from('patients').select('*', { count: 'exact', head: true }).eq('physician_id', user.id),
+      api.from('appointments').select('*', { count: 'exact', head: true }).eq('physician_id', user.id).gte('scheduled_at', startDate).lte('scheduled_at', endDate),
+      api.from('patient_notes').select('*', { count: 'exact', head: true }).eq('physician_id', user.id).gte('created_at', startDate).lte('created_at', endDate),
+      api.from('prescriptions').select('*', { count: 'exact', head: true }).eq('physician_id', user.id).gte('created_at', startDate).lte('created_at', endDate),
     ]);
 
     // Appointments (types + status + active patients)
-    const { data: appointments } = await supabase
+    const { data: appointments } = await api
       .from('appointments')
       .select('appointment_type, status, patient_id, scheduled_at')
       .eq('physician_id', user.id)
@@ -145,7 +145,7 @@ export function AnalyticsView() {
     });
 
     // Notes: diagnoses + per-day + week counts + turnaround + time saved
-    const { data: noteRows } = await supabase
+    const { data: noteRows } = await api
       .from('patient_notes')
       .select('diagnosis, created_at, updated_at, status, patient_id')
       .eq('physician_id', user.id)
@@ -188,7 +188,7 @@ export function AnalyticsView() {
     const avgTurnaroundMin = turnaroundN > 0 ? turnaroundSum / turnaroundN : 0;
 
     // Patients by month
-    const { data: patients } = await supabase
+    const { data: patients } = await api
       .from('patients')
       .select('created_at')
       .eq('physician_id', user.id)
@@ -203,8 +203,8 @@ export function AnalyticsView() {
 
     // Screenings: last 8 weeks stacked
     const [{ data: bhRows }, { data: sdohRows }] = await Promise.all([
-      supabase.from('behavioral_screenings').select('screening_type, completed_at').eq('physician_id', user.id).gte('completed_at', eightWeeksAgo.toISOString()),
-      supabase.from('sdoh_screenings').select('completed_at').eq('physician_id', user.id).gte('completed_at', eightWeeksAgo.toISOString()),
+      api.from('behavioral_screenings').select('screening_type, completed_at').eq('physician_id', user.id).gte('completed_at', eightWeeksAgo.toISOString()),
+      api.from('sdoh_screenings').select('completed_at').eq('physician_id', user.id).gte('completed_at', eightWeeksAgo.toISOString()),
     ]);
     const weeks = eachWeekOfInterval({ start: eightWeeksAgo, end: now }, { weekStartsOn: 1 });
     const screeningWeekly: ScreeningWeek[] = weeks.map(w => ({
@@ -215,7 +215,7 @@ export function AnalyticsView() {
     }));
 
     // Care gap burndown (last 8 weeks)
-    const { data: gapRows } = await supabase
+    const { data: gapRows } = await api
       .from('care_gaps')
       .select('status, created_at, updated_at')
       .eq('physician_id', user.id)
@@ -228,7 +228,7 @@ export function AnalyticsView() {
 
     // Claims funnel (last 90d)
     const claimsStart = subDays(now, 90).toISOString();
-    const { data: claimRows } = await supabase
+    const { data: claimRows } = await api
       .from('claims')
       .select('status')
       .eq('physician_id', user.id)

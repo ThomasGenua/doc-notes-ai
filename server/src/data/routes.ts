@@ -6,6 +6,11 @@ import { isTableExposed, scopeFor, type Action } from '../authz/policies.js';
 import { BadRequest, parseFilter, parseOr, parseOrder, quoteIdent, renderOrder } from './filters.js';
 import { encodeJson, jsonColumns } from './column-types.js';
 import { parseSelect, renderEmbedJoins, renderProjection } from './select.js';
+import {
+  planLimitMessage,
+  releaseUsage,
+  reserveUsage,
+} from '../billing/entitlements.js';
 
 /** Query params that configure the request rather than filtering rows. */
 const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'or', 'count', 'head', 'on_conflict']);
@@ -60,7 +65,7 @@ export function dataRoutes(app: Express): void {
     if (order) sql += renderOrder(parseOrder(order), 't');
     sql += limitOffset(query, p);
 
-    // PostgREST's count/head convention, which supabase-js's
+    // PostgREST's count/head convention, which platform-js's
     // .select(cols, { count: 'exact', head: true }) compiles to and which
     // AnalyticsView, DashboardView and ReportsView all depend on. Without it
     // the option was silently dropped: the caller got a page of rows instead
@@ -128,7 +133,25 @@ export function dataRoutes(app: Express): void {
       throw new BadRequest('Upsert requires on_conflict');
     }
 
-    const inserted = await withActor(request.actor, async (tx) => {
+    // Enforce note limits at the trusted record-creation boundary. Metering
+    // ambient preview calls would exhaust a plan during one consultation, and
+    // a browser-only check would not be an entitlement at all.
+    const reservation = table === 'patient_notes'
+      ? await reserveUsage(request.actor.userId, 'ai_note', rows.length)
+      : null;
+    if (reservation && !reservation.allowed) {
+      response.status(402).json({
+        error: planLimitMessage('ai_note'),
+        code: 'plan_limit_reached',
+        planKey: reservation.planKey,
+        used: reservation.used,
+        limit: reservation.limit,
+      });
+      return;
+    }
+
+    try {
+      const inserted = await withActor(request.actor, async (tx) => {
       const out: unknown[] = [];
       for (const row of rows) {
         out.push(
@@ -145,10 +168,23 @@ export function dataRoutes(app: Express): void {
           ),
         );
       }
+      if (reservation?.allowed) {
+          const consumed = await tx.query<{ consumed: boolean }>(
+            `SELECT public.consume_own_gptdoc_usage($1) AS consumed`,
+            [reservation.id],
+          );
+          if (consumed.rows[0]?.consumed !== true) {
+          throw new Error('Could not commit the GPTDoc usage reservation');
+        }
+      }
       return out;
     });
 
-    response.status(201).json(inserted);
+      response.status(201).json(inserted);
+    } catch (error) {
+      if (reservation?.allowed) await releaseUsage(reservation.id).catch(() => undefined);
+      throw error;
+    }
   });
 
   router.patch('/data/:table', authenticate, async (request, response) => {

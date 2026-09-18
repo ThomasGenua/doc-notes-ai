@@ -20,7 +20,7 @@ import {
   UserCheck,
   Sparkles
 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { format, startOfWeek, endOfWeek, addWeeks, subWeeks, isSameDay, parseISO } from "date-fns";
@@ -58,7 +58,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
     const weekStart = startOfWeek(currentWeek, { weekStartsOn: 1 });
     const weekEnd = endOfWeek(currentWeek, { weekStartsOn: 1 });
 
-    const { data } = await supabase
+    const { data } = await api
       .from('appointments')
       .select('*')
       .eq('physician_id', user.id)
@@ -88,7 +88,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
 
   const handleStatusChange = async (appointmentId: string, newStatus: Appointment['status']) => {
     const appt = appointments.find(a => a.id === appointmentId);
-    await supabase
+    await api
       .from('appointments')
       .update({ status: newStatus })
       .eq('id', appointmentId);
@@ -115,7 +115,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
       ? `${checkInAppointment.notes || ''}\n\nCheck-in: ${notes}`.trim()
       : checkInAppointment.notes;
 
-    await supabase
+    await api
       .from('appointments')
       .update({ 
         status: 'confirmed',
@@ -177,7 +177,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
     const status = action === 'confirm' ? 'confirmed' : 'cancelled';
     await Promise.all(
       Array.from(selectedIds).map(id =>
-        supabase.from('appointments').update({ status }).eq('id', id)
+        api.from('appointments').update({ status }).eq('id', id)
       )
     );
     toast.success(`${selectedIds.size} appointment(s) ${action}ed`);

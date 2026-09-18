@@ -1,4 +1,4 @@
--- Backs the realtime subsystem (server/src/realtime), which replaces Supabase
+-- Backs the realtime subsystem (server/src/realtime), which replaces previous hosted database platform
 -- Realtime's postgres_changes for exactly the three tables the frontend
 -- actually subscribes to: clinical_alerts, tasks, appointments. This is an
 -- allowlist, not a general mechanism — the same "nothing is exposed unless

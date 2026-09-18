@@ -2,10 +2,9 @@ import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
 import { authenticate, limiter } from '../middleware.js';
 import { config, isProduction } from '../config.js';
-import { withoutActor } from '../db.js';
+import { withActor, withoutActor } from '../db.js';
 import {
   AuthError,
-  createSessionFor,
   login,
   logout,
   revokeAllSessions,
@@ -14,9 +13,7 @@ import {
 } from './service.js';
 import {
   changePassword,
-  consumeToken,
   register,
-  requestMagicLink,
   requestPasswordReset,
   resendVerification,
   resetPassword,
@@ -27,7 +24,7 @@ const REFRESH_COOKIE = 'gptdoc_rt';
 
 /**
  * The refresh token is delivered as an httpOnly cookie rather than in the
- * response body. Supabase-js kept the session in localStorage, which means any
+ * response body. previous hosted database platform-js kept the session in localStorage, which means any
  * XSS in a 254-component application yields a long-lived credential to a
  * clinical record system. httpOnly removes that path; the short-lived access
  * token is the only thing script can touch.
@@ -47,7 +44,14 @@ const credentialsSchema = z.object({
 const registerSchema = z.object({
   email: z.string().email().max(320),
   password: z.string().min(8).max(512),
-  userMetadata: z.record(z.unknown()).optional(),
+  userMetadata: z.object({
+    full_name: z.string().trim().min(2).max(160),
+    country: z.enum(['CA', 'GB', 'US']),
+    province: z.string().trim().min(2).max(100),
+    licensing_college: z.string().trim().min(3).max(240),
+    license_number: z.string().trim().min(3).max(100),
+    specialty: z.string().trim().min(2).max(160),
+  }),
 });
 
 export function authRoutes(app: Express): void {
@@ -124,6 +128,113 @@ export function authRoutes(app: Express): void {
     res.json({ user: { id: req.actor.userId, email: req.actor.email } });
   });
 
+  /**
+   * Everything the doctor shell needs to decide what it may render.
+   *
+   * This intentionally lives behind one authenticated endpoint. The previous
+   * boot path made four dependent generic-data requests (roles, permissions,
+   * membership and practice), so a remote database could leave the entire
+   * application on a loading skeleton for tens of seconds. Keeping the read in
+   * one actor-bound transaction also gives every part of the shell one
+   * consistent authorization snapshot.
+   */
+  app.get('/auth/access-context', authenticate, async (req, res) => {
+    const context = await withActor(req.actor, async (tx) => {
+      const result = await tx.query<{
+        roles: string[];
+        permissions: string[];
+        practice_id: string | null;
+        practice_country: string | null;
+        platform_role: 'doctor' | 'superadmin';
+        verification_status: 'pending' | 'verified' | 'rejected';
+        verification_deadline: Date;
+      }>(
+        `WITH assigned_roles AS MATERIALIZED (
+           SELECT ur.role::text AS role
+           FROM public.user_roles ur
+           WHERE ur.user_id = $1
+         ),
+         effective_roles AS (
+           SELECT role FROM assigned_roles
+           UNION ALL
+           SELECT 'physician'
+           WHERE NOT EXISTS (SELECT 1 FROM assigned_roles)
+         ),
+         effective_permissions AS (
+           SELECT DISTINCT rp.permission::text AS permission
+           FROM public.role_permissions rp
+           JOIN effective_roles er ON er.role = rp.role::text
+         ),
+         preferred_practice AS (
+           SELECT pm.practice_id, p.country
+           FROM public.practice_members pm
+           JOIN public.practices p ON p.id = pm.practice_id
+           WHERE pm.user_id = $1
+             AND pm.is_active = true
+           ORDER BY CASE pm.role
+             WHEN 'owner' THEN 0
+             WHEN 'admin' THEN 1
+             WHEN 'provider' THEN 2
+             WHEN 'staff' THEN 3
+             ELSE 4
+           END,
+           pm.joined_at NULLS LAST,
+           pm.practice_id
+           LIMIT 1
+         )
+         SELECT
+           COALESCE(
+             (SELECT array_agg(role ORDER BY role) FROM assigned_roles),
+             ARRAY[]::text[]
+           ) AS roles,
+           COALESCE(
+             (SELECT array_agg(permission ORDER BY permission) FROM effective_permissions),
+             ARRAY[]::text[]
+           ) AS permissions,
+           (SELECT practice_id::text FROM preferred_practice) AS practice_id,
+           (SELECT country::text FROM preferred_practice) AS practice_country,
+           u.platform_role,
+           u.professional_verification_status AS verification_status,
+           u.professional_verification_deadline AS verification_deadline
+         FROM public.users u
+         WHERE u.id = $1`,
+        [req.actor.userId],
+      );
+
+      const row = result.rows[0];
+      const roles = row?.roles ?? [];
+      const permissions = new Set(row?.permissions ?? []);
+
+      // Preserve the established first-user behaviour: accounts created
+      // before explicit role assignment act as the owning physician and can
+      // configure their practice. This is resolved on the trusted server,
+      // never from a role or claim supplied by the browser.
+      if (roles.length === 0) {
+        for (const permission of [
+          'manage_roles',
+          'admin_settings',
+          'manage_staff',
+          'manage_practice',
+          'view_audit_log',
+        ]) {
+          permissions.add(permission);
+        }
+      }
+
+      return {
+        roles,
+        permissions: [...permissions].sort(),
+        practiceId: row?.practice_id ?? null,
+        practiceCountry: row?.practice_country ?? null,
+        platformRole: row?.platform_role ?? 'doctor',
+        verificationStatus: row?.verification_status ?? 'pending',
+        verificationDeadline: row?.verification_deadline ?? null,
+      };
+    });
+
+    return res.json(context);
+  });
+
   app.post('/auth/register', limiter(5, 60 * 60_000), async (req, res) => {
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -134,7 +245,7 @@ export function authRoutes(app: Express): void {
       const user = await register(
         parsed.data.email,
         parsed.data.password,
-        parsed.data.userMetadata ?? {},
+        parsed.data.userMetadata,
       );
       // No session is returned: the account is unusable until the address is
       // verified, and returning one here would skip that.
@@ -178,27 +289,6 @@ export function authRoutes(app: Express): void {
     try {
       await resetPassword(body.token, body.password);
       return res.json({ reset: true });
-    } catch (err) {
-      return sendAuthError(res, err);
-    }
-  });
-
-  app.post('/auth/magic-link', limiter(5, 60 * 60_000), async (req, res) => {
-    const email = emailFrom(req.body);
-    if (email) await requestMagicLink(email);
-    return res.status(202).json({ sent: true });
-  });
-
-  app.post('/auth/magic-link/consume', async (req, res) => {
-    const token = tokenFrom(req.body);
-    if (!token) return res.status(400).json({ error: 'Missing token' });
-
-    try {
-      const user = await consumeToken(token, 'magic_link');
-      const session = await createSessionFor(user.id, contextOf(req));
-      return res
-        .cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions)
-        .json({ accessToken: session.accessToken, user: session.user });
     } catch (err) {
       return sendAuthError(res, err);
     }

@@ -95,7 +95,7 @@ const Privacy = () => {
             <ul>
               <li><strong>Base de données :</strong> PostgreSQL auto-hébergé, exploité par GPTDoc. Les données des clients canadiens doivent résider dans une région canadienne (ca-central-1).</li>
               <li><strong>Stockage de fichiers :</strong> stockage d'objets compatible S3, pour les documents téléversés et les enregistrements audio des consultations.</li>
-              <li><strong>Inférence IA :</strong> l'hôte indiqué par <code>AI_GATEWAY_URL</code>. La valeur par défaut est la passerelle Lovable (<code>ai.gateway.lovable.dev</code>), qui sert les modèles Gemini de Google et la transcription OpenAI, et qui n'est pas au Canada.</li>
+              <li><strong>Inférence IA :</strong> l'hôte explicitement configuré dans <code>AI_GATEWAY_URL</code>. Aucune passerelle externe n'est sélectionnée par défaut.</li>
               <li><strong>Vidéoconsultation :</strong> Jitsi Meet, pour les rendez-vous vidéo.</li>
             </ul>
 
@@ -149,7 +149,7 @@ const Privacy = () => {
             <ul>
               <li><strong>Database:</strong> self-hosted PostgreSQL, operated by GPTDoc. Canadian customer data must reside in a Canadian region (ca-central-1).</li>
               <li><strong>File storage:</strong> S3-compatible object storage, for uploaded documents and encounter audio recordings.</li>
-              <li><strong>AI inference:</strong> whatever host <code>AI_GATEWAY_URL</code> points at. The default is Lovable's gateway (<code>ai.gateway.lovable.dev</code>), which serves Google Gemini and OpenAI transcription models and is not in Canada. A Canadian-resident or self-hosted URL replaces this.</li>
+              <li><strong>AI inference:</strong> the host explicitly configured in <code>AI_GATEWAY_URL</code>. No external gateway is selected by default.</li>
               <li><strong>Video visits:</strong> Jitsi Meet, for video appointments.</li>
             </ul>
 

@@ -47,8 +47,8 @@ function query(table?: string): Record<string, unknown> {
   return builder;
 }
 
-vi.mock('@/integrations/supabase/client', () => ({
-  supabase: {
+vi.mock('@/lib/api/client', () => ({
+  api: {
     functions: { invoke: (...args: unknown[]) => invoke(...args) },
     storage: { from: () => ({ createSignedUrl }) },
     // NotePresenceIndicator subscribes to a realtime channel on mount.
@@ -203,7 +203,7 @@ describe('NoteDetailView — regeneration', () => {
 
   it('accepts the SOAP note under any of the three backend response keys', async () => {
     // The edge function returns `soap`, the standalone server returns
-    // `content`, and demo mode returns `soapNote`. Reading only one is how
+    // `content`, while older response shapes returned `soapNote`. Reading only one is how
     // regeneration silently failed on two of the three.
     for (const payload of [{ soap: 'A' }, { content: 'A' }, { soapNote: 'A' }]) {
       invoke.mockReset();

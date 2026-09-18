@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useToast } from "@/hooks/use-toast";
 import {
   normalizeFacts,
@@ -99,7 +99,7 @@ export function CriticalFactsTray({
     }
     setLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke("extract-critical-facts", {
+      const { data, error } = await api.functions.invoke("extract-critical-facts", {
         body: { transcript, note, patientId: patientId ?? null },
       });
       if (error) throw error;

@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { DollarSign, CreditCard, Loader2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { format } from "date-fns";
 
 interface PatientPaymentsProps {
@@ -49,7 +49,7 @@ export default function PatientPayments({ patientId }: PatientPaymentsProps) {
 
   const fetchPayments = async () => {
     setLoading(true);
-    const { data } = await supabase
+    const { data } = await api
       .from("patient_payments")
       .select("*")
       .eq("patient_id", patientId)

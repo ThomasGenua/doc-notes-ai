@@ -6,8 +6,10 @@ import { purgeEncounterAudio } from './purge-encounter-audio.js';
 import { schedulerStatus } from './scheduler.js';
 import { dataBoundaryRefusal } from '../ai/boundary.js';
 import { consentKindForCurrentGateway } from '../ai/consent.js';
+import { openAiApiKey, openAiChatUrl, openAiFastModel } from '../ai/providers.js';
 
-const GATEWAY = process.env.AI_GATEWAY_URL ?? 'https://ai.gateway.lovable.dev/v1/chat/completions';
+const GATEWAY = openAiChatUrl();
+const AI_MODEL = openAiFastModel();
 
 /**
  * Scheduled equivalents of cron-briefs and cron-triage. Neither runs as a
@@ -34,8 +36,8 @@ export function cronRoutes(app: Express): void {
   app.post('/cron/briefs', requireCronSecret, async (req, res) => {
     const boundary = dataBoundaryRefusal();
     if (boundary) return res.status(503).json({ error: boundary });
-    const apiKey = process.env.AI_GATEWAY_API_KEY;
-    if (!apiKey) return res.status(503).json({ error: 'AI service is not configured' });
+    const apiKey = openAiApiKey();
+    if (!apiKey || !GATEWAY) return res.status(503).json({ error: 'AI service is not configured' });
 
     const client = await adminPool.connect();
     let generated = 0;
@@ -125,7 +127,7 @@ export function cronRoutes(app: Express): void {
               appt.patient_id,
               'ai:cron-briefs',
               JSON.stringify({
-                provider: `google/gemini-2.5-flash via ${new URL(GATEWAY).host}`,
+                provider: `${AI_MODEL} via ${new URL(GATEWAY).host}`,
                 appointment_id: appt.id,
                 sections: ['problems', 'medications', 'labs', 'vitals', 'notes'],
               }),
@@ -139,7 +141,7 @@ export function cronRoutes(app: Express): void {
             method: 'POST',
             headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              model: 'google/gemini-2.5-flash',
+              model: AI_MODEL,
               messages: [
                 {
                   role: 'system',
@@ -188,8 +190,8 @@ export function cronRoutes(app: Express): void {
   app.post('/cron/triage', requireCronSecret, async (req, res) => {
     const boundary = dataBoundaryRefusal();
     if (boundary) return res.status(503).json({ error: boundary });
-    const apiKey = process.env.AI_GATEWAY_API_KEY;
-    if (!apiKey) return res.status(503).json({ error: 'AI service is not configured' });
+    const apiKey = openAiApiKey();
+    if (!apiKey || !GATEWAY) return res.status(503).json({ error: 'AI service is not configured' });
 
     const client = await adminPool.connect();
     let processed = 0;
@@ -216,7 +218,7 @@ export function cronRoutes(app: Express): void {
             m.physician_id,
             m.patient_id,
             'ai:cron-triage',
-            JSON.stringify({ provider: `google/gemini-2.5-flash via ${new URL(GATEWAY).host}` }),
+            JSON.stringify({ provider: `${AI_MODEL} via ${new URL(GATEWAY).host}` }),
           ]);
         } catch {
           errors.push(`msg ${m.id}: disclosure audit failed, skipped`);
@@ -227,7 +229,7 @@ export function cronRoutes(app: Express): void {
           method: 'POST',
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: 'google/gemini-2.5-flash',
+            model: AI_MODEL,
             messages: [
               {
                 role: 'system',

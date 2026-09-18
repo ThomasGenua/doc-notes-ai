@@ -12,16 +12,16 @@ interface NotesListViewProps {
 
 const STATUS_META: Record<NoteStatus, { label: string; className: string }> = {
   draft: { label: "Draft", className: "bg-muted text-muted-foreground" },
-  pending_review: { label: "Pending review", className: "bg-warning/10 text-warning dark:text-warning" },
-  approved: { label: "Approved", className: "bg-success/10 text-success dark:text-success" },
+  pending_review: { label: "Needs review", className: "bg-warning/10 text-warning dark:text-warning" },
+  approved: { label: "Finalized", className: "bg-success/10 text-success dark:text-success" },
   rejected: { label: "Rejected", className: "bg-destructive/15 text-destructive" },
 };
 
 const FILTERS: Array<{ id: "all" | NoteStatus; label: string }> = [
   { id: "all", label: "All" },
   { id: "draft", label: "Draft" },
-  { id: "pending_review", label: "Pending" },
-  { id: "approved", label: "Approved" },
+  { id: "pending_review", label: "Needs review" },
+  { id: "approved", label: "Finalized" },
   { id: "rejected", label: "Rejected" },
 ];
 
@@ -42,7 +42,7 @@ export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
   return (
     <div className="flex flex-col h-full">
       <div className="p-4 md:p-6 border-b border-border space-y-4">
-        <h1 className="text-2xl font-semibold text-foreground">Patient Notes</h1>
+        <h1 className="text-2xl font-semibold text-foreground">Notes</h1>
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input

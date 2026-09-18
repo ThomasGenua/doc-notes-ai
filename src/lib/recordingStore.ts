@@ -5,7 +5,7 @@
  * fails silently is worse than no flush at all: the clinician keeps recording
  * believing the audio is safe, and finds out it was not only when they need it.
  */
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { transcribeAudio } from './api/client';
 import { encodeWav } from './audio';
 import type { OpenRecording } from './recordingRecovery';
@@ -26,7 +26,7 @@ export async function openRecording(args: {
   patientId: string | null;
   appointmentId?: string | null;
 }): Promise<Result<RecordingHandle>> {
-  const { data, error } = await supabase
+  const { data, error } = await api
     .from('encounter_recordings')
     .insert({
       physician_id: args.physicianId,
@@ -56,7 +56,7 @@ export async function flushSegment(args: {
   durationSeconds: number;
 }): Promise<Result<{ key: string; keys: string[] }>> {
   const blob = encodeWav(args.chunks);
-  const upload = await supabase.storage
+  const upload = await api.storage
     .from(BUCKET)
     .upload(`encounter-audio/${args.recordingId}.wav`, blob, { contentType: 'audio/wav' });
   if (upload.error || !upload.data?.path) {
@@ -64,7 +64,7 @@ export async function flushSegment(args: {
   }
 
   const keys = [...args.priorKeys, upload.data.path];
-  const { error } = await supabase
+  const { error } = await api
     .from('encounter_recordings')
     .update({
       segment_keys: keys,
@@ -82,7 +82,7 @@ export async function flushSegment(args: {
 
 /** This clinician's recordings that were never closed. */
 export async function fetchOpenRecordings(physicianId: string): Promise<Result<OpenRecording[]>> {
-  const { data, error } = await supabase
+  const { data, error } = await api
     .from('encounter_recordings')
     .select('id, patient_id, appointment_id, segment_keys, duration_seconds, status, started_at, updated_at')
     .eq('physician_id', physicianId)
@@ -106,14 +106,14 @@ export async function closeRecording(args: {
   segmentKeys: string[];
 }): Promise<Result<true>> {
   if (args.segmentKeys.length > 0) {
-    const { error } = await supabase.storage.from(BUCKET).remove(args.segmentKeys);
+    const { error } = await api.storage.from(BUCKET).remove(args.segmentKeys);
     if (error) {
       // Reported rather than swallowed: audio left behind is a retention
       // problem, and the row must stay open so a later pass can try again.
       return { data: null, error: { message: error.message } };
     }
   }
-  const { error } = await supabase
+  const { error } = await api
     .from('encounter_recordings')
     .update({ status: args.status, segment_keys: [], updated_at: new Date().toISOString() })
     .eq('id', args.recordingId);
@@ -123,7 +123,7 @@ export async function closeRecording(args: {
 
 /** Fetches one segment's audio back for transcription. */
 export async function fetchSegment(key: string): Promise<Result<Blob>> {
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(key, 300);
+  const { data, error } = await api.storage.from(BUCKET).createSignedUrl(key, 300);
   if (error || !data?.signedUrl) {
     return { data: null, error: { message: error?.message ?? 'Could not read the segment' } };
   }

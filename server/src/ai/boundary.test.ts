@@ -8,16 +8,15 @@ process.env.JWT_SIGNING_KEY ??= 'test-signing-key-that-is-long-enough';
  * Residency and consent copy, without a database.
  *
  * The production 503 is covered against a live gateway in
- * clinical-boundary.test.ts. This file holds the cheaper claim: the default
- * Lovable host cannot be declared Canadian, and a request without aiConsent
- * is refused before anyone talks to Postgres.
+ * clinical-boundary.test.ts. This file also proves that residency cannot be
+ * claimed when no inference endpoint is configured.
  */
 
 describe('gateway residency', () => {
-  it('refuses to treat the default Lovable host as Canadian', async () => {
+  it('refuses to claim Canadian residency without a configured endpoint', async () => {
     const priorUrl = process.env.AI_GATEWAY_URL;
     const priorFlag = process.env.AI_GATEWAY_RESIDES_IN_CANADA;
-    process.env.AI_GATEWAY_URL = 'https://ai.gateway.lovable.dev/v1/chat/completions';
+    delete process.env.AI_GATEWAY_URL;
     process.env.AI_GATEWAY_RESIDES_IN_CANADA = 'true';
     // config is imported once; flip the parsed field the way the boundary
     // suite does, after importing.
@@ -26,9 +25,9 @@ describe('gateway residency', () => {
     const prior = config.AI_GATEWAY_RESIDES_IN_CANADA;
     config.AI_GATEWAY_RESIDES_IN_CANADA = true;
     try {
-      assert.equal(gatewayHost(), 'ai.gateway.lovable.dev');
+      assert.equal(gatewayHost(), '');
       assert.equal(gatewayResidesInCanada(), false);
-      assert.equal(boundaryPublicState().defaultGateway, true);
+      assert.equal(boundaryPublicState().defaultGateway, false);
       assert.equal(boundaryPublicState().residesInCanada, false);
       assert.equal(boundaryPublicState().consentKind, 'cross-border');
       assert.match(boundaryPublicState().consentNotice, /outside Canada/);

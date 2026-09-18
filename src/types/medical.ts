@@ -152,27 +152,6 @@ export interface Appointment {
   updatedAt: Date;
 }
 
-export interface NoteTemplate {
-  id: string;
-  name: string;
-  templateType: 'general' | 'annual-physical' | 'acute-visit' | 'follow-up' | 'telehealth';
-  subjective?: string;
-  objective?: string;
-  assessment?: string;
-  plan?: string;
-  isDefault: boolean;
-  createdAt: Date;
-  updatedAt: Date;
-  /**
-   * Ordered headings that drive AI generation.
-   *
-   * Undefined means this is a fill-in template — the four fields above are
-   * boilerplate pasted into the editor, which is what every template was
-   * before. See src/lib/noteTemplate.ts.
-   */
-  sections?: TemplateSection[];
-}
-
 export interface LabResult {
   id: string;
   patientId?: string;
@@ -338,6 +317,7 @@ export interface SdohReferral {
 
 export type ViewType =
   | 'dashboard' 
+  | 'subscription'
   | 'chat' 
   | 'notes' 
   | 'note-detail' 
@@ -367,7 +347,6 @@ export type ViewType =
   | 'immunization-form'
   | 'analytics'
   | 'audit-log'
-  | 'templates'
   | 'waitlist'
   | 'portal-messages'
   | 'practice'

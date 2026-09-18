@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Helmet } from "react-helmet-async";
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -22,6 +22,7 @@ import PatientSelfScheduling from '@/components/portal/PatientSelfScheduling';
 import PatientPayments from '@/components/portal/PatientPayments';
 import { PatientSatisfactionSurvey } from '@/components/portal/PatientSatisfactionSurvey';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import logoUrl from '@/assets/gptdoc-logo.png';
 
 export default function PatientPortal() {
   const { user, loading, signIn, signOut } = useAuth();
@@ -46,7 +47,7 @@ export default function PatientPortal() {
     // patient_portal_accounts entry, so no client-side email filter is needed
     // here — and adding one would break access whenever a patient's chart email
     // differs from the email their portal account was issued under.
-    const { data: patient } = await supabase
+    const { data: patient } = await api
       .from('patients')
       .select('*')
       .maybeSingle();
@@ -96,9 +97,7 @@ export default function PatientPortal() {
       <div className="min-h-screen bg-gradient-to-br from-primary/5 via-background to-secondary/5 flex items-center justify-center p-4">
         <Card className="w-full max-w-md">
           <CardHeader className="text-center">
-            <div className="mx-auto w-12 h-12 bg-primary/10 rounded-full flex items-center justify-center mb-4">
-              <Heart className="w-6 h-6 text-primary" />
-            </div>
+            <img src={logoUrl} alt="GPTDoc" className="mx-auto mb-5 h-12 w-auto max-w-[200px] object-contain" />
             <CardTitle className="text-2xl">Patient Portal</CardTitle>
             <CardDescription>
               Sign in to view your health records and communicate with your care team
@@ -200,10 +199,8 @@ export default function PatientPortal() {
       <header className="border-b bg-card">
         <div className="container mx-auto px-4 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-primary/10 rounded-full flex items-center justify-center">
-              <Heart className="w-5 h-5 text-primary" />
-            </div>
             <div>
+              <img src={logoUrl} alt="GPTDoc" className="h-7 w-auto max-w-[120px] object-contain" />
               <h1 className="font-semibold">Patient Portal</h1>
               <p className="text-sm text-muted-foreground">
                 Welcome, {patientData?.first_name} {patientData?.last_name}

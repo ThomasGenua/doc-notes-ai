@@ -1,4 +1,4 @@
-import { ClipboardList, FileText, LayoutDashboard, Mic, Users } from "lucide-react";
+import { ClipboardList, FileText, LayoutDashboard, Stethoscope, Users } from "lucide-react";
 import { ViewType } from "@/types/medical";
 
 /**
@@ -24,9 +24,9 @@ export const CLINIC_TABS: ReadonlyArray<{
   label: string;
   icon: typeof LayoutDashboard;
 }> = [
-  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { id: "dashboard", label: "Today", icon: LayoutDashboard },
   { id: "daily-schedule", label: "Schedule", icon: ClipboardList },
-  { id: "voice-notes", label: "Voice Notes", icon: Mic },
+  { id: "voice-notes", label: "Consult", icon: Stethoscope },
   { id: "patients", label: "Patients", icon: Users },
   { id: "notes", label: "Notes", icon: FileText },
 ];

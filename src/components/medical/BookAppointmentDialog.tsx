@@ -14,7 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Calendar as CalendarIcon } from "lucide-react";
 import { format, setHours, setMinutes } from "date-fns";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { Patient } from "@/types/medical";
@@ -92,7 +92,7 @@ export function BookAppointmentDialog({
     setHasConflict(false);
     setEvents([]);
     if (!appointment) return;
-    void supabase
+    void api
       .from("appointment_events")
       .select("id, event_type, reason, created_at")
       .eq("appointment_id", appointment.id)
@@ -136,8 +136,8 @@ export function BookAppointmentDialog({
     };
 
     const query = appointment
-      ? supabase.from("appointments").update(appointmentData).eq("id", appointment.id).select().single()
-      : supabase.from("appointments").insert(appointmentData).select().single();
+      ? api.from("appointments").update(appointmentData).eq("id", appointment.id).select().single()
+      : api.from("appointments").insert(appointmentData).select().single();
     const { data, error } = await query;
     setSaving(false);
 
@@ -172,7 +172,7 @@ export function BookAppointmentDialog({
   const cancelAppointment = async () => {
     if (!appointment) return;
     setSaving(true);
-    const { error } = await supabase
+    const { error } = await api
       .from("appointments")
       .update({
         status: "cancelled",

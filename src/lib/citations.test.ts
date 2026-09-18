@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// This module reaches the Supabase client through its import graph, and the
+// This module reaches the api client through its import graph, and the
 // client reads localStorage at construction. Only this file needs a DOM; the
 // suite otherwise runs in node.
 import { describe, it, expect } from 'vitest';

@@ -1,27 +1,7 @@
-import type { Json } from '@/integrations/supabase/types';
+import type { Json } from '@/lib/api/database.types';
 
-/**
- * Note templates that shape what the AI writes, rather than only pre-filling
- * the editor.
- *
- * Until now `note_templates` held four columns of boilerplate — subjective,
- * objective, assessment, plan — which NoteDetailView pasted into the textarea
- * for a clinician to type over. The scribe never saw them. It emitted a SOAP
- * note because the prompt said SOAP and the parser looked for SOAP, so a
- * physiotherapist, a psychiatrist and a surgeon all got the same four headings
- * whatever template they had chosen.
- *
- * A template can now instead carry an ordered list of sections. The headings go
- * into the prompt, and the same list drives the parser that splits the result
- * back apart — one definition, so the two cannot drift.
- *
- * `role` exists because the rest of the app reads structured fields off a note:
- * billing reads the assessment, the problem list reads diagnoses, the AVS reads
- * the plan. A section tagged with a role feeds those; untagged sections are
- * kept in full but claim nothing. A template with no roles at all is legal and
- * simply leaves those fields empty, which is honest — better than guessing that
- * "Impression" means assessment and mis-filing it.
- */
+/** The canonical SOAP note structure and the helpers that map its generated
+ * text into the structured clinical fields used elsewhere in GPTDoc. */
 
 export const SECTION_ROLES = ['subjective', 'objective', 'assessment', 'plan'] as const;
 export type SectionRole = (typeof SECTION_ROLES)[number];
@@ -40,12 +20,7 @@ export const MAX_SECTIONS = 20;
 export const MAX_HEADING_CHARS = 80;
 export const MAX_INSTRUCTION_CHARS = 500;
 
-/**
- * The shape used when a template does not specify one.
- *
- * Identical in wording to what the server prompt used to hardcode, so a note
- * generated with no template selected comes out as it did before.
- */
+/** The single note structure used throughout the application. */
 export const SOAP_SECTIONS: readonly TemplateSection[] = [
   {
     heading: 'Subjective',

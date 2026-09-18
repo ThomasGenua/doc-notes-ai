@@ -254,7 +254,12 @@ export async function schedulerStatus(): Promise<
       description: job.description,
       intervalHours: Math.round(job.intervalMs / 3_600_000),
       lastSuccessAt: last?.started_at.toISOString() ?? null,
-      ageHours: last ? Math.floor((Date.now() - last.started_at.getTime()) / 3_600_000) : null,
+      // PostgreSQL and the API host can differ by a few milliseconds (and a
+      // remote database can be fractionally ahead). A just-recorded success is
+      // still zero hours old, never negative one.
+      ageHours: last
+        ? Math.max(0, Math.floor((Date.now() - last.started_at.getTime()) / 3_600_000))
+        : null,
       overdue: isOverdue(last, job),
       runsInProcess: Boolean(job.run),
       lastFailureAt: failure?.started_at.toISOString() ?? null,

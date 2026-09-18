@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Badge } from '@/components/ui/badge';
 import { Patient, PatientNote, LabResult, Prescription } from '@/types/medical';
 import { useToast } from '@/hooks/use-toast';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useAuditLog } from '@/hooks/useAuditLog';
 import { useClinicalAlerts } from '@/hooks/useClinicalAlerts';
@@ -136,7 +136,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
     };
 
     if (isNew) {
-      const { data, error } = await supabase.from('patients').insert(patientData).select().single();
+      const { data, error } = await api.from('patients').insert(patientData).select().single();
       if (error) {
         toast({ title: 'Error', description: 'Failed to create patient.', variant: 'destructive' });
         return;
@@ -151,7 +151,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
       });
       toast({ title: 'Patient Created', description: `${formData.firstName} ${formData.lastName} added.` });
     } else if (patient) {
-      const { error } = await supabase.from('patients').update(patientData).eq('id', patient.id);
+      const { error } = await api.from('patients').update(patientData).eq('id', patient.id);
       if (error) {
         toast({ title: 'Error', description: 'Failed to update patient.', variant: 'destructive' });
         return;
@@ -180,7 +180,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
       toast({ title: 'Reason required', description: 'Give a reason of at least three characters.', variant: 'destructive' });
       return;
     }
-    const { error } = await supabase.rpc('archive_patients', {
+    const { error } = await api.rpc('archive_patients', {
       p_ids: [patient.id],
       p_reason: archiveReason.trim(),
       p_idempotency_key: crypto.randomUUID(),
@@ -204,7 +204,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
 
   const handleReactivate = async () => {
     if (!patient) return;
-    const { error } = await supabase.rpc('reactivate_patient', { p_id: patient.id });
+    const { error } = await api.rpc('reactivate_patient', { p_id: patient.id });
     if (error) {
       toast({ title: 'Could not reactivate', description: error.message, variant: 'destructive' });
       return;
@@ -215,7 +215,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
 
   const handleLegalHold = async (held: boolean) => {
     if (!patient) return;
-    const { error } = await supabase.rpc('set_patient_legal_hold', {
+    const { error } = await api.rpc('set_patient_legal_hold', {
       p_id: patient.id,
       p_held: held,
       p_retention_until: retentionUntil || null,
@@ -233,10 +233,10 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
 
     // Fetch related data for the patient
     const [notesRes, labsRes, rxRes, profileRes] = await Promise.all([
-      supabase.from('patient_notes').select('*').eq('patient_id', patient.id).order('created_at', { ascending: false }),
-      supabase.from('lab_results').select('*').eq('patient_id', patient.id).order('test_date', { ascending: false }),
-      supabase.from('prescriptions').select('*').eq('patient_id', patient.id).order('created_at', { ascending: false }),
-      supabase.from('profiles').select('full_name').eq('user_id', user.id).maybeSingle(),
+      api.from('patient_notes').select('*').eq('patient_id', patient.id).order('created_at', { ascending: false }),
+      api.from('lab_results').select('*').eq('patient_id', patient.id).order('test_date', { ascending: false }),
+      api.from('prescriptions').select('*').eq('patient_id', patient.id).order('created_at', { ascending: false }),
+      api.from('profiles').select('full_name').eq('user_id', user.id).maybeSingle(),
     ]);
 
     const notes: PatientNote[] = (notesRes.data || []).map(n => ({
@@ -311,7 +311,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
   useEffect(() => {
     if (!patient || !user) { setUpcomingApptId(null); return; }
     (async () => {
-      const { data } = await supabase
+      const { data } = await api
         .from('appointments')
         .select('id')
         .eq('patient_id', patient.id)

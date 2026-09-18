@@ -1,10 +1,19 @@
 import { useState, useEffect } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
+import {
+  DEFAULT_JURISDICTION,
+  jurisdictionOf,
+  type JurisdictionCode,
+} from "@/lib/jurisdiction";
 
 interface RoleAccess {
   roles: string[];
   permissions: string[];
+  jurisdictionCode: JurisdictionCode;
+  platformRole: 'doctor' | 'superadmin';
+  verificationStatus: 'pending' | 'verified' | 'rejected';
+  verificationDeadline: string | null;
   loading: boolean;
   /** Non-null when the roles could not be loaded — not the same as having none. */
   error: string | null;
@@ -52,6 +61,7 @@ interface RoleAccess {
 export const VIEW_PERMISSIONS: Record<string, string[]> = {
   // Main nav
   dashboard: [],
+  subscription: [],
   worklist: [],
   notifications: [],
   chat: [],
@@ -112,12 +122,11 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "code-lookup": [],
   "drug-interactions": [],
   "referral-letter": ["view_patients"],
-  templates: ["manage_templates"],
   waitlist: ["view_appointments"],
   // Open to every signed-in user, because everything on this screen is about
   // THEIR OWN account: change password, enable two-factor, review active
   // sessions and login history, set encounter-recording retention, delete the
-  // account. It operates entirely through supabase.auth on the current session
+  // account. It operates entirely through api.auth on the current session
   // and cannot reach another user.
   //
   // It was gated on admin_settings, which meant a non-admin clinician could not
@@ -224,6 +233,10 @@ export function useRoleAccess(): RoleAccess {
   const { user } = useAuth();
   const [roles, setRoles] = useState<string[]>([]);
   const [permissions, setPermissions] = useState<string[]>([]);
+  const [jurisdictionCode, setJurisdictionCode] = useState<JurisdictionCode>(DEFAULT_JURISDICTION);
+  const [platformRole, setPlatformRole] = useState<'doctor' | 'superadmin'>('doctor');
+  const [verificationStatus, setVerificationStatus] = useState<'pending' | 'verified' | 'rejected'>('pending');
+  const [verificationDeadline, setVerificationDeadline] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   /**
    * Set when the roles could not be loaded, as distinct from having none.
@@ -241,11 +254,16 @@ export function useRoleAccess(): RoleAccess {
    */
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const userId = user?.id ?? null;
 
   useEffect(() => {
-    if (!user) {
+    if (!userId) {
       setRoles([]);
       setPermissions([]);
+      setJurisdictionCode(DEFAULT_JURISDICTION);
+      setPlatformRole('doctor');
+      setVerificationStatus('pending');
+      setVerificationDeadline(null);
       setError(null);
       setLoading(false);
       return;
@@ -257,43 +275,19 @@ export function useRoleAccess(): RoleAccess {
       setLoading(true);
       setError(null);
       try {
-        // Fetch user roles
-        const { data: userRoles, error: rolesError } = await supabase
-          .from("user_roles")
-          .select("role")
-          .eq("user_id", user.id);
-        if (rolesError) throw rolesError;
-
-        const userRoleNames = userRoles?.map(r => r.role) || [];
-
-        // Fetch permissions for those roles
-        let nextPermissions: string[];
-        if (userRoleNames.length > 0) {
-          const { data: rolePerms, error: permsError } = await supabase
-            .from("role_permissions")
-            .select("permission")
-            .in("role", userRoleNames);
-          if (permsError) throw permsError;
-
-          nextPermissions = [...new Set(rolePerms?.map(p => p.permission) || [])];
-        } else {
-          // Default: treat authenticated users as physicians (backward compatibility)
-          const { data: rolePerms, error: permsError } = await supabase
-            .from("role_permissions")
-            .select("permission")
-            .eq("role", "physician");
-          if (permsError) throw permsError;
-
-          const uniquePerms = [...new Set(rolePerms?.map(p => p.permission) || [])];
-          // Add manage_roles and admin_settings for users with no role (owner/initial user)
-          nextPermissions = [...uniquePerms, "manage_roles", "admin_settings", "manage_staff", "manage_practice", "view_audit_log"];
-        }
+        const { data, error: accessError } = await api.auth.accessContext();
+        if (accessError) throw accessError;
+        if (!data) throw new Error("The server returned no access context.");
 
         if (cancelled) return;
-        // Applied together, so a failure part-way through cannot leave roles
-        // from this attempt beside permissions from the last one.
-        setRoles(userRoleNames);
-        setPermissions(nextPermissions);
+        // Applied together from one server transaction, so navigation,
+        // authorization and jurisdiction cannot represent different reads.
+        setRoles(data.roles);
+        setPermissions(data.permissions);
+        setJurisdictionCode(jurisdictionOf(data.practiceCountry).code);
+        setPlatformRole(data.platformRole);
+        setVerificationStatus(data.verificationStatus);
+        setVerificationDeadline(data.verificationDeadline);
       } catch (e) {
         if (cancelled) return;
         // Cleared rather than left stale: showing the previous user's or the
@@ -302,6 +296,10 @@ export function useRoleAccess(): RoleAccess {
         // situations this is.
         setRoles([]);
         setPermissions([]);
+        setJurisdictionCode(DEFAULT_JURISDICTION);
+        setPlatformRole('doctor');
+        setVerificationStatus('pending');
+        setVerificationDeadline(null);
         // Errors arrive in two shapes here and only one of them is an Error:
         // a thrown client fault is an Error, while a query that resolves with
         // `{ error }` carries a plain object. Reading only Error.message threw
@@ -322,7 +320,7 @@ export function useRoleAccess(): RoleAccess {
 
     fetchAccess();
     return () => { cancelled = true; };
-  }, [user, reloadToken]);
+  }, [userId, reloadToken]);
 
   const hasPermission = (permission: string) => permissions.includes(permission);
   const hasAnyPermission = (...perms: string[]) => perms.some(p => permissions.includes(p));
@@ -330,6 +328,10 @@ export function useRoleAccess(): RoleAccess {
   return {
     roles,
     permissions,
+    jurisdictionCode,
+    platformRole,
+    verificationStatus,
+    verificationDeadline,
     loading,
     /** Non-null when the roles could not be loaded — not the same as having none. */
     error,

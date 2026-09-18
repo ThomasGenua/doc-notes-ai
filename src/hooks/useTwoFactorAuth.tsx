@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 
 interface TwoFactorStatus {
@@ -33,7 +33,7 @@ export function useTwoFactorAuth() {
     }
 
     try {
-      const { data, error } = await supabase.functions.invoke('two-factor-auth', {
+      const { data, error } = await api.functions.invoke('two-factor-auth', {
         body: { action: 'status' },
       });
 
@@ -55,7 +55,7 @@ export function useTwoFactorAuth() {
     
     setIsProcessing(true);
     try {
-      const { data, error } = await supabase.functions.invoke('two-factor-auth', {
+      const { data, error } = await api.functions.invoke('two-factor-auth', {
         body: { action: 'setup' },
       });
 
@@ -80,7 +80,7 @@ export function useTwoFactorAuth() {
     
     setIsProcessing(true);
     try {
-      const { data, error } = await supabase.functions.invoke('two-factor-auth', {
+      const { data, error } = await api.functions.invoke('two-factor-auth', {
         body: { action: 'verify-setup', code },
       });
 
@@ -109,7 +109,7 @@ export function useTwoFactorAuth() {
     
     setIsProcessing(true);
     try {
-      const { data, error } = await supabase.functions.invoke('two-factor-auth', {
+      const { data, error } = await api.functions.invoke('two-factor-auth', {
         body: { action: 'verify', code },
       });
 
@@ -130,7 +130,7 @@ export function useTwoFactorAuth() {
     
     setIsProcessing(true);
     try {
-      const { data, error } = await supabase.functions.invoke('two-factor-auth', {
+      const { data, error } = await api.functions.invoke('two-factor-auth', {
         body: { action: 'disable', code },
       });
 
@@ -156,7 +156,7 @@ export function useTwoFactorAuth() {
     
     setIsProcessing(true);
     try {
-      const { data, error } = await supabase.functions.invoke('two-factor-auth', {
+      const { data, error } = await api.functions.invoke('two-factor-auth', {
         body: { action: 'regenerate-backup', code },
       });
 

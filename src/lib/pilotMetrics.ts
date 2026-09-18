@@ -1,4 +1,4 @@
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 
 /**
  * PHI-free pilot measurement.
@@ -9,7 +9,7 @@ import { supabase } from '@/integrations/supabase/client';
  * sessions, weekly retention. Every field an event carries is an enum, a
  * number or a uuid — the table it lands in has no free-text column at all, so
  * a transcript fragment structurally cannot end up in the metrics
- * (supabase/migrations/20260820190000_pilot-metric-events.sql).
+ * (api/migrations/20260820190000_pilot-metric-events.sql).
  */
 
 export type PilotMetricEvent =
@@ -69,7 +69,7 @@ export function emitPilotMetric(
 ): void {
   if (!physicianId) return;
 
-  void supabase
+  void api
     .from('pilot_metric_events')
     .insert({
       physician_id: physicianId,

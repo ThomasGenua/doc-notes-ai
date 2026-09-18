@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { clinicDayRange, clinicToday, formatClinicTime } from "@/lib/clinicTime";
 import {
   buildCloseout,
@@ -68,7 +68,7 @@ export function DayCloseoutView({ onOpenNote, onStartEncounter }: DayCloseoutVie
     const { start, end } = clinicDayRange(day);
     const lookback = new Date(start.getTime() - NOTE_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
 
-    const appointments = await supabase
+    const appointments = await api
       .from("appointments")
       .select("id, patient_id, patient_name, scheduled_at, status")
       .eq("physician_id", user.id)
@@ -83,7 +83,7 @@ export function DayCloseoutView({ onOpenNote, onStartEncounter }: DayCloseoutVie
       return;
     }
 
-    const notes = await supabase
+    const notes = await api
       .from("patient_notes")
       .select("id, patient_id, patient_name, appointment_id, status, created_at")
       .eq("physician_id", user.id)
@@ -105,7 +105,7 @@ export function DayCloseoutView({ onOpenNote, onStartEncounter }: DayCloseoutVie
     // optimisation: an empty `in` list is a query with no answer, and the
     // result would be indistinguishable from "no handoff confirmed".
     if (noteRows.length > 0) {
-      const handoffs = await supabase
+      const handoffs = await api
         .from("emr_handoffs")
         .select("note_id, status")
         .eq("physician_id", user.id)

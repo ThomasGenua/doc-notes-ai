@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/useAuth';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -66,7 +66,7 @@ export default function PracticeManagementView() {
 
   const fetchPractices = async () => {
     setLoading(true);
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('practices')
       .select('*')
       .order('created_at', { ascending: false });
@@ -83,7 +83,7 @@ export default function PracticeManagementView() {
   };
 
   const fetchMembers = async (practiceId: string) => {
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('practice_members')
       .select('*')
       .eq('practice_id', practiceId)
@@ -110,8 +110,8 @@ export default function PracticeManagementView() {
     // practice, then insert the owner membership — and there is no transaction
     // across two requests, so a failure between them left a practice nobody
     // was a member of: unadministrable, and invisible to everyone but its
-    // creator. See supabase/migrations/20260814100000.
-    const { data: practice, error: practiceError } = await supabase.rpc<Practice>('create_practice', {
+    // creator. See api/migrations/20260814100000.
+    const { data: practice, error: practiceError } = await api.rpc<Practice>('create_practice', {
       p_name: newPracticeName,
       p_country: newPracticeCountry,
       p_subdivision: newPracticeSubdivision || null,
@@ -167,7 +167,7 @@ export default function PracticeManagementView() {
   };
 
   const handleRemoveMember = async (memberId: string) => {
-    const { error } = await supabase
+    const { error } = await api
       .from('practice_members')
       .delete()
       .eq('id', memberId);

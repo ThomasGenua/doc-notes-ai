@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { ChatMessage, ChatConversation } from '@/types/medical';
 
@@ -14,7 +14,7 @@ export function useChatHistory() {
   const fetchConversations = useCallback(async () => {
     if (!user) return;
     
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('chat_conversations')
       .select('*')
       .eq('physician_id', user.id)
@@ -33,7 +33,7 @@ export function useChatHistory() {
   // Load messages for a conversation
   const loadConversation = useCallback(async (conversationId: string) => {
     setIsLoading(true);
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('chat_messages')
       .select('*')
       .eq('conversation_id', conversationId)
@@ -55,7 +55,7 @@ export function useChatHistory() {
   const createConversation = useCallback(async (title?: string): Promise<string | null> => {
     if (!user) return null;
 
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('chat_conversations')
       .insert({
         physician_id: user.id,
@@ -85,7 +85,7 @@ export function useChatHistory() {
     role: 'user' | 'assistant', 
     content: string
   ): Promise<ChatMessage | null> => {
-    const { data, error } = await supabase
+    const { data, error } = await api
       .from('chat_messages')
       .insert({
         conversation_id: conversationId,
@@ -109,7 +109,7 @@ export function useChatHistory() {
 
   // Update conversation title
   const updateConversationTitle = useCallback(async (conversationId: string, title: string) => {
-    await supabase
+    await api
       .from('chat_conversations')
       .update({ title, updated_at: new Date().toISOString() })
       .eq('id', conversationId);
@@ -121,7 +121,7 @@ export function useChatHistory() {
 
   // Delete conversation
   const deleteConversation = useCallback(async (conversationId: string) => {
-    await supabase
+    await api
       .from('chat_conversations')
       .delete()
       .eq('id', conversationId);

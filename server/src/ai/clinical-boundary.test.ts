@@ -48,7 +48,7 @@ describe('clinical function boundary', { skip: !HAS_DB }, () => {
     const gatewayPort = (gateway.address() as { port: number }).port;
 
     process.env.AI_GATEWAY_URL = `http://127.0.0.1:${gatewayPort}/v1/chat/completions`;
-    process.env.AI_GATEWAY_API_KEY = 'test-key';
+    process.env.OPENAI_API_KEY = 'test-key';
     process.env.CORS_ORIGINS ??= 'http://localhost:5173';
     // NOT set: AI_CLINICAL_FUNCTIONS_ENABLED. The default is the boundary,
     // and the default is what ships.

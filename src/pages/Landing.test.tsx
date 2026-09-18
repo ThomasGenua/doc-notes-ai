@@ -5,7 +5,6 @@ import { MemoryRouter } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
 import { ThemeProvider } from 'next-themes';
 import { LanguageProvider } from '@/hooks/useLanguage';
-import { DemoModeProvider } from '@/hooks/useDemoMode';
 import Landing from '@/pages/Landing';
 
 beforeAll(() => {
@@ -29,11 +28,9 @@ function renderLanding() {
     <HelmetProvider>
       <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false}>
         <LanguageProvider>
-          <DemoModeProvider>
-            <MemoryRouter>
-              <Landing />
-            </MemoryRouter>
-          </DemoModeProvider>
+          <MemoryRouter>
+            <Landing />
+          </MemoryRouter>
         </LanguageProvider>
       </ThemeProvider>
     </HelmetProvider>,
@@ -41,14 +38,12 @@ function renderLanding() {
 }
 
 describe('landing page claims', () => {
-  it('offers an Ontario-first documentation companion, not a certified EHR', () => {
+  it('presents the multi-country doctor product and real registration path', () => {
     renderLanding();
-    expect(screen.getAllByText(/Ontario-first ambient/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/documentation companion/i).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/HIPAA BAA/i)).toBeNull();
-    expect(screen.queryByText(/24\/7 dedicated support/i)).toBeNull();
-    expect(screen.queryByText(/AI Diagnostics/i)).toBeNull();
-    expect(screen.queryByText(/Start Free Trial/i)).toBeNull();
-    expect(document.documentElement.innerHTML).not.toMatch(/lovable\.app/i);
+    expect(screen.getAllByText(/Canada, the UK, and the US/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Start free/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/request pilot access/i)).toBeNull();
+    expect(screen.queryByText(/try the demo/i)).toBeNull();
+    expect(document.documentElement.innerHTML).not.toMatch(/gptdoc\.app/i);
   });
 });

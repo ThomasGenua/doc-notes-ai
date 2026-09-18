@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { AlertTriangle, Plus, Search, Clock } from "lucide-react";
@@ -42,7 +42,7 @@ export function IncidentReportingView() {
 
   const fetchIncidents = async () => {
     if (!user) return;
-    const { data } = await supabase.from("incident_reports").select("*")
+    const { data } = await api.from("incident_reports").select("*")
       .eq("physician_id", user.id).order("incident_date", { ascending: false });
     setIncidents(data || []);
     setLoading(false);
@@ -52,7 +52,7 @@ export function IncidentReportingView() {
 
   const handleCreate = async () => {
     if (!user || !form.description) { toast.error("Description is required"); return; }
-    await supabase.from("incident_reports").insert({
+    await api.from("incident_reports").insert({
       physician_id: user.id, ...form,
       patient_name: form.patient_name || null, location: form.location || null,
       contributing_factors: form.contributing_factors || null,
@@ -66,7 +66,7 @@ export function IncidentReportingView() {
   };
 
   const updateStatus = async (id: string, status: string) => {
-    await supabase.from("incident_reports").update({ status }).eq("id", id);
+    await api.from("incident_reports").update({ status }).eq("id", id);
     fetchIncidents();
   };
 

@@ -17,7 +17,7 @@ import {
   FileText
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { format, subDays } from "date-fns";
 import { TableSkeleton } from "@/components/TableSkeleton";
 import { EmptyState } from "@/components/EmptyState";
@@ -61,7 +61,7 @@ export function ClaimsTrackingView() {
       // payer was always the literal string "Insurance Co."; and paidAmount was
       // 80% of charges. A physician would chase reimbursements that were never
       // refused and miss the ones that were.
-      const { data, error } = await supabase
+      const { data, error } = await api
         .from('claims')
         .select('*')
         .eq('physician_id', user.id)

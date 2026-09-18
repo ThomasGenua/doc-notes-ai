@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Plus, X, AlertTriangle, CheckCircle, Loader2, Pill, Info } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { toast } from "sonner";
 
 interface Interaction {
@@ -46,7 +46,7 @@ export function DrugInteractionView() {
 
     setIsLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke('drug-interaction', {
+      const { data, error } = await api.functions.invoke('drug-interaction', {
         body: { medications },
       });
 

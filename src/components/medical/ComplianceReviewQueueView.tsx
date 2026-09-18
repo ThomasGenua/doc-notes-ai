@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditReviews, AuditReviewStatus } from "@/hooks/useAuditReviews";
 import { getAuditExportDetails } from "@/utils/auditExportUtils";
@@ -40,7 +40,7 @@ export function ComplianceReviewQueueView() {
     if (!user) return;
     const fetchLogs = async () => {
       setLoading(true);
-      const { data, error } = await supabase
+      const { data, error } = await api
         .from("audit_logs")
         .select("*")
         .eq("physician_id", user.id)

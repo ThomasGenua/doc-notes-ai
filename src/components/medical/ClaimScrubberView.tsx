@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { Shield, CheckCircle, XCircle, AlertTriangle, Play, Loader2, Sparkles } from "lucide-react";
@@ -34,7 +34,7 @@ export function ClaimScrubberView() {
     const target = claims.find(c => c.id === claimId);
     if (!target) return;
     try {
-      const { data, error } = await supabase.functions.invoke('analyze-denial', {
+      const { data, error } = await api.functions.invoke('analyze-denial', {
         body: {
           mode: 'scrub',
           issues: target.issues,
@@ -58,7 +58,7 @@ export function ClaimScrubberView() {
     if (!user) return;
     setLoading(true);
 
-    const { data: claimsData } = await supabase.from("claims").select("*")
+    const { data: claimsData } = await api.from("claims").select("*")
       .eq("physician_id", user.id).in("status", ["draft", "pending"]);
 
     if (!claimsData || claimsData.length === 0) {
@@ -71,8 +71,8 @@ export function ClaimScrubberView() {
 
     const patientIds = [...new Set(claimsData.filter(c => c.patient_id).map(c => c.patient_id!))];
     const [{ data: insuranceData }, { data: patientsData }] = await Promise.all([
-      supabase.from("patient_insurance").select("*").eq("physician_id", user.id).in("patient_id", patientIds),
-      supabase.from("patients").select("id, gender, date_of_birth").eq("physician_id", user.id).in("id", patientIds),
+      api.from("patient_insurance").select("*").eq("physician_id", user.id).in("patient_id", patientIds),
+      api.from("patients").select("id, gender, date_of_birth").eq("physician_id", user.id).in("id", patientIds),
     ]);
 
     const insuranceMap = new Map<string, any[]>();
@@ -210,9 +210,9 @@ export function ClaimScrubberView() {
       scrubbed_at: scrubAt,
     }));
     if (scrubRows.length > 0) {
-      await supabase.from("claim_scrub_results").insert(scrubRows);
+      await api.from("claim_scrub_results").insert(scrubRows);
       await Promise.all(results.map(r =>
-        supabase.from("claims").update({ scrub_passed: r.passed }).eq("id", r.id)
+        api.from("claims").update({ scrub_passed: r.passed }).eq("id", r.id)
       ));
     }
 
