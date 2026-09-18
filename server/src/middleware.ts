@@ -59,7 +59,7 @@ export function authenticate(req: Request, res: Response, next: NextFunction): v
         .query<{
           is_active: boolean;
           platform_role: 'doctor' | 'superadmin';
-          professional_verification_status: 'pending' | 'verified' | 'rejected';
+          professional_verification_status: 'pending' | 'verified' | 'rejected' | 'needs_more_information' | 'suspended';
           professional_verification_deadline: Date;
         }>(
           `SELECT is_active,platform_role,professional_verification_status,
@@ -80,17 +80,15 @@ export function authenticate(req: Request, res: Response, next: NextFunction): v
             });
             return;
           }
-          if (
-            account.platform_role === 'doctor'
-            && account.professional_verification_status === 'pending'
-            && account.professional_verification_deadline <= new Date()
-          ) {
+          if (account.platform_role === 'doctor' && account.professional_verification_status === 'suspended') {
             res.status(403).json({
-              error: 'Your five-day access period has ended and your medical credentials are still awaiting verification. Please contact the webmaster.',
-              code: 'professional_verification_required',
+              error: 'This account has been suspended. Please contact support.',
+              code: 'professional_verification_suspended',
             });
             return;
           }
+          // PENDING verification never blocks a paying doctor. The five-day
+          // window is an administrative SLA only; SUSPENDED uses is_active.
           req.actor = { userId: claims.sub, email: claims.email };
           next();
         })

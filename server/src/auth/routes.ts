@@ -146,7 +146,7 @@ export function authRoutes(app: Express): void {
         practice_id: string | null;
         practice_country: string | null;
         platform_role: 'doctor' | 'superadmin';
-        verification_status: 'pending' | 'verified' | 'rejected';
+        verification_status: 'pending' | 'verified' | 'rejected' | 'needs_more_information' | 'suspended';
         verification_deadline: Date;
       }>(
         `WITH assigned_roles AS MATERIALIZED (

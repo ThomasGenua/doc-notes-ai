@@ -757,12 +757,12 @@ export default function Index() {
         <Suspense fallback={null}>
           <TwoFactorNudge currentView={currentView} onNavigate={setCurrentView} />
         </Suspense>
-        {platformRole === 'doctor' && verificationStatus === 'pending' && (
+        {platformRole === 'doctor' && (verificationStatus === 'pending' || verificationStatus === 'needs_more_information') && (
           <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100 md:px-6">
-            <span className="font-medium">Professional verification pending.</span>{' '}
-            You can continue working during review. Access will pause
-            {verificationDeadline ? ` in ${Math.max(0, Math.ceil((new Date(verificationDeadline).getTime() - Date.now()) / 86_400_000))} day(s)` : ''}
-            {' '}if verification is not completed; contact the webmaster if your details need correction.
+            <span className="font-medium">{verificationStatus === 'needs_more_information' ? 'More information needed for verification.' : 'Profile verification pending.'}</span>{' '}
+            {verificationStatus === 'needs_more_information'
+              ? 'Please provide the additional professional information requested. You can continue using GPTDoc while verification is in progress.'
+              : 'Your professional credentials are currently being reviewed. You can continue using GPTDoc while verification is pending. We will notify you when your verification is complete.'}
           </div>
         )}
         <Suspense fallback={<ViewLoader />}>

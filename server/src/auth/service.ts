@@ -184,17 +184,7 @@ export async function login(
       };
     }
 
-    if (user.platform_role === 'doctor' && user.professional_verification_status === 'pending' && user.professional_verification_deadline <= new Date()) {
-      await recordAttempt(tx, email, user.id, false, 'professional_verification_required', ctx);
-      return {
-        ok: false,
-        error: new AuthError(
-          'Your five-day access period has ended and your medical credentials are still awaiting verification. Please contact the webmaster.',
-          403,
-          'professional_verification_required',
-        ),
-      };
-    }
+    // PENDING verification must not block login. Deadline is an admin SLA only.
 
     // GoTrue hashed at cost 10; we use 12. The plaintext is in hand exactly
     // once per login, so upgrade opportunistically rather than forcing a reset.
@@ -301,25 +291,19 @@ export async function refresh(
       return { ok: false, error: INVALID_REFRESH() };
     }
 
-    if (row.platform_role === 'doctor' && (
-        row.professional_verification_status === 'rejected' ||
-        (row.professional_verification_status === 'pending' && row.professional_verification_deadline <= new Date())
-    )) {
-      const rejected = row.professional_verification_status === 'rejected';
+    if (row.platform_role === 'doctor' && row.professional_verification_status === 'rejected') {
       await tx.query(
         `UPDATE public.refresh_tokens
             SET revoked_at = now(), revoked_reason = $2
           WHERE family_id = $1 AND revoked_at IS NULL`,
-        [row.family_id, rejected ? 'professional_verification_rejected' : 'professional_verification_required'],
+        [row.family_id, 'professional_verification_rejected'],
       );
       return {
         ok: false,
         error: new AuthError(
-          rejected
-            ? 'Your medical credentials could not be verified. Please contact the webmaster.'
-            : 'Your five-day access period has ended and your medical credentials are still awaiting verification. Please contact the webmaster.',
+          'Your medical credentials could not be verified. Please contact the webmaster.',
           403,
-          rejected ? 'professional_verification_rejected' : 'professional_verification_required',
+          'professional_verification_rejected',
         ),
       };
     }
