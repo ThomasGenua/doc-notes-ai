@@ -21,9 +21,8 @@ export type UsageReservation =
 /**
  * Atomically reserves plan capacity for one outbound paid-provider request.
  *
- * Active/trialing paid subscriptions use their configured plan. Every other
- * state fails back to the configured Free plan, so changing a Stripe state is
- * enough to change access and no feature contains its own hard-coded limits.
+ * Only an active paid subscription may reserve AI/transcription capacity.
+ * There is no free plan and no trial. Other Stripe states are denied.
  */
 export async function reserveUsage(
   userId: string,
@@ -45,21 +44,20 @@ export async function reserveUsage(
       used: number;
     }>(
       `WITH subscription AS (
-         SELECT CASE
-                  WHEN s.status IN ('active','trialing') THEN s.plan_key
-                  ELSE 'free'
-                END AS plan_key
+         SELECT s.plan_key
            FROM public.gptdoc_subscriptions s
           WHERE s.user_id=$1
+            AND s.status = 'active'
+            AND s.plan_key IN ('pro_monthly','pro_yearly')
        ),
        effective_plan AS (
          SELECT p.key,
                 CASE
                   WHEN $2='ai_note' THEN p.monthly_note_limit
-                  ELSE p.monthly_audio_minutes * 60
+                  ELSE CASE WHEN p.monthly_audio_minutes IS NULL THEN NULL ELSE p.monthly_audio_minutes * 60 END
                 END AS usage_limit
            FROM public.gptdoc_plans p
-          WHERE p.key=COALESCE((SELECT plan_key FROM subscription),'free')
+          WHERE p.key=(SELECT plan_key FROM subscription)
             AND p.is_active=true
        )
        SELECT ep.key AS plan_key,ep.usage_limit,
@@ -79,7 +77,15 @@ export async function reserveUsage(
     );
 
     const plan = rows[0];
-    if (!plan) throw new Error('No active GPTDoc plan is configured');
+    if (!plan) {
+      await client.query('COMMIT');
+      return {
+        allowed: false,
+        planKey: 'none',
+        used: 0,
+        limit: 0,
+      };
+    }
     if (plan.usage_limit !== null && plan.used + requested > plan.usage_limit) {
       await client.query('COMMIT');
       return {
@@ -133,6 +139,6 @@ export async function releaseUsage(id: string): Promise<void> {
 
 export function planLimitMessage(usageType: UsageType): string {
   return usageType === 'ai_note'
-    ? 'You have reached this month\'s AI note limit. Upgrade your GPTDoc plan or wait until the next monthly period.'
-    : 'You have reached this month\'s transcription limit. Upgrade your GPTDoc plan or wait until the next monthly period.';
+    ? 'An active GPTDoc subscription is required for AI notes, or you have reached this month\'s note limit.'
+    : 'An active GPTDoc subscription is required for transcription, or you have reached this month\'s transcription limit.';
 }

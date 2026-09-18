@@ -4,6 +4,7 @@ import { config } from '../config.js';
 import { adminPool } from '../db.js';
 import { authenticate, limiter } from '../middleware.js';
 import { checkoutIsConfigured, planKeyForStripePrice } from './plans.js';
+import { notifyAdminsOfVerificationSubmission } from '../platform/notifyAdmins.js';
 
 let stripeInstance: Stripe | null = null;
 
@@ -13,12 +14,22 @@ function stripe(): Stripe | null {
   return stripeInstance;
 }
 
+function monthlyPriceId(): string | undefined {
+  return config.STRIPE_PRO_MONTHLY_PRICE_ID || config.STRIPE_PRO_PRICE_ID;
+}
+
+function yearlyPriceId(): string | undefined {
+  return config.STRIPE_PRO_YEARLY_PRICE_ID;
+}
+
 export function stripeCheckoutConfigured(): boolean {
-  return checkoutIsConfigured(config.STRIPE_SECRET_KEY, config.STRIPE_PRO_PRICE_ID);
+  return checkoutIsConfigured(config.STRIPE_SECRET_KEY, monthlyPriceId(), yearlyPriceId());
 }
 
 export function planKeyForPrice(priceId: string | null | undefined) {
-  return planKeyForStripePrice(priceId, config.STRIPE_PRO_PRICE_ID);
+  const mapped = planKeyForStripePrice(priceId, monthlyPriceId(), yearlyPriceId());
+  if (!mapped) throw new Error('Stripe price is not a configured GPTDoc plan');
+  return mapped;
 }
 
 function timestamp(value: number | null | undefined): Date | null {
@@ -67,6 +78,12 @@ async function processStripeEvent(event: Stripe.Event): Promise<void> {
       if (!client) throw new Error('Stripe is not configured');
       const id = typeof session.subscription === 'string' ? session.subscription : session.subscription.id;
       await syncSubscription(await client.subscriptions.retrieve(id));
+      const userId = session.metadata?.gptdoc_user_id
+        || (typeof session.client_reference_id === 'string' ? session.client_reference_id : undefined);
+      if (userId) {
+        // Credentials are collected at signup; notify admins once payment is active.
+        await notifyAdminsOfVerificationSubmission(userId).catch(() => undefined);
+      }
       return;
     }
     case 'customer.subscription.created':
@@ -175,7 +192,7 @@ export function billingRoutes(app: Express): void {
         features: plan.features,
       })),
       subscription: subscriptionResult.rows[0] ?? {
-        plan_key: 'free', status: 'active', current_period_start: null,
+        plan_key: null, status: 'inactive', current_period_start: null,
         current_period_end: null, cancel_at_period_end: false, stripe_customer_id: null,
       },
       usage: {
@@ -189,9 +206,14 @@ export function billingRoutes(app: Express): void {
 
   router.post('/checkout', limiter(10, 60_000), async (req, res) => {
     const client = stripe();
-    const priceId = config.STRIPE_PRO_PRICE_ID;
+    const plan = typeof req.body?.plan === 'string' ? req.body.plan : 'pro_monthly';
+    const priceId = plan === 'pro_yearly' ? yearlyPriceId() : monthlyPriceId();
     if (!client || !priceId || !stripeCheckoutConfigured()) {
       res.status(503).json({ error: 'Subscription checkout is not configured yet' });
+      return;
+    }
+    if (plan !== 'pro_monthly' && plan !== 'pro_yearly') {
+      res.status(400).json({ error: 'Choose the monthly or annual GPTDoc plan' });
       return;
     }
     const existing = await adminPool.query<{ stripe_customer_id: string | null; stripe_subscription_id: string | null; status: string }>(
@@ -199,7 +221,7 @@ export function billingRoutes(app: Express): void {
          FROM public.gptdoc_subscriptions WHERE user_id = $1`, [req.actor.userId],
     );
     const current = existing.rows[0];
-    if (current?.stripe_subscription_id && ['active', 'trialing', 'past_due'].includes(current.status)) {
+    if (current?.stripe_subscription_id && ['active', 'past_due'].includes(current.status)) {
       res.status(409).json({ error: 'Manage your existing plan through Billing settings' });
       return;
     }
@@ -210,9 +232,9 @@ export function billingRoutes(app: Express): void {
       customerId = customer.id;
       await adminPool.query(
         `INSERT INTO public.gptdoc_subscriptions (user_id, plan_key, status, stripe_customer_id)
-         VALUES ($1, 'free', 'active', $2)
+         VALUES ($1, $2, 'incomplete', $3)
          ON CONFLICT (user_id) DO UPDATE SET stripe_customer_id = EXCLUDED.stripe_customer_id, updated_at = now()`,
-        [req.actor.userId, customerId],
+        [req.actor.userId, plan, customerId],
       );
     }
     const checkout = await client.checkout.sessions.create({
@@ -220,8 +242,8 @@ export function billingRoutes(app: Express): void {
       line_items: [{ price: priceId, quantity: 1 }], allow_promotion_codes: true,
       success_url: `${config.APP_URL}/app?view=subscription&billing=success`,
       cancel_url: `${config.APP_URL}/app?view=subscription&billing=cancelled`,
-      metadata: { gptdoc_user_id: req.actor.userId },
-      subscription_data: { metadata: { gptdoc_user_id: req.actor.userId } },
+      metadata: { gptdoc_user_id: req.actor.userId, gptdoc_plan: plan },
+      subscription_data: { metadata: { gptdoc_user_id: req.actor.userId, gptdoc_plan: plan } },
     });
     if (!checkout.url) {
       res.status(502).json({ error: 'Stripe did not return a Checkout URL' });

@@ -1,17 +1,24 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { checkoutIsConfigured, planKeyForStripePrice } from './plans.js';
+import { checkoutIsConfigured, isPaidSubscriptionStatus, planKeyForStripePrice } from './plans.js';
 
 describe('GPTDoc subscription configuration', () => {
-  it('requires the secret and the single paid price ID before enabling checkout', () => {
-    assert.equal(checkoutIsConfigured('sk_test', 'price_pro'), true);
-    assert.equal(checkoutIsConfigured(undefined, 'price_pro'), false);
-    assert.equal(checkoutIsConfigured('sk_test', undefined), false);
+  it('requires the secret and both paid price IDs before enabling checkout', () => {
+    assert.equal(checkoutIsConfigured('sk_test', 'price_m', 'price_y'), true);
+    assert.equal(checkoutIsConfigured(undefined, 'price_m', 'price_y'), false);
+    assert.equal(checkoutIsConfigured('sk_test', 'price_m', undefined), false);
   });
 
-  it('maps only configured Stripe prices to paid plans', () => {
-    assert.equal(planKeyForStripePrice('price_pro', 'price_pro'), 'pro_monthly');
-    assert.equal(planKeyForStripePrice('price_unknown', 'price_pro'), 'free');
-    assert.equal(planKeyForStripePrice(null, 'price_pro'), 'free');
+  it('maps configured Stripe prices to monthly and yearly plans', () => {
+    assert.equal(planKeyForStripePrice('price_m', 'price_m', 'price_y'), 'pro_monthly');
+    assert.equal(planKeyForStripePrice('price_y', 'price_m', 'price_y'), 'pro_yearly');
+    assert.equal(planKeyForStripePrice('price_unknown', 'price_m', 'price_y'), null);
+    assert.equal(planKeyForStripePrice(null, 'price_m', 'price_y'), null);
+  });
+
+  it('treats only active as paid access (no trial)', () => {
+    assert.equal(isPaidSubscriptionStatus('active'), true);
+    assert.equal(isPaidSubscriptionStatus('trialing'), false);
+    assert.equal(isPaidSubscriptionStatus('past_due'), false);
   });
 });

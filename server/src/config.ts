@@ -76,7 +76,9 @@ const schema = z.object({
   // Stripe; billing endpoints fail closed with a useful 503 until configured.
   STRIPE_SECRET_KEY: z.string().min(1).optional(),
   STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
-  STRIPE_PRO_PRICE_ID: z.string().min(1).optional(),
+  STRIPE_PRO_PRICE_ID: z.string().min(1).optional(), // legacy alias for monthly
+  STRIPE_PRO_MONTHLY_PRICE_ID: z.string().min(1).optional(),
+  STRIPE_PRO_YEARLY_PRICE_ID: z.string().min(1).optional(),
   // Dedicated key for organization and provider OSCAR credentials. It is not
   // shared with TOTP so rotating one class of secret cannot invalidate the
   // other. Optional at process boot for installations that have not enabled
