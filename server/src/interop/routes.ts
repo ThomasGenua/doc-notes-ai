@@ -1,5 +1,5 @@
 import type { Express, NextFunction, Request, Response } from 'express';
-import { authenticate, limiter } from '../middleware.js';
+import { authenticate, requirePaidSubscription, limiter } from '../middleware.js';
 import { withActor, withoutActor, type Actor } from '../db.js';
 import { config } from '../config.js';
 import { buildMsaAck, buildOrm, parseHL7 } from './hl7.js';
@@ -132,7 +132,7 @@ export function interopRoutes(app: Express): void {
     return res.status(result.status).json(result.body ?? { ack: ackAe });
   });
 
-  app.post('/interop/lab-orders/:id/send', authenticate, limiter(30, 60_000), async (req, res) => {
+  app.post('/interop/lab-orders/:id/send', authenticate, requirePaidSubscription, limiter(30, 60_000), async (req, res) => {
     const orderId = typeof req.params.id === 'string' ? req.params.id : '';
     if (!isUuid(orderId)) {
       return res.status(400).json({ error: 'Malformed order id' });

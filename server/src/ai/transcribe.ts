@@ -1,15 +1,10 @@
 import express, { Router, type Express } from 'express';
 import { dataBoundaryRefusal } from './boundary.js';
 import { patientConsentRefusal, transcribeConsentRefusal } from './consent.js';
-import { authenticate, limiter } from '../middleware.js';
+import { authenticate, requirePaidSubscription, limiter } from '../middleware.js';
 import { withActor, type Actor } from '../db.js';
 import { readLanguage } from './language.js';
-import {
-  consumeUsage,
-  planLimitMessage,
-  releaseUsage,
-  reserveUsage,
-} from '../billing/entitlements.js';
+import { consumeUsage, planLimitMessage, releaseUsage, reserveUsage } from '../billing/entitlements.js';
 
 /**
  * Speech-to-text for dictation and re-transcription.
@@ -115,7 +110,7 @@ export function transcribeRoutes(app: Express): void {
 
   router.post(
     '/transcribe-audio',
-    authenticate,
+    authenticate, requirePaidSubscription,
     // Tighter than the 60/min the text functions get. Each of these carries
     // megabytes and costs a transcription call, and the client sends one per
     // segment, so a stuck recording loop is expensive in a way a text prompt

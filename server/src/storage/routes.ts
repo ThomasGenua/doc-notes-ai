@@ -1,5 +1,5 @@
 import { Router, type Express } from 'express';
-import { authenticate } from '../middleware.js';
+import { authenticate, requirePaidSubscription } from '../middleware.js';
 import { randomUUID } from 'node:crypto';
 import { S3Client, DeleteObjectCommand, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -33,7 +33,7 @@ const s3 = new S3Client(
 export function storageRoutes(app: Express): void {
   const router = Router();
 
-  router.post('/storage/upload-url', authenticate, async (request, response) => {
+  router.post('/storage/upload-url', authenticate, requirePaidSubscription, async (request, response) => {
     const { fileName, contentType, patientId } = (request.body ?? {}) as {
       fileName?: string;
       contentType?: string;
@@ -95,7 +95,7 @@ export function storageRoutes(app: Express): void {
     });
   });
 
-  router.post('/storage/download-url', authenticate, async (request, response) => {
+  router.post('/storage/download-url', authenticate, requirePaidSubscription, async (request, response) => {
     const { key } = (request.body ?? {}) as { key?: string };
     if (!key) return void response.status(400).json({ error: 'key is required' });
 
@@ -110,7 +110,7 @@ export function storageRoutes(app: Express): void {
     return void response.json({ url, expiresIn: URL_TTL_SECONDS });
   });
 
-  router.delete('/storage/object', authenticate, async (request, response) => {
+  router.delete('/storage/object', authenticate, requirePaidSubscription, async (request, response) => {
     const { key } = (request.query ?? {}) as { key?: string };
     if (!key) return void response.status(400).json({ error: 'key is required' });
 

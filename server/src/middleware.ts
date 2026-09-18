@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { verifyAccessToken } from './auth/tokens.js';
+import { isPaidSubscriptionStatus } from './billing/plans.js';
 import type { Actor } from './db.js';
 import { adminPool } from './db.js';
 
@@ -160,7 +161,11 @@ export function requirePaidSubscription(req: import('express').Request, res: imp
     )
     .then(({ rows }) => {
       const sub = rows[0];
-      if (!sub || sub.status !== 'active' || !['pro_monthly', 'pro_yearly'].includes(sub.plan_key)) {
+      const paid =
+        Boolean(sub)
+        && isPaidSubscriptionStatus(sub?.status)
+        && (sub?.plan_key === 'pro_monthly' || sub?.plan_key === 'pro_yearly');
+      if (!paid) {
         res.status(402).json({
           error: 'An active GPTDoc subscription is required.',
           code: 'subscription_required',
@@ -171,3 +176,6 @@ export function requirePaidSubscription(req: import('express').Request, res: imp
     })
     .catch(next);
 }
+
+/** Same rule as requirePaidSubscription — prefer this name on clinical mounts. */
+export const requireClinicalAccess = requirePaidSubscription;

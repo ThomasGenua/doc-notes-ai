@@ -71,6 +71,9 @@ export interface AccessContext {
   platformRole: 'doctor' | 'superadmin';
   verificationStatus: 'pending' | 'verified' | 'rejected' | 'needs_more_information' | 'suspended';
   verificationDeadline: string | null;
+  hasActiveSubscription: boolean;
+  subscriptionStatus: string;
+  subscriptionPlanKey: 'pro_monthly' | 'pro_yearly' | null;
 }
 
 export interface BillingPlan {

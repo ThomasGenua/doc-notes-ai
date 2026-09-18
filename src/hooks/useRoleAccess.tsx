@@ -14,6 +14,7 @@ interface RoleAccess {
   platformRole: 'doctor' | 'superadmin';
   verificationStatus: 'pending' | 'verified' | 'rejected' | 'needs_more_information' | 'suspended';
   verificationDeadline: string | null;
+  hasActiveSubscription: boolean;
   loading: boolean;
   /** Non-null when the roles could not be loaded — not the same as having none. */
   error: string | null;
@@ -236,6 +237,7 @@ export function useRoleAccess(): RoleAccess {
   const [jurisdictionCode, setJurisdictionCode] = useState<JurisdictionCode>(DEFAULT_JURISDICTION);
   const [platformRole, setPlatformRole] = useState<'doctor' | 'superadmin'>('doctor');
   const [verificationStatus, setVerificationStatus] = useState<'pending' | 'verified' | 'rejected' | 'needs_more_information' | 'suspended'>('pending');
+  const [hasActiveSubscription, setHasActiveSubscription] = useState(false);
   const [verificationDeadline, setVerificationDeadline] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   /**
@@ -263,6 +265,7 @@ export function useRoleAccess(): RoleAccess {
       setJurisdictionCode(DEFAULT_JURISDICTION);
       setPlatformRole('doctor');
       setVerificationStatus('pending');
+      setHasActiveSubscription(false);
       setVerificationDeadline(null);
       setError(null);
       setLoading(false);
@@ -287,6 +290,7 @@ export function useRoleAccess(): RoleAccess {
         setJurisdictionCode(jurisdictionOf(data.practiceCountry).code);
         setPlatformRole(data.platformRole);
         setVerificationStatus(data.verificationStatus);
+        setHasActiveSubscription(Boolean(data.hasActiveSubscription));
         setVerificationDeadline(data.verificationDeadline);
       } catch (e) {
         if (cancelled) return;
@@ -299,6 +303,7 @@ export function useRoleAccess(): RoleAccess {
         setJurisdictionCode(DEFAULT_JURISDICTION);
         setPlatformRole('doctor');
         setVerificationStatus('pending');
+        setHasActiveSubscription(false);
         setVerificationDeadline(null);
         // Errors arrive in two shapes here and only one of them is an Error:
         // a thrown client fault is an Error, while a query that resolves with
@@ -332,6 +337,7 @@ export function useRoleAccess(): RoleAccess {
     platformRole,
     verificationStatus,
     verificationDeadline,
+    hasActiveSubscription,
     loading,
     /** Non-null when the roles could not be loaded — not the same as having none. */
     error,

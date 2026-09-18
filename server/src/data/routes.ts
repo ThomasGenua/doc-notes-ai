@@ -1,16 +1,12 @@
 import { Router, type Express, type Request } from 'express';
-import { authenticate } from '../middleware.js';
+import { authenticate, requirePaidSubscription } from '../middleware.js';
 import { withActor, type Actor } from '../db.js';
 import { ParamBuilder } from '../authz/scopes.js';
 import { isTableExposed, scopeFor, type Action } from '../authz/policies.js';
 import { BadRequest, parseFilter, parseOr, parseOrder, quoteIdent, renderOrder } from './filters.js';
 import { encodeJson, jsonColumns } from './column-types.js';
 import { parseSelect, renderEmbedJoins, renderProjection } from './select.js';
-import {
-  planLimitMessage,
-  releaseUsage,
-  reserveUsage,
-} from '../billing/entitlements.js';
+import { planLimitMessage, releaseUsage, reserveUsage } from '../billing/entitlements.js';
 
 /** Query params that configure the request rather than filtering rows. */
 const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'or', 'count', 'head', 'on_conflict']);
@@ -36,7 +32,7 @@ class Forbidden extends Error {
 export function dataRoutes(app: Express): void {
   const router = Router();
 
-  router.get('/data/:table', authenticate, async (request, response) => {
+  router.get('/data/:table', authenticate, requirePaidSubscription, async (request, response) => {
     const { table } = params(request);
     const query = request.query as RawQuery;
     const p = new ParamBuilder();
@@ -107,7 +103,7 @@ export function dataRoutes(app: Express): void {
     response.json(rows);
   });
 
-  router.post('/data/:table', authenticate, async (request, response) => {
+  router.post('/data/:table', authenticate, requirePaidSubscription, async (request, response) => {
     const { table } = params(request);
     const query = request.query as RawQuery;
     const body = request.body;
@@ -187,7 +183,7 @@ export function dataRoutes(app: Express): void {
     }
   });
 
-  router.patch('/data/:table', authenticate, async (request, response) => {
+  router.patch('/data/:table', authenticate, requirePaidSubscription, async (request, response) => {
     const { table } = params(request);
     const query = request.query as RawQuery;
     const patch = request.body as Record<string, unknown>;
@@ -241,7 +237,7 @@ export function dataRoutes(app: Express): void {
     response.json(result);
   });
 
-  router.delete('/data/:table', authenticate, async (request, response) => {
+  router.delete('/data/:table', authenticate, requirePaidSubscription, async (request, response) => {
     const { table } = params(request);
     const query = request.query as RawQuery;
     const p = new ParamBuilder();

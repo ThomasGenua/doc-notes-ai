@@ -1,5 +1,5 @@
 import type { Express } from 'express';
-import { authenticate } from '../middleware.js';
+import { authenticate, requirePaidSubscription } from '../middleware.js';
 import { withActor } from '../db.js';
 
 /**
@@ -17,7 +17,7 @@ import { withActor } from '../db.js';
  * does not claim otherwise.
  */
 export function reminderRoutes(app: Express): void {
-  app.post('/clinical/send-reminder', authenticate, async (req, res) => {
+  app.post('/clinical/send-reminder', authenticate, requirePaidSubscription, async (req, res) => {
     const { reminderId } = (req.body ?? {}) as { reminderId?: string };
     if (!reminderId) return res.status(400).json({ error: 'reminderId is required' });
 

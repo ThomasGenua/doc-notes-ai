@@ -221,6 +221,17 @@ export function authRoutes(app: Express): void {
         }
       }
 
+      const subResult = await tx.query<{ status: string; plan_key: string }>(
+        `SELECT status, plan_key FROM public.gptdoc_subscriptions WHERE user_id = $1`,
+        [req.actor.userId],
+      );
+      const sub = subResult.rows[0];
+      const hasActiveSubscription = Boolean(
+        sub
+        && sub.status === 'active'
+        && (sub.plan_key === 'pro_monthly' || sub.plan_key === 'pro_yearly'),
+      );
+
       return {
         roles,
         permissions: [...permissions].sort(),
@@ -229,6 +240,9 @@ export function authRoutes(app: Express): void {
         platformRole: row?.platform_role ?? 'doctor',
         verificationStatus: row?.verification_status ?? 'pending',
         verificationDeadline: row?.verification_deadline ?? null,
+        hasActiveSubscription,
+        subscriptionStatus: sub?.status ?? 'inactive',
+        subscriptionPlanKey: sub?.plan_key ?? null,
       };
     });
 

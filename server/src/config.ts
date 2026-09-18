@@ -6,6 +6,8 @@ import { z } from 'zod';
  * system holding PHI, a server that starts with no signing key is worse than
  * a server that refuses to start.
  */
+const emptyToUndef = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v);
+const optionalSecret = z.preprocess(emptyToUndef, z.string().min(1).optional());
 const schema = z.object({
   DATABASE_URL: z.string().min(1),
   // Connection string for a genuinely BYPASSRLS (or superuser) role, used only
@@ -74,16 +76,16 @@ const schema = z.object({
     .transform((v) => v.split(',').map((s) => s.trim()).filter(Boolean)),
   // GPTDoc SaaS billing. All are optional so development can run without
   // Stripe; billing endpoints fail closed with a useful 503 until configured.
-  STRIPE_SECRET_KEY: z.string().min(1).optional(),
-  STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
-  STRIPE_PRO_PRICE_ID: z.string().min(1).optional(), // legacy alias for monthly
-  STRIPE_PRO_MONTHLY_PRICE_ID: z.string().min(1).optional(),
-  STRIPE_PRO_YEARLY_PRICE_ID: z.string().min(1).optional(),
+  STRIPE_SECRET_KEY: optionalSecret,
+  STRIPE_WEBHOOK_SECRET: optionalSecret,
+  STRIPE_PRO_PRICE_ID: optionalSecret, // legacy alias for monthly
+  STRIPE_PRO_MONTHLY_PRICE_ID: optionalSecret,
+  STRIPE_PRO_YEARLY_PRICE_ID: optionalSecret,
   // Dedicated key for organization and provider OSCAR credentials. It is not
   // shared with TOTP so rotating one class of secret cannot invalidate the
   // other. Optional at process boot for installations that have not enabled
   // OSCAR; configuration and OAuth routes fail closed until it is present.
-  OSCAR_CREDENTIAL_ENCRYPTION_KEY: z.string().min(1).optional(),
+  OSCAR_CREDENTIAL_ENCRYPTION_KEY: optionalSecret,
   // Browser route registered with each OSCAR REST client. OSCAR redirects
   // here, then the authenticated frontend posts the verifier to the API.
   OSCAR_CALLBACK_URL: z.string().url().optional(),

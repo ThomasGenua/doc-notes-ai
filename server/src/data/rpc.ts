@@ -1,5 +1,5 @@
 import { Router, type Express } from 'express';
-import { authenticate, limiter } from '../middleware.js';
+import { authenticate, requirePaidSubscription, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
 
 /**
@@ -105,7 +105,7 @@ export const FUNCTIONS: Record<string, RpcSpec> = {
 export function rpcRoutes(app: Express): void {
   const router = Router();
 
-  router.post('/rpc/:function', authenticate, limiter(60, 60_000), async (request, response) => {
+  router.post('/rpc/:function', authenticate, requirePaidSubscription, limiter(60, 60_000), async (request, response) => {
     const { function: name } = request.params as { function: string };
     const spec = FUNCTIONS[name];
     if (!spec) {

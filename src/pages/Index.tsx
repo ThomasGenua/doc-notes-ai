@@ -182,6 +182,7 @@ export default function Index() {
     platformRole,
     verificationStatus,
     verificationDeadline,
+    hasActiveSubscription,
     loading: rolesLoading,
     error: rolesError,
     retry: retryRoles,
@@ -245,12 +246,24 @@ export default function Index() {
     }
   }, [user]);
 
+  // Paid subscription is required for clinical views. Account/settings and
+  // subscription management stay reachable so the doctor can subscribe.
+  // Server APIs independently enforce the same rule (subscription_required).
   useEffect(() => {
-    if (user) {
+    if (rolesLoading || platformRole !== 'doctor') return;
+    if (hasActiveSubscription) return;
+    const allowed = new Set(['subscription', 'settings']);
+    if (!allowed.has(currentView)) {
+      setCurrentView('subscription');
+    }
+  }, [rolesLoading, platformRole, hasActiveSubscription, currentView]);
+
+  useEffect(() => {
+    if (user && hasActiveSubscription) {
       fetchNotes();
       fetchPatients();
     }
-  }, [user?.id]);
+  }, [user?.id, hasActiveSubscription]);
 
   const fetchNotes = async (): Promise<PatientNote[]> => {
     if (!user) return [];
@@ -762,7 +775,7 @@ export default function Index() {
             <span className="font-medium">{verificationStatus === 'needs_more_information' ? 'More information needed for verification.' : 'Profile verification pending.'}</span>{' '}
             {verificationStatus === 'needs_more_information'
               ? 'Please provide the additional professional information requested. You can continue using GPTDoc while verification is in progress.'
-              : 'Your professional credentials are currently being reviewed. You can continue using GPTDoc while verification is pending. We will notify you when your verification is complete.'}
+              : 'Your professional credentials are currently being reviewed. You can continue using GPTDoc while verification is pending. We'll notify you when your verification is complete.'}
           </div>
         )}
         <Suspense fallback={<ViewLoader />}>

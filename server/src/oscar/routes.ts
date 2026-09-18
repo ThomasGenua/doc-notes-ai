@@ -3,29 +3,12 @@ import type { Express, Response } from 'express';
 import { z } from 'zod';
 import { adminPool } from '../db.js';
 import { config } from '../config.js';
-import { authenticate } from '../middleware.js';
+import { authenticate, requirePaidSubscription } from '../middleware.js';
 import { recordPlatformAudit, safeAuditDetail } from '../platform/audit.js';
-import {
-  exchangeLiveOAuth,
-  getLivePatient,
-  getLiveProvider,
-  getLiveSchedule,
-  getTestPatient,
-  getTestProvider,
-  getTestSchedule,
-  initiateLiveOAuth,
-  requiresOscarReauthorization,
-  searchLivePatients,
-  searchTestPatients,
-  type OscarCredentialSet,
-} from './adapter.js';
+import { exchangeLiveOAuth, getLivePatient, getLiveProvider, getLiveSchedule, getTestPatient, getTestProvider, getTestSchedule, initiateLiveOAuth, requiresOscarReauthorization, searchLivePatients, searchTestPatients, type OscarCredentialSet } from './adapter.js';
 import { createAppointmentSelection, readAppointmentSelection } from './appointment-selection.js';
 import { initialOscarCapabilities, type OscarCapabilityState } from './capabilities.js';
-import {
-  decryptOscarCredential,
-  encryptOscarCredential,
-  hashOscarReference,
-} from './credentials.js';
+import { decryptOscarCredential, encryptOscarCredential, hashOscarReference } from './credentials.js';
 import { OscarProtocolError } from './oauth1.js';
 import { oscarOAuthUrl } from './url.js';
 
@@ -76,7 +59,7 @@ interface IntegrationAccess {
 }
 
 export function oscarRoutes(app: Express): void {
-  app.get('/oscar/integrations', authenticate, async (req, res) => {
+  app.get('/oscar/integrations', authenticate, requirePaidSubscription, async (req, res) => {
     const { rows } = await adminPool.query(
       `SELECT i.id,i.practice_id,p.name AS organization_name,i.display_name,i.base_url,i.time_zone,
               i.mode,i.adapter_profile,i.status,i.api_version,i.capabilities,i.last_success_at,i.last_failure_at,
@@ -95,7 +78,7 @@ export function oscarRoutes(app: Express): void {
     res.json({ integrations: rows });
   });
 
-  app.post('/oscar/integrations/:id/oauth/initiate', authenticate, async (req, res) => {
+  app.post('/oscar/integrations/:id/oauth/initiate', authenticate, requirePaidSubscription, async (req, res) => {
     const integrationId = uuid.parse(req.params.id);
     const integration = await authorizedIntegration(req.actor.userId, integrationId);
     if (!integration) { res.status(404).json({ error: 'OSCAR integration not found' }); return; }
@@ -166,7 +149,7 @@ export function oscarRoutes(app: Express): void {
     }
   });
 
-  app.post('/oscar/oauth/callback', authenticate, async (req, res) => {
+  app.post('/oscar/oauth/callback', authenticate, requirePaidSubscription, async (req, res) => {
     const input = callbackInput.parse(req.body);
     const client = await adminPool.connect();
     let transaction: {
@@ -281,7 +264,7 @@ export function oscarRoutes(app: Express): void {
     }
   });
 
-  app.post('/oscar/integrations/:id/disconnect', authenticate, async (req, res) => {
+  app.post('/oscar/integrations/:id/disconnect', authenticate, requirePaidSubscription, async (req, res) => {
     const integration = await authorizedIntegration(req.actor.userId, uuid.parse(req.params.id));
     if (!integration) { res.status(404).json({ error: 'OSCAR integration not found' }); return; }
     await adminPool.query(
@@ -308,7 +291,7 @@ export function oscarRoutes(app: Express): void {
     res.status(204).end();
   });
 
-  app.post('/oscar/integrations/:id/connection-test', authenticate, async (req, res) => {
+  app.post('/oscar/integrations/:id/connection-test', authenticate, requirePaidSubscription, async (req, res) => {
     const integration = await authorizedIntegration(req.actor.userId, uuid.parse(req.params.id));
     if (!integration?.connection_id || integration.connection_status !== 'connected') {
       res.status(409).json({
@@ -376,7 +359,7 @@ export function oscarRoutes(app: Express): void {
     }
   });
 
-  app.get('/oscar/integrations/:id/schedule', authenticate, async (req, res) => {
+  app.get('/oscar/integrations/:id/schedule', authenticate, requirePaidSubscription, async (req, res) => {
     const date = typeof req.query.date === 'string' ? req.query.date : '';
     if (!isCalendarDate(date)) { res.status(400).json({ error: 'Use a valid date in YYYY-MM-DD format' }); return; }
     const integration = await connectedIntegration(req.actor.userId, uuid.parse(req.params.id));
@@ -409,7 +392,7 @@ export function oscarRoutes(app: Express): void {
     }
   });
 
-  app.get('/oscar/integrations/:id/patients/search', authenticate, async (req, res) => {
+  app.get('/oscar/integrations/:id/patients/search', authenticate, requirePaidSubscription, async (req, res) => {
     const integration = await connectedIntegration(req.actor.userId, uuid.parse(req.params.id));
     if (!integration) { res.status(404).json({ error: 'Connected OSCAR integration not found' }); return; }
     const searchQuery = z.string().trim().min(2).max(120).parse(req.query.q);
@@ -439,7 +422,7 @@ export function oscarRoutes(app: Express): void {
     res.json({ patients, mode: 'test' });
   });
 
-  app.get('/oscar/integrations/:id/patients/:reference', authenticate, async (req, res) => {
+  app.get('/oscar/integrations/:id/patients/:reference', authenticate, requirePaidSubscription, async (req, res) => {
     const integration = await connectedIntegration(req.actor.userId, uuid.parse(req.params.id));
     if (!integration) { res.status(404).json({ error: 'Connected OSCAR integration not found' }); return; }
     const reference = z.string().min(1).max(200).parse(req.params.reference);
@@ -455,7 +438,7 @@ export function oscarRoutes(app: Express): void {
     }
   });
 
-  app.post('/oscar/integrations/:id/consultations', authenticate, async (req, res) => {
+  app.post('/oscar/integrations/:id/consultations', authenticate, requirePaidSubscription, async (req, res) => {
     const integration = await connectedIntegration(req.actor.userId, uuid.parse(req.params.id));
     if (!integration?.connection_id) { res.status(404).json({ error: 'Connected OSCAR integration not found' }); return; }
     const input = consultationInput.parse(req.body);
@@ -596,7 +579,7 @@ export function oscarRoutes(app: Express): void {
     }
   });
 
-  app.post('/oscar/consultations/:id/attach-note', authenticate, async (req, res) => {
+  app.post('/oscar/consultations/:id/attach-note', authenticate, requirePaidSubscription, async (req, res) => {
     const consultationId = uuid.parse(req.params.id);
     const noteId = uuid.parse(z.object({ noteId: z.string() }).parse(req.body).noteId);
     const { rows } = await adminPool.query(
@@ -611,7 +594,7 @@ export function oscarRoutes(app: Express): void {
     res.json({ consultation: rows[0] });
   });
 
-  app.get('/oscar/notes/:noteId/sync', authenticate, async (req, res) => {
+  app.get('/oscar/notes/:noteId/sync', authenticate, requirePaidSubscription, async (req, res) => {
     const noteId = uuid.parse(req.params.noteId);
     const { rows: linkRows } = await adminPool.query(
       `SELECT l.id AS consultation_id,i.display_name AS integration_name,i.mode
@@ -628,7 +611,7 @@ export function oscarRoutes(app: Express): void {
     res.json({ linked: true, consultationId: linkRows[0].consultation_id, integrationName: linkRows[0].integration_name, mode: linkRows[0].mode, sync: rows[0] ?? { status: 'NOT_SENT', attempt_count: 0 } });
   });
 
-  app.post('/oscar/notes/:noteId/send', authenticate, async (req, res) => {
+  app.post('/oscar/notes/:noteId/send', authenticate, requirePaidSubscription, async (req, res) => {
     const noteId = uuid.parse(req.params.noteId);
     const consultationId = z.object({ consultationId: z.string().uuid().optional() }).parse(req.body ?? {}).consultationId ?? null;
     const { rows } = await adminPool.query<IntegrationAccess & { note_status: string; signed_at: Date | null; content_hash: string | null }>(
