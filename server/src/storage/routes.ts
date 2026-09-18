@@ -10,6 +10,46 @@ import { clinicalEndpoint, clinicalObject } from './config.js';
 const REGION = process.env.AWS_REGION ?? 'ca-central-1';
 const URL_TTL_SECONDS = 300;
 
+/**
+ * What may be signed for upload, and how large.
+ *
+ * A presigned PUT is a write into the clinical bucket that S3 authorises
+ * without asking this server again, so whatever the signature permits IS the
+ * limit. It permitted any content type at any size: a session token bought an
+ * unbounded write, and the bucket holding patient documents is a poor place to
+ * be unbounded — in storage cost, and in what can be parked there and later
+ * handed out by a presigned GET.
+ *
+ * The list is the union of what the app actually uploads, not a guess: the
+ * accept attributes on the two file pickers (DocumentsView takes pdf/doc/docx/
+ * jpg/png/gif, PatientPhotoUpload and the OCR import take image/*), and the
+ * two audio call sites, which both declare audio/wav because the recorder
+ * encodes WAV in memory.
+ *
+ * Audio gets its own ceiling because a whole encounter goes up in one PUT
+ * (VoiceNoteGenerator.uploadAudio) and the recorder retains up to 45 MB
+ * (useVoiceDictation.MAX_RETAINED_BYTES). The document ceiling sits above both
+ * client-side checks — 10 MB for documents, 5 MB for photos — because this is
+ * the backstop, not the message a clinician should be reading.
+ */
+const ALLOWED_CONTENT_TYPES = new Set([
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'audio/wav',
+  'audio/wave',
+  'audio/x-wav',
+  'audio/webm',
+  'audio/mp4',
+  'audio/mpeg',
+]);
+const MAX_AUDIO_BYTES = 64 * 1024 * 1024;
+const MAX_DOCUMENT_BYTES = 25 * 1024 * 1024;
+
 // `endpoint` is unset in production, where this is AWS. Path-style addressing
 // travels with it: S3 puts the bucket in the hostname, and a single-host test
 // server cannot answer for `patient-documents.localhost`.
@@ -35,14 +75,33 @@ export function storageRoutes(app: Express): void {
   const router = Router();
 
   router.post('/storage/upload-url', authenticate, async (request, response) => {
-    const { fileName, contentType, patientId } = (request.body ?? {}) as {
+    const { fileName, contentType, contentLength, patientId } = (request.body ?? {}) as {
       fileName?: string;
       contentType?: string;
+      contentLength?: number;
       patientId?: string;
     };
 
     if (!fileName || !contentType) {
       return void response.status(400).json({ error: 'fileName and contentType are required' });
+    }
+
+    if (!ALLOWED_CONTENT_TYPES.has(contentType.toLowerCase())) {
+      return void response
+        .status(415)
+        .json({ error: `Cannot upload ${contentType}; this bucket takes documents, images and encounter audio.` });
+    }
+
+    // Required, not optional: an unstated size means a signature with no size
+    // in it, which is the unbounded write this is here to prevent.
+    const max = contentType.toLowerCase().startsWith('audio/') ? MAX_AUDIO_BYTES : MAX_DOCUMENT_BYTES;
+    if (!Number.isSafeInteger(contentLength) || (contentLength as number) <= 0) {
+      return void response.status(400).json({ error: 'contentLength must be the size of the file in bytes' });
+    }
+    if ((contentLength as number) > max) {
+      return void response
+        .status(413)
+        .json({ error: `File is larger than the ${Math.round(max / (1024 * 1024))} MB limit for this type.` });
     }
 
     // The physician must own the patient the document is being filed against.
@@ -75,6 +134,13 @@ export function storageRoutes(app: Express): void {
       new PutObjectCommand({
         ...clinicalObject(key),
         ContentType: contentType,
+        // Signing the length is what makes the check above binding rather than
+        // advisory: it lands in X-Amz-SignedHeaders (verified against the
+        // presigner, alongside x-amz-server-side-encryption), so S3 refuses a
+        // PUT whose Content-Length differs from the size that was declared
+        // here. Without it a caller could declare a kilobyte and send a
+        // gigabyte against the same signature.
+        ContentLength: contentLength,
         ServerSideEncryption: encryption,
       }),
       { expiresIn: URL_TTL_SECONDS },
@@ -85,6 +151,12 @@ export function storageRoutes(app: Express): void {
     // upload was refused, and nothing noticed because no test had ever put an
     // object through this route. Deriving them here means a future change to
     // what is signed cannot silently diverge from what is sent.
+    //
+    // Content-Length is signed but deliberately absent here: it is a forbidden
+    // header name in browsers, so fetch sets it from the body itself and a
+    // manual copy would be dropped. That is also why it needs no cooperation
+    // to enforce — the browser reports the real size, and a real size that
+    // disagrees with the signed one fails at S3.
     return void response.json({
       url,
       key,

@@ -1018,7 +1018,12 @@ export const api = {
             headers?: Record<string, string>;
           }>('/storage/upload-url', {
             method: 'POST',
-            body: JSON.stringify({ fileName: path, contentType }),
+            // The size is part of what gets signed, so it has to be declared
+            // up front and has to be true: S3 compares it against the body's
+            // own Content-Length and refuses the PUT if they differ. Declaring
+            // it is not a courtesy — the route requires it, because a
+            // signature with no length in it is an unbounded write.
+            body: JSON.stringify({ fileName: path, contentType, contentLength: file.size }),
           });
           if (signed.error || !signed.data) return { data: null, error: signed.error };
 
