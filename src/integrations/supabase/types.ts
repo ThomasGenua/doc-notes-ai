@@ -4428,9 +4428,12 @@ export type Database = {
           chars: number | null
           created_at: string
           duration_ms: number | null
+          edited_sections: number | null
           error_code: string | null
           event: string
+          format_change: string | null
           id: string
+          length_change: string | null
           note_id: string | null
           physician_id: string
           retained_ratio: number | null
@@ -4440,9 +4443,12 @@ export type Database = {
           chars?: number | null
           created_at?: string
           duration_ms?: number | null
+          edited_sections?: number | null
           error_code?: string | null
           event: string
+          format_change?: string | null
           id?: string
+          length_change?: string | null
           note_id?: string | null
           physician_id: string
           retained_ratio?: number | null
@@ -4452,9 +4458,12 @@ export type Database = {
           chars?: number | null
           created_at?: string
           duration_ms?: number | null
+          edited_sections?: number | null
           error_code?: string | null
           event?: string
+          format_change?: string | null
           id?: string
+          length_change?: string | null
           note_id?: string | null
           physician_id?: string
           retained_ratio?: number | null

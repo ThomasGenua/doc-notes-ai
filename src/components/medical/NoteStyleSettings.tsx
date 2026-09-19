@@ -1,5 +1,6 @@
 import { useUiTranslation } from '@/hooks/useUiTranslation';
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { repeatedStyleSuggestions, type StyleObservation } from '@/lib/reviewBurden';
 import { ArrowDown, ArrowUp, Loader2, PenLine, RotateCcw, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -49,6 +50,7 @@ import type { TemplateSection } from "@/lib/noteTemplate";
  */
 
 interface NoteStyleSettingsProps {
+  physicianId?: string;
   style: NoteStyle;
   /**
    * The shape in force, **before** the stored order is applied: the selected
@@ -87,6 +89,7 @@ function previewKey(
 }
 
 export function NoteStyleSettings({
+  physicianId,
   style,
   sections,
   templateName = null,
@@ -99,6 +102,24 @@ export function NoteStyleSettings({
   const [draft, setDraft] = useState<NoteStyle>(style);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [observations, setObservations] = useState<{ owner: string; rows: StyleObservation[]; error: boolean } | null>(null);
+  const [undo, setUndo] = useState<{ owner: string | undefined; before: NoteStyle; after: NoteStyle } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setObservations(null);
+    if (!open || !physicianId) return;
+    void (async () => {
+      try {
+        const { data, error } = await supabase.from('pilot_metric_events')
+          .select('note_id,format_change,length_change').eq('physician_id', physicianId)
+          .eq('event', 'note_approved').order('created_at', { ascending: false }).limit(20);
+        if (!cancelled) setObservations({ owner: physicianId, rows: (data ?? []) as StyleObservation[], error: Boolean(error) });
+      } catch { if (!cancelled) setObservations({ owner: physicianId, rows: [], error: true }); }
+    })();
+    return () => { cancelled = true; };
+  }, [open, physicianId]);
+  const suggestions = observations?.owner === physicianId && !observations?.error
+    ? repeatedStyleSuggestions(observations?.rows ?? []) : [];
 
   const [busy, setBusy] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -192,6 +213,7 @@ export function NoteStyleSettings({
       setSaveError(error.message || "Could not save your note style.");
       return;
     }
+    setUndo({ owner: physicianId, before: { ...style, sectionOrder: [...style.sectionOrder] }, after: draft });
     setOpen(false);
   };
 
@@ -219,6 +241,26 @@ export function NoteStyleSettings({
           <DialogTitle>{ui("How your notes are written")}</DialogTitle>
           <DialogDescription>{ui("Style affects drafts only. Documented findings, doses, allergies, negatives and uncertainty must remain, even when a brief note runs long.")}</DialogDescription>
         </DialogHeader>
+
+        {observations?.owner === physicianId && observations?.error && <p role="status" className="text-xs">{ui('Edit-pattern suggestions could not be loaded. Your saved style is unchanged.')}</p>}
+        {suggestions.length > 0 && <div className="border rounded p-3 text-sm space-y-2">
+          <p className="font-medium">{ui('Patterns in your recent signed notes')}</p>
+          <p className="text-xs">{ui('These are formatting signals, not clinical recommendations. Nothing changes automatically. Choose a draft setting, preview it below, then save if it fits.')}</p>
+          {suggestions.map(s => <div key={s.kind} className="flex flex-wrap gap-2 items-center">
+            <span>{ui('{count} notes changed toward {style}', { count: s.count, style: ui(s.kind) })}</span>
+            <Button variant="outline" size="sm" onClick={() => setDraft(previous => s.kind === 'bullets' || s.kind === 'prose'
+              ? { ...previous, format: s.kind } : { ...previous, length: s.kind === 'shorter' ? 'brief' : 'detailed' })}>{ui('Try in draft settings')}</Button>
+          </div>)}
+        </div>}
+        {undo && undo.owner === physicianId && JSON.stringify(style) === JSON.stringify(undo.after) && <Button variant="outline" disabled={saving} onClick={async () => {
+          setSaving(true);
+          try {
+            const { error } = await onSave(undo.before);
+            if (error) setSaveError(error.message ?? ui('Could not restore your style.'));
+            else { setDraft(undo.before); setUndo(null); setSaveError(null); }
+          } catch { setSaveError(ui('Could not restore your style.')); }
+          finally { setSaving(false); }
+        }}>{ui('Undo last style change')}</Button>}
 
         <div className="grid gap-5 overflow-y-auto md:grid-cols-2">
           <div className="space-y-5">

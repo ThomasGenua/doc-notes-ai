@@ -137,7 +137,7 @@ test.describe('finish my day', () => {
     await expect(page.getByText(/Checked the schedule, notes/)).toBeVisible();
     await expect(rowFor(page, seenName)).toBeVisible();
     await expect(rowFor(page, otherName)).toBeVisible();
-    await expect(page.getByText('All caught up')).toHaveCount(0);
+    await expect(page.getByText('Documentation caught up')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: /^Today/ })).toBeVisible();
     await shot(page, '1-outstanding');
 
@@ -206,7 +206,7 @@ test.describe('finish my day', () => {
     await openFinishMyDay(page);
     await expect(rowFor(page, seenName)).toHaveCount(0);
     await expect(rowFor(page, otherName)).toBeVisible();
-    await expect(page.getByText('All caught up')).toHaveCount(0);
+    await expect(page.getByText('Documentation caught up')).toHaveCount(0);
     await shot(page, '4-one-cleared');
 
     // ---- filters keep their place across opening a note -------------------

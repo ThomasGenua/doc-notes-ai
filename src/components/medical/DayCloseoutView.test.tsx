@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 
 /**
  * The screen answers "is anything unfinished?", and the dangerous answer is
- * the reassuring one: a clinician who reads "All caught up" goes home. So the
+ * the reassuring one: a clinician who reads "Documentation caught up" goes home. So the
  * tests that matter most are the ones where a query fails or a page runs out —
  * the empty state must not be reachable through either.
  *
@@ -27,7 +27,7 @@ function builder(table: string): Record<string, unknown> {
       return resolve(results[table] ?? { data: [], error: null });
     },
   };
-  for (const method of ['select', 'eq', 'in', 'gte', 'lt', 'order', 'limit']) {
+  for (const method of ['select', 'eq', 'in', 'gte', 'lt', 'order', 'limit', 'neq', 'range']) {
     b[method] = () => b;
   }
   return b;
@@ -101,7 +101,7 @@ afterEach(cleanup);
 describe('when every source can be read', () => {
   it('claims a clean day only when there is genuinely nothing left', async () => {
     renderView();
-    await screen.findByText('All caught up');
+    await screen.findByText('Documentation caught up');
     // And says what that covers, rather than implying the whole day is clear.
     await screen.findByText(/not a check of everything you owe today/i);
   });
@@ -149,6 +149,7 @@ describe('when every source can be read', () => {
       'encounter_recordings',
       'note_drafts',
       'patient_notes',
+      'tasks',
     ]);
   });
 
@@ -172,7 +173,7 @@ describe('when the answer cannot be trusted', () => {
     renderView();
     await screen.findByText('The day could not be checked');
     await screen.findByText(message);
-    expect(screen.queryByText('All caught up')).toBeNull();
+    expect(screen.queryByText('Documentation caught up')).toBeNull();
   });
 
   it('reports a failed handoff query, which the other sources cannot reveal', async () => {
@@ -180,17 +181,17 @@ describe('when the answer cannot be trusted', () => {
     results.emr_handoffs = { data: [], error: { message: 'boom' } };
     renderView();
     await screen.findByText(/EMR handoff ledger could not be read/i);
-    expect(screen.queryByText('All caught up')).toBeNull();
+    expect(screen.queryByText('Documentation caught up')).toBeNull();
   });
 
   it('never certifies a day off the back of a partial read', async () => {
     results.encounter_recordings = { data: [], error: { message: 'boom' } };
     renderView();
     await screen.findByText(/Do not treat this as a clear day/i);
-    expect(screen.queryByText('All caught up')).toBeNull();
+    expect(screen.queryByText('Documentation caught up')).toBeNull();
   });
 
-  it('does not say "All caught up" when a page ran out', async () => {
+  it('does not say "Documentation caught up" when a page ran out', async () => {
     // A full page means there is more behind it. Saying the day is clear on
     // the strength of a truncated list is the same lie as saying it after a
     // failed query.
@@ -209,7 +210,7 @@ describe('when the answer cannot be trusted', () => {
     };
     renderView();
     await settle();
-    expect(screen.queryByText('All caught up')).toBeNull();
+    expect(screen.queryByText('Documentation caught up')).toBeNull();
     await screen.findByText('Nothing outstanding in what was checked');
     await screen.findByText(/reached the page limit/i);
   });
@@ -240,7 +241,7 @@ describe('late answers and a changed account', () => {
 
     renderView();
     // Second request supersedes the first while it is still gated.
-    fireEvent.click(screen.getByRole('button', { name: /Refresh/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Refresh$/ }));
 
     results.appointments = { data: [], error: null };
     gate = null;
@@ -285,7 +286,7 @@ describe('filters', () => {
     renderView();
     fireEvent.click(await screen.findByRole('button', { name: 'Today' }));
     await screen.findByText('Nothing matches these filters');
-    expect(screen.queryByText('All caught up')).toBeNull();
+    expect(screen.queryByText('Documentation caught up')).toBeNull();
   });
 
   it('keeps the filter the parent owns', async () => {
@@ -328,10 +329,10 @@ describe('after work is finished', () => {
     };
     results.emr_handoffs = { data: [{ note_id: 'n1', status: 'export_confirmed' }], error: null };
 
-    fireEvent.click(screen.getByRole('button', { name: /Refresh/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Refresh$/ }));
     await waitFor(() => expect(screen.queryByText('Finished Patient')).toBeNull());
     await screen.findByText('Still Waiting');
-    expect(screen.queryByText('All caught up')).toBeNull();
+    expect(screen.queryByText('Documentation caught up')).toBeNull();
   });
 
   it('keeps every outstanding item when a refresh fails', async () => {
@@ -340,12 +341,12 @@ describe('after work is finished', () => {
     await screen.findByText('Jordan Avery');
 
     results.appointments = { data: [], error: { message: 'boom' } };
-    fireEvent.click(screen.getByRole('button', { name: /Refresh/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Refresh$/ }));
 
     // The list is replaced by the failure rather than by a clean day: what was
     // outstanding has not been ruled out, and the screen says so.
     await screen.findByText('The day could not be checked');
-    expect(screen.queryByText('All caught up')).toBeNull();
+    expect(screen.queryByText('Documentation caught up')).toBeNull();
   });
 });
 

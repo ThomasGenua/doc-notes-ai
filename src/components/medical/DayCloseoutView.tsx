@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import { ClinicalCommitmentsPanel } from './ClinicalCommitmentsPanel';
 import { clinicToday, formatClinicTime } from "@/lib/clinicTime";
 import { useFinishDay, sourceLabel, type FinishDaySourceState } from "@/hooks/useFinishDay";
 import {
@@ -165,7 +166,7 @@ export function DayCloseoutView({
                       {encounters.length > 0
                         ? "Nothing matches these filters"
                         : complete
-                          ? "All caught up"
+                          ? "Documentation caught up"
                           : "Nothing outstanding in what was checked"}
                     </p>
                     <p className="text-sm text-muted-foreground">
@@ -230,6 +231,7 @@ export function DayCloseoutView({
         {!loading && failures.length === 0 && !allSourcesRead && !encounters && (
           <p className="text-sm text-muted-foreground">Sign in to check the day.</p>
         )}
+        <ClinicalCommitmentsPanel onOpenNote={onOpenNote} onOpenPatient={onOpenPatient} />
       </div>
     </div>
   );

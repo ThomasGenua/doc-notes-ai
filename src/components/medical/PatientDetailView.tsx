@@ -1,5 +1,5 @@
 import { useUiTranslation } from '@/hooks/useUiTranslation';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { ArrowLeft, Save, User, AlertTriangle, Pill, History, Clock, FileDown, Bell, Brain, MessageSquare, CreditCard, Sparkles, Archive, BookOpen, RotateCcw, Shield } from 'lucide-react';
 import { buildPatientAccessBundle, downloadAccessBundle } from '@/utils/patientAccessExport';
 import { PreChartBriefDialog } from './PreChartBriefDialog';
@@ -312,6 +312,11 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
   // Look for an upcoming appointment so we can offer the pre-chart brief in the header
   const [upcomingApptId, setUpcomingApptId] = useState<string | null>(null);
   const [briefOpen, setBriefOpen] = useState(false);
+  const [exportingRecord, setExportingRecord] = useState(false);
+  const exportContext = `${user?.id ?? ''}:${patient?.id ?? ''}`;
+  const currentExportContext = useRef(exportContext);
+  currentExportContext.current = exportContext;
+  useEffect(() => () => { currentExportContext.current = ''; }, []);
   useEffect(() => {
     if (!patient || !user) { setUpcomingApptId(null); return; }
     (async () => {
@@ -365,24 +370,24 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
                 <FileDown className="w-4 h-4 mr-2" />{ui("Export PDF")}</Button>
               <Button
                 variant="outline"
+                disabled={exportingRecord}
                 onClick={async () => {
-                  if (!patient) return;
-                  toast({ title: ui("Preparing export…"), description: ui("Compiling full clinical record.") });
-                  const bundle = await buildPatientAccessBundle(patient.id);
-                  downloadAccessBundle(bundle);
-                  await logAction({
-                    action: 'export',
-                    tableName: 'patients',
-                    recordId: patient.id,
-                    patientId: patient.id,
-                    patientName: `${patient.firstName} ${patient.lastName}`,
-                    newValues: { export_type: 'right_of_access_bundle' },
-                  });
-                  toast({ title: ui("Record exported"), description: ui("JSON + Markdown bundle downloaded.") });
+                  if (!patient || exportingRecord) return;
+                  setExportingRecord(true);
+                  try {
+                    const bundle = await buildPatientAccessBundle(patient.id);
+                    // A late answer must not download a previous chart after
+                    // navigation, unmount, or a change of signed-in clinician.
+                    if (currentExportContext.current !== exportContext) return;
+                    downloadAccessBundle(bundle);
+                    toast({ title: ui("Record export prepared"), description: ui("JSON and summary downloads requested. Check your downloads; attachment contents are not included.") });
+                  } catch (error) {
+                    toast({ title: ui("Record not exported"), description: error instanceof Error ? error.message : ui("Please retry."), variant: 'destructive' });
+                  } finally { setExportingRecord(false); }
                 }}
                 title={ui('Export patient-access bundle')}
               >
-                <Archive className="w-4 h-4 mr-2" />{ui("Export Full Record")}</Button>
+                <Archive className="w-4 h-4 mr-2" />{ui(exportingRecord ? "Preparing export…" : "Export record bundle")}</Button>
               {patient.archivedAt ? (
                 <Button variant="outline" onClick={handleReactivate}>
                   <RotateCcw className="w-4 h-4 mr-2" />{ui("Reactivate")}</Button>

@@ -1205,6 +1205,7 @@ export function VoiceNoteGenerator({
                   pickers are — a change mid-encounter would apply to the next
                   generation only. */}
               <NoteStyleSettings
+                physicianId={user?.id}
                 style={noteStyle}
                 // The shape before the clinician's order is applied. Handing it
                 // the ordered list would make "use the order this shape

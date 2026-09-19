@@ -68,10 +68,13 @@ type Executor = Pick<pg.PoolClient, 'query'>;
 export async function withActor<T>(
   actor: Actor,
   fn: (tx: Executor) => Promise<T>,
+  options: { repeatableRead?: boolean } = {},
 ): Promise<T> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    // Must precede the claims SELECT: the snapshot covers every export page.
+    if (options.repeatableRead) await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
 
     if (config.ENFORCE_DATABASE_RLS) {
       await client.query('SELECT set_config($1, $2, true)', [
