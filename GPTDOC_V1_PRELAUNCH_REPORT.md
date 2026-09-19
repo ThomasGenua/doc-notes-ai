@@ -130,10 +130,9 @@ No push performed. `.env` not committed.
 ## AI provider configuration (DeepSeek + Deepgram) — 2026-09-19
 
 ### Configuration
-- **Note generation:** DEEPSEEK_API_KEY in local server/.env. When AI_GATEWAY_URL is unset, chat completions use https://api.deepseek.com/v1/chat/completions with model deepseek-chat (server/src/ai/providers.ts). Explicit gateway / OpenAI env still wins.
-- **Transcription:** DEEPGRAM_API_KEY in local server/.env. When AI gateway audio is not configured, /transcribe-audio uses Deepgram 
-ova-2 at pi.deepgram.com/v1/listen (server/src/ai/transcribe.ts). Gateway path unchanged when AI_GATEWAY_URL + AI_GATEWAY_API_KEY are set.
-- Secrets are **not** committed. Placeholders added to server/.env.example.
+- **Note generation:** `DEEPSEEK_API_KEY` in local `server/.env`. When `AI_GATEWAY_URL` is unset, chat completions use `https://api.deepseek.com/v1/chat/completions` with model `deepseek-chat` (`server/src/ai/providers.ts`). Explicit gateway / OpenAI env still wins.
+- **Transcription:** `DEEPGRAM_API_KEY` in local `server/.env`. When AI gateway audio is not configured, `/transcribe-audio` uses Deepgram `nova-2` at `api.deepgram.com/v1/listen` (`server/src/ai/transcribe.ts`). Gateway path unchanged when `AI_GATEWAY_URL` + `AI_GATEWAY_API_KEY` are set.
+- Secrets are **not** committed. Placeholders added to `server/.env.example`.
 
 ### Synthetic tests (local API on 127.0.0.1:8080)
 | Area | Result | Evidence |
@@ -146,7 +145,7 @@ ova-2 at pi.deepgram.com/v1/listen (server/src/ai/transcribe.ts). Gateway path 
 | VOICE_TO_NOTE (paid) | PASS | 200 SOAP-style note from synthetic transcript |
 | REGENERATE_SOAP (paid) | PASS | 200 |
 | TRANSCRIBE_UNPAID_GATE | PASS | 402 |
-| TRANSCRIBE_DEEPGRAM (paid) | PASS | 200 (silent 1s WAV → empty transcript, expected) |
+| TRANSCRIBE_DEEPGRAM (paid) | PASS | 200 (silent 1s WAV empty transcript, expected) |
 
 ### Remaining blockers (unchanged)
 - Stripe webhook: localhost cannot receive Stripe events; STRIPE_WEBHOOK_SECRET still unset until a tunnel or deployed URL exists.
