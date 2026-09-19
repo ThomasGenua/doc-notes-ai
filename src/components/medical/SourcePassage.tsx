@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { sourceProvenance } from "@/lib/reviewSources";
 import { passageAround, type ReviewSource, type SourceMatch } from "@/lib/sourceLocator";
 import { formatClinicTime } from "@/lib/clinicTime";
+import type { ReactNode } from 'react';
 
 /**
  * The source passage behind a finding, in the source it actually came from.
@@ -23,11 +24,8 @@ import { formatClinicTime } from "@/lib/clinicTime";
  * against a passage that was never its source — worse than showing nothing,
  * because it looks like it worked.
  *
- * There is no audio playback here. Nothing in the record carries per-passage
- * timing: a transcript turn is `{ speaker, text }` and the only duration stored
- * is for the recording as a whole. An offset guessed from character position
- * would be a fabricated timestamp pointing at the wrong moment, so text is the
- * whole of it — see docs/review-with-sources.md.
+ * Optional playback is supplied only by a current, recording-bound index.
+ * Recording-segment boundaries are labeled as such, never as word timestamps.
  */
 
 const KIND_ICON = {
@@ -52,6 +50,7 @@ interface SourcePassageProps {
   quote: string;
   /** The check cited something that is not in any source. */
   citationFailed?: boolean;
+  renderAudioLink?: (sourceText: string, quote: string) => ReactNode;
 }
 
 export function SourcePassage({
@@ -61,6 +60,7 @@ export function SourcePassage({
   onOccurrenceChange,
   quote,
   citationFailed = false,
+  renderAudioLink,
 }: SourcePassageProps) {
   if (citationFailed) {
     return (
@@ -195,6 +195,9 @@ export function SourcePassage({
         <span className="text-muted-foreground">{passage.after}</span>
         {passage.truncatedEnd && <span className="text-muted-foreground">…</span>}
       </p>
+
+      {source.kind === 'transcript' && total === 1 && match.alsoIn.length === 0 &&
+        renderAudioLink?.(source.text, passage.match)}
 
       <p className="text-xs text-muted-foreground">
         {/* The sentence this component exists to keep honest. */}

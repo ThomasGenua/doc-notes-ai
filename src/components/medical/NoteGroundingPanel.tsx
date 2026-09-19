@@ -39,6 +39,7 @@ import {
   type ReviewMark,
 } from "@/lib/reviewFindings";
 import { SourcePassage } from "./SourcePassage";
+import type { ReactNode } from 'react';
 import { FindingRevisionDialog } from "./FindingRevisionDialog";
 
 /**
@@ -117,6 +118,7 @@ interface NoteGroundingPanelProps {
   readOnly?: boolean;
   /** Selects the passage in the note editor, so "Show in note" can go somewhere. */
   onRevealInNote?: (range: { start: number; end: number }) => void;
+  renderAudioLink?: (sourceText: string, quote: string) => ReactNode;
 }
 
 export function NoteGroundingPanel({
@@ -133,6 +135,7 @@ export function NoteGroundingPanel({
   onApplyNote,
   readOnly = false,
   onRevealInNote,
+  renderAudioLink,
 }: NoteGroundingPanelProps) {
   const ui = useUiTranslation();
   const { toast } = useToast();
@@ -547,6 +550,7 @@ export function NoteGroundingPanel({
                         <p className="text-xs text-muted-foreground">{FINDING_MEANING[finding.kind]}</p>
 
                         <SourcePassage
+                          renderAudioLink={renderAudioLink}
                           match={finding.source}
                           sources={sources}
                           quote={finding.quote}

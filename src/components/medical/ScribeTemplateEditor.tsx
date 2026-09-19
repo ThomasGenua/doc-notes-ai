@@ -13,6 +13,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { parseSections, type TemplateSection } from "@/lib/noteTemplate";
 import { parseSectionsText, sectionsToText } from "@/lib/templateSections";
+import { VISIT_PRESETS, presetSections } from '@/lib/visitPresets';
 
 /**
  * Where a clinician actually shapes their own notes.
@@ -67,6 +68,9 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
   const [editing, setEditing] = useState<EditableTemplate | null>(null);
   const [name, setName] = useState("");
   const [text, setText] = useState("");
+  const [presetId, setPresetId] = useState(VISIT_PRESETS[0].id);
+  const [optionalHeadings, setOptionalHeadings] = useState<string[]>([]);
+  const preset = VISIT_PRESETS.find(p => p.id === presetId) ?? VISIT_PRESETS[0];
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -255,6 +259,30 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
           <div className="space-y-3">
             <Button type="button" size="sm" onClick={startNew} className="gap-1.5">
               <Plus className="w-4 h-4" />{ui("New template")}</Button>
+            <fieldset className="rounded-md border p-3 space-y-3">
+              <legend className="text-sm font-medium">{ui('Start from a visit preset')}</legend>
+              <label className="block text-sm" htmlFor="visit-preset">{ui('Visit type')}</label>
+              <select id="visit-preset" className="w-full rounded border bg-background p-2" value={presetId}
+                onChange={event => { setPresetId(event.target.value); setOptionalHeadings([]); }}>
+                {VISIT_PRESETS.map(p => <option key={p.id} value={p.id}>{ui(p.name)}</option>)}
+              </select>
+              <p className="text-xs text-muted-foreground">{ui(preset.description)}</p>
+              <p className="text-xs">{preset.sections.map(s => ui(s.heading)).join(' · ')}</p>
+              {preset.optionalSections.map(s => <label key={s.heading} className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={optionalHeadings.includes(s.heading)} onChange={event =>
+                  setOptionalHeadings(previous => event.target.checked ? [...previous, s.heading] : previous.filter(h => h !== s.heading))} />
+                {ui(s.heading)} ({ui('optional')})
+              </label>)}
+              <details className="text-xs"><summary>{ui('Preview fictional example')}</summary>
+                <p className="whitespace-pre-wrap mt-2">{preset.example}</p>
+              </details>
+              <p className="text-xs text-muted-foreground">{ui('Documentation structure only, not a care protocol. Examples are never inserted into patient notes. Review and save your template before use.')}</p>
+              <Button type="button" variant="outline" onClick={() => {
+                const sections = presetSections(preset, optionalHeadings);
+                setEditing({ id: '', name: preset.name, isDefault: false, sections });
+                setName(preset.name); setText(sectionsToText(sections));
+              }}>{ui('Customize this preset')}</Button>
+            </fieldset>
 
             {loading ? (
               <p className="text-sm text-muted-foreground">{ui("Loading…")}</p>

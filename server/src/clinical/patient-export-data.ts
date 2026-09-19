@@ -1,0 +1,77 @@
+import type { PoolClient } from 'pg';
+
+export class PatientExportError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+// These identifiers are fixed application code, never caller input. The export
+// describes its scope rather than claiming to include every system at a clinic.
+export const EXPORT_TABLES = [
+  ['problems', 'patient_problems'], ['medications', 'prescriptions'],
+  ['vitals', 'vitals'], ['lab_orders', 'lab_orders'], ['lab_results', 'lab_results'],
+  ['immunizations', 'immunizations'], ['notes', 'patient_notes'],
+  ['appointments', 'appointments'], ['documents_manifest', 'patient_documents'],
+  ['insurance', 'patient_insurance'], ['care_plans', 'care_plans'],
+  ['instructions', 'patient_instructions'], ['instruction_versions', 'patient_instruction_versions'],
+  ['instruction_reviews', 'patient_instruction_reviews'], ['instruction_drafts', 'patient_instruction_drafts'],
+  ['note_revisions', 'note_revisions'], ['note_addenda', 'note_addenda'],
+  ['note_cosignatures', 'note_cosignatures'],
+] as const;
+
+const PAGE_SIZE = 250;
+const MAX_ROWS = 50_000;
+const MAX_BYTES = 32 * 1024 * 1024;
+const NOTE_CHILDREN = new Set(['note_revisions', 'note_addenda', 'note_cosignatures']);
+
+/** Caller supplies a repeatable-read, actor-bound transaction. No partial result. */
+export async function collectPatientExport(tx: Pick<PoolClient, 'query'>, physicianId: string, patientId: string) {
+  await tx.query("SET LOCAL statement_timeout = '15s'");
+  const { rows: patients } = await tx.query<Record<string, unknown>>(
+    'SELECT * FROM public.patients WHERE id=$1 AND physician_id=$2', [patientId, physicianId],
+  );
+  const patient = patients[0];
+  if (!patient) throw new PatientExportError(404, 'Patient record not found');
+  const sections: Record<string, Record<string, unknown>[]> = {};
+  let count = 0, bytes = Buffer.byteLength(JSON.stringify(patient));
+  for (const [key, table] of EXPORT_TABLES) {
+    const rows: Record<string, unknown>[] = [];
+    let cursor: string | null = null;
+    // Recovery keys are operational secrets, not part of the clinical record.
+    const selection = table === 'patient_instruction_drafts'
+      ? 'r.id,r.patient_id,r.note_id,r.physician_id,r.source_text,r.language,r.version,r.state,r.submitted_instruction_id,r.updated_at'
+      : 'r.*';
+    const scope = NOTE_CHILDREN.has(table)
+      ? 'EXISTS (SELECT 1 FROM public.patient_notes n WHERE n.id=r.note_id AND n.patient_id=$1 AND n.physician_id=$2)'
+      : 'r.patient_id=$1 AND r.physician_id=$2';
+    for (;;) {
+      const { rows: page }: { rows: Record<string, unknown>[] } = await tx.query<Record<string, unknown>>(
+        `SELECT ${selection} FROM public.${table} r WHERE ${scope}
+         AND ($3::uuid IS NULL OR r.id>$3::uuid) ORDER BY r.id LIMIT $4`,
+        [patientId, physicianId, cursor, PAGE_SIZE],
+      );
+      count += page.length; bytes += Buffer.byteLength(JSON.stringify(page));
+      if (count > MAX_ROWS || bytes > MAX_BYTES) {
+        throw new PatientExportError(413, 'Record exceeds the interactive export limit. Contact your administrator for a supervised export; no partial bundle was produced.');
+      }
+      rows.push(...page);
+      if (page.length < PAGE_SIZE) break;
+      cursor = String(page[page.length - 1]!.id);
+    }
+    sections[key] = rows;
+  }
+  const manifest = {
+    snapshot: 'repeatable-read',
+    counts: Object.fromEntries(Object.entries(sections).map(([key, rows]) => [key, rows.length])),
+    included_tables: EXPORT_TABLES.map(([, table]) => table),
+    exclusions: ['Attachment and audio file contents (document metadata only)', 'External EMR records', 'Tables not listed in included_tables'],
+  };
+  // Record preparation before returning PHI, atomically with the snapshot read.
+  // This proves the server prepared a bundle, not that a browser saved it.
+  await tx.query(
+    `INSERT INTO public.audit_logs (physician_id,actor_id,action,table_name,record_id,patient_id,new_values)
+     VALUES ($1,$1,'export','patients',$2,$2,$3::jsonb)`,
+    [physicianId, patientId, JSON.stringify({ export_type: 'patient_access_bundle_prepared', schema_version: '2.0', counts: manifest.counts })],
+  );
+  return { generated_at: new Date().toISOString(), schema_version: '2.0', patient,
+    allergies: patient.allergies ?? [], ...sections, manifest };
+}

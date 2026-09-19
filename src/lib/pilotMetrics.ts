@@ -46,6 +46,9 @@ export interface PilotMetricFields {
   /** note_approved only: share of the AI draft surviving review, from retainedRatio(). */
   retainedRatio?: number | null;
   errorCode?: PilotErrorCode | null;
+  editedSections?: number | null;
+  formatChange?: 'bullets' | 'prose' | null;
+  lengthChange?: 'shorter' | 'longer' | null;
 }
 
 export function newMetricSession(): string {
@@ -80,6 +83,9 @@ export function emitPilotMetric(
       chars: fields.chars ?? null,
       retained_ratio: fields.retainedRatio ?? null,
       error_code: fields.errorCode ?? null,
+      edited_sections: fields.editedSections ?? null,
+      format_change: fields.formatChange ?? null,
+      length_change: fields.lengthChange ?? null,
     })
     .then(({ error }) => {
       if (error) console.error(`pilot metric ${event} not recorded:`, error.message);

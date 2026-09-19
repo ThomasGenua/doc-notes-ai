@@ -12,6 +12,7 @@ import { rpcRoutes } from './data/rpc.js';
 import { storageRoutes } from './storage/routes.js';
 import { aiRoutes } from './ai/routes.js';
 import { instructionRoutes } from './instructions/routes.js';
+import { patientExportRoutes } from './clinical/patient-export.js';
 import { terminologyRoutes } from './terminology/routes.js';
 import { aiConsentRoutes } from './ai/consent-routes.js';
 import { transcribeRoutes } from './ai/transcribe.js';
@@ -193,6 +194,7 @@ export function buildApp(): Express {
   aiConsentRoutes(app);
   aiRoutes(app);
   instructionRoutes(app);
+  patientExportRoutes(app);
   terminologyRoutes(app);
   transcribeRoutes(app);
   preChartBriefRoutes(app);

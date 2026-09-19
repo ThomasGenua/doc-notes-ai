@@ -34,6 +34,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { transcribeAudio } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { emitPilotMetric, retainedRatio } from "@/lib/pilotMetrics";
+import { summarizeReview } from '@/lib/reviewBurden';
+import { useActiveReviewClock } from '@/hooks/useActiveReviewClock';
+import { audioSegmentForQuote, recordingReviewChunks, type AudioReviewIndex } from '@/lib/audioReviewIndex';
 import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { printContent } from "@/utils/printUtils";
@@ -262,6 +265,7 @@ export function NoteDetailView({
     rejectionReason: "",
   });
   const [regenerating, setRegenerating] = useState(false);
+  const reviewClock = useActiveReviewClock(`${user?.id ?? ''}:${note?.id ?? 'new'}`);
   const [showRejectDialog, setShowRejectDialog] = useState(false);
   const [rejectDraft, setRejectDraft] = useState("");
   const [previousSoap, setPreviousSoap] = useState<string | null>(null);
@@ -278,6 +282,22 @@ export function NoteDetailView({
   // Signed rather than stored: the bucket is private, and the URL is minted per
   // view so a copied link expires instead of becoming a durable handle on PHI.
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
+  const stopPlaybackAt = useRef<number | null>(null);
+  const [audioIndex, setAudioIndex] = useState<AudioReviewIndex | null>(null);
+  const [indexingAudio, setIndexingAudio] = useState(false);
+  const [indexProgress, setIndexProgress] = useState('');
+  const audioIndexRun = useRef(0);
+  const audioIdentity = `${user?.id ?? ''}:${note?.id ?? ''}:${note?.audioPath ?? ''}`;
+  const sourceTranscript = turns.length ? turnsToPrompt(turns) : formData.transcript;
+  const audioIndexContext = useRef({ identity: audioIdentity, transcript: sourceTranscript });
+  audioIndexContext.current = { identity: audioIdentity, transcript: sourceTranscript };
+  useEffect(() => {
+    audioIndexRun.current++;
+    setAudioIndex(null); setIndexingAudio(false); setIndexProgress('');
+    stopPlaybackAt.current = null;
+    return () => { audioIndexRun.current++; };
+  }, [audioIdentity, sourceTranscript]);
   const [retranscribing, setRetranscribing] = useState(false);
   const [addenda, setAddenda] = useState<NoteAddendumRow[]>([]);
   const [revisions, setRevisions] = useState<NoteRevisionRow[]>([]);
@@ -752,7 +772,50 @@ export function NoteDetailView({
     })();
 
     return () => { cancelled = true; };
-  }, [note?.audioPath]);
+  }, [note?.audioPath, user?.id]);
+
+  const buildAudioIndex = async () => {
+    if (!note?.audioPath || !note.patientId || aiConsentActive !== true || indexingAudio) return;
+    const run = ++audioIndexRun.current;
+    const context = { ...audioIndexContext.current };
+    const current = () => audioIndexRun.current === run && audioIndexContext.current.identity === context.identity && audioIndexContext.current.transcript === context.transcript;
+    setIndexingAudio(true); setAudioIndex(null); setIndexProgress(ui('Reading recording…'));
+    try {
+      const { data: signed, error } = await supabase.storage.from('patient-documents').createSignedUrl(note.audioPath, 300);
+      if (!current()) return;
+      if (error || !signed?.signedUrl) throw new Error(ui('Could not read the stored recording'));
+      const response = await fetch(signed.signedUrl);
+      if (!response.ok) throw new Error(ui('Could not read the stored recording'));
+      const chunks = await recordingReviewChunks(await response.blob());
+      const segments: AudioReviewIndex['segments'] = [];
+      for (let i = 0; i < chunks.length; i++) {
+        if (!current()) return;
+        setIndexProgress(ui('Indexing recording segment {current} of {total}', { current: i + 1, total: chunks.length }));
+        const chunk = chunks[i];
+        const { data, error: transcriptionError } = await transcribeAudio(chunk.audio, 'review-segment.wav', note.patientId, null, true);
+        if (!current()) return;
+        if (transcriptionError) throw new Error(transcriptionError.message);
+        if (typeof data?.text !== 'string') throw new Error(ui('Audio indexing returned an invalid response.'));
+        segments.push({ start: chunk.start, end: chunk.end, text: data.text.trim() });
+      }
+      if (current()) setAudioIndex({ ...context, segments });
+    } catch (error) {
+      if (current()) toast({ title: ui('Audio index not created'), description: error instanceof Error ? error.message : ui('Please retry.'), variant: 'destructive' });
+    } finally { if (current()) { setIndexingAudio(false); setIndexProgress(''); } }
+  };
+
+  const renderAudioLink = (transcript: string, quote: string) => {
+    const segment = audioSegmentForQuote(audioIndex, audioIdentity, transcript, quote);
+    if (!segment || !audioUrl) return null;
+    return <Button type="button" variant="outline" size="sm" onClick={() => {
+      const player = audioPlayerRef.current;
+      if (!player) return;
+      stopPlaybackAt.current = segment.end;
+      player.currentTime = segment.start;
+      player.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+      void player.play().catch(() => toast({ title: ui('Playback unavailable'), description: ui('Reload this note to refresh access to the recording.'), variant: 'destructive' }));
+    }}>{ui('Listen to recording segment {start}–{end}', { start: formatDuration(segment.start), end: formatDuration(segment.end) })}</Button>;
+  };
 
   const buildSaveNote = (overrides: Partial<PatientNote> = {}): PatientNote => {
     const now = new Date();
@@ -952,6 +1015,7 @@ export function NoteDetailView({
   };
 
   const handleApprove = async () => {
+    const activeReviewMs = reviewClock.read();
     setSigning(true);
     const ok = await onSave(buildSaveNote({ status: "approved", rejectionReason: undefined }));
     setSigning(false);
@@ -963,6 +1027,8 @@ export function NoteDetailView({
     // approved. Only the ratio leaves; null for a note with no AI draft, which
     // is what marks it hand-written in the metrics.
     emitPilotMetric(user?.id, 'note_approved', {
+      durationMs: activeReviewMs,
+      ...(note?.aiDraft ? summarizeReview(note.aiDraft, formData.notes) : {}),
       noteId: note?.id ?? null,
       chars: formData.notes.length,
       retainedRatio: note?.aiDraft ? retainedRatio(note.aiDraft, formData.notes) : null,
@@ -1199,7 +1265,7 @@ export function NoteDetailView({
   };
 
   return (
-    <div className="flex flex-col h-full animate-fade-in">
+    <div className="flex flex-col h-full animate-fade-in" onPointerDown={reviewClock.activity} onKeyDown={reviewClock.activity} onWheel={reviewClock.activity}>
       {/* Header */}
       <div className="flex flex-col gap-3 p-4 md:p-6 border-b border-border sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-center gap-3 min-w-0">
@@ -1690,10 +1756,20 @@ export function NoteDetailView({
                   )}
                 </div>
                 {audioUrl ? (
-                  <audio controls src={audioUrl} className="w-full" />
+                  <audio ref={audioPlayerRef} controls src={audioUrl} className="w-full" onTimeUpdate={() => {
+                    const player = audioPlayerRef.current;
+                    if (player && stopPlaybackAt.current !== null && player.currentTime >= stopPlaybackAt.current) {
+                      player.pause(); stopPlaybackAt.current = null;
+                    }
+                  }} />
                 ) : (
                   <p className="text-xs text-muted-foreground">{ui("Preparing playback…")}</p>
                 )}
+                <p className="text-xs text-muted-foreground">{ui('Optional listening index: sends up to 20 one-minute audio segments to the configured AI service. Requires recorded consent. Links identify recording segments, not exact sentence timestamps. Your note and transcript are not changed. The index lasts only while this note is open.')}</p>
+                {indexingAudio ? <div className="flex gap-2 items-center"><span role="status" className="text-xs">{indexProgress}</span>
+                  <Button type="button" variant="outline" size="sm" onClick={() => { audioIndexRun.current++; setIndexingAudio(false); setIndexProgress(''); }}>{ui('Cancel remaining requests')}</Button></div>
+                  : <Button type="button" variant="outline" size="sm" disabled={aiConsentActive !== true || !note.patientId || !sourceTranscript.trim()} onClick={buildAudioIndex}>{ui(audioIndex ? 'Rebuild listening index' : 'Build listening index')}</Button>}
+                {audioIndex?.identity === audioIdentity && audioIndex.transcript === sourceTranscript && <p className="text-xs">{ui('Listening index ready. Verified, uniquely matched transcript quotes in the source review can now link to a recording segment. Missing or ambiguous matches have no shortcut.')}</p>}
               </div>
             )}
 
@@ -1985,6 +2061,7 @@ export function NoteDetailView({
               would report the clinician's own words as unsupported. */}
           {formData.transcript.trim() && formData.notes.trim() && (
             <NoteGroundingPanel
+              renderAudioLink={renderAudioLink}
               /* The stored transcript and the accepted additions are handed
                  over SEPARATELY. The panel still composes them for the model —
                  without the additions everything dictated after the visit is

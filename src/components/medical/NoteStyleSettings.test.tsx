@@ -5,8 +5,12 @@ import { DEFAULT_NOTE_STYLE, type NoteStyle } from '@/lib/noteStyle';
 import { SOAP_SECTIONS } from '@/lib/noteTemplate';
 
 const invoke = vi.fn();
+const readObservations = vi.fn();
 vi.mock('@/integrations/supabase/client', () => ({
-  supabase: { functions: { invoke: (name: string, options: unknown) => invoke(name, options) } },
+  supabase: { functions: { invoke: (name: string, options: unknown) => invoke(name, options) }, from: () => {
+    const query = { select: () => query, eq: () => query, order: () => query, limit: () => readObservations() };
+    return query;
+  } },
 }));
 
 const { NoteStyleSettings } = await import('./NoteStyleSettings');
@@ -16,6 +20,8 @@ const onSave = vi.fn();
 beforeEach(() => {
   cleanup();
   invoke.mockReset();
+  readObservations.mockReset();
+  readObservations.mockResolvedValue({ data: [], error: null });
   onSave.mockReset();
   onSave.mockResolvedValue({ error: null });
   invoke.mockResolvedValue({ data: { soapNote: 'Subjective:\nCough.' }, error: null });
@@ -31,6 +37,39 @@ async function openPanel() {
   fireEvent.click(screen.getByRole('button', { name: 'Note style' }));
   await screen.findByText('How your notes are written');
 }
+
+describe('explicit edit-pattern suggestions', () => {
+  it('can restore the last saved style explicitly', async () => {
+    const view = render(<NoteStyleSettings style={DEFAULT_NOTE_STYLE} sections={SOAP_SECTIONS} onSave={onSave} />);
+    await openPanel();
+    choose('note-style-length-brief');
+    fireEvent.click(screen.getByRole('button', { name: 'Save note style' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    const saved = onSave.mock.calls[0][0] as NoteStyle;
+    view.rerender(<NoteStyleSettings style={saved} sections={SOAP_SECTIONS} onSave={onSave} />);
+    await openPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo last style change' }));
+    await waitFor(() => expect(onSave).toHaveBeenLastCalledWith(DEFAULT_NOTE_STYLE));
+  });
+  it('offers repeated patterns without saving a preference automatically', async () => {
+    readObservations.mockResolvedValue({ data: ['a','b','c'].map(note_id => ({ note_id, format_change: 'bullets', length_change: null })), error: null });
+    render(<NoteStyleSettings physicianId="physician" style={DEFAULT_NOTE_STYLE} sections={SOAP_SECTIONS} onSave={onSave} />);
+    await openPanel();
+    await screen.findByText('3 notes changed toward bullets');
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Try in draft settings' }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+    expect(document.getElementById('note-style-format-bullets')?.getAttribute('data-state')).toBe('checked');
+  });
+  it('keeps saved settings intact when observations cannot be loaded', async () => {
+    readObservations.mockResolvedValue({ data: null, error: { message: 'Unavailable' } });
+    render(<NoteStyleSettings physicianId="physician" style={DEFAULT_NOTE_STYLE} sections={SOAP_SECTIONS} onSave={onSave} />);
+    await openPanel();
+    await screen.findByText('Edit-pattern suggestions could not be loaded. Your saved style is unchanged.');
+    expect(onSave).not.toHaveBeenCalled();
+  });
+});
 
 /**
  * Radix radios are buttons with role="radio"; clicking the label does not check
