@@ -4,6 +4,7 @@ import { patientConsentRefusal, transcribeConsentRefusal } from './consent.js';
 import { authenticate, requirePaidSubscription, limiter } from '../middleware.js';
 import { withActor, type Actor } from '../db.js';
 import { readLanguage } from './language.js';
+import { deepgramApiKey } from './providers.js';
 import { consumeUsage, planLimitMessage, releaseUsage, reserveUsage } from '../billing/entitlements.js';
 
 /**
@@ -38,7 +39,21 @@ const GATEWAY_BASE = process.env.AI_GATEWAY_URL
   : '';
 const TRANSCRIBE_URL = `${GATEWAY_BASE}/v1/audio/transcriptions`;
 
-const MODEL = 'openai/gpt-4o-mini-transcribe';
+const GATEWAY_MODEL = 'openai/gpt-4o-mini-transcribe';
+/** Deepgram nova-2 — used when DEEPGRAM_API_KEY is set and no chat-gateway audio endpoint is configured. */
+const DEEPGRAM_LISTEN_URL = 'https://api.deepgram.com/v1/listen?model=nova-2&smart_format=true';
+
+function transcriptionConfigured(): { mode: 'gateway' | 'deepgram'; apiKey: string; providerLabel: string } | null {
+  const gatewayKey = process.env.AI_GATEWAY_API_KEY?.trim() || '';
+  if (GATEWAY_BASE && gatewayKey) {
+    return { mode: 'gateway', apiKey: gatewayKey, providerLabel: `${GATEWAY_MODEL} via ${new URL(TRANSCRIBE_URL).host}` };
+  }
+  const dg = deepgramApiKey();
+  if (dg) {
+    return { mode: 'deepgram', apiKey: dg, providerLabel: `deepgram nova-2 via api.deepgram.com` };
+  }
+  return null;
+}
 
 /**
  * Matches the original. The client already segments long recordings
@@ -131,9 +146,9 @@ export function transcribeRoutes(app: Express): void {
         return void response.status(503).json({ error: boundary });
       }
 
-      const apiKey = process.env.AI_GATEWAY_API_KEY;
-      if (!apiKey || !GATEWAY_BASE) {
-        request.log.error('AI_GATEWAY_API_KEY is not configured');
+      const txConfig = transcriptionConfigured();
+      if (!txConfig) {
+        request.log.error('Neither AI_GATEWAY_API_KEY+AI_GATEWAY_URL nor DEEPGRAM_API_KEY is configured');
         return void response.status(503).json({ error: 'Transcription is not configured' });
       }
 
@@ -233,7 +248,7 @@ export function transcribeRoutes(app: Express): void {
             patientId,
             'ai:transcribe-audio',
             JSON.stringify({
-              provider: `${MODEL} via ${new URL(TRANSCRIBE_URL).host}`,
+              provider: txConfig.providerLabel,
               audio_bytes: file.size,
               content_type: file.type || 'audio/wav',
               // The biasing prompt is itself PHI leaving the platform — the
@@ -264,19 +279,33 @@ export function transcribeRoutes(app: Express): void {
         return void response.status(503).json({ error: 'Usage metering is temporarily unavailable' });
       }
 
-      const upstream = new FormData();
-      upstream.append('model', MODEL);
-      upstream.append('file', file, file.name || 'recording.wav');
-      if (bias) upstream.append('prompt', bias);
-      if (language) upstream.append('language', language);
-
       let res: Response;
       try {
-        res = await fetch(TRANSCRIBE_URL, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${apiKey}` },
-          body: upstream,
-        });
+        if (txConfig.mode === 'deepgram') {
+          const bytes = Buffer.from(await file.arrayBuffer());
+          const dgUrl = new URL(DEEPGRAM_LISTEN_URL);
+          if (language) dgUrl.searchParams.set('language', language);
+          if (bias) dgUrl.searchParams.set('keywords', bias.slice(0, 400));
+          res = await fetch(dgUrl, {
+            method: 'POST',
+            headers: {
+              Authorization: `Token ${txConfig.apiKey}`,
+              'Content-Type': file.type || 'audio/wav',
+            },
+            body: bytes,
+          });
+        } else {
+          const upstream = new FormData();
+          upstream.append('model', GATEWAY_MODEL);
+          upstream.append('file', file, file.name || 'recording.wav');
+          if (bias) upstream.append('prompt', bias);
+          if (language) upstream.append('language', language);
+          res = await fetch(TRANSCRIBE_URL, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${txConfig.apiKey}` },
+            body: upstream,
+          });
+        }
       } catch (error) {
         // No response is not proof the provider did no work; keep this charge
         // to avoid blind retries bypassing limits after an uncertain outcome.
@@ -305,16 +334,21 @@ export function transcribeRoutes(app: Express): void {
         return void response.status(502).json({ error: 'Transcription failed' });
       }
 
-      let data: { text?: string };
+      let text = '';
       try {
-        data = (await res.json()) as { text?: string };
+        const data = (await res.json()) as any;
+        if (txConfig.mode === 'deepgram') {
+          text = String(data?.results?.channels?.[0]?.alternatives?.[0]?.transcript ?? '');
+        } else {
+          text = String(data?.text ?? '');
+        }
       } catch (error) {
         // The provider returned success and may have billed the request. A
         // malformed body is an integration failure, not evidence of no usage.
         request.log.error({ err: error }, 'transcription gateway returned malformed JSON');
         return void response.status(502).json({ error: 'Transcription service returned an invalid response' });
       }
-      return void response.json({ text: data.text ?? '' });
+      return void response.json({ text });
     },
   );
 
