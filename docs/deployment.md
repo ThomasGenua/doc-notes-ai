@@ -64,7 +64,7 @@ Run this only on an environment where a shared sample account is intended:
 
 ```bash
 cd server
-DEMO_EMAIL=demo@gptdoc.ca DEMO_PASSWORD='replace-with-a-strong-password' npm run seed:demo
+DEMO_EMAIL=demo@gptdoc.ai DEMO_PASSWORD='replace-with-a-strong-password' npm run seed:demo
 ```
 
 The script creates or refreshes one verified physician/admin account with

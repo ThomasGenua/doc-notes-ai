@@ -77,7 +77,7 @@ const Terms = () => {
             <p>Ces conditions sont régies par les lois de l'Ontario et les lois fédérales du Canada qui s'y appliquent, sans préjudice des droits impératifs des consommateurs, ni des obligations professionnelles de tenue de dossiers auxquelles les professionnels de la santé canadiens sont assujettis.</p>
 
             <h2>11. Contact</h2>
-            <p><strong>legal@gptdoc.ca</strong></p>
+            <p><strong>legal@gptdoc.ai</strong></p>
           </>
         ) : (
           <>
@@ -121,7 +121,7 @@ const Terms = () => {
             <p>These Terms are governed by the laws of Ontario and the federal laws of Canada applicable there, without prejudice to mandatory consumer rights, or to the professional record-keeping obligations Canadian healthcare professionals are subject to.</p>
 
             <h2>11. Contact</h2>
-            <p><strong>legal@gptdoc.ca</strong></p>
+            <p><strong>legal@gptdoc.ai</strong></p>
           </>
         )}
       </article>

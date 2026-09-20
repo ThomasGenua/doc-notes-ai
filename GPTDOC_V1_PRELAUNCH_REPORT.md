@@ -149,6 +149,29 @@ No push performed. `.env` not committed.
 
 ### Remaining blockers (unchanged)
 - Stripe webhook: localhost cannot receive Stripe events; STRIPE_WEBHOOK_SECRET still unset until a tunnel or deployed URL exists.
-- Resend: API key present but gptdoc.ca domain not verified in Resend (manual).
+- Resend: gptdoc.ai verified; MAIL_FROM uses no-reply@gptdoc.ai.
 - Do **not** push; work stays local on gptdoc-v1-launch.
+
+## Domain / Resend correction — 2026-09-20
+
+Official production domain: **https://gptdoc.ai** (not gptdoc.ca).
+
+### Configuration
+- `MAIL_FROM=GPTDoc <no-reply@gptdoc.ai>` (existing `RESEND_API_KEY` preserved; not printed/rotated).
+- Local `APP_URL` remains `http://localhost:5173`.
+- Public site origin, sitemap, robots, OG tags, Terms `legal@` contact, privacy contact, seed-demo default, and deploy docs updated to gptdoc.ai.
+- Active production/config `gptdoc.ca` references: **0**.
+- Historical `gptdoc.ca` mentions remain only in older report prose (harmless documentation).
+- Stripe production webhook: **not configured** (deferred until public deploy).
+
+### Verification
+| Check | Result |
+|-------|--------|
+| MAIL_FROM gptdoc.ai | PASS |
+| APP_URL localhost | PASS |
+| RESEND_API_KEY loaded | PASS |
+| Active gptdoc.ca config | PASS (none) |
+| Public site origin | PASS |
+| Resend domain gptdoc.ai | PASS (verified, sending enabled) |
+| Verification email (Resend) | PASS (200; sent to thomas@oodler.ca; synthetic no-PHI body) |
 

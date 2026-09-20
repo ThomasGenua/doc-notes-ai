@@ -5,7 +5,7 @@ import { handoffLabel } from './emrHandoff';
 
 describe('public site origin', () => {
   it('is the real product domain, not a previous application platform preview', () => {
-    expect(DEFAULT_PUBLIC_SITE_ORIGIN).toBe('https://gptdoc.ca');
+    expect(DEFAULT_PUBLIC_SITE_ORIGIN).toBe('https://gptdoc.ai');
     expect(publicSiteOrigin()).not.toMatch(/gptdoc\.app/i);
     expect(publicSiteUrl('/auth')).toBe(`${publicSiteOrigin()}/auth`);
   });

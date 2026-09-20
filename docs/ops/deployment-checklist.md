@@ -9,7 +9,7 @@ Use with [../pilot-acceptance.md](../pilot-acceptance.md) and `deploy/qualify-pr
 - [ ] `main` is protected (see [../protect-main.md](../protect-main.md)) and CI + CodeQL are green
 - [ ] `deploy/ops-owners.env` lists privacy, incident, legal, and deployment owners
 - [ ] Secrets injected from a vault — never committed (see `deploy/compose.env.example`)
-- [ ] `APP_DOMAIN` / `VITE_PUBLIC_SITE_URL` are `https://gptdoc.ca` (or the live hostname)
+- [ ] `APP_DOMAIN` / `VITE_PUBLIC_SITE_URL` are `https://gptdoc.ai` (or the live hostname)
 - [ ] TLS certificates valid; HTTPS redirects
 - [ ] Postgres in a Canadian region; `check-schema` / `check-queries` pass against that database
 - [ ] Clinical object storage in a Canadian region; encryption at rest on

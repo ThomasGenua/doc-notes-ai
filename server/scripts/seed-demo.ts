@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { hashPassword } from '../src/auth/password.js';
 import { adminPool, pool, withoutActor } from '../src/db.js';
 
-const email = (process.env.DEMO_EMAIL ?? 'demo@gptdoc.ca').trim().toLowerCase();
+const email = (process.env.DEMO_EMAIL ?? 'demo@gptdoc.ai').trim().toLowerCase();
 const password = process.env.DEMO_PASSWORD ?? 'Demo-GPTDoc-2026!';
 
 async function seedDemo(): Promise<void> {

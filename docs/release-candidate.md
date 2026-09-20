@@ -9,7 +9,7 @@ The product work for a **scribing-focused Ontario solo-clinician pilot** is in t
    - `storage/config.test.ts` must not import configuration before test env vars exist (ESM static imports hoist).
    - Refresh-token reuse must not revoke the session family on ordinary multi-tab / network-retry traffic. In-window unused refreshes **resume** without rotation; reuse within `REFRESH_REUSE_GRACE_SECONDS` (default 15) mints a successor without family revoke; reuse after the grace window still revokes (theft).
 2. **Protect `main`** — see [protect-main.md](./protect-main.md). This agent cannot apply rulesets.
-3. **Honest public offer** — landing, sitemap, robots, and canonical URLs describe an Ontario-first ambient documentation companion. Production origin is `https://gptdoc.ca` (override with `VITE_PUBLIC_SITE_URL`). HIPAA BAAs, GDPR contracts, paid plans, multi-provider practices, telehealth, 24/7 support, and AI diagnosis/treatment are **not** claimed.
+3. **Honest public offer** — landing, sitemap, robots, and canonical URLs describe an Ontario-first ambient documentation companion. Production origin is `https://gptdoc.ai` (override with `VITE_PUBLIC_SITE_URL`). HIPAA BAAs, GDPR contracts, paid plans, multi-provider practices, telehealth, 24/7 support, and AI diagnosis/treatment are **not** claimed.
 
 ## Before real patients (this VM cannot complete)
 

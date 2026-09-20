@@ -775,7 +775,7 @@ export default function Index() {
             <span className="font-medium">{verificationStatus === 'needs_more_information' ? 'More information needed for verification.' : 'Profile verification pending.'}</span>{' '}
             {verificationStatus === 'needs_more_information'
               ? 'Please provide the additional professional information requested. You can continue using GPTDoc while verification is in progress.'
-              : 'Your professional credentials are currently being reviewed. You can continue using GPTDoc while verification is pending. We'll notify you when your verification is complete.'}
+              : 'Your professional credentials are currently being reviewed. You can continue using GPTDoc while verification is pending. We\'ll notify you when your verification is complete.'}
           </div>
         )}
         <Suspense fallback={<ViewLoader />}>
