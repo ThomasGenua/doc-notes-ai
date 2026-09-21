@@ -1229,21 +1229,27 @@ export const api = {
     dashboard(): Promise<Result<AdminDashboardData>> {
       return request('/admin/dashboard');
     },
-    users(filters: { search?: string; status?: string; role?: string; page?: number; pageSize?: number } = {}): Promise<Result<{ users: AdminUserSummary[]; total: number; page: number; pageSize: number }>> {
+    users(filters: { search?: string; status?: string; role?: string; page?: number; pageSize?: number; sortBy?: string; sortDir?: 'asc' | 'desc' } = {}): Promise<Result<{ users: AdminUserSummary[]; total: number; page: number; pageSize: number }>> {
       const query = new URLSearchParams();
       if (filters.search) query.set('search', filters.search);
       if (filters.status) query.set('status', filters.status);
       if (filters.role) query.set('role', filters.role);
+      if (filters.page) query.set('page', String(filters.page));
+      if (filters.pageSize) query.set('pageSize', String(filters.pageSize));
+      if (filters.sortBy) query.set('sortBy', filters.sortBy);
+      if (filters.sortDir) query.set('sortDir', filters.sortDir);
       return request(`/admin/users?${query.toString()}`);
     },
     userDetail(userId: string): Promise<Result<AdminUserDetailResponse>> {
       return request(`/admin/users/${encodeURIComponent(userId)}`);
     },
-    verifications(filters: { status?: string; page?: number; pageSize?: number } = {}): Promise<Result<{ verifications: Array<AdminUserSummary & { verification_status: string }>; total: number; page: number; pageSize: number }>> {
+    verifications(filters: { status?: string; page?: number; pageSize?: number; sortBy?: string; sortDir?: 'asc' | 'desc' } = {}): Promise<Result<{ verifications: Array<AdminUserSummary & { verification_status: string }>; total: number; page: number; pageSize: number }>> {
       const query = new URLSearchParams();
       if (filters.status) query.set('status', filters.status);
       if (filters.page) query.set('page', String(filters.page));
       if (filters.pageSize) query.set('pageSize', String(filters.pageSize));
+      if (filters.sortBy) query.set('sortBy', filters.sortBy);
+      if (filters.sortDir) query.set('sortDir', filters.sortDir);
       const suffix = query.toString() ? `?${query.toString()}` : '';
       return request(`/admin/verifications${suffix}`);
     },

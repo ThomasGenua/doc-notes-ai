@@ -229,7 +229,7 @@ export default function Index() {
   } | null>(null);
   const [correctingVital, setCorrectingVital] = useState<Vitals | null>(null);
 
-  // Superadmins use /admin only — never the doctor onboarding/registration flow.
+  // Superadmins use /admin only ï¿½ never the doctor onboarding/registration flow.
   useEffect(() => {
     if (!rolesLoading && platformRole === 'superadmin') {
       window.location.replace('/admin');
@@ -765,7 +765,7 @@ export default function Index() {
           jurisdictionCode={jurisdictionCode}
         />
       </Suspense>
-      <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-hidden">
         <Suspense fallback={<div className="h-[68px] shrink-0 border-b border-border bg-card" />}>
           <AppHeader
             onOpenNavigation={() => setMobileNavigationOpen(true)}

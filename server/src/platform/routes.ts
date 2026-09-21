@@ -130,7 +130,49 @@ export function platformAdminRoutes(app: Express): void {
     res.json({ metrics: metricRows[0], recentIntegrationActivity: activity, recentSystemIssues: issues });
   });
 
-  app.get('/admin/users', async (req, res) => {
+  
+  const sortDirection = (req: { query?: Record<string, unknown> }) =>
+    String(req.query?.sortDir ?? req.query?.direction ?? 'desc').toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+
+  const usersOrderBy = (req: { query?: Record<string, unknown> }) => {
+    const key = String(req.query?.sortBy ?? req.query?.orderBy ?? 'registered').toLowerCase();
+    const dir = sortDirection(req);
+    const map: Record<string, string> = {
+      name: `LOWER(COALESCE(u.user_metadata->>'full_name', u.email))`,
+      email: 'LOWER(u.email)',
+      status: 'u.is_active',
+      role: 'u.platform_role',
+      plan: `LOWER(COALESCE(s.plan_key, 'none'))`,
+      registered: 'u.created_at',
+      reg_date: 'u.created_at',
+      created_at: 'u.created_at',
+      verification: 'u.professional_verification_status',
+      last_sign_in: 'u.last_sign_in_at',
+    };
+    return `${map[key] ?? 'u.created_at'} ${dir} NULLS LAST, u.email ASC`;
+  };
+
+  const verificationsOrderBy = (req: { query?: Record<string, unknown> }) => {
+    const key = String(req.query?.sortBy ?? req.query?.orderBy ?? 'registered').toLowerCase();
+    const dir = sortDirection(req);
+    const map: Record<string, string> = {
+      name: `LOWER(COALESCE(u.user_metadata->>'full_name', u.email))`,
+      doctor: `LOWER(COALESCE(u.user_metadata->>'full_name', u.email))`,
+      email: 'LOWER(u.email)',
+      licence: `LOWER(COALESCE(prof.license_number, ''))`,
+      license: `LOWER(COALESCE(prof.license_number, ''))`,
+      status: 'u.professional_verification_status',
+      subscription: `LOWER(COALESCE(s.status, 'inactive'))`,
+      plan: `LOWER(COALESCE(s.plan_key, ''))`,
+      registered: 'u.created_at',
+      reg_date: 'u.created_at',
+      created_at: 'u.created_at',
+      deadline: 'u.professional_verification_deadline',
+    };
+    return `${map[key] ?? 'u.created_at'} ${dir} NULLS LAST, u.email ASC`;
+  };
+
+app.get('/admin/users', async (req, res) => {
     const search = queryText(req, 'search').slice(0, 120);
     const status = queryText(req, 'status');
     const role = queryText(req, 'role');
@@ -173,7 +215,7 @@ export function platformAdminRoutes(app: Express): void {
           OR COALESCE(prof.license_number,'') ILIKE '%'||$1||'%')
           AND ($2='' OR ($2='active' AND u.is_active) OR ($2='suspended' AND NOT u.is_active))
           AND ($3='' OR u.platform_role=$3)
-        ORDER BY u.created_at DESC
+        ORDER BY ${usersOrderBy(req)}
         LIMIT $4 OFFSET $5`,
       [search, status, role, pageSize, offset],
     );
@@ -394,10 +436,7 @@ export function platformAdminRoutes(app: Express): void {
          LEFT JOIN public.gptdoc_subscriptions s ON s.user_id=u.id
         WHERE u.platform_role='doctor'
           AND ($1='all' OR u.professional_verification_status=$1)
-        ORDER BY
-          CASE WHEN u.professional_verification_status='pending' THEN 0 ELSE 1 END,
-          u.professional_verification_deadline ASC NULLS LAST,
-          u.created_at ASC
+        ORDER BY ${verificationsOrderBy(req)}
         LIMIT $2 OFFSET $3`,
       [status, pageSize, offset],
     );

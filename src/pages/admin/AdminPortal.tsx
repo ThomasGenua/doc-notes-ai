@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import {
-  Activity, Building2, CreditCard, Gauge, Link2, Loader2, LogOut,
+  Activity, ArrowDown, ArrowUp, ArrowUpDown, Building2, CreditCard, Gauge, Link2, Loader2, LogOut,
   Settings, ShieldCheck, UserCog, Users,
 } from 'lucide-react';
 import {
@@ -42,6 +42,37 @@ const navigation = [
 
 const PAGE_SIZE_OPTIONS = [5, 10, 20, 50] as const;
 const DEFAULT_PAGE_SIZE = 5;
+
+function SortableTh({
+  label, column, sortBy, sortDir, onSort, className = 'p-3 font-medium',
+}: {
+  label: string; column: string; sortBy: string; sortDir: 'asc' | 'desc';
+  onSort: (column: string) => void; className?: string;
+}) {
+  const active = sortBy === column;
+  return (
+    <th className={className}>
+      <button
+        type="button"
+        className={`inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-left hover:text-foreground ${active ? 'text-foreground' : ''}`}
+        onClick={() => onSort(column)}
+        aria-label={`Sort by ${label}`}
+      >
+        <span>{label}</span>
+        {active ? (sortDir === 'asc' ? <ArrowUp className="h-3.5 w-3.5" /> : <ArrowDown className="h-3.5 w-3.5" />) : <ArrowUpDown className="h-3.5 w-3.5 opacity-40" />}
+      </button>
+    </th>
+  );
+}
+
+function dateOnly(value?: string | null) {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+
 
 export default function AdminPortal({ section }: { section: AdminSection }) {
   const { user, loading: authLoading, signOut } = useAuth();
@@ -198,6 +229,8 @@ function UserManagement() {
   const [role, setRole] = useState('all');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const [sortBy, setSortBy] = useState('registered');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [nonce, setNonce] = useState(0);
   const [detail, setDetail] = useState<AdminUserDetailResponse | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -206,6 +239,12 @@ function UserManagement() {
   const [showSuspendForm, setShowSuspendForm] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  const onSortUsers = (column: string) => {
+    setPage(1);
+    if (sortBy === column) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else { setSortBy(column); setSortDir(column === 'name' || column === 'email' ? 'asc' : 'desc'); }
+  };
+
   const loader = useCallback(
     () => api.admin.users({
       search,
@@ -213,10 +252,12 @@ function UserManagement() {
       role: role === 'all' ? '' : role,
       page,
       pageSize,
+      sortBy,
+      sortDir,
     }),
-    [search, status, role, page, pageSize],
+    [search, status, role, page, pageSize, sortBy, sortDir],
   );
-  const { data, loading, error } = useAdminLoad(loader, `${search}|${status}|${role}|${page}|${pageSize}|${nonce}`);
+  const { data, loading, error } = useAdminLoad(loader, `${search}|${status}|${role}|${page}|${pageSize}|${sortBy}|${sortDir}|${nonce}`);
   const refresh = () => setNonce((value) => value + 1);
 
   const openDetail = async (row: AdminUserSummary) => {
@@ -294,9 +335,12 @@ function UserManagement() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b text-left text-muted-foreground">
-                  {['User', 'Status', 'Role', 'Plan', 'Actions'].map((value) => (
-                    <th key={value} className="p-3 font-medium">{value}</th>
-                  ))}
+                  <SortableTh label="User" column="name" sortBy={sortBy} sortDir={sortDir} onSort={onSortUsers} />
+                  <SortableTh label="Status" column="status" sortBy={sortBy} sortDir={sortDir} onSort={onSortUsers} />
+                  <SortableTh label="Role" column="role" sortBy={sortBy} sortDir={sortDir} onSort={onSortUsers} />
+                  <SortableTh label="Plan" column="plan" sortBy={sortBy} sortDir={sortDir} onSort={onSortUsers} />
+                  <SortableTh label="Registered" column="registered" sortBy={sortBy} sortDir={sortDir} onSort={onSortUsers} />
+                  <th className="p-3 font-medium">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -317,6 +361,7 @@ function UserManagement() {
                       </Select>
                     </td>
                     <td className="p-3">{row.plan_key}</td>
+                    <td className="whitespace-nowrap p-3 text-muted-foreground">{dateOnly(row.created_at)}</td>
                     <td className="p-3">
                       <Button variant="outline" size="sm" onClick={() => void openDetail(row)}>View</Button>
                     </td>
@@ -431,6 +476,8 @@ function VerificationQueue() {
   const [status, setStatus] = useState('pending');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const [sortBy, setSortBy] = useState('registered');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [nonce, setNonce] = useState(0);
   const [detail, setDetail] = useState<AdminUserDetailResponse | null>(null);
   const [open, setOpen] = useState(false);
@@ -438,11 +485,17 @@ function VerificationQueue() {
   const [reason, setReason] = useState('Reviewed by administrator');
   const [busy, setBusy] = useState(false);
 
+  const onSortVerifications = (column: string) => {
+    setPage(1);
+    if (sortBy === column) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else { setSortBy(column); setSortDir(column === 'name' || column === 'licence' ? 'asc' : 'desc'); }
+  };
+
   const loader = useCallback(
-    () => api.admin.verifications({ status, page, pageSize }),
-    [status, page, pageSize],
+    () => api.admin.verifications({ status, page, pageSize, sortBy, sortDir }),
+    [status, page, pageSize, sortBy, sortDir],
   );
-  const { data, loading, error } = useAdminLoad(loader, `${status}|${page}|${pageSize}|${nonce}`);
+  const { data, loading, error } = useAdminLoad(loader, `${status}|${page}|${pageSize}|${sortBy}|${sortDir}|${nonce}`);
 
   const openDetail = async (id: string) => {
     setOpen(true);
@@ -503,7 +556,12 @@ function VerificationQueue() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b text-left text-muted-foreground">
-                  {['Doctor', 'Licence', 'Status', 'Subscription', 'Actions'].map((h) => <th key={h} className="p-3 font-medium">{h}</th>)}
+                  <SortableTh label="Doctor" column="name" sortBy={sortBy} sortDir={sortDir} onSort={onSortVerifications} />
+                  <SortableTh label="Licence" column="licence" sortBy={sortBy} sortDir={sortDir} onSort={onSortVerifications} />
+                  <SortableTh label="Status" column="status" sortBy={sortBy} sortDir={sortDir} onSort={onSortVerifications} />
+                  <SortableTh label="Subscription" column="subscription" sortBy={sortBy} sortDir={sortDir} onSort={onSortVerifications} />
+                  <SortableTh label="Registered" column="registered" sortBy={sortBy} sortDir={sortDir} onSort={onSortVerifications} />
+                  <th className="p-3 font-medium">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -516,6 +574,7 @@ function VerificationQueue() {
                     <td className="p-3">{row.license_number || '—'}</td>
                     <td className="p-3"><Status value={row.verification_status} /></td>
                     <td className="p-3">{row.subscription_status} ({row.plan_key || 'none'})</td>
+                    <td className="whitespace-nowrap p-3 text-muted-foreground">{dateOnly(row.created_at)}</td>
                     <td className="p-3"><Button size="sm" variant="outline" onClick={() => void openDetail(row.id)}>View</Button></td>
                   </tr>
                 ))}

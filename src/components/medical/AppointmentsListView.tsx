@@ -260,7 +260,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
         </div>
       </div>
 
-      <div className="flex-1 overflow-auto p-6">
+      <div className="flex-1 overflow-auto p-4 md:p-6">
         {/* Week Navigation */}
         <Card className="mb-6">
           <CardContent className="p-4">
@@ -276,7 +276,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
               </Button>
             </div>
 
-            <div className="grid grid-cols-7 gap-2">
+            <div className="overflow-x-auto"><div className="grid min-w-[560px] grid-cols-7 gap-2 md:min-w-0">
               {weekDays.map((day) => {
                 const count = getAppointmentCountForDay(day);
                 const isSelected = selectedDate && isSameDay(day, selectedDate);
@@ -308,6 +308,7 @@ export function AppointmentsListView({ onNewAppointment, onSelectAppointment }: 
                   </button>
                 );
               })}
+            </div>
             </div>
           </CardContent>
         </Card>
