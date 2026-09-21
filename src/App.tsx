@@ -9,7 +9,7 @@ import { AuthProvider } from "@/hooks/useAuth";
 import { LanguageProvider } from "@/hooks/useLanguage";
 import { CountryProvider } from "@/hooks/useCountry";
 import { Loader2 } from "lucide-react";
-import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { BusyServerMessage, ErrorBoundary } from "@/components/ErrorBoundary";
 import { RateLimitNotice } from "@/components/RateLimitNotice";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 

@@ -177,3 +177,21 @@
     border-radius: 3px;
   }
 }
+
+
+@layer utilities {
+  @keyframes gptdoc-float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-10px); }
+  }
+  .animate-gptdoc-float {
+    animation: gptdoc-float 7s ease-in-out infinite;
+  }
+  .animate-gptdoc-float-slow {
+    animation: gptdoc-float 9s ease-in-out infinite;
+  }
+  .animate-gptdoc-float-delayed {
+    animation: gptdoc-float 8s ease-in-out infinite;
+    animation-delay: 1.2s;
+  }
+}

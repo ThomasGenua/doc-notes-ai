@@ -40,11 +40,13 @@ const navigation = [
   ['settings', 'Settings', Settings],
 ] as const;
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE_OPTIONS = [5, 10, 20, 50] as const;
+const DEFAULT_PAGE_SIZE = 5;
 
 export default function AdminPortal({ section }: { section: AdminSection }) {
   const { user, loading: authLoading, signOut } = useAuth();
   const [access, setAccess] = useState<'checking' | 'allowed' | 'denied'>('checking');
+  const [pendingVerificationCount, setPendingVerificationCount] = useState<number | null>(null);
 
   useEffect(() => {
     if (authLoading) return;
@@ -55,6 +57,14 @@ export default function AdminPortal({ section }: { section: AdminSection }) {
     }
     void api.admin.session().then(({ error }) => setAccess(error ? 'denied' : 'allowed'));
   }, [authLoading, user]);
+
+  useEffect(() => {
+    if (access !== 'allowed') return;
+    void api.admin.dashboard().then(({ data }) => {
+      const n = data?.metrics?.pending_verifications;
+      if (typeof n === 'number') setPendingVerificationCount(n);
+    });
+  }, [access, section]);
 
   if (!authLoading && !user) return <Navigate to="/auth" replace />;
   if (authLoading || access === 'checking') return <Centered><Loader2 className="h-7 w-7 animate-spin text-primary" /></Centered>;
@@ -81,15 +91,20 @@ export default function AdminPortal({ section }: { section: AdminSection }) {
           </div>
         </Link>
         <nav className="flex-1 space-y-1 p-3" aria-label="Superadmin">
-          {navigation.map(([id, label, Icon]) => (
+          {navigation.map(([id, label, Icon]) => {
+            const text = id === 'verifications' && pendingVerificationCount != null
+              ? `Verifications (${pendingVerificationCount})`
+              : label;
+            return (
             <Link
               key={id}
               to={`/admin/${id}`}
               className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm ${section === id ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
             >
-              <Icon className="h-4 w-4" />{label}
+              <Icon className="h-4 w-4" />{text}
             </Link>
-          ))}
+            );
+          })}
         </nav>
       </aside>
       <div className="min-w-0 flex-1">
@@ -104,11 +119,16 @@ export default function AdminPortal({ section }: { section: AdminSection }) {
           </div>
         </header>
         <nav className="flex gap-1 overflow-x-auto border-b bg-card p-2 lg:hidden" aria-label="Superadmin sections">
-          {navigation.map(([id, label]) => (
+          {navigation.map(([id, label]) => {
+            const text = id === 'verifications' && pendingVerificationCount != null
+              ? `Verifications (${pendingVerificationCount})`
+              : label;
+            return (
             <Button asChild key={id} variant={section === id ? 'secondary' : 'ghost'} size="sm">
-              <Link to={`/admin/${id}`}>{label}</Link>
+              <Link to={`/admin/${id}`}>{text}</Link>
             </Button>
-          ))}
+            );
+          })}
         </nav>
         <main className="p-4 md:p-6">
           {section === 'dashboard' && <Dashboard />}
@@ -177,11 +197,13 @@ function UserManagement() {
   const [status, setStatus] = useState('all');
   const [role, setRole] = useState('all');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [nonce, setNonce] = useState(0);
   const [detail, setDetail] = useState<AdminUserDetailResponse | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
-  const [suspendTarget, setSuspendTarget] = useState<AdminUserSummary | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [suspendReason, setSuspendReason] = useState('');
+  const [showSuspendForm, setShowSuspendForm] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const loader = useCallback(
@@ -190,28 +212,27 @@ function UserManagement() {
       status: status === 'all' ? '' : status,
       role: role === 'all' ? '' : role,
       page,
-      pageSize: PAGE_SIZE,
+      pageSize,
     }),
-    [search, status, role, page],
+    [search, status, role, page, pageSize],
   );
-  const { data, loading, error } = useAdminLoad(loader, `${search}|${status}|${role}|${page}|${nonce}`);
+  const { data, loading, error } = useAdminLoad(loader, `${search}|${status}|${role}|${page}|${pageSize}|${nonce}`);
   const refresh = () => setNonce((value) => value + 1);
 
   const openDetail = async (row: AdminUserSummary) => {
+    setDetailOpen(true);
+    setDetail(null);
+    setDetailLoading(true);
+    setShowSuspendForm(false);
+    setSuspendReason('');
     const result = await api.admin.userDetail(row.id);
+    setDetailLoading(false);
     if (result.error || !result.data) {
       window.alert(result.error?.message ?? 'Could not load user');
+      setDetailOpen(false);
       return;
     }
     setDetail(result.data);
-    setDetailOpen(true);
-  };
-
-  const verify = async (row: AdminUserSummary) => {
-    const reason = window.prompt(`Verify ${row.email}. Optional note:`, 'Verified by administrator')?.trim();
-    if (!reason) return;
-    const { error: actionError } = await api.admin.setProfessionalVerification(row.id, 'verified', reason);
-    if (actionError) window.alert(actionError.message); else refresh();
   };
 
   const setUserRole = async (row: AdminUserSummary, nextRole: 'doctor' | 'superadmin') => {
@@ -221,25 +242,32 @@ function UserManagement() {
   };
 
   const confirmSuspend = async () => {
-    if (!suspendTarget || suspendReason.trim().length < 3) return;
+    if (!detail || suspendReason.trim().length < 3) return;
     setBusy(true);
-    const { error: actionError } = await api.admin.setUserStatus(suspendTarget.id, false, suspendReason.trim());
+    const { error: actionError } = await api.admin.setUserStatus(detail.user.id, false, suspendReason.trim());
     setBusy(false);
     if (actionError) {
       window.alert(actionError.message);
       return;
     }
-    setSuspendTarget(null);
+    setShowSuspendForm(false);
     setSuspendReason('');
     setDetailOpen(false);
     refresh();
   };
 
-  const reactivate = async (row: AdminUserSummary) => {
-    const reason = window.prompt(`Reactivate ${row.email}. Enter a reason:`, 'Reactivated by administrator')?.trim();
+  const reactivate = async () => {
+    if (!detail) return;
+    const reason = window.prompt(`Reactivate ${detail.user.email}. Enter a reason:`, 'Reactivated by administrator')?.trim();
     if (!reason) return;
-    const { error: actionError } = await api.admin.setUserStatus(row.id, true, reason);
-    if (actionError) window.alert(actionError.message); else refresh();
+    setBusy(true);
+    const { error: actionError } = await api.admin.setUserStatus(detail.user.id, true, reason);
+    setBusy(false);
+    if (actionError) window.alert(actionError.message);
+    else {
+      setDetailOpen(false);
+      refresh();
+    }
   };
 
   const total = data?.total ?? 0;
@@ -248,7 +276,7 @@ function UserManagement() {
     <div className="space-y-5">
       <SectionHeading
         title="User management"
-        description="Name and email only in the table. Verify doctors, suspend with a reason email, and open the full profile in View."
+        description="Name and email in the table. Open View for full details, suspend, or reactivate. Verification is handled on the Verifications page."
       />
       <div className="grid gap-3 rounded-xl border bg-card p-4 md:grid-cols-3">
         <Input
@@ -266,7 +294,7 @@ function UserManagement() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b text-left text-muted-foreground">
-                  {['User', 'Status', 'Verification', 'Role', 'Plan', 'Actions'].map((value) => (
+                  {['User', 'Status', 'Role', 'Plan', 'Actions'].map((value) => (
                     <th key={value} className="p-3 font-medium">{value}</th>
                   ))}
                 </tr>
@@ -280,14 +308,6 @@ function UserManagement() {
                     </td>
                     <td className="p-3"><Status value={row.is_active ? 'active' : 'suspended'} /></td>
                     <td className="p-3">
-                      <div className="space-y-2">
-                        <Status value={row.professional_verification_status} />
-                        {row.platform_role === 'doctor' && row.professional_verification_status !== 'verified' && (
-                          <Button size="sm" variant="outline" onClick={() => void verify(row)}>Verify</Button>
-                        )}
-                      </div>
-                    </td>
-                    <td className="p-3">
                       <Select value={row.platform_role} onValueChange={(value) => void setUserRole(row, value as 'doctor' | 'superadmin')}>
                         <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
                         <SelectContent>
@@ -298,103 +318,108 @@ function UserManagement() {
                     </td>
                     <td className="p-3">{row.plan_key}</td>
                     <td className="p-3">
-                      <div className="flex flex-wrap gap-2">
-                        <Button variant="outline" size="sm" onClick={() => void openDetail(row)}>View</Button>
-                        {row.is_active ? (
-                          <Button variant="destructive" size="sm" onClick={() => { setSuspendTarget(row); setSuspendReason(''); }}>Suspend</Button>
-                        ) : (
-                          <Button variant="outline" size="sm" onClick={() => void reactivate(row)}>Reactivate</Button>
-                        )}
-                      </div>
+                      <Button variant="outline" size="sm" onClick={() => void openDetail(row)}>View</Button>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <Pagination page={page} pageSize={PAGE_SIZE} total={total} onChange={setPage} />
+          <Pagination page={page} pageSize={pageSize} total={total} onChange={setPage} onPageSizeChange={(n) => { setPage(1); setPageSize(n); }} />
         </>
       )}
 
-      <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>User details</DialogTitle>
-            <DialogDescription>All platform information for this account.</DialogDescription>
+      <Dialog open={detailOpen} onOpenChange={(open) => { setDetailOpen(open); if (!open) { setShowSuspendForm(false); setDetail(null); } }}>
+        <DialogContent className="flex max-h-[90vh] w-[min(96vw,52rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0 sm:rounded-2xl">
+          <DialogHeader className="border-b px-6 py-5 text-left">
+            <DialogTitle className="text-xl">User profile</DialogTitle>
+            <DialogDescription>Full account details for platform administration.</DialogDescription>
           </DialogHeader>
-          {detail && (
-            <div className="space-y-4 text-sm">
-              <DetailGrid
-                pairs={[
-                  ['Name', detail.user.name],
-                  ['Email', detail.user.email],
-                  ['Licence / doctor number', detail.user.license_number],
-                  ['Regulator', detail.user.licensing_college],
-                  ['Specialty', detail.user.specialty],
-                  ['Country', detail.user.country],
-                  ['Region', detail.user.province],
-                  ['Status', detail.user.is_active ? 'active' : 'suspended'],
-                  ['Verification', detail.user.professional_verification_status],
-                  ['Role', detail.user.platform_role],
-                  ['Plan', `${detail.user.plan_key} (${detail.user.subscription_status})`],
-                  ['Organizations', (detail.user.organizations || []).join(', ') || '—'],
-                  ['Created', dateTime(detail.user.created_at)],
-                  ['Last sign in', dateTime(detail.user.last_sign_in_at)],
-                  ['Admin notes', detail.user.professional_verification_notes],
-                ]}
-              />
-              <div>
-                <h4 className="mb-2 font-medium">Most recent sign-in attempts</h4>
-                <ul className="space-y-1 text-muted-foreground">
-                  {(detail.recentSignIns ?? []).length === 0 && <li>No recorded attempts</li>}
-                  {(detail.recentSignIns ?? []).map((attempt, index) => (
-                    <li key={`${attempt.created_at}-${index}`}>
-                      {dateTime(attempt.created_at)} — {attempt.succeeded ? 'success' : `failed (${attempt.failure_reason || 'unknown'})`}
-                      {attempt.ip_address ? ` · ${attempt.ip_address}` : ''}
-                    </li>
-                  ))}
-                </ul>
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+            {detailLoading && (
+              <div className="flex min-h-48 flex-col items-center justify-center gap-3 text-muted-foreground">
+                <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                <p className="text-sm">Loading user…</p>
               </div>
-              {(detail.uploads?.length ?? 0) > 0 && (
+            )}
+            {!detailLoading && detail && (
+              <div className="space-y-6">
+                <div className="rounded-2xl border bg-muted/20 p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-lg font-semibold">{detail.user.name || 'Unnamed'}</h3>
+                      <p className="text-sm text-muted-foreground">{detail.user.email}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Status value={detail.user.is_active ? 'active' : 'suspended'} />
+                      <Status value={detail.user.professional_verification_status} />
+                      <Badge variant="outline" className="capitalize">{detail.user.platform_role}</Badge>
+                    </div>
+                  </div>
+                </div>
+                <DetailGrid
+                  pairs={[
+                    ['Licence / doctor number', detail.user.license_number],
+                    ['Regulator', detail.user.licensing_college],
+                    ['Specialty', detail.user.specialty],
+                    ['Country', detail.user.country],
+                    ['Region', detail.user.province],
+                    ['Plan', `${detail.user.plan_key} (${detail.user.subscription_status})`],
+                    ['Organizations', (detail.user.organizations || []).join(', ') || '—'],
+                    ['Created', dateTime(detail.user.created_at)],
+                    ['Last sign in', dateTime(detail.user.last_sign_in_at)],
+                    ['Admin notes', detail.user.professional_verification_notes],
+                  ]}
+                />
                 <div>
-                  <h4 className="mb-2 font-medium">Uploads</h4>
-                  <ul className="space-y-1">
-                    {detail.uploads.map((upload) => (
-                      <li key={upload.id}>{upload.file_name || upload.storage_path} · {dateTime(upload.created_at)}</li>
+                  <h4 className="mb-2 text-sm font-semibold">Most recent sign-in attempts</h4>
+                  <ul className="space-y-1 rounded-xl border p-4 text-sm text-muted-foreground">
+                    {(detail.recentSignIns ?? []).length === 0 && <li>No recorded attempts</li>}
+                    {(detail.recentSignIns ?? []).map((attempt, index) => (
+                      <li key={`${attempt.created_at}-${index}`}>
+                        {dateTime(attempt.created_at)} — {attempt.succeeded ? 'success' : `failed (${attempt.failure_reason || 'unknown'})`}
+                        {attempt.ip_address ? ` · ${attempt.ip_address}` : ''}
+                      </li>
                     ))}
                   </ul>
                 </div>
+                {(detail.uploads?.length ?? 0) > 0 && (
+                  <div>
+                    <h4 className="mb-2 text-sm font-semibold">Uploads</h4>
+                    <ul className="space-y-1 rounded-xl border p-4 text-sm">
+                      {detail.uploads.map((upload) => (
+                        <li key={upload.id}>{upload.file_name || upload.storage_path} · {dateTime(upload.created_at)}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {showSuspendForm && (
+                  <div className="space-y-3 rounded-2xl border border-destructive/30 bg-destructive/5 p-4">
+                    <Label htmlFor="suspend-reason">Suspension reason (emailed to the doctor)</Label>
+                    <Textarea id="suspend-reason" value={suspendReason} onChange={(e) => setSuspendReason(e.target.value)} rows={4} placeholder="Explain why access is suspended…" />
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="outline" onClick={() => setShowSuspendForm(false)}>Cancel</Button>
+                      <Button variant="destructive" disabled={busy || suspendReason.trim().length < 3} onClick={() => void confirmSuspend()}>
+                        {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Suspend and email
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+          <DialogFooter className="gap-2 border-t px-6 py-4 sm:justify-between">
+            <div className="flex flex-wrap gap-2">
+              {detail && !detailLoading && detail.user.platform_role === 'doctor' && detail.user.is_active && !showSuspendForm && (
+                <Button variant="destructive" onClick={() => setShowSuspendForm(true)}>Suspend doctor</Button>
+              )}
+              {detail && !detailLoading && !detail.user.is_active && (
+                <Button variant="outline" disabled={busy} onClick={() => void reactivate()}>
+                  {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Reactivate
+                </Button>
               )}
             </div>
-          )}
-          <DialogFooter className="gap-2 sm:gap-0">
-            {detail?.user.is_active && detail.user.platform_role === 'doctor' && (
-              <Button variant="destructive" onClick={() => { setSuspendTarget({ ...(detail.user as AdminUserSummary) }); setDetailOpen(false); }}>
-                Suspend doctor
-              </Button>
-            )}
-            <Button variant="outline" onClick={() => setDetailOpen(false)}>Close</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={Boolean(suspendTarget)} onOpenChange={(open) => { if (!open) setSuspendTarget(null); }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Suspend doctor</DialogTitle>
-            <DialogDescription>
-              {suspendTarget?.email} will be emailed this reason and blocked from signing in until reactivated.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            <Label htmlFor="suspend-reason">Reason (sent by email)</Label>
-            <Textarea id="suspend-reason" value={suspendReason} onChange={(e) => setSuspendReason(e.target.value)} rows={4} placeholder="Explain why access is suspended…" />
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setSuspendTarget(null)}>Cancel</Button>
-            <Button variant="destructive" disabled={busy || suspendReason.trim().length < 3} onClick={() => void confirmSuspend()}>
-              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Suspend and email
-            </Button>
+            <Button variant="secondary" onClick={() => setDetailOpen(false)}>Close</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -405,26 +430,32 @@ function UserManagement() {
 function VerificationQueue() {
   const [status, setStatus] = useState('pending');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [nonce, setNonce] = useState(0);
   const [detail, setDetail] = useState<AdminUserDetailResponse | null>(null);
   const [open, setOpen] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [reason, setReason] = useState('Reviewed by administrator');
   const [busy, setBusy] = useState(false);
 
   const loader = useCallback(
-    () => api.admin.verifications({ status, page, pageSize: PAGE_SIZE }),
-    [status, page],
+    () => api.admin.verifications({ status, page, pageSize }),
+    [status, page, pageSize],
   );
-  const { data, loading, error } = useAdminLoad(loader, `${status}|${page}|${nonce}`);
+  const { data, loading, error } = useAdminLoad(loader, `${status}|${page}|${pageSize}|${nonce}`);
 
   const openDetail = async (id: string) => {
+    setOpen(true);
+    setDetail(null);
+    setDetailLoading(true);
     const result = await api.admin.userDetail(id);
+    setDetailLoading(false);
     if (result.error || !result.data) {
       window.alert(result.error?.message ?? 'Could not load application');
+      setOpen(false);
       return;
     }
     setDetail(result.data);
-    setOpen(true);
   };
 
   const decide = async (id: string, next: 'verified' | 'rejected' | 'needs_more_information') => {
@@ -491,54 +522,64 @@ function VerificationQueue() {
               </tbody>
             </table>
           </div>
-          <Pagination page={page} pageSize={PAGE_SIZE} total={data?.total ?? 0} onChange={setPage} />
+          <Pagination page={page} pageSize={pageSize} total={data?.total ?? 0} onChange={setPage} onPageSizeChange={(n) => { setPage(1); setPageSize(n); }} />
         </>
       )}
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Verification application</DialogTitle>
+        <DialogContent className="flex max-h-[90vh] w-[min(96vw,52rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0 sm:rounded-2xl">
+          <DialogHeader className="border-b px-6 py-5 text-left">
+            <DialogTitle className="text-xl">Verification application</DialogTitle>
             <DialogDescription>All information the doctor submitted for review.</DialogDescription>
           </DialogHeader>
-          {detail && (
-            <div className="space-y-4 text-sm">
-              <DetailGrid
-                pairs={[
-                  ['Name', detail.user.name],
-                  ['Email', detail.user.email],
-                  ['Licence / doctor number', detail.user.license_number],
-                  ['Regulator', detail.user.licensing_college],
-                  ['Specialty', detail.user.specialty],
-                  ['Country', detail.user.country],
-                  ['Region', detail.user.province],
-                  ['Status', detail.user.professional_verification_status],
-                  ['Subscription', `${detail.user.plan_key} (${detail.user.subscription_status})`],
-                  ['Notes', detail.user.professional_verification_notes],
-                ]}
-              />
-              <div>
-                <h4 className="mb-2 font-medium">Uploads</h4>
-                {(detail.uploads?.length ?? 0) === 0 ? (
-                  <p className="text-muted-foreground">No uploads on file for this account.</p>
-                ) : (
-                  <ul className="space-y-1">
-                    {detail.uploads.map((upload) => (
-                      <li key={upload.id}>{upload.file_name || upload.storage_path} · {dateTime(upload.created_at)}</li>
-                    ))}
-                  </ul>
-                )}
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+            {detailLoading && (
+              <div className="flex min-h-48 flex-col items-center justify-center gap-3 text-muted-foreground">
+                <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                <p className="text-sm">Loading application…</p>
               </div>
-              <div className="space-y-2">
-                <Label>Review note</Label>
-                <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} />
+            )}
+            {!detailLoading && detail && (
+              <div className="space-y-6 text-sm">
+                <div className="rounded-2xl border bg-muted/20 p-5">
+                  <h3 className="text-lg font-semibold">{detail.user.name || 'Unnamed'}</h3>
+                  <p className="text-muted-foreground">{detail.user.email}</p>
+                </div>
+                <DetailGrid
+                  pairs={[
+                    ['Licence / doctor number', detail.user.license_number],
+                    ['Regulator', detail.user.licensing_college],
+                    ['Specialty', detail.user.specialty],
+                    ['Country', detail.user.country],
+                    ['Region', detail.user.province],
+                    ['Status', detail.user.professional_verification_status],
+                    ['Subscription', `${detail.user.plan_key} (${detail.user.subscription_status})`],
+                    ['Notes', detail.user.professional_verification_notes],
+                  ]}
+                />
+                <div>
+                  <h4 className="mb-2 font-semibold">Uploads</h4>
+                  {(detail.uploads?.length ?? 0) === 0 ? (
+                    <p className="text-muted-foreground">No uploads on file for this account.</p>
+                  ) : (
+                    <ul className="space-y-1 rounded-xl border p-4">
+                      {detail.uploads.map((upload) => (
+                        <li key={upload.id}>{upload.file_name || upload.storage_path} · {dateTime(upload.created_at)}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  <Label>Review note</Label>
+                  <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} />
+                </div>
               </div>
-            </div>
-          )}
-          <DialogFooter className="flex-wrap gap-2">
-            <Button disabled={busy || !detail} onClick={() => detail && void decide(detail.user.id, 'verified')}>Verify doctor</Button>
-            <Button variant="outline" disabled={busy || !detail} onClick={() => detail && void decide(detail.user.id, 'needs_more_information')}>Request more info</Button>
-            <Button variant="destructive" disabled={busy || !detail} onClick={() => detail && void decide(detail.user.id, 'rejected')}>Reject</Button>
+            )}
+          </div>
+          <DialogFooter className="flex-wrap gap-2 border-t px-6 py-4">
+            <Button disabled={busy || detailLoading || !detail} onClick={() => detail && void decide(detail.user.id, 'verified')}>Verify doctor</Button>
+            <Button variant="outline" disabled={busy || detailLoading || !detail} onClick={() => detail && void decide(detail.user.id, 'needs_more_information')}>Request more info</Button>
+            <Button variant="destructive" disabled={busy || detailLoading || !detail} onClick={() => detail && void decide(detail.user.id, 'rejected')}>Reject</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -548,14 +589,15 @@ function VerificationQueue() {
 
 function Organizations() {
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [nonce, setNonce] = useState(0);
   const [name, setName] = useState('');
   const [country, setCountry] = useState('CA');
   const [subdivision, setSubdivision] = useState('');
   const [saving, setSaving] = useState(false);
   const { data, loading, error } = useAdminLoad(
-    () => api.admin.organizations({ page, pageSize: PAGE_SIZE }),
-    `${page}|${nonce}`,
+    () => api.admin.organizations({ page, pageSize }),
+    `${page}|${pageSize}|${nonce}`,
   );
 
   const create = async () => {
@@ -584,7 +626,7 @@ function Organizations() {
       {loading ? <PageLoading /> : error ? <PageError message={error} /> : (
         <>
           <SimpleTable rows={data?.organizations ?? []} columns={['name', 'country', 'subdivision', 'member_count', 'integration_count', 'connected_integrations', 'created_at']} />
-          <Pagination page={page} pageSize={PAGE_SIZE} total={data?.total ?? 0} onChange={setPage} />
+          <Pagination page={page} pageSize={pageSize} total={data?.total ?? 0} onChange={setPage} onPageSizeChange={(n) => { setPage(1); setPageSize(n); }} />
         </>
       )}
     </div>
@@ -593,6 +635,8 @@ function Organizations() {
 
 function Integrations() {
   const [reload, setReload] = useState(0);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const [page, setPage] = useState(1);
   const { data, loading, error } = useAdminLoad(() => api.admin.integrations(), String(reload));
   const organizations = useAdminLoad(() => api.admin.organizations({ page: 1, pageSize: 100 }));
   const [form, setForm] = useState({ practiceId: '', displayName: 'OSCAR Pro', baseUrl: '', timeZone: 'UTC', mode: 'live' as 'live' | 'test', adapterProfile: 'oscar_rest_v1' as const, clientKey: '', clientSecret: '', apiVersion: '' });
@@ -647,7 +691,8 @@ function Integrations() {
         <PaginatedSimpleTable
           rows={data?.integrations ?? []}
           columns={['organization_name', 'display_name', 'base_url', 'mode', 'status', 'connected_provider_count', 'last_connection_test_status', 'last_success_at']}
-          pageSize={PAGE_SIZE}
+          pageSize={pageSize}
+          onPageSizeChange={(n) => { setPage(1); setPageSize(n); }}
         />
       )}
     </div>
@@ -656,28 +701,30 @@ function Integrations() {
 
 function Subscriptions() {
   const [page, setPage] = useState(1);
-  const { data, loading, error } = useAdminLoad(() => api.admin.subscriptions({ page, pageSize: PAGE_SIZE }), String(page));
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const { data, loading, error } = useAdminLoad(() => api.admin.subscriptions({ page, pageSize }), `${page}|${pageSize}`);
   if (loading) return <PageLoading />;
   if (error) return <PageError message={error} />;
   return (
     <div className="space-y-5">
       <SectionHeading title="Subscriptions" description="Stripe projection and plan membership." />
       <SimpleTable rows={data?.subscriptions ?? []} columns={['name', 'email', 'plan_key', 'status', 'current_period_end', 'stripe_customer_id']} />
-      <Pagination page={page} pageSize={PAGE_SIZE} total={data?.total ?? 0} onChange={setPage} />
+      <Pagination page={page} pageSize={pageSize} total={data?.total ?? 0} onChange={setPage} onPageSizeChange={(n) => { setPage(1); setPageSize(n); }} />
     </div>
   );
 }
 
 function SystemHealth() {
   const [page, setPage] = useState(1);
-  const { data, loading, error } = useAdminLoad(() => api.admin.system({ page, pageSize: 15 }), String(page));
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const { data, loading, error } = useAdminLoad(() => api.admin.system({ page, pageSize }), `${page}|${pageSize}`);
   if (loading) return <PageLoading />;
   if (error) return <PageError message={error} />;
   return (
     <div className="space-y-6">
       <SectionHeading title="System health" description="Operational failures only; secrets and clinical payloads are excluded. Tables are stacked vertically." />
       <SimpleTable title="Scheduled jobs" rows={data?.jobs ?? []} columns={['job', 'outcome', 'started_at', 'has_error']} />
-      <Pagination page={page} pageSize={15} total={data?.jobsTotal ?? 0} onChange={setPage} />
+      <Pagination page={page} pageSize={pageSize} total={data?.jobsTotal ?? 0} onChange={setPage} onPageSizeChange={(n) => { setPage(1); setPageSize(n); }} />
       <SimpleTable title="Stripe webhooks" rows={data?.stripeWebhooks ?? []} columns={['event_type', 'status', 'received_at', 'has_error']} />
       <SimpleTable title="OSCAR issues" rows={data?.oscarFailures ?? []} columns={['organization_name', 'mode', 'status', 'last_failure_category', 'last_failure_at']} />
     </div>
@@ -686,14 +733,15 @@ function SystemHealth() {
 
 function Audit() {
   const [page, setPage] = useState(1);
-  const { data, loading, error } = useAdminLoad(() => api.admin.audit({ page, pageSize: PAGE_SIZE }), String(page));
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const { data, loading, error } = useAdminLoad(() => api.admin.audit({ page, pageSize }), `${page}|${pageSize}`);
   if (loading) return <PageLoading />;
   if (error) return <PageError message={error} />;
   return (
     <div className="space-y-5">
       <SectionHeading title="Platform audit" description="Administrative and integration metadata." />
       <SimpleTable rows={data?.events ?? []} columns={['created_at', 'event_type', 'actor_email', 'organization_name', 'target_type', 'outcome']} />
-      <Pagination page={page} pageSize={PAGE_SIZE} total={data?.total ?? 0} onChange={setPage} />
+      <Pagination page={page} pageSize={pageSize} total={data?.total ?? 0} onChange={setPage} onPageSizeChange={(n) => { setPage(1); setPageSize(n); }} />
     </div>
   );
 }
@@ -830,24 +878,34 @@ function SimpleTable({ title, rows, columns }: { title?: string; rows: object[];
     </Card>
   );
 }
-function PaginatedSimpleTable({ title, rows, columns, pageSize }: { title?: string; rows: object[]; columns: string[]; pageSize: number }) {
+function PaginatedSimpleTable({ title, rows, columns, pageSize, onPageSizeChange }: { title?: string; rows: object[]; columns: string[]; pageSize: number; onPageSizeChange?: (size: number) => void }) {
   const [page, setPage] = useState(1);
   const slice = rows.slice((page - 1) * pageSize, page * pageSize);
   return (
     <div className="space-y-3">
       <SimpleTable title={title} rows={slice} columns={columns} />
-      <Pagination page={page} pageSize={pageSize} total={rows.length} onChange={setPage} />
+      <Pagination page={page} pageSize={pageSize} total={rows.length} onChange={setPage} onPageSizeChange={onPageSizeChange ? (n) => { setPage(1); onPageSizeChange(n); } : undefined} />
     </div>
   );
 }
-function Pagination({ page, pageSize, total, onChange }: { page: number; pageSize: number; total: number; onChange: (page: number) => void }) {
+function Pagination({ page, pageSize, total, onChange, onPageSizeChange }: { page: number; pageSize: number; total: number; onChange: (page: number) => void; onPageSizeChange?: (size: number) => void }) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
-  if (total <= pageSize) {
-    return <p className="text-xs text-muted-foreground">{total} record{total === 1 ? '' : 's'}</p>;
-  }
   return (
-    <div className="flex items-center justify-between gap-3 text-sm">
-      <p className="text-muted-foreground">Page {page} of {pages} · {total} total</p>
+    <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="text-muted-foreground">{total} record{total === 1 ? '' : 's'} · Page {page} of {pages}</p>
+        {onPageSizeChange && (
+          <div className="flex items-center gap-2">
+            <Label className="text-xs text-muted-foreground">Rows</Label>
+            <Select value={String(pageSize)} onValueChange={(value) => onPageSizeChange(Number(value))}>
+              <SelectTrigger className="h-8 w-[4.5rem]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {PAGE_SIZE_OPTIONS.map((n) => <SelectItem key={n} value={String(n)}>{n}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+      </div>
       <div className="flex gap-2">
         <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onChange(page - 1)}>Previous</Button>
         <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => onChange(page + 1)}>Next</Button>
@@ -855,6 +913,7 @@ function Pagination({ page, pageSize, total, onChange }: { page: number; pageSiz
     </div>
   );
 }
+
 function DetailGrid({ pairs }: { pairs: Array<[string, unknown]> }) {
   return (
     <dl className="grid gap-2 sm:grid-cols-2">

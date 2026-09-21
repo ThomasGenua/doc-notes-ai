@@ -175,7 +175,7 @@ export function useOptionalAuth() {
 export function useAuth() {
   const context = useOptionalAuth();
   if (context === undefined) {
-    throw new Error('useAuth must be used within an AuthProvider');
+    throw new Error('Application is temporarily unavailable');
   }
   return context;
 }
