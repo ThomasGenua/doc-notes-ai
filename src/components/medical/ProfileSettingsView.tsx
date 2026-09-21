@@ -31,7 +31,7 @@ const SPECIALTIES = [
   "Other",
 ];
 
-export function ProfileSettingsView({ onNavigate }: { onNavigate?: (view: ViewType) => void }) {
+export function ProfileSettingsView({ onNavigate, onReplayWorkflowTour }: { onNavigate?: (view: ViewType) => void; onReplayWorkflowTour?: () => void }) {
   const { user } = useAuth();
   const [isLoading, setIsLoading] = useState(false);
   const [isEmailLoading, setIsEmailLoading] = useState(false);
@@ -153,6 +153,19 @@ export function ProfileSettingsView({ onNavigate }: { onNavigate?: (view: ViewTy
 
   return (
     <div className="flex-1 flex flex-col p-4 md:p-6 overflow-y-auto">
+      {onReplayWorkflowTour && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Help</CardTitle>
+            <CardDescription>Replay the first-login walkthrough of the GPTDoc consultation workflow.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button type="button" variant="outline" onClick={onReplayWorkflowTour}>
+              Show workflow tour
+            </Button>
+          </CardContent>
+        </Card>
+      )}
       {/* Header */}
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div><h1 className="text-2xl font-bold text-foreground">Settings</h1><p className="text-muted-foreground">Manage your profile, preferences and account security</p></div>

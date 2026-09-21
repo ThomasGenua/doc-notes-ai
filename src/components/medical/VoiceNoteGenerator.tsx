@@ -1,10 +1,9 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { Mic, MicOff, Wand2, FileText, AlertCircle, Copy, Check, Loader2, Sparkles, Radio, Save, Users, AudioLines, RefreshCw } from "lucide-react";
+import { Mic, MicOff, Wand2, FileText, AlertCircle, Copy, Check, Loader2, Sparkles, Radio, Save, Users, AudioLines, RefreshCw, Stethoscope } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
@@ -47,6 +46,7 @@ interface PatientContext {
   allergies?: string[];
   medications?: string[];
   problems?: string[];
+  externalReference?: string;
 }
 
 interface VoiceNoteGeneratorProps {
@@ -74,6 +74,8 @@ interface VoiceNoteGeneratorProps {
     patientId: string | null;
     patientName: string | null;
   }) => void;
+  /** Opens the lightweight Start Consultation dialog when no encounter is bound. */
+  onRequestNewConsultation?: () => void;
 }
 
 export function VoiceNoteGenerator({
@@ -84,6 +86,7 @@ export function VoiceNoteGenerator({
   onAttached,
   onReleaseEncounter,
   onWorkspaceContext,
+  onRequestNewConsultation,
 }: VoiceNoteGeneratorProps) {
   const { toast } = useToast();
   const { user } = useAuth();
@@ -91,7 +94,7 @@ export function VoiceNoteGenerator({
   const [generatedNote, setGeneratedNote] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [ambientMode, setAmbientMode] = useState(false);
+  const [ambientMode] = useState(true); // Ambient recording/transcription is the default V1 workflow.
   const [codes, setCodes] = useState<{ icd10: any[]; cpt: any[] } | null>(null);
   const [isCoding, setIsCoding] = useState(false);
   const [isAttaching, setIsAttaching] = useState(false);
@@ -796,7 +799,9 @@ export function VoiceNoteGenerator({
                 <span className="text-muted-foreground">Patient</span>{" "}
                 <span className="font-medium text-foreground">{encounterPatientName}</span>
                 {patientContext?.age ? ` (${patientContext.age}y)` : ""}
-                {appointmentId ? <span className="text-muted-foreground"> · Schedule</span> : null}
+                {patientContext?.externalReference ? (
+                  <span className="text-muted-foreground"> · Ref {patientContext.externalReference}</span>
+                ) : null}
               </p>
               {onReleaseEncounter && !sessionStarted ? (
                   <Button variant="ghost" size="sm" onClick={onReleaseEncounter}>
@@ -807,29 +812,29 @@ export function VoiceNoteGenerator({
               )}
             </div>
           ) : (
-            <div className="space-y-2">
-              <Label htmlFor="scribe-patient">Patient</Label>
-              <Select
-                value={selectedPatientId}
-                onValueChange={setSelectedPatientId}
-                disabled={sessionStarted}
-              >
-                <SelectTrigger id="scribe-patient">
-                  <SelectValue placeholder="Choose a patient..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {patients.map((patient) => (
-                    <SelectItem key={patient.id} value={patient.id}>
-                      {patient.lastName}, {patient.firstName}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="text-xs text-muted-foreground">
-                {sessionStarted
-                  ? 'Fixed for this encounter — the transcript already belongs to this patient.'
-                  : 'Choose the patient before recording. This cannot be changed once the encounter starts.'}
-              </p>
+            <div className="space-y-3 rounded-lg border border-dashed border-border p-4">
+              <div>
+                <Label>Patient / reference</Label>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Enter a patient number, name, or reference to start. You do not need a pre-created patient record.
+                </p>
+              </div>
+              {onRequestNewConsultation ? (
+                <Button
+                  type="button"
+                  variant="medical"
+                  className="gap-2"
+                  onClick={onRequestNewConsultation}
+                  disabled={sessionStarted}
+                >
+                  <Stethoscope className="h-4 w-4" />
+                  Start Consultation
+                </Button>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Start a consultation from Today to begin recording.
+                </p>
+              )}
             </div>
           )}
 
@@ -916,20 +921,6 @@ export function VoiceNoteGenerator({
             )}
           </div>
 
-          {/* Optional automation follows the primary recording action, so it
-              cannot push that action below the fold. */}
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-primary/20 bg-primary/5 p-3">
-            <div className="flex items-start gap-3">
-              <Radio className={`mt-0.5 h-5 w-5 ${ambientMode ? "text-primary" : "text-muted-foreground"}`} />
-              <div>
-                <Label className="cursor-pointer text-sm font-medium">Ambient scribe mode</Label>
-                <p className="text-xs text-muted-foreground">
-                  Draft while you talk, then identify speakers and add coding suggestions when recording stops.
-                </p>
-              </div>
-            </div>
-            <Switch checked={ambientMode} onCheckedChange={setAmbientMode} />
-          </div>
 
           <p className="text-xs text-muted-foreground md:hidden">
             Recording uses this phone&apos;s microphone. It needs a tap on Start
@@ -1051,7 +1042,7 @@ export function VoiceNoteGenerator({
                   // edited they no longer do.
                   if (turns.length) setTurns([]);
                 }}
-                placeholder="Speak or type the encounter notes here..."
+                placeholder="Record the consultation or type your notes here. GPTDoc can turn your transcript or notes into structured clinical documentation."
                 className="min-h-[150px]"
               />
             </TabsContent>
@@ -1059,13 +1050,18 @@ export function VoiceNoteGenerator({
             <TabsContent value="speakers" className="mt-0">
               {turns.length > 0 ? (
                 <div className="rounded-lg border border-border p-4 max-h-[300px] overflow-y-auto">
-                  <TranscriptTurns turns={turns} />
+                  <TranscriptTurns
+                    turns={turns}
+                    onSpeakerChange={(index, speaker) => {
+                      setTurns((prev) => prev.map((turn, i) => (i === index ? { ...turn, speaker } : turn)));
+                    }}
+                  />
                 </div>
               ) : (
                 <div className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
                   {isDiarizing
                     ? "Identifying speakers…"
-                    : "No speaker turns yet. Use \"Identify speakers\", or turn on ambient mode to do it automatically."}
+                    : "No speaker turns yet. Stop recording to auto-identify speakers, or use Identify speakers."}
                 </div>
               )}
             </TabsContent>
@@ -1123,7 +1119,7 @@ export function VoiceNoteGenerator({
                   ) : (
                     <Save className="w-4 h-4" />
                   )}
-                  {attachedId ? "Attached" : "Attach to encounter"}
+                  {attachedId ? "Saved" : "Save consultation"}
                 </Button>
                 <Button
                   variant="outline"
@@ -1160,10 +1156,10 @@ export function VoiceNoteGenerator({
           <CardContent className="space-y-3">
             {attachmentLinkPending && attachedId && (
               <div role="alert" className="flex flex-col gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 sm:flex-row sm:items-center">
-                <p className="min-w-0 flex-1">The note is saved in GPTDoc, but it is not yet associated with this OSCAR consultation.</p>
+                <p className="min-w-0 flex-1">The note is saved in GPTDoc. Optional EMR linking is not configured for this consultation.</p>
                 <Button type="button" size="sm" variant="outline" disabled={isAttaching} onClick={() => void retryAttachmentLink()}>
                   {isAttaching ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
-                  Retry OSCAR link
+                  Retry EMR link
                 </Button>
               </div>
             )}

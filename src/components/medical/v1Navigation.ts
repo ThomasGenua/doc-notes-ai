@@ -22,18 +22,18 @@ export interface V1NavigationItem {
 
 /**
  * Active V1 primary journey — consultation-first.
- * Schedule and Patients are no longer required starting points.
+ * Schedule, Patients, and Notifications are secondary.
  */
 export const V1_PRIMARY_NAVIGATION: readonly V1NavigationItem[] = [
   { id: "dashboard", label: "Today", icon: LayoutDashboard },
   { id: "voice-notes", label: "Consultations", icon: Stethoscope },
   { id: "notes", label: "Notes", icon: FileText },
-  { id: "notifications", label: "Notifications", icon: Bell },
+  { id: "chat", label: "AI Assistant", icon: MessageSquare },
 ] as const;
 
 /** Secondary / dormant areas under More — not the consultation starting path. */
 export const V1_CONTEXTUAL_TOOLS: readonly V1NavigationItem[] = [
-  { id: "chat", label: "AI Assistant", icon: MessageSquare },
+  { id: "notifications", label: "Notifications", icon: Bell },
   { id: "daily-schedule", label: "Schedule (coming later)", icon: CalendarDays },
   { id: "patients", label: "Patients (optional)", icon: Users },
   { id: "calculators", label: "Clinical Calculators", icon: Calculator },

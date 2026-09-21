@@ -3,10 +3,8 @@ import { AlertCircle, CheckCircle2, FileText, MessageSquare, Plus, Sparkles, Ste
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { api } from "@/lib/api/client";
-import { isViewEnabled } from "@/lib/viewReadiness";
 import { useAuth } from "@/hooks/useAuth";
 import type { ViewType } from "@/types/medical";
-import { OnboardingChecklist } from "./OnboardingChecklist";
 import { NewConsultationDialog } from "./NewConsultationDialog";
 
 interface V1TodayViewProps {
@@ -18,15 +16,23 @@ interface V1TodayViewProps {
     externalReference?: string;
   }) => void;
   onOpenAssistant: () => void;
+  onReplayTour?: () => void;
+}
+
+interface RecentItem {
+  id: string;
+  patientName: string;
+  externalReference?: string | null;
+  updatedAt: string;
+  status: string | null;
 }
 
 interface TodayState {
   notesNeedingReview: number;
-  recentConsultations: number;
-  notifications: number;
+  recent: RecentItem[];
 }
 
-const EMPTY_STATE: TodayState = { notesNeedingReview: 0, recentConsultations: 0, notifications: 0 };
+const EMPTY_STATE: TodayState = { notesNeedingReview: 0, recent: [] };
 
 export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistant }: V1TodayViewProps) {
   const { user } = useAuth();
@@ -43,21 +49,50 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
       setLoadError(false);
       const weekAgo = new Date();
       weekAgo.setDate(weekAgo.getDate() - 7);
-      const [notesResult, consultResult, alertsResult] = await Promise.all([
+      const [notesResult, recentResult] = await Promise.all([
         api.from("patient_notes").select("id, status").eq("physician_id", user.id).in("status", ["draft", "pending_review"]),
-        api.from("patient_notes").select("id").eq("physician_id", user.id).gte("updated_at", weekAgo.toISOString()),
-        api.from("clinical_alerts").select("id").eq("physician_id", user.id).eq("is_dismissed", false),
+        api
+          .from("patient_notes")
+          .select("id, patient_name, status, updated_at, patient_id")
+          .eq("physician_id", user.id)
+          .order("updated_at", { ascending: false })
+          .limit(5),
       ]);
       if (cancelled) return;
-      if (notesResult.error || consultResult.error || alertsResult.error) {
+      if (notesResult.error || recentResult.error) {
         setLoadError(true);
         setLoading(false);
         return;
       }
+      const patientIds = Array.from(
+        new Set((recentResult.data ?? []).map((n: { patient_id?: string }) => n.patient_id).filter(Boolean)),
+      ) as string[];
+      let refByPatient: Record<string, string | null> = {};
+      if (patientIds.length) {
+        const { data: patients } = await api
+          .from("patients")
+          .select("id, external_reference")
+          .eq("physician_id", user.id)
+          .in("id", patientIds);
+        for (const p of patients ?? []) {
+          refByPatient[p.id] = p.external_reference ?? null;
+        }
+      }
       setState({
         notesNeedingReview: notesResult.data?.length ?? 0,
-        recentConsultations: consultResult.data?.length ?? 0,
-        notifications: alertsResult.data?.length ?? 0,
+        recent: (recentResult.data ?? []).map((n: {
+          id: string;
+          patient_name: string;
+          status: string | null;
+          updated_at: string;
+          patient_id?: string;
+        }) => ({
+          id: n.id,
+          patientName: n.patient_name,
+          externalReference: n.patient_id ? refByPatient[n.patient_id] : null,
+          updatedAt: n.updated_at,
+          status: n.status,
+        })),
       });
       setLoading(false);
     })();
@@ -75,16 +110,14 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
           <p className="text-sm font-medium uppercase tracking-[0.18em] text-primary">Today</p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-foreground md:text-3xl">Hello, Dr. {doctorName}</h1>
           <p className="mt-2 max-w-2xl text-muted-foreground">
-            Start a consultation, record the encounter, let GPTDoc structure the documentation, and ask the AI Assistant clinical questions when you need them.
+            Start a consultation, capture the encounter, and let GPTDoc structure your documentation.
           </p>
         </div>
-
-        <OnboardingChecklist onNavigate={onNavigate} />
 
         {loadError && (
           <div className="flex gap-2 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
             <AlertCircle className="h-4 w-4 shrink-0" />
-            Today’s clinical summary could not be loaded. Your records have not been changed.
+            Today&apos;s clinical summary could not be loaded. Your records have not been changed.
           </div>
         )}
 
@@ -96,14 +129,14 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
                 <Plus className="h-6 w-6" aria-hidden="true" />
               </div>
               <div className="flex-1">
-                <h3 className="text-xl font-semibold">Start a New Consultation</h3>
+                <h3 className="text-xl font-semibold">Start Consultation</h3>
                 <p className="mt-2 text-sm text-muted-foreground">
-                  Enter a patient reference and begin recording. No schedule or pre-created patient record required.
+                  Enter a patient reference and begin. No schedule or pre-created patient required.
                 </p>
               </div>
               <Button variant="medical" size="lg" className="min-h-12 w-full gap-2 text-base" onClick={() => setNewConsultOpen(true)}>
                 <Stethoscope className="h-5 w-5" />
-                New Consultation
+                Start Consultation
               </Button>
             </CardContent>
           </Card>
@@ -114,14 +147,14 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
                 <Sparkles className="h-6 w-6 text-primary" aria-hidden="true" />
               </div>
               <div className="flex-1">
-                <h3 className="text-xl font-semibold">AI Assistant</h3>
+                <h3 className="text-xl font-semibold">Ask the AI Assistant</h3>
                 <p className="mt-2 text-sm text-muted-foreground">
-                  Ask medical and clinical questions. Inside a consultation, the assistant can use that encounter’s transcript and note.
+                  Get help with clinical questions, documentation, and the current consultation.
                 </p>
               </div>
               <Button variant="outline" size="lg" className="min-h-12 w-full gap-2 text-base" onClick={onOpenAssistant}>
                 <MessageSquare className="h-5 w-5" />
-                Open AI Assistant
+                AI Assistant
               </Button>
             </CardContent>
           </Card>
@@ -129,13 +162,62 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
 
         <section aria-labelledby="attention-heading">
           <h2 id="attention-heading" className="mb-3 text-sm font-semibold uppercase tracking-wider text-muted-foreground">Needs attention</h2>
-          <div className="grid gap-3 md:grid-cols-3">
-            <AttentionItem icon={FileText} label="Notes awaiting review" count={loading ? 0 : state.notesNeedingReview} onClick={() => onNavigate("notes")} />
-            <AttentionItem icon={Stethoscope} label="Consultations this week" count={loading ? 0 : state.recentConsultations} onClick={() => onNavigate("voice-notes")} />
-            {isViewEnabled("notifications") && (
-              <AttentionItem icon={MessageSquare} label="Important notifications" count={loading ? 0 : state.notifications} onClick={() => onNavigate("notifications")} />
-            )}
+          <div className="grid gap-3 md:grid-cols-2">
+            <AttentionItem
+              icon={FileText}
+              label="Notes awaiting review"
+              count={loading ? 0 : state.notesNeedingReview}
+              onClick={() => onNavigate("notes")}
+            />
+            <AttentionItem
+              icon={Stethoscope}
+              label="Open consultations"
+              count={loading ? 0 : state.recent.length}
+              onClick={() => onNavigate("voice-notes")}
+            />
           </div>
+        </section>
+
+        <section aria-labelledby="recent-heading">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 id="recent-heading" className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+              Recent consultations
+            </h2>
+            <Button type="button" variant="ghost" size="sm" onClick={() => onNavigate("notes")}>
+              View all notes
+            </Button>
+          </div>
+          {loading ? (
+            <p className="text-sm text-muted-foreground">Loading…</p>
+          ) : state.recent.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+              No consultations yet. Start one above to capture your first encounter.
+            </div>
+          ) : (
+            <ul className="space-y-2">
+              {state.recent.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate("notes")}
+                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left transition-colors hover:border-primary/30 hover:bg-muted/30"
+                  >
+                    <span className="min-w-0">
+                      <span className="block font-medium text-foreground">SOAP Note</span>
+                      <span className="block truncate text-sm text-muted-foreground">
+                        {item.externalReference
+                          ? `Patient ref: ${item.externalReference}`
+                          : item.patientName}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {new Date(item.updatedAt).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       </div>
 

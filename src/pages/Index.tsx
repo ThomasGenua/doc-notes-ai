@@ -86,7 +86,7 @@ const ClaimsTrackingView = lazy(() => import("@/components/medical/ClaimsTrackin
 const SecuritySettingsView = lazy(() => import("@/components/medical/SecuritySettingsView").then(m => ({ default: m.SecuritySettingsView })));
 const SubscriptionView = lazy(() => import("@/components/medical/SubscriptionView").then(m => ({ default: m.SubscriptionView })));
 const DataExportView = lazy(() => import("@/components/medical/DataExportView").then(m => ({ default: m.DataExportView })));
-const OnboardingWizard = lazy(() => import("@/components/medical/OnboardingWizard").then(m => ({ default: m.OnboardingWizard })));
+const WorkflowOnboarding = lazy(() => import("@/components/medical/WorkflowOnboarding").then(m => ({ default: m.WorkflowOnboarding })));
 const ProviderMessaging = lazy(() => import("@/components/medical/ProviderMessaging").then(m => ({ default: m.ProviderMessaging })));
 const PatientFeedbackView = lazy(() => import("@/components/medical/PatientFeedbackView").then(m => ({ default: m.PatientFeedbackView })));
 const ConsentFormView = lazy(() => import("@/components/medical/ConsentFormView").then(m => ({ default: m.ConsentFormView })));
@@ -242,19 +242,12 @@ export default function Index() {
     }
   }, [rolesLoading, platformRole]);
 
-  // Check if onboarding is needed (doctors only)
+  // First-login GPTDoc workflow tour (once per doctor account).
   useEffect(() => {
     if (!user || platformRole === 'superadmin' || rolesLoading) return;
-    const onboardingComplete = localStorage.getItem(`onboarding_complete_${user.id}`);
-    if (!onboardingComplete) {
-      api.from('patients').select('id').eq('physician_id', user.id).limit(1)
-        .then(({ data }) => {
-          if (!data || data.length === 0) {
-            setShowOnboarding(true);
-          } else {
-            localStorage.setItem(`onboarding_complete_${user.id}`, 'true');
-          }
-        });
+    const tourKey = `gptdoc_workflow_tour_v1_${user.id}`;
+    if (!localStorage.getItem(tourKey)) {
+      setShowOnboarding(true);
     }
   }, [user, platformRole, rolesLoading]);
 
@@ -862,7 +855,15 @@ export default function Index() {
             <AppointmentFormView appointment={selectedAppointment} patients={patients} onBack={handleBackFromAppointment} isNew={isNewAppointment} />
           )}
           {currentView === "notes" && (
-            <NotesListView notes={notes} onSelectNote={handleSelectNote} />
+            <NotesListView
+              notes={notes}
+              onSelectNote={handleSelectNote}
+              patientRefs={Object.fromEntries(
+                patients
+                  .filter((p) => p.externalReference)
+                  .map((p) => [p.id, p.externalReference]),
+              )}
+            />
           )}
           {currentView === "day-closeout" && (
             <DayCloseoutView onOpenNote={handleOpenNoteById} onStartEncounter={handleStartEncounterById} />
@@ -910,7 +911,7 @@ export default function Index() {
           {currentView === "code-lookup" && <CodeLookupView />}
           {currentView === "drug-interactions" && <DrugInteractionView />}
           {currentView === "referral-letter" && <ReferralLetterView />}
-          {currentView === "settings" && <ProfileSettingsView onNavigate={setCurrentView} />}
+          {currentView === "settings" && <ProfileSettingsView onNavigate={setCurrentView} onReplayWorkflowTour={() => setShowOnboarding(true)} />}
           {currentView === "subscription" && <SubscriptionView />}
           {currentView === "tasks" && <TasksView onNewTask={handleNewTask} onSelectTask={handleSelectTask} />}
           {currentView === "task-form" && <TaskFormView task={selectedTask} patients={patients} onBack={handleBackFromTask} isNew={isNewTask} />}
@@ -959,6 +960,7 @@ export default function Index() {
           {currentView === "voice-notes" && (
             <VoiceNotesView
               onOpenAssistant={handleNewChat}
+              onStartNewConsultation={handleStartLightweightConsultation}
               onWorkspaceContext={setConsultationWorkspace}
               patients={patients}
               notes={notes}
@@ -984,6 +986,7 @@ export default function Index() {
                 allergies: activeEncounter.patient.allergies,
                 medications: activeEncounter.patient.currentMedications,
                 problems: activeEncounter.patient.medicalHistory,
+              externalReference: activeEncounter.patient.externalReference,
               } : undefined}
             />
           )}
@@ -1098,9 +1101,16 @@ export default function Index() {
           onLogout={logout}
         />
       </Suspense>
-      {showOnboarding && (
+      {showOnboarding && user && (
         <Suspense fallback={null}>
-          <OnboardingWizard onComplete={() => setShowOnboarding(false)} />
+          <WorkflowOnboarding
+            open={showOnboarding}
+            onComplete={() => {
+              localStorage.setItem(`gptdoc_workflow_tour_v1_${user.id}`, 'true');
+              localStorage.setItem(`onboarding_complete_${user.id}`, 'true');
+              setShowOnboarding(false);
+            }}
+          />
         </Suspense>
       )}
     </div>

@@ -78,7 +78,7 @@ export function turnsToJson(turns: TranscriptTurn[]): Json {
 }
 
 export const SPEAKER_LABELS: Record<TranscriptSpeaker, string> = {
-  clinician: 'Clinician',
+  clinician: 'Doctor',
   patient: 'Patient',
   other: 'Other',
 };
