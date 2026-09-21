@@ -278,6 +278,8 @@ export interface OscarNoteSyncSummary {
 export interface SessionUser {
   id: string;
   email: string;
+  /** Present after login/refresh when the account is a platform Superadmin. */
+  platformRole?: 'doctor' | 'superadmin';
   /**
    * The server hands back the users.user_metadata jsonb column as it is, so the
    * contents are genuinely open-ended. `full_name` and `country` are named
@@ -333,9 +335,11 @@ function emit(event: AuthEvent): void {
  * declared type said the key was there.
  */
 function toSessionUser(raw: any): SessionUser {
+  const platformRole = raw?.platformRole ?? raw?.platform_role;
   return {
     ...raw,
     user_metadata: raw?.user_metadata ?? raw?.userMetadata ?? {},
+    platformRole: platformRole === 'superadmin' || platformRole === 'doctor' ? platformRole : undefined,
   };
 }
 

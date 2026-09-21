@@ -155,16 +155,23 @@ export function limiter(max: number, windowMs: number) {
 /** Paid clinical features require an active Stripe-synced subscription. */
 export function requirePaidSubscription(req: import('express').Request, res: import('express').Response, next: import('express').NextFunction): void {
   void adminPool
-    .query<{ status: string; plan_key: string }>(
-      `SELECT status, plan_key FROM public.gptdoc_subscriptions WHERE user_id=$1`,
+    .query<{ status: string; plan_key: string; platform_role: string }>(
+      `SELECT u.platform_role, s.status, s.plan_key
+       FROM public.users u
+       LEFT JOIN public.gptdoc_subscriptions s ON s.user_id = u.id
+       WHERE u.id=$1`,
       [req.actor.userId],
     )
     .then(({ rows }) => {
-      const sub = rows[0];
+      const row = rows[0];
+      if (row?.platform_role === 'superadmin') {
+        next();
+        return;
+      }
       const paid =
-        Boolean(sub)
-        && isPaidSubscriptionStatus(sub?.status)
-        && (sub?.plan_key === 'pro_monthly' || sub?.plan_key === 'pro_yearly');
+        Boolean(row)
+        && isPaidSubscriptionStatus(row?.status)
+        && (row?.plan_key === 'pro_monthly' || row?.plan_key === 'pro_yearly');
       if (!paid) {
         res.status(402).json({
           error: 'An active GPTDoc subscription is required.',

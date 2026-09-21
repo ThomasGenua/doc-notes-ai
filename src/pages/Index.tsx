@@ -229,22 +229,28 @@ export default function Index() {
   } | null>(null);
   const [correctingVital, setCorrectingVital] = useState<Vitals | null>(null);
 
-  // Check if onboarding is needed
+  // Superadmins use /admin only — never the doctor onboarding/registration flow.
   useEffect(() => {
-    if (user) {
-      const onboardingComplete = localStorage.getItem(`onboarding_complete_${user.id}`);
-      if (!onboardingComplete) {
-        api.from('patients').select('id').eq('physician_id', user.id).limit(1)
-          .then(({ data }) => {
-            if (!data || data.length === 0) {
-              setShowOnboarding(true);
-            } else {
-              localStorage.setItem(`onboarding_complete_${user.id}`, 'true');
-            }
-          });
-      }
+    if (!rolesLoading && platformRole === 'superadmin') {
+      window.location.replace('/admin');
     }
-  }, [user]);
+  }, [rolesLoading, platformRole]);
+
+  // Check if onboarding is needed (doctors only)
+  useEffect(() => {
+    if (!user || platformRole === 'superadmin' || rolesLoading) return;
+    const onboardingComplete = localStorage.getItem(`onboarding_complete_${user.id}`);
+    if (!onboardingComplete) {
+      api.from('patients').select('id').eq('physician_id', user.id).limit(1)
+        .then(({ data }) => {
+          if (!data || data.length === 0) {
+            setShowOnboarding(true);
+          } else {
+            localStorage.setItem(`onboarding_complete_${user.id}`, 'true');
+          }
+        });
+    }
+  }, [user, platformRole, rolesLoading]);
 
   // Paid subscription is required for clinical views. Account/settings and
   // subscription management stay reachable so the doctor can subscribe.

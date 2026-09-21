@@ -14,6 +14,7 @@ import { EmailVerificationPending } from '@/components/auth/EmailVerificationPen
 import { PasswordStrengthIndicator } from '@/components/auth/PasswordStrengthIndicator';
 import { validatePassword, PASSWORD_MIN_LENGTH } from '@/lib/passwordPolicy';
 import { publicSiteUrl } from '@/lib/publicSite';
+import { api } from '@/lib/api/client';
 import logoUrl from '@/assets/gptdoc-logo.png';
 
 type Mode = 'signin' | 'signup' | 'forgot' | 'reset-sent' | 'update-password' | 'password-updated' | 'verify-email';
@@ -82,7 +83,7 @@ export default function Auth() {
   }, [params, toast]);
 
   if (loading) return <div className="flex min-h-dvh items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
-  if (user) return <Navigate to="/app" replace />;
+  if (user) return <Navigate to={user.platformRole === 'superadmin' ? '/admin' : '/app'} replace />;
   if (mode === 'verify-email') return <EmailVerificationPending email={form.email} onBack={() => setMode('signin')} />;
 
   const submit = async (event: React.FormEvent) => {
@@ -99,10 +100,15 @@ export default function Auth() {
         toast({ title: 'Account created', description: 'Verify your email to begin your five-day verification period.' });
       } else {
         const { error } = await signIn(form.email, form.password, form.remember); if (error) throw error;
+        const { data: { session: nextSession } } = await api.auth.getSession();
+        const isSuperadmin = nextSession?.user?.platformRole === 'superadmin';
         const requested = (location.state as { returnTo?: unknown } | null)?.returnTo;
-        const returnTo = typeof requested === 'string' && requested.startsWith('/') && !requested.startsWith('//')
+        const safeReturn = typeof requested === 'string' && requested.startsWith('/') && !requested.startsWith('//')
           ? requested
-          : '/app';
+          : null;
+        const returnTo = isSuperadmin
+          ? (safeReturn?.startsWith('/admin') ? safeReturn : '/admin')
+          : (safeReturn ?? '/app');
         navigate(returnTo, { replace: true });
       }
     } catch (error) { toast({ title: mode === 'signup' ? 'Sign up failed' : 'Sign in failed', description: error instanceof Error ? error.message : 'Please try again.', variant: 'destructive' }); }

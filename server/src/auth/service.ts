@@ -86,7 +86,7 @@ export interface RequestContext {
 export interface SessionResult {
   accessToken: string;
   refreshToken: string;
-  user: { id: string; email: string; userMetadata: Record<string, unknown> };
+  user: { id: string; email: string; userMetadata: Record<string, unknown>; platformRole: 'doctor' | 'superadmin' };
 }
 
 interface UserRow {
@@ -205,7 +205,7 @@ export async function login(
       value: {
         accessToken: await issueAccessToken(actor),
         refreshToken: await mintRefreshToken(tx, user.id, randomUUID(), ctx),
-        user: { id: user.id, email: user.email, userMetadata: user.user_metadata },
+        user: { id: user.id, email: user.email, userMetadata: user.user_metadata, platformRole: user.platform_role },
       },
     };
   });
@@ -314,7 +314,7 @@ export async function refresh(
       value: {
         accessToken: await issueAccessToken(actor),
         refreshToken,
-        user: { id: row.user_id, email: row.email, userMetadata: row.user_metadata },
+        user: { id: row.user_id, email: row.email, userMetadata: row.user_metadata, platformRole: row.platform_role },
       },
     });
 

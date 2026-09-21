@@ -267,7 +267,8 @@ export function authRoutes(app: Express): void {
         [req.actor.userId],
       );
       const sub = subResult.rows[0];
-      const hasActiveSubscription = Boolean(
+      const isSuperadmin = row?.platform_role === 'superadmin';
+      const hasActiveSubscription = isSuperadmin || Boolean(
         sub
         && sub.status === 'active'
         && (sub.plan_key === 'pro_monthly' || sub.plan_key === 'pro_yearly'),
@@ -279,7 +280,7 @@ export function authRoutes(app: Express): void {
         practiceId: row?.practice_id ?? null,
         practiceCountry: row?.practice_country ?? null,
         platformRole: row?.platform_role ?? 'doctor',
-        verificationStatus: row?.verification_status ?? 'pending',
+        verificationStatus: isSuperadmin ? 'verified' : (row?.verification_status ?? 'pending'),
         verificationDeadline: row?.verification_deadline ?? null,
         hasActiveSubscription,
         subscriptionStatus: sub?.status ?? 'inactive',
