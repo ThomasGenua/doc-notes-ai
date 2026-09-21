@@ -98,7 +98,7 @@ export default function Auth() {
         setMode('verify-email');
         toast({ title: 'Account created', description: 'Verify your email to begin your five-day verification period.' });
       } else {
-        const { error } = await signIn(form.email, form.password); if (error) throw error;
+        const { error } = await signIn(form.email, form.password, form.remember); if (error) throw error;
         const requested = (location.state as { returnTo?: unknown } | null)?.returnTo;
         const returnTo = typeof requested === 'string' && requested.startsWith('/') && !requested.startsWith('//')
           ? requested

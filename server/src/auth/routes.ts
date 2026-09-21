@@ -29,16 +29,42 @@ const REFRESH_COOKIE = 'gptdoc_rt';
  * clinical record system. httpOnly removes that path; the short-lived access
  * token is the only thing script can touch.
  */
-const refreshCookieOptions = {
+const REFRESH_COOKIE_BASE = {
   httpOnly: true,
   secure: isProduction,
   sameSite: 'lax' as const,
   path: '/auth',
-};
+} as const;
+
+/** Companion flag so /auth/refresh can re-apply a persistent maxAge after rotation. */
+const REMEMBER_COOKIE = 'gptdoc_remember';
+
+/** Express cookie maxAge is milliseconds. 30 days. */
+const REMEMBER_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+function refreshCookieOptions(remember: boolean) {
+  return remember
+    ? { ...REFRESH_COOKIE_BASE, maxAge: REMEMBER_MAX_AGE_MS }
+    : { ...REFRESH_COOKIE_BASE };
+}
+
+function rememberCookieOptions(remember: boolean) {
+  // Same scope as the refresh cookie; value is only a boolean flag (not a secret).
+  return remember
+    ? { ...REFRESH_COOKIE_BASE, maxAge: REMEMBER_MAX_AGE_MS }
+    : { ...REFRESH_COOKIE_BASE };
+}
+
+function wantsRemember(req: Request, bodyRemember?: boolean): boolean {
+  if (bodyRemember === true) return true;
+  if (bodyRemember === false) return false;
+  return req.cookies?.[REMEMBER_COOKIE] === '1';
+}
 
 const credentialsSchema = z.object({
   email: z.string().email().max(320),
   password: z.string().min(1).max(512),
+  remember: z.boolean().optional(),
 });
 
 const registerSchema = z.object({
@@ -72,10 +98,16 @@ export function authRoutes(app: Express): void {
     }
 
     try {
+      const remember = parsed.data.remember === true;
       const session = await login(parsed.data.email, parsed.data.password, contextOf(req));
-      return res
-        .cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions)
-        .json({ accessToken: session.accessToken, user: session.user });
+      const cookieOpts = refreshCookieOptions(remember);
+      const response = res.cookie(REFRESH_COOKIE, session.refreshToken, cookieOpts);
+      if (remember) {
+        response.cookie(REMEMBER_COOKIE, '1', rememberCookieOptions(true));
+      } else {
+        response.clearCookie(REMEMBER_COOKIE, rememberCookieOptions(false));
+      }
+      return response.json({ accessToken: session.accessToken, user: session.user });
     } catch (err) {
       return sendAuthError(res, err);
     }
@@ -88,14 +120,19 @@ export function authRoutes(app: Express): void {
     }
 
     try {
+      const remember = wantsRemember(req);
       const session = await refresh(token, contextOf(req));
-      return res
-        .cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions)
-        .json({ accessToken: session.accessToken, user: session.user });
+      const cookieOpts = refreshCookieOptions(remember);
+      const response = res.cookie(REFRESH_COOKIE, session.refreshToken, cookieOpts);
+      if (remember) {
+        response.cookie(REMEMBER_COOKIE, '1', rememberCookieOptions(true));
+      }
+      return response.json({ accessToken: session.accessToken, user: session.user });
     } catch (err) {
       // Clear the cookie on any refresh failure. Leaving a dead token in the
       // browser makes the client retry forever against a revoked family.
-      res.clearCookie(REFRESH_COOKIE, refreshCookieOptions);
+      res.clearCookie(REFRESH_COOKIE, refreshCookieOptions(false));
+      res.clearCookie(REMEMBER_COOKIE, rememberCookieOptions(false));
       return sendAuthError(res, err);
     }
   });
@@ -103,7 +140,11 @@ export function authRoutes(app: Express): void {
   app.post('/auth/logout', async (req, res) => {
     const token = req.cookies[REFRESH_COOKIE];
     if (token) await logout(token);
-    return res.clearCookie(REFRESH_COOKIE, refreshCookieOptions).status(204).end();
+    return res
+      .clearCookie(REFRESH_COOKIE, refreshCookieOptions(false))
+      .clearCookie(REMEMBER_COOKIE, rememberCookieOptions(false))
+      .status(204)
+      .end();
   });
 
   /**
@@ -121,7 +162,7 @@ export function authRoutes(app: Express): void {
    */
   app.post('/auth/logout-all', authenticate, async (req, res) => {
     await revokeAllSessions(req.actor.userId, 'user_requested_global_signout');
-    return res.clearCookie(REFRESH_COOKIE, refreshCookieOptions).status(204).end();
+    return res.clearCookie(REFRESH_COOKIE, refreshCookieOptions(false)).clearCookie(REMEMBER_COOKIE, rememberCookieOptions(false)).status(204).end();
   });
 
   app.get('/auth/me', authenticate, (req, res) => {

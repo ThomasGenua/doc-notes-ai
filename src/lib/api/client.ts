@@ -1435,10 +1435,19 @@ export const api = {
       return request<AccessContext>('/auth/access-context');
     },
 
-    async signInWithPassword({ email, password }: { email: string; password: string }) {
+    async signInWithPassword({
+      email,
+      password,
+      remember,
+    }: {
+      email: string;
+      password: string;
+      /** When true, the refresh cookie persists for 30 days; otherwise it is a browser-session cookie. */
+      remember?: boolean;
+    }) {
       const result = await request<{ accessToken: string; user: SessionUser }>('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, remember: remember === true }),
       });
       if (result.error || !result.data) return { data: { session: null }, error: result.error };
 
