@@ -5,6 +5,7 @@ import {
   FileCode2,
   FileText,
   LayoutDashboard,
+  MessageSquare,
   Pill,
   ReceiptText,
   Settings,
@@ -19,18 +20,22 @@ export interface V1NavigationItem {
   icon: typeof LayoutDashboard;
 }
 
-/** The complete active V1 product surface. Legacy views remain dispatched and code-split. */
+/**
+ * Active V1 primary journey — consultation-first.
+ * Schedule and Patients are no longer required starting points.
+ */
 export const V1_PRIMARY_NAVIGATION: readonly V1NavigationItem[] = [
   { id: "dashboard", label: "Today", icon: LayoutDashboard },
-  { id: "daily-schedule", label: "Schedule", icon: CalendarDays },
-  { id: "patients", label: "Patients", icon: Users },
   { id: "voice-notes", label: "Consultations", icon: Stethoscope },
   { id: "notes", label: "Notes", icon: FileText },
   { id: "notifications", label: "Notifications", icon: Bell },
 ] as const;
 
-/** Optional utilities under More — not separate primary products. */
+/** Secondary / dormant areas under More — not the consultation starting path. */
 export const V1_CONTEXTUAL_TOOLS: readonly V1NavigationItem[] = [
+  { id: "chat", label: "AI Assistant", icon: MessageSquare },
+  { id: "daily-schedule", label: "Schedule (coming later)", icon: CalendarDays },
+  { id: "patients", label: "Patients (optional)", icon: Users },
   { id: "calculators", label: "Clinical Calculators", icon: Calculator },
   { id: "code-lookup", label: "Clinical Code Lookup", icon: FileCode2 },
   { id: "drug-interactions", label: "Drug Checker", icon: Pill },
@@ -58,5 +63,6 @@ export function isV1NavigationItemActive(item: ViewType, current: ViewType): boo
   if (item === "patients" && current === "patient-detail") return true;
   if (item === "daily-schedule" && current === "appointment-form") return true;
   if (item === "settings" && current === "security-settings") return true;
+  if (item === "chat" && current === "chat") return true;
   return false;
 }

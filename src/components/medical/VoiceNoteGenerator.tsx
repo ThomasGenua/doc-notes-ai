@@ -120,6 +120,15 @@ export function VoiceNoteGenerator({
   /** True once the encounter is bound and cannot be pointed at someone else. */
   const patientIsFixed = Boolean(patientContext?.id);
 
+  useEffect(() => {
+    onWorkspaceContext?.({
+      transcript,
+      clinicalNote: generatedNote,
+      patientId: encounterPatientId,
+      patientName: encounterPatientName,
+    });
+  }, [transcript, generatedNote, encounterPatientId, encounterPatientName, onWorkspaceContext]);
+
   /**
    * The durable copy of what is being captured.
    *

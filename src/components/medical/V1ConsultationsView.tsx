@@ -1,5 +1,6 @@
 import { Clock, FileText, History, Mic, Stethoscope } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { Patient, PatientNote } from "@/types/medical";
 import { VoiceNoteGenerator } from "./VoiceNoteGenerator";
@@ -11,6 +12,8 @@ interface V1ConsultationsViewProps {
   onReleaseEncounter: () => void;
   onOpenNote: (note: PatientNote) => void;
   onHistoryChanged: (noteId: string) => boolean | void | Promise<boolean | void>;
+  onOpenAssistant?: () => void;
+  onWorkspaceContext?: (ctx: { transcript: string; clinicalNote: string; patientId: string | null; patientName: string | null }) => void;
   patientContext?: {
     id?: string;
     name?: string;
@@ -28,7 +31,7 @@ const STATUS_LABEL: Record<string, string> = {
   rejected: "Needs changes",
 };
 
-export function V1ConsultationsView({ patients, notes, appointmentId, patientContext, onReleaseEncounter, onOpenNote, onHistoryChanged }: V1ConsultationsViewProps) {
+export function V1ConsultationsView({ patients, notes, appointmentId, patientContext, onReleaseEncounter, onOpenNote, onHistoryChanged, onOpenAssistant, onWorkspaceContext }: V1ConsultationsViewProps) {
   const history = notes
     .filter((note) => Boolean(note.appointmentId || note.transcript || note.audioPath))
     .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
@@ -38,14 +41,21 @@ export function V1ConsultationsView({ patients, notes, appointmentId, patientCon
       <Tabs defaultValue="consultation" className="flex min-h-0 flex-1 flex-col">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2 md:px-6">
           <h1 className="text-lg font-semibold">Consultations</h1>
+          <div className="flex flex-wrap items-center gap-2">
+          {onOpenAssistant && (
+            <Button type="button" variant="outline" size="sm" className="gap-2" onClick={onOpenAssistant}>
+              AI Assistant
+            </Button>
+          )}
           <TabsList className="h-9">
             <TabsTrigger value="consultation" className="gap-2"><Mic className="h-4 w-4" />Consultation</TabsTrigger>
             <TabsTrigger value="history" className="gap-2"><History className="h-4 w-4" />History</TabsTrigger>
           </TabsList>
+          </div>
         </div>
         <TabsContent value="consultation" className="mt-0 min-h-0 flex-1 overflow-y-auto px-3 pb-4 pt-3 md:px-6 md:pb-6">
           <div className="mx-auto max-w-4xl">
-            <VoiceNoteGenerator patients={patients} appointmentId={appointmentId} patientContext={patientContext} onReleaseEncounter={onReleaseEncounter} onAttached={onHistoryChanged} />
+            <VoiceNoteGenerator patients={patients} appointmentId={appointmentId} patientContext={patientContext} onReleaseEncounter={onReleaseEncounter} onAttached={onHistoryChanged} onWorkspaceContext={onWorkspaceContext} />
           </div>
         </TabsContent>
         <TabsContent value="history" className="mt-0 min-h-0 flex-1 overflow-y-auto px-3 pb-4 pt-3 md:px-6 md:pb-6">

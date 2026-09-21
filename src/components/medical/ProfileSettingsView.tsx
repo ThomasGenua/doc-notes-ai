@@ -10,6 +10,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { validatePassword } from "@/lib/passwordPolicy";
 import { PasswordStrengthIndicator } from "@/components/auth/PasswordStrengthIndicator";
+import { PasswordInput } from "@/components/auth/PasswordInput";
 import type { ViewType } from "@/types/medical";
 
 const SPECIALTIES = [
@@ -275,23 +276,13 @@ export function ProfileSettingsView({ onNavigate }: { onNavigate?: (view: ViewTy
           <CardContent className="space-y-4">
             <div className="space-y-2">
               <Label>New Password</Label>
-              <Input
-                type="password"
-                placeholder="Enter new password"
-                value={passwords.new}
-                onChange={(e) => setPasswords(prev => ({ ...prev, new: e.target.value }))}
-              />
+              <PasswordInput placeholder="Enter new password" value={passwords.new} onChange={(e) => setPasswords(prev => ({ ...prev, new: e.target.value }))} autoComplete="new-password" toggleLabel="Show or hide new password" />
               <PasswordStrengthIndicator password={passwords.new} />
             </div>
 
             <div className="space-y-2">
               <Label>Confirm New Password</Label>
-              <Input
-                type="password"
-                placeholder="Confirm new password"
-                value={passwords.confirm}
-                onChange={(e) => setPasswords(prev => ({ ...prev, confirm: e.target.value }))}
-              />
+              <PasswordInput placeholder="Confirm new password" value={passwords.confirm} onChange={(e) => setPasswords(prev => ({ ...prev, confirm: e.target.value }))} autoComplete="new-password" toggleLabel="Show or hide confirm password" />
             </div>
 
             <Button variant="outline" onClick={handleChangePassword} disabled={isLoading || !passwords.new}>

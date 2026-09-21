@@ -1,3 +1,4 @@
+import { PasswordInput } from "@/components/auth/PasswordInput";
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -339,10 +340,11 @@ export function SecuritySettingsView({ onNavigate }: { onNavigate?: (view: ViewT
             </div>
             <div className="space-y-2">
               <Label>Confirm New Password</Label>
-              <Input 
-                type="password"
+              <PasswordInput
                 value={confirmPassword}
                 onChange={e => setConfirmPassword(e.target.value)}
+                autoComplete="new-password"
+                toggleLabel="Show or hide confirm password"
               />
             </div>
             <Button onClick={handleChangePassword} className="w-full">

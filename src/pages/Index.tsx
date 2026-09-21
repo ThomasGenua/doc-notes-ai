@@ -227,6 +227,12 @@ export default function Index() {
     oscarConsultationId?: string;
     patient: Patient;
   } | null>(null);
+  const [consultationWorkspace, setConsultationWorkspace] = useState<{
+    transcript: string;
+    clinicalNote: string;
+    patientId: string | null;
+    patientName: string | null;
+  } | null>(null);
   const [correctingVital, setCorrectingVital] = useState<Vitals | null>(null);
 
   // Superadmins use /admin only � never the doctor onboarding/registration flow.
@@ -327,6 +333,7 @@ export default function Index() {
         id: p.id,
         firstName: p.first_name,
         lastName: p.last_name,
+        externalReference: p.external_reference || undefined,
         dateOfBirth: p.date_of_birth ? new Date(p.date_of_birth) : undefined,
         gender: p.gender || undefined,
         phone: p.phone || undefined,
@@ -354,6 +361,27 @@ export default function Index() {
 
   const handleNewConsultation = useCallback(() => {
     setActiveEncounter(null);
+    setCurrentView("voice-notes");
+  }, []);
+
+  const handleStartLightweightConsultation = useCallback((created: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    externalReference?: string;
+  }) => {
+    const patient: Patient = {
+      id: created.id,
+      firstName: created.firstName,
+      lastName: created.lastName,
+      allergies: [],
+      medicalHistory: [],
+      currentMedications: [],
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    setPatients((current) => (current.some((item) => item.id === patient.id) ? current : [...current, patient]));
+    setActiveEncounter({ patient });
     setCurrentView("voice-notes");
   }, []);
 
@@ -805,14 +833,27 @@ export default function Index() {
           )}
           {isViewEnabled(currentView) && !rolesLoading && !rolesError && hasViewPermission(currentView, permissions) && (<>
           {currentView === "dashboard" && (
-            <DashboardView 
-              patients={patients}
+            <DashboardView
               onNavigate={setCurrentView}
-              onStartEncounter={handleStartEncounter}
+              onStartNewConsultation={handleStartLightweightConsultation}
+              onOpenAssistant={handleNewChat}
             />
           )}
           {currentView === "chat" && (
-            <ChatView messages={messages} onSendMessage={sendMessage} isLoading={isLoading} error={error} patients={patients} />
+            <ChatView
+              messages={messages}
+              onSendMessage={sendMessage}
+              isLoading={isLoading}
+              error={error}
+              patients={patients}
+              consultationContext={activeEncounter || consultationWorkspace ? {
+                patientId: consultationWorkspace?.patientId || activeEncounter?.patient.id,
+                patientName: consultationWorkspace?.patientName || (activeEncounter ? `${activeEncounter.patient.firstName} ${activeEncounter.patient.lastName}`.trim() : undefined),
+                patientReference: activeEncounter?.patient.externalReference,
+                transcript: consultationWorkspace?.transcript || selectedNote?.transcript,
+                clinicalNote: consultationWorkspace?.clinicalNote || selectedNote?.notes,
+              } : null}
+            />
           )}
           {currentView === "appointments" && (
             <AppointmentsListView onNewAppointment={handleNewAppointment} onSelectAppointment={handleSelectAppointment} />
@@ -917,6 +958,8 @@ export default function Index() {
           {currentView === "risk-stratification" && <RiskStratificationView />}
           {currentView === "voice-notes" && (
             <VoiceNotesView
+              onOpenAssistant={handleNewChat}
+              onWorkspaceContext={setConsultationWorkspace}
               patients={patients}
               notes={notes}
               appointmentId={activeEncounter?.appointmentId}

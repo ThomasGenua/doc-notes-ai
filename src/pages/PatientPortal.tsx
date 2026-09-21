@@ -1,3 +1,4 @@
+import { PasswordInput } from '@/components/auth/PasswordInput';
 import { useState, useEffect } from 'react';
 import { Helmet } from "react-helmet-async";
 import { useNavigate } from 'react-router-dom';
@@ -118,14 +119,13 @@ export default function PatientPortal() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="password">Password</Label>
-                <Input
+                <PasswordInput
                   id="password"
-                  type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
                   required
-                />
+                 toggleLabel="Show or hide password"/>
               </div>
               <Button type="submit" className="w-full" disabled={isLoading}>
                 {isLoading ? 'Signing in...' : 'Sign In'}

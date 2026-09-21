@@ -85,6 +85,8 @@ export interface Patient {
   id: string;
   firstName: string;
   lastName: string;
+  /** Optional clinic/MRN/chart reference for consultation-first V1. */
+  externalReference?: string;
   dateOfBirth?: Date;
   gender?: string;
   phone?: string;

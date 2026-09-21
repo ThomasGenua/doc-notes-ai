@@ -1,3 +1,4 @@
+import { PasswordInput } from '@/components/auth/PasswordInput';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import {
@@ -735,7 +736,7 @@ function Integrations() {
                 <Select value={form.adapterProfile}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="oscar_rest_v1">OSCAR REST v1 (OAuth 1.0a)</SelectItem></SelectContent></Select>
               </Field>
               <Field label="Registered client key"><Input autoComplete="off" value={form.clientKey} onChange={(event) => setForm({ ...form, clientKey: event.target.value })} /></Field>
-              <Field label="Registered client secret"><Input type="password" autoComplete="new-password" value={form.clientSecret} onChange={(event) => setForm({ ...form, clientSecret: event.target.value })} /></Field>
+              <Field label="Registered client secret"><PasswordInput autoComplete="new-password" value={form.clientSecret} onChange={(event) => setForm({ ...form, clientSecret: event.target.value })}  toggleLabel="Show or hide password"/></Field>
             </>
           )}
           <Field label="OSCAR version (optional)"><Input value={form.apiVersion} onChange={(event) => setForm({ ...form, apiVersion: event.target.value })} /></Field>
@@ -843,9 +844,9 @@ function SettingsPage() {
       <Card>
         <CardHeader><CardTitle className="text-base">Change password</CardTitle></CardHeader>
         <CardContent className="grid max-w-lg gap-4">
-          <Field label="Current password"><Input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} autoComplete="current-password" /></Field>
-          <Field label="New password"><Input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" /></Field>
-          <Field label="Confirm new password"><Input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" /></Field>
+          <Field label="Current password"><PasswordInput value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} autoComplete="current-password"  toggleLabel="Show or hide password"/></Field>
+          <Field label="New password"><PasswordInput value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password"  toggleLabel="Show or hide password"/></Field>
+          <Field label="Confirm new password"><PasswordInput value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password"  toggleLabel="Show or hide password"/></Field>
           <Button disabled={busy === 'password' || !currentPassword || !newPassword} onClick={() => void changePassword()}>
             {busy === 'password' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Update password
           </Button>
@@ -856,7 +857,7 @@ function SettingsPage() {
         <CardContent className="grid max-w-lg gap-4">
           <Field label="Full name"><Input value={adminForm.fullName} onChange={(e) => setAdminForm({ ...adminForm, fullName: e.target.value })} /></Field>
           <Field label="Email"><Input type="email" value={adminForm.email} onChange={(e) => setAdminForm({ ...adminForm, email: e.target.value })} /></Field>
-          <Field label="Temporary password"><Input type="password" value={adminForm.password} onChange={(e) => setAdminForm({ ...adminForm, password: e.target.value })} autoComplete="new-password" /></Field>
+          <Field label="Temporary password"><PasswordInput value={adminForm.password} onChange={(e) => setAdminForm({ ...adminForm, password: e.target.value })} autoComplete="new-password"  toggleLabel="Show or hide password"/></Field>
           <p className="text-xs text-muted-foreground">New Superadmins are email-confirmed, verified, and exempt from doctor registration and subscription gates.</p>
           <Button disabled={busy === 'admin' || !adminForm.email || !adminForm.password || !adminForm.fullName} onClick={() => void createAdmin()}>
             {busy === 'admin' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Create Superadmin
