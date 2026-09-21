@@ -67,6 +67,13 @@ interface VoiceNoteGeneratorProps {
    * belongs to someone.
    */
   onReleaseEncounter?: () => void;
+  /** Publishes live transcript/note context for the contextual AI Assistant. */
+  onWorkspaceContext?: (ctx: {
+    transcript: string;
+    clinicalNote: string;
+    patientId: string | null;
+    patientName: string | null;
+  }) => void;
 }
 
 export function VoiceNoteGenerator({
@@ -76,6 +83,7 @@ export function VoiceNoteGenerator({
   onNoteGenerated,
   onAttached,
   onReleaseEncounter,
+  onWorkspaceContext,
 }: VoiceNoteGeneratorProps) {
   const { toast } = useToast();
   const { user } = useAuth();
