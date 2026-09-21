@@ -160,7 +160,7 @@ export async function login(
       await recordAttempt(tx, email, user.id, false, 'inactive', ctx);
       return {
         ok: false,
-        error: new AuthError('This account has been deactivated', 403, 'account_inactive'),
+        error: new AuthError('This account has been suspended. Please contact the GPTDoc administrator.', 403, 'account_inactive'),
       };
     }
 
@@ -172,17 +172,7 @@ export async function login(
       };
     }
 
-    if (user.platform_role === 'doctor' && user.professional_verification_status === 'rejected') {
-      await recordAttempt(tx, email, user.id, false, 'professional_verification_rejected', ctx);
-      return {
-        ok: false,
-        error: new AuthError(
-          'Your medical credentials could not be verified. Please contact the webmaster.',
-          403,
-          'professional_verification_rejected',
-        ),
-      };
-    }
+    // Rejected doctors may sign in / refresh to resubmit credentials.
 
     // PENDING verification must not block login. Deadline is an admin SLA only.
 
@@ -291,22 +281,7 @@ export async function refresh(
       return { ok: false, error: INVALID_REFRESH() };
     }
 
-    if (row.platform_role === 'doctor' && row.professional_verification_status === 'rejected') {
-      await tx.query(
-        `UPDATE public.refresh_tokens
-            SET revoked_at = now(), revoked_reason = $2
-          WHERE family_id = $1 AND revoked_at IS NULL`,
-        [row.family_id, 'professional_verification_rejected'],
-      );
-      return {
-        ok: false,
-        error: new AuthError(
-          'Your medical credentials could not be verified. Please contact the webmaster.',
-          403,
-          'professional_verification_rejected',
-        ),
-      };
-    }
+    // Rejected doctors may sign in / refresh to resubmit credentials.
 
     const actor: Actor = { userId: row.user_id, email: row.email };
     const sessionOf = async (refreshToken: string): Promise<Outcome<SessionResult>> => ({

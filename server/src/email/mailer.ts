@@ -110,7 +110,23 @@ ${APP_URL}/admin/verifications
 
 Do not reply with clinical notes or patient data.`,
   }),
+  accountSuspended: (details: {
+    doctorName: string;
+    accountEmail: string;
+    reason: string;
+  }): Omit<Mail, 'to'> => ({
+    subject: 'GPTDoc account suspended',
+    text: `Hello ${details.doctorName || details.accountEmail},
 
+Your GPTDoc account (${details.accountEmail}) has been suspended by a platform administrator.
+
+Reason:
+${details.reason}
+
+You will not be able to sign in while the suspension is in effect. Please contact the GPTDoc administrator if you believe this was a mistake or need your access restored.
+
+This message was sent automatically. Do not reply with patient or clinical information.`,
+  }),
 };
 
 export const ADMIN_VERIFICATION_RECIPIENTS = [

@@ -71,19 +71,13 @@ export function authenticate(req: Request, res: Response, next: NextFunction): v
         .then(({ rows }) => {
           const account = rows[0];
           if (!account?.is_active) {
-            res.status(403).json({ error: 'This account has been deactivated', code: 'account_inactive' });
+            res.status(403).json({ error: 'This account has been suspended. Please contact the GPTDoc administrator.', code: 'account_inactive' });
             return;
           }
-          if (account.platform_role === 'doctor' && account.professional_verification_status === 'rejected') {
-            res.status(403).json({
-              error: 'Your medical credentials could not be verified. Please contact the webmaster.',
-              code: 'professional_verification_rejected',
-            });
-            return;
-          }
+
           if (account.platform_role === 'doctor' && account.professional_verification_status === 'suspended') {
             res.status(403).json({
-              error: 'This account has been suspended. Please contact support.',
+              error: 'This account has been suspended. Please contact the GPTDoc administrator.',
               code: 'professional_verification_suspended',
             });
             return;

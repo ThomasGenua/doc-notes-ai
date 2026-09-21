@@ -72,6 +72,7 @@ const App = () => (
                     <Route path="/admin/subscriptions" element={<AdminPortal section="subscriptions" />} />
                     <Route path="/admin/system" element={<AdminPortal section="system" />} />
                     <Route path="/admin/audit" element={<AdminPortal section="audit" />} />
+                    <Route path="/admin/settings" element={<AdminPortal section="settings" />} />
                   </Route>
                   {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
                   <Route path="*" element={<NotFound />} />

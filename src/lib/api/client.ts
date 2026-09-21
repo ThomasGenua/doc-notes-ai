@@ -142,8 +142,15 @@ export interface AdminDashboardData {
     total_users: number;
     active_users: number;
     active_subscriptions: number;
-    free_users: number;
-    pro_users: number;
+    free_users?: number;
+    pro_users?: number;
+    unsubscribed_users?: number;
+    monthly_subscriptions?: number;
+    annual_subscriptions?: number;
+    pending_verifications?: number;
+    verified_doctors?: number;
+    rejected_doctors?: number;
+    suspended_doctors?: number;
     connected_oscar_installations: number;
     successful_oscar_connections: number;
     failed_oscar_connections: number;
@@ -157,6 +164,30 @@ export interface AdminDashboardData {
     organization_name: string;
   }>;
   recentSystemIssues: Array<{ source: string; category: string; occurred_at: string }>;
+}
+
+export interface AdminUserDetailResponse {
+  user: AdminUserSummary & {
+    professional_verification_notes?: string | null;
+    email_confirmed_at?: string | null;
+    user_metadata?: Record<string, unknown>;
+    current_period_end?: string | null;
+    stripe_customer_id?: string | null;
+    stripe_subscription_id?: string | null;
+  };
+  recentSignIns: Array<{
+    created_at: string;
+    succeeded: boolean;
+    failure_reason: string | null;
+    ip_address: string | null;
+  }>;
+  uploads: Array<{
+    id: string;
+    file_name?: string | null;
+    content_type?: string | null;
+    created_at: string;
+    storage_path?: string | null;
+  }>;
 }
 
 export interface AdminUserSummary {
@@ -1198,12 +1229,35 @@ export const api = {
     dashboard(): Promise<Result<AdminDashboardData>> {
       return request('/admin/dashboard');
     },
-    users(filters: { search?: string; status?: string; role?: string } = {}): Promise<Result<{ users: AdminUserSummary[] }>> {
+    users(filters: { search?: string; status?: string; role?: string; page?: number; pageSize?: number } = {}): Promise<Result<{ users: AdminUserSummary[]; total: number; page: number; pageSize: number }>> {
       const query = new URLSearchParams();
       if (filters.search) query.set('search', filters.search);
       if (filters.status) query.set('status', filters.status);
       if (filters.role) query.set('role', filters.role);
       return request(`/admin/users?${query.toString()}`);
+    },
+    userDetail(userId: string): Promise<Result<AdminUserDetailResponse>> {
+      return request(`/admin/users/${encodeURIComponent(userId)}`);
+    },
+    verifications(filters: { status?: string; page?: number; pageSize?: number } = {}): Promise<Result<{ verifications: Array<AdminUserSummary & { verification_status: string }>; total: number; page: number; pageSize: number }>> {
+      const query = new URLSearchParams();
+      if (filters.status) query.set('status', filters.status);
+      if (filters.page) query.set('page', String(filters.page));
+      if (filters.pageSize) query.set('pageSize', String(filters.pageSize));
+      const suffix = query.toString() ? `?${query.toString()}` : '';
+      return request(`/admin/verifications${suffix}`);
+    },
+    createOrganization(input: { name: string; country?: string; subdivision?: string }): Promise<Result<AdminOrganizationSummary>> {
+      return request('/admin/organizations', { method: 'POST', body: JSON.stringify(input) });
+    },
+    clearOrganizations(): Promise<Result<{ cleared: boolean }>> {
+      return request('/admin/organizations/clear', { method: 'POST', body: '{}' });
+    },
+    changePassword(currentPassword: string, newPassword: string): Promise<Result<{ changed: boolean }>> {
+      return request('/admin/me/password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) });
+    },
+    createAdmin(input: { email: string; password: string; fullName: string }): Promise<Result<{ id: string; email: string; role: string }>> {
+      return request('/admin/admins', { method: 'POST', body: JSON.stringify(input) });
     },
     setUserStatus(userId: string, active: boolean, reason: string): Promise<Result<{ id: string; active: boolean }>> {
       return request(`/admin/users/${encodeURIComponent(userId)}/status`, {
@@ -1220,7 +1274,13 @@ export const api = {
         method: 'PATCH', body: JSON.stringify({ status, reason }),
       });
     },
-    organizations(): Promise<Result<{ organizations: AdminOrganizationSummary[] }>> { return request('/admin/organizations'); },
+    organizations(filters: { page?: number; pageSize?: number } = {}): Promise<Result<{ organizations: AdminOrganizationSummary[]; total: number; page: number; pageSize: number }>> {
+      const query = new URLSearchParams();
+      if (filters.page) query.set('page', String(filters.page));
+      if (filters.pageSize) query.set('pageSize', String(filters.pageSize));
+      const suffix = query.toString() ? `?${query.toString()}` : '';
+      return request(`/admin/organizations${suffix}`);
+    },
     integrations(): Promise<Result<{ integrations: AdminIntegrationSummary[] }>> { return request('/admin/integrations'); },
     createIntegration(input: {
       practiceId: string; displayName: string; baseUrl: string; mode: 'live' | 'test';
@@ -1233,14 +1293,30 @@ export const api = {
         method: 'PATCH', body: JSON.stringify({ status }),
       });
     },
-    subscriptions(): Promise<Result<{ subscriptions: AdminSubscriptionSummary[] }>> { return request('/admin/subscriptions'); },
-    system(): Promise<Result<AdminSystemData>> { return request('/admin/system'); },
-    audit(eventType = ''): Promise<Result<{ events: AdminAuditEvent[] }>> {
-      const suffix = eventType ? `?eventType=${encodeURIComponent(eventType)}` : '';
+    subscriptions(filters: { page?: number; pageSize?: number } = {}): Promise<Result<{ subscriptions: AdminSubscriptionSummary[]; total: number; page: number; pageSize: number }>> {
+      const query = new URLSearchParams();
+      if (filters.page) query.set('page', String(filters.page));
+      if (filters.pageSize) query.set('pageSize', String(filters.pageSize));
+      const suffix = query.toString() ? `?${query.toString()}` : '';
+      return request(`/admin/subscriptions${suffix}`);
+    },
+    system(filters: { page?: number; pageSize?: number } = {}): Promise<Result<AdminSystemData & { jobsTotal?: number; stripeWebhooksTotal?: number; oscarFailuresTotal?: number; page?: number; pageSize?: number }>> {
+      const query = new URLSearchParams();
+      if (filters.page) query.set('page', String(filters.page));
+      if (filters.pageSize) query.set('pageSize', String(filters.pageSize));
+      const suffix = query.toString() ? `?${query.toString()}` : '';
+      return request(`/admin/system${suffix}`);
+    },
+    audit(filters: { eventType?: string; page?: number; pageSize?: number } | string = {}): Promise<Result<{ events: AdminAuditEvent[]; total: number; page: number; pageSize: number }>> {
+      const normalized = typeof filters === 'string' ? { eventType: filters } : filters;
+      const query = new URLSearchParams();
+      if (normalized.eventType) query.set('eventType', normalized.eventType);
+      if (normalized.page) query.set('page', String(normalized.page));
+      if (normalized.pageSize) query.set('pageSize', String(normalized.pageSize));
+      const suffix = query.toString() ? `?${query.toString()}` : '';
       return request(`/admin/audit${suffix}`);
     },
   },
-
   oscar: {
     integrations(): Promise<Result<{ integrations: OscarIntegrationSummary[] }>> {
       return request('/oscar/integrations');
