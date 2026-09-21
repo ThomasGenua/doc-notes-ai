@@ -9,7 +9,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { useLiveSoapDraft } from "@/hooks/useLiveSoapDraft";
-import { api } from "@/lib/api/client";
+import { api, fetchAiBoundary, recordPatientAiConsent } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { TranscriptTurns } from "./TranscriptTurns";
 import { NoteGroundingPanel } from "./NoteGroundingPanel";
@@ -95,6 +95,9 @@ export function VoiceNoteGenerator({
   const [isGenerating, setIsGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
   const [ambientMode] = useState(true); // Ambient recording/transcription is the default V1 workflow.
+  const [recordingCountdown, setRecordingCountdown] = useState<number | null>(null);
+  const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [showSpeakerEditor, setShowSpeakerEditor] = useState(false);
   const [codes, setCodes] = useState<{ icd10: any[]; cpt: any[] } | null>(null);
   const [isCoding, setIsCoding] = useState(false);
   const [isAttaching, setIsAttaching] = useState(false);
@@ -578,22 +581,37 @@ export function VoiceNoteGenerator({
   };
 
   const handleGenerateNote = useCallback(async (textOverride?: string, turnsOverride?: TranscriptTurn[]) => {
-    if (!aiConsented) {
+    const text = (textOverride ?? transcript).trim();
+    if (!text) {
       toast({
-        title: "Consent required",
-        description: "Record the patient's consent before sending a transcript to the AI service.",
+        title: "No notes yet",
+        description: "Record the consultation or type notes before generating a clinical note.",
         variant: "destructive",
       });
       return;
     }
-    const text = (textOverride ?? transcript).trim();
-    if (!text) {
-      toast({
-        title: "No transcript",
-        description: "Please record or enter a transcript first.",
-        variant: "destructive",
-      });
-      return;
+    // Recording requires the consent checkbox. Manual notes may proceed with an
+    // explicit confirmation that content will be sent to GPTDoc AI for structuring.
+    if (!aiConsented) {
+      const ok = window.confirm(
+        "Generate a clinical note from your typed notes? This sends the text to GPTDoc's AI for structuring. Continue only for an authorized clinical use.",
+      );
+      if (!ok) return;
+      if (encounterPatientId) {
+        const { data: boundary } = await fetchAiBoundary();
+        if (boundary) {
+          const { error: consentError } = await recordPatientAiConsent(encounterPatientId, "granted", boundary);
+          if (consentError) {
+            toast({
+              title: "Could not record AI consent",
+              description: consentError.message || "Try again, or confirm the recording consent checkbox.",
+              variant: "destructive",
+            });
+            return;
+          }
+        }
+      }
+      setAiConsented(true);
     }
 
     setIsGenerating(true);
@@ -632,29 +650,29 @@ export function VoiceNoteGenerator({
           title: ignored ? "Note generated without its sections" : "Note generated",
           description: ignored
             ? "The model did not use the SOAP headings. The text is shown as written — check it before attaching."
-            : "Structured as a SOAP note in English.",
+            : "Structured clinical documentation ready for review.",
           variant: ignored ? "destructive" : undefined,
         });
-        // Auto-fetch coding suggestions in ambient mode
-        if (ambientMode) {
-          setIsCoding(true);
-          try {
-            const { data: cd } = await api.functions.invoke('ai-coding-suggestions', {
-              body: { noteText: soapNote, patientId: encounterPatientId },
-            });
-            if (cd?.icd10 || cd?.cpt) setCodes({ icd10: cd.icd10 ?? [], cpt: cd.cpt ?? [] });
-          } catch (e) {
-            console.error('coding error', e);
-          } finally {
-            setIsCoding(false);
-          }
+        setIsCoding(true);
+        try {
+          const { data: cd } = await api.functions.invoke('ai-coding-suggestions', {
+            body: { noteText: soapNote, patientId: encounterPatientId },
+          });
+          const icd10 = cd?.icd10 ?? cd?.icd10_codes ?? [];
+          const cpt = cd?.cpt ?? cd?.cpt_codes ?? [];
+          if (icd10.length || cpt.length) setCodes({ icd10, cpt });
+          else setCodes({ icd10: [], cpt: [] });
+        } catch (e) {
+          console.error('coding error', e);
+        } finally {
+          setIsCoding(false);
         }
       }
     } catch (error) {
       console.error('Error generating note:', error);
       toast({
         title: "Generation Failed",
-        description: "Could not generate SOAP note. Please try again.",
+        description: "Could not generate the clinical note. Please try again.",
         variant: "destructive",
       });
     } finally {
@@ -746,6 +764,50 @@ export function VoiceNoteGenerator({
       </Card>
     );
   }
+
+
+  const clearCountdown = useCallback(() => {
+    if (countdownTimerRef.current) {
+      clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
+    setRecordingCountdown(null);
+  }, []);
+
+  const startRecordingWithCountdown = useCallback(() => {
+    if (!aiConsented) {
+      toast({
+        title: "Consent required",
+        description: "Confirm patient recording consent before starting the microphone.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (!encounterPatientId) {
+      toast({
+        title: "Start a consultation first",
+        description: "Enter a patient reference before recording.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (isListening || recordingCountdown !== null) return;
+    setRecordingCountdown(3);
+    let remaining = 3;
+    countdownTimerRef.current = setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        clearCountdown();
+        toggleListening();
+      } else {
+        setRecordingCountdown(remaining);
+      }
+    }, 1000);
+  }, [aiConsented, clearCountdown, encounterPatientId, isListening, recordingCountdown, toast, toggleListening]);
+
+  useEffect(() => () => {
+    if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
+  }, []);
 
   const busy = isGenerating || isDiarizing || isTranscribing;
 
@@ -873,17 +935,17 @@ export function VoiceNoteGenerator({
               variant={isListening ? "destructive" : "medical"}
               size="lg"
               onClick={() => {
-                if (!isListening && !aiConsented) {
-                  toast({
-                    title: "Consent required",
-                    description: "Record the patient's consent before recording the encounter.",
-                    variant: "destructive",
-                  });
+                if (isListening) {
+                  toggleListening();
                   return;
                 }
-                toggleListening();
+                if (recordingCountdown !== null) {
+                  clearCountdown();
+                  return;
+                }
+                startRecordingWithCountdown();
               }}
-              disabled={!isListening && (!aiConsented || !encounterPatientId)}
+              disabled={!isListening && recordingCountdown === null && (!aiConsented || !encounterPatientId)}
               className="gap-2 w-full min-h-11 sm:w-auto"
             >
               {isListening ? (
@@ -891,6 +953,8 @@ export function VoiceNoteGenerator({
                   <MicOff className="w-5 h-5" />
                   Stop Recording
                 </>
+              ) : recordingCountdown !== null ? (
+                <>Cancel ({recordingCountdown})</>
               ) : (
                 <>
                   <Mic className="w-5 h-5" />
@@ -899,10 +963,17 @@ export function VoiceNoteGenerator({
               )}
             </Button>
 
+            {recordingCountdown !== null && (
+              <div className="flex items-center gap-2 text-primary">
+                <span className="text-2xl font-semibold tabular-nums">{recordingCountdown}</span>
+                <span className="text-sm font-medium">Starting…</span>
+              </div>
+            )}
+
             {isListening && (
               <div className="flex items-center gap-2 text-destructive">
                 <div className="w-3 h-3 bg-destructive rounded-full animate-pulse" />
-                <span className="text-sm font-medium">Recording...</span>
+                <span className="text-sm font-medium">Recording</span>
               </div>
             )}
 
@@ -1008,71 +1079,56 @@ export function VoiceNoteGenerator({
           )}
 
           {/* Transcript */}
-          <Tabs defaultValue="raw" className="space-y-2">
+          <div className="space-y-2">
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <Label>Transcript</Label>
+              <Label htmlFor="transcript">Transcript</Label>
               <div className="flex items-center gap-2">
-                <TabsList className="h-8">
-                  <TabsTrigger value="raw" className="text-xs">Raw</TabsTrigger>
-                  <TabsTrigger value="speakers" className="text-xs gap-1">
-                    <Users className="w-3 h-3" />
-                    Speakers
-                    {turns.length > 0 && <span className="text-muted-foreground">({turns.length})</span>}
-                  </TabsTrigger>
-                </TabsList>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleDiarize}
-                  disabled={!transcript.trim() || isDiarizing || isListening}
-                  className="gap-1 h-8"
-                >
-                  {isDiarizing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Users className="w-3 h-3" />}
-                  Identify speakers
-                </Button>
+                {turns.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 text-xs"
+                    onClick={() => setShowSpeakerEditor((v) => !v)}
+                  >
+                    {showSpeakerEditor ? "Hide speaker labels" : "Edit speaker labels"}
+                  </Button>
+                )}
               </div>
             </div>
-            <TabsContent value="raw" className="mt-0">
-              <Textarea
-                id="transcript"
-                value={transcript}
-                onChange={(e) => {
-                  setTranscript(e.target.value);
-                  // Turns describe the text they were derived from; once it is
-                  // edited they no longer do.
-                  if (turns.length) setTurns([]);
-                }}
-                placeholder="Record the consultation or type your notes here. GPTDoc can turn your transcript or notes into structured clinical documentation."
-                className="min-h-[150px]"
-              />
-            </TabsContent>
-
-            <TabsContent value="speakers" className="mt-0">
-              {turns.length > 0 ? (
-                <div className="rounded-lg border border-border p-4 max-h-[300px] overflow-y-auto">
-                  <TranscriptTurns
-                    turns={turns}
-                    onSpeakerChange={(index, speaker) => {
-                      setTurns((prev) => prev.map((turn, i) => (i === index ? { ...turn, speaker } : turn)));
-                    }}
-                  />
-                </div>
-              ) : (
-                <div className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-                  {isDiarizing
-                    ? "Identifying speakers…"
-                    : "No speaker turns yet. Stop recording to auto-identify speakers, or use Identify speakers."}
-                </div>
-              )}
-            </TabsContent>
-          </Tabs>
+            <Textarea
+              id="transcript"
+              value={transcript}
+              onChange={(e) => {
+                setTranscript(e.target.value);
+                if (turns.length) setTurns([]);
+              }}
+              placeholder="Record the consultation or type your notes here. GPTDoc can turn your transcript or notes into structured clinical documentation."
+              className="min-h-[160px]"
+            />
+            {showSpeakerEditor && turns.length > 0 && (
+              <div className="rounded-lg border border-border p-4 max-h-[300px] overflow-y-auto">
+                <TranscriptTurns
+                  turns={turns}
+                  onSpeakerChange={(index, speaker) => {
+                    setTurns((prev) => prev.map((turn, i) => (i === index ? { ...turn, speaker } : turn)));
+                  }}
+                />
+              </div>
+            )}
+            {!showSpeakerEditor && turns.length > 0 && (
+              <div className="rounded-lg border border-border/60 bg-muted/20 p-3 max-h-[220px] overflow-y-auto">
+                <TranscriptTurns turns={turns} showDisclaimer={false} />
+              </div>
+            )}
+          </div>
 
           {/* Actions */}
           <div className="flex items-center gap-3">
             <Button
               variant="medical"
               onClick={() => handleGenerateNote()}
-              disabled={!transcript.trim() || busy || !aiConsented}
+              disabled={!transcript.trim() || busy}
               className="gap-2"
             >
               {isGenerating ? (
@@ -1080,7 +1136,7 @@ export function VoiceNoteGenerator({
               ) : (
                 <Wand2 className="w-4 h-4" />
               )}
-              Generate SOAP Note
+              Generate Clinical Note
             </Button>
             <Button variant="outline" onClick={handleClear}>
               Clear
@@ -1096,7 +1152,7 @@ export function VoiceNoteGenerator({
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <CardTitle className="flex items-center gap-2">
                 <FileText className="w-5 h-5" />
-                Generated SOAP Note
+                Clinical Note
                 {isDraft && (
                   <Badge variant="secondary" className="gap-1 font-normal">
                     <Radio className="w-3 h-3" />
@@ -1225,43 +1281,39 @@ export function VoiceNoteGenerator({
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-base">
               <Sparkles className="w-4 h-4 text-primary" />
-              AI coding suggestions
+              Suggested ICD-10 codes
             </CardTitle>
+            <p className="text-xs text-muted-foreground font-normal">AI suggested — review before use. Not confirmed billing codes.</p>
           </CardHeader>
           <CardContent className="space-y-4">
             {isCoding && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="w-4 h-4 animate-spin" />
-                Analyzing for ICD-10 and CPT codes…
+                Suggesting ICD-10 codes…
               </div>
             )}
             {codes && (
-              <>
-                <div>
-                  <div className="text-xs font-medium text-muted-foreground mb-2">ICD-10</div>
-                  <div className="flex flex-wrap gap-2">
-                    {codes.icd10.length === 0 ? (
-                      <span className="text-sm text-muted-foreground">None suggested.</span>
-                    ) : codes.icd10.map((c: any, i: number) => (
-                      <Badge key={i} variant="secondary" className="font-mono">
-                        {c.code} — {c.description}
-                      </Badge>
-                    ))}
+              <div className="space-y-2">
+                {codes.icd10.length === 0 ? (
+                  <span className="text-sm text-muted-foreground">No ICD-10 suggestions for this documentation.</span>
+                ) : codes.icd10.map((c: any, i: number) => (
+                  <div key={i} className="flex items-start justify-between gap-2 rounded-lg border border-border px-3 py-2">
+                    <div className="min-w-0">
+                      <div className="font-mono text-sm font-medium">{c.code}</div>
+                      <div className="text-sm text-muted-foreground">{c.description}</div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="shrink-0 text-xs"
+                      onClick={() => setCodes((prev) => prev ? { ...prev, icd10: prev.icd10.filter((_, j) => j !== i) } : prev)}
+                    >
+                      Remove
+                    </Button>
                   </div>
-                </div>
-                <div>
-                  <div className="text-xs font-medium text-muted-foreground mb-2">CPT</div>
-                  <div className="flex flex-wrap gap-2">
-                    {codes.cpt.length === 0 ? (
-                      <span className="text-sm text-muted-foreground">None suggested.</span>
-                    ) : codes.cpt.map((c: any, i: number) => (
-                      <Badge key={i} variant="outline" className="font-mono">
-                        {c.code} — {c.description}
-                      </Badge>
-                    ))}
-                  </div>
-                </div>
-              </>
+                ))}
+              </div>
             )}
           </CardContent>
         </Card>

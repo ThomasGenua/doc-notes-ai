@@ -48,6 +48,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -76,6 +77,14 @@ interface NoteDetailViewProps {
   onDelete?: (noteId: string) => void | Promise<boolean | void>;
   isNew?: boolean;
   onNavigate?: (view: ViewType) => void;
+  onAskAi?: (context: {
+    noteId?: string;
+    patientId?: string | null;
+    patientName?: string;
+    transcript?: string;
+    clinicalNote?: string;
+    diagnosis?: string;
+  }) => void;
 }
 
 interface NoteAddendumRow {
@@ -107,6 +116,7 @@ export function NoteDetailView({
   onDelete,
   isNew = false,
   onNavigate,
+  onAskAi,
   patients = [],
 }: NoteDetailViewProps) {
 
@@ -115,6 +125,10 @@ export function NoteDetailView({
   const { toast } = useToast();
   const { defaultTemplate } = usePdfTemplatePreferences();
   const [showTaskDialog, setShowTaskDialog] = useState(false);
+  const [showEmailDialog, setShowEmailDialog] = useState(false);
+  const [emailTo, setEmailTo] = useState("");
+  const [emailSending, setEmailSending] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showAVSDialog, setShowAVSDialog] = useState(false);
   const [showPdfFormatDialog, setShowPdfFormatDialog] = useState(false);
   const [avsContent, setAvsContent] = useState("");
@@ -863,7 +877,13 @@ export function NoteDetailView({
 
   const handleDelete = async () => {
     if (isLocked || !note || !onDelete) return;
+    setShowDeleteConfirm(true);
+  };
+
+  const confirmDelete = async () => {
+    if (isLocked || !note || !onDelete) return;
     const ok = await onDelete(note.id);
+    setShowDeleteConfirm(false);
     if (ok === false) return;
     toast({
       title: "Note Deleted",
@@ -926,7 +946,7 @@ export function NoteDetailView({
           </Button>
           <div className="flex flex-col">
             <h1 className="text-xl font-semibold text-foreground">
-              {isNew ? "New Patient Note" : isLocked ? "Signed Note" : "Edit Note"}
+              {isNew ? "New Clinical Note" : isLocked ? "Finalized Note" : "Clinical Note"}
             </h1>
             <div className="flex items-center gap-2 mt-1">
               <Badge
@@ -941,7 +961,7 @@ export function NoteDetailView({
                     : "bg-muted text-muted-foreground border-0"
                 }
               >
-                {formData.status === "pending_review" ? "Pending review" : formData.status.charAt(0).toUpperCase() + formData.status.slice(1)}
+                {formData.status === "pending_review" ? "Needs review" : formData.status === "approved" ? "Finalized" : formData.status === "draft" ? "Draft" : formData.status.charAt(0).toUpperCase() + formData.status.slice(1)}
               </Badge>
               {note?.id && !isNew && (
                 <NotePresenceIndicator noteId={note.id} isEditing={!isLocked} />
@@ -950,33 +970,52 @@ export function NoteDetailView({
           </div>
         </div>
         <div className="flex items-center gap-2 flex-wrap justify-end">
-          {!isNew && note && (
-            <>
-              <Button variant="outline" onClick={() => setShowTaskDialog(true)}>
-                <CheckSquare className="w-4 h-4 mr-2" />
-                Create Task
-              </Button>
-              <Button variant="outline" onClick={generateAVS}>
-                <FileDown className="w-4 h-4 mr-2" />
-                After-Visit Summary
-              </Button>
-            </>
+          {!isNew && note && onAskAi && (
+            <Button
+              variant="outline"
+              onClick={() =>
+                onAskAi({
+                  noteId: note.id,
+                  patientId: note.patientId ?? null,
+                  patientName: formData.patientName,
+                  transcript: formData.transcript,
+                  clinicalNote: formData.notes,
+                  diagnosis: note.diagnosis,
+                })
+              }
+            >
+              Ask AI
+            </Button>
           )}
-          <Button variant="outline" size="icon" onClick={handlePrint} title="Print Note">
-            <Printer className="w-4 h-4" />
+          {!isNew && note && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setEmailTo(String(user?.email || ""));
+                setShowEmailDialog(true);
+              }}
+            >
+              Send to Email
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => setShowPdfFormatDialog(true)} title="Download Note">
+            <FileDown className="w-4 h-4 mr-2" />
+            Download
           </Button>
-          <Button variant="outline" size="icon" onClick={() => setShowPdfFormatDialog(true)} title="Download Note PDF">
-            <FileDown className="w-4 h-4" />
-          </Button>
+          {!isLocked && !isNew && (
+            <Button variant="outline" onClick={() => setShowSignDialog(true)}>
+              Finalize Note
+            </Button>
+          )}
           {!isLocked && !isNew && onDelete && (
-            <Button variant="ghost" size="icon" onClick={handleDelete} className="text-destructive hover:text-destructive">
+            <Button variant="ghost" size="icon" onClick={handleDelete} className="text-destructive hover:text-destructive" title="Delete note">
               <Trash2 className="w-5 h-5" />
             </Button>
           )}
           {!isLocked && (
             <Button variant="medical" onClick={handleSave} className="min-h-11">
               <Save className="w-4 h-4" />
-              Save Note
+              Save Changes
             </Button>
           )}
         </div>
@@ -994,15 +1033,70 @@ export function NoteDetailView({
       )}
 
       {/* Note to Task Dialog */}
-      {note && (
-        <NoteToTaskDialog
-          open={showTaskDialog}
-          onOpenChange={setShowTaskDialog}
-          patientName={formData.patientName}
-          patientId={note.patientId}
-          noteId={note.id}
-        />
-      )}
+
+      <Dialog open={showEmailDialog} onOpenChange={setShowEmailDialog}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Send note to email</DialogTitle>
+            <DialogDescription>
+              This email will include clinical documentation. Send only to an authorized recipient.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-2">
+            <Label htmlFor="note-email-to">Send to</Label>
+            <Input
+              id="note-email-to"
+              type="email"
+              value={emailTo}
+              onChange={(e) => setEmailTo(e.target.value)}
+              placeholder="recipient@example.com"
+              autoComplete="email"
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setShowEmailDialog(false)} disabled={emailSending}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="medical"
+              disabled={emailSending || !emailTo.trim() || !note?.id}
+              onClick={async () => {
+                if (!note?.id) return;
+                setEmailSending(true);
+                const { error } = await api.emailClinicalNote(note.id, emailTo.trim());
+                setEmailSending(false);
+                if (error) {
+                  toast({ title: "Could not send email", description: error.message, variant: "destructive" });
+                  return;
+                }
+                toast({ title: "Note sent", description: `Clinical note emailed to ${emailTo.trim()}.` });
+                setShowEmailDialog(false);
+              }}
+            >
+              {emailSending ? <Loader2 className="w-4 h-4 animate-spin" /> : "Send Note"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Delete this clinical note?</DialogTitle>
+            <DialogDescription>This action cannot be undone.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setShowDeleteConfirm(false)}>
+              Cancel
+            </Button>
+            <Button type="button" variant="destructive" onClick={() => void confirmDelete()}>
+              Delete Note
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
 
       {/* After-Visit Summary Dialog */}
       {/* Signing. The last reversible moment in the note's life.
@@ -1170,7 +1264,7 @@ export function NoteDetailView({
 
       {/* Form */}
       <div className="flex-1 overflow-y-auto p-4 md:p-6 scrollbar-thin">
-        <div className="max-w-2xl mx-auto space-y-6">
+        <div className="mx-auto w-full max-w-6xl space-y-6 px-1">
           {isLocked && (
             <div className="rounded-lg border border-border bg-muted/40 p-4 text-sm">
               <p className="font-medium text-foreground">This note is signed and cannot be edited.</p>
@@ -1189,7 +1283,7 @@ export function NoteDetailView({
             </div>
 
             <div className="space-y-4">
-              <MedReconciliationBanner patientId={notePatientId ?? undefined} onNavigate={onNavigate} />
+              {false && <MedReconciliationBanner patientId={notePatientId ?? undefined} onNavigate={onNavigate} />}
 
               {pendingDraft && (
                 <div className="rounded-lg border border-warning/50 bg-warning/10 p-3 space-y-2">
@@ -1279,8 +1373,8 @@ export function NoteDetailView({
                   <ClipboardList className="w-5 h-5 text-accent-foreground" />
                 </div>
                 <div>
-                  <h2 className="font-medium text-foreground">Visit Transcript</h2>
-                  <p className="text-xs text-muted-foreground">Edit the raw transcript, then regenerate the SOAP note.</p>
+                  <h2 className="font-medium text-foreground">Transcript</h2>
+                  <p className="text-xs text-muted-foreground">Edit the raw transcript, then regenerate the clinical note.</p>
                 </div>
               </div>
               <div className="flex items-center gap-2 flex-wrap">
@@ -1305,7 +1399,7 @@ export function NoteDetailView({
                       className="gap-2"
                     >
                       {diarizing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />}
-                      Identify speakers
+                      Edit speaker labels
                     </Button>
                     <Button
                       variant="outline"
@@ -1315,7 +1409,7 @@ export function NoteDetailView({
                       className="gap-2"
                     >
                       {regenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-                      Regenerate SOAP
+                      Regenerate Clinical Note
                     </Button>
                     <Button
                       variant="outline"
@@ -1392,7 +1486,7 @@ export function NoteDetailView({
                 // Turns describe the text they came from; editing it invalidates them.
                 if (turns.length) { setTurns([]); setShowTurns(false); }
               }}
-              placeholder="Paste or edit the visit transcript here..."
+              placeholder="Edit the consultation transcript or source notes here..."
               className="min-h-[180px] resize-y font-mono text-sm"
               disabled={isLocked}
             />

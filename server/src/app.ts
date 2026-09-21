@@ -16,6 +16,7 @@ import { telehealthRoutes } from './clinical/telehealth.js';
 import { triageMessageRoutes } from './clinical/triage-message.js';
 import { riskCalculatorRoutes } from './clinical/risk-calculator.js';
 import { eligibilityRoutes } from './clinical/eligibility.js';
+import { noteEmailRoutes } from './clinical/note-email.js';
 import { reminderRoutes } from './clinical/reminders.js';
 import { accountRoutes } from './account/delete.js';
 import { cronRoutes } from './cron/routes.js';
@@ -178,6 +179,7 @@ export function buildApp(): Express {
   triageMessageRoutes(app);
   riskCalculatorRoutes(app);
   eligibilityRoutes(app);
+  noteEmailRoutes(app);
   reminderRoutes(app);
   interopRoutes(app);
   accountRoutes(app);

@@ -869,7 +869,24 @@ export default function Index() {
             <DayCloseoutView onOpenNote={handleOpenNoteById} onStartEncounter={handleStartEncounterById} />
           )}
           {currentView === "note-detail" && (
-            <NoteDetailView note={selectedNote} onBack={handleBackFromNote} onSave={handleSaveNote} onDelete={handleDeleteNote} isNew={isNewNote} onNavigate={setCurrentView} patients={patients} />
+            <NoteDetailView
+              note={selectedNote}
+              onBack={handleBackFromNote}
+              onSave={handleSaveNote}
+              onDelete={handleDeleteNote}
+              isNew={isNewNote}
+              onNavigate={setCurrentView}
+              patients={patients}
+              onAskAi={(ctx) => {
+                setConsultationWorkspace({
+                  transcript: ctx.transcript || "",
+                  clinicalNote: ctx.clinicalNote || "",
+                  patientId: ctx.patientId ?? null,
+                  patientName: ctx.patientName ?? null,
+                });
+                handleNewChat();
+              }}
+            />
           )}
           {currentView === "patients" && (
             <PatientsListView patients={patients} notes={notes} onSelectPatient={handleSelectPatient} onNewPatient={handleNewPatient} onStartConsultation={handleStartPatientConsultation} />

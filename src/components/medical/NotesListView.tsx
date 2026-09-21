@@ -95,7 +95,7 @@ export function NotesListView({ notes, onSelectNote, patientRefs = {} }: NotesLi
             </p>
           </div>
         ) : (
-          <div className="mx-auto max-w-3xl space-y-8">
+          <div className="mx-auto max-w-5xl space-y-8">
             {(["today", "yesterday", "earlier"] as const).map((bucket) => {
               const items = grouped[bucket];
               if (!items.length) return null;

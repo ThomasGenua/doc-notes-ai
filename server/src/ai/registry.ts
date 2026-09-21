@@ -122,7 +122,7 @@ When consultation context (transcript, note, reference) is provided, use it. Pre
 - Use standard medical abbreviations
 - Never invent findings, vitals or diagnoses that are not stated or clearly implied
 - Include pertinent positives and negatives
-- Add ICD-10 codes only where you are confident of them, and only in a section about impression or diagnosis`,
+- When clinically supported, include a short 'Suggested ICD-10' section with code and description; mark them as suggestions for physician review, never as confirmed billing codes. Omit codes when evidence is insufficient.`,
     buildUserMessage: (b) => {
       const ctx = b.patientContext;
       const header = ctx

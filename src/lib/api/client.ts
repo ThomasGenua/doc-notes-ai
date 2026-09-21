@@ -1372,6 +1372,13 @@ export const api = {
     return request(`/interop/lab-orders/${encodeURIComponent(orderId)}/send`, { method: 'POST' });
   },
 
+  emailClinicalNote(noteId: string, to: string): Promise<Result<{ ok: boolean }>> {
+    return request(`/clinical/notes/${encodeURIComponent(noteId)}/email`, {
+      method: 'POST',
+      body: JSON.stringify({ to }),
+    });
+  },
+
   functions: {
     /**
      * `headers` is part of api-js's invoke options and is forwarded to the
