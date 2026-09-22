@@ -80,23 +80,68 @@ the clinician must decide. Missing metrics do not block clinical work.
 
 ## Optional recording-segment listening index
 
-This is an explicit, consent-gated AI action: up to 20 requests, one per minute
-of retained mono 16 kHz WAV recording. It is limited to 20-minute recordings and
-the app's own WAV layout; unsupported audio falls back to the full player.
-No model request runs automatically or during unit tests.
+The index is built and kept by the server (`server/src/ai/audio-index.ts`,
+`server/migrations/0014_note_audio_indexes.sql`). Building one is an explicit,
+consent-gated AI action: the server reads the retained recording, cuts it into
+one-minute WAVs at measured PCM offsets (the app's own 16 kHz mono layout;
+anything else is refused, never guessed at), and sends each to the transcription
+gateway under the same disclosure the dictation route writes — one
+`ai:audio-index-segment` disclosure per request. Limited to 20 minutes.
 
-Each recognition result belongs to a physically measured recording segment.
-An exact quote must occur only once in both the current encounter transcript
-and the index to receive a shortcut. Quotes also attributed to another source,
-ambiguous matches, short fragments, edited transcripts, and recording/account
-changes receive no shortcut. A link plays the known one-minute segment, **not**
-an inferred word/sentence timestamp. Recognition can still be wrong; listen to
-verify. Segment boundaries can split speech.
+**Before anything is sent** the screen shows the estimate from the note's
+recorded duration: how many requests, how many minutes, and the cost at the
+operator-configured `AI_TRANSCRIBE_USD_PER_MINUTE`. When no rate is configured
+it says the cost is not shown and that it is not free.
 
-The index is memory-only, does not modify or save clinical text, and is cleared
-on note closure or transcript change. Cancel stops subsequent requests; a
-request already in flight may finish. A failed build publishes no partial index.
-Durable, vendor-timestamped sentence alignment remains a future enhancement.
+**Resumable.** Each completed segment is appended to the index row before the
+next request is made. A cancelled, failed or interrupted build (a process that
+died mid-build is detected by a stale `updated_at`) resumes from the segment
+after the last one saved, and the screen says where it resumed from.
+
+**Reusable, and bound exactly.** One row per (note, recording object key, byte
+length, SHA-256 of the transcript as displayed, model). A finished row is
+handed back with no requests; any of those inputs changing is a different
+index. The old version's row is kept for the old version, not overwritten.
+
+**Cancellable.** Cancel sets the row's status, which every instance reads
+between segments, and aborts the upstream request in flight on the instance
+running the build. A cancel that reaches a different instance takes effect at
+the next segment boundary; the request in flight there completes. Multi-
+instance deployments should route a note's traffic consistently or accept that
+one-segment cost.
+
+**Retention and consent.** The retention purge deletes the index rows in the
+same transaction that nulls the note's `audio_path`. A consent withdrawal for
+the patient discards their indexes by trigger on `patient_ai_consent_events`
+(so it holds for every path that records one), and a build in progress stops
+at its next segment because its row is gone. Consent is re-checked between
+segments as well.
+
+**What a link may claim.** `timing` is the index's statement, not the screen's
+guess. `segment` means every boundary is a measured minute and a link plays
+that minute. `provider-segment` means the provider returned its own timestamps
+and they were kept, shifted onto the recording's clock; the screen then narrows
+a verified, uniquely matched quote to the provider's span within its minute —
+only when exactly one span contains it, and clamped to the minute. Which models
+supply timing is a table in `ai/transcribe.ts` (`providerTiming`): only
+`whisper-1` does. The default `gpt-4o-mini-transcribe` supplies none, verbose
+output is not even requested from it, and whatever a gateway volunteers for it
+is not kept. A model that should supply timing and did not is recorded as
+`segment` — the claim follows what arrived.
+
+The quote-linking rules are unchanged: at least twelve characters, exactly one
+occurrence in the transcript, exactly one across the index. Recognition can
+still be wrong; listen to verify.
+
+Tests: `server/src/ai/audio-index.test.ts` (real Postgres and routes; a tiny
+HTTP object store and a counting, delaying, abort-noticing gateway stub cover
+estimate, build, disclosures, reuse, version binding, cancel between segments
+and in flight, resume after cancel and after a dead process, provider timing
+kept only from a known model, refusals, ownership, consent withdrawal before
+and during a build, retention purge, discard), `src/lib/audioReviewIndex.test.ts`
+(link rules, provider spans, clamping, hashing, copy) and
+`src/components/medical/ListeningIndexPanel.test.tsx` (estimate before build,
+reuse, poll, cancel, resume, consent, transcript change).
 
 ## Release and verification
 

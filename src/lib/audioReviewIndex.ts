@@ -1,42 +1,178 @@
-import { encodeWav, TARGET_SAMPLE_RATE } from './audio';
+/**
+ * The recording listening index, as the screen holds it.
+ *
+ * The index itself is built and kept by the server (server/src/ai/
+ * audio-index.ts, migration 0014): the browser asks for one, polls its
+ * progress, and receives the completed segments. What stays here is the part
+ * that has to be decided next to the transcript on screen — whether a quote
+ * may link to the recording at all, and to what.
+ *
+ * TIMING IS A CLAIM, AND IT IS THE SERVER'S TO MAKE. `timing: 'segment'` means
+ * every boundary is a measured one-minute cut of the recording and a link
+ * plays that minute. `'provider-segment'` means the transcription provider
+ * returned its own timestamps and the link may seek to the provider's span
+ * that contains the quote. The screen never infers a sentence position from
+ * text; if the provider did not say where a sentence is, the minute is what
+ * is offered.
+ */
 
-export interface AudioReviewSegment { start: number; end: number; text: string }
-export interface AudioReviewIndex { identity: string; transcript: string; segments: AudioReviewSegment[] }
-
-/** Known recording boundaries, not inferred word/sentence timestamps. */
-export async function recordingReviewChunks(blob: Blob): Promise<Array<{ start: number; end: number; audio: Blob }>> {
-  if (blob.size > 40 * 1024 * 1024 || blob.size < 46) throw new Error('Audio indexing supports recordings up to 20 minutes in the app’s mono WAV format.');
-  const buffer = await blob.arrayBuffer();
-  const view = new DataView(buffer);
-  const tag = (offset: number) => String.fromCharCode(...new Uint8Array(buffer, offset, 4));
-  // This intentionally accepts only encodeWav's format. Do not guess at byte
-  // offsets for compressed audio, extra RIFF chunks, or different sample rates.
-  if (tag(0) !== 'RIFF' || tag(8) !== 'WAVE' || tag(12) !== 'fmt ' || tag(36) !== 'data'
-    || view.getUint32(16, true) !== 16 || view.getUint16(20, true) !== 1
-    || view.getUint16(22, true) !== 1 || view.getUint32(24, true) !== TARGET_SAMPLE_RATE
-    || view.getUint16(34, true) !== 16 || view.getUint16(32, true) !== 2
-    || view.getUint32(40, true) !== buffer.byteLength - 44 || (buffer.byteLength - 44) % 2 !== 0) {
-    throw new Error('This audio format cannot be indexed safely. Use the full recording player.');
-  }
-  const count = (buffer.byteLength - 44) / 2;
-  if (count > 20 * 60 * TARGET_SAMPLE_RATE) throw new Error('Audio indexing is limited to 20 minutes. Use the full recording player for this encounter.');
-  const chunks = [];
-  const samplesPerChunk = 60 * TARGET_SAMPLE_RATE;
-  for (let offset = 0; offset < count; offset += samplesPerChunk) {
-    const length = Math.min(samplesPerChunk, count - offset);
-    const samples = new Int16Array(length);
-    for (let i = 0; i < length; i++) samples[i] = view.getInt16(44 + (offset + i) * 2, true);
-    chunks.push({ start: offset / TARGET_SAMPLE_RATE, end: (offset + length) / TARGET_SAMPLE_RATE, audio: encodeWav([samples]) });
-  }
-  return chunks;
+export interface ProviderSpan {
+  start: number;
+  end: number;
+  text: string;
 }
 
-/** Ambiguous, short, edited, or cross-boundary quotes receive no shortcut. */
-export function audioSegmentForQuote(index: AudioReviewIndex | null, identity: string, transcript: string, quote: string): AudioReviewSegment | null {
-  if (!index || index.identity !== identity || index.transcript !== transcript || quote.trim().length < 12) return null;
+export interface AudioReviewSegment {
+  index: number;
+  start: number;
+  end: number;
+  text: string;
+  provider: ProviderSpan[] | null;
+}
+
+export type IndexTiming = 'segment' | 'provider-segment';
+export type IndexStatus = 'building' | 'complete' | 'cancelled' | 'failed';
+
+/** What the server reports about an index; the shape of every response. */
+export interface ListeningIndex {
+  id: string;
+  noteId: string;
+  audioPath: string;
+  transcriptHash: string;
+  model: string;
+  timing: IndexTiming;
+  status: IndexStatus;
+  totalSegments: number;
+  completedSegments: number;
+  segments: AudioReviewSegment[];
+  requestsMade: number;
+  audioSecondsSent: number;
+  failure: string | null;
+  updatedAt: string;
+  completedAt: string | null;
+  reused: boolean;
+  resumedFrom: number;
+}
+
+export interface IndexEstimate {
+  audioSeconds: number;
+  segments: number;
+  requests: number;
+  model: string;
+  timing: IndexTiming;
+  usdPerMinute: number | null;
+  estimatedUsd: number | null;
+  exceedsLimit: boolean;
+  durationKnown: boolean;
+  existing: ListeningIndex | null;
+}
+
+/** A link the screen may offer: where to seek, and how precise that is. */
+export interface AudioLink {
+  start: number;
+  end: number;
+  timing: IndexTiming;
+}
+
+/**
+ * SHA-256 of the transcript as displayed, hex.
+ *
+ * Computed on the text the quotes will be matched against — turns joined
+ * exactly as the review shows them, or the raw transcript — because that is
+ * the version an index is bound to. The server stores the hash and compares;
+ * it never needs the text again.
+ */
+export async function transcriptHash(transcript: string): Promise<string> {
+  const bytes = new TextEncoder().encode(transcript);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Whether this index is the one for the recording and transcript on screen. */
+export function indexMatches(index: ListeningIndex | null, audioPath: string | null | undefined, hash: string | null): index is ListeningIndex {
+  return Boolean(index && audioPath && hash && index.audioPath === audioPath && index.transcriptHash === hash && index.status === 'complete');
+}
+
+/**
+ * Where a verified quote may jump to, or null.
+ *
+ * The rules that decide "null" are the ones that keep a link honest, and they
+ * have not loosened: the quote must be at least twelve characters, occur
+ * exactly once in the transcript, and occur exactly once across the index's
+ * segments. Ambiguity gets no shortcut, because a shortcut to the wrong minute
+ * of a patient's visit is worse than no shortcut.
+ *
+ * With provider timing, the link narrows to the provider's span containing
+ * the quote — only if exactly one span does. Otherwise it stays the minute.
+ */
+export function audioLinkForQuote(
+  index: ListeningIndex | null,
+  audioPath: string | null | undefined,
+  hash: string | null,
+  transcript: string,
+  quote: string,
+): AudioLink | null {
+  if (!indexMatches(index, audioPath, hash)) return null;
   const text = quote.trim();
+  if (text.length < 12) return null;
   if (transcript.indexOf(text) < 0 || transcript.indexOf(text) !== transcript.lastIndexOf(text)) return null;
-  const matches = index.segments.filter(s => s.text.includes(text));
-  if (matches.length !== 1 || matches[0].text.indexOf(text) !== matches[0].text.lastIndexOf(text)) return null;
-  return matches[0];
+  const matches = index.segments.filter((s) => s.text.includes(text));
+  if (matches.length !== 1) return null;
+  const segment = matches[0]!;
+  if (segment.text.indexOf(text) !== segment.text.lastIndexOf(text)) return null;
+
+  if (index.timing === 'provider-segment' && segment.provider) {
+    const spans = segment.provider.filter((p) => p.text.includes(text));
+    if (spans.length === 1) {
+      const span = spans[0]!;
+      // The provider's span, clamped to the minute it was measured within:
+      // a timestamp outside its own segment is a provider error, and the
+      // minute is the claim this server can stand behind.
+      return {
+        start: Math.max(segment.start, Math.min(span.start, segment.end)),
+        end: Math.max(segment.start, Math.min(span.end, segment.end)),
+        timing: 'provider-segment',
+      };
+    }
+  }
+  return { start: segment.start, end: segment.end, timing: 'segment' };
+}
+
+/**
+ * The sentence shown before a build is confirmed.
+ *
+ * Returned as a catalog template and its parameters rather than a composed
+ * string, so the screen translates it. "Not configured" is said out loud: an
+ * estimate that shows nothing where the cost should be reads as free.
+ */
+export function estimateCopy(estimate: IndexEstimate): { template: string; params: Record<string, string | number> } {
+  const minutes = Math.round((estimate.audioSeconds / 60) * 10) / 10;
+  if (estimate.existing?.status === 'complete') {
+    return { template: 'An index for this recording and transcript already exists. No requests are needed.', params: {} };
+  }
+  const remaining = estimate.existing ? Math.max(0, estimate.segments - estimate.existing.completedSegments) : estimate.segments;
+  if (estimate.estimatedUsd !== null && estimate.usdPerMinute !== null) {
+    return {
+      template: '{requests} request(s) for {minutes} min of audio, about ${cost} at the configured ${rate}/min.',
+      params: { requests: remaining, minutes, cost: estimate.estimatedUsd.toFixed(2), rate: estimate.usdPerMinute.toFixed(3) },
+    };
+  }
+  return {
+    template: '{requests} request(s) for {minutes} min of audio. No per-minute rate is configured, so the cost is not shown — it is not free.',
+    params: { requests: remaining, minutes },
+  };
+}
+
+/** Progress, as a template the screen translates. */
+export function progressCopy(index: ListeningIndex): { template: string; params: Record<string, string | number> } {
+  if (index.resumedFrom > 0 && index.status === 'building') {
+    return {
+      template: 'Indexing segment {current} of {total} (resumed after {done} already done)',
+      params: { current: Math.min(index.totalSegments, index.completedSegments + 1), total: index.totalSegments, done: index.resumedFrom },
+    };
+  }
+  return {
+    template: 'Indexing segment {current} of {total}',
+    params: { current: Math.min(index.totalSegments, index.completedSegments + 1), total: index.totalSegments },
+  };
 }

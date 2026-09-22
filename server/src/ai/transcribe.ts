@@ -6,6 +6,7 @@ import { withActor, type Actor } from '../db.js';
 import { readSpokenLanguage } from './language.js';
 import { terminologyHint } from '../terminology/routes.js';
 import { describeUpstreamFailure } from './upstreamFailure.js';
+import { config } from '../config.js';
 
 /**
  * Speech-to-text for dictation and re-transcription.
@@ -39,7 +40,160 @@ const GATEWAY_BASE = process.env.AI_GATEWAY_URL
   : 'https://ai.gateway.lovable.dev';
 const TRANSCRIBE_URL = `${GATEWAY_BASE}/v1/audio/transcriptions`;
 
-const MODEL = 'openai/gpt-4o-mini-transcribe';
+/**
+ * Read at call time rather than captured at import, so a test can point the
+ * gateway at a model that supplies timing and prove the index honours it — and
+ * so the job records the model that actually ran, not the one at start-up.
+ */
+export function transcribeModel(): string {
+  return config.AI_TRANSCRIBE_MODEL;
+}
+
+/**
+ * What timing the transcription provider can actually return, by model.
+ *
+ * A table, not a response check. The listening index offers a link to the
+ * minute of recording a quote came from, and the screen used to say plainly
+ * that this was a segment, not a sentence. Sentence-level links are only
+ * honest when the provider returns timestamps it measured; asking every model
+ * for `verbose_json` and keeping whatever comes back would let a gateway that
+ * fabricates or rounds timestamps turn into sentence links nobody verified.
+ * So the request is only made, and the result only kept, for a model known to
+ * supply them. The default model supplies none, and the index says so.
+ */
+export type ProviderTiming = 'none' | 'segment';
+export function providerTiming(model: string = transcribeModel()): ProviderTiming {
+  return /(^|\/)whisper-1$/.test(model) ? 'segment' : 'none';
+}
+
+export interface ProviderSegment {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface UpstreamTranscription {
+  text: string;
+  /** Present only when providerTiming(model) is not 'none' AND the response carried them. */
+  segments: ProviderSegment[] | null;
+  timing: ProviderTiming;
+}
+
+export interface UpstreamRefusal {
+  status: number;
+  error: string;
+}
+
+/**
+ * The transfer itself: the disclosure, then the audio, then the answer.
+ *
+ * Shared by the dictation route below and the listening-index job
+ * (ai/audio-index.ts), so the two cannot drift on the properties that matter:
+ * no audio leaves before the disclosure is written, a failed disclosure refuses
+ * the transfer, the model is the configured one, and timing is only kept from
+ * a model known to supply it. `signal` lets a caller abort the upstream request
+ * — a cancelled index build stops the transfer in flight instead of paying for
+ * an answer it will discard.
+ */
+export async function transcribeUpstream(options: {
+  actor: Actor;
+  file: Blob;
+  filename: string;
+  patientId: string | null;
+  language: string | null;
+  mixed: boolean;
+  bias: string;
+  purpose: string;
+  signal?: AbortSignal;
+  log: { error: (obj: unknown, msg?: string) => void };
+}): Promise<UpstreamTranscription | UpstreamRefusal> {
+  const { actor, file, filename, patientId, language, mixed, bias, purpose, signal, log } = options;
+  const apiKey = process.env.AI_GATEWAY_API_KEY;
+  if (!apiKey) {
+    log.error('AI_GATEWAY_API_KEY is not configured');
+    return { status: 503, error: 'Transcription is not configured' };
+  }
+
+  try {
+    await withActor(actor, async (tx) => {
+      await tx.query(`SELECT public.log_phi_disclosure($1, $2, $3, $4)`, [
+        actor.userId,
+        patientId,
+        purpose,
+        JSON.stringify({
+          provider: `${transcribeModel()} via ${new URL(TRANSCRIBE_URL).host}`,
+          audio_bytes: file.size,
+          content_type: file.type || 'audio/wav',
+          // The biasing prompt is itself PHI leaving the platform — the
+          // patient's medication and problem list, sent as text alongside
+          // their voice. It is a smaller disclosure than the audio it rides
+          // with, but it is a separate one and the record says so.
+          vocabulary_chars: bias.length,
+          language_mode: mixed ? 'mixed' : language ? 'single' : 'auto',
+        }),
+      ]);
+    });
+  } catch (err) {
+    log.error({ err }, `${purpose}: disclosure audit failed, refusing to send`);
+    return { status: 500, error: 'Unable to record disclosure; request refused' };
+  }
+
+  const MODEL = transcribeModel();
+  const timing = providerTiming(MODEL);
+  const upstream = new FormData();
+  upstream.append('model', MODEL);
+  upstream.append('file', file, filename);
+  if (bias) upstream.append('prompt', bias);
+  if (language) upstream.append('language', language);
+  if (timing !== 'none') {
+    upstream.append('response_format', 'verbose_json');
+    upstream.append('timestamp_granularities[]', 'segment');
+  }
+
+  // Uploads up to 24 MB of audio and waits for the transcript; long, but not
+  // unbounded — and cancellable by the caller.
+  const timeout = AbortSignal.timeout(300_000);
+  const res = await fetch(TRANSCRIBE_URL, {
+    method: 'POST',
+    signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+    headers: { Authorization: `Bearer ${apiKey}` },
+    body: upstream,
+  });
+
+  if (!res.ok) {
+    // The two the frontend handles specially pass through; everything else
+    // collapses so gateway internals are not echoed to a browser.
+    if (res.status === 429) return { status: 429, error: 'Rate limited. Please try again shortly.' };
+    if (res.status === 402) return { status: 402, error: 'AI credits exhausted. Add credits to continue.' };
+    log.error(await describeUpstreamFailure(res), 'transcription gateway error');
+    return { status: 502, error: 'Transcription failed' };
+  }
+
+  const data = (await res.json()) as { text?: string; segments?: unknown };
+  const segments =
+    timing !== 'none' && Array.isArray(data.segments)
+      ? data.segments
+          .filter(
+            (s): s is { start: number; end: number; text: string } =>
+              typeof s === 'object' && s !== null &&
+              typeof (s as { start?: unknown }).start === 'number' &&
+              typeof (s as { end?: unknown }).end === 'number' &&
+              typeof (s as { text?: unknown }).text === 'string',
+          )
+          .map((s) => ({ start: s.start, end: s.end, text: s.text }))
+      : null;
+  return {
+    text: data.text ?? '',
+    segments: segments && segments.length > 0 ? segments : null,
+    // A model that should supply timing and did not is reported as none: the
+    // claim follows what arrived, never what was requested.
+    timing: segments && segments.length > 0 ? timing : 'none',
+  };
+}
+
+export function isRefusal(result: UpstreamTranscription | UpstreamRefusal): result is UpstreamRefusal {
+  return 'status' in result;
+}
 
 /**
  * Matches the original. The client already segments long recordings
@@ -132,12 +286,6 @@ export function transcribeRoutes(app: Express): void {
         return void response.status(503).json({ error: boundary });
       }
 
-      const apiKey = process.env.AI_GATEWAY_API_KEY;
-      if (!apiKey) {
-        request.log.error('AI_GATEWAY_API_KEY is not configured');
-        return void response.status(503).json({ error: 'Transcription is not configured' });
-      }
-
       const raw = request.body;
       const contentType = request.headers['content-type'];
       if (!Buffer.isBuffer(raw) || !contentType?.startsWith('multipart/form-data')) {
@@ -208,66 +356,21 @@ export function transcribeRoutes(app: Express): void {
       let personalTerms = '';
       try { personalTerms = await terminologyHint(request.actor, language); } catch { /* Optional hints must not block transcription. */ }
       if (personalTerms) bias = [bias, personalTerms].filter(Boolean).join('\n');
-      try {
-        await withActor(request.actor, async (tx) => {
-          await tx.query(`SELECT public.log_phi_disclosure($1, $2, $3, $4)`, [
-            request.actor.userId,
-            patientId,
-            'ai:transcribe-audio',
-            JSON.stringify({
-              provider: `${MODEL} via ${new URL(TRANSCRIBE_URL).host}`,
-              audio_bytes: file.size,
-              content_type: file.type || 'audio/wav',
-              // The biasing prompt is itself PHI leaving the platform — the
-              // patient's medication and problem list, sent as text alongside
-              // their voice. It is a smaller disclosure than the audio it rides
-              // with, but it is a separate one and the record says so.
-              vocabulary_chars: bias.length,
-              language_mode: mixed ? 'mixed' : language ? 'single' : 'auto',
-            }),
-          ]);
-        });
-      } catch (err) {
-        request.log.error({ err }, 'transcribe-audio: disclosure audit failed, refusing to send');
-        return void response
-          .status(500)
-          .json({ error: 'Unable to record disclosure; request refused' });
-      }
-
-      const upstream = new FormData();
-      upstream.append('model', MODEL);
-      upstream.append('file', file, file.name || 'recording.wav');
-      if (bias) upstream.append('prompt', bias);
-      if (language) upstream.append('language', language);
-
-      const res = await fetch(TRANSCRIBE_URL, {
-        method: 'POST',
-        // Uploads up to 24 MB of audio and waits for the transcript; long, but
-        // not unbounded.
-        signal: AbortSignal.timeout(300_000),
-        headers: { Authorization: `Bearer ${apiKey}` },
-        body: upstream,
+      const result = await transcribeUpstream({
+        actor: request.actor,
+        file,
+        filename: file.name || 'recording.wav',
+        patientId,
+        language,
+        mixed,
+        bias,
+        purpose: 'ai:transcribe-audio',
+        log: request.log,
       });
-
-      if (!res.ok) {
-        // The two the frontend handles specially pass through; everything else
-        // collapses so gateway internals are not echoed to a browser.
-        if (res.status === 429) {
-          return void response
-            .status(429)
-            .json({ error: 'Rate limited. Please try again shortly.' });
-        }
-        if (res.status === 402) {
-          return void response
-            .status(402)
-            .json({ error: 'AI credits exhausted. Add credits to continue.' });
-        }
-        request.log.error(await describeUpstreamFailure(res), 'transcription gateway error');
-        return void response.status(502).json({ error: 'Transcription failed' });
+      if (isRefusal(result)) {
+        return void response.status(result.status).json({ error: result.error });
       }
-
-      const data = (await res.json()) as { text?: string };
-      return void response.json({ text: data.text ?? '' });
+      return void response.json({ text: result.text });
     },
   );
 
