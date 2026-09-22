@@ -32,7 +32,7 @@ Admin emails on new verification submission (idempotent): segun@oodler.ca AND th
 Dashboard metrics without clinical PHI. Verification queue with VIEW/VERIFY/REJECT/request more info/suspend. User search/suspend/reinstate. Least privilege — no casual patient chart browsing.
 
 ## Stripe
-$50/month and $450/year only. Remove $12, $40, $440, $550, free trial, and free plan everywhere.
+$50/month and $550/year only. Remove $12, $40, $440, free trial, free plan everywhere.
 Checkout, customer create/reuse, webhooks (signed, idempotent), local sync, Customer Portal, cancel, payment failure. Server-only secrets. No trialing. Stripe is billing source of truth.
 
 ## Nav V1
@@ -43,7 +43,7 @@ AI contextual to consultation — not separate Voice Notes/SOAP/Evidence product
 OSCAR Pro NOT part of launch. Remove from active V1 workflows. No OSCAR dependency for consults/onboarding. Preserve minimal future EMR integration layer only if clean. Website: "EMR Integration Ready" with OSCAR Pro and TELUS Health as examples — do NOT claim live/full integration.
 
 ## Website
-Accurate GPTDoc positioning, $50/mo or $450/yr, no free trial/plan, EMR-ready messaging, no false claims.
+Accurate GPTDoc positioning, $50/mo or $550/yr, no free trial/plan, EMR-ready messaging, no false claims.
 
 ## Security / data
 Doctor isolation (IDOR tests). Minimal patient data. No secrets client-side. No clinical PHI in logs. Auth: email/password, verification, reset, secure cookies — no Google/demo/magic link reintroduction.

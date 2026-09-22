@@ -46,11 +46,11 @@ export default function Landing() {
     ? ['Documentation clinique IA', 'Enregistrement et transcription', 'Notes structurées à réviser', 'Historique des consultations', 'Vérification professionnelle']
     : ['AI clinical documentation', 'Consultation recording and transcription', 'Structured notes to review and finalize', 'Consultation history', 'Professional verification'];
   const yearly = fr
-    ? ['Tout le forfait mensuel', 'Économisez trois mois', 'Accès prioritaire au soutien']
-    : ['Everything in monthly', 'Save three months vs monthly', 'Priority support'];
+    ? ['Tout le forfait mensuel', 'Économisez deux mois', 'Accès prioritaire au soutien']
+    : ['Everything in monthly', 'Save two months vs monthly', 'Priority support'];
   const pricingPlans = [
     { name: fr ? 'Mensuel' : 'Monthly', price: '$50', interval: fr ? '/ mois' : '/ month', items: monthly },
-    { name: fr ? 'Annuel' : 'Annual', price: '$450', interval: fr ? '/ an' : '/ year', items: yearly },
+    { name: fr ? 'Annuel' : 'Annual', price: '$550', interval: fr ? '/ an' : '/ year', items: yearly },
   ];
   return <PublicShell>
     <Helmet><title>GPTDoc — AI clinical documentation for doctors</title><meta name="description" content="Record, transcribe, generate, review and finalize clinical notes with an AI documentation copilot built for doctors." /><link rel="canonical" href={publicSiteUrl('/')} /></Helmet>

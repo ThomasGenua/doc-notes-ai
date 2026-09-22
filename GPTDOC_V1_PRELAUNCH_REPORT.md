@@ -11,7 +11,7 @@ Automated smoke: {'PASS': 18, 'BLOCKED': 4}
 
 ## 2. CHANGES MADE
 
-- Stripe sandbox: verified USD $50/month and created/configured USD $450/year recurring prices. The obsolete $550 annual price was made inactive for new checkouts; the ignored local `.env` now points at the corrected annual price.
+- Stripe sandbox: located existing GPTDoc product; created USD $50/mo and $550/yr recurring prices; wrote `STRIPE_PRO_MONTHLY_PRICE_ID` and `STRIPE_PRO_YEARLY_PRICE_ID` into local `.env` (not committed).
 - Removed empty `STRIPE_WEBHOOK_SECRET=` so optional config no longer crashes boot.
 - Hardened `server/src/config.ts` so empty optional secret env vars are treated as unset.
 - Prior access-control hardening retained: clinical routes require active paid subscription; billing/auth/admin exempt; pending verification non-blocking when paid.
@@ -25,7 +25,7 @@ Automated smoke: {'PASS': 18, 'BLOCKED': 4}
 |------|--------|
 | Secret configured (sk_test) | PASS |
 | Monthly price $50 USD | PASS (created/configured) |
-| Annual price $450 USD | PASS — active and configured; obsolete $550 price inactive |
+| Annual price $550 USD | PASS (created/configured) |
 | Checkout monthly | PASS (Stripe-hosted URL returned) |
 | Checkout yearly | PASS |
 | Webhook endpoint + `STRIPE_WEBHOOK_SECRET` | BLOCKED |
@@ -92,7 +92,7 @@ PASS — admin dashboard accessible to superadmin; doctor blocked (403).
 
 ## 10. WEBSITE / PRICING
 
-PASS — public pricing is $50 / $450; no $12 / $40 / $440 / $550 offer, Start free, or Free plan offer remains. EMR Integration Ready + OSCAR Pro / TELUS are referenced as future-ready, not live.
+PASS — $50 / $550 present; no $12 / $40 / $440 / Start free / Free plan offers found; EMR Integration Ready + OSCAR Pro / TELUS referenced as future-ready, not live.
 
 ## 11. SECURITY
 
