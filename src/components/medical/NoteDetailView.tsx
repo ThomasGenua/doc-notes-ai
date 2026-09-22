@@ -23,7 +23,6 @@ import {
 } from "@/lib/noteDraft";
 import { deleteDraft, fetchDraft, saveDraft } from "@/lib/noteDraftStore";
 import { NoteStatus, Patient, PatientNote, ViewType } from "@/types/medical";
-import { MedReconciliationBanner } from "./MedReconciliationBanner";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api/client";
 import { transcribeAudio } from "@/lib/api/client";
@@ -37,9 +36,6 @@ import { usePdfTemplatePreferences } from "@/hooks/usePdfTemplatePreferences";
 import { NoteToTaskDialog } from "./NoteToTaskDialog";
 import { TreatmentSuggestionsWidget } from "./TreatmentSuggestionsWidget";
 import { NotePresenceIndicator } from "./NotePresenceIndicator";
-import { EmrHandoffCard } from "./EmrHandoffCard";
-import { recordEmrExportAttempt } from "@/lib/emrHandoff";
-import { isEmrExportTemplate } from "@/utils/pdfGenerator";
 import { formatChartContext } from "@/lib/chartContext";
 import {
   Dialog,
@@ -195,7 +191,6 @@ export function NoteDetailView({
   const [addendumReason, setAddendumReason] = useState("");
   const [cosignerId, setCosignerId] = useState("");
   const [recordBusy, setRecordBusy] = useState(false);
-  const [handoffRefreshKey, setHandoffRefreshKey] = useState(0);
   const [showSignDialog, setShowSignDialog] = useState(false);
   const [attested, setAttested] = useState(false);
   const [signing, setSigning] = useState(false);
@@ -222,33 +217,6 @@ export function NoteDetailView({
     }
   }, [note?.patientId]);
 
-  /**
-   * Records an export attempt and says so when it fails.
-   *
-   * This used to be fire-and-forget. A ledger write that silently failed left
-   * the clinician looking at a card saying the note had not been exported when
-   * it had — and the ledger is the pilot's only record of whether
-   * documentation reached the EMR, so a gap in it is invisible by definition.
-   */
-  const recordHandoffAttempt = async (
-    noteId: string,
-    method: "print" | "download",
-    documentHash: string | null,
-  ) => {
-    const { data, error } = await recordEmrExportAttempt({ noteId, method, documentHash });
-    if (error) {
-      toast({
-        title: "Export not recorded",
-        description:
-          `The document was produced, but the handoff could not be recorded (${error.message}). ` +
-          "Confirm the handoff by hand once it is filed.",
-        variant: "destructive",
-      });
-      return;
-    }
-    if (data) setHandoffRefreshKey((n) => n + 1);
-  };
-
   const handlePrint = () => {
     const noteContent = `
       <h2 style="margin-bottom: 8px;">Patient: ${formData.patientName}</h2>
@@ -257,11 +225,6 @@ export function NoteDetailView({
       ${note?.createdAt ? `<p style="margin-top: 24px; font-size: 12px; color: #666;">Created: ${note.createdAt.toLocaleString()}</p>` : ''}
     `;
     printContent('Clinical Note', noteContent);
-    // Print always produces the clinical note itself, so this really is a
-    // handoff attempt — unlike the PDF path, which can produce a handout.
-    if (isLocked && note?.id) {
-      void recordHandoffAttempt(note.id, "print", note.contentHash ?? null);
-    }
   };
 
   /** The chart record backing this note, when one has been chosen. */
@@ -355,19 +318,6 @@ export function NoteDetailView({
       title: "PDF downloaded",
       description: `${record.templateLabel} has been exported.`,
     });
-    // Only a document that IS the signed note answers the question the ledger
-    // asks. An after-visit summary, a work note or a referral letter leaving
-    // the browser says nothing about whether the note reached the EMR, and
-    // recording one moved the handoff to "export attempted" and offered
-    // Confirm — letting the ledger report a handoff that never happened.
-    // avsOverride is the AVS path specifically, whatever format it renders as.
-    if (isLocked && note?.id && !avsOverride && isEmrExportTemplate(format)) {
-      void recordHandoffAttempt(
-        note.id,
-        'download',
-        note.contentHash ?? currentNote.contentHash ?? null,
-      );
-    }
   };
 
   const generateAVS = async () => {
@@ -1035,16 +985,6 @@ export function NoteDetailView({
         </div>
       </div>
 
-      {isLocked && note?.id && (
-        <>
-
-          <EmrHandoffCard
-            noteId={note.id}
-            documentHash={note.contentHash}
-            refreshKey={handoffRefreshKey}
-          />
-        </>
-      )}
 
       {/* Note to Task Dialog */}
 
@@ -1269,61 +1209,40 @@ export function NoteDetailView({
               </p>
             </div>
           )}
-          <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
-            <h2 className="font-medium text-foreground">Clinical Note</h2>
-
-            <div className="space-y-4">
-              {false && <MedReconciliationBanner patientId={notePatientId ?? undefined} onNavigate={onNavigate} />}
-
-              {pendingDraft && (
-                <div className="rounded-lg border border-warning/50 bg-warning/10 p-3 space-y-2">
-                  <p className="text-sm font-medium text-foreground">
-                    Unsaved edits from an earlier session
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    Edited {formatClinicTime(new Date(pendingDraft.updatedAt), "MMM d 'at' h:mm a")}
-                    {' '}and never saved.
-                    {draftIsStale(pendingDraft, note?.version ?? null) &&
-                      ' The note has been saved from somewhere else since, so restoring these would' +
-                        ' put them back over those changes.'}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <Button size="sm" onClick={handleRestoreDraft}>
-                      Restore them
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={() => void handleDiscardDraft()}>
-                      Discard
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {!isLocked && saveState !== 'clean' && (
-                <p
-                  className={
-                    saveState === 'failed'
-                      ? 'text-sm text-destructive'
-                      : 'text-sm text-muted-foreground'
-                  }
-                >
-                  {describeSaveState(saveState)}
-                </p>
-              )}
-
-              <div className="space-y-2">
-                <Label htmlFor="chiefComplaint">Chief Complaint</Label>
-                <Input
-                  id="chiefComplaint"
-                  value={formData.chiefComplaint}
-                  onChange={(e) =>
-                    setFormData({ ...formData, chiefComplaint: e.target.value })
-                  }
-                  placeholder="Primary reason for visit"
-                  disabled={isLocked}
-                />
+          {pendingDraft && (
+            <div className="rounded-lg border border-warning/50 bg-warning/10 p-3 space-y-2">
+              <p className="text-sm font-medium text-foreground">
+                Unsaved edits from an earlier session
+              </p>
+              <p className="text-sm text-muted-foreground">
+                Edited {formatClinicTime(new Date(pendingDraft.updatedAt), "MMM d 'at' h:mm a")}
+                {' '}and never saved.
+                {draftIsStale(pendingDraft, note?.version ?? null) &&
+                  ' The note has been saved from somewhere else since, so restoring these would' +
+                    ' put them back over those changes.'}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={handleRestoreDraft}>
+                  Restore them
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => void handleDiscardDraft()}>
+                  Discard
+                </Button>
               </div>
             </div>
-          </div>
+          )}
+
+          {!isLocked && saveState !== 'clean' && (
+            <p
+              className={
+                saveState === 'failed'
+                  ? 'text-sm text-destructive'
+                  : 'text-sm text-muted-foreground'
+              }
+            >
+              {describeSaveState(saveState)}
+            </p>
+          )}
 
           {/* Transcript & Approval Card */}
           <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
