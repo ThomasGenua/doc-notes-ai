@@ -54,6 +54,7 @@ export function ChatView({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const { isListening, fullTranscript, isSupported, toggleListening, clearTranscript } =
     useVoiceDictation({ authoritative: 'browser' });
+  const liveAvailable = Boolean(consultationContext);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -66,15 +67,30 @@ export function ChatView({
     }
   }, [fullTranscript, clearTranscript]);
 
+  // Prefer an explicit consultation pick. Live encounter is only used when
+  // the clinician chooses "Current consultation" — never force-lock the menu.
+  useEffect(() => {
+    if (liveAvailable && selectedNoteId === "__none__") {
+      setSelectedNoteId("__live__");
+    }
+    if (!liveAvailable && selectedNoteId === "__live__") {
+      setSelectedNoteId("__none__");
+    }
+  }, [liveAvailable, selectedNoteId]);
+
   const selectedNote = notes.find((n) => n.id === selectedNoteId) ?? null;
-  const effectiveContext: ChatConsultationContext | null = consultationContext || (selectedNote
-    ? {
-        patientId: selectedNote.patientId,
-        patientName: selectedNote.patientName,
-        transcript: selectedNote.transcript,
-        clinicalNote: selectedNote.notes,
-      }
-    : null);
+  const effectiveContext: ChatConsultationContext | null =
+    selectedNoteId === "__live__" && consultationContext
+      ? consultationContext
+      : selectedNote
+        ? {
+            patientId: selectedNote.patientId,
+            patientName: selectedNote.patientName,
+            transcript: selectedNote.transcript,
+            clinicalNote: selectedNote.notes,
+            doctorNotes: selectedNote.diagnosis,
+          }
+        : null;
   const activePrompts = effectiveContext
     ? [
         "What are the key clinical issues in this consultation?",
@@ -142,11 +158,13 @@ export function ChatView({
           <div className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm">
             <p className="font-medium text-foreground">Asking about this consultation</p>
             <p className="mt-1 text-muted-foreground">
-              {[effectiveContext.patientName, effectiveContext.patientReference]
-                .filter(Boolean)
-                .join(" · ") || "Current encounter"}
-              {effectiveContext.transcript ? " · transcript available" : ""}
-              {effectiveContext.clinicalNote ? " · note draft available" : ""}
+              {selectedNote
+                ? `Consultation - ${(selectedNote.chiefComplaint || "Clinical note").slice(0, 80)} - ${selectedNote.updatedAt.toLocaleDateString()}`
+                : ([effectiveContext.patientName, effectiveContext.patientReference]
+                    .filter(Boolean)
+                    .join(" - ") || "Current consultation")}
+              {effectiveContext.transcript ? " - transcript available" : ""}
+              {effectiveContext.clinicalNote ? " - clinical note available" : ""}
             </p>
           </div>
         )}
@@ -209,23 +227,28 @@ export function ChatView({
         <div className="max-w-4xl mx-auto mb-3 flex items-center gap-2 flex-wrap">
           <label className="text-xs text-muted-foreground">Ask about</label>
           <Select
-            value={consultationContext ? "__live__" : selectedNoteId}
-            onValueChange={(value) => {
-              if (value !== "__live__") setSelectedNoteId(value);
-            }}
-            disabled={Boolean(consultationContext)}
+            value={selectedNoteId}
+            onValueChange={(value) => setSelectedNoteId(value)}
           >
-            <SelectTrigger className="w-72 h-8 text-xs">
-              <SelectValue placeholder="General clinical question" />
+            <SelectTrigger className="w-80 h-8 text-xs">
+              <SelectValue placeholder="Choose a consultation" />
             </SelectTrigger>
             <SelectContent>
-              {consultationContext && <SelectItem value="__live__">Current consultation</SelectItem>}
+              {liveAvailable && (
+                <SelectItem value="__live__">Current consultation</SelectItem>
+              )}
               <SelectItem value="__none__">General clinical question</SelectItem>
-              {notes.map((note) => (
-                <SelectItem key={note.id} value={note.id}>
-                  {(note.chiefComplaint || "Clinical note")} · {note.updatedAt.toLocaleDateString()}
+              {notes.length === 0 ? (
+                <SelectItem value="__empty__" disabled>
+                  No consultations yet
                 </SelectItem>
-              ))}
+              ) : (
+                notes.map((note) => (
+                  <SelectItem key={note.id} value={note.id}>
+                    {`Consultation - ${(note.chiefComplaint || "Clinical note").slice(0, 48)} - ${note.updatedAt.toLocaleDateString()}`}
+                  </SelectItem>
+                ))
+              )}
             </SelectContent>
           </Select>
         </div>

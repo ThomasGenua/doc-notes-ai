@@ -47,11 +47,6 @@ import {
 } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatClinicTime, formatDocumentCalendarDate, formatDocumentDate } from "@/lib/clinicTime";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
 
 interface NoteDetailViewProps {
   note: PatientNote | null;
@@ -1514,99 +1509,26 @@ export function NoteDetailView({
             </div>
           </div>
 
-          {isLocked && note?.id && (
-            <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
-              <h2 className="font-medium text-foreground">Addenda and history</h2>
-              <div className="space-y-2">
-                <Label htmlFor="addendum-body">Addendum</Label>
-                <Textarea
-                  id="addendum-body"
-                  value={addendumBody}
-                  onChange={(e) => setAddendumBody(e.target.value)}
-                  placeholder="Correction or clarification. The signed note above stays as it was."
-                  className="min-h-[100px]"
-                />
-                <Label htmlFor="addendum-reason">Reason</Label>
-                <Input
-                  id="addendum-reason"
-                  value={addendumReason}
-                  onChange={(e) => setAddendumReason(e.target.value)}
-                  placeholder="Why this addendum is needed"
-                />
-                <Button variant="medical" onClick={handleAddAddendum} disabled={recordBusy}>
-                  Record addendum
+          {/* Opened from the header "AI Treatment Suggestions" button */}
+          {!isNew && note && formData.notes && showTreatmentSuggestions && (
+            <div id="treatment-suggestions" className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-medium text-foreground flex items-center gap-2">
+                  <Lightbulb className="w-4 h-4 text-warning" />
+                  AI Treatment Suggestions
+                </h2>
+                <Button variant="ghost" size="sm" onClick={() => setShowTreatmentSuggestions(false)}>
+                  Hide
                 </Button>
               </div>
-              {addenda.length > 0 && (
-                <div className="space-y-2">
-                  {addenda.map((a) => (
-                    <div key={a.id} className="rounded-lg border border-border p-3 text-sm">
-                      <p className="text-xs text-muted-foreground">
-                        {new Date(a.created_at).toLocaleString()} · {a.reason}
-                      </p>
-                      <p className="mt-1 whitespace-pre-wrap">{a.body}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {revisions.length > 0 && (
-                <div className="space-y-1">
-                  <h3 className="text-sm font-medium">Revisions</h3>
-                  <ul className="text-xs text-muted-foreground space-y-1">
-                    {revisions.map((r) => (
-                      <li key={r.id}>
-                        v{r.version} · {r.action} · {new Date(r.created_at).toLocaleString()}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              <div className="space-y-2 border-t border-border pt-4">
-                <h3 className="text-sm font-medium">Co-signature</h3>
-                {cosignatures.map((c) => (
-                  <p key={c.id} className="text-xs text-muted-foreground">
-                    Co-signed {new Date(c.signed_at).toLocaleString()}
-                  </p>
-                ))}
-                <Label htmlFor="cosigner-id">Co-signer user id (leave blank to co-sign as yourself)</Label>
-                <Input
-                  id="cosigner-id"
-                  value={cosignerId}
-                  onChange={(e) => setCosignerId(e.target.value)}
-                  placeholder="UUID of another clinician, if attesting for them"
-                />
-                <Button variant="outline" onClick={handleCosign} disabled={recordBusy}>
-                  Record co-signature
-                </Button>
-              </div>
+              <TreatmentSuggestionsWidget
+                patientId={notePatientId ?? undefined}
+                diagnosis={formData.chiefComplaint}
+                patientName={formData.patientName}
+                allergies={patientData.allergies}
+                currentMedications={patientData.medications}
+              />
             </div>
-          )}
-
-          {/* AI Treatment Suggestions */}
-          {!isNew && note && formData.notes && (
-            <Collapsible open={showTreatmentSuggestions} onOpenChange={setShowTreatmentSuggestions}>
-              <div id="treatment-suggestions" />
-              <CollapsibleTrigger asChild>
-                <Button variant="outline" className="w-full justify-between">
-                  <span className="flex items-center gap-2">
-                    <Lightbulb className="w-4 h-4 text-warning" />
-                    AI Treatment Suggestions
-                  </span>
-                  <span className="text-muted-foreground text-xs">
-                    {showTreatmentSuggestions ? "Hide" : "Show"}
-                  </span>
-                </Button>
-              </CollapsibleTrigger>
-              <CollapsibleContent className="mt-4">
-                <TreatmentSuggestionsWidget
-                  patientId={notePatientId ?? undefined}
-                  diagnosis={formData.chiefComplaint}
-                  patientName={formData.patientName}
-                  allergies={patientData.allergies}
-                  currentMedications={patientData.medications}
-                />
-              </CollapsibleContent>
-            </Collapsible>
           )}
 
 
