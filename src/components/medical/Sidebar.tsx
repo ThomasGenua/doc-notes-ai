@@ -312,7 +312,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
           </div>
           <div>
             <h1 className="font-semibold text-foreground">GPTDoc</h1>
-            <p className="text-xs text-muted-foreground">Clinical AI</p>
+            <p className="text-xs text-muted-foreground">{ui("Clinical AI")}</p>
           </div>
         </div>
       </div>
@@ -496,7 +496,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
           <Button 
             variant="ghost" 
             size="icon"
-            aria-label="Toggle theme"
+            aria-label={ui("Toggle theme")}
             className="touch-target"
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
           >

@@ -10,6 +10,9 @@ import {
   type FinishDayEncounter,
   type FinishDayNote,
   type FinishDayRecording,
+  STAGE_LABELS,
+  STAGE_ACTIONS,
+  STAGE_HINTS,
 } from './finishDay';
 import { RECOVERY_WINDOW_HOURS } from './recordingRecovery';
 
@@ -388,5 +391,23 @@ describe('ordering and counting', () => {
       notes: [note({ updated_at: at('2026-09-15T16:45:00Z') })],
     });
     expect(rows[0]!.lastActivityAt.toISOString()).toBe('2026-09-15T16:45:00.000Z');
+  });
+});
+
+describe('stage copy and the interface catalog', () => {
+  it('has every label, action and hint in the catalog, in six languages', async () => {
+    // The day close-out renders these through ui() from a map, which the
+    // catalog-coverage test cannot see through; they are checked here by name.
+    const { UI_MESSAGES } = await import('./uiMessages');
+    const { SOURCE_LABELS } = await import('@/hooks/useFinishDay');
+    for (const source of [
+      ...Object.values(STAGE_LABELS),
+      ...Object.values(STAGE_ACTIONS),
+      ...Object.values(STAGE_HINTS),
+      ...Object.values(SOURCE_LABELS),
+    ]) {
+      expect(Object.prototype.hasOwnProperty.call(UI_MESSAGES, source), source).toBe(true);
+      expect(UI_MESSAGES[source as keyof typeof UI_MESSAGES]).toHaveLength(6);
+    }
   });
 });

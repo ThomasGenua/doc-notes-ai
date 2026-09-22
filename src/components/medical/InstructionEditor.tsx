@@ -40,7 +40,8 @@ export function InstructionEditor({ row, onSaved, onCancel }: { row: Instruction
     <Textarea id={'edit-reason-' + row.id} value={reason} maxLength={500} disabled={saving} onChange={event => setReason(event.target.value)} />
     <p className="text-xs">{ui('Leave the translation empty to request a fresh translation later. Nothing is sent to AI when saving an edit.')}</p>
     {translation.trim() && <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={aligned} disabled={saving} onChange={event => setAligned(event.target.checked)} />{ui('The edited translation reflects the edited original. I will review this new version before release.')}</label>}
-    {error && <p role="alert">{ui(error)}</p>}
+    {/* The API's own words, shown as they are. Only catalog copy goes through ui(). */}
+    {error && <p role="alert">{error}</p>}
     <div className="flex flex-wrap gap-2"><Button disabled={saving || !changed || !source.trim() || !reason.trim() || (!!translation.trim() && !aligned)} onClick={() => void save()}>{ui(saving ? 'Saving…' : 'Save revised handout')}</Button>
       <Button variant="outline" disabled={saving} onClick={onCancel}>{ui('Cancel edit')}</Button></div>
   </div>;

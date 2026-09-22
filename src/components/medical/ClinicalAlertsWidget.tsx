@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useClinicalAlerts, ClinicalAlert } from "@/hooks/useClinicalAlerts";
 import { format } from "date-fns";
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface ClinicalAlertsWidgetProps {
   patientId?: string;
@@ -21,6 +22,7 @@ interface ClinicalAlertsWidgetProps {
 }
 
 export function ClinicalAlertsWidget({ patientId, compact = false }: ClinicalAlertsWidgetProps) {
+  const ui = useUiTranslation();
   const { alerts, loading, generateAlerts, dismissAlert, criticalCount, warningCount } = useClinicalAlerts(patientId);
 
   useEffect(() => {
@@ -69,7 +71,7 @@ export function ClinicalAlertsWidget({ patientId, compact = false }: ClinicalAle
       <Card>
         <CardContent className="p-6">
           <div className="animate-pulse text-muted-foreground text-center">
-            Loading alerts...
+            {ui("Loading alerts...")}
           </div>
         </CardContent>
       </Card>
@@ -88,14 +90,14 @@ export function ClinicalAlertsWidget({ patientId, compact = false }: ClinicalAle
         <CardTitle className="text-lg flex items-center justify-between">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-5 h-5 text-warning" />
-            Clinical Alerts
+            {ui("Clinical Alerts")}
           </div>
           <div className="flex gap-2">
             {criticalCount > 0 && (
-              <Badge variant="destructive">{criticalCount} Critical</Badge>
+              <Badge variant="destructive">{criticalCount} {ui("Critical")}</Badge>
             )}
             {warningCount > 0 && (
-              <Badge className="bg-warning text-primary-foreground">{warningCount} Warning</Badge>
+              <Badge className="bg-warning text-primary-foreground">{warningCount} {ui("Warning")}</Badge>
             )}
           </div>
         </CardTitle>
@@ -121,7 +123,7 @@ export function ClinicalAlertsWidget({ patientId, compact = false }: ClinicalAle
                   <p className="text-sm opacity-80">{alert.description}</p>
                 )}
                 {alert.patientName && !patientId && (
-                  <p className="text-xs mt-1 opacity-70">Patient: {alert.patientName}</p>
+                  <p className="text-xs mt-1 opacity-70">{ui("Patient:")} {alert.patientName}</p>
                 )}
               </div>
               <Button
@@ -137,7 +139,7 @@ export function ClinicalAlertsWidget({ patientId, compact = false }: ClinicalAle
         })}
         {compact && alerts.length > 3 && (
           <p className="text-sm text-muted-foreground text-center pt-2">
-            +{alerts.length - 3} more alerts
+            +{alerts.length - 3} {ui("more alerts")}
           </p>
         )}
       </CardContent>

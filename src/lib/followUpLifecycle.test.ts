@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   availableActions,
   CANCELLATION_REASONS,
+  catalogSources,
   closureSummary,
   COMPLETION_OUTCOMES,
   isOpenStatus,
@@ -9,8 +10,10 @@ import {
   needsReload,
   outcomeChoices,
   rescheduleIssue,
+  statusLabel,
   submitIssue,
 } from './followUpLifecycle';
+import { UI_MESSAGES } from './uiMessages';
 
 /**
  * The decisions behind the four buttons, checked without a DOM.
@@ -53,16 +56,40 @@ describe('the closure vocabulary', () => {
   });
 
   it('does not let a withdrawal be mistaken for a completion', () => {
-    expect(closureSummary('completed', 'actioned-elsewhere')).toMatch(/^Closed —/);
-    expect(closureSummary('cancelled', 'patient-declined')).toMatch(/^Withdrawn —/);
+    expect(closureSummary('completed', 'actioned-elsewhere')).toEqual({
+      template: 'Closed — {reason}',
+      reason: 'The work was carried out elsewhere',
+    });
+    expect(closureSummary('cancelled', 'patient-declined')).toEqual({
+      template: 'Withdrawn — {reason}',
+      reason: 'The patient declined',
+    });
   });
 
   it('says so when a closed reminder has no recorded reason', () => {
     // Rows from before this existed, and rows closed on the task screen, which
     // writes the status directly. A bare "Closed" would read as a decision
     // somebody recorded here.
-    expect(closureSummary('completed', null)).toMatch(/no reason recorded/);
-    expect(closureSummary('cancelled', null)).toMatch(/no reason recorded/);
+    expect(closureSummary('completed', null)).toEqual({ template: 'Closed — no reason recorded', reason: null });
+    expect(closureSummary('cancelled', null)).toEqual({ template: 'Withdrawn — no reason recorded', reason: null });
+  });
+
+  it('names a stored status through a table, never by handing the value to the translator', () => {
+    // The catalog is for interface copy. A column value goes through an
+    // explicit map so an unanticipated value is shown as itself, and so no
+    // path exists by which stored text reaches the translator.
+    expect(statusLabel('pending')).toBe('Pending');
+    expect(statusLabel('cancelled')).toBe('Withdrawn');
+    expect(statusLabel('deferred')).toBe('deferred');
+  });
+
+  it('has every string it hands to the translator in the catalog, in six languages', () => {
+    // The coverage test cannot see through a dynamic ui() argument, so the
+    // strings that reach it through these maps are checked here by name.
+    for (const source of catalogSources()) {
+      expect(Object.prototype.hasOwnProperty.call(UI_MESSAGES, source), source).toBe(true);
+      expect(UI_MESSAGES[source as keyof typeof UI_MESSAGES]).toHaveLength(6);
+    }
   });
 
   it('says nothing about a reminder that is still open', () => {

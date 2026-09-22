@@ -14,6 +14,7 @@ import { validatePassword } from "@/lib/passwordPolicy";
 import { PasswordStrengthIndicator } from "@/components/auth/PasswordStrengthIndicator";
 import { fetchOwnListing, saveOwnListing, type DirectoryListing } from "@/lib/findCare";
 import { PROVINCIAL_REGISTRIES } from "@/lib/provincialRegistries";
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 const SPECIALTIES = [
   "Family Medicine",
@@ -34,6 +35,7 @@ const SPECIALTIES = [
 ];
 
 export function ProfileSettingsView() {
+  const ui = useUiTranslation();
   const { user } = useAuth();
   const [isLoading, setIsLoading] = useState(false);
   const [isEmailLoading, setIsEmailLoading] = useState(false);
@@ -83,7 +85,7 @@ export function ProfileSettingsView() {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) {
-        toast.error("Please sign in again to save your directory listing");
+        toast.error(ui("Please sign in again to save your directory listing"));
         return;
       }
       const saved = await saveOwnListing(session.access_token, listing);
@@ -136,16 +138,16 @@ export function ProfileSettingsView() {
       .eq('user_id', user.id);
 
     if (error) {
-      toast.error("Failed to update profile");
+      toast.error(ui("Failed to update profile"));
     } else {
-      toast.success("Profile updated successfully");
+      toast.success(ui("Profile updated successfully"));
     }
     setIsLoading(false);
   };
 
   const handleChangePassword = async () => {
     if (passwords.new !== passwords.confirm) {
-      toast.error("New passwords do not match");
+      toast.error(ui("New passwords do not match"));
       return;
     }
     const passwordError = validatePassword(passwords.new);
@@ -162,7 +164,7 @@ export function ProfileSettingsView() {
     if (error) {
       toast.error(error.message);
     } else {
-      toast.success("Password updated successfully");
+      toast.success(ui("Password updated successfully"));
       setPasswords({ current: "", new: "", confirm: "" });
     }
     setIsLoading(false);
@@ -170,12 +172,12 @@ export function ProfileSettingsView() {
 
   const handleChangeEmail = async () => {
     if (!newEmail.trim()) {
-      toast.error("Please enter a new email address");
+      toast.error(ui("Please enter a new email address"));
       return;
     }
 
     if (newEmail === user?.email) {
-      toast.error("New email must be different from current email");
+      toast.error(ui("New email must be different from current email"));
       return;
     }
 
@@ -194,7 +196,7 @@ export function ProfileSettingsView() {
       if (error) {
         toast.error(error.message);
       } else {
-        toast.success("Verification email sent to your new address. Please check your inbox.");
+        toast.success(ui("Verification email sent to your new address. Please check your inbox."));
         setNewEmail("");
         setShowEmailChange(false);
       }
@@ -207,12 +209,12 @@ export function ProfileSettingsView() {
     <div className="flex-1 flex flex-col p-4 md:p-6 overflow-y-auto">
       {/* Header */}
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-foreground">Profile Settings</h1>
+        <h1 className="text-2xl font-bold text-foreground">{ui("Profile Settings")}</h1>
         <div className="flex flex-wrap gap-3 my-3">
-          <Button variant="outline" asChild><a href="/setup">Revisit scribe setup</a></Button>
-          <Button variant="outline" asChild><a href="/practice">Practice an encounter</a></Button>
+          <Button variant="outline" asChild><a href="/setup">{ui("Revisit scribe setup")}</a></Button>
+          <Button variant="outline" asChild><a href="/practice">{ui("Practice an encounter")}</a></Button>
         </div>
-        <p className="text-muted-foreground">Manage your account and preferences</p>
+        <p className="text-muted-foreground">{ui("Manage your account and preferences")}</p>
       </div>
 
       <div className="max-w-2xl space-y-6">
@@ -221,26 +223,26 @@ export function ProfileSettingsView() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <User className="w-5 h-5 text-primary" />
-              Profile Information
+              {ui("Profile Information")}
             </CardTitle>
-            <CardDescription>Update your personal and professional details</CardDescription>
+            <CardDescription>{ui("Update your personal and professional details")}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2">
-              <Label>Email</Label>
+              <Label>{ui("Email")}</Label>
               {!showEmailChange ? (
                 <div className="flex gap-2">
                   <Input value={user?.email || ""} disabled className="bg-muted flex-1" />
                   <Button variant="outline" onClick={() => setShowEmailChange(true)}>
                     <Mail className="w-4 h-4 mr-2" />
-                    Change
+                    {ui("Change")}
                   </Button>
                 </div>
               ) : (
                 <div className="space-y-2">
                   <Input
                     type="email"
-                    placeholder="Enter new email address"
+                    placeholder={ui("Enter new email address")}
                     value={newEmail}
                     onChange={(e) => setNewEmail(e.target.value)}
                   />
@@ -264,35 +266,33 @@ export function ProfileSettingsView() {
                         setNewEmail("");
                       }}
                     >
-                      Cancel
+                      {ui("Cancel")}
                     </Button>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Changing the address on file is not supported by the API
-                    server yet, so this reports that rather than silently
-                    keeping your old address. Ask an administrator to change it.
+                    {ui("Changing the address on file is not supported by the API server yet, so this reports that rather than silently keeping your old address. Ask an administrator to change it.")}
                   </p>
                 </div>
               )}
             </div>
 
             <div className="space-y-2">
-              <Label>Full Name</Label>
+              <Label>{ui("Full Name")}</Label>
               <Input
-                placeholder="Dr. John Smith"
+                placeholder={ui("Dr. John Smith")}
                 value={profile.fullName}
                 onChange={(e) => setProfile(prev => ({ ...prev, fullName: e.target.value }))}
               />
             </div>
 
             <div className="space-y-2">
-              <Label>Specialty</Label>
+              <Label>{ui("Specialty")}</Label>
               <Select 
                 value={profile.specialty} 
                 onValueChange={(value) => setProfile(prev => ({ ...prev, specialty: value }))}
               >
                 <SelectTrigger>
-                  <SelectValue placeholder="Select your specialty" />
+                  <SelectValue placeholder={ui("Select your specialty")} />
                 </SelectTrigger>
                 <SelectContent>
                   {SPECIALTIES.map((specialty) => (
@@ -305,9 +305,9 @@ export function ProfileSettingsView() {
             </div>
 
             <div className="space-y-2">
-              <Label>License Number</Label>
+              <Label>{ui("License Number")}</Label>
               <Input
-                placeholder="MD-12345"
+                placeholder={ui("MD-12345")}
                 value={profile.licenseNumber}
                 onChange={(e) => setProfile(prev => ({ ...prev, licenseNumber: e.target.value }))}
               />
@@ -315,7 +315,7 @@ export function ProfileSettingsView() {
 
             <Button variant="medical" onClick={handleSaveProfile} disabled={isLoading}>
               <Save className="w-4 h-4 mr-2" />
-              Save Profile
+              {ui("Save Profile")}
             </Button>
           </CardContent>
         </Card>
@@ -325,16 +325,16 @@ export function ProfileSettingsView() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Key className="w-5 h-5 text-primary" />
-              Change Password
+              {ui("Change Password")}
             </CardTitle>
-            <CardDescription>Update your account password</CardDescription>
+            <CardDescription>{ui("Update your account password")}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2">
-              <Label>New Password</Label>
+              <Label>{ui("New Password")}</Label>
               <Input
                 type="password"
-                placeholder="Enter new password"
+                placeholder={ui("Enter new password")}
                 value={passwords.new}
                 onChange={(e) => setPasswords(prev => ({ ...prev, new: e.target.value }))}
               />
@@ -342,10 +342,10 @@ export function ProfileSettingsView() {
             </div>
 
             <div className="space-y-2">
-              <Label>Confirm New Password</Label>
+              <Label>{ui("Confirm New Password")}</Label>
               <Input
                 type="password"
-                placeholder="Confirm new password"
+                placeholder={ui("Confirm new password")}
                 value={passwords.confirm}
                 onChange={(e) => setPasswords(prev => ({ ...prev, confirm: e.target.value }))}
               />
@@ -353,7 +353,7 @@ export function ProfileSettingsView() {
 
             <Button variant="outline" onClick={handleChangePassword} disabled={isLoading || !passwords.new}>
               <Shield className="w-4 h-4 mr-2" />
-              Update Password
+              {ui("Update Password")}
             </Button>
           </CardContent>
         </Card>
@@ -363,11 +363,10 @@ export function ProfileSettingsView() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Globe className="w-5 h-5 text-primary" />
-              Public Doctor Directory
+              {ui("Public Doctor Directory")}
             </CardTitle>
             <CardDescription>
-              Let people using the free symptom-checker and doctor-search tool find you.
-              Nothing here is visible to anyone until you turn this on.
+              {ui("Let people using the free symptom-checker and doctor-search tool find you. Nothing here is visible to anyone until you turn this on.")}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -378,46 +377,46 @@ export function ProfileSettingsView() {
                   setListing((prev) => ({ ...prev, listed_publicly: checked === true }))
                 }
               />
-              List me publicly
+              {ui("List me publicly")}
             </label>
 
             {listing.listed_publicly && (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label>Display Name</Label>
+                    <Label>{ui("Display Name")}</Label>
                     <Input
-                      placeholder="Dr. Jane Smith"
+                      placeholder={ui("Dr. Jane Smith")}
                       value={listing.display_name}
                       onChange={(e) => setListing((prev) => ({ ...prev, display_name: e.target.value }))}
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label>Specialty</Label>
+                    <Label>{ui("Specialty")}</Label>
                     <Select
                       value={listing.specialty}
                       onValueChange={(value) => setListing((prev) => ({ ...prev, specialty: value }))}
                     >
-                      <SelectTrigger><SelectValue placeholder="Select specialty" /></SelectTrigger>
+                      <SelectTrigger><SelectValue placeholder={ui("Select specialty")} /></SelectTrigger>
                       <SelectContent>
                         {SPECIALTIES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
                       </SelectContent>
                     </Select>
                   </div>
                   <div className="space-y-2">
-                    <Label>City</Label>
+                    <Label>{ui("City")}</Label>
                     <Input
                       value={listing.city}
                       onChange={(e) => setListing((prev) => ({ ...prev, city: e.target.value }))}
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label>Province / Territory</Label>
+                    <Label>{ui("Province / Territory")}</Label>
                     <Select
                       value={listing.region}
                       onValueChange={(value) => setListing((prev) => ({ ...prev, region: value }))}
                     >
-                      <SelectTrigger><SelectValue placeholder="Select province" /></SelectTrigger>
+                      <SelectTrigger><SelectValue placeholder={ui("Select province")} /></SelectTrigger>
                       <SelectContent>
                         {PROVINCIAL_REGISTRIES.map((r) => (
                           <SelectItem key={r.code} value={r.code}>{r.nameEn}</SelectItem>
@@ -434,23 +433,23 @@ export function ProfileSettingsView() {
                       setListing((prev) => ({ ...prev, accepting_new_patients: checked === true }))
                     }
                   />
-                  Accepting new patients
+                  {ui("Accepting new patients")}
                 </label>
 
                 <div className="space-y-2">
-                  <Label>Public Contact (booking link, phone, or website)</Label>
+                  <Label>{ui("Public Contact (booking link, phone, or website)")}</Label>
                   <Input
                     placeholder="https://..."
                     value={listing.contact_url}
                     onChange={(e) => setListing((prev) => ({ ...prev, contact_url: e.target.value }))}
                   />
                   <p className="text-xs text-muted-foreground">
-                    Shown to the public instead of your account email, which is never published.
+                    {ui("Shown to the public instead of your account email, which is never published.")}
                   </p>
                 </div>
 
                 <div className="space-y-2">
-                  <Label>Short Bio (optional)</Label>
+                  <Label>{ui("Short Bio (optional)")}</Label>
                   <Textarea
                     maxLength={1000}
                     value={listing.bio}
@@ -470,19 +469,19 @@ export function ProfileSettingsView() {
         {/* Account Info */}
         <Card>
           <CardHeader>
-            <CardTitle>Account Information</CardTitle>
+            <CardTitle>{ui("Account Information")}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Account ID</span>
+              <span className="text-muted-foreground">{ui("Account ID")}</span>
               <span className="font-mono text-xs">{user?.id?.slice(0, 8)}...</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Created</span>
+              <span className="text-muted-foreground">{ui("Created")}</span>
               <span>{user?.created_at ? new Date(user.created_at).toLocaleDateString() : '—'}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Last Sign In</span>
+              <span className="text-muted-foreground">{ui("Last Sign In")}</span>
               <span>{user?.last_sign_in_at ? new Date(user.last_sign_in_at).toLocaleDateString() : '—'}</span>
             </div>
           </CardContent>

@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { ClinicalCommitmentsPanel } from './ClinicalCommitmentsPanel';
 import { clinicToday, formatClinicTime } from "@/lib/clinicTime";
 import { useFinishDay, sourceLabel, type FinishDaySourceState } from "@/hooks/useFinishDay";
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import {
   applyFinishDayFilters, DEFAULT_FINISH_DAY_FILTERS, ENCOUNTER_STAGES,
   STAGE_ACTIONS, STAGE_HINTS, STAGE_LABELS,
@@ -75,6 +76,7 @@ export function DayCloseoutView({
   filters: controlledFilters,
   onFiltersChange,
 }: DayCloseoutViewProps) {
+  const ui = useUiTranslation();
   const day = useMemo(() => clinicToday(), []);
   const [ownFilters, setOwnFilters] = useState<FinishDayFilters>(DEFAULT_FINISH_DAY_FILTERS);
   const filters = controlledFilters ?? ownFilters;
@@ -109,27 +111,27 @@ export function DayCloseoutView({
     <div className="flex flex-col h-full overflow-y-auto">
       <div className="p-4 md:p-6 border-b border-border flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-foreground">Finish my day</h1>
+          <h1 className="text-2xl font-semibold text-foreground">{ui("Finish my day")}</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Encounters that are not finished, as of {formatClinicTime(day, "EEEE, MMMM d")}.
+            {ui("Encounters that are not finished, as of")} {formatClinicTime(day, "EEEE, MMMM d")}.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={reload} disabled={loading}>
           <RefreshCw className="w-4 h-4 mr-2" />
-          Refresh
+          {ui("Refresh")}
         </Button>
       </div>
 
       <div className="p-4 md:p-6 space-y-4">
         <ScopeNote sources={sources} loading={loading} />
 
-        {loading && <p className="text-sm text-muted-foreground">Checking the day…</p>}
+        {loading && <p className="text-sm text-muted-foreground">{ui("Checking the day\u2026")}</p>}
 
         {!loading && failures.length > 0 && (
           <Card className="border-destructive/40">
             <CardHeader className="flex flex-row items-center gap-2 space-y-0">
               <AlertTriangle className="w-5 h-5 text-destructive" />
-              <CardTitle className="text-base">The day could not be checked</CardTitle>
+              <CardTitle className="text-base">{ui("The day could not be checked")}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
               <ul className="text-sm text-muted-foreground list-disc pl-5">
@@ -138,10 +140,10 @@ export function DayCloseoutView({
                 ))}
               </ul>
               <p className="text-sm text-muted-foreground">
-                Nothing here has been ruled out. Do not treat this as a clear day.
+                {ui("Nothing here has been ruled out. Do not treat this as a clear day.")}
               </p>
               <Button variant="outline" size="sm" onClick={reload}>
-                Try again
+                {ui("Try again")}
               </Button>
             </CardContent>
           </Card>
@@ -174,8 +176,7 @@ export function DayCloseoutView({
                         "Other encounters are still outstanding under a different filter."
                       ) : complete ? (
                         <>
-                          Every visit has a note, every note is signed, every signed note is
-                          confirmed in the EMR, and no recording or autosaved edit is waiting.
+                          {ui("Every visit has a note, every note is signed, every signed note is confirmed in the EMR, and no recording or autosaved edit is waiting.")}
                         </>
                       ) : (
                         "Some lists were cut short by a page limit, so there may be older items behind them."
@@ -183,9 +184,7 @@ export function DayCloseoutView({
                     </p>
                     {encounters.length === 0 && (
                       <p className="text-xs text-muted-foreground">
-                        This covers documentation and EMR handoffs checked by this screen. It is
-                        not a check of everything you owe today — referrals, results and messages
-                        are elsewhere.
+                        {ui("This covers documentation and EMR handoffs checked by this screen. It is not a check of everything you owe today \u2014 referrals, results and messages are elsewhere.")}
                       </p>
                     )}
                   </div>
@@ -195,7 +194,7 @@ export function DayCloseoutView({
 
             {today.length > 0 && (
               <EncounterGroup
-                title="Today"
+                title={ui("Today")}
                 encounters={today}
                 onOpen={open}
               />
@@ -203,7 +202,7 @@ export function DayCloseoutView({
 
             {carried.length > 0 && (
               <EncounterGroup
-                title="Carried over from earlier days"
+                title={ui("Carried over from earlier days")}
                 encounters={carried}
                 onOpen={open}
               />
@@ -215,11 +214,12 @@ export function DayCloseoutView({
                   <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-warning" />
                   <div className="space-y-2">
                     <p className="text-sm">
-                      This list is cut short. {truncated.map((s) => sourceLabel(s.name)).join(", ")}{" "}
-                      reached the page limit, so older items may not be shown.
+                      {ui("This list is cut short. {sources} reached the page limit, so older items may not be shown.", {
+                        sources: truncated.map((s) => ui(sourceLabel(s.name))).join(", "),
+                      })}
                     </p>
                     <Button variant="outline" size="sm" onClick={loadMore}>
-                      Load more
+                      {ui("Load more")}
                     </Button>
                   </div>
                 </CardContent>
@@ -229,7 +229,7 @@ export function DayCloseoutView({
         )}
 
         {!loading && failures.length === 0 && !allSourcesRead && !encounters && (
-          <p className="text-sm text-muted-foreground">Sign in to check the day.</p>
+          <p className="text-sm text-muted-foreground">{ui("Sign in to check the day.")}</p>
         )}
         <ClinicalCommitmentsPanel onOpenNote={onOpenNote} onOpenPatient={onOpenPatient} />
       </div>
@@ -238,11 +238,12 @@ export function DayCloseoutView({
 }
 
 function ScopeNote({ sources, loading }: { sources: FinishDaySourceState[]; loading: boolean }) {
+  const ui = useUiTranslation();
   if (loading || sources.length === 0) return null;
-  const read = sources.filter((s) => !s.error).map((s) => sourceLabel(s.name));
+  const read = sources.filter((s) => !s.error).map((s) => ui(sourceLabel(s.name)));
   return (
     <p className="text-xs text-muted-foreground">
-      Checked {read.join(", ")}. Times are in the clinic's timezone.
+      {ui("Checked {sources}. Times are in the clinic’s timezone.", { sources: read.join(", ") })}
     </p>
   );
 }
@@ -256,6 +257,7 @@ function Filters({
   onChange: (next: FinishDayFilters) => void;
   encounters: FinishDayEncounter[];
 }) {
+  const ui = useUiTranslation();
   const stagesPresent = ENCOUNTER_STAGES.filter((s) => encounters.some((e) => e.stage === s));
   const whenOptions: Array<{ value: FinishDayFilters["when"]; label: string }> = [
     { value: "all", label: "Everything" },
@@ -265,7 +267,7 @@ function Filters({
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap gap-1" role="group" aria-label="Filter by when">
+      <div className="flex flex-wrap gap-1" role="group" aria-label={ui("Filter by when")}>
         {whenOptions.map((option) => (
           <Button
             key={option.value}
@@ -274,18 +276,18 @@ function Filters({
             aria-pressed={filters.when === option.value}
             onClick={() => onChange({ ...filters, when: option.value })}
           >
-            {option.label}
+            {ui(option.label)}
           </Button>
         ))}
       </div>
-      <div className="flex flex-wrap gap-1" role="group" aria-label="Filter by what is unfinished">
+      <div className="flex flex-wrap gap-1" role="group" aria-label={ui("Filter by what is unfinished")}>
         <Button
           size="sm"
           variant={filters.stage === "all" ? "medical" : "outline"}
           aria-pressed={filters.stage === "all"}
           onClick={() => onChange({ ...filters, stage: "all" })}
         >
-          All stages
+          {ui("All stages")}
         </Button>
         {stagesPresent.map((stage) => (
           <Button
@@ -295,7 +297,7 @@ function Filters({
             aria-pressed={filters.stage === stage}
             onClick={() => onChange({ ...filters, stage })}
           >
-            {STAGE_LABELS[stage]} ({encounters.filter((e) => e.stage === stage).length})
+            {ui(STAGE_LABELS[stage])} ({encounters.filter((e) => e.stage === stage).length})
           </Button>
         ))}
       </div>
@@ -383,8 +385,9 @@ interface EncounterRowProps {
 }
 
 function EncounterRow({ encounter, tabIndex, onFocus, onOpen, rowRef }: EncounterRowProps) {
+  const ui = useUiTranslation();
   const Icon = STAGE_ICONS[encounter.stage];
-  const action = STAGE_ACTIONS[encounter.stage];
+  const action = ui(STAGE_ACTIONS[encounter.stage]);
 
   return (
     <button
@@ -395,7 +398,7 @@ function EncounterRow({ encounter, tabIndex, onFocus, onOpen, rowRef }: Encounte
       onClick={onOpen}
       // Named for a screen reader as the whole sentence a sighted clinician
       // reads off the row: who, when, what is left, and what happens on click.
-      aria-label={`${encounter.patientName}, ${formatClinicTime(encounter.at, "MMM d, h:mm a")}. ${STAGE_LABELS[encounter.stage]}. ${action}.`}
+      aria-label={`${encounter.patientName}, ${formatClinicTime(encounter.at, "MMM d, h:mm a")}. ${ui(STAGE_LABELS[encounter.stage])}. ${action}.`}
       className="w-full flex items-start justify-between gap-3 px-6 py-3 text-left hover:bg-muted/50 focus:bg-muted/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <span className="min-w-0 space-y-1">
@@ -405,10 +408,10 @@ function EncounterRow({ encounter, tabIndex, onFocus, onOpen, rowRef }: Encounte
             {encounter.patientName}
           </span>
           {encounter.walkIn && (
-            <Badge variant="outline" className="text-xs font-normal">No appointment</Badge>
+            <Badge variant="outline" className="text-xs font-normal">{ui("No appointment")}</Badge>
           )}
           {encounter.hadRejectedNote && (
-            <Badge variant="outline" className="text-xs font-normal">Previous note rejected</Badge>
+            <Badge variant="outline" className="text-xs font-normal">{ui("Previous note rejected")}</Badge>
           )}
         </span>
 
@@ -418,13 +421,13 @@ function EncounterRow({ encounter, tabIndex, onFocus, onOpen, rowRef }: Encounte
           {formatClinicTime(encounter.lastActivityAt, "MMM d, h:mm a")}
         </span>
 
-        <span className="block text-xs">{STAGE_HINTS[encounter.stage]}</span>
+        <span className="block text-xs">{ui(STAGE_HINTS[encounter.stage])}</span>
 
         {encounter.outstanding.length > 1 && (
           <span className="flex flex-wrap gap-1 pt-0.5">
             {encounter.outstanding.slice(1).map((stage) => (
               <Badge key={stage} variant="secondary" className="text-xs font-normal">
-                also: {STAGE_LABELS[stage]}
+                {ui("also:")} {ui(STAGE_LABELS[stage])}
               </Badge>
             ))}
           </span>
@@ -433,7 +436,7 @@ function EncounterRow({ encounter, tabIndex, onFocus, onOpen, rowRef }: Encounte
         {encounter.recoveryExpiresAt && (
           <span className="flex items-center gap-1 text-xs text-warning-foreground">
             <Clock className="w-3 h-3" />
-            Recoverable until {formatClinicTime(encounter.recoveryExpiresAt, "MMM d, h:mm a")}
+            {ui("Recoverable until")} {formatClinicTime(encounter.recoveryExpiresAt, "MMM d, h:mm a")}
             {encounter.recordedSeconds !== null && ` · ${Math.round(encounter.recordedSeconds / 60)} min captured`}
           </span>
         )}

@@ -10,6 +10,7 @@ import { format } from "date-fns";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from "recharts";
 import { exportVitalsToCSV } from "@/utils/exportUtils";
 import { toast } from "sonner";
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface VitalsViewProps {
   onNewVitals: () => void;
@@ -17,6 +18,7 @@ interface VitalsViewProps {
 }
 
 export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
+  const ui = useUiTranslation();
   const { user } = useAuth();
   const [vitals, setVitals] = useState<Vitals[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
@@ -99,24 +101,24 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Vital Signs</h1>
-          <p className="text-muted-foreground">Track and monitor patient vitals over time</p>
+          <h1 className="text-2xl font-bold text-foreground">{ui("Vital Signs")}</h1>
+          <p className="text-muted-foreground">{ui("Track and monitor patient vitals over time")}</p>
         </div>
         <div className="flex gap-2 flex-wrap">
           <Button variant="outline" className="min-h-11" onClick={() => {
             if (vitals.length === 0) {
-              toast.error('No vitals to export');
+              toast.error(ui("No vitals to export"));
               return;
             }
             exportVitalsToCSV(vitals);
-            toast.success('Vitals exported to CSV');
+            toast.success(ui("Vitals exported to CSV"));
           }}>
             <Download className="w-4 h-4 mr-2" />
-            Export
+            {ui("Export")}
           </Button>
           <Button variant="medical" className="min-h-11" onClick={onNewVitals}>
             <Plus className="w-4 h-4 mr-2" />
-            Record Vitals
+            {ui("Record Vitals")}
           </Button>
         </div>
       </div>
@@ -127,7 +129,7 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
           <div className="relative mb-4">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
-              placeholder="Search by patient name..."
+              placeholder={ui("Search by patient name...")}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="pl-10"
@@ -171,7 +173,7 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
                             }}
                           >
                             <Pencil className="w-3 h-3 mr-1" />
-                            Correct
+                            {ui("Correct")}
                           </Button>
                         )}
                       </div>
@@ -186,7 +188,7 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
                       {vital.heartRate && (
                         <div className="flex items-center gap-2">
                           <Heart className="w-4 h-4 text-info" />
-                          <span>{vital.heartRate} bpm</span>
+                          <span>{vital.heartRate} {ui("bpm")}</span>
                         </div>
                       )}
                       {vital.temperature && (
@@ -198,7 +200,7 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
                       {vital.weight && (
                         <div className="flex items-center gap-2">
                           <Weight className="w-4 h-4 text-info" />
-                          <span>{vital.weight} kg</span>
+                          <span>{vital.weight} {ui("kg")}</span>
                         </div>
                       )}
                       {vital.oxygenSaturation && (
@@ -210,7 +212,7 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
                       {vital.respiratoryRate && (
                         <div className="flex items-center gap-2">
                           <Wind className="w-4 h-4 text-success" />
-                          <span>{vital.respiratoryRate}/min</span>
+                          <span>{vital.respiratoryRate}{ui("/min")}</span>
                         </div>
                       )}
                     </div>
@@ -221,13 +223,13 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
             {loadError ? (
               <div className="text-center py-12 text-destructive">
                 <Activity className="w-12 h-12 mx-auto mb-4 opacity-50" />
-                <p>Couldn't load vitals</p>
+                <p>{ui("Couldn't load vitals")}</p>
                 <p className="text-sm text-muted-foreground mt-1">{loadError}</p>
               </div>
             ) : filteredVitals.length === 0 && (
               <div className="text-center py-12 text-muted-foreground">
                 <Activity className="w-12 h-12 mx-auto mb-4 opacity-50" />
-                <p>No vitals recorded yet</p>
+                <p>{ui("No vitals recorded yet")}</p>
               </div>
             )}
           </div>
@@ -239,7 +241,7 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
             <>
               <Card className="mb-4">
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-lg">{selectedPatient} - Trends</CardTitle>
+                  <CardTitle className="text-lg">{ui("{patient} — Trends", { patient: selectedPatient })}</CardTitle>
                 </CardHeader>
                 <CardContent>
                   {chartData.length > 1 ? (
@@ -265,7 +267,7 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
                     </div>
                   ) : (
                     <p className="text-sm text-muted-foreground text-center py-8">
-                      Need more data points to show trends
+                      {ui("Need more data points to show trends")}
                     </p>
                   )}
                 </CardContent>
@@ -273,7 +275,7 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
 
               <Card className="flex-1">
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-lg">Weight Trend</CardTitle>
+                  <CardTitle className="text-lg">{ui("Weight Trend")}</CardTitle>
                 </CardHeader>
                 <CardContent>
                   {chartData.some(d => d.weight) && chartData.length > 1 ? (
@@ -296,7 +298,7 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
                     </div>
                   ) : (
                     <p className="text-sm text-muted-foreground text-center py-8">
-                      No weight data available
+                      {ui("No weight data available")}
                     </p>
                   )}
                 </CardContent>
@@ -306,8 +308,8 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
             <Card className="flex-1 flex items-center justify-center">
               <div className="text-center text-muted-foreground">
                 <Activity className="w-16 h-16 mx-auto mb-4 opacity-30" />
-                <p className="text-lg font-medium">Select a patient</p>
-                <p className="text-sm">Click on a vital record to view trends</p>
+                <p className="text-lg font-medium">{ui("Select a patient")}</p>
+                <p className="text-sm">{ui("Click on a vital record to view trends")}</p>
               </div>
             </Card>
           )}

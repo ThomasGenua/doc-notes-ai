@@ -9,11 +9,17 @@ import { api } from "@/lib/api/client";
 import { formatDocumentCalendarDate } from "@/lib/clinicTime";
 import { clinicTodayDate, isOverdueDate, isTodayDate, type CalendarDate } from "@/lib/followUpDates";
 import {
+  ACTION_LABELS,
+  ACTION_PREAMBLE,
   availableActions,
+  closureChoice,
   closureSummary,
+  CONFIRMATION,
+  HISTORY_LABELS,
   lifecycleErrorMessage,
   needsReload,
   outcomeChoices,
+  statusLabel,
   submitIssue,
   type FollowUpAction,
 } from "@/lib/followUpLifecycle";
@@ -200,7 +206,7 @@ export function NoteFollowUpTasks({ noteId, epoch }: NoteFollowUpTasksProps) {
       delete next[task.id];
       return next;
     });
-    toast.success(CONFIRMATION[draft.action]);
+    toast.success(ui(CONFIRMATION[draft.action]));
     void load();
   };
 
@@ -274,7 +280,7 @@ export function NoteFollowUpTasks({ noteId, epoch }: NoteFollowUpTasksProps) {
           return (
             <li key={task.id} className="text-sm space-y-1 border-t border-border pt-2 first:border-t-0 first:pt-0">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="outline" className="text-xs">{ui(task.status)}</Badge>
+                <Badge variant="outline" className="text-xs">{ui(statusLabel(task.status))}</Badge>
                 <span className={task.status === "completed" ? "line-through text-muted-foreground" : ""}>
                   {task.title}
                 </span>
@@ -298,7 +304,7 @@ export function NoteFollowUpTasks({ noteId, epoch }: NoteFollowUpTasksProps) {
                   bare "completed", which reads as the referral having gone. */}
               {closed && (
                 <p className="text-xs text-muted-foreground">
-                  {ui(closed)}
+                  {ui(closed.template, { reason: closed.reason ? ui(closed.reason) : "" })}
                   {task.closure_note ? ` — “${task.closure_note}”` : ""}
                 </p>
               )}
@@ -393,29 +399,6 @@ export function NoteFollowUpTasks({ noteId, epoch }: NoteFollowUpTasksProps) {
     </div>
   );
 }
-
-const ACTION_LABELS: Record<FollowUpAction, string> = {
-  complete: "Complete",
-  reopen: "Reopen",
-  reschedule: "Reschedule",
-  cancel: "Withdraw",
-};
-
-const CONFIRMATION: Record<FollowUpAction, string> = {
-  complete: "Reminder closed. Nothing was sent, ordered or booked by doing this.",
-  reopen: "Reminder is open again.",
-  reschedule: "Due date changed.",
-  cancel: "Reminder withdrawn.",
-};
-
-const ACTION_PREAMBLE: Record<FollowUpAction, string> = {
-  complete:
-    "This closes the reminder. It does not send a referral, place an order, book an appointment or contact the patient — this app cannot do any of those, and cannot check whether they happened.",
-  reopen: "This puts the reminder back on the list. The reason it was closed stays in its history.",
-  reschedule: "This moves the due date. Nothing else about the reminder changes.",
-  cancel:
-    "This withdraws the reminder without marking it done. It stays visible, and its history keeps why.",
-};
 
 function LifecycleForm({
   draft,
@@ -547,7 +530,7 @@ function TaskHistoryList({
           {ui(HISTORY_LABELS[event.action] ?? event.action)}
           {event.action === "rescheduled" &&
             ` — ${event.from_due_date ?? ui("no date")} → ${event.to_due_date ?? ui("no date")}`}
-          {event.outcome ? ` — ${ui(event.outcome)}` : ""}
+          {event.outcome ? ` — ${ui(closureChoice(event.outcome)?.label ?? event.outcome)}` : ""}
           {event.note ? ` — “${event.note}”` : ""}
         </li>
       ))}
@@ -555,9 +538,3 @@ function TaskHistoryList({
   );
 }
 
-const HISTORY_LABELS: Record<string, string> = {
-  completed: "Closed",
-  reopened: "Reopened",
-  rescheduled: "Rescheduled",
-  cancelled: "Withdrawn",
-};

@@ -108,7 +108,7 @@ export function EmrHandoffCard({
     if (error || !data) {
       toast({
         title: ui('Could not record the export attempt'),
-        description: ui(error?.message ?? 'The ledger did not accept this write.'),
+        description: error?.message ?? ui('The ledger did not accept this write.'),
         variant: 'destructive',
       });
       return;
@@ -150,7 +150,7 @@ export function EmrHandoffCard({
     if (error || !data) {
       toast({
         title: ui('Export done, but the ledger write failed'),
-        description: ui(error?.message ?? 'Record the attempt manually before confirming.'),
+        description: error?.message ?? ui('Record the attempt manually before confirming.'),
         variant: 'destructive',
       });
       return;

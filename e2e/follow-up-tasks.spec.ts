@@ -313,7 +313,7 @@ test.describe('follow-up tasks from a documented plan', () => {
     // rewritten — a note being edited says nothing about whether the referral
     // it promised should still be sent.
     await expect(revised.getByText('Refer to cardiology')).toBeVisible();
-    await expect(revised.getByText('pending').first()).toBeVisible();
+    await expect(revised.getByText('Pending').first()).toBeVisible();
 
     // Both tasks came from this note, so both are flagged.
     await expect(revised.getByText(/edited since this task was created/i)).toHaveCount(2);
@@ -389,7 +389,7 @@ test.describe('acting on a follow-up commitment', () => {
     // Still attached to the plan it came from.
     await expect(closed).toContainText(/From the plan/);
     // The other commitment is untouched: closing one is not closing the visit.
-    await expect(commitment(page, 'Review appointment')).toContainText('pending');
+    await expect(commitment(page, 'Review appointment')).toContainText('Pending');
     await expect(page.getByText(/neither does closing one/i)).toBeVisible();
   });
 
@@ -413,7 +413,7 @@ test.describe('acting on a follow-up commitment', () => {
     await row().getByRole('button', { name: 'Reopen', exact: true }).click();
     await row().getByLabel(/Note \(optional\)/).fill('Cardiology asked for a formal referral.');
     await row().getByRole('button', { name: 'Confirm' }).click();
-    await expect(row()).toContainText('pending', { timeout: 15_000 });
+    await expect(row()).toContainText('Pending', { timeout: 15_000 });
     await expect(row()).not.toContainText(/Closed —/);
 
     // Moving the date changes the date and nothing else.
@@ -421,7 +421,7 @@ test.describe('acting on a follow-up commitment', () => {
     await row().getByLabel(/New due date/).fill('2027-03-01');
     await row().getByRole('button', { name: 'Confirm' }).click();
     await expect(row()).toContainText(/March 1, 2027/, { timeout: 15_000 });
-    await expect(row()).toContainText('pending');
+    await expect(row()).toContainText('Pending');
 
     // Withdrawing is not completing, and the row says which.
     await row().getByRole('button', { name: 'Withdraw', exact: true }).click();

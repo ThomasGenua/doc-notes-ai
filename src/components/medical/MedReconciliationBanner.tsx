@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { ViewType } from '@/types/medical';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface Props {
   patientId?: string;
@@ -10,6 +11,7 @@ interface Props {
 }
 
 export function MedReconciliationBanner({ patientId, onNavigate }: Props) {
+  const ui = useUiTranslation();
   const [state, setState] = useState<'loading' | 'ok' | 'stale'>('loading');
   const [lastDate, setLastDate] = useState<string | null>(null);
 
@@ -39,7 +41,9 @@ export function MedReconciliationBanner({ patientId, onNavigate }: Props) {
     return (
       <div className="flex items-center gap-2 text-xs text-muted-foreground px-3 py-2 rounded-md bg-muted/40 border">
         <CheckCircle className="h-3.5 w-3.5 text-success" />
-        Medications reconciled {lastDate ? new Date(lastDate).toLocaleDateString() : 'recently'}
+        {ui("Medications reconciled {when}", {
+          when: lastDate ? new Date(lastDate).toLocaleDateString() : ui("recently"),
+        })}
       </div>
     );
   }
@@ -48,10 +52,10 @@ export function MedReconciliationBanner({ patientId, onNavigate }: Props) {
     <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-md border border-warning/30 bg-warning/10">
       <div className="flex items-center gap-2 text-sm">
         <AlertTriangle className="h-4 w-4 text-warning" />
-        <span>No medication reconciliation in the last 7 days for this patient.</span>
+        <span>{ui("No medication reconciliation in the last 7 days for this patient.")}</span>
       </div>
       <Button size="sm" variant="outline" onClick={() => onNavigate?.('med-reconciliation')}>
-        Reconcile now
+        {ui("Reconcile now")}
       </Button>
     </div>
   );

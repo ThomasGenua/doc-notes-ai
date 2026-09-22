@@ -15,6 +15,7 @@ import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { Patient, Vitals } from "@/types/medical";
 import { toast } from "sonner";
 import { validateVitals, type VitalValues } from "@/lib/vitalsValidation";
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface VitalsFormViewProps {
   patients: Patient[];
@@ -28,6 +29,7 @@ function localDateTimeValue(date = new Date()): string {
 }
 
 export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFormViewProps) {
+  const ui = useUiTranslation();
   const { user } = useAuth();
   const { logAction } = useAuditLog();
   const [formData, setFormData] = useState({
@@ -137,15 +139,15 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
     if (!user) return;
     setAttemptedSave(true);
     if (!formData.patientId || !formData.patientName) {
-      toast.error("Select a patient");
+      toast.error(ui("Select a patient"));
       return;
     }
     if (correcting && !formData.correctionReason.trim()) {
-      toast.error("Enter why this reading is being corrected");
+      toast.error(ui("Enter why this reading is being corrected"));
       return;
     }
     if (!formData.recordedAt || Number.isNaN(new Date(formData.recordedAt).getTime())) {
-      toast.error("Enter when the measurements were taken");
+      toast.error(ui("Enter when the measurements were taken"));
       return;
     }
     if (validation.errors.length > 0) {
@@ -153,7 +155,7 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
       return;
     }
     if (validation.warnings.length > 0 && !warningAcknowledged) {
-      toast.error("Review and acknowledge the critical-range warning");
+      toast.error(ui("Review and acknowledge the critical-range warning"));
       return;
     }
 
@@ -181,7 +183,7 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
     const { data, error } = await supabase.from('vitals').insert(vitalsData).select().single();
 
     if (error) {
-      toast.error("Failed to save vitals");
+      toast.error(ui("Failed to save vitals"));
       console.error(error);
     } else {
       await logAction({
@@ -192,7 +194,7 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
         patientName: formData.patientName,
         newValues: vitalsData,
       });
-      toast.success("Vitals recorded successfully");
+      toast.success(ui("Vitals recorded successfully"));
       onBack();
     }
   };
@@ -204,11 +206,11 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6">
         <div className="flex items-center gap-3 min-w-0">
-          <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back" className="touch-target shrink-0">
+          <Button variant="ghost" size="icon" onClick={onBack} aria-label={ui("Back")} className="touch-target shrink-0">
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div>
-            <h1 className="text-2xl font-bold text-foreground">Record Vitals</h1>
+            <h1 className="text-2xl font-bold text-foreground">{ui("Record Vitals")}</h1>
             <p className="text-muted-foreground">
               {correcting ? "File a correction; the earlier reading is kept" : "Enter patient vital signs"}
             </p>
@@ -216,14 +218,14 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
         </div>
         <Button variant="medical" onClick={handleSave} className="min-h-11">
           <Save className="w-4 h-4 mr-2" />
-          Save Vitals
+          {ui("Save Vitals")}
         </Button>
       </div>
 
       <div className="max-w-3xl space-y-6">
         {attemptedSave && validation.errors.length > 0 && (
           <Alert variant="destructive">
-            <AlertTitle>Correct these measurements</AlertTitle>
+            <AlertTitle>{ui("Correct these measurements")}</AlertTitle>
             <AlertDescription>
               <ul className="list-disc pl-5">
                 {validation.errors.map((error) => <li key={error}>{error}</li>)}
@@ -234,7 +236,7 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
 
         {validation.warnings.length > 0 && (
           <Alert variant="destructive">
-            <AlertTitle>Critical-range measurement</AlertTitle>
+            <AlertTitle>{ui("Critical-range measurement")}</AlertTitle>
             <AlertDescription className="space-y-3">
               <ul className="list-disc pl-5">
                 {validation.warnings.map((warning) => <li key={warning}>{warning}</li>)}
@@ -246,7 +248,7 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
                   onCheckedChange={(value) => setWarningAcknowledged(value === true)}
                 />
                 <Label htmlFor="acknowledge-vitals-warning" className="font-normal">
-                  I verified these values and will follow the clinic&apos;s escalation protocol.
+                  {ui("I verified these values and will follow the clinic\u2019s escalation protocol.")}
                 </Label>
               </div>
             </AlertDescription>
@@ -256,14 +258,14 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
         {/* Patient Selection */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Patient Information</CardTitle>
+            <CardTitle className="text-lg">{ui("Patient Information")}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="vitals-patient">Patient</Label>
+              <Label htmlFor="vitals-patient">{ui("Patient")}</Label>
               <Select value={formData.patientId || undefined} onValueChange={handlePatientSelect} disabled={Boolean(correcting)}>
                 <SelectTrigger id="vitals-patient">
-                  <SelectValue placeholder="Choose a patient..." />
+                  <SelectValue placeholder={ui("Choose a patient...")} />
                 </SelectTrigger>
                 <SelectContent>
                   {patients.map((patient) => (
@@ -276,10 +278,10 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
             </div>
             {correcting && (
               <div className="space-y-2">
-                <Label htmlFor="vitals-correction-reason">Correction reason</Label>
+                <Label htmlFor="vitals-correction-reason">{ui("Correction reason")}</Label>
                 <Textarea
                   id="vitals-correction-reason"
-                  placeholder="Why the earlier reading was wrong"
+                  placeholder={ui("Why the earlier reading was wrong")}
                   value={formData.correctionReason}
                   onChange={(e) => setFormData((prev) => ({ ...prev, correctionReason: e.target.value }))}
                   rows={2}
@@ -291,11 +293,11 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Measurement Details</CardTitle>
+            <CardTitle className="text-lg">{ui("Measurement Details")}</CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="vitals-recorded-at">Measured at</Label>
+              <Label htmlFor="vitals-recorded-at">{ui("Measured at")}</Label>
               <Input
                 id="vitals-recorded-at"
                 type="datetime-local"
@@ -304,7 +306,7 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="vitals-source">Source</Label>
+              <Label htmlFor="vitals-source">{ui("Source")}</Label>
               <Select
                 value={formData.measurementSource}
                 onValueChange={(value) =>
@@ -318,9 +320,9 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="manual">Entered manually</SelectItem>
-                  <SelectItem value="device">Connected device</SelectItem>
-                  <SelectItem value="imported">Imported record</SelectItem>
+                  <SelectItem value="manual">{ui("Entered manually")}</SelectItem>
+                  <SelectItem value="device">{ui("Connected device")}</SelectItem>
+                  <SelectItem value="imported">{ui("Imported record")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -332,13 +334,13 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
               <Activity className="w-5 h-5 text-primary" />
-              Vital Signs
+              {ui("Vital Signs")}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="bloodPressureSystolic">Blood Pressure (Systolic)</Label>
+                <Label htmlFor="bloodPressureSystolic">{ui("Blood Pressure (Systolic)")}</Label>
                 <div className="relative">
                   <Input
                     id="bloodPressureSystolic"
@@ -347,11 +349,11 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
                     value={formData.bloodPressureSystolic}
                     onChange={(e) => setFormData(prev => ({ ...prev, bloodPressureSystolic: e.target.value }))}
                   />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">mmHg</span>
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">{ui("mmHg")}</span>
                 </div>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="bloodPressureDiastolic">Blood Pressure (Diastolic)</Label>
+                <Label htmlFor="bloodPressureDiastolic">{ui("Blood Pressure (Diastolic)")}</Label>
                 <div className="relative">
                   <Input
                     id="bloodPressureDiastolic"
@@ -360,14 +362,14 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
                     value={formData.bloodPressureDiastolic}
                     onChange={(e) => setFormData(prev => ({ ...prev, bloodPressureDiastolic: e.target.value }))}
                   />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">mmHg</span>
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">{ui("mmHg")}</span>
                 </div>
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="heartRate">Heart Rate</Label>
+                <Label htmlFor="heartRate">{ui("Heart Rate")}</Label>
                 <div className="relative">
                   <Input
                     id="heartRate"
@@ -376,11 +378,11 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
                     value={formData.heartRate}
                     onChange={(e) => setFormData(prev => ({ ...prev, heartRate: e.target.value }))}
                   />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">bpm</span>
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">{ui("bpm")}</span>
                 </div>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="temperature">Temperature</Label>
+                <Label htmlFor="temperature">{ui("Temperature")}</Label>
                 <div className="relative">
                   <Input
                     id="temperature"
@@ -397,7 +399,7 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="oxygenSaturation">Oxygen Saturation</Label>
+                <Label htmlFor="oxygenSaturation">{ui("Oxygen Saturation")}</Label>
                 <div className="relative">
                   <Input
                     id="oxygenSaturation"
@@ -410,7 +412,7 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
                 </div>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="respiratoryRate">Respiratory Rate</Label>
+                <Label htmlFor="respiratoryRate">{ui("Respiratory Rate")}</Label>
                 <div className="relative">
                   <Input
                     id="respiratoryRate"
@@ -419,7 +421,7 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
                     value={formData.respiratoryRate}
                     onChange={(e) => setFormData(prev => ({ ...prev, respiratoryRate: e.target.value }))}
                   />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">/min</span>
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">{ui("/min")}</span>
                 </div>
               </div>
             </div>
@@ -429,12 +431,12 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
         {/* Body Measurements */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Body Measurements</CardTitle>
+            <CardTitle className="text-lg">{ui("Body Measurements")}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-3 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="weight">Weight</Label>
+                <Label htmlFor="weight">{ui("Weight")}</Label>
                 <div className="relative">
                   <Input
                     id="weight"
@@ -444,11 +446,11 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
                     value={formData.weight}
                     onChange={(e) => setFormData(prev => ({ ...prev, weight: e.target.value }))}
                   />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">kg</span>
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">{ui("kg")}</span>
                 </div>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="height">Height</Label>
+                <Label htmlFor="height">{ui("Height")}</Label>
                 <div className="relative">
                   <Input
                     id="height"
@@ -458,11 +460,11 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
                     value={formData.height}
                     onChange={(e) => setFormData(prev => ({ ...prev, height: e.target.value }))}
                   />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">cm</span>
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">{ui("cm")}</span>
                 </div>
               </div>
               <div className="space-y-2">
-                <Label>BMI (Calculated)</Label>
+                <Label>{ui("BMI (Calculated)")}</Label>
                 <div className="h-10 px-3 flex items-center rounded-md border border-input bg-muted/50">
                   <span className="text-foreground">{bmi || '—'}</span>
                 </div>
@@ -475,7 +477,7 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
         <Card>
           <CardHeader>
             <div className="flex items-center justify-between">
-              <CardTitle className="text-lg">Notes</CardTitle>
+              <CardTitle className="text-lg">{ui("Notes")}</CardTitle>
               {isSupported && (
                 <Button
                   variant={isListening ? "destructive" : "outline"}
@@ -486,12 +488,12 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
                   {isListening ? (
                     <>
                       <MicOff className="w-4 h-4" />
-                      Stop
+                      {ui("Stop")}
                     </>
                   ) : (
                     <>
                       <Mic className="w-4 h-4" />
-                      Dictate
+                      {ui("Dictate")}
                     </>
                   )}
                 </Button>
@@ -503,12 +505,12 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
               <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-center gap-3 mb-3">
                 <div className="w-3 h-3 bg-destructive rounded-full animate-pulse" />
                 <span className="text-sm text-destructive">
-                  Listening... {interimTranscript && <span className="text-muted-foreground">"{interimTranscript}"</span>}
+                  {ui("Listening...")} {interimTranscript && <span className="text-muted-foreground">"{interimTranscript}"</span>}
                 </span>
               </div>
             )}
             <Textarea
-              placeholder="Additional observations or notes..."
+              placeholder={ui("Additional observations or notes...")}
               value={formData.notes}
               onChange={(e) => setFormData(prev => ({ ...prev, notes: e.target.value }))}
               rows={4}

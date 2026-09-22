@@ -472,7 +472,7 @@ export function NoteDetailView({
       physicianName: user?.user_metadata?.full_name || undefined,
       documentLanguage: documentLanguage,
     }); } catch (error) {
-      toast({ title: ui('Export cancelled'), description: ui(error instanceof Error ? error.message : 'PDF font could not be loaded. No document was downloaded.'), variant: 'destructive' });
+      toast({ title: ui('Export cancelled'), description: error instanceof Error ? error.message : ui('PDF font could not be loaded. No document was downloaded.'), variant: 'destructive' });
       return;
     }
     setPdfExportHistory(prev => {
@@ -1944,6 +1944,13 @@ export function NoteDetailView({
               <Textarea
                 id="notes"
                 ref={notesRef}
+                // The note's own language, independent of the interface's.
+                // Switching the interface to Japanese does not make an
+                // English note Japanese, and the browser — spellcheck, a
+                // screen reader's voice — should be told which is which.
+                // Unset when the note never declared one, rather than
+                // guessed from the interface.
+                lang={note?.noteLanguage || undefined}
                 value={formData.notes}
                 onChange={(e) =>
                   setFormData({ ...formData, notes: e.target.value })

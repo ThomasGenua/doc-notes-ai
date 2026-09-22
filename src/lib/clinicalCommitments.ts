@@ -20,3 +20,21 @@ export function filterCommitments(rows: readonly ClinicalCommitment[], filter: C
     return true;
   }).sort((a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999') || a.id.localeCompare(b.id));
 }
+
+/**
+ * What a stored priority is called on screen.
+ *
+ * A vocabulary map, not `ui(row.priority)`: the catalog is for interface copy,
+ * and a column value goes through an explicit table so an unanticipated value
+ * is shown as itself and no stored text is ever handed to the translator.
+ */
+export const PRIORITY_LABELS: Readonly<Record<string, string>> = {
+  low: 'Low priority',
+  medium: 'Medium priority',
+  high: 'High priority',
+  urgent: 'Urgent',
+};
+
+export function priorityLabel(priority: string): string {
+  return PRIORITY_LABELS[priority] ?? priority;
+}

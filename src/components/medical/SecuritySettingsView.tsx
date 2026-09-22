@@ -51,8 +51,10 @@ import { format } from "date-fns";
 import { TwoFactorSetup } from "@/components/auth/TwoFactorSetup";
 import { DisableTwoFactorDialog } from "@/components/auth/DisableTwoFactorDialog";
 import { RegenerateBackupCodesDialog } from "@/components/auth/RegenerateBackupCodesDialog";
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 export function SecuritySettingsView() {
+  const ui = useUiTranslation();
   const { user, signOut } = useAuth();
   const { history: loginHistory, isLoading: isLoadingHistory, logEvent } = useLoginHistory();
   const { isEnabled: twoFactorEnabled, isLoading: is2FALoading, refetchStatus } = useTwoFactorAuth();
@@ -166,7 +168,7 @@ export function SecuritySettingsView() {
       // clinician's search history on the machine would be a strange place to
       // stop.
       clearPhiBrowserStorage();
-      toast.success('Signed out on all devices');
+      toast.success(ui("Signed out on all devices"));
       navigate('/auth');
     } finally {
       setSigningOutAll(false);
@@ -175,22 +177,22 @@ export function SecuritySettingsView() {
 
   const handleChangePassword = async () => {
     if (!currentPassword || !newPassword || !confirmPassword) {
-      toast.error('Please fill in all password fields');
+      toast.error(ui("Please fill in all password fields"));
       return;
     }
     
     if (newPassword !== confirmPassword) {
-      toast.error('New passwords do not match');
+      toast.error(ui("New passwords do not match"));
       return;
     }
     
     if (newPassword.length < 8) {
-      toast.error('Password must be at least 8 characters');
+      toast.error(ui("Password must be at least 8 characters"));
       return;
     }
 
     if (!user?.email) {
-      toast.error('Could not identify the signed-in account');
+      toast.error(ui("Could not identify the signed-in account"));
       return;
     }
 
@@ -205,7 +207,7 @@ export function SecuritySettingsView() {
         password: currentPassword,
       });
       if (reauthError) {
-        toast.error('Current password is incorrect');
+        toast.error(ui("Current password is incorrect"));
         // A failed re-authentication is a failed login, and belongs in the
         // same record a clinician reviews when checking for intrusion.
         await logEvent('login_failed');
@@ -216,7 +218,7 @@ export function SecuritySettingsView() {
       if (error) throw error;
 
       await logEvent('password_change');
-      toast.success('Password updated');
+      toast.success(ui("Password updated"));
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
@@ -232,10 +234,10 @@ export function SecuritySettingsView() {
       <div>
         <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
           <Shield className="w-6 h-6 text-primary" />
-          Security Settings
+          {ui("Security Settings")}
         </h1>
         <p className="text-muted-foreground mt-1">
-          Manage your account security and access controls
+          {ui("Manage your account security and access controls")}
         </p>
       </div>
 
@@ -244,7 +246,7 @@ export function SecuritySettingsView() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Shield className="w-5 h-5" />
-            Security Status
+            {ui("Security Status")}
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -256,7 +258,7 @@ export function SecuritySettingsView() {
                 <AlertTriangle className="w-8 h-8 text-warning" />
               )}
               <div>
-                <p className="font-medium">Two-Factor Auth</p>
+                <p className="font-medium">{ui("Two-Factor Auth")}</p>
                 <Badge variant={twoFactorEnabled ? 'default' : 'secondary'}>
                   {twoFactorEnabled ? 'Enabled' : 'Disabled'}
                 </Badge>
@@ -272,7 +274,7 @@ export function SecuritySettingsView() {
                 <CheckCircle2 className="w-8 h-8 text-success" />
               )}
               <div>
-                <p className="font-medium">Recording Retention</p>
+                <p className="font-medium">{ui("Recording Retention")}</p>
                 <Badge variant={audioRetentionDays === null ? 'secondary' : 'default'}>
                   {audioRetentionDays === null ? 'Kept indefinitely' : `${audioRetentionDays} days`}
                 </Badge>
@@ -281,7 +283,7 @@ export function SecuritySettingsView() {
             <div className="flex items-center gap-3 p-4 bg-accent/50 rounded-lg">
               <Monitor className="w-8 h-8 text-info" />
               <div>
-                <p className="font-medium">Recent Sign-ins</p>
+                <p className="font-medium">{ui("Recent Sign-ins")}</p>
                 <Badge variant="secondary">
                   {isLoadingHistory ? '—' : loginHistory.length}
                 </Badge>
@@ -297,15 +299,15 @@ export function SecuritySettingsView() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Key className="w-5 h-5" />
-              Change Password
+              {ui("Change Password")}
             </CardTitle>
             <CardDescription>
-              Update your password regularly for better security
+              {ui("Update your password regularly for better security")}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2">
-              <Label>Current Password</Label>
+              <Label>{ui("Current Password")}</Label>
               <div className="relative">
                 <Input 
                   type={showCurrentPassword ? 'text' : 'password'}
@@ -324,7 +326,7 @@ export function SecuritySettingsView() {
               </div>
             </div>
             <div className="space-y-2">
-              <Label>New Password</Label>
+              <Label>{ui("New Password")}</Label>
               <div className="relative">
                 <Input 
                   type={showNewPassword ? 'text' : 'password'}
@@ -343,7 +345,7 @@ export function SecuritySettingsView() {
               </div>
             </div>
             <div className="space-y-2">
-              <Label>Confirm New Password</Label>
+              <Label>{ui("Confirm New Password")}</Label>
               <Input 
                 type="password"
                 value={confirmPassword}
@@ -351,7 +353,7 @@ export function SecuritySettingsView() {
               />
             </div>
             <Button onClick={handleChangePassword} className="w-full">
-              Update Password
+              {ui("Update Password")}
             </Button>
           </CardContent>
         </Card>
@@ -361,10 +363,10 @@ export function SecuritySettingsView() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Smartphone className="w-5 h-5" />
-              Two-Factor Authentication
+              {ui("Two-Factor Authentication")}
             </CardTitle>
             <CardDescription>
-              Add an extra layer of security to your account
+              {ui("Add an extra layer of security to your account")}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -378,7 +380,7 @@ export function SecuritySettingsView() {
                   <div className="flex items-center gap-3">
                     <Lock className={twoFactorEnabled ? 'text-success' : 'text-muted-foreground'} />
                     <div>
-                      <p className="font-medium">2FA Status</p>
+                      <p className="font-medium">{ui("2FA Status")}</p>
                       <p className="text-sm text-muted-foreground">
                         {twoFactorEnabled ? 'Your account is protected' : 'Not enabled'}
                       </p>
@@ -402,10 +404,10 @@ export function SecuritySettingsView() {
                       <AlertTriangle className="w-5 h-5 text-warning flex-shrink-0 mt-0.5" />
                       <div>
                         <p className="font-medium text-warning">
-                          Recommended for HIPAA Compliance
+                          {ui("Recommended for HIPAA Compliance")}
                         </p>
                         <p className="text-sm text-muted-foreground mt-1">
-                          Two-factor authentication helps protect patient data and is recommended for HIPAA compliance.
+                          {ui("Two-factor authentication helps protect patient data and is recommended for HIPAA compliance.")}
                         </p>
                       </div>
                     </div>
@@ -419,7 +421,7 @@ export function SecuritySettingsView() {
                     className="w-full"
                   >
                     <RefreshCw className="w-4 h-4 mr-2" />
-                    Regenerate Backup Codes
+                    {ui("Regenerate Backup Codes")}
                   </Button>
                 )}
               </>
@@ -453,15 +455,15 @@ export function SecuritySettingsView() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Clock className="w-5 h-5" />
-            Session Timeout
+            {ui("Session Timeout")}
           </CardTitle>
           <CardDescription>
-            Automatically log out after period of inactivity
+            {ui("Automatically log out after period of inactivity")}
           </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="flex items-center gap-4">
-            <Label className="flex-shrink-0">Auto-logout after</Label>
+            <Label className="flex-shrink-0">{ui("Auto-logout after")}</Label>
             <Input 
               type="number" 
               value={sessionTimeoutMinutes}
@@ -470,7 +472,7 @@ export function SecuritySettingsView() {
               min={SESSION_TIMEOUT_BOUNDS.min}
               max={SESSION_TIMEOUT_BOUNDS.max}
             />
-            <span className="text-muted-foreground">minutes of inactivity</span>
+            <span className="text-muted-foreground">{ui("minutes of inactivity")}</span>
             <Button variant="outline" onClick={saveSessionTimeout} disabled={savingTimeout}>
               {savingTimeout ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Save'}
             </Button>
@@ -483,10 +485,10 @@ export function SecuritySettingsView() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <AudioLines className="w-5 h-5" />
-            Encounter Recording Retention
+            {ui("Encounter Recording Retention")}
           </CardTitle>
           <CardDescription>
-            How long the ambient scribe keeps the audio a note was generated from
+            {ui("How long the ambient scribe keeps the audio a note was generated from")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -507,26 +509,23 @@ export function SecuritySettingsView() {
             <span>
               {audioRetentionDays === null ? (
                 <>
-                  Recordings are currently kept <strong>indefinitely</strong>. A recording is the
-                  most identifying part of an encounter — set a period unless your retention
-                  obligations require keeping them.
+                  <strong>{ui("Recordings are currently kept indefinitely.")}</strong>{" "}
+                  {ui("A recording is the most identifying part of an encounter — set a period unless your retention obligations require keeping them.")}
                 </>
               ) : (
                 <>
-                  Recordings are deleted {audioRetentionDays} days after the encounter. The
-                  transcript and the note are part of the clinical record and are never removed by
-                  this setting.
+                  {ui("Recordings are deleted {days} days after the encounter. The transcript and the note are part of the clinical record and are never removed by this setting.", { days: audioRetentionDays })}
                 </>
               )}
             </span>
           </div>
 
           <div className="flex items-center gap-4 flex-wrap">
-            <Label className="flex-shrink-0">Delete recordings after</Label>
+            <Label className="flex-shrink-0">{ui("Delete recordings after")}</Label>
             <Input
               type="number"
               value={audioRetentionDays ?? ""}
-              placeholder="Never"
+              placeholder={ui("Never")}
               onChange={(e) => {
                 const raw = e.target.value.trim();
                 setAudioRetentionDays(raw === "" ? null : parseInt(raw, 10));
@@ -535,7 +534,7 @@ export function SecuritySettingsView() {
               min={AUDIO_RETENTION_BOUNDS.min}
               max={AUDIO_RETENTION_BOUNDS.max}
             />
-            <span className="text-muted-foreground">days (blank to keep indefinitely)</span>
+            <span className="text-muted-foreground">{ui("days (blank to keep indefinitely)")}</span>
             <Button variant="outline" onClick={saveAudioRetention} disabled={savingRetention}>
               {savingRetention ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save"}
             </Button>
@@ -555,25 +554,21 @@ export function SecuritySettingsView() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Monitor className="w-5 h-5" />
-            Sessions
+            {ui("Sessions")}
           </CardTitle>
           <CardDescription>
-            Where your account is signed in
+            {ui("Where your account is signed in")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm">
             <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-warning" />
             <span>
-              Individual sessions are not tracked, so this account cannot list its signed-in
-              devices or revoke just one. It can end them all at once, below. If you believe
-              someone else has access, do that, change your password, and review the login
-              history — that history is the only record of who has signed in.
+              {ui("Individual sessions are not tracked, so this account cannot list its signed-in devices or revoke just one. It can end them all at once, below. If you believe someone else has access, do that, change your password, and review the login history \u2014 that history is the only record of who has signed in.")}
             </span>
           </div>
           <p className="text-sm text-muted-foreground">
-            Signing out everywhere immediately ends every session on every device, including this
-            one. You will need to sign in again.
+            {ui("Signing out everywhere immediately ends every session on every device, including this one. You will need to sign in again.")}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => void signOutEverywhere()} disabled={signingOutAll}>
@@ -582,10 +577,10 @@ export function SecuritySettingsView() {
               ) : (
                 <LogOut className="w-4 h-4 mr-2" />
               )}
-              Sign out on all devices
+              {ui("Sign out on all devices")}
             </Button>
             <Button variant="ghost" onClick={signOut}>
-              Sign out on this device
+              {ui("Sign out on this device")}
             </Button>
           </div>
         </CardContent>
@@ -596,10 +591,10 @@ export function SecuritySettingsView() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Clock className="w-5 h-5" />
-            Login History
+            {ui("Login History")}
           </CardTitle>
           <CardDescription>
-            Recent authentication events for your account
+            {ui("Recent authentication events for your account")}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -610,7 +605,7 @@ export function SecuritySettingsView() {
           ) : loginHistory.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               <Clock className="w-8 h-8 mx-auto mb-2 opacity-50" />
-              <p>No login history available</p>
+              <p>{ui("No login history available")}</p>
             </div>
           ) : (
             <ScrollArea className="h-[250px]">
@@ -657,50 +652,51 @@ export function SecuritySettingsView() {
         <CardHeader className="bg-destructive/5">
           <CardTitle className="flex items-center gap-2 text-destructive">
             <Trash2 className="w-5 h-5" />
-            Danger Zone
+            {ui("Danger Zone")}
           </CardTitle>
           <CardDescription>
-            Irreversible actions that permanently affect your account
+            {ui("Irreversible actions that permanently affect your account")}
           </CardDescription>
         </CardHeader>
         <CardContent className="pt-6">
           <div className="space-y-4">
             <div className="p-4 bg-destructive/5 border border-destructive/20 rounded-lg">
-              <h4 className="font-medium text-foreground mb-2">Delete Account</h4>
+              <h4 className="font-medium text-foreground mb-2">{ui("Delete Account")}</h4>
               <p className="text-sm text-muted-foreground mb-4">
-                Permanently delete your account and all associated data. This action cannot be undone. 
-                All patient records, notes, appointments, and other data will be permanently removed.
+                {ui("Permanently delete your account and all associated data. This action cannot be undone. All patient records, notes, appointments, and other data will be permanently removed.")}
               </p>
               
               <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <Button variant="destructive">
                     <Trash2 className="w-4 h-4 mr-2" />
-                    Delete My Account
+                    {ui("Delete My Account")}
                   </Button>
                 </AlertDialogTrigger>
                 <AlertDialogContent>
                   <AlertDialogHeader>
                     <AlertDialogTitle className="flex items-center gap-2 text-destructive">
                       <AlertTriangle className="w-5 h-5" />
-                      Are you absolutely sure?
+                      {ui("Are you absolutely sure?")}
                     </AlertDialogTitle>
                     <AlertDialogDescription className="space-y-4">
                       <p>
-                        This action <strong>cannot be undone</strong>. This will permanently delete your 
-                        account and remove all of your data from our servers, including:
+                        <strong>{ui("This action cannot be undone.")}</strong>{" "}
+                      {ui("This will permanently delete your account and remove all of your data from our servers, including:")}
                       </p>
                       <ul className="list-disc list-inside space-y-1 text-sm">
-                        <li>All patient records and medical history</li>
-                        <li>Clinical notes and documentation</li>
-                        <li>Appointments and scheduling data</li>
-                        <li>Prescriptions and lab orders</li>
-                        <li>Messages and communications</li>
-                        <li>Profile and account settings</li>
+                        <li>{ui("All patient records and medical history")}</li>
+                        <li>{ui("Clinical notes and documentation")}</li>
+                        <li>{ui("Appointments and scheduling data")}</li>
+                        <li>{ui("Prescriptions and lab orders")}</li>
+                        <li>{ui("Messages and communications")}</li>
+                        <li>{ui("Profile and account settings")}</li>
                       </ul>
                       <div className="pt-2">
                         <Label htmlFor="delete-confirm" className="text-foreground">
-                          Type <strong>DELETE</strong> to confirm:
+                          {/* The word itself is what the check compares against, so it is
+                              never translated: a French clinician types DELETE. */}
+                          {ui("Type {word} to confirm:", { word: "DELETE" })}
                         </Label>
                         <Input
                           id="delete-confirm"
@@ -718,7 +714,7 @@ export function SecuritySettingsView() {
                       */}
                       <div className="pt-2">
                         <Label htmlFor="delete-password" className="text-foreground">
-                          Confirm your password{twoFactorEnabled ? ' (if you have one)' : ''}:
+                          {ui("Confirm your password")}{twoFactorEnabled ? ' (if you have one)' : ''}:
                         </Label>
                         <Input
                           id="delete-password"
@@ -732,7 +728,7 @@ export function SecuritySettingsView() {
                       {twoFactorEnabled && (
                         <div className="pt-2">
                           <Label htmlFor="delete-code" className="text-foreground">
-                            Authenticator code, or a backup code:
+                            {ui("Authenticator code, or a backup code:")}
                           </Label>
                           <Input
                             id="delete-code"
@@ -754,7 +750,7 @@ export function SecuritySettingsView() {
                         setDeleteCode('');
                       }}
                     >
-                      Cancel
+                      {ui("Cancel")}
                     </AlertDialogCancel>
                     <AlertDialogAction
                       // At least one credential, not a guess about which. Only
@@ -778,7 +774,7 @@ export function SecuritySettingsView() {
                           const { data: { session } } = await supabase.auth.getSession();
                           
                           if (!session) {
-                            toast.error('Please sign in again to delete your account');
+                            toast.error(ui("Please sign in again to delete your account"));
                             return;
                           }
 
@@ -796,7 +792,7 @@ export function SecuritySettingsView() {
                             throw new Error(response.error.message || 'Failed to delete account');
                           }
 
-                          toast.success('Account deleted successfully');
+                          toast.success(ui("Account deleted successfully"));
                           await signOut();
                           navigate('/');
                         } catch (error) {
@@ -811,12 +807,12 @@ export function SecuritySettingsView() {
                       {isDeleting ? (
                         <>
                           <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                          Deleting...
+                          {ui("Deleting...")}
                         </>
                       ) : (
                         <>
                           <Trash2 className="w-4 h-4 mr-2" />
-                          Delete Account Permanently
+                          {ui("Delete Account Permanently")}
                         </>
                       )}
                     </AlertDialogAction>

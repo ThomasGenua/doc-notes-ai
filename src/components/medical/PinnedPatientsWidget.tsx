@@ -5,6 +5,7 @@ import { Star, User } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Patient, ViewType } from "@/types/medical";
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface PinnedPatientsWidgetProps {
   onNavigate: (view: ViewType) => void;
@@ -12,6 +13,7 @@ interface PinnedPatientsWidgetProps {
 }
 
 export function PinnedPatientsWidget({ onNavigate, onSelectPatient }: PinnedPatientsWidgetProps) {
+  const ui = useUiTranslation();
   const { user } = useAuth();
   const [pinnedPatients, setPinnedPatients] = useState<Patient[]>([]);
 
@@ -72,7 +74,7 @@ export function PinnedPatientsWidget({ onNavigate, onSelectPatient }: PinnedPati
       <CardHeader className="flex flex-row items-center justify-between pb-2">
         <CardTitle className="text-lg flex items-center gap-2">
           <Star className="w-5 h-5 fill-primary text-primary" />
-          Favorite Patients
+          {ui("Favorite Patients")}
         </CardTitle>
       </CardHeader>
       <CardContent>
@@ -105,7 +107,7 @@ export function PinnedPatientsWidget({ onNavigate, onSelectPatient }: PinnedPati
           className="w-full mt-2" 
           onClick={() => onNavigate('patients')}
         >
-          View all patients
+          {ui("View all patients")}
         </Button>
       </CardContent>
     </Card>

@@ -32,6 +32,7 @@ import { FollowUpRemindersWidget } from "./FollowUpRemindersWidget";
 import { AbnormalLabsWidget } from "./AbnormalLabsWidget";
 import { PinnedPatientsWidget } from "./PinnedPatientsWidget";
 import { OnboardingChecklist } from "./OnboardingChecklist";
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface DashboardViewProps {
   onNavigate: (view: ViewType) => void;
@@ -52,12 +53,15 @@ interface DashboardStats {
 interface RecentActivity {
   id: string;
   type: 'appointment' | 'note' | 'prescription' | 'patient';
+  /** Interface copy, a catalog source string. Set instead of `title` when the line is ours, not the record's. */
+  label?: string;
   title: string;
   subtitle: string;
   timestamp: Date;
 }
 
 export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient, onOpenNote }: DashboardViewProps) {
+  const ui = useUiTranslation();
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
   const effectiveUser = isDemoMode ? DEMO_USER : user;
@@ -156,6 +160,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
         id: note.id,
         type: 'note',
         title: 'Note updated',
+        label: 'Note updated',
         subtitle: note.patient_name,
         timestamp: new Date(note.updated_at),
       });
@@ -297,8 +302,8 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
     <div className="flex-1 overflow-auto p-4 md:p-6 space-y-6">
       {/* Header */}
       <div>
-        <h1 className="text-2xl font-semibold text-foreground">Dashboard</h1>
-        <p className="text-muted-foreground">Welcome back, Dr. {effectiveUser?.user_metadata?.full_name || effectiveUser?.email?.split('@')[0]}</p>
+        <h1 className="text-2xl font-semibold text-foreground">{ui("Dashboard")}</h1>
+        <p className="text-muted-foreground">{ui("Welcome back, Dr. {name}", { name: effectiveUser?.user_metadata?.full_name || effectiveUser?.email?.split('@')[0] || "" })}</p>
       </div>
 
       {/* Onboarding checklist (first-run) */}
@@ -318,7 +323,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
             <CardContent className="p-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm text-muted-foreground">{stat.title}</p>
+                  <p className="text-sm text-muted-foreground">{ui(stat.title)}</p>
                   <p className="text-3xl font-bold text-foreground mt-1">{stat.value}</p>
                 </div>
                 <div className={`w-12 h-12 rounded-xl ${stat.bgColor} flex items-center justify-center`}>
@@ -334,7 +339,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
         {/* Quick Actions */}
         <Card>
           <CardHeader>
-            <CardTitle as="h2" className="text-lg">Quick Actions</CardTitle>
+            <CardTitle as="h2" className="text-lg">{ui("Quick Actions")}</CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {quickActions.map((action) => (
@@ -345,7 +350,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                 onClick={action.onClick}
               >
                 <action.icon className="w-4 h-4 mr-2 shrink-0" />
-                <span className="truncate">{action.label}</span>
+                <span className="truncate">{ui(action.label)}</span>
               </Button>
             ))}
           </CardContent>
@@ -359,19 +364,19 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle as="h2" className="text-lg flex items-center gap-2">
               <CheckSquare className="w-5 h-5" />
-              Tasks
+              {ui("Tasks")}
             </CardTitle>
             <Button variant="ghost" size="sm" onClick={() => onNavigate('tasks')}>
-              View all
+              {ui("View all")}
             </Button>
           </CardHeader>
           <CardContent>
             {pendingTasks.length === 0 ? (
               <div className="text-center py-6 text-muted-foreground">
                 <CheckSquare className="w-8 h-8 mx-auto mb-2 opacity-50" />
-                <p className="text-sm">No pending tasks</p>
+                <p className="text-sm">{ui("No pending tasks")}</p>
                 <Button variant="link" size="sm" onClick={onNewTask}>
-                  Create a task
+                  {ui("Create a task")}
                 </Button>
               </div>
             ) : (
@@ -435,18 +440,18 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
         {/* Upcoming Appointments. Same reasoning as the task list above. */}
         {isViewEnabled('daily-schedule') && <Card>
           <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle as="h2" className="text-lg">Upcoming Appointments</CardTitle>
+            <CardTitle as="h2" className="text-lg">{ui("Upcoming Appointments")}</CardTitle>
             <Button variant="ghost" size="sm" onClick={() => onNavigate('daily-schedule')}>
-              View all
+              {ui("View all")}
             </Button>
           </CardHeader>
           <CardContent>
             {upcomingAppointments.length === 0 ? (
               <div className="text-center py-6 text-muted-foreground">
                 <Calendar className="w-8 h-8 mx-auto mb-2 opacity-50" />
-                <p className="text-sm">No upcoming appointments</p>
+                <p className="text-sm">{ui("No upcoming appointments")}</p>
                 <Button variant="link" size="sm" onClick={() => onNavigate('daily-schedule')}>
-                  Schedule one now
+                  {ui("Schedule one now")}
                 </Button>
               </div>
             ) : (
@@ -473,7 +478,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                       }}
                     >
                       <Sparkles className="w-4 h-4 mr-1" />
-                      Brief
+                      {ui("Brief")}
                     </Button>
                     <span className="text-xs px-2 py-1 rounded-full bg-accent text-accent-foreground capitalize">
                       {appt.appointment_type.replace('-', ' ')}
@@ -498,13 +503,13 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
         {/* Recent Activity */}
         <Card>
           <CardHeader>
-            <CardTitle as="h2" className="text-lg">Recent Activity</CardTitle>
+            <CardTitle as="h2" className="text-lg">{ui("Recent Activity")}</CardTitle>
           </CardHeader>
           <CardContent>
             {recentActivity.length === 0 ? (
               <div className="text-center py-6 text-muted-foreground">
                 <Activity className="w-8 h-8 mx-auto mb-2 opacity-50" />
-                <p className="text-sm">No recent activity</p>
+                <p className="text-sm">{ui("No recent activity")}</p>
               </div>
             ) : (
               <div className="space-y-3">
@@ -516,7 +521,9 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                         <Icon className="w-4 h-4 text-muted-foreground" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-foreground truncate">{activity.title}</p>
+                        {/* A label is interface and is translated; a title is the record
+                            — a medication, a task — and is printed as stored. */}
+                        <p className="text-sm font-medium text-foreground truncate">{activity.label ? ui(activity.label) : activity.title}</p>
                         <p className="text-xs text-muted-foreground">{activity.subtitle}</p>
                       </div>
                       <span className="text-xs text-muted-foreground">
