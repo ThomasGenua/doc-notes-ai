@@ -1,1 +1,0 @@
-import{l as e}from"./getTimezoneOffsetInMilliseconds-CSqTOkIp.js";function t(t,n){let r=e(t);return r.setHours(n),r}function n(t,n){let r=e(t);return r.setMinutes(n),r}export{t as n,n as t};

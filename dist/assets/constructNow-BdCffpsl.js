@@ -1,1 +1,0 @@
-import{c as e}from"./getTimezoneOffsetInMilliseconds-CSqTOkIp.js";function t(t){return e(t,Date.now())}export{t};

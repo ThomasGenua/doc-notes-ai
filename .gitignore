@@ -15,13 +15,8 @@ node_modules
 .env.*
 !.env.example
 
-# Build output. Vite's own template ignores this; it was missing here, so 344
-# generated files were tracked and every build produced a diff of renamed
-# content-hashed chunks that buried the actual source changes under it. Nothing
-# consumes the committed copy — there is no deployment configuration in this
-# repository that reads it.
-# dist/ is committed for server deploy of the Vite build
-# dist
+# Frontend build output — build on the server; do not commit.
+dist
 dist-ssr
 
 # Editor directories and files

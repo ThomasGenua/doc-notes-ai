@@ -1,1 +1,0 @@
-import{c as e,l as t}from"./getTimezoneOffsetInMilliseconds-CSqTOkIp.js";function n(n,r){let i=t(n);if(isNaN(r))return e(n,NaN);if(!r)return i;let a=i.getDate(),o=e(n,i.getTime());return o.setMonth(i.getMonth()+r+1,0),a>=o.getDate()?o:(i.setFullYear(o.getFullYear(),o.getMonth(),a),i)}export{n as t};

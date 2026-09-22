@@ -1,1 +1,0 @@
-import{t as e}from"./constructNow-BdCffpsl.js";import{t}from"./isSameDay-DH80mIX4.js";function n(n){return t(n,e(n))}export{n as t};
