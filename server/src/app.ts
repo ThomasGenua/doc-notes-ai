@@ -266,7 +266,14 @@ export function buildApp(): Express {
           : (PG_MESSAGES[err.code ?? ''] ?? 'Bad request');
 
     if (res.headersSent) return;
-    res.status(status).json({ error: message });
+    // The code travels with the message, but only for codes this file already
+    // classifies — never the driver's raw code for something unmapped, which
+    // would leak which constraint or which internal failure was hit. A mapped
+    // SQLSTATE says no more than the status already does, and it is the
+    // difference between "reload and try again" and telling a clinician
+    // whether somebody else moved the record or it was never in that state.
+    const code = PG_MESSAGES[err.code ?? ''] !== undefined ? err.code : undefined;
+    res.status(status).json(code ? { error: message, code } : { error: message });
   });
 
   return app;
@@ -295,6 +302,14 @@ function pgStatus(code: string | undefined): number | undefined {
       return 409;
     case '40001': // serialization_failure — note optimistic-concurrency conflict
       return 409;
+    case '55000':
+      // object_not_in_prerequisite_state — raised by the allowlisted functions
+      // when the row is real and the caller is entitled to it, but it is not in
+      // a state the action fits: completing a reminder that is already closed,
+      // reopening one that was never closed. Without this it reported as a 500,
+      // which tells a clinician the server is broken about a decision the
+      // server made on purpose.
+      return 409;
     case '23503': // foreign_key_violation
       return 409;
     case '23502': // not_null_violation
@@ -321,6 +336,7 @@ const PG_MESSAGES: Record<string, string> = {
   '23505': 'That record already exists',
   '23P01': 'That time overlaps another active appointment',
   '40001': 'That record was changed by someone else — reload and try again',
+  '55000': 'That record is no longer in a state where this is allowed — reload and try again',
   '23503': 'That change references a record that does not exist',
   '23502': 'A required field is missing',
   '23514': 'That value is not allowed',

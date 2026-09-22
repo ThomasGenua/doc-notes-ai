@@ -93,11 +93,23 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
     if (!user) return;
 
     const newStatus = task.status === 'completed' ? 'pending' : 'completed';
+    // The closure reason goes with the status. It is a statement about a
+    // CLOSED reminder — "carried out elsewhere", "no longer indicated" — so
+    // carrying it onto a reopened one would leave a live task claiming it had
+    // been discharged, and carrying a withdrawal reason onto a completed one
+    // would say it was both. tasks_closure_outcome_check refuses the
+    // combination outright, so this is also what keeps this button working.
+    //
+    // Closing from here records no reason and no history: this screen is not
+    // in the pilot surface and has no vocabulary for one. The note's own
+    // follow-up list (NoteFollowUpTasks) is where a closure is explained.
     const { error } = await supabase
       .from('tasks')
       .update({
         status: newStatus,
         completed_at: newStatus === 'completed' ? new Date().toISOString() : null,
+        closure_outcome: null,
+        closure_note: null,
       })
       .eq('id', task.id);
 
@@ -184,18 +196,35 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
 
   const handleBatchComplete = async () => {
     if (!user) return;
-    
+
     const idsToComplete = Array.from(selectedIds);
-    await Promise.all(
-      idsToComplete.map(id => 
-        supabase.from('tasks').update({ 
-          status: 'completed', 
-          completed_at: new Date().toISOString() 
+    const results = await Promise.all(
+      idsToComplete.map(id =>
+        supabase.from('tasks').update({
+          status: 'completed',
+          completed_at: new Date().toISOString(),
+          // Cleared for the same reason as the single toggle above: a
+          // withdrawal reason on a completed row is a contradiction, and the
+          // check constraint refuses it.
+          closure_outcome: null,
+          closure_note: null,
         }).eq('id', id)
       )
     );
-    
-    toast.success(`${idsToComplete.length} task(s) marked complete`);
+
+    // Counted rather than assumed. This reported "N task(s) marked complete"
+    // whatever came back, so a refused write — an RLS decision, a constraint,
+    // a dropped connection — left a clinician believing work was closed that
+    // was still open, which is the failure this screen can least afford.
+    const failed = results.filter(r => r.error).length;
+    if (failed > 0) {
+      toast.error(
+        `${idsToComplete.length - failed} of ${idsToComplete.length} task(s) marked complete. ` +
+          `${failed} could not be saved and ${failed === 1 ? 'is' : 'are'} still open.`,
+      );
+    } else {
+      toast.success(`${idsToComplete.length} task(s) marked complete`);
+    }
     setSelectedIds(new Set());
     fetchTasks();
   };

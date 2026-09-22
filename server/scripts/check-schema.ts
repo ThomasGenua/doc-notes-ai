@@ -257,6 +257,48 @@ const note = (check: string, rows: string[], explain: string) => {
   );
 }
 
+/**
+ * 8. The API role may not hold TRUNCATE on anything in public.
+ *
+ * This schema leans on RLS as the backstop under the application's own
+ * authorization, and the grants are broad — 0005 swept SELECT/INSERT/UPDATE/
+ * DELETE onto every public table for `authenticated` and `service_role`, and
+ * individual migrations add `GRANT ALL ... TO service_role` freely. That is
+ * survivable for the four row-level statements, because a table with row
+ * security on and no matching policy answers them by affecting no rows.
+ *
+ * ROW SECURITY DOES NOT APPLY TO TRUNCATE. There is no per-row check to fail,
+ * so the privilege is the entire authorisation, and `gptdoc_api` — the role
+ * every authenticated request runs as — is a member of both grantees. On a
+ * freshly migrated database service_role held TRUNCATE on 54 public tables and
+ * `TRUNCATE public.patient_ai_consent_events` succeeded as gptdoc_api: the
+ * consent ledger, the note revision history and audit_logs could all be
+ * emptied by the connection that serves ordinary requests. 0013 took it away.
+ *
+ * It is here rather than left to the migration because of how it would come
+ * back. Almost every table in this schema acquired TRUNCATE the same way — a
+ * `GRANT ALL ON public.x TO service_role` written to make a new table work —
+ * and that line is indistinguishable, in review, from the dozens already in
+ * the repository that predate the revoke.
+ */
+{
+  const { rows } = await client.query<{ tbl: string; grantee: string }>(`
+    SELECT table_name AS tbl, grantee
+      FROM information_schema.role_table_grants
+     WHERE table_schema = 'public'
+       AND privilege_type = 'TRUNCATE'
+       AND grantee IN ('anon', 'authenticated', 'service_role')
+     ORDER BY 1, 2`);
+  note(
+    'TRUNCATE GRANTED TO AN API ROLE',
+    rows.map((r) => `public.${r.tbl} -> ${r.grantee}`),
+    'Row security does not apply to TRUNCATE, and gptdoc_api is a member of both ' +
+      'authenticated and service_role — so this privilege lets the connection that ' +
+      'serves ordinary requests empty the table, audit trails included. Grant the ' +
+      'statements the table actually needs instead of ALL.',
+  );
+}
+
 await client.end();
 
 if (failures.length > 0) {

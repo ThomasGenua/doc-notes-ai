@@ -120,6 +120,26 @@ export const FUNCTIONS: Record<string, RpcSpec> = {
     params: ['p_task_id'],
     required: ['p_task_id'],
   },
+  // Completing, reopening, rescheduling or withdrawing a follow-up commitment.
+  // p_expected_updated_at is required for the same reason p_note_version is on
+  // creation: it is the state the clinician was looking at, and a task that
+  // moved in another tab since then must be refused rather than overwritten.
+  act_on_follow_up_task: {
+    params: [
+      'p_task_id',
+      'p_action',
+      'p_expected_updated_at',
+      'p_outcome',
+      'p_due_date',
+      'p_note',
+      'p_idempotency_key',
+    ],
+    required: ['p_task_id', 'p_action', 'p_expected_updated_at'],
+  },
+  follow_up_task_history: {
+    params: ['p_task_id'],
+    required: ['p_task_id'],
+  },
   // The one SECURITY DEFINER function on this list, on purpose: the portal
   // booking screen has to know which slots its physician already has taken,
   // and the portal row policy — correctly — shows a patient only their own

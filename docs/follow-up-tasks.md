@@ -191,6 +191,101 @@ the record.
 actions, check a proposal against its passage, confirm a date, select, create,
 reload, and open the original source. Only the model is stubbed.
 
+## Closing a commitment
+
+A list that only grows is a list people stop reading, so the note's follow-up
+panel can complete, reopen, reschedule and withdraw what the visit committed the
+clinic to. The task screen is not in the pilot surface, so this is the only
+place a pilot clinician can do any of it.
+
+### What completing one means
+
+This application does not place orders, send referrals, book appointments or
+contact patients, and it cannot observe whether anybody did. So closing a
+reminder is a statement about the reminder, and it is recorded that way:
+completion requires an outcome from a fixed vocabulary, and the vocabulary has
+no "done" in it.
+
+| Action | Outcome | What it says |
+| --- | --- | --- |
+| Complete | `actioned-elsewhere` | A clinician asserts the work was carried out in the system that does it. This app did not do it and cannot check. |
+| Complete | `no-action-needed` | Reviewed, and nothing was required. |
+| Withdraw | `no-longer-indicated` | Circumstances changed. |
+| Withdraw | `patient-declined` | Recorded against the reminder. It does not update the chart or the consent record. |
+| Withdraw | `duplicate` | Another commitment covers it. |
+| Withdraw | `created-in-error` | Should not have been created; stays visible, marked withdrawn. |
+
+`tasks.completed_at` is the moment the REMINDER was closed. There is no column
+for when a referral was sent or to whom, deliberately: a record that cannot be
+told apart from an attestation is worse than no record, because the person
+reading it six months later has no way to know which it was.
+
+Withdrawing is not completing. It never sets `completed_at`, and the row reads
+"Withdrawn — …" rather than "Closed — …".
+
+### What is preserved
+
+`source_note_id`, `source_note_version`, `source_quote`,
+`source_appointment_id`, `origin` and `proposal_fingerprint` are carried through
+every action untouched. In particular, closing a task does NOT move
+`source_note_version`: deciding the work is done and deciding the task still
+reflects a revised note are two judgements, and only `reconcile_task_source`
+makes the second one. A commitment whose note was rewritten stays flagged after
+it is completed.
+
+Nothing here writes to `patient_notes`, so signed-note immutability is
+untouched; a commitment from a signed note can still be closed.
+
+### The history
+
+`public.task_events` is append-only: SELECT and INSERT policies, no UPDATE or
+DELETE policy, and the grants match on both `authenticated` and `service_role`
+(`gptdoc_api` is a member of both, so a privilege left on either is a privilege
+the API connection holds). It records the action, the statuses either side of
+it, the dates either side of it, the outcome, the clinician's note, and a
+SNAPSHOT of the source note id and version — a snapshot because
+`tasks.source_note_id` is `ON DELETE SET NULL`, and history that reached through
+the task would go blank at the moment it matters most.
+
+The first entry shown is derived from the task row's own `created_at` and
+`origin` rather than stored, because tasks created before this existed have no
+creation event and writing one for them would be inventing a history.
+
+### Concurrent changes
+
+Every action carries `p_expected_updated_at`, the `updated_at` the row had when
+the list was drawn. `tasks` has a BEFORE UPDATE trigger that moves `updated_at`
+on every write through every path, so the token catches the task screen and a
+second browser tab as well as this one. A mismatch raises `40001` and the screen
+says so and reloads, rather than reversing somebody else's decision.
+
+A retry after a timeout is the opposite case and must not be refused: the first
+attempt may well have landed and moved the token. `p_idempotency_key` is minted
+when the form opens and kept across retries of that one decision, so a replay
+returns the original result instead of applying the action twice.
+
+## Migration requirements
+
+- `server/migrations/0012_follow_up_commitment_lifecycle.sql` adds
+  `tasks.closure_outcome` and `tasks.closure_note`, the
+  `tasks_closure_outcome_check` constraint, `public.task_events`, and the
+  `act_on_follow_up_task` / `follow_up_task_history` functions. It re-declares
+  `note_follow_up_tasks` to return the concurrency token and the closure
+  fields. No data is backfilled and no existing row changes.
+- `server/migrations/0013_revoke_truncate_from_api_roles.sql` revokes TRUNCATE
+  on every public table from `anon`, `authenticated` and `service_role`. Row
+  security does not apply to TRUNCATE, `gptdoc_api` is a member of both
+  grantees, and `service_role` held it on 54 tables — including
+  `patient_ai_consent_events`, `note_revisions` and `audit_logs`. Verified
+  before the fix: `TRUNCATE public.patient_ai_consent_events` succeeded as
+  `gptdoc_api`. Nothing in the application truncates anything; every bulk
+  delete runs on the admin connection, whose role owns the tables. check-schema
+  invariant 8 fails the build if a future `GRANT ALL … TO service_role` brings
+  it back.
+- Run `cd server && npm run generate:types` after migrating: `tasks` gains two
+  columns. `task_events` is not in the generated types because nothing reaches
+  it through `supabase.from()`.
+
 ## Known limitations
 
 - **The same commitment described differently is offered twice.** The
@@ -211,3 +306,26 @@ reload, and open the original source. Only the model is stubbed.
   A French note's "dans deux semaines" is carried through as wording and shown,
   but resolves to no date, so the clinician sets it. That is the safe failure,
   not a silent one.
+- **Closing a commitment records no evidence, by design.** `actioned-elsewhere`
+  is a clinician's assertion that the work happened somewhere this app cannot
+  see. There is no receipt, no confirmation from the EMR, and nothing here
+  should ever be presented as one.
+- **The task screen closes tasks without a reason or a history.** It writes
+  `status` directly and is not in the pilot surface; it now clears
+  `closure_outcome`/`closure_note` alongside so the two records cannot
+  contradict each other, but it records no event. A task closed there shows
+  "Closed — no reason recorded" on the note.
+- **`tasks.status` still has no CHECK constraint.** The lifecycle functions
+  only ever write `pending`, `completed` or `cancelled`, and the note panel
+  offers no actions at all for a status it does not recognise, but a direct
+  write can still put anything in the column. Adding a constraint needs a
+  survey of existing rows first.
+- **Only the owning physician.** Ownership is re-checked inside the function
+  beyond RLS, and there is no delegation: another member of the clinic cannot
+  close a commitment on the treating clinician's behalf.
+- **Rescheduling into the past is refused by the browser, not the server.** The
+  clinic's timezone lives in the frontend (`CLINIC_TIME_ZONE`), so the server
+  parses the date and stores it without judging it — the same division as the
+  creation path. A direct API call can set a past due date.
+- **No reminders, no escalation.** An overdue commitment is shown as overdue
+  and nothing else happens. Nothing emails, pages or notifies.
