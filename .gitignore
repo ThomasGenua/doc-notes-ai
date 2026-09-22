@@ -20,7 +20,8 @@ node_modules
 # content-hashed chunks that buried the actual source changes under it. Nothing
 # consumes the committed copy — there is no deployment configuration in this
 # repository that reads it.
-dist
+# dist/ is committed for server deploy of the Vite build
+# dist
 dist-ssr
 
 # Editor directories and files

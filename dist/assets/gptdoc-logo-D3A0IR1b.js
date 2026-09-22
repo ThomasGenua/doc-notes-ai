@@ -1,0 +1,1 @@
+var e=`/assets/gptdoc-logo-DRFbN6Qx.png`;export{e as t};

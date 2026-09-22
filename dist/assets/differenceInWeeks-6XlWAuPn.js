@@ -1,0 +1,1 @@
+import{t as e}from"./differenceInDays-D-Zvp8t7.js";import{t}from"./getRoundingMethod-Cdtrc3EH.js";function n(n,r,i){let a=e(n,r)/7;return t(i?.roundingMethod)(a)}export{n as t};

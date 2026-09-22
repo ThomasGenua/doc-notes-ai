@@ -1,0 +1,1 @@
+import{n as e}from"./differenceInCalendarDays-CqQFmo-E.js";function t(t,n){let r=e(t),i=e(n);return+r==+i}export{t};

@@ -1,0 +1,1 @@
+import{t as e}from"./addDays-CJfaplEx.js";function t(t,n){let r=n*7;return e(t,r)}export{t};

@@ -1,0 +1,1 @@
+function e(){try{return`https://gptdoc.ai`}catch{return}}function t(){if(typeof process>`u`)return;let e={}.VITE_PUBLIC_SITE_URL;return e&&e.trim()?e.trim():void 0}function n(){return(e()||t()||`https://gptdoc.ai`).replace(/\/$/,``)}function r(e=`/`){let t=n();return!e||e===`/`?`${t}/`:`${t}${e.startsWith(`/`)?e:`/${e}`}`}export{r as t};
