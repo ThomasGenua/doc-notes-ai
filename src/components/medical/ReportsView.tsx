@@ -1,420 +1,123 @@
-import { useState, useEffect } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { useEffect, useMemo, useState } from "react";
+import { BarChart3, CheckCircle2, Clock3, FileText, Stethoscope } from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { TableSkeleton } from "@/components/TableSkeleton";
-import { 
-  BarChart3, 
-  FileText, 
-  Users, 
-  Calendar,
-  TrendingUp,
-  DollarSign,
-  Activity,
-  Printer
-} from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { api } from "@/lib/api/client";
-import { printContent } from '@/utils/printUtils';
-import { format, subMonths, startOfMonth, endOfMonth } from "date-fns";
-import { toast } from "sonner";
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line } from "recharts";
 
-interface ReportData {
-  patientCount: number;
-  appointmentCount: number;
-  prescriptionCount: number;
-  labCount: number;
-  monthlyAppointments: { month: string; count: number }[];
-  appointmentsByType: { name: string; value: number }[];
-  topDiagnoses: { name: string; count: number }[];
+interface ConsultationRow {
+  id: string;
+  status: string | null;
+  created_at: string;
+  updated_at: string;
+  transcript: string | null;
+  notes: string | null;
+  patient_name: string | null;
 }
 
 export function ReportsView() {
   const { user } = useAuth();
+  const [rows, setRows] = useState<ConsultationRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [reportPeriod, setReportPeriod] = useState('3');
-  const [reportData, setReportData] = useState<ReportData>({
-    patientCount: 0,
-    appointmentCount: 0,
-    prescriptionCount: 0,
-    labCount: 0,
-    monthlyAppointments: [],
-    appointmentsByType: [],
-    topDiagnoses: [],
-  });
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (user) {
-      fetchReportData();
-    }
-  }, [user, reportPeriod]);
-
-  const fetchReportData = async () => {
     if (!user) return;
-    setLoading(true);
-
-    try {
-      const months = parseInt(reportPeriod);
-      const startDate = startOfMonth(subMonths(new Date(), months - 1));
-      
-      // Fetch patient count
-      const { count: patientCount } = await api
-        .from('patients')
-        .select('*', { count: 'exact', head: true })
-        .eq('physician_id', user.id);
-
-      // Fetch appointment count
-      const { data: appointments } = await api
-        .from('appointments')
-        .select('appointment_type, scheduled_at, status')
-        .eq('physician_id', user.id)
-        .gte('scheduled_at', startDate.toISOString());
-
-      // Fetch prescription count
-      const { count: prescriptionCount } = await api
-        .from('prescriptions')
-        .select('*', { count: 'exact', head: true })
-        .eq('physician_id', user.id)
-        .gte('created_at', startDate.toISOString());
-
-      // Fetch lab count
-      const { count: labCount } = await api
-        .from('lab_results')
-        .select('*', { count: 'exact', head: true })
-        .eq('physician_id', user.id)
-        .gte('test_date', startDate.toISOString());
-
-      // Fetch diagnoses from notes
-      const { data: notes } = await api
-        .from('patient_notes')
-        .select('diagnosis')
-        .eq('physician_id', user.id)
-        .not('diagnosis', 'is', null)
-        .gte('created_at', startDate.toISOString());
-
-      // Process monthly appointments
-      const monthlyData: { [key: string]: number } = {};
-      const typeData: { [key: string]: number } = {};
-      
-      appointments?.forEach(apt => {
-        const month = format(new Date(apt.scheduled_at), 'MMM yyyy');
-        monthlyData[month] = (monthlyData[month] || 0) + 1;
-        
-        const type = apt.appointment_type || 'other';
-        typeData[type] = (typeData[type] || 0) + 1;
-      });
-
-      // Process diagnoses
-      const diagnosisCounts: { [key: string]: number } = {};
-      notes?.forEach(note => {
-        if (note.diagnosis) {
-          const diagnosis = note.diagnosis.substring(0, 50);
-          diagnosisCounts[diagnosis] = (diagnosisCounts[diagnosis] || 0) + 1;
-        }
-      });
-
-      setReportData({
-        patientCount: patientCount || 0,
-        appointmentCount: appointments?.length || 0,
-        prescriptionCount: prescriptionCount || 0,
-        labCount: labCount || 0,
-        monthlyAppointments: Object.entries(monthlyData).map(([month, count]) => ({ month, count })),
-        appointmentsByType: Object.entries(typeData).map(([name, value]) => ({ name, value })),
-        topDiagnoses: Object.entries(diagnosisCounts)
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 10)
-          .map(([name, count]) => ({ name, count })),
-      });
-    } catch (error) {
-      console.error('Error fetching report data:', error);
-    } finally {
+    let cancelled = false;
+    void (async () => {
+      setLoading(true);
+      setError(null);
+      const { data, error: queryError } = await api
+        .from("patient_notes")
+        .select("id, status, created_at, updated_at, transcript, notes, patient_name")
+        .eq("physician_id", user.id)
+        .order("updated_at", { ascending: false });
+      if (cancelled) return;
+      if (queryError) {
+        setError("Reports could not be loaded. Try again in a moment.");
+        setLoading(false);
+        return;
+      }
+      setRows((data ?? []) as ConsultationRow[]);
       setLoading(false);
-    }
-  };
+    })();
+    return () => { cancelled = true; };
+  }, [user]);
 
-  /**
-   * Renders the report through the browser's print dialog, which is also how
-   * it becomes a PDF.
-   *
-   * This used to raise "Report generated! Download starting..." and do
-   * nothing, so a clinician waiting on a file waited indefinitely. The same
-   * print utility already backs the note and lab exports; there was no reason
-   * for this one to be a promise instead of an export.
-   */
-  const generatePDF = () => {
-    const months = reportData.monthlyAppointments;
-    const rows = (pairs: Array<[string, string | number]>) =>
-      pairs.map(([label, value]) => `<tr><td>${label}</td><td>${value}</td></tr>`).join('');
-
-    const body = `
-      <p><strong>Period:</strong> Last ${reportPeriod} month(s)</p>
-      <p><strong>Generated:</strong> ${new Date().toLocaleString()}</p>
-
-      <h3>Totals</h3>
-      <table><tbody>${rows([
-        ['Patients', reportData.patientCount],
-        ['Appointments', reportData.appointmentCount],
-        ['Prescriptions', reportData.prescriptionCount],
-        ['Lab orders', reportData.labCount],
-      ])}</tbody></table>
-
-      <h3>Appointments by month</h3>
-      ${months.length
-        ? `<table><thead><tr><th>Month</th><th>Count</th></tr></thead><tbody>${
-            months.map(m => `<tr><td>${m.month}</td><td>${m.count}</td></tr>`).join('')
-          }</tbody></table>`
-        : '<p>No appointments in this period.</p>'}
-
-      <h3>Appointments by type</h3>
-      ${reportData.appointmentsByType.length
-        ? `<table><thead><tr><th>Type</th><th>Count</th></tr></thead><tbody>${
-            reportData.appointmentsByType.map(t => `<tr><td>${t.name}</td><td>${t.value}</td></tr>`).join('')
-          }</tbody></table>`
-        : '<p>No appointment types recorded in this period.</p>'}
-
-      <h3>Top diagnoses</h3>
-      ${reportData.topDiagnoses.length
-        ? `<table><thead><tr><th>Diagnosis</th><th>Count</th></tr></thead><tbody>${
-            reportData.topDiagnoses.map(d => `<tr><td>${d.name}</td><td>${d.count}</td></tr>`).join('')
-          }</tbody></table>`
-        : '<p>No diagnoses recorded in this period.</p>'}
-    `;
-
-    printContent('Practice Report', body);
-  };
-
-  const COLORS = ['hsl(var(--primary))', 'hsl(var(--secondary))', '#22c55e', '#f59e0b', '#ef4444', '#8b5cf6'];
+  const metrics = useMemo(() => {
+    const today = new Date();
+    const startToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const weekAgo = new Date(startToday);
+    weekAgo.setDate(weekAgo.getDate() - 6);
+    const isFinal = (status: string | null) => status === "approved" || status === "signed";
+    return {
+      total: rows.length,
+      today: rows.filter((r) => new Date(r.created_at) >= startToday).length,
+      open: rows.filter((r) => !isFinal(r.status)).length,
+      finalized: rows.filter((r) => isFinal(r.status)).length,
+      thisWeek: rows.filter((r) => new Date(r.created_at) >= weekAgo).length,
+    };
+  }, [rows]);
 
   return (
-    <div className="flex-1 p-6 space-y-6 overflow-auto">
-      <div className="flex items-center justify-between">
+    <div className="flex-1 overflow-y-auto p-4 md:p-8">
+      <div className="mx-auto max-w-6xl space-y-6">
         <div>
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-            <BarChart3 className="w-6 h-6 text-primary" />
-            Reports
-          </h1>
-          <p className="text-muted-foreground mt-1">
-            Practice analytics and performance reports
-          </p>
+          <p className="text-sm font-medium uppercase tracking-[0.18em] text-primary">Insights</p>
+          <h1 className="mt-1 text-2xl font-semibold">Reports</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Consultation and clinical-note activity in GPTDoc.</p>
         </div>
-        <div className="flex items-center gap-2">
-          <Select value={reportPeriod} onValueChange={setReportPeriod}>
-            <SelectTrigger className="w-40">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="1">Last Month</SelectItem>
-              <SelectItem value="3">Last 3 Months</SelectItem>
-              <SelectItem value="6">Last 6 Months</SelectItem>
-              <SelectItem value="12">Last Year</SelectItem>
-            </SelectContent>
-          </Select>
-          <Button variant="outline" onClick={generatePDF}>
-            <Printer className="w-4 h-4 mr-2" />
-            Print / Save as PDF
-          </Button>
+
+        {error ? <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{error}</div> : null}
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <Metric icon={Stethoscope} label="Total consultations" value={metrics.total} loading={loading} />
+          <Metric icon={Clock3} label="Consultations today" value={metrics.today} loading={loading} />
+          <Metric icon={FileText} label="Open notes" value={metrics.open} loading={loading} />
+          <Metric icon={CheckCircle2} label="Finalized notes" value={metrics.finalized} loading={loading} />
+          <Metric icon={BarChart3} label="Last 7 days" value={metrics.thisWeek} loading={loading} />
         </div>
-      </div>
 
-      {/* Summary Stats */}
-      <div className="grid grid-cols-4 gap-4">
         <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
-                <Users className="w-5 h-5 text-primary" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold">{reportData.patientCount}</p>
-                <p className="text-sm text-muted-foreground">Total Patients</p>
-              </div>
+          <CardContent className="p-0">
+            <div className="border-b border-border px-5 py-4">
+              <h2 className="font-medium">Recent consultations</h2>
             </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-info/10 flex items-center justify-center">
-                <Calendar className="w-5 h-5 text-info" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold">{reportData.appointmentCount}</p>
-                <p className="text-sm text-muted-foreground">Appointments</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-success/10 flex items-center justify-center">
-                <FileText className="w-5 h-5 text-success" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold">{reportData.prescriptionCount}</p>
-                <p className="text-sm text-muted-foreground">Prescriptions</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-info/10 flex items-center justify-center">
-                <Activity className="w-5 h-5 text-info" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold">{reportData.labCount}</p>
-                <p className="text-sm text-muted-foreground">Lab Results</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Charts */}
-      <div className="grid grid-cols-2 gap-6">
-        {/* Monthly Appointments */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <TrendingUp className="w-5 h-5" />
-              Monthly Appointments
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
             {loading ? (
-              <TableSkeleton rows={4} />
-            ) : reportData.monthlyAppointments.length === 0 ? (
-              <p className="text-center py-8 text-muted-foreground">No data available</p>
+              <div className="p-6 text-sm text-muted-foreground">Loading…</div>
+            ) : rows.length === 0 ? (
+              <div className="p-8 text-center text-sm text-muted-foreground">No consultations yet.</div>
             ) : (
-              <ResponsiveContainer width="100%" height={300}>
-                <BarChart data={reportData.monthlyAppointments}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="month" />
-                  <YAxis />
-                  <Tooltip />
-                  <Bar dataKey="count" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Appointments by Type */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Calendar className="w-5 h-5" />
-              Appointments by Type
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <TableSkeleton rows={4} />
-            ) : reportData.appointmentsByType.length === 0 ? (
-              <p className="text-center py-8 text-muted-foreground">No data available</p>
-            ) : (
-              <div className="flex items-center">
-                <ResponsiveContainer width="60%" height={300}>
-                  <PieChart>
-                    <Pie
-                      data={reportData.appointmentsByType}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={60}
-                      outerRadius={100}
-                      dataKey="value"
-                      label
-                    >
-                      {reportData.appointmentsByType.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                      ))}
-                    </Pie>
-                    <Tooltip />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="flex-1 space-y-2">
-                  {reportData.appointmentsByType.map((type, index) => (
-                    <div key={type.name} className="flex items-center gap-2">
-                      <div 
-                        className="w-3 h-3 rounded-full" 
-                        style={{ backgroundColor: COLORS[index % COLORS.length] }}
-                      />
-                      <span className="text-sm capitalize">{type.name.replace('-', ' ')}</span>
-                      <Badge variant="secondary">{type.value}</Badge>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <ul className="divide-y divide-border">
+                {rows.slice(0, 20).map((row) => {
+                  const finalized = row.status === "approved" || row.status === "signed";
+                  return (
+                    <li key={row.id} className="flex items-center justify-between gap-4 px-5 py-3">
+                      <span className="min-w-0">
+                        <span className="block font-medium">Clinical consultation</span>
+                        <span className="block text-xs text-muted-foreground">{new Date(row.updated_at).toLocaleString()}</span>
+                      </span>
+                      <Badge variant={finalized ? "secondary" : "outline"}>{finalized ? "Finalized" : "Open"}</Badge>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </CardContent>
         </Card>
       </div>
-
-      {/* Top Diagnoses */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <FileText className="w-5 h-5" />
-            Top Diagnoses
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {loading ? (
-            <TableSkeleton rows={4} />
-          ) : reportData.topDiagnoses.length === 0 ? (
-            <p className="text-center py-8 text-muted-foreground">No diagnosis data available</p>
-          ) : (
-            <div className="space-y-3">
-              {reportData.topDiagnoses.map((diagnosis, index) => (
-                <div key={diagnosis.name} className="flex items-center gap-4">
-                  <span className="text-muted-foreground w-6">{index + 1}.</span>
-                  <div className="flex-1">
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-sm font-medium truncate">{diagnosis.name}</span>
-                      <Badge variant="secondary">{diagnosis.count}</Badge>
-                    </div>
-                    <div className="h-2 bg-muted rounded-full overflow-hidden">
-                      <div 
-                        className="h-full bg-primary rounded-full transition-all"
-                        style={{ 
-                          width: `${(diagnosis.count / reportData.topDiagnoses[0].count) * 100}%` 
-                        }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Quick Reports */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Quick Reports</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-3 gap-4">
-            <Button variant="outline" className="h-20 flex-col gap-2" onClick={generatePDF}>
-              <Users className="w-6 h-6" />
-              <span>Patient Panel Report</span>
-            </Button>
-            <Button variant="outline" className="h-20 flex-col gap-2" onClick={generatePDF}>
-              <DollarSign className="w-6 h-6" />
-              <span>Financial Summary</span>
-            </Button>
-            <Button variant="outline" className="h-20 flex-col gap-2" onClick={generatePDF}>
-              <Activity className="w-6 h-6" />
-              <span>Quality Measures</span>
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
     </div>
+  );
+}
+
+function Metric({ icon: Icon, label, value, loading }: { icon: typeof Stethoscope; label: string; value: number; loading: boolean }) {
+  return (
+    <Card>
+      <CardContent className="p-5">
+        <Icon className="h-5 w-5 text-primary" />
+        <p className="mt-4 text-2xl font-semibold tabular-nums">{loading ? "—" : value}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{label}</p>
+      </CardContent>
+    </Card>
   );
 }

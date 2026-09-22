@@ -12,13 +12,11 @@ import { useLiveSoapDraft } from "@/hooks/useLiveSoapDraft";
 import { api, fetchAiBoundary, recordPatientAiConsent } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { TranscriptTurns } from "./TranscriptTurns";
-import { NoteGroundingPanel } from "./NoteGroundingPanel";
 import { ScribeConsent } from "./ScribeConsent";
 import type { ConsentKind } from "@/lib/aiConsent";
 import { NoteRefineDialog } from "./NoteRefineDialog";
 import { emitPilotMetric, newMetricSession, type PilotErrorCode } from "@/lib/pilotMetrics";
 import { formatClinicTime } from "@/lib/clinicTime";
-import { formatChartContext } from "@/lib/chartContext";
 import {
   closeRecording,
   fetchOpenRecordings,
@@ -36,6 +34,7 @@ import { cn } from "@/lib/utils";
 import { toDbStatus } from "@/lib/noteStatus";
 import type { Patient, TranscriptTurn } from "@/types/medical";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const NOTE_LANGUAGE = "en";
 
@@ -98,8 +97,7 @@ export function VoiceNoteGenerator({
   const [recordingCountdown, setRecordingCountdown] = useState<number | null>(null);
   const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [showSpeakerEditor, setShowSpeakerEditor] = useState(false);
-  const [codes, setCodes] = useState<{ icd10: any[]; cpt: any[] } | null>(null);
-  const [isCoding, setIsCoding] = useState(false);
+  const [showNotePreview, setShowNotePreview] = useState(false);
   const [isAttaching, setIsAttaching] = useState(false);
   const [attachedId, setAttachedId] = useState<string | null>(null);
   const [attachmentLinkPending, setAttachmentLinkPending] = useState(false);
@@ -424,13 +422,6 @@ export function VoiceNoteGenerator({
       const subjective = textForRole(activeSections, split, "subjective");
       const assessment = textForRole(activeSections, split, "assessment");
       const plan = textForRole(activeSections, split, "plan");
-      const icdSummary = codes?.icd10?.length
-        ? `\n\nICD-10: ${codes.icd10.map((c: any) => `${c.code} ${c.description}`).join("; ")}`
-        : "";
-      const cptSummary = codes?.cpt?.length
-        ? `\nCPT: ${codes.cpt.map((c: any) => `${c.code} ${c.description}`).join("; ")}`
-        : "";
-
       const uploaded = await uploadAudio();
 
       // The note now carries the audio, and the retention purge follows it
@@ -459,7 +450,7 @@ export function VoiceNoteGenerator({
         status: toDbStatus("pending_review"),
         chief_complaint: subjective.split("\n")[0]?.slice(0, 200) ?? null,
         notes: generatedNote,
-        diagnosis: (assessment + icdSummary + cptSummary).trim() || null,
+        diagnosis: assessment.trim() || null,
         treatment_plan: plan || null,
         // Retained so the note can be reviewed, re-generated, or corrected
         // against its source instead of being taken on trust.
@@ -499,7 +490,7 @@ export function VoiceNoteGenerator({
           ? "The GPTDoc note is safe. Retry the OSCAR consultation link below before leaving this consultation."
           : audio && !uploaded
             ? "SOAP note and transcript saved. The recording could not be stored."
-            : "SOAP note saved with transcript" + (uploaded ? ", recording" : "") + " and codes.",
+            : "SOAP note saved with transcript" + (uploaded ? ", recording" : "") + ".",
         variant: !linked || (audio && !uploaded) ? "destructive" : undefined,
       });
     } catch (e) {
@@ -653,20 +644,6 @@ export function VoiceNoteGenerator({
             : "Structured clinical documentation ready for review.",
           variant: ignored ? "destructive" : undefined,
         });
-        setIsCoding(true);
-        try {
-          const { data: cd } = await api.functions.invoke('ai-coding-suggestions', {
-            body: { noteText: soapNote, patientId: encounterPatientId },
-          });
-          const icd10 = cd?.icd10 ?? cd?.icd10_codes ?? [];
-          const cpt = cd?.cpt ?? cd?.cpt_codes ?? [];
-          if (icd10.length || cpt.length) setCodes({ icd10, cpt });
-          else setCodes({ icd10: [], cpt: [] });
-        } catch (e) {
-          console.error('coding error', e);
-        } finally {
-          setIsCoding(false);
-        }
       }
     } catch (error) {
       console.error('Error generating note:', error);
@@ -742,7 +719,6 @@ export function VoiceNoteGenerator({
     metricSessionRef.current = null;
     setTranscript("");
     setGeneratedNote("");
-    setCodes(null);
     setAttachedId(null);
     setAttachmentLinkPending(false);
     setTurns([]);
@@ -1160,7 +1136,14 @@ export function VoiceNoteGenerator({
                   </Badge>
                 )}
               </CardTitle>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap justify-end">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowNotePreview(true)}
+                >
+                  View Note
+                </Button>
                 <Button
                   variant="medical"
                   size="sm"
@@ -1264,60 +1247,15 @@ export function VoiceNoteGenerator({
         </Card>
       )}
 
-      {/* Immediately under the note, and above the coding suggestions: whether
-          the note says something that was never said is a question to settle
-          before anything downstream is built on it. */}
-      {generatedNote && transcript.trim() && (
-        <NoteGroundingPanel
-          transcript={transcript}
-          note={generatedNote}
-          chartContext={formatChartContext(patientContext)}
-          patientId={encounterPatientId}
-        />
-      )}
-
-      {(isCoding || codes) && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Sparkles className="w-4 h-4 text-primary" />
-              Suggested ICD-10 codes
-            </CardTitle>
-            <p className="text-xs text-muted-foreground font-normal">AI suggested — review before use. Not confirmed billing codes.</p>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {isCoding && (
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Suggesting ICD-10 codes…
-              </div>
-            )}
-            {codes && (
-              <div className="space-y-2">
-                {codes.icd10.length === 0 ? (
-                  <span className="text-sm text-muted-foreground">No ICD-10 suggestions for this documentation.</span>
-                ) : codes.icd10.map((c: any, i: number) => (
-                  <div key={i} className="flex items-start justify-between gap-2 rounded-lg border border-border px-3 py-2">
-                    <div className="min-w-0">
-                      <div className="font-mono text-sm font-medium">{c.code}</div>
-                      <div className="text-sm text-muted-foreground">{c.description}</div>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="shrink-0 text-xs"
-                      onClick={() => setCodes((prev) => prev ? { ...prev, icd10: prev.icd10.filter((_, j) => j !== i) } : prev)}
-                    >
-                      Remove
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
+      <Dialog open={showNotePreview} onOpenChange={setShowNotePreview}>
+        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Clinical Note</DialogTitle>
+            <DialogDescription>Full note preview. Close to return to the consultation.</DialogDescription>
+          </DialogHeader>
+          <pre className="whitespace-pre-wrap rounded-lg border border-border bg-muted/30 p-4 text-sm leading-relaxed">{generatedNote}</pre>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -37,9 +37,6 @@ import { usePdfTemplatePreferences } from "@/hooks/usePdfTemplatePreferences";
 import { NoteToTaskDialog } from "./NoteToTaskDialog";
 import { TreatmentSuggestionsWidget } from "./TreatmentSuggestionsWidget";
 import { NotePresenceIndicator } from "./NotePresenceIndicator";
-import { AICodingSuggestionsWidget } from "./AICodingSuggestionsWidget";
-import { NoteGroundingPanel } from "./NoteGroundingPanel";
-import { CriticalFactsTray } from "./CriticalFactsTray";
 import { EmrHandoffCard } from "./EmrHandoffCard";
 import { recordEmrExportAttempt } from "@/lib/emrHandoff";
 import { isEmrExportTemplate } from "@/utils/pdfGenerator";
@@ -129,6 +126,7 @@ export function NoteDetailView({
   const [emailTo, setEmailTo] = useState("");
   const [emailSending, setEmailSending] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [showNotePreview, setShowNotePreview] = useState(false);
   const [showAVSDialog, setShowAVSDialog] = useState(false);
   const [showPdfFormatDialog, setShowPdfFormatDialog] = useState(false);
   const [avsContent, setAvsContent] = useState("");
@@ -970,6 +968,22 @@ export function NoteDetailView({
           </div>
         </div>
         <div className="flex items-center gap-2 flex-wrap justify-end">
+          {formData.notes.trim() && (
+            <Button variant="outline" onClick={() => setShowNotePreview(true)}>
+              View Note
+            </Button>
+          )}
+          {!isNew && note && formData.notes && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setShowTreatmentSuggestions(true);
+                document.getElementById("treatment-suggestions")?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+            >
+              AI Treatment Suggestions
+            </Button>
+          )}
           {!isNew && note && onAskAi && (
             <Button
               variant="outline"
@@ -1108,44 +1122,27 @@ export function NoteDetailView({
       <Dialog open={showSignDialog} onOpenChange={(open) => !open && setShowSignDialog(false)}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Sign and lock this note</DialogTitle>
+            <DialogTitle>Approve and save this note</DialogTitle>
             <DialogDescription>
-              Check that this is the right patient and encounter before signing.
+              Review the clinical documentation, then approve it. After approval, the note is finalized and further edits require an addendum.
             </DialogDescription>
           </DialogHeader>
 
           <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-2 text-sm rounded-md border border-border bg-muted/40 p-3">
-            <dt className="text-muted-foreground">Patient</dt>
-            <dd className="font-medium">{formData.patientName || "Not named"}</dd>
-
-            <dt className="text-muted-foreground">Date of birth</dt>
-            <dd className="font-medium">
-              {/* Spelled, never numeric: 03/04 has two readings a month apart,
-                  and a DOB is the identifier another clinic matches on. */}
-              {patientData.dateOfBirth
-                ? formatDocumentCalendarDate(patientData.dateOfBirth)
-                : "Not recorded"}
-            </dd>
-
-            <dt className="text-muted-foreground">Note created</dt>
+            <dt className="text-muted-foreground">Created</dt>
             <dd className="font-medium">
               {note?.createdAt ? formatDocumentDate(note.createdAt) : "Now"}
             </dd>
-
-            <dt className="text-muted-foreground">Clinician</dt>
-            <dd className="font-medium">{user?.email ?? "Signed in clinician"}</dd>
-
             <dt className="text-muted-foreground">Note type</dt>
-            <dd className="font-medium">SOAP note</dd>
+            <dd className="font-medium">Clinical note</dd>
           </dl>
 
           <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
             <p className="font-medium text-amber-800 dark:text-amber-300">
-              Signing locks this note permanently.
+              Approving finalizes this note.
             </p>
             <p className="text-muted-foreground mt-1">
-              It cannot be edited or deleted afterwards. A correction has to be added as a dated
-              addendum, which stays visible alongside the original.
+              It cannot be freely edited afterwards. A correction has to be added as a dated addendum.
             </p>
           </div>
 
@@ -1157,8 +1154,7 @@ export function NoteDetailView({
               className="mt-0.5"
             />
             <span>
-              I have reviewed this note and confirm it is an accurate record of this encounter with
-              this patient.
+              I have reviewed this clinical note and confirm it is an accurate record of this encounter.
             </span>
           </label>
 
@@ -1167,7 +1163,7 @@ export function NoteDetailView({
                 to click past. */}
             <Button type="button" onClick={handleApprove} disabled={!attested || signing}>
               {signing ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
-              Sign and lock
+              Approve and save
             </Button>
             <Button type="button" variant="ghost" onClick={() => setShowSignDialog(false)}>
               Keep editing
@@ -1267,20 +1263,14 @@ export function NoteDetailView({
         <div className="mx-auto w-full max-w-6xl space-y-6 px-1">
           {isLocked && (
             <div className="rounded-lg border border-border bg-muted/40 p-4 text-sm">
-              <p className="font-medium text-foreground">This note is signed and cannot be edited.</p>
+              <p className="font-medium text-foreground">This note is finalized and cannot be edited.</p>
               <p className="text-muted-foreground mt-1">
                 Clinical text is locked. Record an addendum if the chart needs a correction.
               </p>
             </div>
           )}
-          {/* Patient Info Card */}
           <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
-            <div className="flex items-center gap-3 mb-2">
-              <div className="w-10 h-10 rounded-lg bg-accent flex items-center justify-center">
-                <User className="w-5 h-5 text-accent-foreground" />
-              </div>
-              <h2 className="font-medium text-foreground">Patient Information</h2>
-            </div>
+            <h2 className="font-medium text-foreground">Clinical Note</h2>
 
             <div className="space-y-4">
               {false && <MedReconciliationBanner patientId={notePatientId ?? undefined} onNavigate={onNavigate} />}
@@ -1318,36 +1308,6 @@ export function NoteDetailView({
                 >
                   {describeSaveState(saveState)}
                 </p>
-              )}
-
-              {/* A chart, not a typed name. The old text box is how notes
-                  reached the database attached to nobody. */}
-              {needsChart && !isLocked ? (
-                <div className="space-y-2">
-                  <Label htmlFor="note-patient">Patient</Label>
-                  {formData.patientName && (
-                    <p className="text-xs text-muted-foreground">
-                      Written as “{formData.patientName}”. Choose the chart it belongs to.
-                    </p>
-                  )}
-                  <Select value={chartPatientId} onValueChange={setChartPatientId}>
-                    <SelectTrigger id="note-patient">
-                      <SelectValue placeholder="Choose a patient..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {patients.map((patient) => (
-                        <SelectItem key={patient.id} value={patient.id}>
-                          {patient.lastName}, {patient.firstName}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <Label>Patient</Label>
-                  <p className="text-sm font-medium text-foreground">{chartPatientName}</p>
-                </div>
               )}
 
               <div className="space-y-2">
@@ -1500,7 +1460,7 @@ export function NoteDetailView({
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <Button variant="outline" size="sm" onClick={openSignDialog} className="gap-2 border-success/40 text-success hover:text-success dark:text-success">
                   <CheckCircle2 className="w-4 h-4" />
-                  Sign and lock
+                  Approve and save
                 </Button>
                 <Button
                   variant="outline"
@@ -1544,6 +1504,16 @@ export function NoteDetailView({
               </div>
             </DialogContent>
           </Dialog>
+      <Dialog open={showNotePreview} onOpenChange={setShowNotePreview}>
+        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Clinical Note</DialogTitle>
+            <DialogDescription>Full note preview. Close to return to editing.</DialogDescription>
+          </DialogHeader>
+          <pre className="whitespace-pre-wrap rounded-lg border border-border bg-muted/30 p-4 text-sm leading-relaxed">{formData.notes}</pre>
+        </DialogContent>
+      </Dialog>
+
 
           <NoteRefineDialog
             open={showRefineDialog}
@@ -1696,6 +1666,7 @@ export function NoteDetailView({
           {/* AI Treatment Suggestions */}
           {!isNew && note && formData.notes && (
             <Collapsible open={showTreatmentSuggestions} onOpenChange={setShowTreatmentSuggestions}>
+              <div id="treatment-suggestions" />
               <CollapsibleTrigger asChild>
                 <Button variant="outline" className="w-full justify-between">
                   <span className="flex items-center gap-2">
@@ -1719,47 +1690,6 @@ export function NoteDetailView({
             </Collapsible>
           )}
 
-          {/* AI Coding Suggestions */}
-          {!isNew && note && formData.notes && (
-            <AICodingSuggestionsWidget
-              patientId={notePatientId ?? undefined}
-              noteText={formData.notes}
-              chiefComplaint={formData.chiefComplaint}
-              diagnosis={note.diagnosis}
-            />
-          )}
-
-          {/* Only where there is a transcript to check against — a note typed
-              by hand has no source document, and offering the check on one
-              would report the clinician's own words as unsupported. */}
-          {formData.transcript.trim() && formData.notes.trim() && (
-            <NoteGroundingPanel
-              transcript={turns.length ? turnsToPrompt(turns) : formData.transcript}
-              note={formData.notes}
-              chartContext={formatChartContext({
-                allergies: patientData.allergies,
-                medications: patientData.medications,
-              })}
-              patientId={notePatientId}
-            />
-          )}
-
-          {/* The other direction again: this one starts from the encounter
-              rather than the note, and reports where each fact that changes
-              management ended up. It proposes edits and never makes them, and
-              offers no proposal at all once the note is locked. */}
-          {formData.transcript.trim() && formData.notes.trim() && (
-            <CriticalFactsTray
-              transcript={turns.length ? turnsToPrompt(turns) : formData.transcript}
-              note={formData.notes}
-              patientId={notePatientId}
-              /* Use the headings stored with the note so a proposal targets
-                 sections that actually exist in this clinical record. */
-              headings={note?.sections?.map((s) => s.heading) ?? []}
-              locked={isLocked}
-              onApplyEdit={(next) => setFormData((prev) => ({ ...prev, notes: next }))}
-            />
-          )}
 
           {/* Timestamps */}
           {!isNew && note && (

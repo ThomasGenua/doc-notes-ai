@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { Send, Sparkles, User, Bot, Loader2, Mic, MicOff, AlertCircle, Paperclip, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { ChatMessage, Patient } from "@/types/medical";
+import { ChatMessage, Patient, PatientNote } from "@/types/medical";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import type { ChatAttachment, ChatConsultationContext, ChatPatientContext } from "@/hooks/useMedicalChat";
 import {
@@ -21,6 +21,7 @@ interface ChatViewProps {
   isLoading: boolean;
   error?: string | null;
   patients?: Patient[];
+  notes?: PatientNote[];
   consultationContext?: ChatConsultationContext | null;
 }
 
@@ -41,11 +42,13 @@ export function ChatView({
   isLoading,
   error,
   patients = [],
+  notes = [],
   consultationContext = null,
 }: ChatViewProps) {
   const [input, setInput] = useState("");
   const [patientId, setPatientId] = useState<string>(NO_PATIENT);
   const [pendingFiles, setPendingFiles] = useState<ChatAttachment[]>([]);
+  const [selectedNoteId, setSelectedNoteId] = useState<string>("__none__");
   const [fileError, setFileError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -62,6 +65,30 @@ export function ChatView({
       clearTranscript();
     }
   }, [fullTranscript, clearTranscript]);
+
+  const selectedNote = notes.find((n) => n.id === selectedNoteId) ?? null;
+  const effectiveContext: ChatConsultationContext | null = consultationContext || (selectedNote
+    ? {
+        patientId: selectedNote.patientId,
+        patientName: selectedNote.patientName,
+        transcript: selectedNote.transcript,
+        clinicalNote: selectedNote.notes,
+      }
+    : null);
+  const activePrompts = effectiveContext
+    ? [
+        "What are the key clinical issues in this consultation?",
+        "Summarize the symptoms described.",
+        "What additional history might clarify the presentation?",
+        "Differential considerations based on the documented findings",
+      ]
+    : [
+        "How should I structure a focused history for a new consult?",
+        "What documentation should I include in a SOAP note?",
+        "What red-flag symptoms warrant urgent evaluation?",
+        "How can I phrase a clear assessment and plan?",
+      ];
+
 
   const handleFiles = async (fileList: FileList | null) => {
     if (!fileList?.length) return;
@@ -94,7 +121,7 @@ export function ChatView({
     onSendMessage(
       input.trim(),
       patient ? { id: patient.id, name: `${patient.firstName} ${patient.lastName}` } : null,
-      consultationContext,
+      effectiveContext,
       pendingFiles.length ? pendingFiles : undefined,
     );
     setInput("");
@@ -111,15 +138,15 @@ export function ChatView({
   return (
     <div className="flex flex-col h-full">
       <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin">
-        {consultationContext && (
+        {effectiveContext && (
           <div className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm">
-            <p className="font-medium text-foreground">Consultation context is active</p>
+            <p className="font-medium text-foreground">Asking about this consultation</p>
             <p className="mt-1 text-muted-foreground">
-              {[consultationContext.patientName, consultationContext.patientReference]
+              {[effectiveContext.patientName, effectiveContext.patientReference]
                 .filter(Boolean)
                 .join(" · ") || "Current encounter"}
-              {consultationContext.transcript ? " · transcript available" : ""}
-              {consultationContext.clinicalNote ? " · note draft available" : ""}
+              {effectiveContext.transcript ? " · transcript available" : ""}
+              {effectiveContext.clinicalNote ? " · note draft available" : ""}
             </p>
           </div>
         )}
@@ -133,8 +160,8 @@ export function ChatView({
               Ask medical and clinical questions. Non-clinical requests are declined. Inside a consultation, the assistant can use that encounter’s transcript and note.
             </p>
             <div className="flex flex-wrap gap-2 justify-center max-w-lg">
-              {quickPrompts.map((prompt) => (
-                <button key={prompt} onClick={() => onSendMessage(prompt, null, consultationContext)} className="px-4 py-2 text-sm bg-card border border-border rounded-full hover:bg-accent hover:border-primary/30 transition-all duration-200">
+              {activePrompts.map((prompt) => (
+                <button key={prompt} onClick={() => onSendMessage(prompt, null, effectiveContext)} className="px-4 py-2 text-sm bg-card border border-border rounded-full hover:bg-accent hover:border-primary/30 transition-all duration-200">
                   {prompt}
                 </button>
               ))}
@@ -179,22 +206,29 @@ export function ChatView({
       </div>
 
       <div className="border-t border-border bg-card p-4">
-        {patients.length > 0 && !consultationContext && (
-          <div className="max-w-4xl mx-auto mb-3 flex items-center gap-2 flex-wrap">
-            <label className="text-xs text-muted-foreground">About patient</label>
-            <Select value={patientId} onValueChange={setPatientId}>
-              <SelectTrigger className="w-64 h-8 text-xs">
-                <SelectValue placeholder="Not about a specific patient" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NO_PATIENT}>Not about a specific patient</SelectItem>
-                {patients.map(p => (
-                  <SelectItem key={p.id} value={p.id}>{p.firstName} {p.lastName}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
+        <div className="max-w-4xl mx-auto mb-3 flex items-center gap-2 flex-wrap">
+          <label className="text-xs text-muted-foreground">Ask about</label>
+          <Select
+            value={consultationContext ? "__live__" : selectedNoteId}
+            onValueChange={(value) => {
+              if (value !== "__live__") setSelectedNoteId(value);
+            }}
+            disabled={Boolean(consultationContext)}
+          >
+            <SelectTrigger className="w-72 h-8 text-xs">
+              <SelectValue placeholder="General clinical question" />
+            </SelectTrigger>
+            <SelectContent>
+              {consultationContext && <SelectItem value="__live__">Current consultation</SelectItem>}
+              <SelectItem value="__none__">General clinical question</SelectItem>
+              {notes.map((note) => (
+                <SelectItem key={note.id} value={note.id}>
+                  {(note.chiefComplaint || "Clinical note")} · {note.updatedAt.toLocaleDateString()}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         {pendingFiles.length > 0 && (
           <div className="max-w-4xl mx-auto mb-2 flex flex-wrap gap-2">
             {pendingFiles.map((file, index) => (

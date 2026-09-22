@@ -1,5 +1,6 @@
 import {
   Bell,
+  BarChart3,
   Calculator,
   CalendarDays,
   FileCode2,
@@ -33,6 +34,7 @@ export const V1_PRIMARY_NAVIGATION: readonly V1NavigationItem[] = [
 
 /** Secondary / dormant areas under More — not the consultation starting path. */
 export const V1_CONTEXTUAL_TOOLS: readonly V1NavigationItem[] = [
+  { id: "reports", label: "Reports", icon: BarChart3 },
   { id: "notifications", label: "Notifications", icon: Bell },
   { id: "daily-schedule", label: "Schedule (coming later)", icon: CalendarDays },
   { id: "patients", label: "Patients (optional)", icon: Users },

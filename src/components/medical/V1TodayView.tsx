@@ -29,10 +29,11 @@ interface RecentItem {
 
 interface TodayState {
   notesNeedingReview: number;
+  consultationsToday: number;
   recent: RecentItem[];
 }
 
-const EMPTY_STATE: TodayState = { notesNeedingReview: 0, recent: [] };
+const EMPTY_STATE: TodayState = { notesNeedingReview: 0, consultationsToday: 0, recent: [] };
 
 export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistant }: V1TodayViewProps) {
   const { user } = useAuth();
@@ -49,7 +50,9 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
       setLoadError(false);
       const weekAgo = new Date();
       weekAgo.setDate(weekAgo.getDate() - 7);
-      const [notesResult, recentResult] = await Promise.all([
+      const startToday = new Date();
+      startToday.setHours(0, 0, 0, 0);
+      const [notesResult, recentResult, todayResult] = await Promise.all([
         api.from("patient_notes").select("id, status").eq("physician_id", user.id).in("status", ["draft", "pending_review"]),
         api
           .from("patient_notes")
@@ -57,9 +60,14 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
           .eq("physician_id", user.id)
           .order("updated_at", { ascending: false })
           .limit(5),
+        api
+          .from("patient_notes")
+          .select("id")
+          .eq("physician_id", user.id)
+          .gte("created_at", startToday.toISOString()),
       ]);
       if (cancelled) return;
-      if (notesResult.error || recentResult.error) {
+      if (notesResult.error || recentResult.error || todayResult.error) {
         setLoadError(true);
         setLoading(false);
         return;
@@ -80,6 +88,7 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
       }
       setState({
         notesNeedingReview: notesResult.data?.length ?? 0,
+        consultationsToday: todayResult.data?.length ?? 0,
         recent: (recentResult.data ?? []).map((n: {
           id: string;
           patient_name: string;
@@ -162,7 +171,7 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
 
         <section aria-labelledby="attention-heading">
           <h2 id="attention-heading" className="mb-3 text-sm font-semibold uppercase tracking-wider text-muted-foreground">Needs attention</h2>
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid gap-3 md:grid-cols-3">
             <AttentionItem
               icon={FileText}
               label="Notes awaiting review"
@@ -171,9 +180,15 @@ export function V1TodayView({ onNavigate, onStartNewConsultation, onOpenAssistan
             />
             <AttentionItem
               icon={Stethoscope}
-              label="Open consultations"
-              count={loading ? 0 : state.recent.length}
+              label="Consultations today"
+              count={loading ? 0 : state.consultationsToday}
               onClick={() => onNavigate("voice-notes")}
+            />
+            <AttentionItem
+              icon={FileText}
+              label="View reports"
+              count={loading ? 0 : state.recent.length}
+              onClick={() => onNavigate("reports")}
             />
           </div>
         </section>

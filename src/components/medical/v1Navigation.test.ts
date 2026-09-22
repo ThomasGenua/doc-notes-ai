@@ -13,6 +13,7 @@ describe("GPTDoc V1 navigation", () => {
 
   it("places Schedule, Patients, and Notifications under More", () => {
     expect(V1_CONTEXTUAL_TOOLS.map((item) => item.id)).toEqual([
+      "reports",
       "notifications",
       "daily-schedule",
       "patients",

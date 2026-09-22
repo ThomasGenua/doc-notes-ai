@@ -78,13 +78,23 @@ export function SubscriptionView() {
               <CardTitle className="text-lg">Current plan</CardTitle>
               <p className="mt-1 text-sm text-muted-foreground">{loading ? "Loading…" : `GPTDoc ${currentPlan?.name ?? "No active plan"}`}</p>
             </div>
-            <Badge variant="secondary" className="capitalize">{billing?.subscription.status ?? "inactive"}</Badge>
+            {loading ? (
+              <Badge variant="secondary" className="gap-1"><Loader2 className="h-3 w-3 animate-spin" />Loading</Badge>
+            ) : (
+              <Badge variant="secondary" className="capitalize">{billing?.subscription.status ?? "inactive"}</Badge>
+            )}
           </CardHeader>
           <CardContent className="space-y-4">
             {notesLimit && <div><div className="mb-2 flex justify-between text-sm"><span>AI notes this month</span><span className="text-muted-foreground">{billing?.usage.notesUsed ?? 0} of {notesLimit}</span></div><Progress value={usagePercent} /></div>}
             {audioLimit && <div><div className="mb-2 flex justify-between text-sm"><span>Transcription this month</span><span className="text-muted-foreground">{audioMinutesUsed} of {audioLimit} minutes</span></div><Progress value={audioUsagePercent} /></div>}
             {billing?.subscription.current_period_end && <p className="text-sm text-muted-foreground">{billing.subscription.cancel_at_period_end ? "Access ends" : "Renews"} {new Date(billing.subscription.current_period_end).toLocaleDateString()}.</p>}
-            {billing?.portalAvailable && <Button variant="outline" onClick={openPortal} disabled={busy !== null}>{busy === "portal" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Manage billing</Button>}
+            {billing?.portalAvailable && (
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={openPortal} disabled={busy !== null}>{busy === "portal" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Manage billing</Button>
+                <Button variant="outline" onClick={openPortal} disabled={busy !== null}>Pause subscription</Button>
+                <Button variant="outline" className="text-destructive hover:text-destructive" onClick={openPortal} disabled={busy !== null}>Cancel subscription</Button>
+              </div>
+            )}
           </CardContent>
         </Card>
 

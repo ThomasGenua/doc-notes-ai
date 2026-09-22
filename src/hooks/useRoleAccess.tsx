@@ -302,7 +302,7 @@ export function useRoleAccess(): RoleAccess {
         setPermissions([]);
         setJurisdictionCode(DEFAULT_JURISDICTION);
         setPlatformRole('doctor');
-        setVerificationStatus('pending');
+        // Do not assume pending on a failed load — that banner is only for a known pending status.
         setHasActiveSubscription(false);
         setVerificationDeadline(null);
         // Errors arrive in two shapes here and only one of them is an Error:

@@ -172,7 +172,7 @@ export function ProfileSettingsView({ onNavigate, onReplayWorkflowTour }: { onNa
         <div className="flex flex-wrap rounded-lg border border-border bg-muted/40 p-1" aria-label="Settings sections"><Button size="sm" variant="secondary">Profile</Button><Button size="sm" variant="ghost" onClick={() => onNavigate?.("security-settings")}>Security</Button><Button size="sm" variant="ghost" onClick={() => document.getElementById("integrations")?.scrollIntoView({ behavior: "smooth" })}>Integrations</Button><Button size="sm" variant="ghost" onClick={() => onNavigate?.("subscription")}>Subscription</Button></div>
       </div>
 
-      <div className="max-w-2xl space-y-6">
+      <div className="w-full space-y-6">
         {/* Profile Information */}
         <Card>
           <CardHeader>
@@ -264,15 +264,17 @@ export function ProfileSettingsView({ onNavigate, onReplayWorkflowTour }: { onNa
             <div className="space-y-2">
               <Label>License Number</Label>
               <Input
-                placeholder="MD-12345"
+                placeholder="Not provided"
                 value={profile.licenseNumber}
-                onChange={(e) => setProfile(prev => ({ ...prev, licenseNumber: e.target.value }))}
+                disabled
+                className="w-full bg-muted"
               />
+              <p className="text-xs text-muted-foreground">Your professional registration number is verified and cannot be changed here. Contact support if it needs correction.</p>
             </div>
 
-            <Button variant="medical" onClick={handleSaveProfile} disabled={isLoading}>
+            <Button variant="medical" className="w-full" onClick={handleSaveProfile} disabled={isLoading}>
               <Save className="w-4 h-4 mr-2" />
-              Save Profile
+              Update Profile
             </Button>
           </CardContent>
         </Card>
@@ -325,6 +327,18 @@ export function ProfileSettingsView({ onNavigate, onReplayWorkflowTour }: { onNa
               <span className="text-muted-foreground">Last Sign In</span>
               <span>{user?.last_sign_in_at ? new Date(user.last_sign_in_at).toLocaleDateString() : '—'}</span>
             </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-destructive/30">
+          <CardHeader>
+            <CardTitle className="text-base text-destructive">Delete your GPTDoc account</CardTitle>
+            <CardDescription>Permanently remove your account and associated data from GPTDoc.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button type="button" variant="destructive" className="w-full" onClick={() => onNavigate?.("security-settings")}>
+              Go to Delete Account
+            </Button>
           </CardContent>
         </Card>
       </div>
