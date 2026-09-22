@@ -112,7 +112,22 @@ export default function Auth() {
           : (safeReturn ?? '/app');
         navigate(returnTo, { replace: true });
       }
-    } catch (error) { toast({ title: mode === 'signup' ? 'Sign up failed' : 'Sign in failed', description: error instanceof Error ? error.message : 'Please try again.', variant: 'destructive' }); }
+    } catch (error) {
+      // signIn/signUp return a plain ApiError `{ message, code }`, not an Error.
+      // Treating only Error instances as messages made invalid credentials look like
+      // a generic "Sign in failed / Please try again." toast.
+      const message =
+        error instanceof Error
+          ? error.message
+          : typeof error === 'object' && error !== null && typeof (error as { message?: unknown }).message === 'string'
+            ? (error as { message: string }).message
+            : null;
+      toast({
+        title: message ?? (mode === 'signup' ? 'Sign up failed' : 'Sign in failed'),
+        description: message ? undefined : 'Please try again.',
+        variant: 'destructive',
+      });
+    }
     finally { setBusy(false); }
   };
 

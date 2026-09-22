@@ -69,8 +69,7 @@ export default function PatientPortal() {
 
     if (error) {
       toast({
-        title: "Login failed",
-        description: error.message,
+        title: error.message || "Login failed",
         variant: "destructive",
       });
     }

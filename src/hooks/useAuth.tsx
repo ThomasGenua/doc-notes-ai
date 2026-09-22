@@ -93,6 +93,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+
+  const asAuthError = (error: { message: string; code?: string; status?: number } | null): Error | null => {
+    if (!error) return null;
+    // API client returns a plain `{ message, code }` object. Callers (Auth toast,
+    // PatientPortal) check `instanceof Error` or read `.message`; without this
+    // wrap, invalid credentials became a generic "Sign in failed" toast.
+    const err = new Error(error.message);
+    if (error.code) (err as Error & { code?: string }).code = error.code;
+    if (error.status != null) (err as Error & { status?: number }).status = error.status;
+    return err;
+  };
   const signUp = async (email: string, password: string, doctor: DoctorRegistration) => {
     const { error } = await api.auth.signUp({
       email,
@@ -110,7 +121,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
     });
 
-    return { error: error as Error | null };
+    return { error: asAuthError(error) };
   };
 
   const signIn = async (email: string, password: string, remember = false) => {
@@ -119,7 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       password,
       remember,
     });
-    return { error: error as Error | null };
+    return { error: asAuthError(error) };
   };
 
   const signOut = async () => {
