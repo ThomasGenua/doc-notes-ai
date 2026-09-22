@@ -31,7 +31,7 @@ or `BYPASSRLS` role for registration, login, account deletion, and scheduled
 jobs. Do not use the administrative URL for ordinary authenticated requests.
 
 AI routes have no vendor default. They remain unavailable until both
-`AI_GATEWAY_URL` and `AI_GATEWAY_API_KEY` are explicitly set. Production also
+`AI_GATEWAY_URL` and the server-only `OPENAI_API_KEY` are explicitly set. Production also
 requires the data-boundary acknowledgement described in `.env.example`.
 
 OSCAR Pro configuration, OAuth, provider/schedule access, the test adapter, and
@@ -43,14 +43,15 @@ and the live qualification checklist are in
 ## GPTDoc subscriptions
 
 GPTDoc software subscriptions are separate from provincial, insurer, or patient
-billing. The database is seeded with Free, Professional monthly (CAD $40), and
-Professional yearly (CAD $440) plans. To enable paid checkout, create matching
+billing. The active catalogue is Professional Monthly (USD $50) and
+Professional Annual (USD $450), with no free plan or trial. To enable paid checkout, create matching
 recurring prices in Stripe and set:
 
 ```bash
 STRIPE_SECRET_KEY=sk_live_...
 STRIPE_WEBHOOK_SECRET=whsec_...
-STRIPE_PRO_PRICE_ID=price_...
+STRIPE_PRO_MONTHLY_PRICE_ID=price_...
+STRIPE_PRO_YEARLY_PRICE_ID=price_...
 ```
 
 Configure Stripe to send `checkout.session.completed`,
@@ -89,5 +90,5 @@ pm2 save
 
 The committed PM2 file runs `server/dist/index.js`, reads `server/.env`, names
 the process `gptdoc-api`, and restarts it on failure. Put a TLS reverse proxy in
-front of port 8080. Use `/health` for liveness and `/ready` for PostgreSQL-aware
+front of port 9073. Use `/health` for liveness and `/ready` for PostgreSQL-aware
 readiness.

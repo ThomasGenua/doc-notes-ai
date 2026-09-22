@@ -9,7 +9,7 @@ module.exports = {
       exec_mode: 'fork',
       autorestart: true,
       max_memory_restart: '750M',
-      env: { NODE_ENV: 'production', PORT: 8080 },
+      env: { NODE_ENV: 'production', PORT: 9073 },
     },
   ],
 };

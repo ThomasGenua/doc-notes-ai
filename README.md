@@ -71,9 +71,9 @@ pm2 save
 pm2 startup
 ```
 
-The PM2 process is named `gptdoc-api`, listens on port 8080, restarts on
+The PM2 process is named `gptdoc-api`, listens on port 9073, restarts on
 failure, and reads `server/.env`. A reverse proxy should send API traffic to
-`127.0.0.1:8080`; static frontend traffic should be served from `dist/`.
+`127.0.0.1:9073`; static frontend traffic should be served from `dist/`.
 
 `DATABASE_URL` must be a role that is **not** BYPASSRLS. Row-level security is
 the backstop under the application's own authorization, and a superuser
@@ -88,7 +88,7 @@ nothing.
 | `npm test` | 464 frontend tests |
 | `cd server && npm test` | 169 server tests; the database-backed ones skip without `DATABASE_URL` |
 | `cd server && npm run check:schema` | Structural invariants: no foreign key to the empty `auth.users` shim, no RLS-enabled table without policies, no PHI-shaped table with RLS off |
-| `cd server && npm run eval` | Scores generated SOAP notes against fixtures. Needs `AI_GATEWAY_API_KEY` |
+| `cd server && npm run eval` | Scores generated SOAP notes against fixtures. Needs server-side `OPENAI_API_KEY` and `AI_GATEWAY_URL` |
 
 CI runs all of these plus a **Database** job that builds the schema from nothing
 against a real Postgres on every push. That job exists because the worst defects
