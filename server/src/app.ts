@@ -16,6 +16,7 @@ import { patientExportRoutes } from './clinical/patient-export.js';
 import { terminologyRoutes } from './terminology/routes.js';
 import { aiConsentRoutes } from './ai/consent-routes.js';
 import { transcribeRoutes } from './ai/transcribe.js';
+import { audioIndexRoutes } from './ai/audio-index.js';
 import { preChartBriefRoutes } from './clinical/pre-chart-brief.js';
 import { telehealthRoutes } from './clinical/telehealth.js';
 import { triageMessageRoutes } from './clinical/triage-message.js';
@@ -197,6 +198,7 @@ export function buildApp(): Express {
   patientExportRoutes(app);
   terminologyRoutes(app);
   transcribeRoutes(app);
+  audioIndexRoutes(app);
   preChartBriefRoutes(app);
   formDraftingRoutes(app);
   telehealthRoutes(app);

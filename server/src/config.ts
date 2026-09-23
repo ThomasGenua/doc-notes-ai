@@ -99,6 +99,19 @@ const schema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  // The speech-to-text model the gateway is asked for. Named here because the
+  // listening index records which model built it — an index from one model is
+  // not reused for another — and because what the model can return decides
+  // what the screen may claim: only whisper-1 supplies segment timestamps, and
+  // ai/transcribe.ts keeps a table of that rather than trusting a response.
+  AI_TRANSCRIBE_MODEL: z.string().min(1).default('openai/gpt-4o-mini-transcribe'),
+  // What one minute of audio costs at the configured gateway, in USD, for the
+  // estimate shown before a listening index is built. Operator-supplied: the
+  // rate depends on the gateway and the contract behind it, and a number
+  // hardcoded here would be a guess presented as a price. Unset means the
+  // screen states the number of requests and minutes and says the rate is not
+  // configured — never that it is free.
+  AI_TRANSCRIBE_USD_PER_MINUTE: z.coerce.number().nonnegative().optional(),
   CORS_ORIGINS: z
     .string()
     .default('')

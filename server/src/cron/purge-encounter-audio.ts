@@ -149,6 +149,16 @@ export async function runEncounterAudioPurge(
                 WHERE id = $1`,
               [note.id],
             );
+            // The listening index is derived from this audio and links into
+            // it by offset. Once the object is gone the links are dangling
+            // and the segment text is a second copy of something the
+            // retention period said to remove. Same transaction as the
+            // nulling, so a row never points at audio while its index says
+            // there is none, or the reverse.
+            await tx.query(
+              `DELETE FROM public.note_audio_indexes WHERE note_id = $1 AND audio_path = $2`,
+              [note.id, note.audio_path],
+            );
           });
           purged += 1;
         } catch (err) {
