@@ -72,6 +72,9 @@ test.describe('password reset', () => {
     await page.locator('#email').fill(email);
     await page.locator('#password').fill(nextPassword);
     await page.getByRole('button', { name: 'Sign In', exact: true }).click();
-    await expect(page.getByText(`Welcome back, Dr. ${fullName}`)).toBeVisible({ timeout: 20_000 });
+    // A clinician signing in for the first time is taken to scribe setup, with
+    // the name they registered already filled in: the proof it is their account.
+    await expect(page.getByRole('heading', { name: 'Make the scribe yours' })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('textbox', { name: 'Clinician name' })).toHaveValue(fullName);
   });
 });
