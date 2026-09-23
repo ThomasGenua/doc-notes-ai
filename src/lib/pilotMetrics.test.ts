@@ -1,5 +1,11 @@
-import { describe, it, expect } from 'vitest';
-import { retainedRatio } from './pilotMetrics';
+import { describe, it, expect, vi } from 'vitest';
+
+const insert = vi.fn().mockReturnValue({ then: (cb: (r: { error: null }) => void) => cb({ error: null }) });
+vi.mock('@/integrations/supabase/client', () => ({
+  supabase: { from: () => ({ insert }) },
+}));
+
+const { emitPilotMetric, retainedRatio } = await import('./pilotMetrics');
 
 /**
  * The acceptance ratio is the one metric with real computation in it, and it
@@ -56,5 +62,27 @@ describe('retainedRatio', () => {
 
   it('an empty draft yields 0, not NaN', () => {
     expect(retainedRatio('', 'anything at all')).toBe(0);
+  });
+});
+
+describe('emitPilotMetric', () => {
+  it('passes durationSessions through as duration_sessions, alongside duration_ms', () => {
+    insert.mockClear();
+    emitPilotMetric('phys-1', 'note_approved', { durationMs: 840_000, durationSessions: 3, noteId: 'note-1' });
+    expect(insert).toHaveBeenCalledWith(
+      expect.objectContaining({ duration_ms: 840_000, duration_sessions: 3, note_id: 'note-1' }),
+    );
+  });
+
+  it('writes null, not undefined, when no session count is given', () => {
+    insert.mockClear();
+    emitPilotMetric('phys-1', 'note_approved', { durationMs: 60_000 });
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ duration_sessions: null }));
+  });
+
+  it('never fires without a physician id — a metric attributed to nobody is not a measurement', () => {
+    insert.mockClear();
+    emitPilotMetric(null, 'note_approved', { durationMs: 1000 });
+    expect(insert).not.toHaveBeenCalled();
   });
 });

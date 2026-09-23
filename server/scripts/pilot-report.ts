@@ -156,8 +156,9 @@ const { rows: reviewRows } = await client.query(
      SELECT DISTINCT ON (physician_id,note_id) * FROM public.pilot_metric_events
      WHERE event='note_approved' AND note_id IS NOT NULL ORDER BY physician_id,note_id,created_at
    ) SELECT to_char(date_trunc('week', a.created_at AT TIME ZONE $1),'IYYY-"W"IW') AS week,
-     count(*) FILTER (WHERE a.duration_ms IS NOT NULL) AS measured_visits,
+     count(*) FILTER (WHERE a.duration_ms IS NOT NULL) AS measured_notes,
      round((percentile_cont(0.5) WITHIN GROUP (ORDER BY a.duration_ms) / 60000)::numeric,2) AS active_review_minutes,
+     percentile_cont(0.5) WITHIN GROUP (ORDER BY a.duration_sessions) AS median_review_visits,
      round((percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM (a.created_at - attached.at))) / 60)::numeric,2) AS attach_to_sign_minutes,
      count(*) FILTER (WHERE (a.edited_sections & 1)>0) AS subjective,
      count(*) FILTER (WHERE (a.edited_sections & 2)>0) AS objective,
@@ -242,7 +243,7 @@ console.log(
     gate(exportRate === null ? null : exportRate >= PILOT_ACCEPTANCE.exportConfirmedRateMin),
 );
 console.log('The certified EMR remains the system of record; this is handoff completion, not EMR acceptance.');
-console.log('Review burden: final browser visit only; idle >30s, hidden tabs, and unfocused windows excluded. Edits are not necessarily corrections. Unrecognized headings are counted as other.');
+console.log('Review burden: idle-excluded active time merged across every review visit before signing (any tab or device, note_review_sessions), deduplicated by wall-clock overlap — not a sum of visit totals. Edits are not necessarily corrections. Unrecognized headings are counted as other.');
 for (const row of reviewRows) {
-  console.log(`${row.week}: median active review ${row.active_review_minutes ?? '—'} min (${row.measured_visits} measured visits); median attach-to-sign elapsed ${row.attach_to_sign_minutes ?? '—'} min; notes edited by section: S ${row.subjective}, O ${row.objective}, A ${row.assessment}, P ${row.plan}, other ${row.other}`);
+  console.log(`${row.week}: median active review ${row.active_review_minutes ?? '—'} min across a median ${row.median_review_visits ?? '—'} visit(s) per note (${row.measured_notes} note(s) measured); median attach-to-sign elapsed ${row.attach_to_sign_minutes ?? '—'} min; notes edited by section: S ${row.subjective}, O ${row.objective}, A ${row.assessment}, P ${row.plan}, other ${row.other}`);
 }

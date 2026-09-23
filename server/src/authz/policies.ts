@@ -305,6 +305,13 @@ const POLICIES: Record<string, TablePolicy> = {
     // edit after the fact is not a measurement. The absence here is the API
     // refusing before RLS ever has to.
   },
+  note_review_sessions: {
+    select: ownedByPhysician,
+    insert: ownedByPhysician,
+    update: ownedByPhysician,
+    // No delete, matching the SQL policies: a review-time record a clinician
+    // can delete is not a measurement, same reasoning as pilot_metric_events.
+  },
   sdoh_factors: {
     select: viaPatientOwnership,
     insert: viaPatientOwnership,

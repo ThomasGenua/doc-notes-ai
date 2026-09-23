@@ -564,6 +564,16 @@ export function apiPost<T>(path: string, body: unknown): Promise<Result<T>> {
   return request<T>(path, { method: 'POST', body: JSON.stringify(body) });
 }
 
+/**
+ * Like `apiPost`, plus a caller-supplied `RequestInit` override — the one
+ * caller that needs this is a `pagehide` handler that must set `keepalive:
+ * true` so the request survives the page being torn down before the promise
+ * it returns would ever resolve (src/lib/reviewSession.ts).
+ */
+export function apiPatch<T>(path: string, body: unknown, init?: Partial<RequestInit>): Promise<Result<T>> {
+  return request<T>(path, { method: 'PATCH', body: JSON.stringify(body), ...init });
+}
+
 // --- query builder -----------------------------------------------------------
 
 type Row = Record<string, any>;
