@@ -4,6 +4,7 @@ import { adminPool } from '../db.js';
 import { config } from '../config.js';
 import { purgeEncounterAudio } from './purge-encounter-audio.js';
 import { runVisitPacketPurge } from './purge-expired-visit-packets.js';
+import { runReviewMetricsPurge } from './purge-review-metrics.js';
 import { schedulerStatus } from './scheduler.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
 import { consentKindForCurrentGateway } from '../ai/consent.js';
@@ -310,6 +311,21 @@ export function cronRoutes(app: Express): void {
       res.json(result);
     } catch (err) {
       req.log.error({ err }, 'cron-purge-expired-visit-packets failed');
+      res.status(500).json({ error: 'Purge failed' });
+    }
+  });
+
+  // Same guard: deletes measurement rows across every physician on adminPool.
+  app.post('/cron/purge-review-metrics', requireCronSecret, async (req, res) => {
+    try {
+      const result = await runReviewMetricsPurge({ dryRun: req.query.dryRun === 'true' });
+      req.log.info(
+        `cron-purge-review-metrics: retention ${result.retentionDays ?? 'unset'}, ` +
+          `${result.dryRun ? 'would delete' : 'deleted'} ${result.sessions} sessions and ${result.events} events`,
+      );
+      res.json(result);
+    } catch (err) {
+      req.log.error({ err }, 'cron-purge-review-metrics failed');
       res.status(500).json({ error: 'Purge failed' });
     }
   });
