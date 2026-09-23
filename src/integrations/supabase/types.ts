@@ -3139,6 +3139,53 @@ export type Database = {
           },
         ]
       }
+      note_review_sessions: {
+        Row: {
+          active_ms: number
+          close_reason: string | null
+          closed_at: string | null
+          created_at: string
+          device_id: string
+          id: string
+          last_heartbeat_at: string
+          note_id: string
+          opened_at: string
+          physician_id: string
+        }
+        Insert: {
+          active_ms?: number
+          close_reason?: string | null
+          closed_at?: string | null
+          created_at?: string
+          device_id: string
+          id: string
+          last_heartbeat_at?: string
+          note_id: string
+          opened_at?: string
+          physician_id: string
+        }
+        Update: {
+          active_ms?: number
+          close_reason?: string | null
+          closed_at?: string | null
+          created_at?: string
+          device_id?: string
+          id?: string
+          last_heartbeat_at?: string
+          note_id?: string
+          opened_at?: string
+          physician_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "note_review_sessions_physician_id_fkey"
+            columns: ["physician_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       note_revisions: {
         Row: {
           action: string
@@ -4428,6 +4475,7 @@ export type Database = {
           chars: number | null
           created_at: string
           duration_ms: number | null
+          duration_sessions: number | null
           edited_sections: number | null
           error_code: string | null
           event: string
@@ -4443,6 +4491,7 @@ export type Database = {
           chars?: number | null
           created_at?: string
           duration_ms?: number | null
+          duration_sessions?: number | null
           edited_sections?: number | null
           error_code?: string | null
           event: string
@@ -4458,6 +4507,7 @@ export type Database = {
           chars?: number | null
           created_at?: string
           duration_ms?: number | null
+          duration_sessions?: number | null
           edited_sections?: number | null
           error_code?: string | null
           event?: string

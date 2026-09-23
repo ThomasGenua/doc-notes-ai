@@ -1,4 +1,5 @@
 import { runEncounterAudioPurge } from './purge-encounter-audio.js';
+import { runVisitPacketPurge } from './purge-expired-visit-packets.js';
 import { runBackup } from './run-backup.js';
 
 /**
@@ -52,6 +53,18 @@ export const JOBS: readonly JobDefinition[] = [
     graceMs: 6 * HOUR,
     run: async () => {
       const result = await runEncounterAudioPurge({ dryRun: false });
+      return { detail: { ...result } };
+    },
+  },
+  {
+    name: 'purge-expired-visit-packets',
+    description:
+      'Deletes the stored object behind a visit packet past its expires_at. ' +
+      'Runs in-process; also reachable at POST /cron/purge-expired-visit-packets.',
+    intervalMs: HOUR,
+    graceMs: 2 * HOUR,
+    run: async () => {
+      const result = await runVisitPacketPurge({ dryRun: false });
       return { detail: { ...result } };
     },
   },

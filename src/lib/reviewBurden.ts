@@ -4,6 +4,26 @@ export interface ReviewSummary {
   lengthChange: 'shorter' | 'longer' | null;
 }
 
+/**
+ * English section names by `summarizeReview`'s bitmask bit — for the UI to
+ * translate at render time (`ui('Subjective')`, etc.), not for this module to
+ * decide the interface language. Named by WHAT CHANGED, never framed as an
+ * error: an edit is not necessarily a correction.
+ */
+export const REVIEW_SECTION_LABELS: Record<number, string> = {
+  1: 'Subjective',
+  2: 'Objective',
+  4: 'Assessment',
+  8: 'Plan',
+  16: 'Other',
+};
+
+export function editedSectionNames(editedSections: number): string[] {
+  return Object.entries(REVIEW_SECTION_LABELS)
+    .filter(([bit]) => (editedSections & Number(bit)) > 0)
+    .map(([, name]) => name);
+}
+
 function sections(text: string): Map<number, string> {
   const result = new Map<number, string>();
   let key = 16;
@@ -53,6 +73,103 @@ export class ActiveReviewClock {
   }
   pause(now: number) { this.flush(now); this.at = null; this.activeUntil = 0; }
   read(now: number) { this.flush(now); return Math.min(2_147_483_647, Math.round(this.total)); }
+}
+
+/**
+ * One review session's wall-clock span and its own idle-excluded active time
+ * (server/migrations/0016_note_review_sessions.sql). `deviceId` groups
+ * sessions from the same browser; `null` means it could not be read (private
+ * mode, storage blocked) and the session is treated as its own device.
+ */
+export interface ReviewSessionSpan {
+  deviceId: string | null;
+  openedAt: number;
+  effectiveEnd: number;
+  activeMs: number;
+}
+
+/**
+ * Merges cross-visit, cross-device review sessions into one deduplicated
+ * active-time total, for `note_approved`'s `duration_ms`.
+ *
+ * TWO LEVELS, not one, because they are safe for different reasons:
+ *
+ *   SAME DEVICE — summed outright. `ActiveReviewClock.activity()` only
+ *   accrues while `document.hasFocus()` is true, and only one tab or window
+ *   of one browser can hold OS focus at an instant. Two sessions sharing a
+ *   `deviceId` therefore cannot have overlapping REAL active windows, no
+ *   matter how their wall-clock spans overlap — summing them cannot double
+ *   count. (An earlier version of this function used `max()` at this level
+ *   instead of `sum()`, on the theory that the larger session's claim was a
+ *   safe upper bound. It was not: a low-activity session that merely spans
+ *   the gap between two genuinely disjoint high-activity sessions — a second
+ *   monitor's tab, left open and unfocused the whole visit — silently erases
+ *   the smaller session's real minutes from the total. See the "bridging"
+ *   test below.)
+ *
+ *   ACROSS DEVICES — conservatively bounded, never summed. Two different
+ *   physical machines carry no such single-focus guarantee; a clinician
+ *   could, in principle, have both genuinely active at once. So devices'
+ *   per-device totals are merged the same way overlapping intervals always
+ *   were here: touching wall-clock spans join into one group, and the group
+ *   contributes `min(max(the devices' own totals), the group's wall span)` —
+ *   an upper bound on any one device's claim, not a sum across them.
+ *
+ * Each device's own total is itself clamped to that device's own wall-clock
+ * span (`min(summed activeMs, deviceWallMs)`), a data-quality guard against a
+ * clock-drift bug reporting more active time than a session could physically
+ * have spanned — not an anti-tamper measure. `active_ms` is self-reported by
+ * the client and this function does not try to make it tamper-proof; see
+ * docs/review-effort.md.
+ */
+export function mergeReviewSessions(
+  sessions: readonly ReviewSessionSpan[],
+): { totalActiveMs: number; sessionCount: number } {
+  if (sessions.length === 0) return { totalActiveMs: 0, sessionCount: 0 };
+
+  // Level 1: group by device; sum within a group, clamp to that group's own
+  // wall-clock hull. A null deviceId never groups with anything else.
+  const byDevice = new Map<string, ReviewSessionSpan[]>();
+  let solo = 0;
+  for (const s of sessions) {
+    const key = s.deviceId ?? `__solo_${solo++}`;
+    const group = byDevice.get(key);
+    if (group) group.push(s);
+    else byDevice.set(key, [s]);
+  }
+  const deviceSpans = [...byDevice.values()].map((group) => {
+    const openedAt = Math.min(...group.map((s) => s.openedAt));
+    const effectiveEnd = Math.max(...group.map((s) => s.effectiveEnd));
+    const summed = group.reduce((sum, s) => sum + s.activeMs, 0);
+    const wallMs = Math.max(0, effectiveEnd - openedAt);
+    return { openedAt, effectiveEnd, activeMs: Math.min(summed, wallMs) };
+  });
+
+  // Level 2: merge overlapping/touching device spans; each merged group
+  // contributes the largest device's own claim, clamped to the group's span.
+  const sorted = [...deviceSpans].sort((a, b) => a.openedAt - b.openedAt);
+  let total = 0;
+  let group = [sorted[0]!];
+  let groupEnd = sorted[0]!.effectiveEnd;
+  const flush = () => {
+    const wallMs = Math.max(0, groupEnd - group[0]!.openedAt);
+    const maxActive = Math.max(...group.map((s) => s.activeMs));
+    total += Math.min(maxActive, wallMs);
+  };
+  for (let i = 1; i < sorted.length; i++) {
+    const s = sorted[i]!;
+    if (s.openedAt <= groupEnd) {
+      group.push(s);
+      groupEnd = Math.max(groupEnd, s.effectiveEnd);
+    } else {
+      flush();
+      group = [s];
+      groupEnd = s.effectiveEnd;
+    }
+  }
+  flush();
+
+  return { totalActiveMs: Math.min(2_147_483_647, Math.round(total)), sessionCount: sessions.length };
 }
 
 export interface StyleObservation { note_id: string | null; format_change: string | null; length_change: string | null }

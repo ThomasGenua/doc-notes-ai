@@ -177,6 +177,15 @@ export const NON_PHI_BROWSER_KEYS: readonly string[] = [
   // machine re-pick the headset that is plugged into it — the exact chore the
   // setting exists to remove.
   'gptdoc_preferred_microphone',
+  // A random token minted by this app to tell two browsers apart for review-
+  // time dedup (src/lib/reviewDeviceId.ts) — never derived from hardware or
+  // browser characteristics, and names no patient or clinician.
+  //
+  // Deliberately survives sign-out, for the same reason the microphone
+  // preference above does: it describes the browser, not the person signed
+  // into it, so clearing it would only cost dedup precision on the next
+  // login's first note, never patient data.
+  'gptdoc.review-device-id',
 ] as const;
 
 /**

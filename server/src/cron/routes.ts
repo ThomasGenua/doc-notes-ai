@@ -3,6 +3,7 @@ import type { Express, NextFunction, Request, Response } from 'express';
 import { adminPool } from '../db.js';
 import { config } from '../config.js';
 import { purgeEncounterAudio } from './purge-encounter-audio.js';
+import { runVisitPacketPurge } from './purge-expired-visit-packets.js';
 import { schedulerStatus } from './scheduler.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
 import { consentKindForCurrentGateway } from '../ai/consent.js';
@@ -297,6 +298,21 @@ export function cronRoutes(app: Express): void {
   // shared-secret guard as the other two: it deletes PHI across every
   // physician, so it must never be reachable by an ordinary session.
   app.post('/cron/purge-encounter-audio', requireCronSecret, purgeEncounterAudio);
+
+  // Same guard, same reason: deletes stored visit-packet objects, reachable
+  // across every physician on adminPool.
+  app.post('/cron/purge-expired-visit-packets', requireCronSecret, async (req, res) => {
+    try {
+      const result = await runVisitPacketPurge({ dryRun: req.query.dryRun === 'true' });
+      req.log.info(
+        `cron-purge-expired-visit-packets: ${result.dryRun ? 'would purge' : 'purged'} ${result.purged}, failed ${result.failed}`,
+      );
+      res.json(result);
+    } catch (err) {
+      req.log.error({ err }, 'cron-purge-expired-visit-packets failed');
+      res.status(500).json({ error: 'Purge failed' });
+    }
+  });
 
   // Is anything actually running? Until issue #16 nothing could answer that,
   // which is how a system ends up with a retention policy that never applies
