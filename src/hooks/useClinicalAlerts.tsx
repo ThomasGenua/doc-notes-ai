@@ -63,6 +63,25 @@ export function useClinicalAlerts(patientId?: string) {
   const generateAlerts = useCallback(async () => {
     if (!user) return;
 
+    // What is already open, read from the table rather than from `alerts`. The
+    // widget runs this on mount, before the first fetch has filled `alerts`,
+    // so that list was always empty here and every dashboard visit inserted
+    // another copy of every alert. `claim` also stops several abnormal rows for
+    // one patient producing several alerts in a single pass.
+    const { data: open, error: openError } = await supabase
+      .from('clinical_alerts')
+      .select('alert_type, patient_id')
+      .eq('physician_id', user.id)
+      .eq('is_dismissed', false);
+    if (openError) return;
+    const claimed = new Set((open ?? []).map((a) => `${a.alert_type}:${a.patient_id}`));
+    const claim = (type: AlertType, forPatient: string | null) => {
+      const key = `${type}:${forPatient}`;
+      if (!forPatient || claimed.has(key)) return false;
+      claimed.add(key);
+      return true;
+    };
+
     // Check for abnormal vitals
     const { data: abnormalVitals } = await supabase
       .from('vitals')
@@ -73,11 +92,7 @@ export function useClinicalAlerts(patientId?: string) {
       .limit(10);
 
     for (const vital of abnormalVitals || []) {
-      const existingAlert = alerts.find(
-        a => a.alertType === 'abnormal-vital' && a.patientId === vital.patient_id
-      );
-      
-      if (!existingAlert && vital.patient_id) {
+      if (claim('abnormal-vital', vital.patient_id)) {
         let description = '';
         if (vital.blood_pressure_systolic > 140 || vital.blood_pressure_diastolic > 90) {
           description = `Blood pressure: ${vital.blood_pressure_systolic}/${vital.blood_pressure_diastolic} mmHg`;
@@ -111,11 +126,7 @@ export function useClinicalAlerts(patientId?: string) {
       .limit(10);
 
     for (const imm of overdueImms || []) {
-      const existingAlert = alerts.find(
-        a => a.alertType === 'overdue-immunization' && a.patientId === imm.patient_id
-      );
-
-      if (!existingAlert && imm.patient_id) {
+      if (claim('overdue-immunization', imm.patient_id)) {
         // fire-and-forget: derived from immunizations; a lost row is recreated on the next check.
         await supabase.from('clinical_alerts').insert({
           physician_id: user.id,
@@ -139,11 +150,7 @@ export function useClinicalAlerts(patientId?: string) {
       .limit(10);
 
     for (const lab of abnormalLabs || []) {
-      const existingAlert = alerts.find(
-        a => a.alertType === 'lab-abnormal' && a.patientId === lab.patient_id
-      );
-
-      if (!existingAlert && lab.patient_id) {
+      if (claim('lab-abnormal', lab.patient_id)) {
         // fire-and-forget: derived from lab results; a lost row is recreated on the next check.
         await supabase.from('clinical_alerts').insert({
           physician_id: user.id,
@@ -158,7 +165,7 @@ export function useClinicalAlerts(patientId?: string) {
     }
 
     await fetchAlerts();
-  }, [user, alerts, fetchAlerts]);
+  }, [user, fetchAlerts]);
 
   const dismissAlert = useCallback(async (alertId: string) => {
     // fire-and-forget: dismissed optimistically; a failed dismissal brings the alert back next load, the safe direction.

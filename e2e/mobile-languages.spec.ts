@@ -30,6 +30,37 @@ import { uiMessage } from '../src/lib/uiMessages';
 
 const PHONE = { width: 393, height: 851 };
 
+/** Resolves once no API request has been in flight for `quietMs`, or after `timeoutMs`. */
+async function apiQuiet(page: import('@playwright/test').Page, quietMs = 750, timeoutMs = 15_000) {
+  const api = (r: import('@playwright/test').Request) => r.url().startsWith('http://localhost:8080');
+  let inflight = 0;
+  let last = Date.now();
+  const started = (r: import('@playwright/test').Request) => {
+    if (!api(r)) return;
+    inflight += 1;
+    last = Date.now();
+  };
+  // Clamped at zero: a request already in flight when this began ends here too.
+  const ended = (r: import('@playwright/test').Request) => {
+    if (!api(r)) return;
+    inflight = Math.max(0, inflight - 1);
+    last = Date.now();
+  };
+  page.on('request', started);
+  page.on('requestfinished', ended);
+  page.on('requestfailed', ended);
+  try {
+    const deadline = Date.now() + timeoutMs;
+    while ((inflight > 0 || Date.now() - last < quietMs) && Date.now() < deadline) {
+      await page.waitForTimeout(100);
+    }
+  } finally {
+    page.off('request', started);
+    page.off('requestfinished', ended);
+    page.off('requestfailed', ended);
+  }
+}
+
 /** The selector in the sidebar drawer; its label is itself translated. */
 async function chooseLanguage(page: import('@playwright/test').Page, from: Language, to: Language) {
   await page.getByRole('button', { name: uiMessage(from, 'Open menu') }).click();
@@ -51,6 +82,10 @@ for (const { code } of UI_LANGUAGES) {
   }) => {
     await page.setViewportSize(PHONE);
     await openApp(page);
+    // The dashboard writes on its own after first paint (useClinicalAlerts
+    // inserts an alert for an abnormal vital, fire-and-forget). Measured from
+    // here, that write was charged to the language switch.
+    await apiQuiet(page);
 
     // What the switch is allowed to touch, measured rather than assumed.
     const before = await page.evaluate(() => localStorage.getItem('scribe_preferences_v1'));
