@@ -183,7 +183,11 @@ Your responses are clinical decision support only. The treating physician is res
         : '';
       return `${header}${sectionSpec(b)}${languageSpec(b)}${styleSpec(b)}\n\nTranscript:\n\n${b.transcript}`;
     },
-    patientIdFrom: (b) => b.patientContext?.id ?? null,
+    // From the context when one is sent, since the prompt is written from it.
+    // Otherwise from patientId: a patient picked on the scribe screen has no
+    // visit context, and sending an empty one would put "Known Allergies: None
+    // documented" in front of the model for allergies that were never sent.
+    patientIdFrom: (b) => (b.patientContext ? (b.patientContext.id ?? null) : (b.patientId ?? null)),
   },
 
   /**

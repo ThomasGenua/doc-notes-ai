@@ -825,6 +825,10 @@ export function VoiceNoteGenerator({
         body: {
           transcript: promptText,
           patientContext,
+          // Names the patient when there is no visit context, which is every
+          // encounter started by picking a patient here; the server refuses
+          // an encounter that names nobody.
+          patientId: encounterPatientId,
           aiConsent: true,
           // Sent as data, not as prompt text: the server renders the wording
           // and rejects a malformed template rather than quietly falling back
@@ -916,6 +920,7 @@ export function VoiceNoteGenerator({
     transcript,
     active: isRecording && ambientMode && !mixedNeedsNoteLanguage,
     patientContext,
+    patientId: encounterPatientId,
     sections: activeSections.map((s) => ({ heading: s.heading, instruction: s.instruction })),
     noteLanguage: preferences.noteLanguage,
     // Same style as the final pass, so the draft a clinician watches build is
