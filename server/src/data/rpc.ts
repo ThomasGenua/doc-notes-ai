@@ -140,6 +140,13 @@ export const FUNCTIONS: Record<string, RpcSpec> = {
     params: ['p_task_id'],
     required: ['p_task_id'],
   },
+  // Closes this physician's own review sessions abandoned without a clean
+  // pagehide (crash, killed process, OS sleep). Called opportunistically by
+  // the client on every note visit; no required params, the SQL default
+  // (300s) applies when omitted.
+  close_stale_review_sessions: {
+    params: ['p_timeout_seconds'],
+  },
   // The one SECURITY DEFINER function on this list, on purpose: the portal
   // booking screen has to know which slots its physician already has taken,
   // and the portal row policy — correctly — shows a patient only their own

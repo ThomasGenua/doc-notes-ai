@@ -9,6 +9,7 @@ import { SETTINGS_MESSAGES } from './settingsMessages';
 import { CLINIC_DAY_MESSAGES } from './clinicDayMessages';
 import { COMMITMENT_MESSAGES } from './commitmentMessages';
 import { VISIT_PACKET_MESSAGES } from './visitPacketMessages';
+import { REVIEW_EFFORT_MESSAGES } from './reviewEffortMessages';
 
 // Static interface copy only. Never translate patient records, transcript turns,
 // model output, or form values here. Order: French, Spanish, Brazilian Portuguese,
@@ -25,6 +26,7 @@ export const UI_MESSAGES = {
   ...CLINIC_DAY_MESSAGES,
   ...COMMITMENT_MESSAGES,
   ...VISIT_PACKET_MESSAGES,
+  ...REVIEW_EFFORT_MESSAGES,
   'Interface language': ['Langue de l’interface', 'Idioma de la interfaz', 'Idioma da interface', '界面语言', '表示言語', 'Lingua dell’interfaccia'],
   'Dashboard': ['Tableau de bord', 'Panel', 'Painel', '概览', 'ダッシュボード', 'Panoramica'],
   'Appointments': ['Rendez-vous', 'Citas', 'Agendamentos', '预约', '予約', 'Appuntamenti'],

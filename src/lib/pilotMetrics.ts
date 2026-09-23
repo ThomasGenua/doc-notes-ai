@@ -41,6 +41,8 @@ export interface PilotMetricFields {
   sessionId?: string | null;
   noteId?: string | null;
   durationMs?: number | null;
+  /** note_approved only: distinct review-session rows (any tab/device) durationMs was merged from. */
+  durationSessions?: number | null;
   /** Character count of the text the event concerns. A length is not content. */
   chars?: number | null;
   /** note_approved only: share of the AI draft surviving review, from retainedRatio(). */
@@ -80,6 +82,7 @@ export function emitPilotMetric(
       session_id: fields.sessionId ?? null,
       note_id: fields.noteId ?? null,
       duration_ms: fields.durationMs ?? null,
+      duration_sessions: fields.durationSessions ?? null,
       chars: fields.chars ?? null,
       retained_ratio: fields.retainedRatio ?? null,
       error_code: fields.errorCode ?? null,

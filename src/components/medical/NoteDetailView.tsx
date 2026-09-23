@@ -34,8 +34,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { transcribeAudio } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { emitPilotMetric, retainedRatio } from "@/lib/pilotMetrics";
-import { summarizeReview } from '@/lib/reviewBurden';
-import { useActiveReviewClock } from '@/hooks/useActiveReviewClock';
+import { editedSectionNames, summarizeReview } from '@/lib/reviewBurden';
+import { fetchAndMergeReviewSessions } from '@/lib/reviewSession';
+import { useReviewSessionSync } from '@/hooks/useReviewSessionSync';
 import { audioLinkForQuote, transcriptHash, type ListeningIndex } from "@/lib/audioReviewIndex";
 import { ListeningIndexPanel } from "./ListeningIndexPanel";
 import { useAuditLog } from "@/hooks/useAuditLog";
@@ -267,7 +268,14 @@ export function NoteDetailView({
     rejectionReason: "",
   });
   const [regenerating, setRegenerating] = useState(false);
-  const reviewClock = useActiveReviewClock(`${user?.id ?? ''}:${note?.id ?? 'new'}`);
+  // Computed here rather than reused from the `isLocked` declared below: this
+  // is the one place that needs it before that point in the component, and a
+  // second name for the same test would be its own source of drift.
+  const reviewClock = useReviewSessionSync({
+    userId: user?.id ?? null,
+    noteId: note?.id ?? null,
+    enabled: !(Boolean(note?.signedAt) || (!isNew && note?.status === "approved")),
+  });
   const [showRejectDialog, setShowRejectDialog] = useState(false);
   const [rejectDraft, setRejectDraft] = useState("");
   const [previousSoap, setPreviousSoap] = useState<string | null>(null);
@@ -312,6 +320,10 @@ export function NoteDetailView({
   const [showSignDialog, setShowSignDialog] = useState(false);
   const [attested, setAttested] = useState(false);
   const [signing, setSigning] = useState(false);
+  // Fetched fresh each time the sign dialog opens, not kept live: this is
+  // read once, at the moment that matters, not polled while the clinician is
+  // still reading. null while loading or for a note with no id yet.
+  const [reviewSummary, setReviewSummary] = useState<{ totalActiveMs: number; sessionCount: number } | null>(null);
 
   const isLocked = Boolean(note?.signedAt) || (!isNew && note?.status === "approved");
 
@@ -986,10 +998,23 @@ export function NoteDetailView({
   const openSignDialog = () => {
     setAttested(false);
     setShowSignDialog(true);
+    setReviewSummary(null);
+    if (note?.id) void fetchAndMergeReviewSessions(note.id).then(setReviewSummary);
   };
 
   const handleApprove = async () => {
-    const activeReviewMs = reviewClock.read();
+    // Closed before the save, not after: 'approved' is the true reason this
+    // visit ended, and the row this closes is itself one of the sessions the
+    // merge just below reads back.
+    await reviewClock.closeForApproval();
+    // Cross-visit, cross-device total — every note_review_sessions row this
+    // note has, deduplicated by wall-clock overlap (mergeReviewSessions).
+    // Falls back to this visit's own clock only if there is no saved note id
+    // yet to key the session rows on, which should not happen from this
+    // dialog but is the same number this screen showed before this feature.
+    const merged = note?.id ? await fetchAndMergeReviewSessions(note.id) : null;
+    const activeReviewMs = merged?.totalActiveMs ?? reviewClock.read();
+    const activeReviewSessions = merged?.sessionCount ?? null;
     setSigning(true);
     const ok = await onSave(buildSaveNote({ status: "approved", rejectionReason: undefined }));
     setSigning(false);
@@ -1002,6 +1027,7 @@ export function NoteDetailView({
     // is what marks it hand-written in the metrics.
     emitPilotMetric(user?.id, 'note_approved', {
       durationMs: activeReviewMs,
+      durationSessions: activeReviewSessions,
       ...(note?.aiDraft ? summarizeReview(note.aiDraft, formData.notes) : {}),
       noteId: note?.id ?? null,
       chars: formData.notes.length,
@@ -1452,6 +1478,29 @@ export function NoteDetailView({
             <p className="font-medium text-amber-800 dark:text-amber-300">{ui("Signing locks this note permanently.")}</p>
             <p className="text-muted-foreground mt-1">{ui("It cannot be edited or deleted afterwards. A correction has to be added as a dated addendum, which stays visible alongside the original.")}</p>
           </div>
+
+          {reviewSummary && (() => {
+            const editedNames = note?.aiDraft
+              ? editedSectionNames(summarizeReview(note.aiDraft, formData.notes).editedSections)
+              : null;
+            return (
+              <div className="text-sm text-muted-foreground space-y-1" data-testid="review-effort-summary">
+                <p>
+                  {ui("Reviewed for {minutes} min across {visits} visit(s) before signing", {
+                    minutes: Math.max(1, Math.round(reviewSummary.totalActiveMs / 60_000)),
+                    visits: reviewSummary.sessionCount,
+                  })}
+                </p>
+                {editedNames && (
+                  editedNames.length > 0 ? (
+                    <p>{ui("Sections you edited from the draft: {sections}", { sections: editedNames.map((s) => ui(s)).join(', ') })}</p>
+                  ) : (
+                    <p>{ui("No sections edited from the draft")}</p>
+                  )
+                )}
+              </div>
+            );
+          })()}
 
           <label className="flex items-start gap-2 text-sm cursor-pointer">
             <Checkbox

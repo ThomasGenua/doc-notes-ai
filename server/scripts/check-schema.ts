@@ -299,6 +299,56 @@ const note = (check: string, rows: string[], explain: string) => {
   );
 }
 
+/**
+ * 9. A measurement table may not carry a free-text column with no CHECK.
+ *
+ * pilot_metric_events and note_review_sessions exist specifically to hold
+ * telemetry that structurally cannot be clinical text -- both tables' own
+ * comments say so, and pilotMetrics.ts's client-side field mapping is an
+ * allow-list that agrees. But that agreement lived only in prose: nothing
+ * ran that would fail if a future column landed as unconstrained `text`.
+ * `note_review_sessions.close_reason` already invites exactly that kind of
+ * follow-up ("why did they say they left") -- a `close_note text` column,
+ * unconstrained, would pass typecheck, RLS, and every existing test, with a
+ * table comment as the only thing standing in its way.
+ *
+ * So: every text/varchar/json/jsonb column on a table in MEASUREMENT_TABLES
+ * must have a CHECK constraint that mentions it and enumerates a closed set
+ * (`IN (...)`) -- the same shape close_reason and every enum column on these
+ * two tables already uses. A column that needs genuinely free text belongs on
+ * a clinical table with its own audit trail, not here.
+ */
+{
+  const MEASUREMENT_TABLES = ['pilot_metric_events', 'note_review_sessions'];
+  const { rows } = await client.query<{ tbl: string; col: string }>(
+    `SELECT c.relname AS tbl, a.attname AS col
+       FROM pg_class c
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+       JOIN pg_type t ON t.oid = a.atttypid
+      WHERE n.nspname = 'public'
+        AND c.relname = ANY(ARRAY['${MEASUREMENT_TABLES.join("','")}'])
+        AND t.typname IN ('text', 'varchar', 'json', 'jsonb')
+        AND NOT EXISTS (
+          -- Postgres normalises "x IN (a, b, c)" to "x = ANY (ARRAY[a, b, c])"
+          -- in the stored constraint definition, so that is the text pattern
+          -- to look for, not the literal "IN (" a migration file was written with.
+          SELECT 1 FROM pg_constraint con
+           WHERE con.conrelid = c.oid AND con.contype = 'c'
+             AND pg_get_constraintdef(con.oid) ~ (a.attname || '.*= ANY \\(ARRAY\\[')
+        )
+      ORDER BY 1, 2`,
+  );
+  note(
+    'UNCHECKED TEXT COLUMN ON A MEASUREMENT TABLE',
+    rows.map((r) => `${r.tbl}.${r.col}`),
+    'Measurement tables (pilot_metric_events, note_review_sessions) hold no clinical ' +
+      'text by design. A text/varchar/json/jsonb column with no enumerated CHECK could ' +
+      'hold anything, silently -- add a closed CHECK (col IN (...)) or move the column ' +
+      'to a table with an audit trail.',
+  );
+}
+
 await client.end();
 
 if (failures.length > 0) {
