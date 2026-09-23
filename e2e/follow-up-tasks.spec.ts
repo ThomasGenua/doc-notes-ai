@@ -28,6 +28,25 @@ import { test, expect, PATIENTS, listName, openApp, openTool } from './fixtures'
  * measured separately by `npm run eval:follow-up`, against a real gateway.
  */
 
+/**
+ * What "Review in two weeks" resolves to: the visit's day in the clinic's zone
+ * (src/lib/clinicTime.ts reads VITE_CLINIC_TIME_ZONE, America/Toronto when
+ * unset) plus fourteen days, written the way the task list writes a date.
+ */
+function dueInTwoWeeks(): string {
+  const zone = process.env.VITE_CLINIC_TIME_ZONE || 'America/Toronto';
+  const [y, m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' })
+    .format(new Date())
+    .split('-')
+    .map(Number);
+  return new Date(Date.UTC(y!, m! - 1, d! + 14)).toLocaleDateString('en-US', {
+    timeZone: 'UTC',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
 const PLAN = [
   'ASSESSMENT: Atypical chest pain, likely musculoskeletal.',
   '',
@@ -258,7 +277,8 @@ test.describe('follow-up tasks from a documented plan', () => {
     await expect(page.getByText('Refer to cardiology').first()).toBeVisible({ timeout: 15_000 });
     // The due date the review resolved, on the day it resolved to — not the
     // day before, which is what parsing a `date` column through Date produces.
-    await expect(page.getByText(/Sep|September/).first()).toBeVisible();
+    // Matching the month alone passed only while visit day + 14 stayed in it.
+    await expect(page.getByText(dueInTwoWeeks()).first()).toBeVisible();
     // The note is not on this screen, so nothing else can supply these words.
     await expect(page.getByText('Exercise stress test')).toHaveCount(0);
   });

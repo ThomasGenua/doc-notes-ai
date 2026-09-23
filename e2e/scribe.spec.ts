@@ -240,7 +240,7 @@ test.describe('the scribe workflow', () => {
     // describing an earlier version. The safety property above is unchanged and
     // is the one that matters: no reassurance survives the edit. What is
     // asserted here now is that the panel says why, rather than going quiet.
-    await expect(page.getByText(/the note has changed since this check ran/i)).toBeVisible({
+    await expect(page.getByText(/These findings describe an earlier version/i)).toBeVisible({
       timeout: 10_000,
     });
     await expect(page.getByRole('button', { name: 'Check again' })).toBeVisible();
