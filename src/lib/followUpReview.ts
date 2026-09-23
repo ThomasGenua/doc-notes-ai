@@ -85,6 +85,25 @@ export interface ExistingTask {
   source_note_version: number | null;
   /** The passage the task was justified by, stored with it. */
   source_quote?: string | null;
+  /**
+   * The concurrency token, handed back untouched when acting on the task.
+   *
+   * Opaque on purpose: it is the row's updated_at as the database rendered it,
+   * and the moment the client parses it into a Date it loses the microseconds
+   * that make it match. Nothing here reads it — it is carried, compared by the
+   * database, and returned.
+   */
+  updated_at?: string;
+  completed_at?: string | null;
+  /**
+   * Why the reminder is closed, from a fixed vocabulary about the REMINDER.
+   * Never an assertion that a referral was sent, an order placed, an
+   * appointment booked or a patient contacted; see followUpLifecycle.ts.
+   */
+  closure_outcome?: string | null;
+  closure_note?: string | null;
+  /** How many recorded actions this commitment has behind it. */
+  event_count?: number;
 }
 
 export interface DraftInput {

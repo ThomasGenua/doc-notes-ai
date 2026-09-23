@@ -5835,6 +5835,8 @@ export type Database = {
       }
       tasks: {
         Row: {
+          closure_note: string | null
+          closure_outcome: string | null
           completed_at: string | null
           created_at: string
           description: string | null
@@ -5857,6 +5859,8 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          closure_note?: string | null
+          closure_outcome?: string | null
           completed_at?: string | null
           created_at?: string
           description?: string | null
@@ -5879,6 +5883,8 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          closure_note?: string | null
+          closure_outcome?: string | null
           completed_at?: string | null
           created_at?: string
           description?: string | null

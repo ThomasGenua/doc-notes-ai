@@ -111,6 +111,36 @@ async function openNoteByComplaint(page: Page, complaint: string) {
   });
 }
 
+/**
+ * The whole create path, up to a note carrying two live commitments.
+ *
+ * Three specs need it and each one was doing it inline; the lifecycle specs
+ * need it before they can begin at all, and a fourth copy would be the point
+ * at which a change to the review dialog means editing four tests.
+ */
+async function createFollowUpTasks(page: Page, complaint: string) {
+  await openApp(page);
+  await recordConsent(page);
+  await writeNote(page, complaint, PLAN);
+  await openNoteByComplaint(page, complaint);
+
+  await page.getByRole('button', { name: 'Review follow-up actions' }).click();
+  await page.getByRole('button', { name: /Read follow-up actions/ }).click();
+  await expect(page.getByRole('checkbox', { name: /Refer to cardiology/ })).toBeChecked({
+    timeout: 30_000,
+  });
+  await page.getByRole('checkbox', { name: /This date is right/ }).check();
+  await page.getByRole('button', { name: /Create selected/ }).click();
+  await expect(page.getByText(/Already created from this note/i)).toBeVisible({ timeout: 20_000 });
+  await closeDialog(page);
+  await expect(page.getByTestId('note-follow-up-tasks')).toBeVisible({ timeout: 15_000 });
+}
+
+/** The row for one commitment, by the title it was created with. */
+function commitment(page: Page, title: string) {
+  return page.getByTestId('note-follow-up-tasks').locator('li').filter({ hasText: title }).first();
+}
+
 test.describe('follow-up tasks from a documented plan', () => {
   test('reviews a plan, creates the selected task, and it survives a reload', async ({
     alicePage: page,
@@ -297,5 +327,167 @@ test.describe('follow-up tasks from a documented plan', () => {
       timeout: 15_000,
     });
     await expect(revised.getByText('Refer to cardiology')).toBeVisible();
+  });
+});
+
+/**
+ * Closing a commitment, and what closing one is allowed to mean.
+ *
+ * The pilot ships the note, not the task screen, so this is the only place a
+ * clinician can discharge what a visit committed the clinic to — and the thing
+ * that must survive the round trip is not the status but the REASON. "Refer to
+ * cardiology: completed", read six months later with nothing beside it, is
+ * indistinguishable from a record that the referral was sent. It was not; this
+ * application cannot send one and cannot see whether anybody did.
+ *
+ * So the assertions below are about words as much as state: the sentence that
+ * says what completing does not mean has to be in front of the clinician
+ * before they can confirm, and the closed row has to keep saying which of the
+ * two possible closures it was.
+ */
+test.describe('acting on a follow-up commitment', () => {
+  test('closes a commitment with a reason, and the reason survives a reload', async ({
+    alicePage: page,
+  }) => {
+    const complaint = uniqueComplaint();
+    await createFollowUpTasks(page, complaint);
+
+    const referral = commitment(page, 'Refer to cardiology');
+    await referral.getByRole('button', { name: 'Complete', exact: true }).click();
+
+    // Before anything can be confirmed. This is the claim the feature rests
+    // on, and it is on screen at the moment the decision is made rather than
+    // in a footer somewhere.
+    await expect(page.getByText(/does not send a referral, place an order/i)).toBeVisible();
+    await expect(page.getByText(/cannot check whether they happened/i)).toBeVisible();
+
+    // And there is no way to close it without saying which closure it is.
+    await referral.getByRole('button', { name: 'Confirm' }).click();
+    await expect(referral.getByRole('alert')).toContainText(
+      /Choose what closing this reminder means/,
+    );
+
+    await referral.getByRole('radio', { name: /carried out elsewhere/i }).check();
+    await referral.getByLabel(/Note \(optional\)/).fill('Referral sent from the EMR.');
+    await shot(page, '5-closing-a-commitment');
+    await referral.getByRole('button', { name: 'Confirm' }).click();
+
+    await expect(commitment(page, 'Refer to cardiology')).toContainText(
+      /Closed — The work was carried out elsewhere/,
+      { timeout: 15_000 },
+    );
+
+    // The reload is the assertion that matters: everything above could be
+    // component state.
+    await page.reload();
+    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+    await openNoteByComplaint(page, complaint);
+
+    const closed = commitment(page, 'Refer to cardiology');
+    await expect(closed).toContainText(/Closed — The work was carried out elsewhere/);
+    await expect(closed).toContainText('Referral sent from the EMR.');
+    // Still attached to the plan it came from.
+    await expect(closed).toContainText(/From the plan/);
+    // The other commitment is untouched: closing one is not closing the visit.
+    await expect(commitment(page, 'Review appointment')).toContainText('pending');
+    await expect(page.getByText(/neither does closing one/i)).toBeVisible();
+  });
+
+  test('reopens, reschedules and withdraws, keeping the history', async ({ alicePage: page }) => {
+    const complaint = uniqueComplaint();
+    await createFollowUpTasks(page, complaint);
+
+    const title = 'Refer to cardiology';
+    const row = () => commitment(page, title);
+
+    // Close it, then put it back: the history has to show both, because a
+    // commitment that was closed and reopened is not the same as one that was
+    // never closed.
+    await row().getByRole('button', { name: 'Complete', exact: true }).click();
+    await row().getByRole('radio', { name: /Reviewed, and nothing was needed/i }).check();
+    await row().getByRole('button', { name: 'Confirm' }).click();
+    await expect(row()).toContainText(/Closed — Reviewed, and nothing was needed/, {
+      timeout: 15_000,
+    });
+
+    await row().getByRole('button', { name: 'Reopen', exact: true }).click();
+    await row().getByLabel(/Note \(optional\)/).fill('Cardiology asked for a formal referral.');
+    await row().getByRole('button', { name: 'Confirm' }).click();
+    await expect(row()).toContainText('pending', { timeout: 15_000 });
+    await expect(row()).not.toContainText(/Closed —/);
+
+    // Moving the date changes the date and nothing else.
+    await row().getByRole('button', { name: 'Reschedule', exact: true }).click();
+    await row().getByLabel(/New due date/).fill('2027-03-01');
+    await row().getByRole('button', { name: 'Confirm' }).click();
+    await expect(row()).toContainText(/March 1, 2027/, { timeout: 15_000 });
+    await expect(row()).toContainText('pending');
+
+    // Withdrawing is not completing, and the row says which.
+    await row().getByRole('button', { name: 'Withdraw', exact: true }).click();
+    await row().getByRole('radio', { name: /No longer indicated/i }).check();
+    await row().getByRole('button', { name: 'Confirm' }).click();
+    await expect(row()).toContainText(/Withdrawn — No longer indicated/, { timeout: 15_000 });
+
+    await row().getByRole('button', { name: /History \(4\)/ }).click();
+    const history = row().getByTestId('follow-up-history');
+    await expect(history).toContainText('Closed');
+    await expect(history).toContainText('Reopened');
+    await expect(history).toContainText('Rescheduled');
+    await expect(history).toContainText('Withdrawn');
+    await expect(history).toContainText('Cardiology asked for a formal referral.');
+    await shot(page, '6-commitment-history');
+
+    // And it survives the round trip.
+    await page.reload();
+    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+    await openNoteByComplaint(page, complaint);
+    await expect(commitment(page, title)).toContainText(/Withdrawn — No longer indicated/);
+  });
+
+  test('refuses a second tab acting on a commitment the first one moved', async ({
+    alicePage: page,
+  }) => {
+    // The case a single-tab test cannot reach, and the one that silently
+    // corrupts the record: two screens open on the same note, one closes a
+    // commitment, and the other is still holding the state from before. A
+    // write from the second would reverse the first with nobody deciding to.
+    const complaint = uniqueComplaint();
+    await createFollowUpTasks(page, complaint);
+
+    const second = await page.context().newPage();
+    try {
+      await openApp(second);
+      await openNoteByComplaint(second, complaint);
+      await expect(second.getByTestId('note-follow-up-tasks')).toBeVisible({ timeout: 15_000 });
+
+      // The first tab closes it.
+      const first = commitment(page, 'Refer to cardiology');
+      await first.getByRole('button', { name: 'Complete', exact: true }).click();
+      await first.getByRole('radio', { name: /carried out elsewhere/i }).check();
+      await first.getByRole('button', { name: 'Confirm' }).click();
+      await expect(first).toContainText(/Closed —/, { timeout: 15_000 });
+
+      // The second tab, which still shows it open, tries to withdraw it.
+      const stale = commitment(second, 'Refer to cardiology');
+      await stale.getByRole('button', { name: 'Withdraw', exact: true }).click();
+      await stale.getByRole('radio', { name: /No longer indicated/i }).check();
+      await stale.getByRole('button', { name: 'Confirm' }).click();
+
+      // Refused, said out loud, and the list is put right rather than left
+      // showing a state that is no longer true.
+      // Scoped to the list: the shell carries its own alerts (the
+      // two-factor prompt, for one), and an unscoped role query matches those
+      // too.
+      await expect(
+        second.getByTestId('note-follow-up-tasks').getByRole('alert'),
+      ).toContainText(/changed somewhere else/i, { timeout: 15_000 });
+      await expect(commitment(second, 'Refer to cardiology')).toContainText(
+        /Closed — The work was carried out elsewhere/,
+      );
+      await expect(commitment(second, 'Refer to cardiology')).not.toContainText(/Withdrawn/);
+    } finally {
+      await second.close();
+    }
   });
 });
