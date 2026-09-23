@@ -20,9 +20,12 @@
 -- an inline one was streamed to the caller and not kept. The row is the
 -- record of the release, not a second copy of the record.
 --
--- Every download is a disclosure and is written to audit_logs through
--- log_phi_disclosure by the route that mints the URL or streams the bytes;
--- download_count here is the convenience counter, not the audit.
+-- Every download is written to audit_logs (action='export') by the route
+-- that mints the URL or streams the bytes, the same convention patient
+-- record export uses -- this is the physician taking their own chart data
+-- out, not a disclosure to a third party, so it does not use
+-- log_phi_disclosure (reserved for AI-gateway transfers). download_count
+-- here is the convenience counter, not the audit.
 
 CREATE TABLE IF NOT EXISTS public.visit_packets (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

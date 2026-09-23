@@ -52,6 +52,7 @@ import { NotePresenceIndicator } from "./NotePresenceIndicator";
 import { AICodingSuggestionsWidget } from "./AICodingSuggestionsWidget";
 import { NoteGroundingPanel } from "./NoteGroundingPanel";
 import { NoteFollowUpTasks } from "./NoteFollowUpTasks";
+import { VisitPacketPanel } from "./VisitPacketPanel";
 import { CriticalFactsTray } from "./CriticalFactsTray";
 import { EmrHandoffCard } from "./EmrHandoffCard";
 import { recordEmrExportAttempt } from "@/lib/emrHandoff";
@@ -1343,6 +1344,14 @@ export function NoteDetailView({
           anyway. */}
       {!isNew && note?.id && (
         <NoteFollowUpTasks noteId={note.id} epoch={followUpTaskEpoch} />
+      )}
+
+      {/* A signed note or a draft: composeNotePdf watermarks a draft rather
+          than refusing it, so there is no reason to hide the packet builder
+          until signing — a clinician preparing a referral often wants exactly
+          that, clearly marked. */}
+      {!isNew && note?.id && (
+        <VisitPacketPanel noteId={note.id} />
       )}
 
       {isLocked && note?.id && (

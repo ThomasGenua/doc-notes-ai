@@ -21,6 +21,7 @@ COPY server/src ./src
 COPY server/scripts ./scripts
 COPY server/migrations ./migrations
 COPY supabase/migrations ./supabase/migrations
+COPY server/assets ./assets
 RUN npm run build && npx tsc -p scripts/tsconfig.migrate.json
 
 # --- runtime ----------------------------------------------------------------
@@ -43,6 +44,7 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/migrations ./migrations
 COPY --from=build /app/scripts ./scripts
 COPY --from=build /app/supabase ./supabase
+COPY --from=build /app/assets ./assets
 COPY server/scripts/docker-migrate.sh ./scripts/docker-migrate.sh
 
 RUN chmod +x ./scripts/backup.sh ./scripts/restore.sh ./scripts/restore-drill.sh ./scripts/docker-migrate.sh \
