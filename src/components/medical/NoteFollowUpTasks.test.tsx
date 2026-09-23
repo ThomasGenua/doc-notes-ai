@@ -16,6 +16,8 @@ vi.mock('@/lib/api/client', () => ({ api: { rpc: (...args: unknown[]) => rpc(...
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const { NoteFollowUpTasks } = await import('./NoteFollowUpTasks');
+const { LanguageContext } = await import('@/lib/uiLanguageContext');
+const { uiMessage } = await import('@/lib/uiMessages');
 
 function task(overrides: Record<string, unknown> = {}) {
   return {
@@ -106,7 +108,7 @@ describe('NoteFollowUpTasks', () => {
     mount();
     await waitFor(() => expect(screen.getByText(/edited since this task was created/i)).toBeTruthy());
     // Reported, and nothing else: the status and the title are untouched.
-    expect(screen.getByText('pending')).toBeTruthy();
+    expect(screen.getByText('Pending')).toBeTruthy();
     expect(screen.getByText('Refer to cardiology')).toBeTruthy();
     expect(screen.getByText(/The task is unchanged/i)).toBeTruthy();
   });
@@ -386,5 +388,80 @@ describe('NoteFollowUpTasks — acting on a commitment', () => {
       expect(screen.getByText(/did not place an order, send a referral/i)).toBeTruthy(),
     );
     expect(screen.getByText(/neither does closing one/i)).toBeTruthy();
+  });
+});
+
+/**
+ * The interface language is not the record's language.
+ *
+ * Rendered under a Japanese provider: every sentence this panel wrote is
+ * Japanese, and every word that came from the database — the task title, the
+ * quoted passage, the clinician's closure note — is exactly as stored. There
+ * is no path from a stored value to the catalog: statuses and outcomes go
+ * through vocabulary maps, and free text is printed, never looked up.
+ */
+describe('NoteFollowUpTasks in another interface language', () => {
+  const inJapanese = (ui: React.ReactElement) =>
+    render(
+      <LanguageContext.Provider
+        value={{
+          language: 'ja',
+          setLanguage: () => {},
+          t: (key: string) => key,
+          ui: (source: string, params?: Record<string, string | number>) => uiMessage('ja', source, params),
+        }}
+      >
+        {ui}
+      </LanguageContext.Provider>,
+    );
+
+  it('translates the frame and leaves the record alone', async () => {
+    serve([
+      task({
+        title: 'Refer to cardiology',
+        source_quote: 'I will refer him to cardiology',
+        status: 'completed',
+        closure_outcome: 'actioned-elsewhere',
+        closure_note: 'Faxed from the EMR.',
+        event_count: 1,
+      }),
+    ]);
+    inJapanese(<NoteFollowUpTasks noteId="note-1" epoch={0} />);
+
+    await waitFor(() => expect(screen.getByText('Refer to cardiology')).toBeTruthy());
+    // Interface: the heading, the status word, the closure frame and reason.
+    expect(screen.getByText(uiMessage('ja', 'Follow-up tasks from this note'))).toBeTruthy();
+    expect(screen.getByText(uiMessage('ja', 'Completed'))).toBeTruthy();
+    expect(
+      screen.getByText(
+        new RegExp(uiMessage('ja', 'Closed — {reason}', { reason: uiMessage('ja', 'The work was carried out elsewhere') })),
+      ),
+    ).toBeTruthy();
+    // Record: untouched, and not in the catalog to begin with.
+    expect(screen.getByText(/I will refer him to cardiology/)).toBeTruthy();
+    expect(screen.getByText(/Faxed from the EMR\./)).toBeTruthy();
+    expect(uiMessage('ja', 'Refer to cardiology')).toBe('Refer to cardiology');
+    expect(uiMessage('ja', 'Faxed from the EMR.')).toBe('Faxed from the EMR.');
+    // Nothing English is left of the panel's own copy.
+    expect(screen.queryByText(/Follow-up tasks from this note/)).toBeNull();
+    expect(screen.queryByText(/^Completed$/)).toBeNull();
+  });
+
+  it('puts the sentence about what closing does not mean in front of the Confirm button, translated', async () => {
+    serve([task()]);
+    inJapanese(<NoteFollowUpTasks noteId="note-1" epoch={0} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: uiMessage('ja', 'Complete') })).toBeTruthy());
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: uiMessage('ja', 'Complete') }));
+    });
+    expect(
+      screen.getByText(
+        uiMessage(
+          'ja',
+          'This closes the reminder. It does not send a referral, place an order, book an appointment or contact the patient — this app cannot do any of those, and cannot check whether they happened.',
+        ),
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole('radio', { name: new RegExp(uiMessage('ja', 'The work was carried out elsewhere')) })).toBeTruthy();
   });
 });

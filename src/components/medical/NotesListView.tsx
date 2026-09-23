@@ -134,10 +134,12 @@ export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
                       <div className="flex items-center gap-2 text-xs text-muted-foreground">
                         <Clock className="w-3 h-3" />
                         <span>
-                          {note.updatedAt.toLocaleDateString()} at{" "}
-                          {note.updatedAt.toLocaleTimeString([], {
+                          {ui("{date} at {time}", {
+                            date: note.updatedAt.toLocaleDateString(),
+                            time: note.updatedAt.toLocaleTimeString([], {
                             hour: "2-digit",
                             minute: "2-digit",
+                          }),
                           })}
                         </span>
                       </div>

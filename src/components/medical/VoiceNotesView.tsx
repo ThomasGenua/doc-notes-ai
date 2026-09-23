@@ -1,5 +1,6 @@
 import { VoiceNoteGenerator } from "./VoiceNoteGenerator";
 import type { Patient } from "@/types/medical";
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface VoiceNotesViewProps {
   patients?: Patient[];
@@ -17,13 +18,13 @@ interface VoiceNotesViewProps {
 }
 
 export function VoiceNotesView({ patients = [], appointmentId, appointmentPatient, patientContext, onReleaseEncounter }: VoiceNotesViewProps) {
+  const ui = useUiTranslation();
   return (
     <div className="flex flex-col h-full animate-fade-in">
       <div className="p-4 md:p-6 border-b border-border">
-        <h1 className="text-xl font-semibold">Voice-to-Note Generator</h1>
+        <h1 className="text-xl font-semibold">{ui("Voice-to-Note Generator")}</h1>
         <p className="text-sm text-muted-foreground">
-          Record clinical encounters and convert them to structured SOAP notes with AI. The
-          transcript and recording are saved with the note so it can be checked against what was said.
+          {ui("Record clinical encounters and convert them to structured SOAP notes with AI. The transcript and recording are saved with the note so it can be checked against what was said.")}
         </p>
       </div>
       <div className="flex-1 overflow-y-auto p-4 md:p-6">

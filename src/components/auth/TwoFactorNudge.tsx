@@ -6,6 +6,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode } from "@/hooks/useDemoMode";
 import { useTwoFactorAuth } from "@/hooks/useTwoFactorAuth";
 import type { ViewType } from "@/types/medical";
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 const DISMISS_KEY = "2fa_nudge_dismissed";
 
@@ -21,6 +22,7 @@ interface TwoFactorNudgeProps {
  * doesn't just vanish once and never come back.
  */
 export function TwoFactorNudge({ currentView, onNavigate }: TwoFactorNudgeProps) {
+  const ui = useUiTranslation();
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
   const { isEnabled, isLoading } = useTwoFactorAuth();
@@ -50,13 +52,13 @@ export function TwoFactorNudge({ currentView, onNavigate }: TwoFactorNudgeProps)
       <ShieldAlert className="!static w-5 h-5 text-warning shrink-0 mt-0.5" />
       <AlertDescription className="flex-1 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
         <span>
-          Two-factor authentication isn't enabled on your account. Enable it to add an extra layer of protection for patient data.
+          {ui("Two-factor authentication isn't enabled on your account. Enable it to add an extra layer of protection for patient data.")}
         </span>
         <div className="flex items-center gap-2 shrink-0">
           <Button size="sm" variant="outline" onClick={() => onNavigate("security-settings")}>
-            Set up 2FA
+            {ui("Set up 2FA")}
           </Button>
-          <Button size="sm" variant="ghost" onClick={handleDismiss} aria-label="Dismiss">
+          <Button size="sm" variant="ghost" onClick={handleDismiss} aria-label={ui("Dismiss")}>
             <X className="w-4 h-4" />
           </Button>
         </div>

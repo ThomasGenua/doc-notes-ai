@@ -31,6 +31,65 @@ implementation, tests and limitations of mixed mode and handouts.
 - Explicit coverage notice, source-English fallback and language metadata.
   Existing English/French legal pages keep their actual content-language tags.
 
+## Pilot surface completed (this PR)
+
+Every screen the pilot ships — dashboard, schedule, voice notes, patient list
+and chart, notes list and detail, day close-out, vitals and the vitals form,
+profile and security settings — plus the phone tab bar and the sidebar now ask
+for every visible string through `ui()`, and every string asked for anywhere in
+`src/` has all six translations. Two structural tests hold that line:
+
+- `src/lib/uiMessageCoverage.test.ts` reads every `ui('…')` and
+  `uiMessage(lang, '…')` call site as syntax and fails if a source string has no
+  catalog entry. `uiMessage` falls back to English when a key is missing, which
+  is the right runtime behaviour and exactly why nothing noticed the gap before.
+  Dynamic arguments (`ui(item.label)`) cannot be read from syntax; they are
+  counted and the count may only go down.
+- `src/lib/pilotScreenText.test.ts` reads the pilot screens listed in
+  `viewReadiness.ts`, the shell (sidebar, phone tab bar) and the widgets on the
+  dashboard's first paint (onboarding checklist, clinical alerts, follow-up
+  reminders, renewals, abnormal labs, pinned patients, the 2FA banner), and
+  fails on any JSX text, shown attribute (`placeholder`, `title`, `alt`,
+  `aria-label`), `toast` message, or string `label`/`title`/`description`
+  property that has no catalog entry — the dashboard's stat tiles and quick
+  actions were built as arrays and rendered `{stat.title}` raw, which the text
+  rules alone could not see. A label on a navigation item for a screen the
+  pilot does not ship is judged by the view it points at and skipped. Promoting
+  a screen to the pilot holds it to this on the same commit.
+- The same file measures everything a pilot screen can reach by import — the
+  dialogs and widgets opened on demand — and pins the count of untranslated
+  strings there at **320 across 27 components** (FollowUpReviewDialog 34,
+  PatientImportDialog 26, NoteToTaskDialog 21, PatientInsuranceView 47 with
+  its labels, PreChartBriefDialog 15, TwoFactorSetup 15, …). It may only go
+  down. That is the remaining backlog for the pilot, stated as a number rather
+  than left invisible.
+- Map-fed copy the syntax check cannot see through — the day close-out's
+  stage labels, actions and hints, its source names, the follow-up panel's
+  closure vocabulary, the commitments queue's priorities — is checked against
+  the catalog by name in the unit tests beside each map.
+
+Stored values never reach the catalog. Statuses, priorities and closure
+outcomes go through explicit vocabulary maps (`statusLabel`, `PRIORITY_LABELS`,
+`closureChoice`) and an unanticipated value is shown as itself; API error text
+is printed, not looked up. Four sites that passed a server message through
+`ui()` were removed. The note body carries `lang={note.noteLanguage}` so the
+browser is told the record's language independently of the interface's.
+
+Sentences the first pass had split into fragments around a value are single
+templates with placeholders (`'Welcome back, Dr. {name}'`, `'{date} at
+{time}'`, `'Checked {sources}. …'`) so word order can differ per language. The
+one literal a clinician must type — `DELETE` — is deliberately never
+translated, and the brand name and an example URL are exempt in the gate.
+
+`e2e/mobile-languages.spec.ts` drives a signed-in session at Pixel-5 width
+through the selector in the sidebar drawer for each language, checks the tab
+bar, notes, patients and settings screens, no horizontal overflow, that the
+scribe's own language preferences and the clinical API are untouched by the
+switch, and that a note's text stays in its own language under a Japanese
+interface. It restores English before ending.
+
+Translations remain implementation drafts, not native-speaker sign-off.
+
 ## Clinical content is separate
 
 Interface selection never changes encounter language, note output language,
@@ -47,10 +106,11 @@ with qualified reviewers before relying on a localized real-patient workflow.
 
 ## Required work to finish the user's full-app request
 
-1. Finish authentication/recovery subcomponents and errors; migrate navigation remnants, dashboard, schedule,
-   patient screens, scribe recording/generation/review, note detail, handoff,
-   finish-day, vitals, profile and settings. Include toasts, empty/error states,
-   accessibility labels, dialogs, capture failure explanations, and exports.
+1. ~~Dashboard, schedule, patient screens, note detail, finish-day, vitals,
+   profile and settings~~ — done above, gated by test. Still open:
+   authentication/recovery subcomponents and server errors, the dialogs and
+   widgets reached from the pilot screens that are not themselves views
+   (booking, check-in, handoff, the review dialogs), and the legal text.
 2. Replace the legacy landing dictionary and English/French inline branches with
    fully covered seven-language catalogs. Have legal owners supply reviewed
    translations of Terms/Privacy; do not silently translate legal obligations.

@@ -110,20 +110,110 @@ export function outcomeChoices(action: FollowUpAction): readonly ClosureChoice[]
   return [];
 }
 
-/** How a closed reminder reads, for the list. Null when it is still open. */
-export function closureSummary(status: string, outcome: string | null): string | null {
+/** The closure choice a stored outcome stands for, if it is one of ours. */
+export function closureChoice(outcome: string | null): ClosureChoice | undefined {
+  return [...COMPLETION_OUTCOMES, ...CANCELLATION_REASONS].find((c) => c.value === outcome);
+}
+
+/**
+ * How a closed reminder reads, for the list. Null when it is still open.
+ *
+ * Returned as a catalog template plus the reason to fill it with, rather than
+ * one composed English string, so the screen can translate the frame and the
+ * reason separately: `ui(template, { reason: ui(reason) })`. Composing first
+ * and translating after would need one catalog entry per combination and
+ * would still put the words in English order.
+ */
+export function closureSummary(
+  status: string,
+  outcome: string | null,
+): { template: string; reason: string | null } | null {
   if (isOpenStatus(status)) return null;
-  const choice = [...COMPLETION_OUTCOMES, ...CANCELLATION_REASONS].find((c) => c.value === outcome);
+  const choice = closureChoice(outcome);
   if (choice) {
-    return status === 'completed' ? `Closed — ${choice.label}` : `Withdrawn — ${choice.label}`;
+    return {
+      template: status === 'completed' ? 'Closed — {reason}' : 'Withdrawn — {reason}',
+      reason: choice.label,
+    };
   }
   // Closed without one of these outcomes: a row from before this existed, or
   // one closed on the task screen, which writes the status directly. Saying so
   // is better than showing "Closed" and letting it be read as a decision
   // somebody recorded here.
-  if (status === 'completed') return 'Closed — no reason recorded';
-  if (status === 'cancelled') return 'Withdrawn — no reason recorded';
+  if (status === 'completed') return { template: 'Closed — no reason recorded', reason: null };
+  if (status === 'cancelled') return { template: 'Withdrawn — no reason recorded', reason: null };
   return null;
+}
+
+/**
+ * What a stored status is called on screen.
+ *
+ * A vocabulary map, not `ui(task.status)`. The catalog is for interface copy;
+ * a column value goes through an explicit table first so that a value nobody
+ * anticipated is shown as itself rather than looked up as if it were a
+ * sentence we wrote — and so that no path exists by which stored text of any
+ * kind is handed to the translator.
+ */
+export const STATUS_LABELS: Readonly<Record<string, string>> = {
+  pending: 'Pending',
+  'in-progress': 'In progress',
+  completed: 'Completed',
+  cancelled: 'Withdrawn',
+};
+
+export function statusLabel(status: string): string {
+  return STATUS_LABELS[status] ?? status;
+}
+
+export const ACTION_LABELS: Readonly<Record<FollowUpAction, string>> = {
+  complete: 'Complete',
+  reopen: 'Reopen',
+  reschedule: 'Reschedule',
+  cancel: 'Withdraw',
+};
+
+export const HISTORY_LABELS: Readonly<Record<string, string>> = {
+  completed: 'Closed',
+  reopened: 'Reopened',
+  rescheduled: 'Rescheduled',
+  cancelled: 'Withdrawn',
+};
+
+/** What each action does, said above the Confirm button. */
+export const ACTION_PREAMBLE: Readonly<Record<FollowUpAction, string>> = {
+  complete:
+    'This closes the reminder. It does not send a referral, place an order, book an appointment or contact the patient — this app cannot do any of those, and cannot check whether they happened.',
+  reopen: 'This puts the reminder back on the list. The reason it was closed stays in its history.',
+  reschedule: 'This moves the due date. Nothing else about the reminder changes.',
+  cancel: 'This withdraws the reminder without marking it done. It stays visible, and its history keeps why.',
+};
+
+/** What is said once each action has saved. */
+export const CONFIRMATION: Readonly<Record<FollowUpAction, string>> = {
+  complete: 'Reminder closed. Nothing was sent, ordered or booked by doing this.',
+  reopen: 'Reminder is open again.',
+  reschedule: 'Due date changed.',
+  cancel: 'Reminder withdrawn.',
+};
+
+/**
+ * Every source string this module hands to the translator through a map
+ * rather than a literal. The catalog-coverage test cannot see through a
+ * dynamic `ui()` argument, so these are checked against the catalog by name.
+ */
+export function catalogSources(): string[] {
+  return [
+    ...[...COMPLETION_OUTCOMES, ...CANCELLATION_REASONS].flatMap((c) => [c.label, c.detail]),
+    ...Object.values(STATUS_LABELS),
+    ...Object.values(ACTION_LABELS),
+    ...Object.values(HISTORY_LABELS),
+    ...Object.values(ACTION_PREAMBLE),
+    ...Object.values(CONFIRMATION),
+    'Closed — {reason}',
+    'Withdrawn — {reason}',
+    'Closed — no reason recorded',
+    'Withdrawn — no reason recorded',
+  ];
 }
 
 /**

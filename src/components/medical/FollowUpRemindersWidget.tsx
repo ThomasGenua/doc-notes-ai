@@ -6,6 +6,7 @@ import { CalendarClock, AlertTriangle, User } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { format, isToday, isPast, addDays, isBefore } from "date-fns";
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface FollowUp {
   id: string;
@@ -19,6 +20,7 @@ interface FollowUpRemindersWidgetProps {
 }
 
 export function FollowUpRemindersWidget({ onNavigate }: FollowUpRemindersWidgetProps) {
+  const ui = useUiTranslation();
   const { user } = useAuth();
   const [followUps, setFollowUps] = useState<FollowUp[]>([]);
 
@@ -61,10 +63,10 @@ export function FollowUpRemindersWidget({ onNavigate }: FollowUpRemindersWidgetP
 
   const getStatusBadge = (date: Date) => {
     if (isPast(date) && !isToday(date)) {
-      return <Badge variant="destructive" className="text-xs">Overdue</Badge>;
+      return <Badge variant="destructive" className="text-xs">{ui("Overdue")}</Badge>;
     }
     if (isToday(date)) {
-      return <Badge className="bg-warning text-primary-foreground text-xs">Today</Badge>;
+      return <Badge className="bg-warning text-primary-foreground text-xs">{ui("Today")}</Badge>;
     }
     return <Badge variant="secondary" className="text-xs">{format(date, 'MMM d')}</Badge>;
   };
@@ -78,7 +80,7 @@ export function FollowUpRemindersWidget({ onNavigate }: FollowUpRemindersWidgetP
       <CardHeader className="flex flex-row items-center justify-between pb-2">
         <CardTitle className="text-lg flex items-center gap-2">
           <CalendarClock className="w-5 h-5 text-primary" />
-          Follow-up Reminders
+          {ui("Follow-up Reminders")}
         </CardTitle>
         <Badge variant="secondary">{followUps.length}</Badge>
       </CardHeader>
@@ -115,7 +117,7 @@ export function FollowUpRemindersWidget({ onNavigate }: FollowUpRemindersWidgetP
           className="w-full mt-2" 
           onClick={() => onNavigate('notes')}
         >
-          View all notes
+          {ui("View all notes")}
         </Button>
       </CardContent>
     </Card>

@@ -78,7 +78,8 @@ export interface FinishDayState {
   loadMore: () => void;
 }
 
-const SOURCE_LABELS: Record<FinishDaySourceName, string> = {
+/** Catalog source strings; the day close-out passes them through ui() inside its sentences. */
+export const SOURCE_LABELS: Record<FinishDaySourceName, string> = {
   appointments: 'the schedule',
   notes: 'notes',
   drafts: 'autosaved edits',

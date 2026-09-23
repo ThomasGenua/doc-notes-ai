@@ -3,7 +3,8 @@ import { useAuth } from '@/hooks/useAuth';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
-import { filterCommitments, type ClinicalCommitment, type CommitmentFilter } from '@/lib/clinicalCommitments';
+import { filterCommitments, priorityLabel, type ClinicalCommitment, type CommitmentFilter } from '@/lib/clinicalCommitments';
+import { statusLabel } from '@/lib/followUpLifecycle';
 import { isOverdueDate } from '@/lib/followUpDates';
 
 const PAGE_SIZE = 100;
@@ -68,7 +69,7 @@ export function ClinicalCommitmentsPanel({ onOpenNote, onOpenPatient }: {
         {!rows.length && <p>{ui(current.more ? 'No matches in loaded tasks; more tasks remain.' : filter === 'all' ? 'No open tasks recorded in this app.' : 'No open tasks match this filter.')}</p>}
         <ul className="space-y-3">{rows.map(row => <li key={row.id} className="border-t pt-2 space-y-1 text-sm">
           <p className="font-medium">{row.title}</p>
-          <p className="text-xs text-muted-foreground">{row.patient_name ?? ui('No patient linked')} · {ui(row.status)} · {ui(row.priority)}</p>
+          <p className="text-xs text-muted-foreground">{row.patient_name ?? ui('No patient linked')} · {ui(statusLabel(row.status))} · {ui(priorityLabel(row.priority))}</p>
           <p className={row.due_date && isOverdueDate(row.due_date) ? 'text-destructive' : ''}>{row.due_date ? `${ui('Due')}: ${row.due_date}${isOverdueDate(row.due_date) ? ` (${ui('overdue')})` : ''}` : ui('No due date')}</p>
           {row.source_note_id ? <Button size="sm" variant="outline" onClick={() => onOpenNote(row.source_note_id!)}>{ui('Open source note')}</Button>
             : row.patient_id && onOpenPatient ? <Button size="sm" variant="outline" onClick={() => onOpenPatient(row.patient_id!)}>{ui('Open patient chart')}</Button>
