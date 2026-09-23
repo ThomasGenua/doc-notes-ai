@@ -131,4 +131,15 @@ export async function openApp(page: Page): Promise<void> {
   await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
 }
 
+/**
+ * Opens a screen listed under the sidebar's Tools section. Only the pilot's
+ * daily screens are listed outright; Tools starts collapsed, and its items are
+ * not rendered until it is opened.
+ */
+export async function openTool(page: Page, name: string): Promise<void> {
+  const tools = page.getByRole('button', { name: 'Tools', exact: true }).first();
+  if ((await tools.getAttribute('aria-expanded')) !== 'true') await tools.click();
+  await page.getByRole('button', { name, exact: true }).first().click();
+}
+
 export { expect };

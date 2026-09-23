@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { test, expect, PATIENTS, listName, openApp } from './fixtures';
+import { test, expect, PATIENTS, listName, openApp, openTool } from './fixtures';
 
 /**
  * The whole workflow, through real Postgres, on a synthetic encounter:
@@ -254,7 +254,7 @@ test.describe('follow-up tasks from a documented plan', () => {
     await expect(page.getByText(/Already created from this note/i)).toBeVisible({ timeout: 20_000 });
     await closeDialog(page);
 
-    await page.getByRole('button', { name: 'Tasks' }).first().click();
+    await openTool(page, 'Tasks');
     await expect(page.getByText('Refer to cardiology').first()).toBeVisible({ timeout: 15_000 });
     // The due date the review resolved, on the day it resolved to — not the
     // day before, which is what parsing a `date` column through Date produces.

@@ -89,7 +89,7 @@ test.describe('review with sources', () => {
     // ---- the review panel, before anything has been checked -----------------
     const panel = page.locator('div').filter({ hasText: /^Review with sources/ }).last();
     await expect(page.getByText('Review with sources')).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText(/Advisory: it can miss things/)).toBeVisible();
+    await expect(page.getByText(/Advisory only; read the note yourself/)).toBeVisible();
     await shot(page, '1-not-checked', page.getByText('Review with sources'));
 
     // ---- run the check ------------------------------------------------------
