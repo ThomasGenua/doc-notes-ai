@@ -44,7 +44,7 @@ and the live qualification checklist are in
 
 GPTDoc software subscriptions are separate from provincial, insurer, or patient
 billing. The active catalogue is Professional Monthly (USD $50) and
-Professional Annual (USD $450), with no free plan or trial. To enable paid checkout, create matching
+Professional Annual (USD $500), with no free plan or trial. To enable paid checkout, create matching
 recurring prices in Stripe and set:
 
 ```bash

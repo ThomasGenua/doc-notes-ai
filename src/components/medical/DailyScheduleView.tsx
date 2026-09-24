@@ -284,6 +284,26 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
     });
   };
 
+  const DAY_START_HOUR = 7;
+  const DAY_END_HOUR = 19;
+  const PX_PER_MINUTE = 1.35;
+  const dayMinutes = (DAY_END_HOUR - DAY_START_HOUR) * 60;
+  const gridHeight = dayMinutes * PX_PER_MINUTE;
+  const hourMarks = Array.from({ length: DAY_END_HOUR - DAY_START_HOUR + 1 }, (_, i) => DAY_START_HOUR + i);
+
+  const minutesFromDayStart = (date: Date) => {
+    const hours = Number(formatClinicTime(date, 'H'));
+    const mins = Number(formatClinicTime(date, 'm'));
+    return (hours - DAY_START_HOUR) * 60 + mins;
+  };
+
+  const nowLineTop = (() => {
+    if (!isSameDay(selectedDate, clinicToday())) return null;
+    const top = minutesFromDayStart(new Date()) * PX_PER_MINUTE;
+    if (top < 0 || top > gridHeight) return null;
+    return top;
+  })();
+
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'confirmed': return 'bg-success';
@@ -486,122 +506,211 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
         </Card>
       </div>
 
-      {/* Schedule Grid */}
-      <Card>
+﻿      {/* Day-at-a-glance time grid */}
+      <Card className="overflow-hidden">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base font-semibold">Day at a glance</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            {appointments.length} visit{appointments.length === 1 ? "" : "s"} · {format(selectedDate, "EEEE, MMM d")}
+          </p>
+        </CardHeader>
         <CardContent className="p-0">
-          <ScrollArea className="h-[min(28rem,calc(100dvh-14rem))] md:h-[calc(100vh-380px)]">
-            <div className="divide-y divide-border">
-              {timeSlots.map((slot, index) => {
-                const slotAppointments = getAppointmentsForSlot(slot);
-
-                return (
-                  <div 
-                    key={index}
-                    className={cn(
-                      "flex items-stretch min-h-[60px]",
-                      slotAppointments.length > 0 && "bg-accent/30"
-                    )}
+          <ScrollArea className="h-[min(36rem,calc(100dvh-16rem))] md:h-[calc(100vh-360px)]">
+            <div className="relative flex min-w-[320px]" style={{ height: gridHeight + 24 }}>
+              <div className="sticky left-0 z-20 w-16 shrink-0 border-r border-border bg-card">
+                {hourMarks.map((hour) => (
+                  <div
+                    key={hour}
+                    className="absolute right-2 -translate-y-1/2 text-[11px] font-medium text-muted-foreground"
+                    style={{ top: (hour - DAY_START_HOUR) * 60 * PX_PER_MINUTE + 12 }}
                   >
-                    {/* Time Column */}
-                    <div className="w-20 flex-shrink-0 p-3 text-sm text-muted-foreground border-r border-border flex items-center">
-                      {format(slot, 'h:mm a')}
-                    </div>
-                    
-                    {/* Content Column */}
-                    <div className="flex-1 p-2 space-y-2">
-                      {slotAppointments.length > 0 ? slotAppointments.map((appointment) => {
-                        const Icon = getTypeIcon(appointment.appointmentType);
-                        return (
-                        <div
-                          key={appointment.id}
-                          className={cn(
-                            "p-3 rounded-lg transition-colors",
-                            appointment.status === 'completed' ? 'bg-muted' :
-                            appointment.appointmentType === 'telehealth' ? 'bg-info/10' :
-                            appointment.appointmentType === 'urgent' ? 'bg-destructive/10' :
-                            appointment.appointmentType === 'new-patient' ? 'bg-success/10' :
-                            'bg-info/10'
-                          )}
-                        >
-                          <div className="flex items-start justify-between">
-                            <button
-                              type="button"
-                              className="flex items-center gap-2 hover:underline"
-                              onClick={() => {
-                                setSelectedAppointmentForManage(appointment);
-                                setBookDialogOpen(true);
-                              }}
-                            >
-                              {Icon && <Icon className="w-4 h-4" />}
-                              <span className="font-medium">{appointment.patientName}</span>
-                            </button>
-                            <div className="flex items-center gap-2">
-                              <Badge variant="outline" className="text-xs">
-                                {getTypeLabel(appointment.appointmentType)}
-                              </Badge>
-                              <Badge className={cn("text-xs text-primary-foreground", getStatusColor(appointment.status))}>
-                                {getStatusLabel(appointment.status)}
-                              </Badge>
-                            </div>
-                          </div>
-                          <div className="flex items-center justify-between mt-2">
-                            <div className="text-sm text-muted-foreground flex items-center gap-4">
-                              <span>{appointment.durationMinutes} min</span>
-                              {appointment.notes && <span className="truncate max-w-[200px]">{appointment.notes}</span>}
-                            </div>
-                            <div className="flex items-center gap-1">
-                              {(appointment.status === 'scheduled' || appointment.status === 'confirmed') && (
-                                <Button 
-                                  size="sm" 
-                                  variant="outline"
-                                  onClick={() => handleCheckIn(appointment)}
-                                >
-                                  <UserCheck className="w-3 h-3 mr-1" />
-                                  Check In
-                                </Button>
-                              )}
-                              {canStartEncounter(appointment.status) && (
-                                <Button
-                                  size="sm"
-                                  onClick={() => void startEncounter(appointment)}
-                                >
-                                  <Stethoscope className="w-3 h-3 mr-1" />
-                                  Start Encounter
-                                </Button>
-                              )}
-                              {getNextStatus(appointment.status) && appointment.status !== 'scheduled' && appointment.status !== 'confirmed' && (
-                                <Button
-                                  size="sm"
-                                  variant="secondary"
-                                  onClick={() => {
-                                    const nextStatus = getNextStatus(appointment.status);
-                                    if (nextStatus) updateStatus(appointment.id, nextStatus);
-                                  }}
-                                >
-                                  {(() => {
-                                    const NextIcon = getStatusActionIcon(getNextStatus(appointment.status) || '');
-                                    return <NextIcon className="w-3 h-3 mr-1" />;
-                                  })()}
-                                  {getStatusLabel(getNextStatus(appointment.status) || '')}
-                                </Button>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                        );
-                      }) : (
-                        <div className="h-full flex items-center justify-center text-muted-foreground/50 text-sm">
-                          {/* Empty slot */}
-                        </div>
-                      )}
-                    </div>
+                    {format(setHours(setMinutes(new Date(), 0), hour), "h a")}
                   </div>
-                );
-              })}
+                ))}
+              </div>
+
+              <div className="relative flex-1" style={{ height: gridHeight, marginTop: 12 }}>
+                {hourMarks.slice(0, -1).map((hour) => (
+                  <div key={hour}>
+                    <div
+                      className="absolute left-0 right-0 border-t border-border"
+                      style={{ top: (hour - DAY_START_HOUR) * 60 * PX_PER_MINUTE }}
+                    />
+                    <div
+                      className="absolute left-0 right-0 border-t border-dashed border-border/50"
+                      style={{ top: ((hour - DAY_START_HOUR) * 60 + 30) * PX_PER_MINUTE }}
+                    />
+                  </div>
+                ))}
+
+                {nowLineTop !== null && (
+                  <div
+                    className="absolute left-0 right-0 z-30 flex items-center"
+                    style={{ top: nowLineTop }}
+                    aria-label="Current time"
+                  >
+                    <span className="h-2.5 w-2.5 -ml-1 rounded-full bg-destructive" />
+                    <span className="h-0.5 flex-1 bg-destructive" />
+                  </div>
+                )}
+
+                {loading ? (
+                  <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
+                    Loading schedule…
+                  </div>
+                ) : appointments.length === 0 ? (
+                  <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
+                    No appointments this day
+                  </div>
+                ) : (
+                  appointments.map((appointment) => {
+                    const startMin = minutesFromDayStart(appointment.scheduledAt);
+                    const duration = Math.max(appointment.durationMinutes || 15, 15);
+                    const top = Math.max(0, startMin) * PX_PER_MINUTE;
+                    const height = Math.max(duration * PX_PER_MINUTE, 28);
+                    const Icon = getTypeIcon(appointment.appointmentType);
+                    return (
+                      <button
+                        key={appointment.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedAppointmentForManage(appointment);
+                          setBookDialogOpen(true);
+                        }}
+                        className={cn(
+                          "absolute left-2 right-2 z-10 overflow-hidden rounded-lg border px-2.5 py-1.5 text-left shadow-sm transition hover:ring-2 hover:ring-primary/30",
+                          appointment.status === "completed" ? "border-border bg-muted/80" :
+                          appointment.appointmentType === "telehealth" ? "border-info/30 bg-info/15" :
+                          appointment.appointmentType === "urgent" ? "border-destructive/30 bg-destructive/10" :
+                          appointment.appointmentType === "new-patient" ? "border-success/30 bg-success/10" :
+                          "border-primary/25 bg-primary/10"
+                        )}
+                        style={{ top, height }}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              {Icon && <Icon className="h-3.5 w-3.5 shrink-0" />}
+                              <span className="truncate text-sm font-semibold text-foreground">
+                                {appointment.patientName}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-muted-foreground">
+                              {formatClinicTime(appointment.scheduledAt, "h:mm a")} · {appointment.durationMinutes} min · {getTypeLabel(appointment.appointmentType)}
+                            </div>
+                          </div>
+                          <Badge className={cn("shrink-0 text-[10px] text-primary-foreground", getStatusColor(appointment.status))}>
+                            {getStatusLabel(appointment.status)}
+                          </Badge>
+                        </div>
+                        {height >= 56 && (
+                          <div className="mt-1.5 flex flex-wrap gap-1">
+                            {(appointment.status === "scheduled" || appointment.status === "confirmed") && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 px-2 text-xs"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleCheckIn(appointment);
+                                }}
+                              >
+                                <UserCheck className="mr-1 h-3 w-3" />
+                                Check In
+                              </Button>
+                            )}
+                            {canStartEncounter(appointment.status) && (
+                              <Button
+                                size="sm"
+                                className="h-7 px-2 text-xs"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void startEncounter(appointment);
+                                }}
+                              >
+                                <Stethoscope className="mr-1 h-3 w-3" />
+                                Start
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
             </div>
           </ScrollArea>
         </CardContent>
       </Card>
+
+      {appointments.length > 0 && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">Visit queue</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {appointments.map((appointment) => {
+              const Icon = getTypeIcon(appointment.appointmentType);
+              return (
+                <div
+                  key={"queue-" + appointment.id}
+                  className={cn(
+                    "flex flex-col gap-2 rounded-lg border border-border p-3 sm:flex-row sm:items-center sm:justify-between",
+                    appointment.status === "completed" && "bg-muted/40"
+                  )}
+                >
+                  <button
+                    type="button"
+                    className="flex min-w-0 items-center gap-2 text-left hover:underline"
+                    onClick={() => {
+                      setSelectedAppointmentForManage(appointment);
+                      setBookDialogOpen(true);
+                    }}
+                  >
+                    {Icon && <Icon className="h-4 w-4 shrink-0" />}
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">{appointment.patientName}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {formatClinicTime(appointment.scheduledAt, "h:mm a")} · {getTypeLabel(appointment.appointmentType)} · {appointment.durationMinutes} min
+                      </span>
+                    </span>
+                  </button>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <Badge className={cn("text-xs text-primary-foreground", getStatusColor(appointment.status))}>
+                      {getStatusLabel(appointment.status)}
+                    </Badge>
+                    {(appointment.status === "scheduled" || appointment.status === "confirmed") && (
+                      <Button size="sm" variant="outline" onClick={() => handleCheckIn(appointment)}>
+                        <UserCheck className="mr-1 h-3 w-3" />
+                        Check In
+                      </Button>
+                    )}
+                    {canStartEncounter(appointment.status) && (
+                      <Button size="sm" onClick={() => void startEncounter(appointment)}>
+                        <Stethoscope className="mr-1 h-3 w-3" />
+                        Start Encounter
+                      </Button>
+                    )}
+                    {getNextStatus(appointment.status) && appointment.status !== "scheduled" && appointment.status !== "confirmed" && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          const nextStatus = getNextStatus(appointment.status);
+                          if (nextStatus) updateStatus(appointment.id, nextStatus);
+                        }}
+                      >
+                        {getStatusLabel(getNextStatus(appointment.status) || "")}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Check-In Dialog */}
       {selectedAppointmentForCheckIn && (

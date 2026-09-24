@@ -10,7 +10,6 @@ import {
   ReceiptText,
   Settings,
   Stethoscope,
-  Users,
 } from "lucide-react";
 import type { ViewType } from "@/types/medical";
 
@@ -35,7 +34,6 @@ export const V1_PRIMARY_NAVIGATION: readonly V1NavigationItem[] = [
 /** Secondary areas under More — not the consultation starting path. */
 export const V1_CONTEXTUAL_TOOLS: readonly V1NavigationItem[] = [
   { id: "reports", label: "Reports", icon: BarChart3 },
-  { id: "patients", label: "Patients (optional)", icon: Users },
   { id: "calculators", label: "Clinical Calculators", icon: Calculator },
   { id: "code-lookup", label: "Clinical Code Lookup", icon: FileCode2 },
   { id: "drug-interactions", label: "Drug Checker", icon: Pill },
@@ -62,7 +60,6 @@ export function isV1NavigationView(view: ViewType): boolean {
 export function isV1NavigationItemActive(item: ViewType, current: ViewType): boolean {
   if (item === current) return true;
   if (item === "notes" && current === "note-detail") return true;
-  if (item === "patients" && current === "patient-detail") return true;
   if (item === "daily-schedule" && current === "appointment-form") return true;
   if (item === "settings" && current === "security-settings") return true;
   if (item === "chat" && current === "chat") return true;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+﻿import { useEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -17,7 +18,6 @@ import { format, setHours, setMinutes } from "date-fns";
 import { api } from "@/lib/api/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuditLog } from "@/hooks/useAuditLog";
-import { Patient } from "@/types/medical";
 import { toast } from "sonner";
 import {
   browserTimeZone,
@@ -30,11 +30,20 @@ import type { Appointment } from "@/types/medical";
 interface BookAppointmentDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  patients: Patient[];
+  /** Kept for call-site compatibility; GPTDoc appointments no longer select patients. */
+  patients?: unknown[];
   selectedDate: Date;
   appointment?: Appointment | null;
   onBooked: () => void;
 }
+
+const VISIT_TYPE_LABELS: Record<Appointment["appointmentType"], string> = {
+  "new-patient": "New patient",
+  "follow-up": "Follow-up",
+  urgent: "Urgent",
+  telehealth: "Telehealth",
+  "annual-physical": "Annual physical",
+};
 
 const TIME_SLOTS = Array.from({ length: 24 }, (_, i) => {
   const hour = Math.floor(i / 2) + 7;
@@ -46,24 +55,19 @@ const TIME_SLOTS = Array.from({ length: 24 }, (_, i) => {
 }).filter((slot): slot is { value: string; label: string } => slot !== null);
 
 /**
- * The booking path the daily schedule actually uses.
- *
- * The full appointment form is still unreviewed and is not in the pilot.
- * Sending "New Appointment" there from the schedule would be a dead end
- * behind the view gate. This dialog writes the same appointments row the
- * form would, checks the error, and stays on the day it booked.
+ * Schedule booking dialog. Appointments are time blocks — GPTDoc does not
+ * collect patient names here. An optional label can help identify the slot.
  */
 export function BookAppointmentDialog({
   open,
   onOpenChange,
-  patients,
   selectedDate,
   appointment,
   onBooked,
 }: BookAppointmentDialogProps) {
   const { user } = useAuth();
   const { logAction } = useAuditLog();
-  const [patientId, setPatientId] = useState("");
+  const [visitLabel, setVisitLabel] = useState("");
   const [time, setTime] = useState("10:00");
   const [appointmentType, setAppointmentType] = useState<Appointment["appointmentType"]>("follow-up");
   const [durationMinutes, setDurationMinutes] = useState("30");
@@ -77,14 +81,9 @@ export function BookAppointmentDialog({
     created_at: string;
   }>>([]);
 
-  const patient = patients.find((p) => p.id === patientId);
-  const patientName = patient
-    ? `${patient.firstName} ${patient.lastName}`
-    : appointment?.patientName ?? "";
-
   useEffect(() => {
     if (!open) return;
-    setPatientId(appointment?.patientId ?? "");
+    setVisitLabel(appointment?.patientName ?? "");
     setTime(appointment ? formatClinicTime(appointment.scheduledAt, "HH:mm") : "10:00");
     setAppointmentType(appointment?.appointmentType ?? "follow-up");
     setDurationMinutes(String(appointment?.durationMinutes ?? 30));
@@ -103,7 +102,7 @@ export function BookAppointmentDialog({
   }, [open, appointment]);
 
   const reset = () => {
-    setPatientId("");
+    setVisitLabel("");
     setTime("10:00");
     setAppointmentType("follow-up");
     setDurationMinutes("30");
@@ -114,19 +113,14 @@ export function BookAppointmentDialog({
 
   const handleBook = async () => {
     if (!user) return;
-    if (!patientName || (!appointment && !patient)) {
-      toast.error("Select a patient");
-      return;
-    }
-    const effectivePatientId = patient?.id ?? appointment?.patientId;
-
+    const displayLabel = visitLabel.trim() || VISIT_TYPE_LABELS[appointmentType] || "Appointment";
     const scheduledAt = clinicDateTime(selectedDate, time);
 
     setSaving(true);
     const appointmentData = {
       physician_id: user.id,
-      patient_id: effectivePatientId ?? null,
-      patient_name: patientName,
+      patient_id: appointment?.patientId ?? null,
+      patient_name: displayLabel,
       appointment_type: appointmentType,
       scheduled_at: scheduledAt.toISOString(),
       duration_minutes: Number(durationMinutes),
@@ -156,13 +150,13 @@ export function BookAppointmentDialog({
       action: appointment ? "update" : "create",
       tableName: "appointments",
       recordId: data?.id,
-      patientId: effectivePatientId,
-      patientName,
+      patientId: appointment?.patientId,
+      patientName: displayLabel,
       newValues: appointmentData,
     });
 
     toast.success(
-      `${appointment ? "Rescheduled" : "Booked"} ${patientName} at ${formatClinicTime(scheduledAt, "h:mm a")}`,
+      `${appointment ? "Rescheduled" : "Booked"} ${displayLabel} at ${formatClinicTime(scheduledAt, "h:mm a")}`,
     );
     reset();
     onOpenChange(false);
@@ -185,7 +179,7 @@ export function BookAppointmentDialog({
       toast.error("Failed to cancel appointment");
       return;
     }
-    toast.success(`Cancelled ${appointment.patientName}'s appointment`);
+    toast.success(`Cancelled ${appointment.patientName}`);
     reset();
     onOpenChange(false);
     onBooked();
@@ -222,19 +216,16 @@ export function BookAppointmentDialog({
             </Alert>
           )}
           <div className="space-y-2">
-            <Label htmlFor="book-patient">Patient</Label>
-            <Select value={patientId} onValueChange={setPatientId}>
-              <SelectTrigger id="book-patient">
-                <SelectValue placeholder="Choose a patient..." />
-              </SelectTrigger>
-              <SelectContent>
-                {patients.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.lastName}, {p.firstName}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Label htmlFor="book-label">Label (optional)</Label>
+            <Input
+              id="book-label"
+              placeholder="e.g. Room 3 or chart #"
+              value={visitLabel}
+              onChange={(e) => setVisitLabel(e.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">
+              GPTDoc does not collect patient names for appointments. Leave blank to use the visit type.
+            </p>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2">
@@ -330,7 +321,7 @@ export function BookAppointmentDialog({
           </Button>
           <Button
             onClick={() => void handleBook()}
-            disabled={saving || (!patientId && !appointment?.patientId) || (hasConflict && !overlapAcknowledged)}
+            disabled={saving || (hasConflict && !overlapAcknowledged)}
           >
             {appointment ? "Save Changes" : "Book Appointment"}
           </Button>

@@ -21,8 +21,7 @@ export function isClinicTabActive(tab: ViewType, current: ViewType): boolean {
   if (current === tab) return true;
   if (tab === "notes" && current === "note-detail") return true;
   if (tab === "voice-notes" && current === "voice-notes") return true;
-  if (tab === "daily-schedule" && current === "appointment-form") return true;
-  if (tab === "patients" && current === "patient-detail") return true;
+  if (tab === "daily-schedule" && current === "appointment-form") return true;
   if (tab === "chat" && current === "chat") return true;
   return false;
 }

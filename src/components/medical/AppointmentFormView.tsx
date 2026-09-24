@@ -144,20 +144,9 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
     }
   };
 
-  const handlePatientSelect = (patientId: string) => {
-    const patient = patients.find(p => p.id === patientId);
-    if (patient) {
-      setFormData({
-        ...formData,
-        patientId,
-        patientName: `${patient.firstName} ${patient.lastName}`,
-      });
-    }
-  };
-
   const handleSave = async () => {
-    if (!user || !selectedDate || !formData.patientName) {
-      toast.error('Please fill in all required fields');
+    if (!user || !selectedDate) {
+      toast.error('Please choose a date and time');
       return;
     }
 
@@ -172,10 +161,12 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
     const scheduledAt = new Date(selectedDate);
     scheduledAt.setHours(hours, minutes, 0, 0);
 
+    const typeLabels = Object.fromEntries(appointmentTypes.map((t) => [t.value, t.label]));
+    const displayLabel = formData.patientName.trim() || typeLabels[formData.appointmentType] || 'Appointment';
     const appointmentData = {
       physician_id: user.id,
-      patient_id: formData.patientId || null,
-      patient_name: formData.patientName,
+      patient_id: null,
+      patient_name: displayLabel,
       appointment_type: formData.appointmentType,
       scheduled_at: scheduledAt.toISOString(),
       duration_minutes: formData.durationMinutes,
@@ -193,7 +184,7 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
           tableName: 'appointments',
           recordId: data?.id,
           patientId: formData.patientId || undefined,
-          patientName: formData.patientName,
+          patientName: displayLabel,
           newValues: appointmentData,
         });
         toast.success('Appointment scheduled');
@@ -204,7 +195,7 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
           tableName: 'appointments',
           recordId: appointment.id,
           patientId: formData.patientId || undefined,
-          patientName: formData.patientName,
+          patientName: displayLabel,
           newValues: appointmentData,
         });
         toast.success('Appointment updated');
@@ -228,7 +219,7 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
             <h1 className="text-2xl font-semibold text-foreground">
               {isNew ? 'New Appointment' : 'Edit Appointment'}
             </h1>
-            <p className="text-muted-foreground">Schedule a patient visit</p>
+            <p className="text-muted-foreground">Schedule a visit on your day</p>
           </div>
         </div>
       </div>
@@ -265,29 +256,15 @@ export function AppointmentFormView({ appointment, patients, onBack, isNew = tru
         )}
         <Card>
           <CardContent className="p-6 space-y-6">
-            {/* Patient Selection */}
+            {/* Optional visit label — product does not collect patient names */}
             <div className="space-y-2">
-              <Label>Patient</Label>
-              {patients.length > 0 ? (
-                <Select value={formData.patientId} onValueChange={handlePatientSelect}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select a patient" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {patients.map((patient) => (
-                      <SelectItem key={patient.id} value={patient.id}>
-                        {patient.firstName} {patient.lastName}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <Input
-                  placeholder="Patient name"
-                  value={formData.patientName}
-                  onChange={(e) => setFormData({ ...formData, patientName: e.target.value })}
-                />
-              )}
+              <Label>Label (optional)</Label>
+              <Input
+                placeholder="e.g. Room 3 or chart #"
+                value={formData.patientName}
+                onChange={(e) => setFormData({ ...formData, patientName: e.target.value, patientId: '' })}
+              />
+              <p className="text-xs text-muted-foreground">Leave blank to use the appointment type. GPTDoc does not save patient names on appointments.</p>
             </div>
 
             {/* Date Selection */}

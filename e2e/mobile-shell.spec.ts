@@ -16,7 +16,7 @@ import { test, expect, PHYSICIANS, openApp } from './fixtures';
 const PHONE = { width: 393, height: 851 };
 
 test.describe('mobile clinic shell', () => {
-  test('dashboard, scribe, patients and notes are reachable with a thumb', async ({ bobPage: page }) => {
+  test('dashboard, scribe, schedule, AI and notes are reachable with a thumb', async ({ bobPage: page }) => {
     await page.setViewportSize(PHONE);
     await openApp(page);
 
@@ -38,9 +38,8 @@ test.describe('mobile clinic shell', () => {
     await expect(page.getByRole('heading', { name: 'Consultations' }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: /Start Recording/ })).toBeVisible();
 
-    await nav.getByRole('button', { name: 'Patients', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Patients', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add patient reference' }).first()).toBeVisible();
+    await nav.getByRole('button', { name: 'AI', exact: true }).click();
+    await expect(page.getByRole('heading', { name: /AI Assistant|clinical AI Assistant/i }).first()).toBeVisible();
 
     await nav.getByRole('button', { name: 'Notes', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
@@ -57,6 +56,8 @@ test.describe('mobile clinic shell', () => {
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Subscription' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Consultations' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Patients (optional)' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Patients', exact: true })).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Settings' }).click();
     await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();

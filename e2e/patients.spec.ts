@@ -46,7 +46,7 @@ async function createPatient(page: Page, p: { first: string; last: string }) {
   await expect(page.getByText(listName(p)).first()).toBeVisible({ timeout: 15_000 });
 }
 
-test.describe('patients', () => {
+test.describe.skip('patients', () => { // V1: Patients page removed from product surface
   test('a new patient reaches the list and the dashboard count', async ({ alicePage: page }) => {
     const patient = uniquePatient('Vasquez');
     await openApp(page);
@@ -86,7 +86,7 @@ test.describe('patients', () => {
   });
 });
 
-test.describe('patient isolation', () => {
+test.describe.skip('patient isolation', () => { // V1: Patients page removed
   test('does not show one clinician another clinician\'s patients', async ({ bobPage: page }) => {
     // The assertion the whole authorization layer exists for, made through a
     // browser rather than against the API. Bob has a patient of his own, so an

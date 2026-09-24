@@ -36,9 +36,6 @@ const ChatView = lazy(() => import("@/components/medical/ChatView").then(m => ({
 const NotesListView = lazy(() => import("@/components/medical/NotesListView").then(m => ({ default: m.NotesListView })));
 const DayCloseoutView = lazy(() => import("@/components/medical/DayCloseoutView").then(m => ({ default: m.DayCloseoutView })));
 const NoteDetailView = lazy(() => import("@/components/medical/NoteDetailView").then(m => ({ default: m.NoteDetailView })));
-const PatientsListView = lazy(() => import("@/components/medical/V1PatientsView").then(m => ({ default: m.V1PatientsView })));
-const PatientDetailView = lazy(() => import("@/components/medical/PatientDetailView").then(m => ({ default: m.PatientDetailView })));
-const V1PatientDetailView = lazy(() => import("@/components/medical/V1PatientDetailView").then(m => ({ default: m.V1PatientDetailView })));
 const PrescriptionsListView = lazy(() => import("@/components/medical/PrescriptionsListView").then(m => ({ default: m.PrescriptionsListView })));
 const PrescriptionFormView = lazy(() => import("@/components/medical/PrescriptionFormView").then(m => ({ default: m.PrescriptionFormView })));
 const AppointmentsListView = lazy(() => import("@/components/medical/AppointmentsListView").then(m => ({ default: m.AppointmentsListView })));
@@ -263,6 +260,13 @@ export default function Index() {
       setCurrentView('subscription');
     }
   }, [rolesLoading, platformRole, hasActiveSubscription, currentView]);
+
+  useEffect(() => {
+    // patients / patient-detail removed from V1 product surface
+    if (currentView === 'patients' || currentView === 'patient-detail') {
+      setCurrentView('dashboard');
+    }
+  }, [currentView]);
 
   useEffect(() => {
     if (user && hasActiveSubscription) {
@@ -547,7 +551,7 @@ export default function Index() {
   const handleBackFromPatient = useCallback(() => {
     setSelectedPatient(null);
     setIsNewPatient(false);
-    setCurrentView("patients");
+    setCurrentView("dashboard");
     fetchPatients();
   }, []);
 
@@ -768,7 +772,7 @@ export default function Index() {
     <>
       <Helmet>
         <title>Today — GPTDoc</title>
-        <meta name="description" content="Your GPTDoc dashboard: patients, notes, appointments, tasks, and clinical tools." />
+        <meta name="description" content="Your GPTDoc dashboard: consultations, notes, schedule, and clinical tools." />
         <meta name="robots" content="noindex, nofollow" />
       </Helmet>
       <div className="clinic-shell flex flex-col bg-background">
@@ -892,20 +896,7 @@ export default function Index() {
               }}
             />
           )}
-          {currentView === "patients" && (
-            <PatientsListView patients={patients} notes={notes} onSelectPatient={handleSelectPatient} onNewPatient={handleNewPatient} onStartConsultation={handleStartPatientConsultation} />
-          )}
-          {currentView === "patient-detail" && (
-            isNewPatient ? <PatientDetailView
-              patient={selectedPatient}
-              onBack={handleBackFromPatient}
-              isNew={isNewPatient}
-              onOpenEvidence={(pid, plabel, q) => {
-                setEvidenceContext({ patientId: pid, patientLabel: plabel, question: q });
-                setCurrentView("evidence");
-              }}
-            /> : selectedPatient ? <V1PatientDetailView patient={selectedPatient} notes={notes} onBack={handleBackFromPatient} onStartConsultation={handleStartPatientConsultation} onOpenNote={handleSelectNote} /> : null
-          )}
+          {/* Patients list/detail removed from V1 product surface — product does not save patient charts. */}
           {currentView === "prescriptions" && (
             <PrescriptionsListView onNewPrescription={handleNewPrescription} />
           )}
