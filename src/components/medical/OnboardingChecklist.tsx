@@ -13,8 +13,17 @@ export function OnboardingChecklist() {
     <Card>
       <CardHeader><CardTitle className="text-lg">{ui("Your scribe workspace")}</CardTitle></CardHeader>
       <CardContent className="space-y-3">
-        <p>{ui("Setup:")} {progress.isError ? 'could not load' : progress.isPending ? 'loading' :
-          progress.data?.status === 'completed' ? 'saved' : 'skipped — you can return anytime'}.</p>
+        <p>
+          {ui(
+            progress.isError
+              ? 'Setup: could not load.'
+              : progress.isPending
+                ? 'Setup: loading.'
+                : progress.data?.status === 'completed'
+                  ? 'Setup: saved.'
+                  : 'Setup: skipped — you can return anytime.',
+          )}
+        </p>
         <p className="text-sm text-muted-foreground">{ui("Rehearse with a fictional patient. Practice is separate from your account setup and never creates clinical records.")}</p>
         <div className="flex flex-wrap gap-2">
           <Button asChild><a href="/practice">{ui("Practice an encounter")}</a></Button>

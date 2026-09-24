@@ -152,15 +152,20 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
                       <div>
                         <h3 className="font-semibold text-foreground">{vital.patientName}</h3>
                         <p className="text-sm text-muted-foreground">
-                          {format(vital.recordedAt, 'MMM dd, yyyy h:mm a')} · {vital.measurementSource}
-                          {vital.supersedesId ? ' · correction' : ''}
+                          {vital.supersedesId
+                            ? ui('{time} · {source} · correction', {
+                                time: format(vital.recordedAt, 'MMM dd, yyyy h:mm a'),
+                                source: vital.measurementSource ?? '',
+                              })
+                            : `${format(vital.recordedAt, 'MMM dd, yyyy h:mm a')} · ${vital.measurementSource ?? ''}`}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
                         {issues.length > 0 && (
                           <span className="px-2 py-1 text-xs font-medium rounded-full bg-destructive/10 text-destructive">
-                            {issues.join(', ')}
-                            {vital.criticalWarningAcknowledged ? ' · verified' : ''}
+                            {vital.criticalWarningAcknowledged
+                              ? ui('{issues} · verified', { issues: issues.join(', ') })
+                              : issues.join(', ')}
                           </span>
                         )}
                         {onCorrectVitals && (

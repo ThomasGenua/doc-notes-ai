@@ -205,7 +205,7 @@ export function CriticalFactsTray({
                     )}
                     {verdict && (
                       <span className="text-xs text-muted-foreground">
-                        {verdict === "confirmed" ? ui("Confirmed") : "Dismissed"}
+                        {verdict === "confirmed" ? ui("Confirmed") : ui("Dismissed")}
                       </span>
                     )}
                   </div>
@@ -231,7 +231,10 @@ export function CriticalFactsTray({
                           be offering an action that cannot succeed. */}
                       {!locked && onApplyEdit && fact.placement === "absent" && (
                         <Button type="button" size="sm" variant="outline"
-                          onClick={() => propose(fact, i)}>{ui("Add to")} {headings[0] ?? "note"}
+                          onClick={() => propose(fact, i)}>
+                          {headings.length > 0
+                            ? ui("Add to {heading}", { heading: headings[0] })
+                            : ui("Add to note")}
                         </Button>
                       )}
                     </div>
@@ -246,7 +249,7 @@ export function CriticalFactsTray({
           {loading ? (
             <><Loader2 className="w-4 h-4 mr-2 animate-spin" />{ui("Reviewing")}</>
           ) : (
-            <><FileQuestion className="w-4 h-4 mr-2" />{facts ? "Review again" : "Review encounter"}</>
+            <><FileQuestion className="w-4 h-4 mr-2" />{ui(facts ? "Review again" : "Review encounter")}</>
           )}
         </Button>
       </CardContent>

@@ -212,7 +212,7 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
           <div>
             <h1 className="text-2xl font-bold text-foreground">{ui("Record Vitals")}</h1>
             <p className="text-muted-foreground">
-              {correcting ? "File a correction; the earlier reading is kept" : "Enter patient vital signs"}
+              {ui(correcting ? "File a correction; the earlier reading is kept" : "Enter patient vital signs")}
             </p>
           </div>
         </div>

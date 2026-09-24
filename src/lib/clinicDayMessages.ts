@@ -12,6 +12,8 @@ export const CLINIC_DAY_MESSAGES = {
   'Search tools': ['Rechercher un outil', 'Buscar herramientas', 'Buscar ferramentas', '搜索工具', 'ツールを検索', 'Cerca strumenti'],
   'Search tools...': ['Rechercher un outil…', 'Buscar herramientas…', 'Buscar ferramentas…', '搜索工具…', 'ツールを検索…', 'Cerca strumenti…'],
   'No tools match your search.': ['Aucun outil ne correspond à votre recherche.', 'Ninguna herramienta coincide con tu búsqueda.', 'Nenhuma ferramenta corresponde à sua busca.', '没有与搜索匹配的工具。', '検索に一致するツールはありません。', 'Nessuno strumento corrisponde alla ricerca.'],
+  // The sidebar's name for an account with neither a full name nor an email.
+  'Doctor': ['Médecin', 'Médico', 'Médico', '医生', '医師', 'Medico'],
   // --- Dashboard ------------------------------------------------------------
   'Welcome back, Dr. {name}': ['Bon retour, Dr {name}', 'Bienvenido de nuevo, Dr. {name}', 'Bem-vindo(a) de volta, Dr. {name}', '欢迎回来，{name} 医生', 'おかえりなさい、{name} 先生', 'Bentornato, Dott. {name}'],
   'Today\'s Appointments': ['Rendez-vous du jour', 'Citas de hoy', 'Agendamentos de hoje', '今日预约', '本日の予約', 'Appuntamenti di oggi'],
@@ -34,9 +36,14 @@ export const CLINIC_DAY_MESSAGES = {
   'No recent activity': ['Aucune activité récente', 'No hay actividad reciente', 'Nenhuma atividade recente', '没有最近活动', '最近のアクティビティはありません', 'Nessuna attività recente'],
   'Everything': ['Tout', 'Todo', 'Tudo', '全部', 'すべて', 'Tutto'],
   'Carried over': ['Reporté', 'Arrastrado', 'Pendente de dias anteriores', '遗留', '持ち越し', 'Riportato'],
+  'Overdue: {date}': ['En retard : {date}', 'Atrasada: {date}', 'Atrasada: {date}', '已逾期：{date}', '期限超過：{date}', 'In ritardo: {date}'],
   // --- Dashboard widgets (first paint) ----------------------------------------
   'Your scribe workspace': ['Votre espace scribe', 'Tu espacio del escriba', 'Seu espaço do assistente', '您的记录员工作区', 'スクライブ ワークスペース', 'Il tuo spazio scriba'],
-  'Setup:': ['Configuration :', 'Configuración:', 'Configuração:', '设置：', 'セットアップ：', 'Configurazione:'],
+  // Whole sentences, one per state of the setup record, so each language orders its own.
+  'Setup: could not load.': ['Configuration : chargement impossible.', 'Configuración: no se pudo cargar.', 'Configuração: não foi possível carregar.', '设置：无法加载。', 'セットアップ：読み込めませんでした。', 'Configurazione: impossibile caricare.'],
+  'Setup: loading.': ['Configuration : chargement en cours.', 'Configuración: cargando.', 'Configuração: carregando.', '设置：正在加载。', 'セットアップ：読み込み中。', 'Configurazione: caricamento in corso.'],
+  'Setup: saved.': ['Configuration : enregistrée.', 'Configuración: guardada.', 'Configuração: salva.', '设置：已保存。', 'セットアップ：保存済み。', 'Configurazione: salvata.'],
+  'Setup: skipped — you can return anytime.': ['Configuration : ignorée — vous pouvez y revenir à tout moment.', 'Configuración: omitida — puedes volver cuando quieras.', 'Configuração: ignorada — você pode voltar a qualquer momento.', '设置：已跳过——您可以随时返回。', 'セットアップ：スキップしました。いつでも戻れます。', 'Configurazione: saltata — puoi tornarci in qualsiasi momento.'],
   'Rehearse with a fictional patient. Practice is separate from your account setup and never creates clinical records.': ['Entraînez-vous avec un patient fictif. L’exercice est distinct de la configuration de votre compte et ne crée jamais de dossier clinique.', 'Practica con un paciente ficticio. La práctica es independiente de la configuración de tu cuenta y nunca crea registros clínicos.', 'Pratique com um paciente fictício. A prática é separada da configuração da sua conta e nunca cria registros clínicos.', '使用虚构患者进行练习。练习与账户设置相互独立，绝不会创建临床记录。', '架空の患者で練習できます。練習はアカウント設定とは別で、診療記録が作成されることはありません。', 'Esercitati con un paziente fittizio. La pratica è separata dalla configurazione dell’account e non crea mai cartelle cliniche.'],
   'Revisit setup': ['Revoir la configuration', 'Revisar la configuración', 'Rever a configuração', '重新查看设置', 'セットアップを見直す', 'Rivedi la configurazione'],
   'Loading alerts...': ['Chargement des alertes…', 'Cargando alertas…', 'Carregando alertas…', '正在加载提醒…', 'アラートを読み込んでいます…', 'Caricamento degli avvisi…'],
@@ -49,6 +56,8 @@ export const CLINIC_DAY_MESSAGES = {
   'View all notes': ['Voir toutes les notes', 'Ver todas las notas', 'Ver todas as notas', '查看所有病历', 'すべての記録を表示', 'Vedi tutte le note'],
   'Prescription Renewals': ['Renouvellements d’ordonnance', 'Renovaciones de recetas', 'Renovações de prescrição', '处方续开', '処方箋の更新', 'Rinnovi di prescrizioni'],
   'View all prescriptions': ['Voir toutes les ordonnances', 'Ver todas las recetas', 'Ver todas as prescrições', '查看所有处方', 'すべての処方箋を表示', 'Vedi tutte le prescrizioni'],
+  'No refills': ['Aucun renouvellement restant', 'Sin renovaciones restantes', 'Sem renovações restantes', '无剩余续药次数', '再処方の残りなし', 'Nessun rinnovo residuo'],
+  'Exp {date}': ['Exp. {date}', 'Vence {date}', 'Vence {date}', '{date} 到期', '有効期限 {date}', 'Scad. {date}'],
   'Abnormal Labs': ['Analyses anormales', 'Laboratorios anormales', 'Exames alterados', '异常检验结果', '異常検査値', 'Esami anomali'],
   'View all lab results': ['Voir tous les résultats d’analyses', 'Ver todos los resultados de laboratorio', 'Ver todos os resultados de exames', '查看所有检验结果', 'すべての検査結果を表示', 'Vedi tutti i risultati di laboratorio'],
   'Favorite Patients': ['Patients favoris', 'Pacientes favoritos', 'Pacientes favoritos', '常用患者', 'お気に入りの患者', 'Pazienti preferiti'],
@@ -87,6 +96,13 @@ export const CLINIC_DAY_MESSAGES = {
   'Previous note rejected': ['Note précédente rejetée', 'Nota anterior rechazada', 'Nota anterior rejeitada', '上一份病历已被拒绝', '前回の記録は却下されました', 'Nota precedente respinta'],
   'also:': ['également :', 'también:', 'também:', '另外：', 'さらに：', 'inoltre:'],
   'Recoverable until': ['Récupérable jusqu’au', 'Recuperable hasta', 'Recuperável até', '可恢复至', '復元可能期限', 'Recuperabile fino al'],
+  'Nothing matches these filters': ['Aucun élément ne correspond à ces filtres', 'Nada coincide con estos filtros', 'Nada corresponde a estes filtros', '没有符合这些筛选条件的项目', 'この条件に一致する項目はありません', 'Nessun elemento corrisponde a questi filtri'],
+  'Documentation caught up': ['Documentation à jour', 'Documentación al día', 'Documentação em dia', '文档已全部完成', '記録はすべて完了しています', 'Documentazione in pari'],
+  'Nothing outstanding in what was checked': ['Rien en suspens dans ce qui a été vérifié', 'Nada pendiente en lo revisado', 'Nada pendente no que foi verificado', '已检查的范围内没有未完成事项', '確認した範囲に未完了の項目はありません', 'Nulla in sospeso in ciò che è stato controllato'],
+  'Other encounters are still outstanding under a different filter.': ['D’autres consultations restent en suspens sous un autre filtre.', 'Hay otras consultas pendientes con otro filtro.', 'Há outras consultas pendentes em outro filtro.', '其他筛选条件下仍有未完成的就诊。', '別の絞り込み条件では、未完了の診察がまだあります。', 'Altre visite sono ancora in sospeso con un filtro diverso.'],
+  'Some lists were cut short by a page limit, so there may be older items behind them.': ['Certaines listes ont été tronquées par une limite de page ; des éléments plus anciens peuvent ne pas être affichés.', 'Algunas listas se recortaron por un límite de página, así que puede haber elementos más antiguos sin mostrar.', 'Algumas listas foram truncadas por um limite de página, então pode haver itens mais antigos não exibidos.', '部分列表因分页上限被截断，可能还有较早的条目未显示。', '一部の一覧はページ上限で途中までしか表示されていないため、古い項目が隠れている可能性があります。', 'Alcuni elenchi sono stati troncati per un limite di pagina, quindi potrebbero esserci elementi più vecchi non mostrati.'],
+  // {time} is when the encounter happened, {lastActivity} when anything last touched it.
+  '{time} · last activity {lastActivity}': ['{time} · dernière activité {lastActivity}', '{time} · última actividad {lastActivity}', '{time} · última atividade {lastActivity}', '{time} · 最后活动 {lastActivity}', '{time} · 最終アクティビティ {lastActivity}', '{time} · ultima attività {lastActivity}'],
   // --- Finish-day sources (src/hooks/useFinishDay.tsx), used inside sentences ----
   'the schedule': ['l’agenda', 'la agenda', 'a agenda', '日程', '予定表', 'l’agenda'],
   'notes': ['les notes', 'las notas', 'as notas', '病历', '記録', 'le note'],
@@ -131,8 +147,14 @@ export const CLINIC_DAY_MESSAGES = {
   'Weight Trend': ['Évolution du poids', 'Tendencia del peso', 'Tendência de peso', '体重趋势', '体重の推移', 'Andamento del peso'],
   'No weight data available': ['Aucune donnée de poids disponible', 'No hay datos de peso disponibles', 'Nenhum dado de peso disponível', '暂无体重数据', '体重のデータはありません', 'Nessun dato sul peso disponibile'],
   'Click on a vital record to view trends': ['Cliquez sur une mesure pour voir les tendances', 'Haz clic en un registro para ver las tendencias', 'Clique em um registro para ver as tendências', '点击一条生命体征记录以查看趋势', '推移を表示するには測定記録をクリックしてください', 'Fai clic su una rilevazione per vedere l’andamento'],
+  // {source} is the stored measurement source; a correction supersedes an earlier reading.
+  '{time} · {source} · correction': ['{time} · {source} · correction', '{time} · {source} · corrección', '{time} · {source} · correção', '{time} · {source} · 更正', '{time} · {source} · 修正', '{time} · {source} · correzione'],
+  // The critical-range warning was acknowledged: “I verified these values…”.
+  '{issues} · verified': ['{issues} · vérifié', '{issues} · verificado', '{issues} · verificado', '{issues} · 已核对', '{issues} · 確認済み', '{issues} · verificato'],
   // --- Vitals form ----------------------------------------------------------
   'Record Vitals': ['Enregistrer les signes vitaux', 'Registrar signos vitales', 'Registrar sinais vitais', '记录生命体征', 'バイタルを記録', 'Registra parametri vitali'],
+  'Enter patient vital signs': ['Saisissez les signes vitaux du patient', 'Introduce los signos vitales del paciente', 'Informe os sinais vitais do paciente', '输入患者的生命体征', '患者のバイタルサインを入力', 'Inserisci i parametri vitali del paziente'],
+  'File a correction; the earlier reading is kept': ['Consignez une correction ; la mesure précédente est conservée', 'Registra una corrección; la lectura anterior se conserva', 'Registre uma correção; a leitura anterior é mantida', '提交更正；之前的读数会保留', '修正を登録します。以前の測定値は保持されます', 'Registra una correzione; la rilevazione precedente viene conservata'],
   'Save Vitals': ['Enregistrer', 'Guardar signos vitales', 'Salvar sinais vitais', '保存生命体征', 'バイタルを保存', 'Salva parametri vitali'],
   'Correct these measurements': ['Corriger ces mesures', 'Corregir estas mediciones', 'Corrigir estas medições', '更正这些测量值', 'これらの測定値を修正', 'Correggi queste misurazioni'],
   'Critical-range measurement': ['Mesure en zone critique', 'Medición en rango crítico', 'Medição em faixa crítica', '测量值处于危急范围', '危険域の測定値', 'Misurazione in intervallo critico'],

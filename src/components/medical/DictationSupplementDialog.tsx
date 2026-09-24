@@ -251,7 +251,7 @@ export function DictationSupplementDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="w-4 h-4" />
-            {stage === "capture" ? "Add dictation to this note" : "Review the addition"}
+            {ui(stage === "capture" ? "Add dictation to this note" : "Review the addition")}
             {stage === "review" && !unchanged && (
               <span className="text-xs font-normal text-muted-foreground">
                 <span className="text-success">+{added}</span>{" "}
@@ -274,7 +274,7 @@ export function DictationSupplementDialog({
                     className="gap-1"
                   >
                     {isListening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-                    {isListening ? "Stop" : ui("Dictate")}
+                    {isListening ? ui("Stop") : ui("Dictate")}
                   </Button>
                 )}
               </div>

@@ -224,7 +224,7 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
                 onChange={(e) => setText(e.target.value)}
                 rows={7}
                 className="font-mono text-sm"
-                placeholder={"Subjective\nObjective :: include vitals\nAssessment\nPlan"}
+                placeholder={ui("Subjective\nObjective :: include vitals\nAssessment\nPlan")}
               />
               <p className="text-xs text-muted-foreground">{ui("One heading per line. Add an instruction for the scribe after “::”. Move a line to reorder.")}</p>
             </div>
@@ -250,7 +250,7 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
             <div className="flex gap-2">
               <Button type="button" onClick={save} disabled={saving}>
                 {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
-                {editing.id ? "Save template" : "Create template"}
+                {ui(editing.id ? "Save template" : "Create template")}
               </Button>
               <Button type="button" variant="ghost" onClick={() => setEditing(null)}>{ui("Cancel")}</Button>
             </div>

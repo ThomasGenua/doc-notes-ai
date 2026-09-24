@@ -52,6 +52,29 @@ import { TwoFactorSetup } from "@/components/auth/TwoFactorSetup";
 import { DisableTwoFactorDialog } from "@/components/auth/DisableTwoFactorDialog";
 import { RegenerateBackupCodesDialog } from "@/components/auth/RegenerateBackupCodesDialog";
 import { useUiTranslation } from '@/hooks/useUiTranslation';
+import type { Translate } from '@/lib/uiMessages';
+
+/**
+ * A stored login_history.event_type, as the account holder reads it. One
+ * literal per value so the catalog check can see each; a type this screen
+ * does not know yet is shown as stored rather than as nothing.
+ */
+function loginEventLabel(eventType: string, ui: Translate): string {
+  switch (eventType) {
+    case 'login_success':
+      return ui('Successful Login');
+    case 'login_failed':
+      return ui('Failed Login Attempt');
+    case 'logout':
+      return ui('Signed Out');
+    case 'password_reset':
+      return ui('Password Reset');
+    case 'password_change':
+      return ui('Password Changed');
+    default:
+      return eventType;
+  }
+}
 
 export function SecuritySettingsView() {
   const ui = useUiTranslation();
@@ -260,7 +283,7 @@ export function SecuritySettingsView() {
               <div>
                 <p className="font-medium">{ui("Two-Factor Auth")}</p>
                 <Badge variant={twoFactorEnabled ? 'default' : 'secondary'}>
-                  {twoFactorEnabled ? 'Enabled' : 'Disabled'}
+                  {ui(twoFactorEnabled ? 'Enabled' : 'Disabled')}
                 </Badge>
               </div>
             </div>
@@ -276,7 +299,9 @@ export function SecuritySettingsView() {
               <div>
                 <p className="font-medium">{ui("Recording Retention")}</p>
                 <Badge variant={audioRetentionDays === null ? 'secondary' : 'default'}>
-                  {audioRetentionDays === null ? 'Kept indefinitely' : `${audioRetentionDays} days`}
+                  {audioRetentionDays === null
+                    ? ui('Kept indefinitely')
+                    : ui('{count} days', { count: audioRetentionDays })}
                 </Badge>
               </div>
             </div>
@@ -382,7 +407,7 @@ export function SecuritySettingsView() {
                     <div>
                       <p className="font-medium">{ui("2FA Status")}</p>
                       <p className="text-sm text-muted-foreground">
-                        {twoFactorEnabled ? 'Your account is protected' : 'Not enabled'}
+                        {ui(twoFactorEnabled ? 'Your account is protected' : 'Not enabled')}
                       </p>
                     </div>
                   </div>
@@ -474,7 +499,7 @@ export function SecuritySettingsView() {
             />
             <span className="text-muted-foreground">{ui("minutes of inactivity")}</span>
             <Button variant="outline" onClick={saveSessionTimeout} disabled={savingTimeout}>
-              {savingTimeout ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Save'}
+              {savingTimeout ? <Loader2 className="w-4 h-4 animate-spin" /> : ui('Save')}
             </Button>
           </div>
         </CardContent>
@@ -536,7 +561,7 @@ export function SecuritySettingsView() {
             />
             <span className="text-muted-foreground">{ui("days (blank to keep indefinitely)")}</span>
             <Button variant="outline" onClick={saveAudioRetention} disabled={savingRetention}>
-              {savingRetention ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save"}
+              {savingRetention ? <Loader2 className="w-4 h-4 animate-spin" /> : ui("Save")}
             </Button>
           </div>
         </CardContent>
@@ -624,14 +649,10 @@ export function SecuritySettingsView() {
                       }`} />
                       <div>
                         <p className="font-medium text-sm">
-                          {entry.event_type === 'login_success' && 'Successful Login'}
-                          {entry.event_type === 'login_failed' && 'Failed Login Attempt'}
-                          {entry.event_type === 'logout' && 'Signed Out'}
-                          {entry.event_type === 'password_reset' && 'Password Reset'}
-                          {entry.event_type === 'password_change' && 'Password Changed'}
+                          {loginEventLabel(entry.event_type, ui)}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          {entry.user_agent ? entry.user_agent.substring(0, 50) + '...' : 'Unknown device'}
+                          {entry.user_agent ? entry.user_agent.substring(0, 50) + '...' : ui('Unknown device')}
                           {entry.location && ` • ${entry.location}`}
                         </p>
                       </div>
@@ -714,7 +735,7 @@ export function SecuritySettingsView() {
                       */}
                       <div className="pt-2">
                         <Label htmlFor="delete-password" className="text-foreground">
-                          {ui("Confirm your password")}{twoFactorEnabled ? ' (if you have one)' : ''}:
+                          {ui(twoFactorEnabled ? "Confirm your password (if you have one):" : "Confirm your password:")}
                         </Label>
                         <Input
                           id="delete-password"

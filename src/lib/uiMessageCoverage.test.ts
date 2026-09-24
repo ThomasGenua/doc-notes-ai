@@ -44,6 +44,18 @@ interface Inventory {
   dynamic: Array<{ file: string; line: number }>;
 }
 
+/** The strings an argument can be, when every branch of it is a literal; null when any is not. */
+function literalChoices(e: ts.Expression): string[] | null {
+  if (ts.isParenthesizedExpression(e)) return literalChoices(e.expression);
+  if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) return [e.text];
+  if (ts.isConditionalExpression(e)) {
+    const a = literalChoices(e.whenTrue);
+    const b = literalChoices(e.whenFalse);
+    return a && b ? [...a, ...b] : null;
+  }
+  return null;
+}
+
 function inventory(): Inventory {
   const catalog = new Set(Object.keys(UI_MESSAGES));
   const result: Inventory = { missing: new Map(), literal: 0, dynamic: [] };
@@ -66,13 +78,18 @@ function inventory(): Inventory {
             : '';
         // `ui(source)` from useUiTranslation, and `uiMessage(language, source)`.
         const arg = name === 'ui' ? node.arguments[0] : name === 'uiMessage' ? node.arguments[1] : undefined;
+        // `ui(saving ? 'Saving…' : 'Save')` asks for two literals; each is
+        // checked, rather than the call being written off as unreadable.
+        const choices = arg ? literalChoices(arg) : null;
         if (arg) {
-          if (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg)) {
-            result.literal++;
-            if (!catalog.has(arg.text)) {
-              const files = result.missing.get(arg.text) ?? new Set<string>();
-              files.add(rel);
-              result.missing.set(arg.text, files);
+          if (choices) {
+            for (const text of choices) {
+              result.literal++;
+              if (!catalog.has(text)) {
+                const files = result.missing.get(text) ?? new Set<string>();
+                files.add(rel);
+                result.missing.set(text, files);
+              }
             }
           } else {
             const { line } = sf.getLineAndCharacterOfPosition(arg.getStart(sf));
@@ -118,9 +135,44 @@ describe('interface strings asked for by the code', () => {
 });
 
 /**
- * See the test above before changing this. 103 when it was pinned: label maps
- * (sidebar items, speaker roles, closure vocabulary), and conditionals that
- * choose between literals. No stored text — the four sites that passed an API
- * error message through ui() were removed when this was written.
+ * See the test above before changing this. 103 when it was pinned; 76 once a
+ * conditional between literals — `ui(saving ? 'Saving…' : 'Save')` — was read
+ * as the literals it can be, each checked against the catalog like any other.
+ * What remains is mostly label maps passed through by key (sidebar items,
+ * speaker roles, closure vocabulary, close-out stages, note-style options),
+ * the translator wrappers themselves, and error strings held in state — a few
+ * of which can still carry a server message (EmrHandoffCard, NoteStyleSettings).
  */
-const DYNAMIC_ALLOWANCE = 103;
+const DYNAMIC_ALLOWANCE = 76;
+
+/**
+ * One source string, one entry.
+ *
+ * UI_MESSAGES is built by spreading the catalog files into one object, so a
+ * key defined in two of them silently takes the translation from whichever is
+ * spread later. Fifteen keys were, including "Dismiss", which had different
+ * French in each file: the facts tray showed the clinic-day wording, not its
+ * own. Read from source, because the merged object can no longer tell.
+ */
+describe('the interface catalog', () => {
+  it('defines each source string in exactly one place', () => {
+    const catalogs = readdirSync(join(SRC, 'lib')).filter((name) => /Messages\.ts$/.test(name) || name === 'uiMessages.ts');
+    const defined = new Map<string, string[]>();
+    for (const name of catalogs) {
+      const sf = ts.createSourceFile(name, readFileSync(join(SRC, 'lib', name), 'utf8'), ts.ScriptTarget.Latest, true);
+      const visit = (node: ts.Node) => {
+        if (
+          ts.isPropertyAssignment(node) &&
+          ts.isArrayLiteralExpression(node.initializer) &&
+          (ts.isStringLiteral(node.name) || ts.isIdentifier(node.name))
+        ) {
+          defined.set(node.name.text, [...(defined.get(node.name.text) ?? []), name]);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+    const twice = [...defined].filter(([, files]) => files.length > 1).map(([key, files]) => `${JSON.stringify(key)}: ${files.join(', ')}`);
+    expect(twice, `defined in more than one catalog file; only the last spread takes effect:\n  ${twice.join('\n  ')}`).toEqual([]);
+  });
+});

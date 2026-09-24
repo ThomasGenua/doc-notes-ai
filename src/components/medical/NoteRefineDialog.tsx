@@ -157,7 +157,7 @@ export function NoteRefineDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="w-4 h-4" />
-            {proposed === null ? "Revise this note" : "Review the revision"}
+            {ui(proposed === null ? "Revise this note" : "Review the revision")}
             {proposed !== null && !unchanged && (
               <span className="text-xs font-normal text-muted-foreground">
                 <span className="text-success">+{added}</span>{" "}

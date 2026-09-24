@@ -581,7 +581,7 @@ export function NoteGroundingPanel({
 
                           {canCorrect && headings.length > 0 && (
                             <Button variant="outline" size="sm" onClick={() => setRevising(finding)}>
-                              {finding.kind === "omission" ? ui("Add to the note") : "Correct this"}
+                              {finding.kind === "omission" ? ui("Add to the note") : ui("Correct this")}
                             </Button>
                           )}
 
@@ -594,7 +594,7 @@ export function NoteGroundingPanel({
                               )
                             }
                           >
-                            {reviewed ? "Mark unresolved" : "Mark reviewed"}
+                            {ui(reviewed ? "Mark unresolved" : "Mark reviewed")}
                           </Button>
                         </div>
                       </div>
@@ -618,7 +618,7 @@ export function NoteGroundingPanel({
             ) : (
               <>
                 <ShieldCheck className="w-4 h-4 mr-2" />
-                {claims ? "Check again" : "Check note"}
+                {ui(claims ? "Check again" : "Check note")}
               </>
             )}
           </Button>

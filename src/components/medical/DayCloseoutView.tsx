@@ -166,20 +166,20 @@ export function DayCloseoutView({
                   <div className="space-y-1">
                     <p className="text-sm font-medium text-foreground">
                       {encounters.length > 0
-                        ? "Nothing matches these filters"
+                        ? ui("Nothing matches these filters")
                         : complete
-                          ? "Documentation caught up"
-                          : "Nothing outstanding in what was checked"}
+                          ? ui("Documentation caught up")
+                          : ui("Nothing outstanding in what was checked")}
                     </p>
                     <p className="text-sm text-muted-foreground">
                       {encounters.length > 0 ? (
-                        "Other encounters are still outstanding under a different filter."
+                        ui("Other encounters are still outstanding under a different filter.")
                       ) : complete ? (
                         <>
                           {ui("Every visit has a note, every note is signed, every signed note is confirmed in the EMR, and no recording or autosaved edit is waiting.")}
                         </>
                       ) : (
-                        "Some lists were cut short by a page limit, so there may be older items behind them."
+                        ui("Some lists were cut short by a page limit, so there may be older items behind them.")
                       )}
                     </p>
                     {encounters.length === 0 && (
@@ -416,9 +416,10 @@ function EncounterRow({ encounter, tabIndex, onFocus, onOpen, rowRef }: Encounte
         </span>
 
         <span className="block text-xs text-muted-foreground">
-          {formatClinicTime(encounter.at, "EEE MMM d, h:mm a")}
-          {" · last activity "}
-          {formatClinicTime(encounter.lastActivityAt, "MMM d, h:mm a")}
+          {ui("{time} · last activity {lastActivity}", {
+            time: formatClinicTime(encounter.at, "EEE MMM d, h:mm a"),
+            lastActivity: formatClinicTime(encounter.lastActivityAt, "MMM d, h:mm a"),
+          })}
         </span>
 
         <span className="block text-xs">{ui(STAGE_HINTS[encounter.stage])}</span>
