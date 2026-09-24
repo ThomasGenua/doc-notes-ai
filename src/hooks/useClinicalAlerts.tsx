@@ -82,7 +82,6 @@ export function useClinicalAlerts(patientId?: string) {
       return true;
     };
 
-    // Check for abnormal vitals
     const { data: abnormalVitals } = await supabase
       .from('vitals')
       .select('*')
@@ -91,8 +90,41 @@ export function useClinicalAlerts(patientId?: string) {
       .order('recorded_at', { ascending: false })
       .limit(10);
 
+    const today = new Date().toISOString().split('T')[0];
+    const { data: overdueImms } = await supabase
+      .from('immunizations')
+      .select('*')
+      .eq('physician_id', user.id)
+      .lt('next_dose_due', today)
+      .order('next_dose_due', { ascending: true })
+      .limit(10);
+
+    const { data: abnormalLabs } = await supabase
+      .from('lab_results')
+      .select('*')
+      .eq('physician_id', user.id)
+      .eq('is_abnormal', true)
+      .order('test_date', { ascending: false })
+      .limit(10);
+
+    // Readings that have had an alert, open or dismissed. A dismissal stands
+    // for that reading; only a new abnormal reading raises the alert again.
+    const readings = [...(abnormalVitals ?? []), ...(overdueImms ?? []), ...(abnormalLabs ?? [])].map((r) => r.id);
+    const alerted = new Set<string>();
+    if (readings.length > 0) {
+      const { data: earlier, error: earlierError } = await supabase
+        .from('clinical_alerts')
+        .select('alert_type, source_id')
+        .eq('physician_id', user.id)
+        .in('source_id', readings);
+      if (earlierError) return;
+      for (const a of earlier ?? []) alerted.add(`${a.alert_type}:${a.source_id}`);
+    }
+    const raise = (type: AlertType, reading: { id: string; patient_id: string | null }) =>
+      !alerted.has(`${type}:${reading.id}`) && claim(type, reading.patient_id);
+
     for (const vital of abnormalVitals || []) {
-      if (claim('abnormal-vital', vital.patient_id)) {
+      if (raise('abnormal-vital', vital)) {
         let description = '';
         if (vital.blood_pressure_systolic > 140 || vital.blood_pressure_diastolic > 90) {
           description = `Blood pressure: ${vital.blood_pressure_systolic}/${vital.blood_pressure_diastolic} mmHg`;
@@ -111,22 +143,13 @@ export function useClinicalAlerts(patientId?: string) {
           severity: vital.oxygen_saturation && vital.oxygen_saturation < 90 ? 'critical' : 'warning',
           title: 'Abnormal Vital Signs',
           description,
+          source_id: vital.id,
         });
       }
     }
 
-    // Check for overdue immunizations
-    const today = new Date().toISOString().split('T')[0];
-    const { data: overdueImms } = await supabase
-      .from('immunizations')
-      .select('*')
-      .eq('physician_id', user.id)
-      .lt('next_dose_due', today)
-      .order('next_dose_due', { ascending: true })
-      .limit(10);
-
     for (const imm of overdueImms || []) {
-      if (claim('overdue-immunization', imm.patient_id)) {
+      if (raise('overdue-immunization', imm)) {
         // fire-and-forget: derived from immunizations; a lost row is recreated on the next check.
         await supabase.from('clinical_alerts').insert({
           physician_id: user.id,
@@ -136,21 +159,13 @@ export function useClinicalAlerts(patientId?: string) {
           severity: 'warning',
           title: 'Overdue Immunization',
           description: `${imm.vaccine_name} was due on ${imm.next_dose_due}`,
+          source_id: imm.id,
         });
       }
     }
 
-    // Check for abnormal lab results
-    const { data: abnormalLabs } = await supabase
-      .from('lab_results')
-      .select('*')
-      .eq('physician_id', user.id)
-      .eq('is_abnormal', true)
-      .order('test_date', { ascending: false })
-      .limit(10);
-
     for (const lab of abnormalLabs || []) {
-      if (claim('lab-abnormal', lab.patient_id)) {
+      if (raise('lab-abnormal', lab)) {
         // fire-and-forget: derived from lab results; a lost row is recreated on the next check.
         await supabase.from('clinical_alerts').insert({
           physician_id: user.id,
@@ -160,6 +175,7 @@ export function useClinicalAlerts(patientId?: string) {
           severity: 'warning',
           title: 'Abnormal Lab Result',
           description: `${lab.test_name}: ${lab.value} ${lab.unit || ''} (Ref: ${lab.reference_range || 'N/A'})`,
+          source_id: lab.id,
         });
       }
     }

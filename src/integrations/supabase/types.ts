@@ -1007,6 +1007,7 @@ export type Database = {
           patient_name: string | null
           physician_id: string
           severity: string
+          source_id: string | null
           title: string
         }
         Insert: {
@@ -1020,6 +1021,7 @@ export type Database = {
           patient_name?: string | null
           physician_id: string
           severity?: string
+          source_id?: string | null
           title: string
         }
         Update: {
@@ -1033,6 +1035,7 @@ export type Database = {
           patient_name?: string | null
           physician_id?: string
           severity?: string
+          source_id?: string | null
           title?: string
         }
         Relationships: []
