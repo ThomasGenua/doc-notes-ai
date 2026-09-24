@@ -128,9 +128,9 @@ export function PrescriptionRenewalQueue({ onNavigate }: PrescriptionRenewalQueu
                 </p>
               </div>
               <Badge variant="outline" className="text-warning border-warning text-xs">
-                {item.reason === 'no-refills' 
-                  ? 'No refills' 
-                  : item.expirationDate && `Exp ${format(item.expirationDate, 'MMM d')}`}
+                {item.reason === 'no-refills'
+                  ? ui('No refills')
+                  : item.expirationDate && ui('Exp {date}', { date: format(item.expirationDate, 'MMM d') })}
               </Badge>
             </div>
           ))}

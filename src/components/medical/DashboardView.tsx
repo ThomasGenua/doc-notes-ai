@@ -406,7 +406,9 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                         )}
                         {task.dueDate && (
                           <span className={`text-xs ${isOverdue(task) ? 'text-destructive font-medium' : 'text-muted-foreground'}`}>
-                            {isOverdue(task) ? 'Overdue: ' : ''}{formatDocumentCalendarDate(task.dueDate)}
+                            {isOverdue(task)
+                              ? ui('Overdue: {date}', { date: formatDocumentCalendarDate(task.dueDate) })
+                              : formatDocumentCalendarDate(task.dueDate)}
                           </span>
                         )}
                       </div>

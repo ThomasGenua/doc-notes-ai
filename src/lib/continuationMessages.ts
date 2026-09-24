@@ -69,7 +69,6 @@ export const CONTINUATION_MESSAGES = {
   'CONFIDENTIAL - Protected Health Information': ['CONFIDENTIEL - Renseignements de santé protégés', 'CONFIDENCIAL - Información de salud protegida', 'CONFIDENCIAL - Informações de saúde protegidas', '机密 - 受保护的健康信息', '機密 - 保護対象の医療情報', 'RISERVATO - Informazioni sanitarie protette'],
   'Visit date': ['Date de consultation', 'Fecha de consulta', 'Data da consulta', '就诊日期', '受診日', 'Data della visita'],
   'Provider': ['Professionnel de santé', 'Profesional sanitario', 'Profissional de saúde', '医疗人员', '医療従事者', 'Professionista sanitario'],
-  'Clinician': ['Clinicien', 'Profesional clínico', 'Profissional clínico', '临床医生', '担当医療者', 'Clinico'],
   'Unnamed Patient': ['Patient sans nom', 'Paciente sin nombre', 'Paciente sem nome', '未命名患者', '氏名未登録の患者', 'Paziente senza nome'],
   'Subjective': ['Subjectif', 'Subjetivo', 'Subjetivo', '主观资料', '主観的情報', 'Soggettivo'],
   'Objective': ['Objectif', 'Objetivo', 'Objetivo', '客观资料', '客観的情報', 'Oggettivo'],

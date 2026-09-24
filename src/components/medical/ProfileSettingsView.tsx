@@ -256,7 +256,7 @@ export function ProfileSettingsView() {
                       {isEmailLoading ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
                       ) : (
-                        "Send Verification"
+                        ui("Send Verification")
                       )}
                     </Button>
                     <Button 
@@ -461,7 +461,7 @@ export function ProfileSettingsView() {
 
             <Button variant="medical" onClick={handleSaveListing} disabled={isListingLoading}>
               <Save className="w-4 h-4 mr-2" />
-              {isListingLoading ? "Saving..." : "Save Directory Listing"}
+              {ui(isListingLoading ? "Saving..." : "Save Directory Listing")}
             </Button>
           </CardContent>
         </Card>

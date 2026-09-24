@@ -11,6 +11,14 @@ export const SETTINGS_MESSAGES = {
   'Two-Factor Auth': ['Authentification à deux facteurs', 'Autenticación en dos pasos', 'Autenticação em duas etapas', '双重验证', '二要素認証', 'Autenticazione a due fattori'],
   'Recording Retention': ['Conservation des enregistrements', 'Conservación de grabaciones', 'Retenção de gravações', '录音保留', '録音の保持', 'Conservazione delle registrazioni'],
   'Recent Sign-ins': ['Connexions récentes', 'Inicios de sesión recientes', 'Acessos recentes', '最近登录', '最近のサインイン', 'Accessi recenti'],
+  // Summary badges. Enabled / Disabled / Not enabled describe two-factor
+  // authentication, so the Romance forms are feminine (l’authentification, la autenticación…).
+  'Enabled': ['Activée', 'Activada', 'Ativada', '已启用', '有効', 'Attivata'],
+  'Disabled': ['Désactivée', 'Desactivada', 'Desativada', '未启用', '無効', 'Disattivata'],
+  'Kept indefinitely': ['Conservés indéfiniment', 'Conservadas indefinidamente', 'Mantidas por tempo indeterminado', '无限期保留', '無期限に保持', 'Conservate a tempo indeterminato'],
+  '{count} days': ['{count} jours', '{count} días', '{count} dias', '{count} 天', '{count}日', '{count} giorni'],
+  'Your account is protected': ['Votre compte est protégé', 'Tu cuenta está protegida', 'Sua conta está protegida', '您的账户已受保护', 'アカウントは保護されています', 'Il tuo account è protetto'],
+  'Not enabled': ['Non activée', 'No activada', 'Não ativada', '未启用', '有効になっていません', 'Non attivata'],
   'Change Password': ['Changer le mot de passe', 'Cambiar contraseña', 'Alterar senha', '更改密码', 'パスワードを変更', 'Cambia password'],
   'Update your password regularly for better security': ['Changez régulièrement de mot de passe pour plus de sécurité', 'Actualiza tu contraseña con regularidad para mayor seguridad', 'Atualize sua senha regularmente para mais segurança', '定期更改密码以提高安全性', '安全のためパスワードは定期的に変更してください', 'Aggiorna la password regolarmente per maggiore sicurezza'],
   'Current Password': ['Mot de passe actuel', 'Contraseña actual', 'Senha atual', '当前密码', '現在のパスワード', 'Password attuale'],
@@ -42,6 +50,14 @@ export const SETTINGS_MESSAGES = {
   'Login History': ['Historique des connexions', 'Historial de inicios de sesión', 'Histórico de acessos', '登录历史', 'ログイン履歴', 'Cronologia accessi'],
   'Recent authentication events for your account': ['Événements d’authentification récents de votre compte', 'Eventos de autenticación recientes de tu cuenta', 'Eventos de autenticação recentes da sua conta', '账户最近的认证事件', 'アカウントの最近の認証イベント', 'Eventi di autenticazione recenti del tuo account'],
   'No login history available': ['Aucun historique de connexion disponible', 'No hay historial de inicios de sesión', 'Nenhum histórico de acesso disponível', '暂无登录历史', 'ログイン履歴はありません', 'Nessuna cronologia accessi disponibile'],
+  // login_history.event_type as the account holder reads it (loginEventLabel).
+  // Neutral nouns: an entry records that the event happened, nothing more.
+  'Successful Login': ['Connexion réussie', 'Inicio de sesión correcto', 'Acesso bem-sucedido', '登录成功', 'ログイン成功', 'Accesso riuscito'],
+  'Failed Login Attempt': ['Tentative de connexion échouée', 'Intento de inicio de sesión fallido', 'Tentativa de acesso malsucedida', '登录尝试失败', 'ログイン試行の失敗', 'Tentativo di accesso non riuscito'],
+  'Signed Out': ['Déconnexion', 'Sesión cerrada', 'Sessão encerrada', '已退出登录', 'サインアウト', 'Disconnessione'],
+  'Password Reset': ['Réinitialisation du mot de passe', 'Restablecimiento de contraseña', 'Redefinição de senha', '密码重置', 'パスワードの再設定', 'Reimpostazione della password'],
+  'Password Changed': ['Mot de passe modifié', 'Contraseña cambiada', 'Senha alterada', '密码已更改', 'パスワードの変更', 'Password modificata'],
+  'Unknown device': ['Appareil inconnu', 'Dispositivo desconocido', 'Dispositivo desconhecido', '未知设备', '不明な端末', 'Dispositivo sconosciuto'],
   'Danger Zone': ['Zone sensible', 'Zona de peligro', 'Zona de risco', '危险操作', '危険な操作', 'Zona pericolosa'],
   'Irreversible actions that permanently affect your account': ['Actions irréversibles qui affectent définitivement votre compte', 'Acciones irreversibles que afectan permanentemente a tu cuenta', 'Ações irreversíveis que afetam sua conta permanentemente', '对账户产生永久影响的不可逆操作', 'アカウントに永続的な影響を与える取り消せない操作', 'Azioni irreversibili che incidono in modo permanente sul tuo account'],
   'Delete Account': ['Supprimer le compte', 'Eliminar cuenta', 'Excluir conta', '删除账户', 'アカウントを削除', 'Elimina account'],
@@ -57,7 +73,9 @@ export const SETTINGS_MESSAGES = {
   'Messages and communications': ['Messages et communications', 'Mensajes y comunicaciones', 'Mensagens e comunicações', '消息和通信记录', 'メッセージと通信', 'Messaggi e comunicazioni'],
   'Profile and account settings': ['Profil et paramètres du compte', 'Perfil y ajustes de la cuenta', 'Perfil e configurações da conta', '个人资料和账户设置', 'プロフィールとアカウント設定', 'Profilo e impostazioni dell’account'],
   'Type {word} to confirm:': ['Saisissez {word} pour confirmer :', 'Escribe {word} para confirmar:', 'Digite {word} para confirmar:', '请输入 {word} 以确认：', '確認のため {word} と入力してください：', 'Digita {word} per confermare:'],
-  'Confirm your password': ['Confirmez votre mot de passe', 'Confirma tu contraseña', 'Confirme sua senha', '确认您的密码', 'パスワードを確認', 'Conferma la password'],
+  'Confirm your password:': ['Confirmez votre mot de passe :', 'Confirma tu contraseña:', 'Confirme sua senha:', '确认您的密码：', 'パスワードを確認：', 'Conferma la password:'],
+  // With 2FA on, an OAuth account has no password and the authenticator code alone is accepted.
+  'Confirm your password (if you have one):': ['Confirmez votre mot de passe (si vous en avez un) :', 'Confirma tu contraseña (si tienes una):', 'Confirme sua senha (se tiver uma):', '确认您的密码（如有）：', 'パスワードを確認（設定している場合）：', 'Conferma la password (se ne hai una):'],
   'Authenticator code, or a backup code:': ['Code de l’application d’authentification, ou code de secours :', 'Código de la app de autenticación o código de respaldo:', 'Código do autenticador ou um código de backup:', '验证器代码或备用码：', '認証アプリのコード、またはバックアップコード：', 'Codice dell’app di autenticazione o codice di backup:'],
   'Deleting...': ['Suppression…', 'Eliminando…', 'Excluindo…', '正在删除…', '削除しています…', 'Eliminazione…'],
   'Delete Account Permanently': ['Supprimer définitivement le compte', 'Eliminar cuenta permanentemente', 'Excluir conta permanentemente', '永久删除账户', 'アカウントを完全に削除', 'Elimina definitivamente l’account'],
@@ -76,6 +94,7 @@ export const SETTINGS_MESSAGES = {
   'Update your personal and professional details': ['Mettez à jour vos informations personnelles et professionnelles', 'Actualiza tus datos personales y profesionales', 'Atualize seus dados pessoais e profissionais', '更新您的个人和职业信息', '個人情報と職業情報を更新します', 'Aggiorna i tuoi dati personali e professionali'],
   'Change': ['Modifier', 'Cambiar', 'Alterar', '更改', '変更', 'Modifica'],
   'Enter new email address': ['Saisissez la nouvelle adresse e-mail', 'Introduce la nueva dirección de correo', 'Digite o novo endereço de e-mail', '输入新的电子邮件地址', '新しいメールアドレスを入力', 'Inserisci il nuovo indirizzo e-mail'],
+  'Send Verification': ['Envoyer la vérification', 'Enviar verificación', 'Enviar verificação', '发送验证邮件', '確認メールを送信', 'Invia verifica'],
   'Changing the address on file is not supported by the API server yet, so this reports that rather than silently keeping your old address. Ask an administrator to change it.': ['Le serveur d’API ne permet pas encore de modifier l’adresse enregistrée ; ceci le signale plutôt que de conserver silencieusement l’ancienne adresse. Demandez à un administrateur de la modifier.', 'El servidor de API aún no permite cambiar la dirección registrada, así que se informa de ello en lugar de conservar en silencio la antigua. Pide a un administrador que la cambie.', 'O servidor da API ainda não permite alterar o endereço cadastrado, então isso é informado em vez de manter silenciosamente o endereço antigo. Peça a um administrador para alterá-lo.', 'API 服务器尚不支持更改存档的地址，因此在此提示而非默默保留旧地址。请联系管理员更改。', 'API サーバーはまだ登録済みアドレスの変更に対応していないため、旧アドレスを黙って維持するのではなく、その旨を表示しています。管理者に変更を依頼してください。', 'Il server API non consente ancora di modificare l’indirizzo registrato, quindi lo segnala invece di conservare silenziosamente il vecchio indirizzo. Chiedi a un amministratore di modificarlo.'],
   'Dr. John Smith': ['Dr Jean Tremblay', 'Dr. Juan Pérez', 'Dr. João Silva', '张医生', '山田 太郎 医師', 'Dott. Mario Rossi'],
   'Select your specialty': ['Sélectionnez votre spécialité', 'Selecciona tu especialidad', 'Selecione sua especialidade', '选择您的专业', '専門分野を選択', 'Seleziona la tua specializzazione'],
@@ -99,6 +118,9 @@ export const SETTINGS_MESSAGES = {
   'Public Contact (booking link, phone, or website)': ['Contact public (lien de prise de rendez-vous, téléphone ou site web)', 'Contacto público (enlace de reserva, teléfono o sitio web)', 'Contato público (link de agendamento, telefone ou site)', '公开联系方式（预约链接、电话或网站）', '公開連絡先（予約リンク、電話番号、またはウェブサイト）', 'Contatto pubblico (link per prenotare, telefono o sito web)'],
   'Shown to the public instead of your account email, which is never published.': ['Affiché au public à la place de l’e-mail de votre compte, qui n’est jamais publié.', 'Se muestra al público en lugar del correo de tu cuenta, que nunca se publica.', 'Exibido ao público no lugar do e-mail da sua conta, que nunca é publicado.', '向公众显示此信息，而非您的账户邮箱（账户邮箱绝不会公开）。', 'アカウントのメールアドレスの代わりに公開されます。メールアドレスは決して公開されません。', 'Mostrato al pubblico al posto dell’e-mail del tuo account, che non viene mai pubblicata.'],
   'Short Bio (optional)': ['Courte présentation (facultatif)', 'Biografía breve (opcional)', 'Biografia curta (opcional)', '简介（可选）', '簡単な自己紹介（任意）', 'Breve biografia (facoltativa)'],
+  // Three full stops, as the button renders it; distinct from 'Saving…' elsewhere.
+  'Saving...': ['Enregistrement…', 'Guardando…', 'Salvando…', '正在保存…', '保存中…', 'Salvataggio…'],
+  'Save Directory Listing': ['Enregistrer la fiche d’annuaire', 'Guardar ficha del directorio', 'Salvar listagem no diretório', '保存目录信息', '名簿の掲載内容を保存', 'Salva la scheda nell’elenco'],
   'Account Information': ['Informations du compte', 'Información de la cuenta', 'Informações da conta', '账户信息', 'アカウント情報', 'Informazioni dell’account'],
   'Account ID': ['Identifiant du compte', 'ID de la cuenta', 'ID da conta', '账户 ID', 'アカウント ID', 'ID account'],
   'Created': ['Créé le', 'Creada', 'Criada em', '创建时间', '作成日', 'Creato il'],

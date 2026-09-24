@@ -17,8 +17,9 @@ import { UI_MESSAGES } from './uiMessages';
  * text node written straight into the tree renders English in every
  * language and no test that mounts the component can tell.
  *
- * What counts as visible: JSX text with letters in it, string values of the
- * attributes a browser or screen reader shows (placeholder, title, alt,
+ * What counts as visible: JSX text with letters in it, a literal that a JSX
+ * expression renders (either branch of `{cond ? 'A' : 'B'}`), string values
+ * of the attributes a browser or screen reader shows (placeholder, title, alt,
  * aria-label, aria-description), the message argument of a toast, and a
  * string literal assigned to a `label`, `title`, `description`, `text`,
  * `heading`, `message` or `subtitle` property — the dashboard's stat tiles
@@ -124,6 +125,26 @@ function pointsOutsidePilot(property: ts.PropertyAssignment): boolean {
   return false;
 }
 
+/** The values a JSX expression can put on screen: each branch of a conditional, the right of `&&`/`||`/`??`. */
+function renderedBranches(e: ts.Expression): ts.Expression[] {
+  if (ts.isParenthesizedExpression(e)) return renderedBranches(e.expression);
+  if (ts.isConditionalExpression(e)) return [...renderedBranches(e.whenTrue), ...renderedBranches(e.whenFalse)];
+  if (
+    ts.isBinaryExpression(e) &&
+    [ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(
+      e.operatorToken.kind,
+    )
+  ) {
+    return renderedBranches(e.right);
+  }
+  return [e];
+}
+
+/** `className={a ? "x" : "y"}`: an attribute nobody reads, unlike the SHOWN_ATTRIBUTES. */
+function isHiddenAttribute(node: ts.JsxExpression, sf: ts.SourceFile): boolean {
+  return ts.isJsxAttribute(node.parent) && !SHOWN_ATTRIBUTES.has(node.parent.name.getText(sf));
+}
+
 function unwrappedText(file: string): string[] {
   const sf = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const found: string[] = [];
@@ -150,6 +171,20 @@ function unwrappedText(file: string): string[] {
       !CATALOGUED.has(node.initializer.text)
     ) {
       found.push(`${at(node)}  ${node.name.getText(sf)}: ${JSON.stringify(node.initializer.text)}`);
+    } else if (ts.isJsxExpression(node) && node.expression && !isHiddenAttribute(node, sf)) {
+      // `{saving ? "Saving..." : "Save"}` renders a literal as surely as JSX
+      // text does, and the first rule cannot see it: the tree holds an
+      // expression, not text. Settings, the vitals form and the 2FA status
+      // all rendered English this way in every language.
+      for (const e of renderedBranches(node.expression)) {
+        if (
+          (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) &&
+          /\p{L}{2,}/u.test(e.text) &&
+          !NOT_TRANSLATED.has(e.text)
+        ) {
+          found.push(`${at(e)}  {${JSON.stringify(e.text)}}`);
+        }
+      }
     } else if (
       ts.isCallExpression(node) &&
       ts.isPropertyAccessExpression(node.expression) &&
