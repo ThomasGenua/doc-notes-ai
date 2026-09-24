@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -47,8 +47,10 @@ import {
   type ExistingTask,
   type Priority,
 } from "@/lib/followUpReview";
+import { resolveTiming } from "@/lib/followUpDates";
 import { formatDocumentCalendarDate } from "@/lib/clinicTime";
 import type { ReviewSource } from "@/lib/sourceLocator";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
 
 /**
  * Reviewing the follow-up actions a note documents, before any of them become
@@ -124,11 +126,12 @@ export function FollowUpReviewDialog({
    * the whole point of having one.
    */
   const idempotencyRef = useRef<string>(crypto.randomUUID());
+  const ui = useUiTranslation();
 
   const noteSource: ReviewSource = {
     id: "note",
     kind: "chart",
-    label: "This note",
+    label: ui("This note"),
     text: noteText,
   };
 
@@ -141,7 +144,9 @@ export function FollowUpReviewDialog({
       // Reported, not swallowed. A clinician who cannot see what already
       // exists is one about to create it again, and an empty list that means
       // "the read failed" is the most dangerous thing this dialog could show.
-      setExistingFailed(failure.message || "Existing follow-up tasks could not be loaded.");
+      // An empty reason still marks the read as failed; the banner supplies
+      // the sentence, in the interface language, when the server gave none.
+      setExistingFailed(failure.message || "");
       setExisting(null);
       return null;
     }
@@ -169,7 +174,7 @@ export function FollowUpReviewDialog({
 
   const extract = async () => {
     if (!noteText.trim()) {
-      setError("This note has no text to read a plan from.");
+      setError(ui("This note has no text to read a plan from."));
       return;
     }
     const token = ++requestRef.current;
@@ -201,7 +206,7 @@ export function FollowUpReviewDialog({
       if (failure) {
         if (token !== requestRef.current) return;
         setPhase(drafts.length > 0 ? "reviewing" : "idle");
-        setError(errorMessage(failure, "The follow-up actions could not be read from this note."));
+        setError(errorMessage(failure, ui("The follow-up actions could not be read from this note.")));
         return;
       }
       if (token !== requestRef.current) return;
@@ -224,7 +229,7 @@ export function FollowUpReviewDialog({
     } catch (e) {
       if (token !== requestRef.current) return;
       setPhase(drafts.length > 0 ? "reviewing" : "idle");
-      setError(errorMessage(e, "The follow-up actions could not be read from this note."));
+      setError(errorMessage(e, ui("The follow-up actions could not be read from this note.")));
     }
   };
 
@@ -264,12 +269,14 @@ export function FollowUpReviewDialog({
       if (changed) setStaleNote(true);
       setError(
         changed
-          ? "This note changed while you were reviewing. Nothing was created. Re-read the actions against the current text."
+          ? ui("This note changed while you were reviewing. Nothing was created. Re-read the actions against the current text.")
           : // The reassurance is appended rather than used as a fallback. It is
             // the part the clinician needs — that their review survived — and
             // making it the alternative to the reason means it disappears
             // exactly when there IS a reason, which is always.
-            `${errorMessage(failure, "The tasks could not be created.")} Nothing was created and your selection has been kept.`,
+            ui("{reason} Nothing was created and your selection has been kept.", {
+              reason: errorMessage(failure, ui("The tasks could not be created.")),
+            }),
       );
       return;
     }
@@ -280,11 +287,17 @@ export function FollowUpReviewDialog({
 
     if (duplicates.length > 0) {
       toast.warning(
-        `${duplicates.length} ${duplicates.length === 1 ? "task was" : "tasks were"} already created from this note and were not created again.`,
+        duplicates.length === 1
+          ? ui("1 task was already created from this note and were not created again.")
+          : ui("{count} tasks were already created from this note and were not created again.", {
+              count: duplicates.length,
+            }),
       );
     }
     toast.success(
-      created.length === 1 ? "1 follow-up task created" : `${created.length} follow-up tasks created`,
+      created.length === 1
+        ? ui("1 follow-up task created")
+        : ui("{count} follow-up tasks created", { count: created.length }),
     );
     onTasksCreated?.();
     await loadExisting();
@@ -307,7 +320,7 @@ export function FollowUpReviewDialog({
   const close = (next: boolean) => {
     if (!next && phase !== "creating" && hasClinicianWork(drafts) && creatable > 0) {
       const confirmed = window.confirm(
-        "Close without creating the tasks you have selected? Your review will be lost.",
+        ui("Close without creating the tasks you have selected? Your review will be lost."),
       );
       if (!confirmed) return;
     }
@@ -320,38 +333,40 @@ export function FollowUpReviewDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <CheckSquare className="w-5 h-5 text-primary" />
-            Review follow-up actions
+            {ui("Review follow-up actions")}
           </DialogTitle>
           <DialogDescription>
-            Actions this note documents for {patientName}. Nothing is created until you select it.
+            {ui("Actions this note documents for {name}. Nothing is created until you select it.", {
+              name: patientName,
+            })}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
-          {existingFailed && (
+          {existingFailed !== null && (
             <Banner tone="destructive">
-              <span className="font-medium">Existing follow-up tasks could not be loaded.</span>{" "}
-              {existingFailed} Tasks already created from this note cannot be shown, so check the
-              task list before creating more.
+              <span className="font-medium">{ui("Existing follow-up tasks could not be loaded.")}</span>{" "}
+              {existingFailed || ui("Existing follow-up tasks could not be loaded.")}{" "}
+              {ui("Tasks already created from this note cannot be shown, so check the task list before creating more.")}
             </Banner>
           )}
 
           {existing && existing.length > 0 && (
             <div className="rounded-lg border border-border p-3 space-y-2">
-              <p className="text-sm font-medium">Already created from this note</p>
+              <p className="text-sm font-medium">{ui("Already created from this note")}</p>
               <ul className="space-y-1">
                 {existing.map((task) => (
                   <li key={task.id} className="text-sm text-muted-foreground flex flex-wrap items-center gap-2">
                     <Badge variant="outline" className="text-xs">
-                      {task.status}
+                      {taskStatusText(ui, task.status)}
                     </Badge>
                     <span className="text-foreground">{task.title}</span>
                     {task.due_date && (
-                      <span>due {formatDocumentCalendarDate(task.due_date)}</span>
+                      <span>{ui("due {date}", { date: formatDocumentCalendarDate(task.due_date) })}</span>
                     )}
                     {task.source_changed && (
                       <Badge className="bg-warning/15 text-warning-foreground border-warning/30 text-xs">
-                        Source note changed since
+                        {ui("Source note changed since")}
                       </Badge>
                     )}
                   </li>
@@ -362,9 +377,8 @@ export function FollowUpReviewDialog({
 
           {staleNote && (
             <Banner tone="warning">
-              <span className="font-medium">This note changed since these actions were read.</span>{" "}
-              Your selections are kept, but nothing can be created until the actions are read again
-              from the current text.
+              <span className="font-medium">{ui("This note changed since these actions were read.")}</span>{" "}
+              {ui("Your selections are kept, but nothing can be created until the actions are read again from the current text.")}
             </Banner>
           )}
 
@@ -372,23 +386,19 @@ export function FollowUpReviewDialog({
 
           {hasUnsavedEdits && (
             <Banner tone="warning">
-              <span className="font-medium">This reads the saved note.</span> You have unsaved
-              changes in the editor; they are not included, and a task cannot cite text that is not
-              yet in the record. Save first if the plan changed.
+              <span className="font-medium">{ui("This reads the saved note.")}</span>{" "}
+              {ui("You have unsaved changes in the editor; they are not included, and a task cannot cite text that is not yet in the record. Save first if the plan changed.")}
             </Banner>
           )}
 
           {phase === "idle" && drafts.length === 0 && (
             <div className="space-y-3 py-2">
               <p className="text-sm text-muted-foreground">
-                The documented plan is read for actions the clinic committed to. Each proposal is
-                shown with the passage it came from, and you choose which become tasks.
+                {ui("The documented plan is read for actions the clinic committed to. Each proposal is shown with the passage it came from, and you choose which become tasks.")}
               </p>
               {!aiConsented && (
                 <Banner tone="warning">
-                  This patient has no recorded consent for AI processing, so the note cannot be
-                  sent to be read. Consent is recorded on the scribe screen, against the patient
-                  rather than against this note. You can still add a task by hand.
+                  {ui("This patient has no recorded consent for AI processing, so the note cannot be sent to be read. Consent is recorded on the scribe screen, against the patient rather than against this note. You can still add a task by hand.")}
                 </Banner>
               )}
             </div>
@@ -397,14 +407,13 @@ export function FollowUpReviewDialog({
           {phase === "extracting" && (
             <p className="flex items-center gap-2 text-sm text-muted-foreground py-4">
               <Loader2 className="w-4 h-4 animate-spin" />
-              Reading the documented plan…
+              {ui("Reading the documented plan…")}
             </p>
           )}
 
           {drafts.length === 0 && phase === "reviewing" && (
             <Banner tone="muted">
-              No follow-up actions were found in this note. An empty result is a normal one — not
-              every plan commits the clinic to something.
+              {ui("No follow-up actions were found in this note. An empty result is a normal one — not every plan commits the clinic to something.")}
             </Banner>
           )}
 
@@ -412,6 +421,7 @@ export function FollowUpReviewDialog({
             <ProposalRow
               key={draft.proposal.id}
               draft={draft}
+              encounterDate={encounterDate}
               noteSource={noteSource}
               occurrence={occurrences[draft.proposal.id] ?? 0}
               onOccurrence={(next) =>
@@ -428,8 +438,10 @@ export function FollowUpReviewDialog({
         {issues.length > 0 && (
           <Banner tone="warning">
             {issues.length === 1
-              ? "1 selected action needs attention before it can be created."
-              : `${issues.length} selected actions need attention before they can be created.`}
+              ? ui("1 selected action needs attention before it can be created.")
+              : ui("{count} selected actions need attention before they can be created.", {
+                  count: issues.length,
+                })}
           </Banner>
         )}
 
@@ -437,13 +449,12 @@ export function FollowUpReviewDialog({
             rather than in documentation, because this is where somebody
             decides that pressing Create means the referral has gone. */}
         <p className="text-xs text-muted-foreground border-t border-border pt-3">
-          These are internal reminders for this clinic. Creating one does not place an order, send a
-          referral, book an appointment, or contact the patient — those stay in their own workflows.
+          {ui("These are internal reminders for this clinic. Creating one does not place an order, send a referral, book an appointment, or contact the patient — those stay in their own workflows.")}
         </p>
 
         <DialogFooter className="flex-col sm:flex-row gap-2">
           <Button variant="ghost" onClick={onCreateManually} className="sm:mr-auto">
-            Add a task by hand
+            {ui("Add a task by hand")}
           </Button>
           <Button
             variant="outline"
@@ -452,7 +463,7 @@ export function FollowUpReviewDialog({
             className="gap-2"
           >
             <Sparkles className="w-4 h-4" />
-            {drafts.length > 0 ? "Read again" : "Read follow-up actions"}
+            {drafts.length > 0 ? ui("Read again") : ui("Read follow-up actions")}
           </Button>
           <Button
             variant="medical"
@@ -476,7 +487,9 @@ export function FollowUpReviewDialog({
             ) : (
               <CheckSquare className="w-4 h-4" />
             )}
-            Create selected{selectedCount > 0 ? ` (${selectedCount})` : ""}
+            {selectedCount > 0
+              ? ui("Create selected ({count})", { count: selectedCount })
+              : ui("Create selected")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -495,6 +508,79 @@ function errorMessage(cause: unknown, fallback: string): string {
   if (cause instanceof Error) return cause.message || fallback;
   const message = (cause as { message?: unknown } | null)?.message;
   return typeof message === "string" && message.trim() ? message : fallback;
+}
+
+type Translate = ReturnType<typeof useUiTranslation>;
+
+/**
+ * A catalog sentence with its values set apart from the words around them.
+ *
+ * `ui()` leaves a `{token}` it is given no value for, so the template keeps
+ * each language's own word order and the values are placed into it as nodes,
+ * rather than translated fragments being glued around them.
+ */
+function withValues(template: string, values: Record<string, React.ReactNode>): React.ReactNode[] {
+  return template.split(/(\{\w+\})/).map((part, index) => {
+    const token = /^\{(\w+)\}$/.exec(part)?.[1];
+    if (token !== undefined && Object.prototype.hasOwnProperty.call(values, token)) {
+      return <Fragment key={index}>{values[token]}</Fragment>;
+    }
+    return part ? (
+      <span key={index} className="text-muted-foreground">
+        {part}
+      </span>
+    ) : null;
+  });
+}
+
+/**
+ * A stored task status, named as the note's follow-up panel names it
+ * (STATUS_LABELS in followUpLifecycle.ts). An explicit vocabulary, never
+ * `ui(task.status)`: a value nobody anticipated is shown as itself.
+ */
+function taskStatusText(ui: Translate, status: string): string {
+  switch (status) {
+    case "pending":
+      return ui("Pending");
+    case "in-progress":
+      return ui("In progress");
+    case "completed":
+      return ui("Completed");
+    case "cancelled":
+      return ui("Withdrawn");
+    default:
+      return status;
+  }
+}
+
+function taskTypeText(ui: Translate, type: TaskType): string {
+  switch (type) {
+    case "follow-up":
+      return ui("Follow-up");
+    case "callback":
+      return ui("Callback");
+    case "lab-review":
+      return ui("Lab Review");
+    case "refill":
+      return ui("Refill");
+    case "referral":
+      return ui("Referral");
+    case "general":
+      return ui("General");
+  }
+}
+
+function priorityText(ui: Translate, priority: Priority): string {
+  switch (priority) {
+    case "low":
+      return ui("Low");
+    case "medium":
+      return ui("Medium");
+    case "high":
+      return ui("High");
+    case "urgent":
+      return ui("Urgent");
+  }
 }
 
 function Banner({
@@ -519,27 +605,34 @@ function Banner({
 
 function ProposalRow({
   draft,
+  encounterDate,
   noteSource,
   occurrence,
   onOccurrence,
   onChange,
 }: {
   draft: Draft;
+  /** What the draft's timing was resolved against. */
+  encounterDate: string;
   noteSource: ReviewSource;
   occurrence: number;
   onOccurrence: (next: number) => void;
   onChange: (next: Draft) => void;
 }) {
+  const ui = useUiTranslation();
   const { proposal } = draft;
   const canSelect = selectable(draft);
-  const issue = blockingIssue(draft);
+  const issue = blockingIssue(draft, ui);
+  // Resolved again rather than read from the draft, whose reason was written
+  // when it was built; this one is in the current interface language.
+  const timing = resolveTiming(proposal.timingText, encounterDate, ui);
 
   if (draft.dismissed) {
     return (
       <div className="flex items-center justify-between rounded-lg border border-dashed border-border p-3 text-sm text-muted-foreground">
-        <span>Dismissed: {proposal.title || "untitled action"}</span>
+        <span>{ui("Dismissed: {title}", { title: proposal.title || ui("untitled action") })}</span>
         <Button variant="ghost" size="sm" className="gap-1" onClick={() => onChange({ ...draft, dismissed: false })}>
-          <Undo2 className="w-3.5 h-3.5" /> Undo
+          <Undo2 className="w-3.5 h-3.5" /> {ui("Undo")}
         </Button>
       </div>
     );
@@ -552,28 +645,28 @@ function ProposalRow({
           className="mt-1"
           checked={draft.selected}
           disabled={!canSelect}
-          aria-label={`Create task: ${draft.title}`}
+          aria-label={ui("Create task: {title}", { title: draft.title })}
           onCheckedChange={(value) => onChange({ ...draft, selected: value === true })}
         />
         <div className="flex-1 min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline" className="text-xs">
-              {dispositionLabel(proposal.disposition)}
+              {dispositionLabel(proposal.disposition, ui)}
             </Badge>
             {draft.alreadyCreated && (
-              <Badge className="bg-muted text-muted-foreground text-xs">Already created</Badge>
+              <Badge className="bg-muted text-muted-foreground text-xs">{ui("Already created")}</Badge>
             )}
             {/* An edited field is no longer a suggestion, and showing it with
                 the same styling as an untouched one hides the most important
                 thing about it. */}
             {Object.values(draft.edited).some(Boolean) && (
-              <Badge variant="outline" className="text-xs">Edited by you</Badge>
+              <Badge variant="outline" className="text-xs">{ui("Edited by you")}</Badge>
             )}
           </div>
 
           <Input
             value={draft.title}
-            aria-label="Task title"
+            aria-label={ui("Task title")}
             onChange={(e) => onChange(editDraft(draft, { title: e.target.value }))}
           />
 
@@ -581,24 +674,26 @@ function ProposalRow({
               sees three proposals must be able to tell whether the plan held
               three items or whether nine were silently dropped. */}
           {(!isProposable(proposal.disposition) || !draft.selected) && (
-            <p className="text-xs text-muted-foreground">{dispositionReason(proposal.disposition)}</p>
+            <p className="text-xs text-muted-foreground">{dispositionReason(proposal.disposition, ui)}</p>
           )}
 
           {proposal.ambiguity && (
-            <p className="text-xs text-warning">Needs your input: {proposal.ambiguity}</p>
+            <p className="text-xs text-warning">
+              {ui("Needs your input: {ambiguity}", { ambiguity: proposal.ambiguity })}
+            </p>
           )}
 
           <Textarea
             rows={2}
             value={draft.description}
-            aria-label="Task description"
-            placeholder="Description"
+            aria-label={ui("Task description")}
+            placeholder={ui("Description")}
             onChange={(e) => onChange(editDraft(draft, { description: e.target.value }))}
           />
 
           <div className="grid gap-2 sm:grid-cols-3">
             <div className="space-y-1">
-              <Label className="text-xs">Type</Label>
+              <Label className="text-xs">{ui("Type")}</Label>
               <Select
                 value={draft.taskType}
                 onValueChange={(value: TaskType) => onChange(editDraft(draft, { taskType: value }))}
@@ -606,13 +701,13 @@ function ProposalRow({
                 <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {TASK_TYPES.map((type) => (
-                    <SelectItem key={type} value={type}>{type}</SelectItem>
+                    <SelectItem key={type} value={type}>{taskTypeText(ui, type)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">Priority</Label>
+              <Label className="text-xs">{ui("Priority")}</Label>
               <Select
                 value={draft.priority}
                 onValueChange={(value: Priority) => onChange(editDraft(draft, { priority: value }))}
@@ -620,13 +715,13 @@ function ProposalRow({
                 <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {(["low", "medium", "high", "urgent"] as const).map((p) => (
-                    <SelectItem key={p} value={p}>{p}</SelectItem>
+                    <SelectItem key={p} value={p}>{priorityText(ui, p)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-1">
-              <Label className="text-xs" htmlFor={`due-${proposal.id}`}>Due date</Label>
+              <Label className="text-xs" htmlFor={`due-${proposal.id}`}>{ui("Due date")}</Label>
               {/* A date input rather than a calendar popover, because the value
                   is a calendar date and this is the one control that neither
                   parses nor formats it through a Date. */}
@@ -647,17 +742,20 @@ function ProposalRow({
           {proposal.timingText && (
             <div className="rounded-md bg-muted/40 p-2 space-y-1">
               <p className="text-xs">
-                <span className="text-muted-foreground">The note says</span>{" "}
-                <span className="font-medium">“{proposal.timingText}”</span>
-                {draft.timing.status === "resolved" && draft.dueDate && (
-                  <>
-                    <span className="text-muted-foreground">, read as</span>{" "}
-                    <span className="font-medium">{formatDocumentCalendarDate(draft.dueDate)}</span>
-                  </>
+                {withValues(
+                  draft.timing.status === "resolved" && draft.dueDate
+                    ? ui("The note says “{quote}”, read as {date}")
+                    : ui("The note says “{quote}”"),
+                  {
+                    quote: <span className="font-medium">{proposal.timingText}</span>,
+                    date: draft.dueDate ? (
+                      <span className="font-medium">{formatDocumentCalendarDate(draft.dueDate)}</span>
+                    ) : null,
+                  },
                 )}
               </p>
-              {draft.timing.status === "ambiguous" && (
-                <p className="text-xs text-muted-foreground">{draft.timing.why}</p>
+              {timing.status === "ambiguous" && (
+                <p className="text-xs text-muted-foreground">{timing.why}</p>
               )}
               {draft.dueDate && !draft.edited.dueDate && (
                 <label className="flex items-center gap-2 text-xs">
@@ -665,7 +763,7 @@ function ProposalRow({
                     checked={draft.dateConfirmed}
                     onCheckedChange={(value) => onChange({ ...draft, dateConfirmed: value === true })}
                   />
-                  This date is right
+                  {ui("This date is right")}
                 </label>
               )}
             </div>
@@ -688,7 +786,7 @@ function ProposalRow({
           size="sm"
           onClick={() => onChange({ ...draft, dismissed: true, selected: false })}
         >
-          Dismiss
+          {ui("Dismiss")}
         </Button>
       </div>
     </div>

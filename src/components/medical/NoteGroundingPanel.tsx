@@ -452,11 +452,11 @@ export function NoteGroundingPanel({
                 <Badge variant="outline" className="bg-muted text-muted-foreground border-border">
                   {progress.reviewed} {ui("marked reviewed by you")}</Badge>
               )}
-              <span className="text-muted-foreground">of {progress.total} {ui("findings")}</span>
+              <span className="text-muted-foreground">{ui("of {total} findings", { total: progress.total })}</span>
 
               <div className="ml-auto flex items-center gap-1">
                 <span className="text-xs text-muted-foreground">
-                  {activeIndex + 1} of {findings.length}
+                  {ui("{current} of {total}", { current: activeIndex + 1, total: findings.length })}
                 </span>
                 <Button
                   variant="ghost"

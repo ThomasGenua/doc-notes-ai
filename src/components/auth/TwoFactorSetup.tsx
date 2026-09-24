@@ -21,6 +21,7 @@ import {
 import { useTwoFactorAuth } from '@/hooks/useTwoFactorAuth';
 import { toast } from 'sonner';
 import QRCode from '@/components/auth/QRCodeDisplay';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface TwoFactorSetupProps {
   open: boolean;
@@ -31,6 +32,7 @@ interface TwoFactorSetupProps {
 type SetupStep = 'qr' | 'verify' | 'backup' | 'complete';
 
 export function TwoFactorSetup({ open, onOpenChange, onComplete }: TwoFactorSetupProps) {
+  const ui = useUiTranslation();
   const { startSetup, verifySetup, isProcessing } = useTwoFactorAuth();
   const [step, setStep] = useState<SetupStep>('qr');
   const [secret, setSecret] = useState('');
@@ -70,14 +72,14 @@ export function TwoFactorSetup({ open, onOpenChange, onComplete }: TwoFactorSetu
       setSecret(result.secret);
       setOtpauthUrl(result.otpauthUrl);
     } else {
-      toast.error(result.error || 'Failed to start 2FA setup');
+      toast.error(result.error || ui('Failed to start 2FA setup'));
       onOpenChange(false);
     }
   };
 
   const handleVerify = async () => {
     if (verificationCode.length !== 6) {
-      toast.error('Please enter a 6-digit code');
+      toast.error(ui('Please enter a 6-digit code'));
       return;
     }
 
@@ -86,16 +88,16 @@ export function TwoFactorSetup({ open, onOpenChange, onComplete }: TwoFactorSetu
     if (result.success && result.backupCodes) {
       setBackupCodes(result.backupCodes);
       setStep('backup');
-      toast.success('2FA verification successful!');
+      toast.success(ui('2FA verification successful!'));
     } else {
-      toast.error(result.error || 'Invalid verification code');
+      toast.error(result.error || ui('Invalid verification code'));
     }
   };
 
   const copySecret = async () => {
     await navigator.clipboard.writeText(secret);
     setCopiedSecret(true);
-    toast.success('Secret copied to clipboard');
+    toast.success(ui('Secret copied to clipboard'));
     setTimeout(() => setCopiedSecret(false), 2000);
   };
 
@@ -103,7 +105,7 @@ export function TwoFactorSetup({ open, onOpenChange, onComplete }: TwoFactorSetu
     const text = backupCodes.join('\n');
     await navigator.clipboard.writeText(text);
     setCopiedBackup(true);
-    toast.success('Backup codes copied to clipboard');
+    toast.success(ui('Backup codes copied to clipboard'));
     setTimeout(() => setCopiedBackup(false), 2000);
   };
 
@@ -116,13 +118,13 @@ export function TwoFactorSetup({ open, onOpenChange, onComplete }: TwoFactorSetu
     a.download = 'gptdoc-backup-codes.txt';
     a.click();
     URL.revokeObjectURL(url);
-    toast.success('Backup codes downloaded');
+    toast.success(ui('Backup codes downloaded'));
   };
 
   const handleComplete = () => {
     onOpenChange(false);
     onComplete?.();
-    toast.success('Two-factor authentication is now enabled!');
+    toast.success(ui('Two-factor authentication is now enabled!'));
   };
 
   return (
@@ -131,16 +133,16 @@ export function TwoFactorSetup({ open, onOpenChange, onComplete }: TwoFactorSetu
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Smartphone className="w-5 h-5 text-primary" />
-            {step === 'qr' && 'Set Up Two-Factor Authentication'}
-            {step === 'verify' && 'Verify Your Authenticator'}
-            {step === 'backup' && 'Save Your Backup Codes'}
-            {step === 'complete' && '2FA Enabled Successfully'}
+            {step === 'qr' && ui('Set Up Two-Factor Authentication')}
+            {step === 'verify' && ui('Verify Your Authenticator')}
+            {step === 'backup' && ui('Save Your Backup Codes')}
+            {step === 'complete' && ui('2FA Enabled Successfully')}
           </DialogTitle>
           <DialogDescription>
-            {step === 'qr' && 'Scan the QR code with your authenticator app (Google Authenticator, Authy, etc.)'}
-            {step === 'verify' && 'Enter the 6-digit code from your authenticator app'}
-            {step === 'backup' && 'Save these backup codes in a secure location'}
-            {step === 'complete' && 'Your account is now protected with 2FA'}
+            {step === 'qr' && ui('Scan the QR code with your authenticator app (Google Authenticator, Authy, etc.)')}
+            {step === 'verify' && ui('Enter the 6-digit code from your authenticator app')}
+            {step === 'backup' && ui('Save these backup codes in a secure location')}
+            {step === 'complete' && ui('Your account is now protected with 2FA')}
           </DialogDescription>
         </DialogHeader>
 
@@ -160,7 +162,7 @@ export function TwoFactorSetup({ open, onOpenChange, onComplete }: TwoFactorSetu
                   
                   <div className="space-y-2">
                     <Label className="text-xs text-muted-foreground">
-                      Can't scan? Enter this code manually:
+                      {ui("Can't scan? Enter this code manually:")}
                     </Label>
                     <div className="flex items-center gap-2">
                       <code className="flex-1 p-2 bg-muted rounded text-xs font-mono break-all">
@@ -184,7 +186,7 @@ export function TwoFactorSetup({ open, onOpenChange, onComplete }: TwoFactorSetu
                     onClick={() => setStep('verify')} 
                     className="w-full"
                   >
-                    Continue
+                    {ui('Continue')}
                   </Button>
                 </>
               )}
@@ -195,7 +197,7 @@ export function TwoFactorSetup({ open, onOpenChange, onComplete }: TwoFactorSetu
           {step === 'verify' && (
             <>
               <div className="space-y-2">
-                <Label htmlFor="verification-code">Verification Code</Label>
+                <Label htmlFor="verification-code">{ui('Verification Code')}</Label>
                 <Input
                   id="verification-code"
                   type="text"
@@ -216,7 +218,7 @@ export function TwoFactorSetup({ open, onOpenChange, onComplete }: TwoFactorSetu
                   onClick={() => setStep('qr')}
                   className="flex-1"
                 >
-                  Back
+                  {ui('Back')}
                 </Button>
                 <Button 
                   onClick={handleVerify}
@@ -226,7 +228,7 @@ export function TwoFactorSetup({ open, onOpenChange, onComplete }: TwoFactorSetu
                   {isProcessing ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
-                    'Verify'
+                    ui('Verify')
                   )}
                 </Button>
               </div>
@@ -241,10 +243,10 @@ export function TwoFactorSetup({ open, onOpenChange, onComplete }: TwoFactorSetu
                   <AlertTriangle className="w-5 h-5 text-warning flex-shrink-0 mt-0.5" />
                   <div>
                     <p className="font-medium text-warning dark:text-warning">
-                      Important: Save These Codes
+                      {ui('Important: Save These Codes')}
                     </p>
                     <p className="text-sm text-muted-foreground mt-1">
-                      If you lose access to your authenticator app, you'll need one of these backup codes to sign in.
+                      {ui("If you lose access to your authenticator app, you'll need one of these backup codes to sign in.")}
                     </p>
                   </div>
                 </div>
@@ -272,7 +274,7 @@ export function TwoFactorSetup({ open, onOpenChange, onComplete }: TwoFactorSetu
                   ) : (
                     <Copy className="w-4 h-4 mr-2" />
                   )}
-                  Copy
+                  {ui('Copy')}
                 </Button>
                 <Button 
                   variant="outline" 
@@ -280,13 +282,13 @@ export function TwoFactorSetup({ open, onOpenChange, onComplete }: TwoFactorSetu
                   className="flex-1"
                 >
                   <Download className="w-4 h-4 mr-2" />
-                  Download
+                  {ui('Download')}
                 </Button>
               </div>
 
               <Button onClick={handleComplete} className="w-full">
                 <ShieldCheck className="w-4 h-4 mr-2" />
-                I've Saved My Backup Codes
+                {ui("I've Saved My Backup Codes")}
               </Button>
             </>
           )}

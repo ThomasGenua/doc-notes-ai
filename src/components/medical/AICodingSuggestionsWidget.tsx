@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { supabase } from "@/integrations/supabase/client";
 
 interface CodeSuggestion {
@@ -33,6 +34,7 @@ interface AICodingSuggestionsWidgetProps {
 
 export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis, patientId, aiConsented }: AICodingSuggestionsWidgetProps) {
   const { toast } = useToast();
+  const ui = useUiTranslation();
   const [icd10Codes, setIcd10Codes] = useState<CodeSuggestion[]>([]);
   const [cptCodes, setCptCodes] = useState<CodeSuggestion[]>([]);
   const [loading, setLoading] = useState(false);
@@ -41,21 +43,21 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
 
   const fetchSuggestions = async () => {
     if (!noteText.trim()) {
-      toast({ title: "No notes", description: "Add clinical notes before requesting suggestions.", variant: "destructive" });
+      toast({ title: ui("No notes"), description: ui("Add clinical notes before requesting suggestions."), variant: "destructive" });
       return;
     }
     if (!patientId) {
       toast({
-        title: "Attach this note to a patient first",
-        description: "Coding suggestions send the note to the AI service, which needs a patient whose consent is on file.",
+        title: ui("Attach this note to a patient first"),
+        description: ui("Coding suggestions send the note to the AI service, which needs a patient whose consent is on file."),
         variant: "destructive",
       });
       return;
     }
     if (!aiConsented) {
       toast({
-        title: "Consent required",
-        description: "Record this patient's consent for AI processing before sending their note to the AI service.",
+        title: ui("Consent required"),
+        description: ui("Record this patient's consent for AI processing before sending their note to the AI service."),
         variant: "destructive",
       });
       return;
@@ -73,7 +75,8 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
       setCptCodes(data.cpt_codes || []);
       setLoaded(true);
     } catch (e) {
-      toast({ title: "Error", description: e.message || "Failed to get suggestions.", variant: "destructive" });
+      // The service's own message is printed as it came, never looked up.
+      toast({ title: ui("Error"), description: e.message || ui("Failed to get suggestions."), variant: "destructive" });
     }
     setLoading(false);
   };
@@ -82,21 +85,27 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
     navigator.clipboard.writeText(code);
     setCopiedCode(code);
     setTimeout(() => setCopiedCode(null), 2000);
-    toast({ title: "Copied", description: `${code} copied to clipboard.` });
+    toast({ title: ui("Copied"), description: ui("{code} copied to clipboard.", { code }) });
   };
 
   const confidenceBadge = (confidence: string) => {
     const variants: Record<string, "default" | "secondary" | "outline"> = {
       high: "default", medium: "secondary", low: "outline",
     };
-    return <Badge variant={variants[confidence] || "outline"}>{confidence}</Badge>;
+    // The model reports one of three levels; anything else is shown as it came.
+    const label =
+      confidence === "high" ? ui("high")
+        : confidence === "medium" ? ui("medium")
+          : confidence === "low" ? ui("low")
+            : confidence;
+    return <Badge variant={variants[confidence] || "outline"}>{label}</Badge>;
   };
 
   if (!loaded && !loading) {
     return (
       <Button variant="outline" onClick={fetchSuggestions} className="w-full gap-2">
         <Brain className="w-4 h-4" />
-        Suggest ICD-10 / CPT Codes
+        {ui("Suggest ICD-10 / CPT Codes")}
       </Button>
     );
   }
@@ -105,7 +114,7 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
     return (
       <div className="flex items-center justify-center py-8 gap-2">
         <Loader2 className="w-5 h-5 animate-spin text-primary" />
-        <span className="text-muted-foreground">Analyzing clinical note...</span>
+        <span className="text-muted-foreground">{ui("Analyzing clinical note...")}</span>
       </div>
     );
   }
@@ -115,17 +124,17 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
       <div className="flex items-center justify-between">
         <h3 className="font-medium flex items-center gap-2 text-foreground">
           <Brain className="w-4 h-4 text-primary" />
-          AI Coding Suggestions
+          {ui("AI Coding Suggestions")}
         </h3>
         <Button variant="ghost" size="sm" onClick={fetchSuggestions}>
-          Refresh
+          {ui("Refresh")}
         </Button>
       </div>
 
       {icd10Codes.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">ICD-10-CM Codes</CardTitle>
+            <CardTitle className="text-sm">{ui("ICD-10-CM Codes")}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
             {icd10Codes.map((code, i) => (
@@ -150,7 +159,7 @@ export function AICodingSuggestionsWidget({ noteText, chiefComplaint, diagnosis,
       {cptCodes.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">CPT Codes</CardTitle>
+            <CardTitle className="text-sm">{ui("CPT Codes")}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
             {cptCodes.map((code, i) => (

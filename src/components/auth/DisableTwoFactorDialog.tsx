@@ -14,6 +14,7 @@ import {
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { useTwoFactorAuth } from '@/hooks/useTwoFactorAuth';
 import { toast } from 'sonner';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface DisableTwoFactorDialogProps {
   open: boolean;
@@ -22,24 +23,25 @@ interface DisableTwoFactorDialogProps {
 }
 
 export function DisableTwoFactorDialog({ open, onOpenChange, onDisabled }: DisableTwoFactorDialogProps) {
+  const ui = useUiTranslation();
   const { disable, isProcessing } = useTwoFactorAuth();
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
 
   const handleDisable = async () => {
     if (code.length !== 6) {
-      setError('Please enter a 6-digit code');
+      setError(ui('Please enter a 6-digit code'));
       return;
     }
 
     const result = await disable(code);
     
     if (result.success) {
-      toast.success('Two-factor authentication disabled');
+      toast.success(ui('Two-factor authentication disabled'));
       onOpenChange(false);
       onDisabled?.();
     } else {
-      setError(result.error || 'Invalid code');
+      setError(result.error || ui('Invalid code'));
     }
   };
 
@@ -49,24 +51,24 @@ export function DisableTwoFactorDialog({ open, onOpenChange, onDisabled }: Disab
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2">
             <AlertTriangle className="w-5 h-5 text-destructive" />
-            Disable Two-Factor Authentication
+            {ui('Disable Two-Factor Authentication')}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            This will make your account less secure. You'll no longer need a verification code to sign in.
+            {ui("This will make your account less secure. You'll no longer need a verification code to sign in.")}
           </AlertDialogDescription>
         </AlertDialogHeader>
 
         <div className="py-4 space-y-4">
           <div className="p-4 border border-warning/30 bg-warning/10 rounded-lg">
             <p className="text-sm text-muted-foreground">
-              <strong>Warning:</strong> Two-factor authentication is recommended for HIPAA compliance. 
-              Disabling it may affect your compliance status.
+              <strong>{ui('Warning:')}</strong>{' '}
+              {ui('Two-factor authentication is recommended for HIPAA compliance. Disabling it may affect your compliance status.')}
             </p>
           </div>
 
           <div className="space-y-2">
             <Label htmlFor="disable-2fa-code">
-              Enter your current 2FA code to confirm
+              {ui('Enter your current 2FA code to confirm')}
             </Label>
             <Input
               id="disable-2fa-code"
@@ -91,7 +93,7 @@ export function DisableTwoFactorDialog({ open, onOpenChange, onDisabled }: Disab
         </div>
 
         <AlertDialogFooter>
-          <AlertDialogCancel onClick={() => setCode('')}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel onClick={() => setCode('')}>{ui('Cancel')}</AlertDialogCancel>
           <Button
             variant="destructive"
             onClick={handleDisable}
@@ -100,7 +102,7 @@ export function DisableTwoFactorDialog({ open, onOpenChange, onDisabled }: Disab
             {isProcessing ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
-              'Disable 2FA'
+              ui('Disable 2FA')
             )}
           </Button>
         </AlertDialogFooter>

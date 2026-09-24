@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Upload, FileSpreadsheet, CheckCircle2, AlertTriangle, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { toast } from "sonner";
 
 interface PatientImportDialogProps {
@@ -32,13 +33,32 @@ interface ColumnMapping {
   address: string;
 }
 
+/** A required field the row is missing; worded at render, in the current language. */
+type RowError = 'firstNameMissing' | 'lastNameMissing';
+
 interface ImportPreview {
   valid: CSVRow[];
-  invalid: { row: CSVRow; errors: string[] }[];
+  invalid: { row: CSVRow; errors: RowError[] }[];
 }
+
+/**
+ * Column headers the auto-detection below recognises in the file. They name
+ * columns in the CSV, so they are shown as written in every interface language;
+ * only the sentence around them is translated.
+ */
+const EXPECTED_CSV_COLUMNS = [
+  { header: 'First Name', required: true },
+  { header: 'Last Name', required: true },
+  { header: 'Date of Birth', required: false },
+  { header: 'Gender', required: false },
+  { header: 'Phone', required: false },
+  { header: 'Email', required: false },
+  { header: 'Address', required: false },
+] as const;
 
 export function PatientImportDialog({ open, onOpenChange, onImportComplete }: PatientImportDialogProps) {
   const { user } = useAuth();
+  const ui = useUiTranslation();
   const [step, setStep] = useState<'upload' | 'mapping' | 'preview' | 'importing'>('upload');
   const [csvData, setCsvData] = useState<CSVRow[]>([]);
   const [headers, setHeaders] = useState<string[]>([]);
@@ -99,16 +119,19 @@ export function PatientImportDialog({ open, onOpenChange, onImportComplete }: Pa
     reader.readAsText(file);
   }, []);
 
-  const validateRow = (row: CSVRow): string[] => {
-    const errors: string[] = [];
-    if (!row[mapping.firstName]?.trim()) errors.push('First name is required');
-    if (!row[mapping.lastName]?.trim()) errors.push('Last name is required');
+  const validateRow = (row: CSVRow): RowError[] => {
+    const errors: RowError[] = [];
+    if (!row[mapping.firstName]?.trim()) errors.push('firstNameMissing');
+    if (!row[mapping.lastName]?.trim()) errors.push('lastNameMissing');
     return errors;
   };
 
+  const rowErrorText = (error: RowError) =>
+    error === 'firstNameMissing' ? ui('First name is required') : ui('Last name is required');
+
   const handlePreview = () => {
     const valid: CSVRow[] = [];
-    const invalid: { row: CSVRow; errors: string[] }[] = [];
+    const invalid: { row: CSVRow; errors: RowError[] }[] = [];
 
     csvData.forEach(row => {
       const errors = validateRow(row);
@@ -152,10 +175,22 @@ export function PatientImportDialog({ open, onOpenChange, onImportComplete }: Pa
       }
     }
 
-    toast.success(`Imported ${imported} of ${total} patients`);
+    toast.success(ui('Imported {imported} of {total} patients', { imported, total }));
     onImportComplete();
     onOpenChange(false);
     resetDialog();
+  };
+
+  const fieldLabel = (field: keyof ColumnMapping) => {
+    switch (field) {
+      case 'firstName': return ui('First Name');
+      case 'lastName': return ui('Last Name');
+      case 'dateOfBirth': return ui('Date of Birth');
+      case 'gender': return ui('Gender');
+      case 'phone': return ui('Phone');
+      case 'email': return ui('Email');
+      case 'address': return ui('Address');
+    }
   };
 
   const resetDialog = () => {
@@ -182,7 +217,7 @@ export function PatientImportDialog({ open, onOpenChange, onImportComplete }: Pa
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <FileSpreadsheet className="w-5 h-5 text-primary" />
-            Import Patients from CSV
+            {ui('Import Patients from CSV')}
           </DialogTitle>
         </DialogHeader>
 
@@ -190,9 +225,9 @@ export function PatientImportDialog({ open, onOpenChange, onImportComplete }: Pa
           <div className="py-8">
             <div className="border-2 border-dashed border-border rounded-lg p-8 text-center hover:border-primary/50 transition-colors">
               <Upload className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
-              <p className="text-lg font-medium mb-2">Drop your CSV file here</p>
+              <p className="text-lg font-medium mb-2">{ui('Drop your CSV file here')}</p>
               <p className="text-sm text-muted-foreground mb-4">
-                or click to browse
+                {ui('or click to browse')}
               </p>
               <Input
                 type="file"
@@ -202,15 +237,11 @@ export function PatientImportDialog({ open, onOpenChange, onImportComplete }: Pa
               />
             </div>
             <div className="mt-4 text-sm text-muted-foreground">
-              <p className="font-medium mb-2">Expected columns:</p>
+              <p className="font-medium mb-2">{ui('Expected columns:')}</p>
               <ul className="list-disc list-inside space-y-1">
-                <li>First Name (required)</li>
-                <li>Last Name (required)</li>
-                <li>Date of Birth</li>
-                <li>Gender</li>
-                <li>Phone</li>
-                <li>Email</li>
-                <li>Address</li>
+                {EXPECTED_CSV_COLUMNS.map(({ header, required }) => (
+                  <li key={header}>{required ? ui('{column} (required)', { column: header }) : header}</li>
+                ))}
               </ul>
             </div>
           </div>
@@ -219,21 +250,21 @@ export function PatientImportDialog({ open, onOpenChange, onImportComplete }: Pa
         {step === 'mapping' && (
           <div className="space-y-4">
             <p className="text-sm text-muted-foreground">
-              Map your CSV columns to patient fields. We've auto-detected some mappings.
+              {ui("Map your CSV columns to patient fields. We've auto-detected some mappings.")}
             </p>
             <div className="grid grid-cols-2 gap-4">
-              {Object.entries(mapping).map(([field, value]) => (
+              {(Object.entries(mapping) as [keyof ColumnMapping, string][]).map(([field, value]) => (
                 <div key={field} className="space-y-1">
-                  <Label className="capitalize">
-                    {field.replace(/([A-Z])/g, ' $1').trim()}
+                  <Label>
+                    {fieldLabel(field)}
                     {(field === 'firstName' || field === 'lastName') && <span className="text-destructive">*</span>}
                   </Label>
                   <Select value={value} onValueChange={(v) => setMapping(prev => ({ ...prev, [field]: v }))}>
                     <SelectTrigger>
-                      <SelectValue placeholder="Select column..." />
+                      <SelectValue placeholder={ui('Select column...')} />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="">-- Not mapped --</SelectItem>
+                      <SelectItem value="">{ui('-- Not mapped --')}</SelectItem>
                       {headers.map(h => (
                         <SelectItem key={h} value={h}>{h}</SelectItem>
                       ))}
@@ -243,13 +274,13 @@ export function PatientImportDialog({ open, onOpenChange, onImportComplete }: Pa
               ))}
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setStep('upload')}>Back</Button>
+              <Button variant="outline" onClick={() => setStep('upload')}>{ui('Back')}</Button>
               <Button 
                 variant="medical" 
                 onClick={handlePreview}
                 disabled={!mapping.firstName || !mapping.lastName}
               >
-                Preview Import
+                {ui('Preview Import')}
               </Button>
             </DialogFooter>
           </div>
@@ -260,12 +291,12 @@ export function PatientImportDialog({ open, onOpenChange, onImportComplete }: Pa
             <div className="flex gap-4">
               <Badge variant="outline" className="flex items-center gap-1">
                 <CheckCircle2 className="w-3 h-3 text-success" />
-                {preview.valid.length} valid
+                {ui('{count} valid', { count: preview.valid.length })}
               </Badge>
               {preview.invalid.length > 0 && (
                 <Badge variant="destructive" className="flex items-center gap-1">
                   <AlertTriangle className="w-3 h-3" />
-                  {preview.invalid.length} invalid
+                  {ui('{count} invalid', { count: preview.invalid.length })}
                 </Badge>
               )}
             </div>
@@ -283,7 +314,7 @@ export function PatientImportDialog({ open, onOpenChange, onImportComplete }: Pa
                 ))}
                 {preview.valid.length > 10 && (
                   <p className="text-sm text-muted-foreground text-center py-2">
-                    ...and {preview.valid.length - 10} more
+                    {ui('...and {count} more', { count: preview.valid.length - 10 })}
                   </p>
                 )}
                 {preview.invalid.map((item, i) => (
@@ -291,7 +322,7 @@ export function PatientImportDialog({ open, onOpenChange, onImportComplete }: Pa
                     <X className="w-4 h-4 text-destructive flex-shrink-0 mt-0.5" />
                     <div>
                       <span>{item.row[mapping.firstName] || '?'} {item.row[mapping.lastName] || '?'}</span>
-                      <p className="text-xs text-destructive">{item.errors.join(', ')}</p>
+                      <p className="text-xs text-destructive">{item.errors.map(rowErrorText).join(', ')}</p>
                     </div>
                   </div>
                 ))}
@@ -299,13 +330,13 @@ export function PatientImportDialog({ open, onOpenChange, onImportComplete }: Pa
             </ScrollArea>
 
             <DialogFooter>
-              <Button variant="outline" onClick={() => setStep('mapping')}>Back</Button>
+              <Button variant="outline" onClick={() => setStep('mapping')}>{ui('Back')}</Button>
               <Button 
                 variant="medical" 
                 onClick={handleImport}
                 disabled={preview.valid.length === 0}
               >
-                Import {preview.valid.length} Patients
+                {ui('Import {count} Patients', { count: preview.valid.length })}
               </Button>
             </DialogFooter>
           </div>
@@ -314,9 +345,9 @@ export function PatientImportDialog({ open, onOpenChange, onImportComplete }: Pa
         {step === 'importing' && (
           <div className="py-8 space-y-4">
             <div className="text-center">
-              <p className="text-lg font-medium mb-2">Importing patients...</p>
+              <p className="text-lg font-medium mb-2">{ui('Importing patients...')}</p>
               <p className="text-sm text-muted-foreground">
-                {importedCount} of {preview.valid.length} complete
+                {ui('{imported} of {total} complete', { imported: importedCount, total: preview.valid.length })}
               </p>
             </div>
             <Progress value={importProgress} className="h-2" />

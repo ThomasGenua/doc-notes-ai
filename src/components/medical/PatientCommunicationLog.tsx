@@ -15,13 +15,19 @@ import {
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { format } from "date-fns";
 
 interface CommunicationEntry {
   id: string;
   type: "message" | "appointment" | "prescription" | "call";
-  title: string;
-  content: string;
+  /** A message's subject, as stored. Appointments and prescriptions are titled at render. */
+  subject?: string;
+  /** Stored appointment type (e.g. "follow-up"), mapped to a label at render. */
+  appointmentType?: string;
+  medicationName?: string;
+  /** Stored text; null for an appointment without notes. */
+  content: string | null;
   date: Date;
   status?: string;
   direction?: "inbound" | "outbound";
@@ -34,6 +40,7 @@ interface PatientCommunicationLogProps {
 
 export function PatientCommunicationLog({ patientId, patientName }: PatientCommunicationLogProps) {
   const { user } = useAuth();
+  const ui = useUiTranslation();
   const [communications, setCommunications] = useState<CommunicationEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<string>("all");
@@ -77,7 +84,7 @@ export function PatientCommunicationLog({ patientId, patientName }: PatientCommu
         entries.push({
           id: msg.id,
           type: "message",
-          title: msg.subject,
+          subject: msg.subject,
           content: msg.content,
           date: new Date(msg.created_at),
           direction: msg.sender_type === "patient" ? "inbound" : "outbound",
@@ -90,8 +97,8 @@ export function PatientCommunicationLog({ patientId, patientName }: PatientCommu
         entries.push({
           id: apt.id,
           type: "appointment",
-          title: `${apt.appointment_type.replace(/-/g, " ")} appointment`,
-          content: apt.notes || "Scheduled appointment",
+          appointmentType: apt.appointment_type,
+          content: apt.notes || null,
           date: new Date(apt.scheduled_at),
           status: apt.status,
         });
@@ -102,7 +109,7 @@ export function PatientCommunicationLog({ patientId, patientName }: PatientCommu
         entries.push({
           id: rx.id,
           type: "prescription",
-          title: `Rx: ${rx.medication_name}`,
+          medicationName: rx.medication_name,
           content: `${rx.dosage} - ${rx.frequency}`,
           date: new Date(rx.created_at),
           status: rx.status || "active",
@@ -149,6 +156,48 @@ export function PatientCommunicationLog({ patientId, patientName }: PatientCommu
     }
   };
 
+  // Stored values are matched against the vocabulary the app writes; anything
+  // else is shown as itself rather than looked up.
+  const appointmentTitle = (type: string) => {
+    switch (type) {
+      case "new-patient": return ui("New patient appointment");
+      case "follow-up": return ui("Follow-up appointment");
+      case "urgent": return ui("Urgent appointment");
+      case "telehealth": return ui("Telehealth appointment");
+      case "annual-physical": return ui("Annual physical appointment");
+      default: return ui("{type} appointment", { type: type.replace(/-/g, " ") });
+    }
+  };
+
+  const getTitle = (comm: CommunicationEntry) => {
+    switch (comm.type) {
+      case "appointment": return appointmentTitle(comm.appointmentType ?? "");
+      case "prescription": return ui("Rx: {medication}", { medication: comm.medicationName ?? "" });
+      default: return comm.subject ?? "";
+    }
+  };
+
+  const getStatusLabel = (status: string) => {
+    switch (status) {
+      case "read": return ui("Read");
+      case "unread": return ui("Unread");
+      case "scheduled": return ui("Scheduled");
+      case "confirmed": return ui("Confirmed");
+      case "checked-in": return ui("Checked In");
+      case "in-room": return ui("In Room");
+      case "with-provider": return ui("With Provider");
+      case "checkout": return ui("Checkout");
+      case "completed": return ui("Completed");
+      case "cancelled": return ui("Cancelled");
+      case "no-show": return ui("No Show");
+      case "active": return ui("Active");
+      case "expired": return ui("Expired");
+      case "needs-refill": return ui("Needs refill");
+      case "discontinued": return ui("Discontinued");
+      default: return status;
+    }
+  };
+
   const filteredCommunications = filter === "all" 
     ? communications 
     : communications.filter((c) => c.type === filter);
@@ -159,7 +208,7 @@ export function PatientCommunicationLog({ patientId, patientName }: PatientCommu
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <MessageSquare className="w-5 h-5" />
-            Communication History
+            {ui("Communication History")}
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -179,18 +228,18 @@ export function PatientCommunicationLog({ patientId, patientName }: PatientCommu
         <CardTitle className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <MessageSquare className="w-5 h-5" />
-            Communication History
+            {ui("Communication History")}
           </div>
           <Select value={filter} onValueChange={setFilter}>
             <SelectTrigger className="w-[150px]">
               <Filter className="w-4 h-4 mr-2" />
-              <SelectValue placeholder="Filter" />
+              <SelectValue placeholder={ui("Filter")} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All</SelectItem>
-              <SelectItem value="message">Messages</SelectItem>
-              <SelectItem value="appointment">Appointments</SelectItem>
-              <SelectItem value="prescription">Prescriptions</SelectItem>
+              <SelectItem value="all">{ui("All")}</SelectItem>
+              <SelectItem value="message">{ui("Messages")}</SelectItem>
+              <SelectItem value="appointment">{ui("Appointments")}</SelectItem>
+              <SelectItem value="prescription">{ui("Prescriptions")}</SelectItem>
             </SelectContent>
           </Select>
         </CardTitle>
@@ -199,7 +248,7 @@ export function PatientCommunicationLog({ patientId, patientName }: PatientCommu
         {filteredCommunications.length === 0 ? (
           <div className="text-center py-8 text-muted-foreground">
             <MessageSquare className="w-8 h-8 mx-auto mb-2 opacity-50" />
-            <p>No communications found for this patient.</p>
+            <p>{ui("No communications found for this patient.")}</p>
           </div>
         ) : (
           <ScrollArea className="h-[400px] pr-4">
@@ -217,27 +266,27 @@ export function PatientCommunicationLog({ patientId, patientName }: PatientCommu
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
                         <h4 className="font-medium text-foreground truncate">
-                          {comm.title}
+                          {getTitle(comm)}
                         </h4>
                         <div className="flex items-center gap-2 flex-shrink-0">
                           {comm.direction && (
                             <Badge variant="outline" className="text-xs">
-                              {comm.direction}
+                              {comm.direction === "inbound" ? ui("Inbound") : ui("Outbound")}
                             </Badge>
                           )}
                           {comm.status && (
-                            <Badge variant="secondary" className="text-xs capitalize">
-                              {comm.status}
+                            <Badge variant="secondary" className="text-xs">
+                              {getStatusLabel(comm.status)}
                             </Badge>
                           )}
                         </div>
                       </div>
                       <p className="text-sm text-muted-foreground truncate mt-1">
-                        {comm.content}
+                        {comm.content ?? ui("Scheduled appointment")}
                       </p>
                       <p className="text-xs text-muted-foreground flex items-center gap-1 mt-2">
                         <Clock className="w-3 h-3" />
-                        {format(comm.date, "MMM d, yyyy 'at' h:mm a")}
+                        {ui("{date} at {time}", { date: format(comm.date, "MMM d, yyyy"), time: format(comm.date, "h:mm a") })}
                       </p>
                     </div>
                   </div>

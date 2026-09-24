@@ -187,11 +187,11 @@ describe('pilot screens and the interface catalog', () => {
 });
 
 /**
- * What the pilot can reach but this PR did not finish: the dialogs and widgets
- * opened from the pilot screens. Measured rather than ignored, pinned rather
- * than allowed to grow. Lower this number as they are done; never raise it.
+ * The dialogs and widgets opened from the pilot screens. Pinned at 320 across
+ * 27 components when first measured, and now at none: a string added to any
+ * of them without a catalog entry fails here. Never raise it.
  */
-const REACHABLE_ALLOWANCE = 320; // 320 across 27 components when pinned; see docs/multilingual-interface.md
+const REACHABLE_ALLOWANCE = 0;
 
 describe('components reached from the pilot screens', () => {
   it('carry no more untranslated strings than when this was pinned', () => {

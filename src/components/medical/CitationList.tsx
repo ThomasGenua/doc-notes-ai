@@ -4,7 +4,9 @@ import {
   VERIFICATION_PRESENTATION,
   citationHref,
   summarizeVerification,
+  verificationWording,
 } from "@/lib/citations";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
 
 export type { Citation };
 
@@ -23,20 +25,22 @@ const TONE_CLASSES: Record<string, string> = {
 };
 
 function VerificationBadge({ citation }: { citation: Citation }) {
+  const ui = useUiTranslation();
   const v = citation.verification;
   if (!v) return null;
 
   const presentation = VERIFICATION_PRESENTATION[v.status];
+  const wording = verificationWording(v.status, ui);
   const Icon =
     v.status === "verified" ? ShieldCheck : v.status === "mismatch" ? ShieldAlert : ShieldQuestion;
 
   return (
     <span
       className={`inline-flex items-center gap-1 text-[11px] font-medium ${TONE_CLASSES[presentation.tone]}`}
-      title={presentation.description}
+      title={wording.description}
     >
       <Icon className="w-3 h-3 shrink-0" />
-      {presentation.label}
+      {wording.label}
     </span>
   );
 }
@@ -52,7 +56,8 @@ function VerificationBadge({ citation }: { citation: Citation }) {
  * paper — is called out inline, because that is the shape a fabricated
  * citation usually takes and the one most likely to be believed.
  */
-export function CitationList({ citations, title = "Sources", verifying = false }: Props) {
+export function CitationList({ citations, title, verifying = false }: Props) {
+  const ui = useUiTranslation();
   if (!citations || citations.length === 0) return null;
 
   const summary = summarizeVerification(citations);
@@ -61,12 +66,12 @@ export function CitationList({ citations, title = "Sources", verifying = false }
     <div className="mt-4 border-t border-border pt-3">
       <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
         <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-          {title}
+          {title ?? ui("Sources")}
         </p>
         {verifying ? (
           <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
             <Loader2 className="w-3 h-3 animate-spin" />
-            Checking sources…
+            {ui("Checking sources…")}
           </span>
         ) : summary.checked ? (
           <span
@@ -74,8 +79,13 @@ export function CitationList({ citations, title = "Sources", verifying = false }
               summary.problems > 0 ? TONE_CLASSES.warning : TONE_CLASSES.positive
             }`}
           >
-            {summary.verified}/{summary.total} verified
-            {summary.problems > 0 && ` · ${summary.problems} to check`}
+            {summary.problems > 0
+              ? ui("{verified}/{total} verified · {problems} to check", {
+                  verified: summary.verified,
+                  total: summary.total,
+                  problems: summary.problems,
+                })
+              : ui("{verified}/{total} verified", { verified: summary.verified, total: summary.total })}
           </span>
         ) : null}
       </div>
@@ -99,7 +109,7 @@ export function CitationList({ citations, title = "Sources", verifying = false }
                     title is what lets a clinician judge the discrepancy. */}
                 {v?.status === "mismatch" && v.resolvedTitle && (
                   <p className="text-destructive mt-0.5">
-                    That identifier resolves to: “{v.resolvedTitle}”
+                    {ui("That identifier resolves to: “{title}”", { title: v.resolvedTitle })}
                   </p>
                 )}
 
@@ -122,8 +132,9 @@ export function CitationList({ citations, title = "Sources", verifying = false }
 
       {summary.checked && (
         <p className="text-[11px] text-muted-foreground mt-3">
-          Sources are checked against PubMed and Crossref. “Not found” does not prove a source is
-          invented — guidelines, book chapters and very recent papers may not resolve.
+          {ui(
+            "Sources are checked against PubMed and Crossref. “Not found” does not prove a source is invented — guidelines, book chapters and very recent papers may not resolve.",
+          )}
         </p>
       )}
     </div>

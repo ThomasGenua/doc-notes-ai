@@ -16,6 +16,8 @@
  *   chart under the right name, at the moment the clinician is walking in.
  */
 
+import { inEnglish, type Translate } from '@/lib/uiMessages';
+
 export const CHANGE_KINDS = [
   'problem-added',
   'problem-status-changed',
@@ -159,33 +161,52 @@ export function parseVisitBrief(raw: unknown): VisitBrief | null {
   };
 }
 
-/** Headings, in the order a clinician reads a brief. */
-export const CHANGE_GROUPS: Array<{ label: string; kinds: ChangeKind[] }> = [
-  { label: 'Sources disagree', kinds: ['conflict'] },
-  { label: 'Problems', kinds: ['problem-added', 'problem-status-changed'] },
-  { label: 'Medications', kinds: ['medication-started', 'medication-stopped', 'medication-dose-changed'] },
-  { label: 'New results', kinds: ['result-new'] },
-  { label: 'Outstanding actions', kinds: ['action-outstanding'] },
+type ChangeGroup = 'conflict' | 'problems' | 'medications' | 'results' | 'actions';
+
+/** Groups, in the order a clinician reads a brief. */
+export const CHANGE_GROUPS: Array<{ group: ChangeGroup; kinds: ChangeKind[] }> = [
+  { group: 'conflict', kinds: ['conflict'] },
+  { group: 'problems', kinds: ['problem-added', 'problem-status-changed'] },
+  { group: 'medications', kinds: ['medication-started', 'medication-stopped', 'medication-dose-changed'] },
+  { group: 'results', kinds: ['result-new'] },
+  { group: 'actions', kinds: ['action-outstanding'] },
 ];
 
-export function groupChanges(changes: readonly BriefChange[]): Array<{ label: string; changes: BriefChange[] }> {
+function groupHeading(group: ChangeGroup, ui: Translate): string {
+  switch (group) {
+    case 'conflict': return ui('Sources disagree');
+    case 'problems': return ui('Problems');
+    case 'medications': return ui('Medications');
+    case 'results': return ui('New results');
+    case 'actions': return ui('Outstanding actions');
+  }
+}
+
+export function groupChanges(
+  changes: readonly BriefChange[],
+  ui: Translate = inEnglish,
+): Array<{ label: string; changes: BriefChange[] }> {
   return CHANGE_GROUPS.map((group) => ({
-    label: group.label,
+    label: groupHeading(group.group, ui),
     changes: changes.filter((c) => group.kinds.includes(c.kind)),
   })).filter((group) => group.changes.length > 0);
 }
 
 /** "3 hours ago", for the line under a cached brief. Coarse on purpose. */
-export function describeAge(generatedAt: string | null, now: Date = new Date()): string {
-  if (!generatedAt) return 'age unknown';
+export function describeAge(
+  generatedAt: string | null,
+  now: Date = new Date(),
+  ui: Translate = inEnglish,
+): string {
+  if (!generatedAt) return ui('age unknown');
   const ms = now.getTime() - new Date(generatedAt).getTime();
-  if (!Number.isFinite(ms) || ms < 0) return 'just now';
+  if (!Number.isFinite(ms) || ms < 0) return ui('just now');
   const minutes = Math.round(ms / 60_000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1) return ui('just now');
+  if (minutes < 60) return ui('{count} min ago', { count: minutes });
   const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours} h ago`;
-  return `${Math.round(hours / 24)} days ago`;
+  if (hours < 48) return ui('{count} h ago', { count: hours });
+  return ui('{count} days ago', { count: Math.round(hours / 24) });
 }
 
 /**

@@ -14,6 +14,7 @@ import {
 import { AlertTriangle, Check, Copy, Download, Loader2, RefreshCw } from 'lucide-react';
 import { useTwoFactorAuth } from '@/hooks/useTwoFactorAuth';
 import { toast } from 'sonner';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface RegenerateBackupCodesDialogProps {
   open: boolean;
@@ -34,6 +35,7 @@ interface RegenerateBackupCodesDialogProps {
  * had no way to obtain more, and no way back into the account.
  */
 export function RegenerateBackupCodesDialog({ open, onOpenChange }: RegenerateBackupCodesDialogProps) {
+  const ui = useUiTranslation();
   const { regenerateBackupCodes, isProcessing } = useTwoFactorAuth();
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
@@ -49,7 +51,7 @@ export function RegenerateBackupCodesDialog({ open, onOpenChange }: RegenerateBa
 
   const handleRegenerate = async () => {
     if (code.length !== 6) {
-      setError('Please enter a 6-digit code');
+      setError(ui('Please enter a 6-digit code'));
       return;
     }
 
@@ -57,16 +59,16 @@ export function RegenerateBackupCodesDialog({ open, onOpenChange }: RegenerateBa
 
     if (result.success && result.backupCodes) {
       setNewCodes(result.backupCodes);
-      toast.success('New backup codes generated');
+      toast.success(ui('New backup codes generated'));
     } else {
-      setError(result.error || 'Invalid code');
+      setError(result.error || ui('Invalid code'));
     }
   };
 
   const copyCodes = async () => {
     await navigator.clipboard.writeText(newCodes.join('\n'));
     setCopied(true);
-    toast.success('Backup codes copied to clipboard');
+    toast.success(ui('Backup codes copied to clipboard'));
     setTimeout(() => setCopied(false), 2000);
   };
 
@@ -79,7 +81,7 @@ export function RegenerateBackupCodesDialog({ open, onOpenChange }: RegenerateBa
     a.download = 'gptdoc-backup-codes.txt';
     a.click();
     URL.revokeObjectURL(url);
-    toast.success('Backup codes downloaded');
+    toast.success(ui('Backup codes downloaded'));
   };
 
   const close = () => {
@@ -101,11 +103,10 @@ export function RegenerateBackupCodesDialog({ open, onOpenChange }: RegenerateBa
             <AlertDialogHeader>
               <AlertDialogTitle className="flex items-center gap-2">
                 <RefreshCw className="w-5 h-5" />
-                Regenerate Backup Codes
+                {ui('Regenerate Backup Codes')}
               </AlertDialogTitle>
               <AlertDialogDescription>
-                Use this if you've run out of codes, or think your saved copy has been seen
-                by someone else.
+                {ui("Use this if you've run out of codes, or think your saved copy has been seen by someone else.")}
               </AlertDialogDescription>
             </AlertDialogHeader>
 
@@ -114,15 +115,14 @@ export function RegenerateBackupCodesDialog({ open, onOpenChange }: RegenerateBa
                 <div className="flex items-start gap-3">
                   <AlertTriangle className="w-5 h-5 text-warning flex-shrink-0 mt-0.5" />
                   <p className="text-sm text-muted-foreground">
-                    Your existing backup codes stop working immediately. Make sure you can
-                    save the new ones before continuing.
+                    {ui('Your existing backup codes stop working immediately. Make sure you can save the new ones before continuing.')}
                   </p>
                 </div>
               </div>
 
               <div className="space-y-2">
                 <Label htmlFor="regen-2fa-code">
-                  Enter your current 2FA code to confirm
+                  {ui('Enter your current 2FA code to confirm')}
                 </Label>
                 <Input
                   id="regen-2fa-code"
@@ -145,19 +145,18 @@ export function RegenerateBackupCodesDialog({ open, onOpenChange }: RegenerateBa
             </div>
 
             <AlertDialogFooter>
-              <AlertDialogCancel onClick={reset}>Cancel</AlertDialogCancel>
+              <AlertDialogCancel onClick={reset}>{ui('Cancel')}</AlertDialogCancel>
               <Button onClick={handleRegenerate} disabled={code.length !== 6 || isProcessing}>
-                {isProcessing ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Generate new codes'}
+                {isProcessing ? <Loader2 className="w-4 h-4 animate-spin" /> : ui('Generate new codes')}
               </Button>
             </AlertDialogFooter>
           </>
         ) : (
           <>
             <AlertDialogHeader>
-              <AlertDialogTitle>Save your new backup codes</AlertDialogTitle>
+              <AlertDialogTitle>{ui('Save your new backup codes')}</AlertDialogTitle>
               <AlertDialogDescription>
-                Each code works once. Store them somewhere you can reach without your phone —
-                this is the only time they're shown.
+                {ui("Each code works once. Store them somewhere you can reach without your phone — this is the only time they're shown.")}
               </AlertDialogDescription>
             </AlertDialogHeader>
 
@@ -177,17 +176,17 @@ export function RegenerateBackupCodesDialog({ open, onOpenChange }: RegenerateBa
                   ) : (
                     <Copy className="w-4 h-4 mr-2" />
                   )}
-                  Copy
+                  {ui('Copy')}
                 </Button>
                 <Button variant="outline" onClick={downloadCodes} className="flex-1">
                   <Download className="w-4 h-4 mr-2" />
-                  Download
+                  {ui('Download')}
                 </Button>
               </div>
             </div>
 
             <AlertDialogFooter>
-              <Button onClick={close}>I've saved them</Button>
+              <Button onClick={close}>{ui("I've saved them")}</Button>
             </AlertDialogFooter>
           </>
         )}

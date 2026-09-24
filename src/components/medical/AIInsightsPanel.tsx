@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { supabase } from "@/integrations/supabase/client";
 
 interface PatientData {
@@ -29,6 +30,7 @@ interface AIInsightsPanelProps {
 
 export function AIInsightsPanel({ patient }: AIInsightsPanelProps) {
   const { toast } = useToast();
+  const ui = useUiTranslation();
   const [suggestions, setSuggestions] = useState<string>("");
   const [loading, setLoading] = useState(false);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -42,13 +44,15 @@ export function AIInsightsPanel({ patient }: AIInsightsPanelProps) {
 
       if (error) throw error;
 
-      setSuggestions(data?.suggestions || "No suggestions available.");
+      // Only the model's text is kept here. An empty answer is said below, in
+      // the interface language, rather than stored as if the model wrote it.
+      setSuggestions(data?.suggestions || "");
       setHasLoaded(true);
     } catch (error) {
       console.error('Error fetching suggestions:', error);
       toast({
-        title: "Failed to load insights",
-        description: "Could not generate AI recommendations.",
+        title: ui("Failed to load insights"),
+        description: ui("Could not generate AI recommendations."),
         variant: "destructive",
       });
     } finally {
@@ -62,7 +66,7 @@ export function AIInsightsPanel({ patient }: AIInsightsPanelProps) {
     
     // Simple parsing - split by numbered items or headers
     const lines = text.split('\n').filter(l => l.trim());
-    let currentSection = { title: 'Recommendations', icon: Lightbulb, items: [] as string[] };
+    let currentSection = { title: ui('Recommendations'), icon: Lightbulb, items: [] as string[] };
     
     lines.forEach(line => {
       const trimmed = line.trim();
@@ -70,16 +74,16 @@ export function AIInsightsPanel({ patient }: AIInsightsPanelProps) {
       // Check for section headers
       if (trimmed.toLowerCase().includes('medication')) {
         if (currentSection.items.length > 0) sections.push(currentSection);
-        currentSection = { title: 'Medication Recommendations', icon: Pill, items: [] };
+        currentSection = { title: ui('Medication Recommendations'), icon: Pill, items: [] };
       } else if (trimmed.toLowerCase().includes('lab') || trimmed.toLowerCase().includes('test')) {
         if (currentSection.items.length > 0) sections.push(currentSection);
-        currentSection = { title: 'Recommended Labs/Tests', icon: TestTube, items: [] };
+        currentSection = { title: ui('Recommended Labs/Tests'), icon: TestTube, items: [] };
       } else if (trimmed.toLowerCase().includes('follow') || trimmed.toLowerCase().includes('monitor')) {
         if (currentSection.items.length > 0) sections.push(currentSection);
-        currentSection = { title: 'Follow-up & Monitoring', icon: Calendar, items: [] };
+        currentSection = { title: ui('Follow-up & Monitoring'), icon: Calendar, items: [] };
       } else if (trimmed.toLowerCase().includes('alert') || trimmed.toLowerCase().includes('urgent')) {
         if (currentSection.items.length > 0) sections.push(currentSection);
-        currentSection = { title: 'Clinical Alerts', icon: AlertTriangle, items: [] };
+        currentSection = { title: ui('Clinical Alerts'), icon: AlertTriangle, items: [] };
       } else if (trimmed && !trimmed.startsWith('#')) {
         currentSection.items.push(trimmed);
       }
@@ -87,10 +91,14 @@ export function AIInsightsPanel({ patient }: AIInsightsPanelProps) {
     
     if (currentSection.items.length > 0) sections.push(currentSection);
     
-    return sections.length > 0 ? sections : [{ title: 'AI Insights', icon: Lightbulb, items: lines }];
+    return sections.length > 0 ? sections : [{ title: ui('AI Insights'), icon: Lightbulb, items: lines }];
   };
 
-  const sections = suggestions ? parseSuggestions(suggestions) : [];
+  const sections = suggestions
+    ? parseSuggestions(suggestions)
+    : hasLoaded
+      ? [{ title: ui('AI Insights'), icon: Lightbulb, items: [ui('No suggestions available.')] }]
+      : [];
 
   return (
     <Card className="border-primary/20 bg-gradient-to-br from-primary/5 to-transparent">
@@ -98,7 +106,7 @@ export function AIInsightsPanel({ patient }: AIInsightsPanelProps) {
         <div className="flex items-center justify-between">
           <CardTitle className="flex items-center gap-2 text-base">
             <Brain className="w-5 h-5 text-primary" />
-            AI Clinical Insights
+            {ui("AI Clinical Insights")}
           </CardTitle>
           <Button 
             variant="ghost" 
@@ -119,16 +127,16 @@ export function AIInsightsPanel({ patient }: AIInsightsPanelProps) {
           <div className="text-center py-6">
             <Brain className="w-12 h-12 mx-auto text-muted-foreground/50 mb-3" />
             <p className="text-sm text-muted-foreground mb-3">
-              Get AI-powered treatment recommendations based on this patient's clinical data.
+              {ui("Get AI-powered treatment recommendations based on this patient's clinical data.")}
             </p>
             <Button variant="medical" onClick={fetchSuggestions}>
-              Generate Insights
+              {ui("Generate Insights")}
             </Button>
           </div>
         ) : loading ? (
           <div className="flex items-center justify-center py-8">
             <Loader2 className="w-6 h-6 animate-spin text-primary mr-2" />
-            <span className="text-sm text-muted-foreground">Analyzing patient data...</span>
+            <span className="text-sm text-muted-foreground">{ui("Analyzing patient data...")}</span>
           </div>
         ) : (
           <div className="space-y-4">
@@ -153,7 +161,7 @@ export function AIInsightsPanel({ patient }: AIInsightsPanelProps) {
             
             <div className="pt-3 border-t border-border">
               <p className="text-xs text-muted-foreground italic">
-                AI-generated suggestions for clinical decision support. Always verify with current guidelines.
+                {ui("AI-generated suggestions for clinical decision support. Always verify with current guidelines.")}
               </p>
             </div>
           </div>

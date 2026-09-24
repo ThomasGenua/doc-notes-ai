@@ -2,33 +2,50 @@ import { useMemo } from 'react';
 import { Progress } from '@/components/ui/progress';
 import { Check, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
+
+type Ui = ReturnType<typeof useUiTranslation>;
 
 interface PasswordStrengthIndicatorProps {
   password: string;
 }
 
+type RequirementId = 'length' | 'uppercase' | 'lowercase' | 'number' | 'special';
+
 interface Requirement {
-  label: string;
+  id: RequirementId;
   test: (password: string) => boolean;
 }
 
 const requirements: Requirement[] = [
-  { label: 'At least 8 characters', test: (p) => p.length >= 8 },
-  { label: 'Contains uppercase letter', test: (p) => /[A-Z]/.test(p) },
-  { label: 'Contains lowercase letter', test: (p) => /[a-z]/.test(p) },
-  { label: 'Contains number', test: (p) => /[0-9]/.test(p) },
-  { label: 'Contains special character', test: (p) => /[!@#$%^&*(),.?":{}|<>]/.test(p) },
+  { id: 'length', test: (p) => p.length >= 8 },
+  { id: 'uppercase', test: (p) => /[A-Z]/.test(p) },
+  { id: 'lowercase', test: (p) => /[a-z]/.test(p) },
+  { id: 'number', test: (p) => /[0-9]/.test(p) },
+  { id: 'special', test: (p) => /[!@#$%^&*(),.?":{}|<>]/.test(p) },
 ];
 
-function getStrengthLevel(score: number): { label: string; color: string; bgColor: string } {
-  if (score <= 1) return { label: 'Weak', color: 'text-destructive', bgColor: 'bg-destructive' };
-  if (score <= 2) return { label: 'Fair', color: 'text-warning', bgColor: 'bg-warning' };
-  if (score <= 3) return { label: 'Good', color: 'text-warning', bgColor: 'bg-warning' };
-  if (score <= 4) return { label: 'Strong', color: 'text-success', bgColor: 'bg-success' };
-  return { label: 'Very Strong', color: 'text-success', bgColor: 'bg-success' };
+// Each label is a literal so the catalog check can see it.
+function requirementLabel(id: RequirementId, ui: Ui): string {
+  switch (id) {
+    case 'length': return ui('At least 8 characters');
+    case 'uppercase': return ui('Contains uppercase letter');
+    case 'lowercase': return ui('Contains lowercase letter');
+    case 'number': return ui('Contains number');
+    case 'special': return ui('Contains special character');
+  }
+}
+
+function getStrengthLevel(score: number, ui: Ui): { label: string; color: string; bgColor: string } {
+  if (score <= 1) return { label: ui('Weak'), color: 'text-destructive', bgColor: 'bg-destructive' };
+  if (score <= 2) return { label: ui('Fair'), color: 'text-warning', bgColor: 'bg-warning' };
+  if (score <= 3) return { label: ui('Good'), color: 'text-warning', bgColor: 'bg-warning' };
+  if (score <= 4) return { label: ui('Strong'), color: 'text-success', bgColor: 'bg-success' };
+  return { label: ui('Very Strong'), color: 'text-success', bgColor: 'bg-success' };
 }
 
 export function PasswordStrengthIndicator({ password }: PasswordStrengthIndicatorProps) {
+  const ui = useUiTranslation();
   const { score, metRequirements } = useMemo(() => {
     const met = requirements.map((req) => req.test(password));
     const count = met.filter(Boolean).length;
@@ -44,7 +61,7 @@ export function PasswordStrengthIndicator({ password }: PasswordStrengthIndicato
     };
   }, [password]);
 
-  const strength = getStrengthLevel(score);
+  const strength = getStrengthLevel(score, ui);
   const percentage = Math.min((score / 6) * 100, 100);
 
   if (!password) return null;
@@ -54,7 +71,7 @@ export function PasswordStrengthIndicator({ password }: PasswordStrengthIndicato
       {/* Progress Bar */}
       <div className="space-y-1.5">
         <div className="flex justify-between items-center">
-          <span className="text-xs text-muted-foreground">Password strength</span>
+          <span className="text-xs text-muted-foreground">{ui('Password strength')}</span>
           <span className={cn("text-xs font-medium", strength.color)}>
             {strength.label}
           </span>
@@ -76,7 +93,7 @@ export function PasswordStrengthIndicator({ password }: PasswordStrengthIndicato
           const isMet = metRequirements[index];
           return (
             <div
-              key={req.label}
+              key={req.id}
               className={cn(
                 "flex items-center gap-2 text-xs transition-colors",
                 isMet ? "text-success dark:text-success" : "text-muted-foreground"
@@ -87,7 +104,7 @@ export function PasswordStrengthIndicator({ password }: PasswordStrengthIndicato
               ) : (
                 <X className="w-3 h-3" />
               )}
-              <span>{req.label}</span>
+              <span>{requirementLabel(req.id, ui)}</span>
             </div>
           );
         })}

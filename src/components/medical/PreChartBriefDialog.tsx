@@ -6,6 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { supabase } from "@/integrations/supabase/client";
 import { AlertTriangle, ExternalLink, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
 import {
   canOpenSource, describeAge, groupChanges, isCurrentRequest, parseVisitBrief, requestToken,
   type BriefSource, type VisitBrief,
@@ -48,21 +49,57 @@ interface PreChartBriefDialogProps {
 
 type Status = "idle" | "loading" | "ready" | "failed";
 
-/** The sentence the route requires for an empty change list. Shown once. */
+type Ui = ReturnType<typeof useUiTranslation>;
+
+/**
+ * The sentence the route requires for an empty change list. Shown once.
+ * Compared in English against the brief text, which the model writes; shown
+ * through ui().
+ */
 const NO_CHANGES = "No changes found in the available records.";
 
-const SOURCE_TYPE_LABELS: Record<string, string> = {
-  "clinical-note": "Clinical note",
-  "problem-list": "Problem list",
-  prescription: "Prescription",
-  "lab-result": "Result",
-  task: "Task",
-  "imported-document": "Imported document",
-};
+/** A source's record type, named. An unknown type is shown as it came. */
+function sourceTypeLabel(type: string, ui: Ui): string {
+  switch (type) {
+    case "clinical-note": return ui("Clinical note");
+    case "problem-list": return ui("Problem list");
+    case "prescription": return ui("Prescription");
+    case "lab-result": return ui("Result");
+    case "task": return ui("Task");
+    case "imported-document": return ui("Imported document");
+    default: return type;
+  }
+}
+
+/** The coverage categories the route reports. An unknown one is shown as it came. */
+function coverageCategory(category: string, ui: Ui): string {
+  switch (category) {
+    case "Problem list": return ui("Problem list");
+    case "Prescriptions": return ui("Prescriptions");
+    case "Results": return ui("Results");
+    case "Tasks": return ui("Tasks");
+    case "Imported documents and reports": return ui("Imported documents and reports");
+    case "Previous encounter note": return ui("Previous encounter note");
+    case "Records": return ui("Records");
+    default: return category;
+  }
+}
+
+/** The reasons the route gives for a category it could not read. Anything else is shown as it came. */
+function coverageReason(reason: string, ui: Ui): string {
+  switch (reason) {
+    case "Imported files are not read by this brief. Open the document itself.":
+      return ui("Imported files are not read by this brief. Open the document itself.");
+    case "No prior completed encounter is recorded.":
+      return ui("No prior completed encounter is recorded.");
+    default: return reason;
+  }
+}
 
 export function PreChartBriefDialog({
   open, onOpenChange, appointmentId, patientName, onOpenNote,
 }: PreChartBriefDialogProps) {
+  const ui = useUiTranslation();
   const [brief, setBrief] = useState<VisitBrief | null>(null);
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -106,12 +143,13 @@ export function PreChartBriefDialog({
         if (data?.error) throw new Error(String(data.error));
 
         const parsed = parseVisitBrief(data);
-        if (!parsed) throw new Error("The brief came back in a form this screen cannot read.");
+        if (!parsed) throw new Error(ui("The brief came back in a form this screen cannot read."));
         setBrief(parsed);
         setStatus("ready");
       } catch (e) {
         if (!isCurrentRequest(token, latest.current)) return;
-        setError(e instanceof Error ? e.message : "Could not generate the brief.");
+        // An error's own message is printed as it came, never looked up.
+        setError(e instanceof Error ? e.message : ui("Could not generate the brief."));
         // The previous brief, if any, stays on screen — labelled with its age
         // and as outdated below. It is not cleared, because a clinician about
         // to walk in is better served by an old brief they know is old than by
@@ -119,7 +157,7 @@ export function PreChartBriefDialog({
         setStatus("failed");
       }
     },
-    [appointmentId],
+    [appointmentId, ui],
   );
 
   // Generate on open, once per appointment. Guarded on status rather than on
@@ -155,7 +193,7 @@ export function PreChartBriefDialog({
     };
   }, [open, brief?.prior, brief?.window.to]);
 
-  const grouped = brief ? groupChanges(brief.changes) : [];
+  const grouped = brief ? groupChanges(brief.changes, ui) : [];
   const showingOld = status === "failed" && brief !== null;
   const outdated = Boolean(brief?.stale) || showingOld;
 
@@ -165,11 +203,12 @@ export function PreChartBriefDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="h-5 w-5 text-primary" />
-            What changed since the last visit{patientName ? ` — ${patientName}` : ""}
+            {patientName
+              ? ui("What changed since the last visit — {name}", { name: patientName })
+              : ui("What changed since the last visit")}
           </DialogTitle>
           <DialogDescription>
-            Worked out from the records this system holds. Every line points at the record it came from.
-            Nothing here changes the chart.
+            {ui("Worked out from the records this system holds. Every line points at the record it came from. Nothing here changes the chart.")}
           </DialogDescription>
         </DialogHeader>
 
@@ -179,9 +218,17 @@ export function PreChartBriefDialog({
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <span>
                 {brief.window.from
-                  ? `Comparing against the visit of ${brief.window.from.slice(0, 10)}`
-                  : "First visit — no prior completed encounter is recorded"}
-                {brief.window.to ? ` · up to ${brief.window.to.slice(0, 10)}` : ""}
+                  ? brief.window.to
+                    ? ui("Comparing against the visit of {from} · up to {to}", {
+                        from: brief.window.from.slice(0, 10),
+                        to: brief.window.to.slice(0, 10),
+                      })
+                    : ui("Comparing against the visit of {date}", { date: brief.window.from.slice(0, 10) })
+                  : brief.window.to
+                    ? ui("First visit — no prior completed encounter is recorded · up to {to}", {
+                        to: brief.window.to.slice(0, 10),
+                      })
+                    : ui("First visit — no prior completed encounter is recorded")}
               </span>
               {priorOptions.length > 1 && (
                 <Select
@@ -191,13 +238,13 @@ export function PreChartBriefDialog({
                     void generate(true, id);
                   }}
                 >
-                  <SelectTrigger className="h-7 w-auto text-xs" aria-label="Compare against a different visit">
-                    <SelectValue placeholder="Compare against…" />
+                  <SelectTrigger className="h-7 w-auto text-xs" aria-label={ui("Compare against a different visit")}>
+                    <SelectValue placeholder={ui("Compare against…")} />
                   </SelectTrigger>
                   <SelectContent>
                     {priorOptions.map((option) => (
                       <SelectItem key={option.id} value={option.id}>
-                        Visit of {option.scheduledAt.slice(0, 10)}
+                        {ui("Visit of {date}", { date: option.scheduledAt.slice(0, 10) })}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -212,10 +259,11 @@ export function PreChartBriefDialog({
               <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-warning" />
               <div className="space-y-1">
                 <p className="font-medium">
-                  {showingOld ? "This is the previous brief" : "This brief is out of date"} — written{" "}
-                  {describeAge(brief.generatedAt)}.
+                  {showingOld
+                    ? ui("This is the previous brief — written {age}.", { age: describeAge(brief.generatedAt, new Date(), ui) })
+                    : ui("This brief is out of date — written {age}.", { age: describeAge(brief.generatedAt, new Date(), ui) })}
                 </p>
-                <p>{showingOld ? "The refresh failed, so the older brief is shown. It may not reflect the chart." : brief.staleReason}</p>
+                <p>{showingOld ? ui("The refresh failed, so the older brief is shown. It may not reflect the chart.") : brief.staleReason}</p>
               </div>
             </div>
           )}
@@ -229,7 +277,7 @@ export function PreChartBriefDialog({
           {status === "loading" && (
             <div className="flex items-center gap-2 text-sm text-muted-foreground py-6">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Reading the records…
+              {ui("Reading the records…")}
             </div>
           )}
 
@@ -242,14 +290,14 @@ export function PreChartBriefDialog({
               {brief.prior?.note && (
                 <details className="text-sm">
                   <summary className="cursor-pointer font-medium">
-                    Previous visit’s assessment and plan ({brief.prior.scheduledAt.slice(0, 10)})
+                    {ui("Previous visit’s assessment and plan ({date})", { date: brief.prior.scheduledAt.slice(0, 10) })}
                   </summary>
                   <div className="mt-2 space-y-1 rounded-md border p-3">
-                    <p><span className="text-muted-foreground">Assessment:</span> {brief.prior.note.assessment ?? "not documented"}</p>
-                    <p><span className="text-muted-foreground">Plan:</span> {brief.prior.note.plan ?? "not documented"}</p>
+                    <p><span className="text-muted-foreground">{ui("Assessment:")}</span> {brief.prior.note.assessment ?? ui("not documented")}</p>
+                    <p><span className="text-muted-foreground">{ui("Plan:")}</span> {brief.prior.note.plan ?? ui("not documented")}</p>
                     {onOpenNote && (
                       <Button variant="link" size="sm" className="h-auto p-0 gap-1" onClick={() => onOpenNote(brief.prior!.note!.id)}>
-                        <ExternalLink className="w-3 h-3" /> Open the note
+                        <ExternalLink className="w-3 h-3" /> {ui("Open the note")}
                       </Button>
                     )}
                   </div>
@@ -262,7 +310,7 @@ export function PreChartBriefDialog({
                 // Skipped when the brief text above already is that sentence,
                 // which is what the model is told to write for an empty list.
                 brief.brief.trim() !== NO_CHANGES && (
-                  <p className="text-sm text-muted-foreground">{NO_CHANGES}</p>
+                  <p className="text-sm text-muted-foreground">{ui("No changes found in the available records.")}</p>
                 )
               ) : (
                 grouped.map((group) => (
@@ -278,7 +326,7 @@ export function PreChartBriefDialog({
                       >
                         <summary className="cursor-pointer">
                           {change.summary}
-                          {change.conflict && <Badge variant="outline" className="ml-2">Needs your decision</Badge>}
+                          {change.conflict && <Badge variant="outline" className="ml-2">{ui("Needs your decision")}</Badge>}
                         </summary>
                         <ul className="mt-2 space-y-2">
                           {change.sources.map((source) => (
@@ -292,12 +340,17 @@ export function PreChartBriefDialog({
               )}
 
               <details className="text-xs text-muted-foreground">
-                <summary className="cursor-pointer">What was looked at</summary>
+                <summary className="cursor-pointer">{ui("What was looked at")}</summary>
                 <ul className="mt-1 space-y-0.5">
                   {brief.coverage.map((c) => (
                     <li key={c.category}>
-                      {c.category}:{" "}
-                      {c.available ? (c.truncated ? "read, but cut short by a limit — older entries were not compared" : "read") : `not available — ${c.reason ?? "not held by this system"}`}
+                      {c.available
+                        ? c.truncated
+                          ? ui("{category}: read, but cut short by a limit — older entries were not compared", { category: coverageCategory(c.category, ui) })
+                          : ui("{category}: read", { category: coverageCategory(c.category, ui) })
+                        : c.reason
+                          ? ui("{category}: not available — {reason}", { category: coverageCategory(c.category, ui), reason: coverageReason(c.reason, ui) })
+                          : ui("{category}: not available — not held by this system", { category: coverageCategory(c.category, ui) })}
                     </li>
                   ))}
                 </ul>
@@ -306,19 +359,21 @@ export function PreChartBriefDialog({
           )}
 
           {status === "ready" && brief && !brief.changes.length && brief.coverage.length === 0 && (
-            <p className="text-sm text-muted-foreground">No brief yet.</p>
+            <p className="text-sm text-muted-foreground">{ui("No brief yet.")}</p>
           )}
         </div>
 
         <div className="flex items-center justify-between pt-2">
           <span className="text-xs text-muted-foreground">
             {brief?.generatedAt
-              ? `${brief.cached ? "Cached" : "Generated"} ${describeAge(brief.generatedAt)}`
+              ? brief.cached
+                ? ui("Cached {age}", { age: describeAge(brief.generatedAt, new Date(), ui) })
+                : ui("Generated {age}", { age: describeAge(brief.generatedAt, new Date(), ui) })
               : ""}
           </span>
           <Button variant="outline" size="sm" onClick={() => void generate(true, priorId)} disabled={status === "loading"}>
             <RefreshCw className="h-4 w-4 mr-2" />
-            {outdated ? "Regenerate now" : "Regenerate"}
+            {outdated ? ui("Regenerate now") : ui("Regenerate")}
           </Button>
         </div>
       </DialogContent>
@@ -327,25 +382,26 @@ export function PreChartBriefDialog({
 }
 
 function SourceLine({ source, onOpenNote }: { source: BriefSource; onOpenNote?: (noteId: string) => void }) {
-  const label = SOURCE_TYPE_LABELS[source.type] ?? source.type;
+  const ui = useUiTranslation();
+  // Separate facts about one record, each its own phrase, joined by a dot.
+  const parts = [sourceTypeLabel(source.type, ui)];
+  if (source.version !== null) parts.push(ui("version {version}", { version: source.version }));
+  // The two dates are named, because they differ and the difference
+  // matters: a result uploaded today can be a test from weeks ago.
+  parts.push(
+    source.clinicalDate
+      ? ui("clinical date {date}", { date: source.clinicalDate.slice(0, 10) })
+      : ui("clinical date not recorded"),
+  );
+  parts.push(ui("recorded {date}", { date: source.recordedAt.slice(0, 10) }));
+  parts.push(ui("ref {id}", { id: source.id.slice(0, 8) }));
   return (
     <li className="rounded bg-muted p-2 text-xs">
       {source.excerpt && <p>“{source.excerpt}”</p>}
-      <p className="text-muted-foreground">
-        {label}
-        {source.version !== null && ` · version ${source.version}`}
-        {" · "}
-        {/* The two dates are named, because they differ and the difference
-            matters: a result uploaded today can be a test from weeks ago. */}
-        {source.clinicalDate
-          ? `clinical date ${source.clinicalDate.slice(0, 10)}`
-          : "clinical date not recorded"}
-        {` · recorded ${source.recordedAt.slice(0, 10)}`}
-        {` · ref ${source.id.slice(0, 8)}`}
-      </p>
+      <p className="text-muted-foreground">{parts.join(" · ")}</p>
       {canOpenSource(source) && onOpenNote && (
         <Button variant="link" size="sm" className="h-auto p-0 gap-1" onClick={() => onOpenNote(source.id)}>
-          <ExternalLink className="w-3 h-3" /> Open record
+          <ExternalLink className="w-3 h-3" /> {ui("Open record")}
         </Button>
       )}
     </li>

@@ -10,6 +10,7 @@ import { AlertTriangle, User, Calendar, Phone, Mail, Merge, ArrowRight } from "l
 import { Patient } from "@/types/medical";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { toast } from "sonner";
 import { format } from "date-fns";
 
@@ -19,13 +20,17 @@ interface PatientMergeDialogProps {
   onMergeComplete: () => void;
 }
 
+/** Why a group was flagged; worded at render, in the current language. */
+type MatchReason = 'name' | 'dobLastName' | 'phone' | 'email';
+
 interface DuplicateGroup {
   patients: Patient[];
-  matchReason: string;
+  matchReason: MatchReason;
 }
 
 export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: PatientMergeDialogProps) {
   const { user } = useAuth();
+  const ui = useUiTranslation();
   const [duplicates, setDuplicates] = useState<DuplicateGroup[]>([]);
   const [selectedGroup, setSelectedGroup] = useState<number | null>(null);
   const [primaryPatientId, setPrimaryPatientId] = useState<string>('');
@@ -79,7 +84,7 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
       if (processed.has(patientList[i].id)) continue;
 
       const matches: Patient[] = [patientList[i]];
-      let matchReason = '';
+      let matchReason: MatchReason | null = null;
 
       for (let j = i + 1; j < patientList.length; j++) {
         if (processed.has(patientList[j].id)) continue;
@@ -91,7 +96,7 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
         if (p1.firstName.toLowerCase() === p2.firstName.toLowerCase() &&
             p1.lastName.toLowerCase() === p2.lastName.toLowerCase()) {
           matches.push(p2);
-          matchReason = 'Same name';
+          matchReason = 'name';
           processed.add(p2.id);
           continue;
         }
@@ -101,7 +106,7 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
             p1.dateOfBirth.getTime() === p2.dateOfBirth.getTime() &&
             p1.lastName.toLowerCase() === p2.lastName.toLowerCase()) {
           matches.push(p2);
-          matchReason = 'Same DOB + last name';
+          matchReason = 'dobLastName';
           processed.add(p2.id);
           continue;
         }
@@ -109,7 +114,7 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
         // Check for same phone
         if (p1.phone && p2.phone && p1.phone === p2.phone) {
           matches.push(p2);
-          matchReason = 'Same phone number';
+          matchReason = 'phone';
           processed.add(p2.id);
           continue;
         }
@@ -117,13 +122,13 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
         // Check for same email
         if (p1.email && p2.email && p1.email.toLowerCase() === p2.email.toLowerCase()) {
           matches.push(p2);
-          matchReason = 'Same email';
+          matchReason = 'email';
           processed.add(p2.id);
           continue;
         }
       }
 
-      if (matches.length > 1) {
+      if (matches.length > 1 && matchReason) {
         groups.push({ patients: matches, matchReason });
         processed.add(patientList[i].id);
       }
@@ -148,13 +153,13 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
           p_idempotency_key: `merge:${primaryPatientId}:${secondaryId}`,
         });
         if (error) {
-          toast.error('Merge stopped', { description: error.message });
+          toast.error(ui('Merge stopped'), { description: error.message });
           setMerging(false);
           return;
         }
       }
 
-      toast.success(`Merged ${group.patients.length} patient records`);
+      toast.success(ui('Merged {count} patient records', { count: group.patients.length }));
       onMergeComplete();
       
       // Refresh duplicates list
@@ -162,11 +167,20 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
       setSelectedGroup(null);
       setPrimaryPatientId('');
     } catch (error) {
-      toast.error('Failed to merge patients');
+      toast.error(ui('Failed to merge patients'));
       console.error(error);
     }
 
     setMerging(false);
+  };
+
+  const matchReasonLabel = (reason: MatchReason) => {
+    switch (reason) {
+      case 'name': return ui('Same name');
+      case 'dobLastName': return ui('Same DOB + last name');
+      case 'phone': return ui('Same phone number');
+      case 'email': return ui('Same email');
+    }
   };
 
   return (
@@ -175,19 +189,19 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Merge className="w-5 h-5 text-primary" />
-            Merge Duplicate Patients
+            {ui('Merge Duplicate Patients')}
           </DialogTitle>
         </DialogHeader>
 
         {loading ? (
           <div className="py-8 text-center text-muted-foreground">
-            Scanning for duplicates...
+            {ui('Scanning for duplicates...')}
           </div>
         ) : duplicates.length === 0 ? (
           <div className="py-8 text-center">
             <User className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
-            <p className="text-lg font-medium">No Duplicates Found</p>
-            <p className="text-muted-foreground">All patient records appear to be unique</p>
+            <p className="text-lg font-medium">{ui('No Duplicates Found')}</p>
+            <p className="text-muted-foreground">{ui('All patient records appear to be unique')}</p>
           </div>
         ) : (
           <ScrollArea className="max-h-[500px]">
@@ -205,16 +219,16 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
                 >
                   <div className="flex items-center gap-2 mb-3">
                     <AlertTriangle className="w-4 h-4 text-warning" />
-                    <Badge variant="outline">{group.matchReason}</Badge>
+                    <Badge variant="outline">{matchReasonLabel(group.matchReason)}</Badge>
                     <span className="text-sm text-muted-foreground">
-                      {group.patients.length} potential duplicates
+                      {ui('{count} potential duplicates', { count: group.patients.length })}
                     </span>
                   </div>
 
                   {selectedGroup === groupIndex ? (
                     <RadioGroup value={primaryPatientId} onValueChange={setPrimaryPatientId}>
                       <p className="text-sm text-muted-foreground mb-2">
-                        Select the primary record to keep (others will be merged into it):
+                        {ui('Select the primary record to keep (others will be merged into it):')}
                       </p>
                       {group.patients.map(patient => (
                         <div 
@@ -253,7 +267,7 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
                                 </div>
                               </div>
                               {primaryPatientId === patient.id && (
-                                <Badge className="bg-primary">Primary</Badge>
+                                <Badge className="bg-primary">{ui('Primary')}</Badge>
                               )}
                             </div>
                           </Label>
@@ -283,7 +297,7 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Close
+            {ui('Close')}
           </Button>
           {selectedGroup !== null && (
             <Button 
@@ -291,7 +305,7 @@ export function PatientMergeDialog({ open, onOpenChange, onMergeComplete }: Pati
               onClick={handleMerge}
               disabled={merging || !primaryPatientId}
             >
-              {merging ? 'Merging...' : 'Merge Selected'}
+              {merging ? ui('Merging...') : ui('Merge Selected')}
             </Button>
           )}
         </DialogFooter>

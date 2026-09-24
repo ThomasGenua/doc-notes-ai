@@ -57,12 +57,18 @@ for every visible string through `ui()`, and every string asked for anywhere in
   pilot does not ship is judged by the view it points at and skipped. Promoting
   a screen to the pilot holds it to this on the same commit.
 - The same file measures everything a pilot screen can reach by import — the
-  dialogs and widgets opened on demand — and pins the count of untranslated
-  strings there at **320 across 27 components** (FollowUpReviewDialog 34,
-  PatientImportDialog 26, NoteToTaskDialog 21, PatientInsuranceView 47 with
-  its labels, PreChartBriefDialog 15, TwoFactorSetup 15, …). It may only go
-  down. That is the remaining backlog for the pilot, stated as a number rather
-  than left invisible.
+  dialogs and widgets opened on demand — and holds the count of untranslated
+  strings there at **zero**. It was pinned at 320 across 27 components when
+  first measured (FollowUpReviewDialog, PatientImportDialog, NoteToTaskDialog,
+  PatientInsuranceView, PreChartBriefDialog, TwoFactorSetup, …); those are
+  now catalogued, so a new string in any of them without an entry fails.
+- Shared helpers that produce interface copy take the translator as a
+  parameter, defaulting to English (`inEnglish` in `uiMessages.ts`):
+  `dispositionLabel`/`dispositionReason`, `blockingIssue`, `resolveTiming`'s
+  reasons, `describeAge`, `groupChanges`, `sourceProvenance` and
+  `verificationWording`. Their English lives in one place, and the catalog
+  check sees each `ui('…')` literal where it is written, rather than a
+  component matching the helper's English after the fact.
 - Map-fed copy the syntax check cannot see through — the day close-out's
   stage labels, actions and hints, its source names, the follow-up panel's
   closure vocabulary, the commitments queue's priorities — is checked against
@@ -108,9 +114,10 @@ with qualified reviewers before relying on a localized real-patient workflow.
 
 1. ~~Dashboard, schedule, patient screens, note detail, finish-day, vitals,
    profile and settings~~ — done above, gated by test. Still open:
-   authentication/recovery subcomponents and server errors, the dialogs and
-   widgets reached from the pilot screens that are not themselves views
-   (booking, check-in, handoff, the review dialogs), and the legal text.
+   authentication/recovery subcomponents and server errors, and the legal
+   text. The dialogs and widgets reached from the pilot screens are done and
+   held at zero untranslated strings by `pilotScreenText.test.ts`; dates in
+   them still use English month names (item 4).
 2. Replace the legacy landing dictionary and English/French inline branches with
    fully covered seven-language catalogs. Have legal owners supply reviewed
    translations of Terms/Privacy; do not silently translate legal obligations.

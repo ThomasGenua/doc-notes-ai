@@ -1,6 +1,7 @@
 import { supabase } from '@/integrations/supabase/client';
 import type { Json } from '@/integrations/supabase/types';
 import { httpHref } from '@/lib/htmlEscape';
+import { inEnglish, type Translate } from '@/lib/uiMessages';
 
 /**
  * Client-side view of citation verification.
@@ -30,7 +31,7 @@ export interface Citation {
 }
 
 /**
- * How each status is presented.
+ * How each status is worded.
  *
  * The wording is deliberate. 'not_found' is "not found", never "fabricated":
  * guideline documents, book chapters, and papers newer than the registry index
@@ -38,32 +39,44 @@ export interface Citation {
  * ignored when it matters. 'mismatch' is the strong signal — a real identifier
  * pointing at a different paper is the shape a hallucinated citation takes.
  */
+export function verificationWording(
+  status: VerificationStatus,
+  ui: Translate = inEnglish,
+): { label: string; description: string } {
+  switch (status) {
+    case 'verified':
+      return { label: ui('Verified'), description: ui('Resolved to a matching record in PubMed or Crossref.') };
+    case 'mismatch':
+      return {
+        label: ui('Does not match'),
+        description: ui(
+          'The identifier resolves, but to a different paper than the one cited. Treat this reference as unreliable.',
+        ),
+      };
+    case 'not_found':
+      return {
+        label: ui('Not found'),
+        description: ui(
+          'No matching record was found. Guidelines, book chapters and very recent papers may legitimately not resolve — check it yourself before relying on it.',
+        ),
+      };
+    case 'unchecked':
+      return {
+        label: ui('Not checked'),
+        description: ui('The lookup could not be completed. This says nothing about whether the source is real.'),
+      };
+  }
+}
+
+/** How each status is presented, in English. */
 export const VERIFICATION_PRESENTATION: Record<
   VerificationStatus,
   { label: string; description: string; tone: 'positive' | 'warning' | 'danger' | 'neutral' }
 > = {
-  verified: {
-    label: 'Verified',
-    description: 'Resolved to a matching record in PubMed or Crossref.',
-    tone: 'positive',
-  },
-  mismatch: {
-    label: 'Does not match',
-    description:
-      'The identifier resolves, but to a different paper than the one cited. Treat this reference as unreliable.',
-    tone: 'danger',
-  },
-  not_found: {
-    label: 'Not found',
-    description:
-      'No matching record was found. Guidelines, book chapters and very recent papers may legitimately not resolve — check it yourself before relying on it.',
-    tone: 'warning',
-  },
-  unchecked: {
-    label: 'Not checked',
-    description: 'The lookup could not be completed. This says nothing about whether the source is real.',
-    tone: 'neutral',
-  },
+  verified: { ...verificationWording('verified'), tone: 'positive' },
+  mismatch: { ...verificationWording('mismatch'), tone: 'danger' },
+  not_found: { ...verificationWording('not_found'), tone: 'warning' },
+  unchecked: { ...verificationWording('unchecked'), tone: 'neutral' },
 };
 
 /**

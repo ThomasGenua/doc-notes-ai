@@ -1,5 +1,6 @@
 import type { NoteSupplement } from '@/lib/noteSupplement';
 import type { ReviewSource } from '@/lib/sourceLocator';
+import { inEnglish, type Translate } from '@/lib/uiMessages';
 
 /**
  * The set of sources a note can be checked against, and the identity of that
@@ -134,14 +135,18 @@ function accepted(supplements: readonly NoteSupplement[]): NoteSupplement[] {
 }
 
 /** How a source is introduced in the panel, under its label. */
-export function sourceProvenance(source: ReviewSource, formatDate: (d: Date) => string): string {
+export function sourceProvenance(
+  source: ReviewSource,
+  formatDate: (d: Date) => string,
+  ui: Translate = inEnglish,
+): string {
   const parts: string[] = [];
   if (source.recordedAt) parts.push(formatDate(source.recordedAt));
   if (source.author) parts.push(source.author);
-  if (source.version) parts.push(`version ${source.version}`);
+  if (source.version) parts.push(ui('version {version}', { version: source.version }));
   // Said plainly rather than left blank. A source with no recorded date is a
   // different thing from one whose date nobody looked up.
-  return parts.length > 0 ? parts.join(' · ') : 'No recorded date or author';
+  return parts.length > 0 ? parts.join(' · ') : ui('No recorded date or author');
 }
 
 /**
