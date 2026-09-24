@@ -16,6 +16,8 @@ import type { ReactNode } from 'react';
 
 const signInWithPassword = vi.fn();
 const verifyTwoFactorMock = vi.fn();
+const signUpMock = vi.fn();
+const from = vi.fn();
 const getSession = vi.fn().mockResolvedValue({ data: { session: null } });
 const onAuthStateChange = vi.fn().mockReturnValue({ data: { subscription: { unsubscribe: () => {} } } });
 
@@ -25,8 +27,10 @@ vi.mock('@/integrations/supabase/client', () => ({
       getSession,
       onAuthStateChange,
       signInWithPassword,
+      signUp: signUpMock,
       verifyTwoFactor: verifyTwoFactorMock,
     },
+    from,
   },
 }));
 
@@ -112,5 +116,38 @@ describe('useAuth signIn / verifyTwoFactor', () => {
     await act(async () => { outcome = await result.current.verifyTwoFactor('pending-abc', '000000'); });
 
     expect(outcome!.error?.message).toBe('Invalid or expired code');
+  });
+});
+
+describe('useAuth signUp and sign-out elsewhere', () => {
+  it('leaves the country to the server rather than writing a profile without a session', async () => {
+    // The profile upsert ran before any session existed, so it always failed
+    // and every account fell back to the column default.
+    signUpMock.mockResolvedValue({ data: { user: { id: 'new' } }, error: null });
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => { await result.current.signUp('doc@example.ca', 'Pass-1234', 'Dr. New', 'CA'); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+
+    expect(signUpMock).toHaveBeenCalledWith(
+      expect.objectContaining({ options: expect.objectContaining({ data: { full_name: 'Dr. New', country: 'CA' } }) }),
+    );
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("clears this tab's clinical text when another tab signs out", async () => {
+    let listener: ((event: string, session: unknown) => void) | undefined;
+    onAuthStateChange.mockImplementationOnce((callback: (event: string, session: unknown) => void) => {
+      listener = callback;
+      return { data: { subscription: { unsubscribe: () => {} } } };
+    });
+    renderHook(() => useAuth(), { wrapper });
+
+    act(() => listener!('SIGNED_IN', { access_token: 't', user: { id: 'u1' } }));
+    sessionStorage.setItem('lovable.evidenceSnippet.cds', 'patient question');
+    act(() => listener!('SIGNED_OUT', null));
+
+    expect(sessionStorage.getItem('lovable.evidenceSnippet.cds')).toBeNull();
   });
 });

@@ -17,34 +17,39 @@ interface TwoFactorNudgeProps {
 
 /**
  * Non-blocking reminder for accounts without 2FA enabled. Dismissal is
- * per browser session (sessionStorage), so it reappears next login rather
- * than being silenced forever — nobody is locked out, but the reminder
- * doesn't just vanish once and never come back.
+ * per browser tab (sessionStorage), so it reappears in a new tab rather than
+ * being silenced forever — nobody is locked out, but the reminder doesn't
+ * just vanish once and never come back.
+ *
+ * And per clinician: the stored value is the id of whoever dismissed it. A
+ * plain flag outlived sign-out, so on a shared workstation the next clinician
+ * to sign in to that tab never saw the reminder at all.
  */
 export function TwoFactorNudge({ currentView, onNavigate }: TwoFactorNudgeProps) {
   const ui = useUiTranslation();
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
-  const { isEnabled, isLoading } = useTwoFactorAuth();
-  const [dismissed, setDismissed] = useState(() => {
+  const { isEnabled, isLoading, isStatusUnknown } = useTwoFactorAuth();
+  const [dismissedBy, setDismissedBy] = useState<string | null>(() => {
     try {
-      return sessionStorage.getItem(DISMISS_KEY) === "true";
+      return sessionStorage.getItem(DISMISS_KEY);
     } catch {
-      return false;
+      return null;
     }
   });
 
-  if (!user || isDemoMode || isLoading || isEnabled || dismissed || currentView === "security-settings") {
+  // Unknown is not "off": no nagging on the strength of a failed request.
+  if (!user || isDemoMode || isLoading || isEnabled || isStatusUnknown || dismissedBy === user.id || currentView === "security-settings") {
     return null;
   }
 
   const handleDismiss = () => {
     try {
-      sessionStorage.setItem(DISMISS_KEY, "true");
+      sessionStorage.setItem(DISMISS_KEY, user.id);
     } catch {
       // ignore storage failures (private browsing, etc.)
     }
-    setDismissed(true);
+    setDismissedBy(user.id);
   };
 
   return (

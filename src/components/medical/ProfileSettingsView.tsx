@@ -6,12 +6,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
-import { User, Save, Key, Shield, Mail, Loader2, Globe } from "lucide-react";
+import { User, Save, Mail, Loader2, Globe } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useCountry } from "@/hooks/useCountry";
+import { useDemoMode } from "@/hooks/useDemoMode";
+import { useScribeOnboarding } from "@/hooks/useScribeOnboarding";
 import { toast } from "sonner";
-import { validatePassword } from "@/lib/passwordPolicy";
-import { PasswordStrengthIndicator } from "@/components/auth/PasswordStrengthIndicator";
+import { fetchAccount, type SessionUser } from "@/lib/api/client";
 import { fetchOwnListing, saveOwnListing, type DirectoryListing } from "@/lib/findCare";
 import { PROVINCIAL_REGISTRIES } from "@/lib/provincialRegistries";
 import { useUiTranslation } from '@/hooks/useUiTranslation';
@@ -34,21 +36,26 @@ const SPECIALTIES = [
   "Other",
 ];
 
+/** The countries a profile can hold (profiles.country's CHECK). */
+type ProfileCountry = 'CA' | 'US';
+
 export function ProfileSettingsView() {
   const ui = useUiTranslation();
   const { user } = useAuth();
+  const { isDemoMode } = useDemoMode();
+  const { setCountry } = useCountry();
+  const scribeSetup = useScribeOnboarding();
   const [isLoading, setIsLoading] = useState(false);
   const [isEmailLoading, setIsEmailLoading] = useState(false);
   const [profile, setProfile] = useState({
     fullName: "",
     specialty: "",
     licenseNumber: "",
+    country: "CA" as ProfileCountry,
   });
-  const [passwords, setPasswords] = useState({
-    current: "",
-    new: "",
-    confirm: "",
-  });
+  // Password changes live on the Security screen only. This screen had a
+  // second form, with no current-password field at all.
+  const [account, setAccount] = useState<SessionUser | null>(null);
   const [newEmail, setNewEmail] = useState("");
   const [showEmailChange, setShowEmailChange] = useState(false);
 
@@ -63,40 +70,57 @@ export function ProfileSettingsView() {
     bio: "",
   });
   const [isListingLoading, setIsListingLoading] = useState(false);
+  // Saving is blocked until the stored listing has been read. The form starts
+  // unchecked, so a failed read left a listed clinician looking unlisted — and
+  // saving that form unlisted them.
+  const [listingState, setListingState] = useState<'loading' | 'loaded' | 'failed'>('loading');
+  const [listingAttempt, setListingAttempt] = useState(0);
+  const userId = user?.id;
 
   useEffect(() => {
-    if (!user) return;
-    (async () => {
+    if (!userId || isDemoMode) return;
+    let cancelled = false;
+    setListingState('loading');
+    void (async () => {
       try {
-        const { data: { session } } = await supabase.auth.getSession();
-        if (!session) return;
-        const existing = await fetchOwnListing(session.access_token);
+        // No row yet comes back as an empty, unlisted listing, not an error.
+        const existing = await fetchOwnListing();
+        if (cancelled) return;
         setListing(existing);
+        setListingState('loaded');
       } catch {
-        // No listing yet is the common case for every physician who has not
-        // opted in, and is not worth a toast on a settings page nobody has
-        // touched yet.
+        if (!cancelled) setListingState('failed');
       }
     })();
-  }, [user]);
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, isDemoMode, listingAttempt]);
+
+  useEffect(() => {
+    if (!userId || isDemoMode) return;
+    let cancelled = false;
+    void fetchAccount().then(({ data }) => {
+      if (!cancelled && data) setAccount(data);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, isDemoMode]);
 
   const handleSaveListing = async () => {
+    if (listingState !== 'loaded') return;
     setIsListingLoading(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) {
-        toast.error(ui("Please sign in again to save your directory listing"));
-        return;
-      }
-      const saved = await saveOwnListing(session.access_token, listing);
+      const saved = await saveOwnListing(listing);
       setListing(saved);
       toast.success(
         saved.listed_publicly
-          ? "You're now listed in the public doctor directory"
-          : "Directory listing updated",
+          ? ui("You're now listed in the public doctor directory")
+          : ui("Directory listing updated"),
       );
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not save your directory listing");
+      toast.error(error instanceof Error ? error.message : ui("Could not save your directory listing"));
     } finally {
       setIsListingLoading(false);
     }
@@ -119,6 +143,7 @@ export function ProfileSettingsView() {
         fullName: data.full_name || "",
         specialty: data.specialty || "",
         licenseNumber: data.license_number || "",
+        country: data.country === "US" ? "US" : "CA",
       });
     }
   };
@@ -133,6 +158,7 @@ export function ProfileSettingsView() {
         full_name: profile.fullName,
         specialty: profile.specialty,
         license_number: profile.licenseNumber,
+        country: profile.country,
         updated_at: new Date().toISOString(),
       })
       .eq('user_id', user.id);
@@ -140,32 +166,9 @@ export function ProfileSettingsView() {
     if (error) {
       toast.error(ui("Failed to update profile"));
     } else {
+      // Units and formats follow at once, without waiting for a sign-in.
+      setCountry(profile.country);
       toast.success(ui("Profile updated successfully"));
-    }
-    setIsLoading(false);
-  };
-
-  const handleChangePassword = async () => {
-    if (passwords.new !== passwords.confirm) {
-      toast.error(ui("New passwords do not match"));
-      return;
-    }
-    const passwordError = validatePassword(passwords.new);
-    if (passwordError) {
-      toast.error(passwordError);
-      return;
-    }
-
-    setIsLoading(true);
-    const { error } = await supabase.auth.updateUser({
-      password: passwords.new,
-    });
-
-    if (error) {
-      toast.error(error.message);
-    } else {
-      toast.success(ui("Password updated successfully"));
-      setPasswords({ current: "", new: "", confirm: "" });
     }
     setIsLoading(false);
   };
@@ -211,7 +214,11 @@ export function ProfileSettingsView() {
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-foreground">{ui("Profile Settings")}</h1>
         <div className="flex flex-wrap gap-3 my-3">
-          <Button variant="outline" asChild><a href="/setup">{ui("Revisit scribe setup")}</a></Button>
+          {/* Only while setup is unfinished. A completed setup shows a page
+              that sends the clinician straight back here to make changes. */}
+          {!isDemoMode && scribeSetup.data?.status !== 'completed' && (
+            <Button variant="outline" asChild><a href="/setup">{ui("Revisit scribe setup")}</a></Button>
+          )}
           <Button variant="outline" asChild><a href="/practice">{ui("Practice an encounter")}</a></Button>
         </div>
         <p className="text-muted-foreground">{ui("Manage your account and preferences")}</p>
@@ -305,6 +312,23 @@ export function ProfileSettingsView() {
             </div>
 
             <div className="space-y-2">
+              <Label htmlFor="profile-country">{ui("Country / Region")}</Label>
+              <Select
+                value={profile.country}
+                onValueChange={(value: ProfileCountry) => setProfile(prev => ({ ...prev, country: value }))}
+              >
+                <SelectTrigger id="profile-country">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="CA">{ui("Canada")}</SelectItem>
+                  <SelectItem value="US">{ui("United States")}</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">{ui("This determines units, drug databases, and billing codes")}</p>
+            </div>
+
+            <div className="space-y-2">
               <Label>{ui("License Number")}</Label>
               <Input
                 placeholder={ui("MD-12345")}
@@ -316,44 +340,6 @@ export function ProfileSettingsView() {
             <Button variant="medical" onClick={handleSaveProfile} disabled={isLoading}>
               <Save className="w-4 h-4 mr-2" />
               {ui("Save Profile")}
-            </Button>
-          </CardContent>
-        </Card>
-
-        {/* Change Password */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Key className="w-5 h-5 text-primary" />
-              {ui("Change Password")}
-            </CardTitle>
-            <CardDescription>{ui("Update your account password")}</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <Label>{ui("New Password")}</Label>
-              <Input
-                type="password"
-                placeholder={ui("Enter new password")}
-                value={passwords.new}
-                onChange={(e) => setPasswords(prev => ({ ...prev, new: e.target.value }))}
-              />
-              <PasswordStrengthIndicator password={passwords.new} />
-            </div>
-
-            <div className="space-y-2">
-              <Label>{ui("Confirm New Password")}</Label>
-              <Input
-                type="password"
-                placeholder={ui("Confirm new password")}
-                value={passwords.confirm}
-                onChange={(e) => setPasswords(prev => ({ ...prev, confirm: e.target.value }))}
-              />
-            </div>
-
-            <Button variant="outline" onClick={handleChangePassword} disabled={isLoading || !passwords.new}>
-              <Shield className="w-4 h-4 mr-2" />
-              {ui("Update Password")}
             </Button>
           </CardContent>
         </Card>
@@ -370,8 +356,22 @@ export function ProfileSettingsView() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            {listingState === 'failed' && (
+              <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
+                <span className="flex-1">
+                  {ui("Your directory listing could not be loaded, so it cannot be changed yet. Nothing about your listing has been changed.")}
+                </span>
+                <Button variant="outline" size="sm" onClick={() => setListingAttempt((n) => n + 1)}>
+                  {ui("Retry")}
+                </Button>
+              </div>
+            )}
+            {listingState === 'loading' && !isDemoMode && (
+              <p role="status" className="text-sm text-muted-foreground">{ui("Loading")}</p>
+            )}
             <label className="flex items-center gap-2 text-sm">
               <Checkbox
+                disabled={listingState !== 'loaded'}
                 checked={listing.listed_publicly}
                 onCheckedChange={(checked) =>
                   setListing((prev) => ({ ...prev, listed_publicly: checked === true }))
@@ -437,7 +437,7 @@ export function ProfileSettingsView() {
                 </label>
 
                 <div className="space-y-2">
-                  <Label>{ui("Public Contact (booking link, phone, or website)")}</Label>
+                  <Label>{ui("Public contact link (booking page or website)")}</Label>
                   <Input
                     placeholder="https://..."
                     value={listing.contact_url}
@@ -459,7 +459,7 @@ export function ProfileSettingsView() {
               </>
             )}
 
-            <Button variant="medical" onClick={handleSaveListing} disabled={isListingLoading}>
+            <Button variant="medical" onClick={handleSaveListing} disabled={isListingLoading || listingState !== 'loaded'}>
               <Save className="w-4 h-4 mr-2" />
               {ui(isListingLoading ? "Saving..." : "Save Directory Listing")}
             </Button>
@@ -478,11 +478,11 @@ export function ProfileSettingsView() {
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">{ui("Created")}</span>
-              <span>{user?.created_at ? new Date(user.created_at).toLocaleDateString() : '—'}</span>
+              <span>{account?.created_at ? new Date(account.created_at).toLocaleDateString() : '—'}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">{ui("Last Sign In")}</span>
-              <span>{user?.last_sign_in_at ? new Date(user.last_sign_in_at).toLocaleDateString() : '—'}</span>
+              <span>{account?.last_sign_in_at ? new Date(account.last_sign_in_at).toLocaleDateString() : '—'}</span>
             </div>
           </CardContent>
         </Card>

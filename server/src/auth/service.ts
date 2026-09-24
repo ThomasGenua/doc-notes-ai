@@ -89,6 +89,25 @@ const TOO_MANY_ATTEMPTS = (retryAfterSeconds: number) =>
  */
 const IP_FAILURE_THRESHOLD = config.LOGIN_IP_FAILURE_THRESHOLD;
 
+/**
+ * login_attempts.failure_reason values on rows that record something other
+ * than a failure. The column was only ever written with a reason on failed
+ * rows; these are the exceptions, and each is read below.
+ *
+ *   SECOND_FACTOR_PENDING — the password (or the link, or Google) was right
+ *   and a code is still owed. Not a sign-in: the row the code completes is.
+ *
+ *   PASSWORD_RESET / PASSWORD_CHANGED — the account's password was replaced.
+ *   The per-account lockout counts only failures after the latest of these:
+ *   guesses at a password that no longer exists say nothing about the new
+ *   one, and the lockout message has always told a locked-out clinician to
+ *   reset. The per-address count ignores them, so a reset cannot be used to
+ *   lift the spray ceiling.
+ */
+export const SECOND_FACTOR_PENDING = 'second_factor_pending';
+export const PASSWORD_RESET = 'password_reset';
+export const PASSWORD_CHANGED = 'password_changed';
+
 export interface RequestContext {
   ip?: string | undefined;
   userAgent?: string | undefined;
@@ -199,14 +218,18 @@ export async function login(
     }
 
     await tx.query(`UPDATE public.users SET last_sign_in_at = now() WHERE id = $1`, [user.id]);
-    await recordAttempt(tx, email, user.id, true, null, ctx);
 
     // The password was right. Whether that is enough to finish signing in
     // depends on whether this account turned on a second factor.
     if (await twoFactorEnabled(tx, user.id)) {
+      // Not yet a sign-in: the row the code completes is. Recorded as the
+      // step it is, so the sign-in history does not count one visit twice.
+      await recordAttempt(tx, email, user.id, true, SECOND_FACTOR_PENDING, ctx);
       const pendingToken = await issuePending2FAToken({ userId: user.id, email: user.email });
       return { ok: true, value: { requiresTwoFactor: true, pendingToken } };
     }
+
+    await recordAttempt(tx, email, user.id, true, null, ctx);
 
     const actor: Actor = { userId: user.id, email: user.email };
     return {
@@ -494,7 +517,7 @@ async function twoFactorEnabled(tx: Pick<PoolClient, 'query'>, userId: string): 
 export async function createSessionFor(
   userId: string,
   ctx: RequestContext,
-): Promise<LoginOutcome> {
+): Promise<LoginOutcome & { passwordCleared: boolean }> {
   return withoutActor(async (tx) => {
     const { rows } = await tx.query<UserRow>(
       `SELECT id, email, encrypted_password, email_confirmed_at, is_active, user_metadata
@@ -537,6 +560,10 @@ export async function createSessionFor(
       [user.id],
     );
 
+    // Said back to the caller, so the person who just signed in can be told
+    // why the password they may remember no longer works.
+    const passwordCleared = !user.email_confirmed_at && Boolean(user.encrypted_password);
+
     if (!user.email_confirmed_at) {
       // Sessions belonging to whoever set that password go with it. An
       // unconfirmed account should not have any — login() refuses it and this
@@ -553,13 +580,18 @@ export async function createSessionFor(
       );
     }
 
+    // Google and magic-link sign-ins belong in the account's sign-in history
+    // as much as password ones do; before this they left no row at all.
     if (await twoFactorEnabled(tx, user.id)) {
+      await recordAttempt(tx, user.email, user.id, true, SECOND_FACTOR_PENDING, ctx);
       const pendingToken = await issuePending2FAToken({ userId: user.id, email: user.email });
-      return { requiresTwoFactor: true, pendingToken };
+      return { requiresTwoFactor: true, pendingToken, passwordCleared };
     }
 
+    await recordAttempt(tx, user.email, user.id, true, null, ctx);
     const actor: Actor = { userId: user.id, email: user.email };
     return {
+      passwordCleared,
       requiresTwoFactor: false,
       session: {
         accessToken: await issueAccessToken(actor),
@@ -583,6 +615,89 @@ export async function logout(presentedToken: string): Promise<void> {
   });
 }
 
+export interface SignInAttempt {
+  id: string;
+  createdAt: string;
+  succeeded: boolean;
+  /** failure_reason as stored; null on a completed sign-in. */
+  reason: string | null;
+  ipAddress: string | null;
+  userAgent: string | null;
+}
+
+export const SIGN_IN_HISTORY_LIMIT = 20;
+export const SIGN_IN_COUNT_WINDOW_DAYS = 30;
+
+/**
+ * The account's own recent sign-in attempts, newest first, for the security
+ * screen.
+ *
+ * That screen read a login_history table the server never writes — the
+ * browser inserted into it after the fact, and its sign-out row was written
+ * after the session that authorised it had gone, so it never landed. Every
+ * attempt the server actually judges is in login_attempts; this is that.
+ *
+ * Matched by the account's address rather than only by user_id, so failures
+ * against the address that never reached an account check — a lockout refusal
+ * is recorded before the account is looked up — are shown too. Rows from
+ * before this account existed are not: an address that belonged to a deleted
+ * account keeps that account's history (user_id is nulled, the address is
+ * not), and a new registrant of the address has no business reading it.
+ */
+export async function signInHistory(userId: string): Promise<{
+  attempts: SignInAttempt[];
+  successfulSignIns: number;
+  windowDays: number;
+}> {
+  return withoutActor(async (tx) => {
+    const { rows } = await tx.query<{
+      id: string;
+      created_at: Date;
+      succeeded: boolean;
+      failure_reason: string | null;
+      ip: string | null;
+      user_agent: string | null;
+    }>(
+      `SELECT a.id, a.created_at, a.succeeded, a.failure_reason, host(a.ip_address) AS ip, a.user_agent
+         FROM public.users u
+         JOIN public.login_attempts a
+           ON a.email = u.email
+          AND (a.user_id IS NULL OR a.user_id = u.id)
+          AND a.created_at >= u.created_at
+        WHERE u.id = $1
+        ORDER BY a.created_at DESC
+        LIMIT $2`,
+      [userId, SIGN_IN_HISTORY_LIMIT],
+    );
+
+    // Completed sign-ins only: not the password half of a two-factor one,
+    // not a password change, not a refusal.
+    const { rows: counted } = await tx.query<{ n: string }>(
+      `SELECT count(*)::text AS n
+         FROM public.users u
+         JOIN public.login_attempts a ON a.email = u.email AND a.user_id = u.id
+        WHERE u.id = $1
+          AND a.succeeded = true
+          AND a.failure_reason IS NULL
+          AND a.created_at > now() - make_interval(days => $2::int)`,
+      [userId, String(SIGN_IN_COUNT_WINDOW_DAYS)],
+    );
+
+    return {
+      attempts: rows.map((row) => ({
+        id: row.id,
+        createdAt: row.created_at.toISOString(),
+        succeeded: row.succeeded,
+        reason: row.failure_reason,
+        ipAddress: row.ip,
+        userAgent: row.user_agent,
+      })),
+      successfulSignIns: Number(counted[0]?.n ?? 0),
+      windowDays: SIGN_IN_COUNT_WINDOW_DAYS,
+    };
+  });
+}
+
 /** Ends every session for a user — password change, admin lockout, breach response. */
 export async function revokeAllSessions(userId: string, reason: string): Promise<void> {
   await withoutActor(async (tx) => {
@@ -597,7 +712,7 @@ export async function revokeAllSessions(userId: string, reason: string): Promise
 
 type Executor = { query: (text: string, values?: unknown[]) => Promise<unknown> };
 
-async function mintRefreshToken(
+export async function mintRefreshToken(
   tx: Executor,
   userId: string,
   familyId: string,
@@ -630,11 +745,20 @@ async function countRecentFailures(
       WHERE email = $1
         AND succeeded = false
         AND failure_reason IN ('bad_password', 'no_such_user')
-        AND created_at > now() - make_interval(mins => $2::int)`,
+        AND created_at > now() - make_interval(mins => $2::int)
+        AND created_at > ${SINCE_PASSWORD_REPLACED('$1')}`,
     [email, String(LOCKOUT_WINDOW_MINUTES)],
   );
   return Number(rows[0]?.n ?? 0);
 }
+
+/** When the password for the email in `param` was last replaced, or -infinity. */
+const SINCE_PASSWORD_REPLACED = (param: string) =>
+  `COALESCE((SELECT max(m.created_at) FROM public.login_attempts m
+              WHERE m.email = ${param}::citext
+                AND m.succeeded = true
+                AND m.failure_reason IN ('${PASSWORD_RESET}', '${PASSWORD_CHANGED}')),
+            '-infinity'::timestamptz)`;
 
 /**
  * Failures from one source address, whatever account they targeted.
@@ -680,6 +804,7 @@ async function retryAfterFor(
         AND failure_reason IN ('bad_password', 'no_such_user')
         AND created_at > now() - make_interval(mins => $1::int)
         AND ($2::text IS NULL OR email = $2::text)
+        AND ($2::text IS NULL OR created_at > ${SINCE_PASSWORD_REPLACED('$2')})
         AND ($3::text IS NULL OR ip_address = $3::inet)`,
     [String(LOCKOUT_WINDOW_MINUTES), email, ip],
   );
@@ -728,7 +853,7 @@ async function retryAfterForTwoFactor(
   return Math.max(1, Math.ceil((freesUpAt - Date.now()) / 1000));
 }
 
-async function recordAttempt(
+export async function recordAttempt(
   tx: Executor,
   email: string,
   userId: string | null,

@@ -36,7 +36,7 @@ import {
   AudioLines
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { useLoginHistory } from "@/hooks/useLoginHistory";
+import { useLoginHistory, type SignInAttempt } from "@/hooks/useLoginHistory";
 import { useTwoFactorAuth } from "@/hooks/useTwoFactorAuth";
 import {
   useSecurityPreferences,
@@ -45,42 +45,91 @@ import {
 } from "@/hooks/useSecurityPreferences";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
+import { changePassword } from "@/lib/api/client";
 import { clearPhiBrowserStorage } from "@/lib/phiStorage";
+import { validatePassword } from "@/lib/passwordPolicy";
+import { twoFactorCodeComplete } from "@/lib/twoFactorCode";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { TwoFactorSetup } from "@/components/auth/TwoFactorSetup";
 import { DisableTwoFactorDialog } from "@/components/auth/DisableTwoFactorDialog";
 import { RegenerateBackupCodesDialog } from "@/components/auth/RegenerateBackupCodesDialog";
+import { TwoFactorCodeField } from "@/components/auth/TwoFactorCodeField";
+import { PasswordStrengthIndicator } from "@/components/auth/PasswordStrengthIndicator";
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import type { Translate } from '@/lib/uiMessages';
 
 /**
- * A stored login_history.event_type, as the account holder reads it. One
- * literal per value so the catalog check can see each; a type this screen
- * does not know yet is shown as stored rather than as nothing.
+ * A login_attempts row, as the account holder reads it. One literal per
+ * stored reason so the catalog check can see each; a reason this screen does
+ * not know yet reads as the plain success or failure it is.
  */
-function loginEventLabel(eventType: string, ui: Translate): string {
-  switch (eventType) {
-    case 'login_success':
+function signInAttemptLabel(attempt: SignInAttempt, ui: Translate): string {
+  switch (attempt.reason) {
+    case null:
       return ui('Successful Login');
-    case 'login_failed':
-      return ui('Failed Login Attempt');
-    case 'logout':
-      return ui('Signed Out');
+    case 'second_factor_pending':
+      return ui('Password accepted, two-factor code not yet entered');
     case 'password_reset':
       return ui('Password Reset');
-    case 'password_change':
+    case 'password_changed':
       return ui('Password Changed');
+    case 'bad_password':
+      return ui('Failed sign-in: wrong password');
+    case 'bad_2fa_code':
+      return ui('Failed sign-in: wrong two-factor code');
+    case 'locked_out':
+      return ui('Refused: too many failed attempts');
+    case 'inactive':
+      return ui('Refused: account deactivated');
+    case 'email_unconfirmed':
+      return ui('Refused: email address not verified');
+    case 'bad_current_password':
+      return ui('Wrong current password on this screen');
+    case 'bad_reauth_code':
+      return ui('Wrong two-factor code on this screen');
     default:
-      return eventType;
+      return attempt.succeeded ? ui('Successful Login') : ui('Failed Login Attempt');
+  }
+}
+
+/** What the server said about a password change, in the clinician's language. */
+function passwordChangeError(code: string | undefined, fallback: string, ui: Translate): string {
+  switch (code) {
+    case 'invalid_current_password':
+      return ui('Current password is incorrect');
+    case 'current_password_required':
+      return ui('Please fill in all password fields');
+    case 'code_required':
+      return ui('Enter a code from your authenticator app, or a backup code.');
+    case 'invalid_code':
+      return ui('Invalid verification code');
+    case 'too_many_attempts':
+      return ui('Too many incorrect attempts. Wait a few minutes and try again.');
+    case 'reauth_unavailable':
+      return ui('This account has no password to confirm with. Sign out and use “Forgot password?” to set one — the link goes to your address on file.');
+    default:
+      return fallback;
   }
 }
 
 export function SecuritySettingsView() {
   const ui = useUiTranslation();
-  const { user, signOut } = useAuth();
-  const { history: loginHistory, isLoading: isLoadingHistory, logEvent } = useLoginHistory();
-  const { isEnabled: twoFactorEnabled, isLoading: is2FALoading, refetchStatus } = useTwoFactorAuth();
+  const { signOut } = useAuth();
+  const {
+    attempts: signInAttempts,
+    successfulSignIns,
+    windowDays: signInWindowDays,
+    isLoading: isLoadingHistory,
+    failed: historyFailed,
+    refetch: refetchHistory,
+  } = useLoginHistory();
+  const {
+    isEnabled: twoFactorEnabled,
+    isLoading: is2FALoading,
+    isStatusUnknown: twoFactorUnknown,
+    refetchStatus,
+  } = useTwoFactorAuth();
   const navigate = useNavigate();
   const [showSetup2FA, setShowSetup2FA] = useState(false);
   const [showDisable2FA, setShowDisable2FA] = useState(false);
@@ -102,6 +151,20 @@ export function SecuritySettingsView() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  // With two-factor on, the server asks for a code as well as the password.
+  // Also shown if the server asks when this screen could not tell.
+  const [passwordCode, setPasswordCode] = useState('');
+  const [passwordCodeIsBackup, setPasswordCodeIsBackup] = useState(false);
+  const [serverWantsCode, setServerWantsCode] = useState(false);
+  const showPasswordCode = twoFactorEnabled || serverWantsCode;
+
+  // Whenever a two-factor dialog closes, however it closes, ask the server
+  // again: 2FA is switched on at the verify step, before the dialog's last
+  // screen, so closing there used to leave this page saying it was off.
+  const whenClosed = (setOpen: (open: boolean) => void) => (open: boolean) => {
+    setOpen(open);
+    if (!open) void refetchStatus();
+  };
 
   // Both preferences come from the shared hook so this screen and the app
   // shell cannot disagree about what is currently in force.
@@ -184,7 +247,6 @@ export function SecuritySettingsView() {
         toast.error(error.message);
         return;
       }
-      await logEvent('logout');
       // This path calls supabase.auth.signOut() directly rather than going
       // through useAuth's signOut, so it has to clear the browser-local PHI
       // stores itself. Revoking every session and leaving the previous
@@ -209,44 +271,43 @@ export function SecuritySettingsView() {
       return;
     }
     
-    if (newPassword.length < 8) {
-      toast.error(ui("Password must be at least 8 characters"));
+    if (validatePassword(newPassword)) {
+      toast.error(ui("Choose a password of at least 8 characters with an uppercase letter, a lowercase letter and a number."));
       return;
     }
 
-    if (!user?.email) {
-      toast.error(ui("Could not identify the signed-in account"));
+    if (showPasswordCode && !twoFactorCodeComplete(passwordCode, passwordCodeIsBackup)) {
+      toast.error(ui('Enter a code from your authenticator app, or a backup code.'));
       return;
     }
 
     setChangingPassword(true);
     try {
-      // Re-authenticate before changing. updateUser does not require the old
-      // password, so without this anyone who reaches an unlocked screen could
-      // lock the clinician out of their own account. The form has always
-      // collected the current password; it was simply never checked.
-      const { error: reauthError } = await supabase.auth.signInWithPassword({
-        email: user.email,
-        password: currentPassword,
+      // The server checks the current password (and the code, with 2FA on).
+      // It used to be checked here, by signing in from the browser — a check
+      // the browser ran on itself while the server changed the password for
+      // any valid token.
+      const { error } = await changePassword({
+        currentPassword,
+        newPassword,
+        ...(showPasswordCode ? { code: passwordCode } : {}),
       });
-      if (reauthError) {
-        toast.error(ui("Current password is incorrect"));
-        // A failed re-authentication is a failed login, and belongs in the
-        // same record a clinician reviews when checking for intrusion.
-        await logEvent('login_failed');
+      if (error) {
+        if (error.code === 'code_required') setServerWantsCode(true);
+        toast.error(passwordChangeError(error.code, error.message, ui));
+        // A wrong answer is recorded in the sign-in history below.
+        void refetchHistory();
         return;
       }
 
-      const { error } = await supabase.auth.updateUser({ password: newPassword });
-      if (error) throw error;
-
-      await logEvent('password_change');
-      toast.success(ui("Password updated"));
+      // Every other session was revoked with the change; this one was
+      // replaced, so the clinician stays signed in here.
+      toast.success(ui("Password updated. Other devices are signed out within 15 minutes; this one stays signed in."));
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not update password');
+      setPasswordCode('');
+      void refetchHistory();
     } finally {
       setChangingPassword(false);
     }
@@ -283,7 +344,7 @@ export function SecuritySettingsView() {
               <div>
                 <p className="font-medium">{ui("Two-Factor Auth")}</p>
                 <Badge variant={twoFactorEnabled ? 'default' : 'secondary'}>
-                  {ui(twoFactorEnabled ? 'Enabled' : 'Disabled')}
+                  {is2FALoading ? '—' : ui(twoFactorUnknown ? 'Unknown' : twoFactorEnabled ? 'Enabled' : 'Disabled')}
                 </Badge>
               </div>
             </div>
@@ -310,8 +371,11 @@ export function SecuritySettingsView() {
               <div>
                 <p className="font-medium">{ui("Recent Sign-ins")}</p>
                 <Badge variant="secondary">
-                  {isLoadingHistory ? '—' : loginHistory.length}
+                  {successfulSignIns === null ? '—' : successfulSignIns}
                 </Badge>
+                <p className="text-xs text-muted-foreground mt-1">
+                  {ui("Completed sign-ins, last {days} days", { days: signInWindowDays })}
+                </p>
               </div>
             </div>
           </div>
@@ -332,10 +396,12 @@ export function SecuritySettingsView() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2">
-              <Label>{ui("Current Password")}</Label>
+              <Label htmlFor="current-password">{ui("Current Password")}</Label>
               <div className="relative">
                 <Input 
+                  id="current-password"
                   type={showCurrentPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
                   value={currentPassword}
                   onChange={e => setCurrentPassword(e.target.value)}
                 />
@@ -351,10 +417,12 @@ export function SecuritySettingsView() {
               </div>
             </div>
             <div className="space-y-2">
-              <Label>{ui("New Password")}</Label>
+              <Label htmlFor="new-password">{ui("New Password")}</Label>
               <div className="relative">
                 <Input 
+                  id="new-password"
                   type={showNewPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
                   value={newPassword}
                   onChange={e => setNewPassword(e.target.value)}
                 />
@@ -369,16 +437,34 @@ export function SecuritySettingsView() {
                 </Button>
               </div>
             </div>
+            <PasswordStrengthIndicator password={newPassword} />
             <div className="space-y-2">
-              <Label>{ui("Confirm New Password")}</Label>
+              <Label htmlFor="confirm-new-password">{ui("Confirm New Password")}</Label>
               <Input 
+                id="confirm-new-password"
                 type="password"
+                autoComplete="new-password"
                 value={confirmPassword}
                 onChange={e => setConfirmPassword(e.target.value)}
               />
             </div>
-            <Button onClick={handleChangePassword} className="w-full">
-              {ui("Update Password")}
+            {showPasswordCode && (
+              <TwoFactorCodeField
+                id="password-change-code"
+                value={passwordCode}
+                onChange={setPasswordCode}
+                backup={passwordCodeIsBackup}
+                onBackupChange={(backup) => {
+                  setPasswordCodeIsBackup(backup);
+                  setPasswordCode('');
+                }}
+              />
+            )}
+            <p className="text-xs text-muted-foreground">
+              {ui("Changing your password signs out every other device.")}
+            </p>
+            <Button onClick={handleChangePassword} className="w-full" disabled={changingPassword}>
+              {changingPassword ? <Loader2 className="w-4 h-4 animate-spin" /> : ui("Update Password")}
             </Button>
           </CardContent>
         </Card>
@@ -398,6 +484,19 @@ export function SecuritySettingsView() {
             {is2FALoading ? (
               <div className="flex items-center justify-center py-8">
                 <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+              </div>
+            ) : twoFactorUnknown ? (
+              // Not a switch showing "off": that is the wrong answer to give
+              // when the answer is not known, and flipping it would try to
+              // enrol an account that may already be enrolled.
+              <div className="flex items-start gap-3 p-4 border border-warning/30 bg-warning/10 rounded-lg">
+                <AlertTriangle className="w-5 h-5 text-warning flex-shrink-0 mt-0.5" />
+                <div className="space-y-2">
+                  <p className="text-sm">{ui("Could not check whether two-factor authentication is on.")}</p>
+                  <Button variant="outline" size="sm" onClick={() => void refetchStatus()}>
+                    {ui("Retry")}
+                  </Button>
+                </div>
               </div>
             ) : (
               <>
@@ -429,10 +528,10 @@ export function SecuritySettingsView() {
                       <AlertTriangle className="w-5 h-5 text-warning flex-shrink-0 mt-0.5" />
                       <div>
                         <p className="font-medium text-warning">
-                          {ui("Recommended for HIPAA Compliance")}
+                          {ui("Recommended for accounts holding patient information")}
                         </p>
                         <p className="text-sm text-muted-foreground mt-1">
-                          {ui("Two-factor authentication helps protect patient data and is recommended for HIPAA compliance.")}
+                          {ui("Privacy law in Canada expects reasonable safeguards for patient health information. With two-factor authentication, a stolen or guessed password is not enough to open your account.")}
                         </p>
                       </div>
                     </div>
@@ -458,21 +557,19 @@ export function SecuritySettingsView() {
       {/* 2FA Setup Dialog */}
       <TwoFactorSetup 
         open={showSetup2FA} 
-        onOpenChange={setShowSetup2FA}
-        onComplete={refetchStatus}
+        onOpenChange={whenClosed(setShowSetup2FA)}
       />
 
       {/* Disable 2FA Dialog */}
       <DisableTwoFactorDialog
         open={showDisable2FA}
-        onOpenChange={setShowDisable2FA}
-        onDisabled={refetchStatus}
+        onOpenChange={whenClosed(setShowDisable2FA)}
       />
 
       {/* Regenerate Backup Codes Dialog */}
       <RegenerateBackupCodesDialog
         open={showRegenerateBackupCodes}
-        onOpenChange={setShowRegenerateBackupCodes}
+        onOpenChange={whenClosed(setShowRegenerateBackupCodes)}
       />
 
       {/* Session Timeout */}
@@ -589,11 +686,13 @@ export function SecuritySettingsView() {
           <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm">
             <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-warning" />
             <span>
-              {ui("Individual sessions are not tracked, so this account cannot list its signed-in devices or revoke just one. It can end them all at once, below. If you believe someone else has access, do that, change your password, and review the login history \u2014 that history is the only record of who has signed in.")}
+              {ui("Individual sessions are not tracked, so this account cannot list its signed-in devices or revoke just one. It can end them all at once, below. If you believe someone else has access, do that, change your password, and review the sign-in history below.")}
             </span>
           </div>
+          {/* Access tokens are self-contained and live 15 minutes; revoking the
+              refresh tokens stops renewal, not a token already handed out. */}
           <p className="text-sm text-muted-foreground">
-            {ui("Signing out everywhere immediately ends every session on every device, including this one. You will need to sign in again.")}
+            {ui("Signing out everywhere ends this session now, along with this browser's other tabs. Other devices can no longer renew their sign-in and are signed out when their current access expires, within 15 minutes.")}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => void signOutEverywhere()} disabled={signingOutAll}>
@@ -619,7 +718,7 @@ export function SecuritySettingsView() {
             {ui("Login History")}
           </CardTitle>
           <CardDescription>
-            {ui("Recent authentication events for your account")}
+            {ui("Your most recent sign-in attempts, as the server recorded them, failed ones included")}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -627,7 +726,16 @@ export function SecuritySettingsView() {
             <div className="flex items-center justify-center py-8">
               <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
             </div>
-          ) : loginHistory.length === 0 ? (
+          ) : historyFailed ? (
+            // Not the empty state: "no sign-ins" and "could not ask" are
+            // different answers on the screen someone checks for intrusion.
+            <div className="text-center py-8 space-y-3">
+              <p className="text-sm text-destructive">{ui("Sign-in history could not be loaded.")}</p>
+              <Button variant="outline" size="sm" onClick={() => void refetchHistory()}>
+                {ui("Retry")}
+              </Button>
+            </div>
+          ) : signInAttempts.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               <Clock className="w-8 h-8 mx-auto mb-2 opacity-50" />
               <p>{ui("No login history available")}</p>
@@ -635,30 +743,29 @@ export function SecuritySettingsView() {
           ) : (
             <ScrollArea className="h-[250px]">
               <div className="space-y-2">
-                {loginHistory.map((entry) => (
+                {signInAttempts.map((attempt) => (
                   <div 
-                    key={entry.id}
+                    key={attempt.id}
                     className="flex items-center justify-between p-3 border border-border rounded-lg"
                   >
                     <div className="flex items-center gap-3">
                       <div className={`w-2 h-2 rounded-full ${
-                        entry.event_type === 'login_success' ? 'bg-success' :
-                        entry.event_type === 'login_failed' ? 'bg-destructive' :
-                        entry.event_type === 'logout' ? 'bg-muted0' :
+                        !attempt.succeeded ? 'bg-destructive' :
+                        attempt.reason === null ? 'bg-success' :
                         'bg-warning'
                       }`} />
                       <div>
-                        <p className="font-medium text-sm">
-                          {loginEventLabel(entry.event_type, ui)}
+                        <p className={`font-medium text-sm ${attempt.succeeded ? '' : 'text-destructive'}`}>
+                          {signInAttemptLabel(attempt, ui)}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          {entry.user_agent ? entry.user_agent.substring(0, 50) + '...' : ui('Unknown device')}
-                          {entry.location && ` • ${entry.location}`}
+                          {attempt.userAgent ? attempt.userAgent.substring(0, 50) + '...' : ui('Unknown device')}
+                          {attempt.ipAddress && ` • ${attempt.ipAddress}`}
                         </p>
                       </div>
                     </div>
                     <span className="text-xs text-muted-foreground">
-                      {format(new Date(entry.created_at), 'MMM d, h:mm a')}
+                      {format(new Date(attempt.createdAt), 'MMM d, h:mm a')}
                     </span>
                   </div>
                 ))}
@@ -735,7 +842,7 @@ export function SecuritySettingsView() {
                       */}
                       <div className="pt-2">
                         <Label htmlFor="delete-password" className="text-foreground">
-                          {ui(twoFactorEnabled ? "Confirm your password (if you have one):" : "Confirm your password:")}
+                          {ui(twoFactorEnabled || twoFactorUnknown ? "Confirm your password (if you have one):" : "Confirm your password:")}
                         </Label>
                         <Input
                           id="delete-password"
@@ -746,7 +853,7 @@ export function SecuritySettingsView() {
                           className="mt-2"
                         />
                       </div>
-                      {twoFactorEnabled && (
+                      {(twoFactorEnabled || twoFactorUnknown) && (
                         <div className="pt-2">
                           <Label htmlFor="delete-code" className="text-foreground">
                             {ui("Authenticator code, or a backup code:")}

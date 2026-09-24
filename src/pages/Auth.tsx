@@ -13,7 +13,6 @@ import { supabase, usingApiServer } from '@/integrations/supabase/client';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
 import { TermsCheckbox } from '@/components/auth/TermsCheckbox';
-import { RememberMeCheckbox } from '@/components/auth/RememberMeCheckbox';
 import { EmailVerificationPending } from '@/components/auth/EmailVerificationPending';
 import { PasswordStrengthIndicator } from '@/components/auth/PasswordStrengthIndicator';
 import { MagicLinkButton } from '@/components/auth/MagicLinkButton';
@@ -22,6 +21,8 @@ import { validatePassword, PASSWORD_MIN_LENGTH } from '@/lib/passwordPolicy';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { publicSiteUrl } from '@/lib/publicSite';
+import { fetchAuthProviders } from '@/lib/api/client';
+import type { Translate } from '@/lib/uiMessages';
 
 type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset-sent' | 'update-password' | 'password-updated' | 'verify-email' | 'verify-2fa';
 
@@ -35,6 +36,28 @@ type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset-sent' | 'update-password
 // what "click the link in the email" actually does now.
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
 
+/**
+ * Why a Google sign-in came back to this page, from the `?error=` the OAuth
+ * callback (server/src/auth/oauth.ts) redirects with. The page used to ignore
+ * the parameter, so a failed Google sign-in just showed the form again.
+ */
+function googleSignInError(code: string, ui: Translate): string {
+  switch (code) {
+    case 'access_denied':
+      return ui('Google sign-in was cancelled.');
+    case 'not_configured':
+      return ui('Google sign-in is not available on this server. Sign in with your email and password.');
+    case 'email_unverified':
+    case 'no_email':
+      return ui('Google has not verified the email address on that account, so it cannot be used to sign in here.');
+    case 'invalid_state':
+    case 'missing_code':
+      return ui('That Google sign-in could not be completed. Start it again from this page.');
+    default:
+      return ui('Google sign-in failed. Try again, or sign in with your email and password.');
+  }
+}
+
 export default function Auth() {
   return <><div className="border-b bg-background p-3"><div className="mx-auto max-w-md"><LanguageToggle showNotice /></div></div><AuthForm /></>;
 }
@@ -45,7 +68,7 @@ function AuthForm() {
   const { enterDemoMode } = useDemoMode();
   const navigate = useNavigate();
   const { toast } = useToast();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const initialMode = searchParams.get('mode') === 'signup' ? 'signup' : 'signin';
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -69,10 +92,37 @@ function AuthForm() {
     password: '',
     confirmPassword: '',
     fullName: '',
-    country: 'US' as Country,
+    // Canada unless the clinician says otherwise; this is a Canadian product,
+    // and the server makes the same choice when none is sent.
+    country: 'CA' as Country,
     acceptedTerms: false,
-    rememberMe: false,
   });
+  // Offered only once the server says it can finish one. Shown unconditionally,
+  // it sent clinicians on a server without Google configured to a bare JSON 503.
+  const [googleAvailable, setGoogleAvailable] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchAuthProviders().then(({ data }) => {
+      if (!cancelled) setGoogleAvailable(data?.google === true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // A Google sign-in that failed comes back here with ?error=<code>. Said
+  // once, then taken out of the address so a reload does not say it again.
+  const oauthError = searchParams.get('error');
+  useEffect(() => {
+    if (!oauthError) return;
+    toast({ title: ui('Google Sign-In Failed'), description: googleSignInError(oauthError, ui), variant: 'destructive' });
+    const next = new URLSearchParams(searchParams);
+    next.delete('error');
+    setSearchParams(next, { replace: true });
+    // Only when the parameter itself appears.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [oauthError]);
 
   const handleTryDemo = () => {
     enterDemoMode();
@@ -149,6 +199,12 @@ function AuthForm() {
         .then(async (res) => {
           const body = await res.json().catch(() => null);
           if (!res.ok) throw new Error(body?.error ?? 'Sign-in link is invalid or has expired');
+          if (body?.passwordCleared) {
+            toast({
+              title: ui('Email address verified'),
+              description: ui('A password set on this account before the address was verified has been removed, because anyone could have set it. To sign in with a password, use “Forgot password?”.'),
+            });
+          }
           // Clicking a link sent to the address on file is one factor. An
           // account with 2FA enrolled gets a pending token here instead of a
           // session, exactly as it would from /auth/login.
@@ -374,12 +430,14 @@ function AuthForm() {
       } else {
         const { error, requiresTwoFactor, pendingToken } = await signIn(formData.email, formData.password);
         if (error) {
-          // Check if error is due to unverified email
-          if (error.message.includes('Email not confirmed')) {
+          // By the server's code, not its wording: this matched the text
+          // 'Email not confirmed', which the server never sends, so an
+          // unverified clinician never reached "Resend verification email".
+          if (error.code === 'email_unconfirmed') {
             setMode('verify-email');
             toast({
-              title: 'Email Not Verified',
-              description: 'Please verify your email before signing in.',
+              title: ui('Email Not Verified'),
+              description: ui('Please verify your email before signing in.'),
               variant: 'destructive',
             });
           } else {
@@ -573,18 +631,20 @@ function AuthForm() {
         </div>
 
         {/* Social Sign In */}
-        <div className="space-y-3">
-          <GoogleSignInButton />
-          
-          <div className="relative">
-            <div className="absolute inset-0 flex items-center">
-              <span className="w-full border-t border-border" />
-            </div>
-            <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-background px-2 text-muted-foreground">{ui("Or continue with email")}</span>
+        {googleAvailable && (
+          <div className="space-y-3">
+            <GoogleSignInButton />
+
+            <div className="relative">
+              <div className="absolute inset-0 flex items-center">
+                <span className="w-full border-t border-border" />
+              </div>
+              <div className="relative flex justify-center text-xs uppercase">
+                <span className="bg-background px-2 text-muted-foreground">{ui("Or continue with email")}</span>
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="bg-card border border-border rounded-xl p-6 shadow-card space-y-4">
@@ -669,14 +729,6 @@ function AuthForm() {
               <PasswordStrengthIndicator password={formData.password} />
             )}
           </div>
-
-          {/* Remember Me for Sign In */}
-          {mode === 'signin' && (
-            <RememberMeCheckbox
-              checked={formData.rememberMe}
-              onCheckedChange={(checked) => setFormData({ ...formData, rememberMe: checked })}
-            />
-          )}
 
           {/* Terms for Sign Up */}
           {mode === 'signup' && (

@@ -1,7 +1,5 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -15,6 +13,8 @@ import { AlertTriangle, Check, Copy, Download, Loader2, RefreshCw } from 'lucide
 import { useTwoFactorAuth } from '@/hooks/useTwoFactorAuth';
 import { toast } from 'sonner';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { TwoFactorCodeField } from '@/components/auth/TwoFactorCodeField';
+import { twoFactorCodeComplete } from '@/lib/twoFactorCode';
 
 interface RegenerateBackupCodesDialogProps {
   open: boolean;
@@ -38,20 +38,22 @@ export function RegenerateBackupCodesDialog({ open, onOpenChange }: RegenerateBa
   const ui = useUiTranslation();
   const { regenerateBackupCodes, isProcessing } = useTwoFactorAuth();
   const [code, setCode] = useState('');
+  const [backup, setBackup] = useState(false);
   const [error, setError] = useState('');
   const [newCodes, setNewCodes] = useState<string[]>([]);
   const [copied, setCopied] = useState(false);
 
   const reset = () => {
     setCode('');
+    setBackup(false);
     setError('');
     setNewCodes([]);
     setCopied(false);
   };
 
   const handleRegenerate = async () => {
-    if (code.length !== 6) {
-      setError(ui('Please enter a 6-digit code'));
+    if (!twoFactorCodeComplete(code, backup)) {
+      setError(ui(backup ? 'Please enter a valid backup code' : 'Please enter a 6-digit code'));
       return;
     }
 
@@ -61,7 +63,7 @@ export function RegenerateBackupCodesDialog({ open, onOpenChange }: RegenerateBa
       setNewCodes(result.backupCodes);
       toast.success(ui('New backup codes generated'));
     } else {
-      setError(result.error || ui('Invalid code'));
+      setError(result.code === 'invalid_code' ? ui('Invalid verification code') : result.error || ui('Invalid code'));
     }
   };
 
@@ -120,33 +122,26 @@ export function RegenerateBackupCodesDialog({ open, onOpenChange }: RegenerateBa
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="regen-2fa-code">
-                  {ui('Enter your current 2FA code to confirm')}
-                </Label>
-                <Input
-                  id="regen-2fa-code"
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  maxLength={6}
-                  placeholder="000000"
-                  value={code}
-                  onChange={(e) => {
-                    setCode(e.target.value.replace(/\D/g, ''));
-                    setError('');
-                  }}
-                  className={`text-center text-xl tracking-widest font-mono ${
-                    error ? 'border-destructive' : ''
-                  }`}
-                />
-                {error && <p className="text-sm text-destructive">{error}</p>}
-              </div>
+              <TwoFactorCodeField
+                id="regen-2fa-code"
+                value={code}
+                onChange={(next) => {
+                  setCode(next);
+                  setError('');
+                }}
+                backup={backup}
+                onBackupChange={(next) => {
+                  setBackup(next);
+                  setCode('');
+                  setError('');
+                }}
+                error={error}
+              />
             </div>
 
             <AlertDialogFooter>
               <AlertDialogCancel onClick={reset}>{ui('Cancel')}</AlertDialogCancel>
-              <Button onClick={handleRegenerate} disabled={code.length !== 6 || isProcessing}>
+              <Button onClick={handleRegenerate} disabled={!twoFactorCodeComplete(code, backup) || isProcessing}>
                 {isProcessing ? <Loader2 className="w-4 h-4 animate-spin" /> : ui('Generate new codes')}
               </Button>
             </AlertDialogFooter>

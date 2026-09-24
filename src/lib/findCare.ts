@@ -1,4 +1,4 @@
-import { API_URL } from './api/client';
+import { API_URL, authenticatedRequest } from './api/client';
 
 /**
  * Calls for the public, unauthenticated find-care tools: the symptom checker
@@ -7,6 +7,9 @@ import { API_URL } from './api/client';
  * no actor — and mixing them into the authenticated client would make it
  * easy to accidentally send a bearer token to a route that must work without
  * one, or forget that these two never do.
+ *
+ * The exception is a physician's own listing, at the bottom, which goes
+ * through the authenticated client.
  */
 
 export type Urgency = 'emergency' | 'urgent' | 'routine' | 'self_care';
@@ -107,23 +110,21 @@ export interface DirectoryListing {
   bio: string;
 }
 
-export async function fetchOwnListing(accessToken: string): Promise<DirectoryListing> {
-  const response = await fetch(`${API_URL}/account/directory-listing`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  if (!response.ok) {
-    throw new Error(await readError(response, 'Could not load your directory listing.'));
-  }
-  return (await response.json()) as DirectoryListing;
+/**
+ * The signed-in physician's own listing. Through the authenticated client, so
+ * an expired access token is refreshed and the request replayed. These used to
+ * be bare fetches with whatever token the caller had to hand, and a stale one
+ * failed the read — which the settings screen then showed as "not listed".
+ */
+export async function fetchOwnListing(): Promise<DirectoryListing> {
+  const { data, error } = await authenticatedRequest<DirectoryListing>('/account/directory-listing');
+  if (error || !data) throw new Error(error?.message ?? 'Could not load your directory listing.');
+  return data;
 }
 
-export async function saveOwnListing(
-  accessToken: string,
-  listing: DirectoryListing,
-): Promise<DirectoryListing> {
-  const response = await fetch(`${API_URL}/account/directory-listing`, {
+export async function saveOwnListing(listing: DirectoryListing): Promise<DirectoryListing> {
+  const { data, error } = await authenticatedRequest<DirectoryListing>('/account/directory-listing', {
     method: 'PUT',
-    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       listedPublicly: listing.listed_publicly,
       displayName: listing.display_name,
@@ -135,8 +136,6 @@ export async function saveOwnListing(
       bio: listing.bio,
     }),
   });
-  if (!response.ok) {
-    throw new Error(await readError(response, 'Could not save your directory listing.'));
-  }
-  return (await response.json()) as DirectoryListing;
+  if (error || !data) throw new Error(error?.message ?? 'Could not save your directory listing.');
+  return data;
 }

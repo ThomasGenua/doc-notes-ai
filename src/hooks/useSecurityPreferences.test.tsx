@@ -18,10 +18,11 @@ vi.mock('@/integrations/supabase/client', () => ({
 const USER = { id: 'phys-1' };
 vi.mock('./useAuth', () => ({ useAuth: () => ({ user: USER }) }));
 
-const { useSecurityPreferences, DEFAULT_SESSION_TIMEOUT_MINUTES } =
+const { useSecurityPreferences, resetSecurityPreferences, DEFAULT_SESSION_TIMEOUT_MINUTES } =
   await import('./useSecurityPreferences');
 
 beforeEach(() => {
+  resetSecurityPreferences();
   maybeSingle.mockReset();
   update.mockReset();
   update.mockResolvedValue({ error: null });
@@ -83,6 +84,24 @@ describe('useSecurityPreferences', () => {
     await act(async () => { await result.current.save({ encounterAudioRetentionDays: null }); });
 
     expect(update).toHaveBeenCalledWith({ encounter_audio_retention_days: null });
+  });
+
+  it('puts a saved timeout in force for every caller at once, not at the next reload', async () => {
+    // The settings screen and the app shell each held their own copy. Saving
+    // updated the screen's, and the shell's timer — the one that signs a
+    // clinician out — kept the old value while the toast said the new one was
+    // in force.
+    maybeSingle.mockResolvedValue({ data: { session_timeout_minutes: 30 } });
+    const shell = renderHook(() => useSecurityPreferences());
+    const screen = renderHook(() => useSecurityPreferences());
+    await waitFor(() => expect(shell.result.current.loading).toBe(false));
+    await waitFor(() => expect(screen.result.current.loading).toBe(false));
+
+    await act(async () => { await screen.result.current.save({ sessionTimeoutMinutes: 10 }); });
+
+    expect(shell.result.current.sessionTimeoutMinutes).toBe(10);
+    // One read for both.
+    expect(maybeSingle).toHaveBeenCalledTimes(1);
   });
 
   it('does not report a value as saved when the write failed', async () => {
