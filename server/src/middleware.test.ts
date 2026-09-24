@@ -82,3 +82,111 @@ describe('rate limit responses', () => {
     assert.ok(res.headers.get('RateLimit-Reset'), 'RateLimit-Reset');
   });
 });
+
+/**
+ * Whose budget a request spends.
+ *
+ * Keyed by address alone, a clinic's workstations — one public IP between
+ * them — shared one budget, and a busy morning refused every clinician there
+ * at once. Signed-in requests now spend their clinician's budget; the rest,
+ * and an overall ceiling, stay per address. `trust proxy` lets the test choose
+ * the address through X-Forwarded-For.
+ */
+describe('whose budget a request spends', () => {
+  let api: Server;
+  let baseUrl = '';
+  let token: (who: string) => Promise<string>;
+
+  before(async () => {
+    process.env.JWT_SIGNING_KEY ??= 'middleware-test-signing-key-long-enough-to-pass';
+    process.env.TOTP_ENCRYPTION_KEY ??= Buffer.from('a'.repeat(32)).toString('base64');
+    process.env.DATABASE_URL ??= 'postgres://unused:unused@127.0.0.1:1/unused';
+    const { authenticate, limiter, globalLimiters } = await import('./middleware.js');
+    const { issueAccessToken } = await import('./auth/tokens.js');
+    token = (who) => issueAccessToken({ userId: who, email: `${who}@test.local` });
+
+    const ok = (_req: express.Request, res: express.Response) => void res.json({ ok: true });
+    const app = express();
+    app.set('trust proxy', 1);
+    app.get('/signed-in', authenticate, limiter(2, 60_000), ok);
+    app.get('/public', limiter(2, 60_000), ok);
+    const everything = express.Router();
+    everything.use(...globalLimiters(2, 60_000));
+    everything.get('/', ok);
+    app.use('/global', everything);
+
+    api = createServer(app);
+    await new Promise<void>((r) => api.listen(0, '127.0.0.1', r));
+    baseUrl = `http://127.0.0.1:${(api.address() as { port: number }).port}`;
+  });
+
+  after(async () => {
+    if (api) await new Promise<void>((r) => api.close(() => r()));
+  });
+
+  // A fresh identity per test, so one test's spending never limits another's.
+  let run = 0;
+  const ids = () => {
+    run += 1;
+    return { a: `clinician-a-${run}`, b: `clinician-b-${run}`, ip: (n: number) => `10.${run}.0.${n}` };
+  };
+  const get = async (path: string, from: string, bearer?: string) =>
+    (
+      await fetch(`${baseUrl}${path}`, {
+        headers: { 'X-Forwarded-For': from, ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) },
+      })
+    ).status;
+
+  it('gives two clinicians behind one address a budget each', async () => {
+    const { a, b, ip } = ids();
+    const [ta, tb] = [await token(a), await token(b)];
+    assert.equal(await get('/signed-in', ip(1), ta), 200);
+    assert.equal(await get('/signed-in', ip(1), ta), 200);
+    assert.equal(await get('/signed-in', ip(1), ta), 429);
+    assert.equal(await get('/signed-in', ip(1), tb), 200, 'the second clinician was refused on the first one\'s spending');
+  });
+
+  it('follows the clinician, not the address', async () => {
+    const { a, ip } = ids();
+    const ta = await token(a);
+    assert.equal(await get('/signed-in', ip(1), ta), 200);
+    assert.equal(await get('/signed-in', ip(1), ta), 200);
+    assert.equal(await get('/signed-in', ip(2), ta), 429, 'a new address reset a clinician\'s budget');
+  });
+
+  it('keeps requests with no clinician per address', async () => {
+    const { ip } = ids();
+    assert.equal(await get('/public', ip(1)), 200);
+    assert.equal(await get('/public', ip(1)), 200);
+    assert.equal(await get('/public', ip(1)), 429);
+    assert.equal(await get('/public', ip(2)), 200);
+  });
+
+  it('globally, counts signed-in clinicians behind one address separately', async () => {
+    const { a, b, ip } = ids();
+    const [ta, tb] = [await token(a), await token(b)];
+    assert.equal(await get('/global', ip(1), ta), 200);
+    assert.equal(await get('/global', ip(1), ta), 200);
+    assert.equal(await get('/global', ip(1), tb), 200);
+    assert.equal(await get('/global', ip(1), tb), 200);
+    assert.equal(await get('/global', ip(1), ta), 429);
+  });
+
+  it('globally, counts a token that does not verify against its address', async () => {
+    const { ip } = ids();
+    assert.equal(await get('/global', ip(1), 'forged.token.one'), 200);
+    assert.equal(await get('/global', ip(1), 'forged.token.two'), 200);
+    assert.equal(await get('/global', ip(1), 'forged.token.three'), 429, 'a forged token opened a fresh budget');
+  });
+
+  it('globally, caps one address however many accounts sign in from it', async () => {
+    const { ip } = ids();
+    // Per clinician 2, so the address ceiling is 20: ten accounts use it up.
+    for (let n = 0; n < 10; n++) {
+      const t = await token(`many-${run}-${n}`);
+      assert.equal(await get('/global', ip(1), t), 200);
+      assert.equal(await get('/global', ip(1), t), 200);
+    }
+    assert.equal(await get('/global', ip(1), await token(`many-${run}-extra`)), 429);
+  });
+});

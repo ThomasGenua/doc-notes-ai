@@ -35,7 +35,7 @@ import { faxRoutes } from './fax/routes.js';
 import { citationRoutes } from './citations/routes.js';
 import { formDraftingRoutes } from './forms/routes.js';
 import { observabilityRoutes } from './observability/routes.js';
-import { limiter } from './middleware.js';
+import { globalLimiters } from './middleware.js';
 import { pool } from './db.js';
 
 export function buildApp(): Express {
@@ -114,14 +114,10 @@ export function buildApp(): Express {
   app.use(express.urlencoded({ extended: false, limit: '10mb' }));
   app.use(cookieParser());
 
-  // Global floor. Individual routes tighten this considerably; see the
-  // per-route limiters in auth/routes.ts.
-  //
-  // Keyed on IP, so the number is really "requests per minute per internet
-  // connection". The end-to-end suite reaches it on a fast CI runner while
-  // passing on a slower machine, which is a useful demonstration of how little
-  // headroom 300 leaves: the suite is one browser, and a clinic is twenty.
-  app.use(limiter(config.RATE_LIMIT_MAX_PER_MINUTE, 60_000));
+  // Global floor: per signed-in clinician, per address for everything else,
+  // and a ceiling per address over both (see globalLimiters). Individual routes
+  // tighten this considerably; see the per-route limiters in auth/routes.ts.
+  app.use(...globalLimiters(config.RATE_LIMIT_MAX_PER_MINUTE, 60_000));
 
   /**
    * Nothing this API returns may be cached by the browser.

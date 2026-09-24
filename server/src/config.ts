@@ -117,17 +117,16 @@ const schema = z.object({
     .default('')
     .transform((v) => v.split(',').map((s) => s.trim()).filter(Boolean)),
   /**
-   * Ceiling on requests per minute from one IP address, across every route.
+   * Ceiling on requests per minute across every route: per signed-in
+   * clinician, per IP address for requests with no valid access token, and ten
+   * times this per address over both (middleware.ts, globalLimiters).
    *
-   * Configurable rather than hardcoded because it is keyed on the client's IP,
-   * and "one IP" is not "one user" for the customer this product is aimed at.
-   * A family practice has a single internet connection, and one dashboard load
-   * fires a dozen or more queries — so a handful of clinicians working normally
-   * can reach a limit that was sized for one. Raising it for a busy practice is
-   * a deployment decision, not a code change.
-   *
-   * The default is unchanged at 300. This is not a relaxation; it is the same
-   * number, now visible and adjustable. See issue #36.
+   * It used to be per address only, and "one IP" is not "one user" for the
+   * customer this product is aimed at: a family practice has a single internet
+   * connection, and one dashboard load fires a dozen or more queries, so a
+   * handful of clinicians working normally reached a limit sized for one. See
+   * issue #36. The per-address ceiling is what still bounds one machine
+   * signing in as many accounts.
    */
   RATE_LIMIT_MAX_PER_MINUTE: z.coerce.number().int().positive().default(300),
 
@@ -147,12 +146,12 @@ const schema = z.object({
   LOGIN_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(60),
 
   /**
-   * Attempts per hour per IP allowed on POST /account/delete.
+   * Attempts per hour per clinician allowed on POST /account/delete.
    *
    * Small on purpose, and unlike the sign-in limits this one is not sized for
-   * a clinic behind one address: deleting an account is a once-ever action,
-   * and three tries an hour from a whole practice is not a constraint anyone
-   * will meet by accident. What it bounds is a token that has already been
+   * a busy clinic: deleting an account is a once-ever action, and three tries
+   * an hour is not a constraint anyone will meet by accident. What it bounds
+   * is a token that has already been
    * taken — the route asks for a password now, and this stops that becoming a
    * place to grind at one free of the sign-in lockout, which it must stay free
    * of (a typo here cannot be allowed to lock a clinician out of signing in).
