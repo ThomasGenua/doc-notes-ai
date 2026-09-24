@@ -163,7 +163,13 @@ export const FUNCTIONS: Record<string, RpcSpec> = {
 export function rpcRoutes(app: Express): void {
   const router = Router();
 
-  router.post('/rpc/:function', authenticate, limiter(60, 60_000), async (request, response) => {
+  // Per clinician, and sized for one: this route carries every function above,
+  // and the note screen alone calls several of them per visit (its follow-up
+  // list, review sessions, each action on a commitment). At 60 the follow-up
+  // end-to-end spec, one clinician on its own, came within five of the limit,
+  // and the full suite crossed it. Still well under the global per-clinician
+  // limit in app.ts.
+  router.post('/rpc/:function', authenticate, limiter(120, 60_000), async (request, response) => {
     const { function: name } = request.params as { function: string };
     // Object.hasOwn, not a plain index — `FUNCTIONS['constructor']` or
     // `FUNCTIONS['toString']` resolves through the prototype chain to a real
