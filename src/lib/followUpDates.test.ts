@@ -7,6 +7,7 @@ import {
   isCalendarDate,
   resolveTiming,
 } from './followUpDates';
+import { uiMessage, type Translate } from './uiMessages';
 
 /** A Tuesday, chosen so week arithmetic is easy to check by eye. */
 const ENCOUNTER = '2026-09-08';
@@ -111,6 +112,14 @@ describe('resolveTiming', () => {
   it('reports unreadable timing rather than guessing at it', () => {
     const result = resolveTiming('after the wedding', ENCOUNTER);
     expect(result.status).toBe('ambiguous');
+  });
+
+  it('words its reason in the translator’s language, quoting the note as written', () => {
+    const french: Translate = (source, params) => uiMessage('fr', source, params);
+    expect(resolveTiming('soon', ENCOUNTER, french)).toEqual({
+      status: 'ambiguous',
+      why: 'La note indique « soon », ce qui ne précise aucun délai. Fixez une date si vous en voulez une.',
+    });
   });
 });
 

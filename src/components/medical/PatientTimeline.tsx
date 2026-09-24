@@ -13,14 +13,24 @@ import {
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 
 interface TimelineEvent {
   id: string;
   type: 'appointment' | 'note' | 'prescription' | 'lab' | 'document' | 'immunization';
-  title: string;
-  subtitle: string;
+  /**
+   * Stored text shown as written (chief complaint, medication, test, file or
+   * vaccine name), or null when the record has none and a label is shown instead.
+   */
+  title: string | null;
+  subtitle: string | null;
+  /** Stored values the interface labels at render, in the current language. */
+  appointmentType?: string;
+  durationMinutes?: number;
+  documentCategory?: string | null;
+  doseNumber?: number;
   date: Date;
   status?: string;
   isAbnormal?: boolean;
@@ -33,6 +43,7 @@ interface PatientTimelineProps {
 
 export function PatientTimeline({ patientId, patientName }: PatientTimelineProps) {
   const { user } = useAuth();
+  const ui = useUiTranslation();
   const [events, setEvents] = useState<TimelineEvent[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -60,8 +71,10 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
       allEvents.push({
         id: appt.id,
         type: 'appointment',
-        title: `${appt.appointment_type.replace('-', ' ')} appointment`,
-        subtitle: appt.notes || `${appt.duration_minutes} min`,
+        title: null,
+        subtitle: appt.notes || null,
+        appointmentType: appt.appointment_type,
+        durationMinutes: appt.duration_minutes,
         date: new Date(appt.scheduled_at),
         status: appt.status,
       });
@@ -79,8 +92,8 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
       allEvents.push({
         id: note.id,
         type: 'note',
-        title: note.chief_complaint || 'Clinical Note',
-        subtitle: note.diagnosis || 'No diagnosis recorded',
+        title: note.chief_complaint || null,
+        subtitle: note.diagnosis || null,
         date: new Date(note.created_at),
       });
     });
@@ -135,7 +148,8 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
         id: doc.id,
         type: 'document',
         title: doc.file_name,
-        subtitle: doc.category ? doc.category.replace('-', ' ') : 'Document',
+        subtitle: null,
+        documentCategory: doc.category,
         date: new Date(doc.uploaded_at),
       });
     });
@@ -153,7 +167,8 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
         id: imm.id,
         type: 'immunization',
         title: imm.vaccine_name,
-        subtitle: `Dose ${imm.dose_number || 1}`,
+        subtitle: null,
+        doseNumber: imm.dose_number || 1,
         date: new Date(imm.administered_date),
       });
     });
@@ -189,6 +204,64 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
     }
   };
 
+  // Stored values are matched against the vocabulary the app writes; anything
+  // else is shown as itself rather than looked up.
+  const appointmentTitle = (type: string) => {
+    switch (type) {
+      case 'new-patient': return ui('New patient appointment');
+      case 'follow-up': return ui('Follow-up appointment');
+      case 'urgent': return ui('Urgent appointment');
+      case 'telehealth': return ui('Telehealth appointment');
+      case 'annual-physical': return ui('Annual physical appointment');
+      default: return ui('{type} appointment', { type: type.replace(/-/g, ' ') });
+    }
+  };
+
+  const documentCategoryLabel = (category: string) => {
+    switch (category) {
+      case 'lab-report': return ui('Lab Report');
+      case 'imaging': return ui('Imaging');
+      case 'referral': return ui('Referral');
+      case 'consent': return ui('Consent Form');
+      case 'insurance': return ui('Insurance');
+      case 'general': return ui('General');
+      default: return category.replace('-', ' ');
+    }
+  };
+
+  const appointmentStatusLabel = (status: string) => {
+    switch (status) {
+      case 'scheduled': return ui('Scheduled');
+      case 'confirmed': return ui('Confirmed');
+      case 'checked-in': return ui('Checked In');
+      case 'in-room': return ui('In Room');
+      case 'with-provider': return ui('With Provider');
+      case 'checkout': return ui('Checkout');
+      case 'completed': return ui('Completed');
+      case 'cancelled': return ui('Cancelled');
+      case 'no-show': return ui('No Show');
+      default: return status.replace('-', ' ');
+    }
+  };
+
+  const getEventTitle = (event: TimelineEvent) => {
+    switch (event.type) {
+      case 'appointment': return appointmentTitle(event.appointmentType ?? '');
+      case 'note': return event.title ?? ui('Clinical Note');
+      default: return event.title ?? '';
+    }
+  };
+
+  const getEventSubtitle = (event: TimelineEvent) => {
+    switch (event.type) {
+      case 'appointment': return event.subtitle ?? ui('{count} min', { count: event.durationMinutes ?? 0 });
+      case 'note': return event.subtitle ?? ui('No diagnosis recorded');
+      case 'document': return event.documentCategory ? documentCategoryLabel(event.documentCategory) : ui('Document');
+      case 'immunization': return ui('Dose {number}', { number: event.doseNumber ?? 1 });
+      default: return event.subtitle ?? '';
+    }
+  };
+
   const getStatusBadge = (status?: string) => {
     if (!status) return null;
     const variants: Record<string, string> = {
@@ -200,7 +273,7 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
     };
     return (
       <span className={cn("text-xs px-2 py-0.5 rounded-full", variants[status] || variants.scheduled)}>
-        {status.replace('-', ' ')}
+        {appointmentStatusLabel(status)}
       </span>
     );
   };
@@ -210,7 +283,7 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
       <Card>
         <CardContent className="p-6">
           <div className="flex items-center justify-center py-8">
-            <div className="animate-pulse text-muted-foreground">Loading timeline...</div>
+            <div className="animate-pulse text-muted-foreground">{ui('Loading timeline...')}</div>
           </div>
         </CardContent>
       </Card>
@@ -222,14 +295,14 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Clock className="w-5 h-5" />
-          Patient Timeline
+          {ui('Patient Timeline')}
         </CardTitle>
       </CardHeader>
       <CardContent>
         {events.length === 0 ? (
           <div className="text-center py-8 text-muted-foreground">
             <Activity className="w-12 h-12 mx-auto mb-3 opacity-50" />
-            <p>No timeline events for this patient</p>
+            <p>{ui('No timeline events for this patient')}</p>
           </div>
         ) : (
           <div className="relative">
@@ -252,16 +325,17 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
                     {/* Content */}
                     <div className="flex-1 min-w-0 pb-4">
                       <div className="flex items-center gap-2 mb-1">
-                        <p className="font-medium text-foreground">{event.title}</p>
+                        <p className="font-medium text-foreground">{getEventTitle(event)}</p>
                         {event.status && getStatusBadge(event.status)}
                         {event.isAbnormal && (
-                          <Badge variant="destructive" className="text-xs">Abnormal</Badge>
+                          <Badge variant="destructive" className="text-xs">{ui('Abnormal')}</Badge>
                         )}
                       </div>
-                      <p className="text-sm text-muted-foreground">{event.subtitle}</p>
+                      <p className="text-sm text-muted-foreground">{getEventSubtitle(event)}</p>
                       <p className="text-xs text-muted-foreground mt-1">
-                        {format(event.date, 'MMM d, yyyy')}
-                        {event.type === 'appointment' && ` at ${format(event.date, 'h:mm a')}`}
+                        {event.type === 'appointment'
+                          ? ui('{date} at {time}', { date: format(event.date, 'MMM d, yyyy'), time: format(event.date, 'h:mm a') })
+                          : format(event.date, 'MMM d, yyyy')}
                       </p>
                     </div>
                   </div>

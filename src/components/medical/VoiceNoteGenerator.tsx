@@ -1650,7 +1650,7 @@ export function VoiceNoteGenerator({
             {codes && (
               <>
                 <div>
-                  <div className="text-xs font-medium text-muted-foreground mb-2">ICD-10</div>
+                  <div className="text-xs font-medium text-muted-foreground mb-2">{ui("ICD-10")}</div>
                   <div className="flex flex-wrap gap-2">
                     {codes.icd10.length === 0 ? (
                       <span className="text-sm text-muted-foreground">{ui("None suggested.")}</span>
@@ -1662,7 +1662,7 @@ export function VoiceNoteGenerator({
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs font-medium text-muted-foreground mb-2">CPT</div>
+                  <div className="text-xs font-medium text-muted-foreground mb-2">{ui("CPT")}</div>
                   <div className="flex flex-wrap gap-2">
                     {codes.cpt.length === 0 ? (
                       <span className="text-sm text-muted-foreground">{ui("None suggested.")}</span>

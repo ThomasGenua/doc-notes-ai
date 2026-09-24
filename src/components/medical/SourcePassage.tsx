@@ -1,9 +1,10 @@
 import { FileText, Stethoscope, ClipboardList, HelpCircle, AlertTriangle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { sourceProvenance } from "@/lib/reviewSources";
 import { passageAround, type ReviewSource, type SourceMatch } from "@/lib/sourceLocator";
 import { formatClinicTime } from "@/lib/clinicTime";
+import { sourceProvenance } from "@/lib/reviewSources";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
 import type { ReactNode } from 'react';
 
 /**
@@ -34,11 +35,43 @@ const KIND_ICON = {
   supplement: FileText,
 } as const;
 
+type Ui = ReturnType<typeof useUiTranslation>;
+
+/**
+ * The English label each kind carries in buildReviewSources. Compared against
+ * the stored `source.label`, never displayed — display goes through kindLabel.
+ */
 const KIND_LABEL = {
   transcript: "Encounter transcript",
   chart: "Chart material",
   supplement: "Clinician addition",
 } as const;
+
+function kindLabel(kind: ReviewSource["kind"], ui: Ui): string {
+  switch (kind) {
+    case "transcript": return ui("Encounter transcript");
+    case "chart": return ui("Chart material");
+    case "supplement": return ui("Clinician addition");
+    default: return String(kind);
+  }
+}
+
+/**
+ * The labels buildReviewSources writes, shown in the interface language. A
+ * label this does not recognise is shown as it is; a section name after the
+ * dash is the note's own heading and is never looked up.
+ */
+const ADDITION_WITH_SECTION = "Clinician addition after the visit — ";
+function sourceLabel(label: string, ui: Ui): string {
+  if (label === "Chart material available when the note was written") {
+    return ui("Chart material available when the note was written");
+  }
+  if (label === "Clinician addition after the visit") return ui("Clinician addition after the visit");
+  if (label.startsWith(ADDITION_WITH_SECTION)) {
+    return ui("Clinician addition after the visit — {section}", { section: label.slice(ADDITION_WITH_SECTION.length) });
+  }
+  return label;
+}
 
 interface SourcePassageProps {
   match: SourceMatch;
@@ -62,16 +95,17 @@ export function SourcePassage({
   citationFailed = false,
   renderAudioLink,
 }: SourcePassageProps) {
+  const ui = useUiTranslation();
   if (citationFailed) {
     return (
       <Unavailable
         icon={AlertTriangle}
-        title="Source could not be verified"
+        title={ui("Source could not be verified")}
         // The quoted words are deliberately not repeated. They were checked
         // against every source and are in none of them, so printing them here
         // would put a fabricated passage on screen in the place a clinician
         // reads for evidence.
-        body="The check cited a passage that is not in the transcript, the chart, or any accepted addition. The warning may still be right; the citation is not. Read this line against the sources yourself."
+        body={ui("The check cited a passage that is not in the transcript, the chart, or any accepted addition. The warning may still be right; the citation is not. Read this line against the sources yourself.")}
       />
     );
   }
@@ -79,12 +113,12 @@ export function SourcePassage({
   if (match.status === "no-quote") {
     return (
       <Unavailable
-        title="No supporting source"
+        title={ui("No supporting source")}
         // Said as a finding rather than as a failure. An unsupported claim has
         // no quote BY DESIGN — the check is told to return an empty one rather
         // than invent a citation — so reporting it as a search that went wrong
         // would misdescribe the most important row in the panel.
-        body="The check found nothing in the transcript, the chart, or any accepted addition that states this. That is the finding, not a problem loading it."
+        body={ui("The check found nothing in the transcript, the chart, or any accepted addition that states this. That is the finding, not a problem loading it.")}
       />
     );
   }
@@ -93,11 +127,11 @@ export function SourcePassage({
     return (
       <Unavailable
         icon={AlertTriangle}
-        title="Source could not be verified"
+        title={ui("Source could not be verified")}
         body={
           quote
-            ? `The check quoted “${quote}”, and those words are not in any of the sources. The finding may still be worth your attention; the citation is not.`
-            : "The quoted text could not be found in any source."
+            ? ui("The check quoted “{quote}”, and those words are not in any of the sources. The finding may still be worth your attention; the citation is not.", { quote })
+            : ui("The quoted text could not be found in any source.")
         }
       />
     );
@@ -108,8 +142,8 @@ export function SourcePassage({
     return (
       <Unavailable
         icon={AlertTriangle}
-        title="Source unavailable"
-        body="The source this was matched against is no longer loaded. Re-run the check to look again."
+        title={ui("Source unavailable")}
+        body={ui("The source this was matched against is no longer loaded. Re-run the check to look again.")}
       />
     );
   }
@@ -125,17 +159,17 @@ export function SourcePassage({
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline" className="gap-1.5 font-normal">
           <Icon className="w-3.5 h-3.5" />
-          {KIND_LABEL[source.kind]}
+          {kindLabel(source.kind, ui)}
         </Badge>
         {/* Only when it says something the badge does not. The transcript's
             label IS its kind, and printing both read as a stutter. */}
         {source.label !== KIND_LABEL[source.kind] && (
-          <span className="text-xs text-muted-foreground">{source.label}</span>
+          <span className="text-xs text-muted-foreground">{sourceLabel(source.label, ui)}</span>
         )}
       </div>
 
       <p className="text-xs text-muted-foreground">
-        {sourceProvenance(source, (d) => formatClinicTime(d, "d MMM yyyy, h:mm a"))}
+        {sourceProvenance(source, (d) => formatClinicTime(d, "d MMM yyyy, h:mm a"), ui)}
       </p>
 
       {match.precision === "lenient" && (
@@ -143,17 +177,17 @@ export function SourcePassage({
         // slightly weaker claim than a verbatim one, and the difference is
         // invisible unless it is said.
         <p className="text-xs text-muted-foreground">
-          Matched ignoring punctuation, so the wording differs slightly from the quote.
+          {ui("Matched ignoring punctuation, so the wording differs slightly from the quote.")}
         </p>
       )}
 
       {total > 1 && (
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline" className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30">
-            Appears {total} times
+            {ui("Appears {count} times", { count: total })}
           </Badge>
           <span className="text-xs text-muted-foreground">
-            Showing {index + 1} of {total} — check this is the one meant
+            {ui("Showing {index} of {total} — check this is the one meant", { index: index + 1, total })}
           </span>
           <Button
             variant="ghost"
@@ -162,7 +196,7 @@ export function SourcePassage({
             disabled={index === 0}
             onClick={() => onOccurrenceChange(index - 1)}
           >
-            Previous
+            {ui("Previous")}
           </Button>
           <Button
             variant="ghost"
@@ -171,16 +205,16 @@ export function SourcePassage({
             disabled={index === total - 1}
             onClick={() => onOccurrenceChange(index + 1)}
           >
-            Next
+            {ui("Next")}
           </Button>
         </div>
       )}
 
       {match.alsoIn.length > 0 && (
         <p className="text-xs text-muted-foreground">
-          The same words also appear in {match.alsoIn.length} other source
-          {match.alsoIn.length === 1 ? "" : "s"}, so which one the note drew on cannot be
-          established from the text alone.
+          {match.alsoIn.length === 1
+            ? ui("The same words also appear in {count} other source, so which one the note drew on cannot be established from the text alone.", { count: match.alsoIn.length })
+            : ui("The same words also appear in {count} other sources, so which one the note drew on cannot be established from the text alone.", { count: match.alsoIn.length })}
         </p>
       )}
 
@@ -201,8 +235,7 @@ export function SourcePassage({
 
       <p className="text-xs text-muted-foreground">
         {/* The sentence this component exists to keep honest. */}
-        These words are in this source. Whether the note uses them correctly is still yours to
-        judge.
+        {ui("These words are in this source. Whether the note uses them correctly is still yours to judge.")}
       </p>
     </div>
   );

@@ -29,6 +29,7 @@
 
 import { formatInTimeZone } from 'date-fns-tz';
 import { CLINIC_TIME_ZONE } from '@/lib/clinicTime';
+import { inEnglish, type Translate } from '@/lib/uiMessages';
 
 /** A calendar date as stored and transmitted: 'YYYY-MM-DD'. */
 export type CalendarDate = string;
@@ -150,11 +151,12 @@ const MONTH_UNITS = new Set(['month', 'months', 'year', 'years']);
 export function resolveTiming(
   timingText: string,
   encounterDate: CalendarDate,
+  ui: Translate = inEnglish,
 ): TimingResolution {
   const text = String(timingText ?? '').trim().toLowerCase();
   if (!text) return { status: 'none' };
   if (!isCalendarDate(encounterDate)) {
-    return { status: 'ambiguous', why: 'The encounter date is not known, so an interval cannot be resolved.' };
+    return { status: 'ambiguous', why: ui('The encounter date is not known, so an interval cannot be resolved.') };
   }
 
   // "today" and "tomorrow" are explicit, and a task due today is allowed.
@@ -177,7 +179,7 @@ export function resolveTiming(
   if (/\b\d+\s*(?:-|–|to|or)\s*\d+\s*(day|days|week|weeks|month|months|year|years)\b/.test(text)) {
     return {
       status: 'ambiguous',
-      why: 'The note gives a range rather than one interval. Choose the date you mean.',
+      why: ui('The note gives a range rather than one interval. Choose the date you mean.'),
     };
   }
 
@@ -185,7 +187,9 @@ export function resolveTiming(
     if (new RegExp(`\\b${phrase.replace(/ /g, '\\s+')}\\b`).test(text)) {
       return {
         status: 'ambiguous',
-        why: `The note says “${timingText.trim()}”, which does not name an interval. Set a date if you want one.`,
+        why: ui('The note says “{quote}”, which does not name an interval. Set a date if you want one.', {
+          quote: timingText.trim(),
+        }),
       };
     }
   }
@@ -196,14 +200,14 @@ export function resolveTiming(
   if (!interval) {
     return {
       status: 'ambiguous',
-      why: `The note says “${timingText.trim()}”, and no interval could be read from it.`,
+      why: ui('The note says “{quote}”, and no interval could be read from it.', { quote: timingText.trim() }),
     };
   }
 
   const [, rawAmount, rawUnit] = interval;
   const amount = NUMBER_WORDS[rawAmount] ?? Number(rawAmount);
   if (!Number.isFinite(amount) || amount <= 0) {
-    return { status: 'ambiguous', why: 'The interval in the note could not be read as a number.' };
+    return { status: 'ambiguous', why: ui('The interval in the note could not be read as a number.') };
   }
 
   if (MONTH_UNITS.has(rawUnit)) {

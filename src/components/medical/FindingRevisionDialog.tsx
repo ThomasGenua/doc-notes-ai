@@ -6,6 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { supabase } from "@/integrations/supabase/client";
 import { diffLines, diffStat, splitRefusal } from "@/lib/diff";
 import { extractSoapNote } from "@/lib/scribe";
@@ -107,6 +108,7 @@ function RevisionBody({
   patientId = null,
   onApply,
 }: RevisionBodyProps) {
+  const ui = useUiTranslation();
   const isOmission = finding.kind === "omission";
 
   // Seeded once, at mount. The shell above remounts this for each finding, so
@@ -164,13 +166,14 @@ function RevisionBody({
       if (invokeError) throw invokeError;
 
       const text = extractSoapNote(data);
-      if (!text) throw new Error("The service returned nothing to review.");
+      if (!text) throw new Error(ui("The service returned nothing to review."));
 
       const split = splitRefusal(text);
       setProposed(split.note);
       setRefusal(split.refusal);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not revise the note.");
+      // An error's own message is printed as it came, never looked up.
+      setError(e instanceof Error ? e.message : ui("Could not revise the note."));
     } finally {
       setBusy(false);
     }
@@ -195,11 +198,11 @@ function RevisionBody({
       <DialogHeader>
         <DialogTitle className="flex flex-wrap items-center gap-2">
           <Sparkles className="w-4 h-4" />
-          {isOmission ? "Add this to the note" : "Correct this section"}
+          {isOmission ? ui("Add this to the note") : ui("Correct this section")}
           {reviewing && !unchanged && (
             <span className="text-xs font-normal text-muted-foreground">
               <span className="text-success">+{added}</span>{" "}
-              <span className="text-destructive">-{removed}</span> lines
+              <span className="text-destructive">-{removed}</span> {ui("lines")}
             </span>
           )}
         </DialogTitle>
@@ -211,7 +214,7 @@ function RevisionBody({
           <p className="text-sm break-words">{finding.statement}</p>
           {finding.quote && (
             <p className="text-xs text-muted-foreground italic break-words">
-              Source says: “{finding.quote}”
+              {ui("Source says: “{quote}”", { quote: finding.quote })}
             </p>
           )}
         </div>
@@ -219,7 +222,7 @@ function RevisionBody({
         {headings.length > 0 && (
           <div className="space-y-1.5">
             <Label htmlFor="revision-scope">
-              {isOmission ? "Add it to" : "Section to change"}
+              {isOmission ? ui("Add it to") : ui("Section to change")}
             </Label>
             <select
               id="revision-scope"
@@ -243,7 +246,7 @@ function RevisionBody({
 
         <div className="space-y-1.5">
           <Label htmlFor="revision-instruction">
-            {isOmission ? "Line to add" : "What should change"}
+            {isOmission ? ui("Line to add") : ui("What should change")}
           </Label>
           <Textarea
             id="revision-instruction"
@@ -254,10 +257,12 @@ function RevisionBody({
               if (!isOmission) setProposed(null);
             }}
           />
+          {/* The instruction itself is left as written: it is the request sent
+              to the model (or, for an omission, the source's own words), and
+              the clinician edits it before anything is sent. */}
           {isOmission && (
             <p className="text-xs text-muted-foreground">
-              Inserted exactly as written — no model is asked to place it, so what you see below
-              is what will be applied.
+              {ui("Inserted exactly as written — no model is asked to place it, so what you see below is what will be applied.")}
             </p>
           )}
         </div>
@@ -268,8 +273,7 @@ function RevisionBody({
           <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">
             <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-destructive" />
             <p>
-              The note changed while this revision was being prepared, so it no longer describes
-              what is on screen. Nothing was applied. Ask for it again.
+              {ui("The note changed while this revision was being prepared, so it no longer describes what is on screen. Nothing was applied. Ask for it again.")}
             </p>
           </div>
         )}
@@ -278,7 +282,7 @@ function RevisionBody({
           <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
             <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-warning" />
             <p>
-              <span className="font-medium">Not applied:</span> {refusal}
+              <span className="font-medium">{ui("Not applied:")}</span> {refusal}
             </p>
           </div>
         )}
@@ -287,8 +291,7 @@ function RevisionBody({
           <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
             <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-warning" />
             <p>
-              This also changes {strayed.join(", ")}, which you did not ask for. Read those parts
-              of the diff before accepting.
+              {ui("This also changes {sections}, which you did not ask for. Read those parts of the diff before accepting.", { sections: strayed.join(", ") })}
             </p>
           </div>
         )}
@@ -296,14 +299,14 @@ function RevisionBody({
         {reviewing &&
           (unchanged ? (
             <p className="text-sm text-muted-foreground">
-              The revision came back identical to the current note. Nothing to apply.
+              {ui("The revision came back identical to the current note. Nothing to apply.")}
             </p>
           ) : (
             <div>
               <p className="text-xs text-muted-foreground mb-1.5">
                 {touched.length > 0
-                  ? `Changes in: ${touched.join(", ")}`
-                  : "Changes outside the note's headings"}
+                  ? ui("Changes in: {sections}", { sections: touched.join(", ") })
+                  : ui("Changes outside the note's headings")}
               </p>
               <pre className="rounded-lg bg-muted p-3 text-xs font-mono leading-relaxed overflow-x-auto">
                 {ops.map((op, i) => (
@@ -326,7 +329,7 @@ function RevisionBody({
 
       <DialogFooter>
         <Button variant="outline" onClick={() => onOpenChange(false)}>
-          Cancel
+          {ui("Cancel")}
         </Button>
         {!isOmission && (
           <Button variant="outline" onClick={requestRevision} disabled={busy || !instruction.trim()}>
@@ -335,11 +338,11 @@ function RevisionBody({
             ) : (
               <Sparkles className="w-4 h-4 mr-1" />
             )}
-            {proposed === null ? "Propose a revision" : "Propose again"}
+            {proposed === null ? ui("Propose a revision") : ui("Propose again")}
           </Button>
         )}
         <Button variant="medical" disabled={!reviewing || unchanged} onClick={apply}>
-          {isOmission ? "Insert" : "Accept revision"}
+          {isOmission ? ui("Insert") : ui("Accept revision")}
         </Button>
       </DialogFooter>
     </DialogContent>

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   DISPOSITIONS,
   defaultSelected,
+  dispositionLabel,
   dispositionReason,
   fingerprintOf,
   isProposable,
@@ -10,6 +11,7 @@ import {
   type RawAction,
 } from './followUpActions';
 import type { ReviewSource } from './sourceLocator';
+import { uiMessage, type Translate } from './uiMessages';
 
 const NOTE_TEXT = [
   'ASSESSMENT: Likely musculoskeletal chest pain.',
@@ -86,9 +88,16 @@ describe('what each disposition is allowed to become', () => {
   });
 
   it('gives every disposition its own reason, so no row is unexplained', () => {
-    const reasons = DISPOSITIONS.map(dispositionReason);
+    const reasons = DISPOSITIONS.map((d) => dispositionReason(d));
     expect(new Set(reasons).size).toBe(DISPOSITIONS.length);
     for (const reason of reasons) expect(reason.length).toBeGreaterThan(20);
+  });
+
+  it('words the label and reason in the translator’s language', () => {
+    const french: Translate = (source, params) => uiMessage('fr', source, params);
+    expect(dispositionLabel('considered', french)).toBe('Envisagé seulement');
+    expect(dispositionLabel('considered')).toBe('Considered only');
+    expect(dispositionReason('considered', french)).toMatch(/^La note a envisagé ceci sans s’y engager\./);
   });
 });
 

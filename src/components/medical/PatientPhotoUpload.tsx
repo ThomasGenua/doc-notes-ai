@@ -4,6 +4,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Camera, Upload, X, Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
 
 interface PatientPhotoUploadProps {
   patientId?: string;
@@ -37,6 +38,7 @@ export function PatientPhotoUpload({
   disabled = false,
 }: PatientPhotoUploadProps) {
   const { toast } = useToast();
+  const ui = useUiTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
 
@@ -127,8 +129,8 @@ export function PatientPhotoUpload({
     // Validate file type
     if (!file.type.startsWith("image/")) {
       toast({
-        title: "Invalid File",
-        description: "Please select an image file.",
+        title: ui("Invalid File"),
+        description: ui("Please select an image file."),
         variant: "destructive",
       });
       return;
@@ -137,8 +139,8 @@ export function PatientPhotoUpload({
     // Validate file size (max 5MB)
     if (file.size > 5 * 1024 * 1024) {
       toast({
-        title: "File Too Large",
-        description: "Please select an image under 5MB.",
+        title: ui("File Too Large"),
+        description: ui("Please select an image under 5MB."),
         variant: "destructive",
       });
       return;
@@ -175,16 +177,16 @@ export function PatientPhotoUpload({
       onPhotoChange(storedPath);
 
       toast({
-        title: "Photo Uploaded",
-        description: "Patient photo has been uploaded successfully.",
+        title: ui("Photo Uploaded"),
+        description: ui("Patient photo has been uploaded successfully."),
       });
     } catch (error) {
       console.error("Upload error:", error);
       // Drop the local preview so the avatar falls back to the stored photo.
       setPendingFile(null);
       toast({
-        title: "Upload Failed",
-        description: "Failed to upload photo. Please try again.",
+        title: ui("Upload Failed"),
+        description: ui("Failed to upload photo. Please try again."),
         variant: "destructive",
       });
     } finally {
@@ -199,8 +201,8 @@ export function PatientPhotoUpload({
     setPendingFile(null);
     onPhotoChange(null);
     toast({
-      title: "Photo Removed",
-      description: "Patient photo has been removed.",
+      title: ui("Photo Removed"),
+      description: ui("Patient photo has been removed."),
     });
   };
 
@@ -239,12 +241,12 @@ export function PatientPhotoUpload({
           {hasPhoto ? (
             <>
               <Camera className="w-4 h-4 mr-2" />
-              Change Photo
+              {ui("Change Photo")}
             </>
           ) : (
             <>
               <Upload className="w-4 h-4 mr-2" />
-              Upload Photo
+              {ui("Upload Photo")}
             </>
           )}
         </Button>
@@ -258,7 +260,7 @@ export function PatientPhotoUpload({
             className="text-destructive hover:text-destructive"
           >
             <X className="w-4 h-4 mr-2" />
-            Remove
+            {ui("Remove")}
           </Button>
         )}
       </div>

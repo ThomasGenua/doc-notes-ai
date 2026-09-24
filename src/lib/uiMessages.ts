@@ -10,6 +10,11 @@ import { CLINIC_DAY_MESSAGES } from './clinicDayMessages';
 import { COMMITMENT_MESSAGES } from './commitmentMessages';
 import { VISIT_PACKET_MESSAGES } from './visitPacketMessages';
 import { REVIEW_EFFORT_MESSAGES } from './reviewEffortMessages';
+import { INSURANCE_MESSAGES } from './insuranceMessages';
+import { FOLLOW_UP_DIALOG_MESSAGES } from './followUpDialogMessages';
+import { PATIENT_RECORD_MESSAGES } from './patientRecordMessages';
+import { ACCOUNT_SECURITY_MESSAGES } from './accountSecurityMessages';
+import { AI_ASSIST_MESSAGES } from './aiAssistMessages';
 
 // Static interface copy only. Never translate patient records, transcript turns,
 // model output, or form values here. Order: French, Spanish, Brazilian Portuguese,
@@ -27,6 +32,11 @@ export const UI_MESSAGES = {
   ...COMMITMENT_MESSAGES,
   ...VISIT_PACKET_MESSAGES,
   ...REVIEW_EFFORT_MESSAGES,
+  ...INSURANCE_MESSAGES,
+  ...FOLLOW_UP_DIALOG_MESSAGES,
+  ...PATIENT_RECORD_MESSAGES,
+  ...ACCOUNT_SECURITY_MESSAGES,
+  ...AI_ASSIST_MESSAGES,
   'Interface language': ['Langue de l’interface', 'Idioma de la interfaz', 'Idioma da interface', '界面语言', '表示言語', 'Lingua dell’interfaccia'],
   'Dashboard': ['Tableau de bord', 'Panel', 'Painel', '概览', 'ダッシュボード', 'Panoramica'],
   'Appointments': ['Rendez-vous', 'Citas', 'Agendamentos', '预约', '予約', 'Appuntamenti'],
@@ -167,3 +177,7 @@ export function uiMessage(language: Language, source: string, params: UiParams =
   // A single pass: substituted values are never interpreted as more messages or HTML.
   return message.replace(/\{(\w+)\}/g, (match, key: string) => Object.prototype.hasOwnProperty.call(params, key) ? String(params[key]) : match);
 }
+
+/** A translator, as `useUiTranslation()` returns it. Lib helpers take one and default to `inEnglish`. */
+export type Translate = (source: string, params?: UiParams) => string;
+export const inEnglish: Translate = (source, params) => uiMessage('en', source, params);

@@ -21,6 +21,7 @@ import {
   type CalendarDate,
   type TimingResolution,
 } from '@/lib/followUpDates';
+import { inEnglish, type Translate } from '@/lib/uiMessages';
 
 export type Priority = 'low' | 'medium' | 'high' | 'urgent';
 
@@ -174,22 +175,25 @@ export function selectable(draft: Draft): boolean {
  * something the clinician has to act on, and a disabled Create button with no
  * explanation is the worst version of this screen.
  */
-export function blockingIssue(draft: Draft): string | null {
+export function blockingIssue(draft: Draft, ui: Translate = inEnglish): string | null {
   if (!draft.selected) return null;
-  if (!draft.title.trim()) return 'This task needs a title.';
+  if (!draft.title.trim()) return ui('This task needs a title.');
   if (draft.dueDate && !draft.edited.dueDate && !draft.dateConfirmed) {
-    return 'Confirm the calculated due date, or clear it.';
+    return ui('Confirm the calculated due date, or clear it.');
   }
   if (draft.dueDate && !dueDateAllowed(draft.dueDate, draft.asOf)) {
-    return 'That due date has already passed.';
+    return ui('That due date has already passed.');
   }
   return null;
 }
 
 /** Every reason the current selection cannot be created, in row order. */
-export function blockingIssues(drafts: readonly Draft[]): Array<{ draft: Draft; issue: string }> {
+export function blockingIssues(
+  drafts: readonly Draft[],
+  ui: Translate = inEnglish,
+): Array<{ draft: Draft; issue: string }> {
   return drafts
-    .map((draft) => ({ draft, issue: blockingIssue(draft) }))
+    .map((draft) => ({ draft, issue: blockingIssue(draft, ui) }))
     .filter((entry): entry is { draft: Draft; issue: string } => entry.issue !== null);
 }
 

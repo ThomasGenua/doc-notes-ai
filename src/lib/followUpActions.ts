@@ -24,6 +24,7 @@
  */
 
 import { locateQuote, type ReviewSource, type SourceMatch } from '@/lib/sourceLocator';
+import { inEnglish, type Translate } from '@/lib/uiMessages';
 
 /**
  * What kind of thing the plan recorded.
@@ -61,7 +62,6 @@ export const DISPOSITIONS: readonly ActionDisposition[] = [
 ];
 
 interface DispositionRule {
-  label: string;
   /**
    * Whether the clinician may turn it into a clinic task at all.
    *
@@ -79,69 +79,35 @@ interface DispositionRule {
    * referral the note only considered.
    */
   defaultSelected: boolean;
-  /** Shown on the row, so a proposal that is not offered says why. */
-  reason: string;
 }
 
 const RULES: Record<ActionDisposition, DispositionRule> = {
-  'clinic-commitment': {
-    label: 'Clinic will do',
-    proposable: true,
-    defaultSelected: true,
-    reason: 'The note records this as something the clinic said it would do.',
-  },
-  'patient-responsibility': {
-    label: 'Patient will do',
-    proposable: true,
-    defaultSelected: false,
-    // Selectable, because "call to check they booked it" is a real clinic
-    // task — but it is a DIFFERENT task from the one the patient agreed to,
-    // and saying so is what stops the patient's errand becoming the
-    // clinician's by default.
-    reason:
-      'The note records this as the patient’s to do. Create a clinic task only if the clinic is following it up, and say so in the title.',
-  },
-  'return-precaution': {
-    label: 'Return precaution',
-    proposable: false,
-    defaultSelected: false,
-    // Separate from patient responsibilities because it is the most common
-    // sentence in any plan and the most damaging to schedule: a task saying
-    // "patient to return if fever develops" is due on a day that may never
-    // come, and it ages into an overdue item nobody can close.
-    reason:
-      'Safety-netting advice, not scheduled work. It depends on something that may never happen, so it has no due date and no owner in the clinic.',
-  },
-  conditional: {
-    label: 'Conditional',
-    proposable: true,
-    defaultSelected: false,
-    reason:
-      'This depends on a condition that has not been met. Keep the condition in the title if you create it.',
-  },
-  considered: {
-    label: 'Considered only',
-    proposable: true,
-    defaultSelected: false,
-    reason:
-      'The note weighed this without committing to it. Creating a task turns a consideration into an instruction, so it is yours to decide.',
-  },
-  completed: {
-    label: 'Already done',
-    proposable: false,
-    defaultSelected: false,
-    reason: 'The note records this as already done. There is nothing outstanding to track.',
-  },
-  declined: {
-    label: 'Declined or cancelled',
-    proposable: false,
-    defaultSelected: false,
-    reason: 'The note records this as declined or cancelled. A task would contradict the record.',
-  },
+  'clinic-commitment': { proposable: true, defaultSelected: true },
+  'patient-responsibility': { proposable: true, defaultSelected: false },
+  'return-precaution': { proposable: false, defaultSelected: false },
+  conditional: { proposable: true, defaultSelected: false },
+  considered: { proposable: true, defaultSelected: false },
+  completed: { proposable: false, defaultSelected: false },
+  declined: { proposable: false, defaultSelected: false },
 };
 
-export function dispositionLabel(d: ActionDisposition): string {
-  return RULES[d].label;
+export function dispositionLabel(d: ActionDisposition, ui: Translate = inEnglish): string {
+  switch (d) {
+    case 'clinic-commitment':
+      return ui('Clinic will do');
+    case 'patient-responsibility':
+      return ui('Patient will do');
+    case 'return-precaution':
+      return ui('Return precaution');
+    case 'conditional':
+      return ui('Conditional');
+    case 'considered':
+      return ui('Considered only');
+    case 'completed':
+      return ui('Already done');
+    case 'declined':
+      return ui('Declined or cancelled');
+  }
 }
 
 export function isProposable(d: ActionDisposition): boolean {
@@ -152,8 +118,40 @@ export function defaultSelected(d: ActionDisposition): boolean {
   return RULES[d].defaultSelected;
 }
 
-export function dispositionReason(d: ActionDisposition): string {
-  return RULES[d].reason;
+/** Shown on the row, so a proposal that is not offered says why. */
+export function dispositionReason(d: ActionDisposition, ui: Translate = inEnglish): string {
+  switch (d) {
+    case 'clinic-commitment':
+      return ui('The note records this as something the clinic said it would do.');
+    case 'patient-responsibility':
+      // Selectable, because "call to check they booked it" is a real clinic
+      // task — but it is a DIFFERENT task from the one the patient agreed to,
+      // and saying so is what stops the patient's errand becoming the
+      // clinician's by default.
+      return ui(
+        'The note records this as the patient’s to do. Create a clinic task only if the clinic is following it up, and say so in the title.',
+      );
+    case 'return-precaution':
+      // Separate from patient responsibilities because it is the most common
+      // sentence in any plan and the most damaging to schedule: a task saying
+      // "patient to return if fever develops" is due on a day that may never
+      // come, and it ages into an overdue item nobody can close.
+      return ui(
+        'Safety-netting advice, not scheduled work. It depends on something that may never happen, so it has no due date and no owner in the clinic.',
+      );
+    case 'conditional':
+      return ui(
+        'This depends on a condition that has not been met. Keep the condition in the title if you create it.',
+      );
+    case 'considered':
+      return ui(
+        'The note weighed this without committing to it. Creating a task turns a consideration into an instruction, so it is yours to decide.',
+      );
+    case 'completed':
+      return ui('The note records this as already done. There is nothing outstanding to track.');
+    case 'declined':
+      return ui('The note records this as declined or cancelled. A task would contradict the record.');
+  }
 }
 
 /** A task kind, matching the values `tasks.task_type` already accepts. */

@@ -11,6 +11,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { format } from 'date-fns';
 
 interface PatientInsurance {
@@ -33,6 +34,9 @@ interface PatientInsurance {
   notes?: string;
 }
 
+// Stored plan_type values offered in the form, in display order.
+const PLAN_TYPES = ['HMO', 'PPO', 'Medicare', 'Medicaid', 'Other'] as const;
+
 interface PatientInsuranceViewProps {
   patientId: string;
   patientName: string;
@@ -41,6 +45,7 @@ interface PatientInsuranceViewProps {
 export function PatientInsuranceView({ patientId, patientName }: PatientInsuranceViewProps) {
   const { user } = useAuth();
   const { toast } = useToast();
+  const ui = useUiTranslation();
   const [insurances, setInsurances] = useState<PatientInsurance[]>([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -78,7 +83,7 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
       .order('is_primary', { ascending: false });
 
     if (error) {
-      toast({ title: 'Error', description: 'Failed to load insurance information', variant: 'destructive' });
+      toast({ title: ui('Error'), description: ui('Failed to load insurance information'), variant: 'destructive' });
     } else {
       setInsurances((data || []).map(ins => ({
         id: ins.id,
@@ -149,7 +154,7 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
 
   const handleSave = async () => {
     if (!user || !formData.payerName || !formData.memberId) {
-      toast({ title: 'Missing Information', description: 'Payer name and Member ID are required', variant: 'destructive' });
+      toast({ title: ui('Missing Information'), description: ui('Payer name and Member ID are required'), variant: 'destructive' });
       return;
     }
 
@@ -181,7 +186,7 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
         .eq('patient_id', patientId)
         .neq('id', editingInsurance?.id || '');
       if (unsetError) {
-        toast({ title: 'Error', description: 'Failed to update primary insurance', variant: 'destructive' });
+        toast({ title: ui('Error'), description: ui('Failed to update primary insurance'), variant: 'destructive' });
         return;
       }
     }
@@ -193,20 +198,20 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
         .eq('id', editingInsurance.id);
 
       if (error) {
-        toast({ title: 'Error', description: 'Failed to update insurance', variant: 'destructive' });
+        toast({ title: ui('Error'), description: ui('Failed to update insurance'), variant: 'destructive' });
         return;
       }
-      toast({ title: 'Insurance Updated', description: 'Insurance information has been saved' });
+      toast({ title: ui('Insurance Updated'), description: ui('Insurance information has been saved') });
     } else {
       const { error } = await supabase
         .from('patient_insurance')
         .insert(insuranceData);
 
       if (error) {
-        toast({ title: 'Error', description: 'Failed to add insurance', variant: 'destructive' });
+        toast({ title: ui('Error'), description: ui('Failed to add insurance'), variant: 'destructive' });
         return;
       }
-      toast({ title: 'Insurance Added', description: 'New insurance has been added' });
+      toast({ title: ui('Insurance Added'), description: ui('New insurance has been added') });
     }
 
     setDialogOpen(false);
@@ -220,12 +225,28 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
       .eq('id', id);
 
     if (error) {
-      toast({ title: 'Error', description: 'Failed to delete insurance', variant: 'destructive' });
+      toast({ title: ui('Error'), description: ui('Failed to delete insurance'), variant: 'destructive' });
       return;
     }
 
-    toast({ title: 'Insurance Deleted', description: 'Insurance has been removed' });
+    toast({ title: ui('Insurance Deleted'), description: ui('Insurance has been removed') });
     fetchInsurances();
+  };
+
+  // plan_type is stored. HMO, PPO, Medicare and Medicaid are acronyms and
+  // program names, shown as themselves in every language; only "Other" is
+  // interface copy. An unanticipated stored value is shown as itself.
+  const planTypeLabel = (planType: string) => (planType === 'Other' ? ui('Other') : planType);
+
+  // relationship_to_patient is stored lowercase and the card has always shown
+  // it that way; an unanticipated stored value is shown as itself.
+  const relationshipOnCard = (relationship: string) => {
+    switch (relationship) {
+      case 'spouse': return ui('spouse');
+      case 'child': return ui('child');
+      case 'other': return ui('other');
+      default: return relationship;
+    }
   };
 
   const getPlanTypeColor = (planType: string) => {
@@ -251,11 +272,11 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
       <div className="flex items-center justify-between">
         <h3 className="text-lg font-medium flex items-center gap-2">
           <CreditCard className="w-5 h-5 text-primary" />
-          Insurance Information
+          {ui('Insurance Information')}
         </h3>
         <Button onClick={openNewDialog} size="sm">
           <Plus className="w-4 h-4 mr-2" />
-          Add Insurance
+          {ui('Add Insurance')}
         </Button>
       </div>
 
@@ -263,11 +284,11 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
         <Card className="border-dashed">
           <CardContent className="flex flex-col items-center justify-center py-8 text-center">
             <CreditCard className="w-12 h-12 text-muted-foreground mb-4" />
-            <h4 className="font-medium text-muted-foreground">No Insurance on File</h4>
-            <p className="text-sm text-muted-foreground mt-1">Add patient insurance information for billing</p>
+            <h4 className="font-medium text-muted-foreground">{ui('No Insurance on File')}</h4>
+            <p className="text-sm text-muted-foreground mt-1">{ui('Add patient insurance information for billing')}</p>
             <Button onClick={openNewDialog} className="mt-4" variant="outline">
               <Plus className="w-4 h-4 mr-2" />
-              Add Insurance
+              {ui('Add Insurance')}
             </Button>
           </CardContent>
         </Card>
@@ -285,12 +306,12 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
                       <CardTitle className="text-base flex items-center gap-2">
                         {insurance.payerName}
                         {insurance.isPrimary && (
-                          <Badge variant="default" className="text-xs">Primary</Badge>
+                          <Badge variant="default" className="text-xs">{ui('Primary')}</Badge>
                         )}
                       </CardTitle>
                       <div className="flex items-center gap-2 mt-1">
                         <Badge variant="outline" className={getPlanTypeColor(insurance.planType)}>
-                          {insurance.planType}
+                          {planTypeLabel(insurance.planType)}
                         </Badge>
                       </div>
                     </div>
@@ -308,42 +329,47 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
               <CardContent>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
                   <div>
-                    <p className="text-muted-foreground">Member ID</p>
+                    <p className="text-muted-foreground">{ui('Member ID')}</p>
                     <p className="font-medium">{insurance.memberId}</p>
                   </div>
                   {insurance.groupNumber && (
                     <div>
-                      <p className="text-muted-foreground">Group #</p>
+                      <p className="text-muted-foreground">{ui('Group #')}</p>
                       <p className="font-medium">{insurance.groupNumber}</p>
                     </div>
                   )}
                   {insurance.copayAmount !== undefined && (
                     <div>
-                      <p className="text-muted-foreground">Copay</p>
+                      <p className="text-muted-foreground">{ui('Copay')}</p>
                       <p className="font-medium">${insurance.copayAmount.toFixed(2)}</p>
                     </div>
                   )}
                   {insurance.deductibleAmount !== undefined && (
                     <div>
-                      <p className="text-muted-foreground">Deductible</p>
+                      <p className="text-muted-foreground">{ui('Deductible')}</p>
                       <p className="font-medium">${insurance.deductibleAmount.toFixed(2)}</p>
                     </div>
                   )}
                   {insurance.subscriberName && insurance.relationshipToPatient !== 'self' && (
                     <div>
-                      <p className="text-muted-foreground">Subscriber</p>
-                      <p className="font-medium">{insurance.subscriberName} ({insurance.relationshipToPatient})</p>
+                      <p className="text-muted-foreground">{ui('Subscriber')}</p>
+                      <p className="font-medium">
+                        {ui('{name} ({relationship})', {
+                          name: insurance.subscriberName,
+                          relationship: relationshipOnCard(insurance.relationshipToPatient),
+                        })}
+                      </p>
                     </div>
                   )}
                   {insurance.effectiveDate && (
                     <div>
-                      <p className="text-muted-foreground">Effective Date</p>
+                      <p className="text-muted-foreground">{ui('Effective Date')}</p>
                       <p className="font-medium">{format(insurance.effectiveDate, 'MM/dd/yyyy')}</p>
                     </div>
                   )}
                   {insurance.insurancePhone && (
                     <div>
-                      <p className="text-muted-foreground">Phone</p>
+                      <p className="text-muted-foreground">{ui('Phone')}</p>
                       <p className="font-medium flex items-center gap-1">
                         <Phone className="w-3 h-3" />
                         {insurance.insurancePhone}
@@ -362,33 +388,31 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
-              {editingInsurance ? 'Edit Insurance' : 'Add Insurance'}
+              {editingInsurance ? ui('Edit Insurance') : ui('Add Insurance')}
             </DialogTitle>
           </DialogHeader>
 
           <div className="grid gap-4 py-4">
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="payerName">Payer Name *</Label>
+                <Label htmlFor="payerName">{ui('Payer Name *')}</Label>
                 <Input
                   id="payerName"
                   value={formData.payerName}
                   onChange={(e) => setFormData({ ...formData, payerName: e.target.value })}
-                  placeholder="Blue Cross Blue Shield"
+                  placeholder={ui('Blue Cross Blue Shield')}
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="planType">Plan Type</Label>
+                <Label htmlFor="planType">{ui('Plan Type')}</Label>
                 <Select value={formData.planType} onValueChange={(v) => setFormData({ ...formData, planType: v })}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="HMO">HMO</SelectItem>
-                    <SelectItem value="PPO">PPO</SelectItem>
-                    <SelectItem value="Medicare">Medicare</SelectItem>
-                    <SelectItem value="Medicaid">Medicaid</SelectItem>
-                    <SelectItem value="Other">Other</SelectItem>
+                    {PLAN_TYPES.map((planType) => (
+                      <SelectItem key={planType} value={planType}>{planTypeLabel(planType)}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -396,37 +420,37 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="memberId">Member ID *</Label>
+                <Label htmlFor="memberId">{ui('Member ID *')}</Label>
                 <Input
                   id="memberId"
                   value={formData.memberId}
                   onChange={(e) => setFormData({ ...formData, memberId: e.target.value })}
-                  placeholder="XYZ123456789"
+                  placeholder={ui('XYZ123456789')}
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="groupNumber">Group Number</Label>
+                <Label htmlFor="groupNumber">{ui('Group Number')}</Label>
                 <Input
                   id="groupNumber"
                   value={formData.groupNumber}
                   onChange={(e) => setFormData({ ...formData, groupNumber: e.target.value })}
-                  placeholder="GRP001"
+                  placeholder={ui('GRP001')}
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="payerId">Payer ID</Label>
+                <Label htmlFor="payerId">{ui('Payer ID')}</Label>
                 <Input
                   id="payerId"
                   value={formData.payerId}
                   onChange={(e) => setFormData({ ...formData, payerId: e.target.value })}
-                  placeholder="Electronic payer ID"
+                  placeholder={ui('Electronic payer ID')}
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="insurancePhone">Insurance Phone</Label>
+                <Label htmlFor="insurancePhone">{ui('Insurance Phone')}</Label>
                 <Input
                   id="insurancePhone"
                   value={formData.insurancePhone}
@@ -437,35 +461,35 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
             </div>
 
             <div className="border-t pt-4">
-              <h4 className="font-medium mb-3">Subscriber Information</h4>
+              <h4 className="font-medium mb-3">{ui('Subscriber Information')}</h4>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label htmlFor="subscriberName">Subscriber Name</Label>
+                  <Label htmlFor="subscriberName">{ui('Subscriber Name')}</Label>
                   <Input
                     id="subscriberName"
                     value={formData.subscriberName}
                     onChange={(e) => setFormData({ ...formData, subscriberName: e.target.value })}
-                    placeholder="Policy holder name"
+                    placeholder={ui('Policy holder name')}
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="relationshipToPatient">Relationship to Patient</Label>
+                  <Label htmlFor="relationshipToPatient">{ui('Relationship to Patient')}</Label>
                   <Select value={formData.relationshipToPatient} onValueChange={(v) => setFormData({ ...formData, relationshipToPatient: v })}>
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="self">Self</SelectItem>
-                      <SelectItem value="spouse">Spouse</SelectItem>
-                      <SelectItem value="child">Child</SelectItem>
-                      <SelectItem value="other">Other</SelectItem>
+                      <SelectItem value="self">{ui('Self')}</SelectItem>
+                      <SelectItem value="spouse">{ui('Spouse')}</SelectItem>
+                      <SelectItem value="child">{ui('Child')}</SelectItem>
+                      <SelectItem value="other">{ui('Other')}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-4 mt-4">
                 <div className="space-y-2">
-                  <Label htmlFor="subscriberDob">Subscriber DOB</Label>
+                  <Label htmlFor="subscriberDob">{ui('Subscriber DOB')}</Label>
                   <Input
                     id="subscriberDob"
                     type="date"
@@ -477,10 +501,10 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
             </div>
 
             <div className="border-t pt-4">
-              <h4 className="font-medium mb-3">Coverage Details</h4>
+              <h4 className="font-medium mb-3">{ui('Coverage Details')}</h4>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label htmlFor="effectiveDate">Effective Date</Label>
+                  <Label htmlFor="effectiveDate">{ui('Effective Date')}</Label>
                   <Input
                     id="effectiveDate"
                     type="date"
@@ -489,7 +513,7 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="terminationDate">Termination Date</Label>
+                  <Label htmlFor="terminationDate">{ui('Termination Date')}</Label>
                   <Input
                     id="terminationDate"
                     type="date"
@@ -500,7 +524,7 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
               </div>
               <div className="grid grid-cols-2 gap-4 mt-4">
                 <div className="space-y-2">
-                  <Label htmlFor="copayAmount">Copay Amount ($)</Label>
+                  <Label htmlFor="copayAmount">{ui('Copay Amount ($)')}</Label>
                   <Input
                     id="copayAmount"
                     type="number"
@@ -511,7 +535,7 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="deductibleAmount">Deductible Amount ($)</Label>
+                  <Label htmlFor="deductibleAmount">{ui('Deductible Amount ($)')}</Label>
                   <Input
                     id="deductibleAmount"
                     type="number"
@@ -525,12 +549,12 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="notes">Notes</Label>
+              <Label htmlFor="notes">{ui('Notes')}</Label>
               <Textarea
                 id="notes"
                 value={formData.notes}
                 onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                placeholder="Additional notes about this insurance..."
+                placeholder={ui('Additional notes about this insurance...')}
                 rows={2}
               />
             </div>
@@ -543,14 +567,14 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
                 onChange={(e) => setFormData({ ...formData, isPrimary: e.target.checked })}
                 className="h-4 w-4"
               />
-              <Label htmlFor="isPrimary" className="cursor-pointer">Set as Primary Insurance</Label>
+              <Label htmlFor="isPrimary" className="cursor-pointer">{ui('Set as Primary Insurance')}</Label>
             </div>
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setDialogOpen(false)}>{ui('Cancel')}</Button>
             <Button onClick={handleSave}>
-              {editingInsurance ? 'Update' : 'Add'} Insurance
+              {editingInsurance ? ui('Update Insurance') : ui('Add Insurance')}
             </Button>
           </DialogFooter>
         </DialogContent>
