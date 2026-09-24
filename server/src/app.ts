@@ -234,49 +234,63 @@ export function buildApp(): Express {
   //    unique constraint \"profiles_user_id_key\""}
   // leaking table, column and constraint names off a PHI system. Same failure,
   // opposite placement rule, so it is worth stating rather than assuming.
-  app.use((error: unknown, req: Request, res: Response, _next: NextFunction) => {
-    req.log?.error({ err: error }, 'unhandled error');
-
-    // Never surface internals: stack traces and driver errors on a PHI system
-    // routinely leak schema and, via constraint messages, row contents.
-    //
-    // Both `status` and `statusCode` are read because this codebase's own error
-    // classes (Forbidden and BadRequest in data/, AuthError in auth/) carry
-    // `status`, while http-errors-style middleware carries `statusCode`.
-    const err = error as {
-      status?: number;
-      statusCode?: number;
-      message?: string;
-      code?: string;
-    };
-    const status = err.status ?? err.statusCode ?? pgStatus(err.code) ?? 500;
-
-    // A malformed JSON body reaches here from express.json() as a SyntaxError
-    // with status 400. Reporting that as an internal error would be a lie and
-    // would send a client retrying a request that can never succeed.
-    // Driver errors carry the raw constraint text, which is exactly what must
-    // not reach a client on a PHI system. When the status came from a Postgres
-    // code rather than one of this codebase's own error classes, the message is
-    // replaced with a fixed one.
-    const message =
-      status >= 500
-        ? 'Internal server error'
-        : err.status || err.statusCode
-          ? (err.message ?? 'Bad request')
-          : (PG_MESSAGES[err.code ?? ''] ?? 'Bad request');
-
-    if (res.headersSent) return;
-    // The code travels with the message, but only for codes this file already
-    // classifies — never the driver's raw code for something unmapped, which
-    // would leak which constraint or which internal failure was hit. A mapped
-    // SQLSTATE says no more than the status already does, and it is the
-    // difference between "reload and try again" and telling a clinician
-    // whether somebody else moved the record or it was never in that state.
-    const code = PG_MESSAGES[err.code ?? ''] !== undefined ? err.code : undefined;
-    res.status(status).json(code ? { error: message, code } : { error: message });
-  });
+  app.use(handleError);
 
   return app;
+}
+
+/**
+ * The last word on any error a route or middleware passes on.
+ *
+ * Registered by buildApp after every route; exported so its logging can be
+ * tested without a database.
+ */
+export function handleError(error: unknown, req: Request, res: Response, _next: NextFunction): void {
+  // Never surface internals: stack traces and driver errors on a PHI system
+  // routinely leak schema and, via constraint messages, row contents.
+  //
+  // Both `status` and `statusCode` are read because this codebase's own error
+  // classes (Forbidden and BadRequest in data/, AuthError in auth/) carry
+  // `status`, while http-errors-style middleware carries `statusCode`.
+  const err = error as {
+    status?: number;
+    statusCode?: number;
+    message?: string;
+    code?: string;
+  };
+  const status = err.status ?? err.statusCode ?? pgStatus(err.code) ?? 500;
+
+  // Only a 5xx is a failure. A 4xx is the server refusing on purpose — no
+  // token, another physician's patient, an RLS policy saying no, a malformed
+  // body — and logging every one as an "unhandled error" buried the real
+  // failures under the refusals and made an alert on error-level lines
+  // useless. Refusals are still logged, with their cause, at info.
+  if (status >= 500) req.log?.error({ err: error }, 'unhandled error');
+  else req.log?.info({ err: error, status }, 'request refused');
+
+  // A malformed JSON body reaches here from express.json() as a SyntaxError
+  // with status 400. Reporting that as an internal error would be a lie and
+  // would send a client retrying a request that can never succeed.
+  // Driver errors carry the raw constraint text, which is exactly what must
+  // not reach a client on a PHI system. When the status came from a Postgres
+  // code rather than one of this codebase's own error classes, the message is
+  // replaced with a fixed one.
+  const message =
+    status >= 500
+      ? 'Internal server error'
+      : err.status || err.statusCode
+        ? (err.message ?? 'Bad request')
+        : (PG_MESSAGES[err.code ?? ''] ?? 'Bad request');
+
+  if (res.headersSent) return;
+  // The code travels with the message, but only for codes this file already
+  // classifies — never the driver's raw code for something unmapped, which
+  // would leak which constraint or which internal failure was hit. A mapped
+  // SQLSTATE says no more than the status already does, and it is the
+  // difference between "reload and try again" and telling a clinician
+  // whether somebody else moved the record or it was never in that state.
+  const code = PG_MESSAGES[err.code ?? ''] !== undefined ? err.code : undefined;
+  res.status(status).json(code ? { error: message, code } : { error: message });
 }
 
 /**
