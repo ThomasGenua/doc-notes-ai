@@ -67,7 +67,7 @@ describe('act_on_follow_up_task over HTTP', { skip: !HAS_DB }, () => {
   });
 
   after(async () => {
-    await new Promise<void>((r) => api?.close(() => r()));
+    if (api) await new Promise<void>((r) => api.close(() => r()));
     await db?.withoutActor(async (tx) => {
       await tx.query(`SELECT set_config('app.allow_destructive_purge', 'on', true)`);
       const owners = [[physicianId, otherPhysicianId]];

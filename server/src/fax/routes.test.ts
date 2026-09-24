@@ -58,7 +58,7 @@ describe('outbound fax refusals', { skip: !HAS_DB }, () => {
 
   after(async () => {
     routes?.setFaxProviderForTests(undefined);
-    await new Promise<void>((r) => api?.close(() => r()));
+    if (api) await new Promise<void>((r) => api.close(() => r()));
     await db?.pool?.end();
   });
 

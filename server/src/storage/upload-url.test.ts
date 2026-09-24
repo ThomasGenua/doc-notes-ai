@@ -60,7 +60,7 @@ describe('presigned upload URLs', { skip: !HAS_DB }, () => {
   });
 
   after(async () => {
-    await new Promise<void>((r) => api?.close(() => r()));
+    if (api) await new Promise<void>((r) => api.close(() => r()));
     await db?.withoutActor((tx) => tx.query(`DELETE FROM public.users WHERE id = $1`, [physicianId]));
     await db?.pool.end();
     if (db?.adminPool !== db?.pool) await db?.adminPool.end();

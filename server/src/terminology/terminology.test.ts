@@ -17,7 +17,7 @@ describe('explicit clinician terminology', { skip: !process.env.DATABASE_URL }, 
     server = createServer(buildApp()); await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   });
-  after(async () => { await new Promise<void>(r => server?.close(() => r())); await db?.pool.end(); if (db?.adminPool !== db?.pool) await db?.adminPool.end(); });
+  after(async () => { if (server) await new Promise<void>(r => server.close(() => r())); await db?.pool.end(); if (db?.adminPool !== db?.pool) await db?.adminPool.end(); });
   const call = (operation: string, body: unknown, bearer = token) => fetch(base + '/terminology/' + operation, { method: 'POST', headers: { Authorization: 'Bearer ' + bearer, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   it('saves, isolates, edits and undoes versioned spelling preferences', async () => {
     const created = await call('save', { term: 'acetominophen', preferred: 'acetaminophen', language: 'en', enabled: true });

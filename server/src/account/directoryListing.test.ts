@@ -33,7 +33,7 @@ describe('managing your own directory listing', { skip: !HAS_DB }, () => {
   });
 
   after(async () => {
-    await new Promise<void>((r) => api?.close(() => r()));
+    if (api) await new Promise<void>((r) => api.close(() => r()));
     await db?.withoutActor(async (tx) => {
       await tx.query(`DELETE FROM public.physician_directory_listings WHERE physician_id = ANY($1)`, [
         physicianIds,

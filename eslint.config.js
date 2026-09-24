@@ -49,4 +49,24 @@ export default tseslint.config(
       "react-refresh/only-export-components": "off",
     },
   },
+  {
+    // `await new Promise((r) => api?.close(() => r()))` never settles when
+    // setup failed before `api` was assigned: the optional call skips close(),
+    // so nothing calls r(). The after() hook hangs, and a hung hook holds the
+    // whole test job until CI's timeout kills it, hiding the setup error that
+    // caused it behind "the job timed out". Check first instead:
+    // `if (api) await new Promise((r) => api.close(() => r()))`.
+    files: ["**/*.test.{ts,tsx}", "e2e/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "NewExpression[callee.name='Promise'] ChainExpression > CallExpression[callee.property.name='close']",
+          message:
+            "An optional close() inside a Promise never resolves when the server was never assigned, and the hook hangs. Use `if (server) await new Promise(...)`.",
+        },
+      ],
+    },
+  },
 );

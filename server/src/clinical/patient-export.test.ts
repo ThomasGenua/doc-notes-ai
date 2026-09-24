@@ -24,7 +24,7 @@ describe('patient export HTTP and database boundaries', { skip: !process.env.DAT
     app = createServer(buildApp()); await new Promise<void>(resolve => app.listen(0, '127.0.0.1', resolve));
     base = `http://127.0.0.1:${(app.address() as { port: number }).port}`;
   });
-  after(async () => { await new Promise<void>(r => app?.close(() => r())); await db?.pool.end(); if (db?.adminPool !== db?.pool) await db?.adminPool.end(); });
+  after(async () => { if (app) await new Promise<void>(r => app.close(() => r())); await db?.pool.end(); if (db?.adminPool !== db?.pool) await db?.adminPool.end(); });
   const call = (id: string, auth?: string) => fetch(`${base}/patients/${id}/access-export`, { method: 'POST', headers: auth ? { Authorization: `Bearer ${auth}` } : {} });
   it('requires authentication and valid identifiers', async () => {
     assert.equal((await call(patient)).status, 401);

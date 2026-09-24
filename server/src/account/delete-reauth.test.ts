@@ -53,7 +53,7 @@ describe('deleting an account needs more than a session', { skip: !HAS_DB }, () 
   });
 
   after(async () => {
-    await new Promise<void>((r) => api?.close(() => r()));
+    if (api) await new Promise<void>((r) => api.close(() => r()));
     await db?.pool.end();
     if (db?.adminPool !== db?.pool) await db?.adminPool.end();
   });

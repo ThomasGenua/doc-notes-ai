@@ -138,9 +138,10 @@ describe('recording listening index', { skip: !HAS_DB }, () => {
 
   after(async () => {
     hooks.beforeSegment = undefined;
-    await new Promise<void>((r) => api?.close(() => r()));
-    await new Promise<void>((r) => store?.close(() => r()));
-    await new Promise<void>((r) => gateway.server?.close(() => r()));
+    if (api) await new Promise<void>((r) => api.close(() => r()));
+    if (store) await new Promise<void>((r) => store.close(() => r()));
+    const upstream = gateway.server;
+    if (upstream) await new Promise<void>((r) => upstream.close(() => r()));
     await db?.withoutActor(async (tx) => {
       await tx.query(`SELECT set_config('app.allow_destructive_purge', 'on', true)`);
       const ids = [[physicianId, otherPhysicianId, purgePhysicianId]];

@@ -201,7 +201,9 @@ describe('ListeningIndexPanel', () => {
     // the button is back and nothing is handed up.
     expect(onIndex).toHaveBeenLastCalledWith(null);
     await waitFor(() => expect(screen.getByRole('button', { name: /Build listening index/ })).toBeTruthy());
-    expect(apiGet).toHaveBeenCalledTimes(2);
+    // The button is back as soon as the index is dropped, which can be before
+    // the new version's estimate has been asked for; wait for the request.
+    await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(2));
     expect(String(apiGet.mock.calls[1]![0])).not.toContain(firstHash);
   });
 });

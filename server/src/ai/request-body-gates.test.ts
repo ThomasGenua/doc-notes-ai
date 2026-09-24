@@ -93,8 +93,8 @@ describe('what the /ai request body may decide', { skip: !HAS_DB }, () => {
   });
 
   after(async () => {
-    await new Promise<void>((r) => api?.close(() => r()));
-    await new Promise<void>((r) => gateway?.close(() => r()));
+    if (api) await new Promise<void>((r) => api.close(() => r()));
+    if (gateway) await new Promise<void>((r) => gateway.close(() => r()));
     // The consent events and the chart go; the audit rows stay. audit_logs is
     // append-only and refuses a DELETE outright — which is the point of it, and
     // disclosure.test.ts leaves its rows behind for the same reason. The

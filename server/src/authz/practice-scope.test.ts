@@ -95,7 +95,7 @@ describe('vaccine_lots practice scope', { skip: !HAS_DB }, () => {
         [practiceId, otherPracticeId],
       ]);
     });
-    await new Promise<void>((r) => api?.close(() => r()));
+    if (api) await new Promise<void>((r) => api.close(() => r()));
     await db?.pool.end();
   });
 
