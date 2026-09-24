@@ -84,10 +84,25 @@ function csrfMatches(cookieValue: string, stateValue: string): boolean {
   return timingSafeEqual(a, b);
 }
 
+/** Whether this deployment can complete a Google sign-in at all. */
+export function googleConfigured(): boolean {
+  return Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+}
+
 export function oauthRoutes(app: Express): void {
+  // Which sign-in buttons the page should offer. Without it the Google button
+  // was always shown, and on a server with no Google client configured a click
+  // landed the clinician on a bare JSON 503. Public, and says nothing about
+  // any account.
+  app.get('/auth/providers', (_req, res) => {
+    res.json({ google: googleConfigured() });
+  });
+
   app.get('/auth/google/start', async (req, res) => {
     const clientId = process.env.GOOGLE_CLIENT_ID;
-    if (!clientId) return res.status(503).json({ error: 'Google sign-in is not configured' });
+    // A full-page navigation, so an error has to be a page: back to sign-in
+    // with a code it knows how to explain, not a JSON body in the address bar.
+    if (!clientId) return res.redirect(errorRedirect('not_configured'));
 
     const redirectTo = normalizeRedirect((req.query)?.redirect);
     const csrf = randomBytes(32).toString('base64url');

@@ -11,6 +11,7 @@ import {
   logout,
   revokeAllSessions,
   refresh,
+  signInHistory,
   type RequestContext,
 } from './service.js';
 import {
@@ -53,6 +54,14 @@ const twoFactorLoginSchema = z.object({
   pendingToken: z.string().min(1).optional(),
   // 6-digit TOTP or an 8+ character backup code (two-factor.ts's shape).
   code: z.string().min(6).max(64),
+});
+
+const updateUserSchema = z.object({
+  password: z.string().min(1).max(512).optional(),
+  currentPassword: z.string().max(512).optional(),
+  // 6-digit TOTP or a backup code, as at /auth/login/verify-2fa.
+  code: z.string().max(64).optional(),
+  data: z.record(z.string(), z.unknown()).optional(),
 });
 
 const registerSchema = z.object({
@@ -184,8 +193,37 @@ export function authRoutes(app: Express): void {
     return res.clearCookie(REFRESH_COOKIE, refreshCookieOptions).status(204).end();
   });
 
-  app.get('/auth/me', authenticate, (req, res) => {
-    res.json({ user: { id: req.actor.userId, email: req.actor.email } });
+  // The account as the server holds it. Used to return only the id and email,
+  // so a session started from an email link had no name in it until a reload
+  // replaced it with one from /auth/refresh, and the profile screen's Created
+  // and Last Sign In rows could only ever show a dash.
+  app.get('/auth/me', authenticate, async (req, res) => {
+    const account = await withoutActor(async (tx) => {
+      const { rows } = await tx.query<{
+        user_metadata: Record<string, unknown>;
+        created_at: Date;
+        last_sign_in_at: Date | null;
+      }>(
+        `SELECT user_metadata, created_at, last_sign_in_at FROM public.users WHERE id = $1`,
+        [req.actor.userId],
+      );
+      return rows[0] ?? null;
+    });
+    if (!account) return res.status(401).json({ error: 'Sign in again', code: 'no_account' });
+    return res.json({
+      user: {
+        id: req.actor.userId,
+        email: req.actor.email,
+        userMetadata: account.user_metadata,
+        created_at: account.created_at.toISOString(),
+        last_sign_in_at: account.last_sign_in_at?.toISOString() ?? null,
+      },
+    });
+  });
+
+  // The caller's own recent sign-in attempts. See signInHistory().
+  app.get('/auth/sign-in-history', authenticate, limiter(30, 60_000), async (req, res) => {
+    return res.json(await signInHistory(req.actor.userId));
   });
 
   app.post('/auth/register', limiter(5, 60 * 60_000), async (req, res) => {
@@ -240,7 +278,7 @@ export function authRoutes(app: Express): void {
     }
 
     try {
-      await resetPassword(body.token, body.password);
+      await resetPassword(body.token, body.password, contextOf(req));
       return res.json({ reset: true });
     } catch (err) {
       return sendAuthError(res, err);
@@ -260,30 +298,43 @@ export function authRoutes(app: Express): void {
     try {
       const user = await consumeToken(token, 'magic_link');
       const outcome = await createSessionFor(user.id, contextOf(req));
+      // True when this link confirmed the address and, in doing so, removed a
+      // password set before anyone had proved they own it (see
+      // createSessionFor). The page says so; otherwise the password the
+      // clinician remembers setting just stops working, with no reason given.
+      const { passwordCleared } = outcome;
       // Following a link sent to the address on file is one factor. An account
       // with TOTP enrolled still owes its code, exactly as at /auth/login.
       if (outcome.requiresTwoFactor) {
-        return res.json({ requiresTwoFactor: true, pendingToken: outcome.pendingToken });
+        return res.json({ requiresTwoFactor: true, pendingToken: outcome.pendingToken, passwordCleared });
       }
       const { session } = outcome;
       return res
         .cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions)
-        .json({ accessToken: session.accessToken, user: session.user });
+        .json({ accessToken: session.accessToken, user: session.user, passwordCleared });
     } catch (err) {
       return sendAuthError(res, err);
     }
   });
 
-  app.patch('/auth/user', authenticate, async (req, res) => {
-    const body = (req.body ?? {}) as {
-      password?: string;
-      data?: Record<string, unknown>;
-    };
+  // Counted per clinician (authenticate runs first). changePassword() keeps
+  // its own, tighter count of wrong current passwords; this only bounds how
+  // fast one session can make the server hash.
+  app.patch('/auth/user', authenticate, limiter(config.LOGIN_REQUESTS_PER_MINUTE, 60_000), async (req, res) => {
+    const parsed = updateUserSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid input' });
+    }
+    const body = parsed.data;
 
     try {
-      if (body.password) {
-        await changePassword(req.actor.userId, body.password);
-      }
+      const session = body.password
+        ? await changePassword(
+            req.actor.userId,
+            { newPassword: body.password, currentPassword: body.currentPassword, code: body.code },
+            contextOf(req),
+          )
+        : null;
       if (body.data) {
         await withoutActor(async (tx) => {
           await tx.query(
@@ -291,6 +342,14 @@ export function authRoutes(app: Express): void {
             [JSON.stringify(body.data), req.actor.userId],
           );
         });
+      }
+      if (session) {
+        // Every session was just revoked, this device's included. The new one
+        // replaces its cookie and access token, so the clinician who changed
+        // the password stays signed in here and nowhere else.
+        return res
+          .cookie(REFRESH_COOKIE, session.refreshToken, refreshCookieOptions)
+          .json({ accessToken: session.accessToken, user: session.user });
       }
       return res.json({
         user: { id: req.actor.userId, email: req.actor.email },

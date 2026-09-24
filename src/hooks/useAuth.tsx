@@ -1,4 +1,4 @@
-import { useState, useEffect, createContext, useContext, ReactNode } from 'react';
+import { useState, useEffect, useRef, createContext, useContext, ReactNode } from 'react';
 // The user and session shapes now come from the API adapter itself rather than
 // from supabase-js, which is being removed. They are deliberately smaller than
 // GoTrue's User/Session — see SessionUser in src/lib/api/client.ts for what the
@@ -17,6 +17,9 @@ const isDemoModeActive = () => {
 
 export type Country = 'US' | 'CA';
 
+/** An auth failure, with the server's code when it sent one (e.g. 'email_unconfirmed'). */
+export type AuthFailure = Error & { code?: string };
+
 interface AuthContextType {
   user: SessionUser | null;
   session: Session | null;
@@ -25,7 +28,7 @@ interface AuthContextType {
   signIn: (
     email: string,
     password: string,
-  ) => Promise<{ error: Error | null; requiresTwoFactor?: boolean; pendingToken?: string }>;
+  ) => Promise<{ error: AuthFailure | null; requiresTwoFactor?: boolean; pendingToken?: string }>;
   verifyTwoFactor: (pendingToken: string | null, code: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
 }
@@ -36,17 +39,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const signedInRef = useRef(false);
 
   useEffect(() => {
     // Get initial session
     supabase.auth.getSession().then(({ data: { session } }) => {
+      signedInRef.current = Boolean(session);
       setSession(session);
       setUser(session?.user ?? null);
       setLoading(false);
     });
 
     // Listen for auth changes
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      // Signed out from somewhere other than signOut() below — another tab,
+      // or a revoked session found at refresh. localStorage is shared and was
+      // cleared by whichever tab signed out, but this tab's sessionStorage is
+      // its own, and holds clinical text that must not outlive the session.
+      if (event === 'SIGNED_OUT' && signedInRef.current) clearPhiBrowserStorage();
+      signedInRef.current = Boolean(session);
       setSession(session);
       setUser(session?.user ?? null);
       setLoading(false);
@@ -61,7 +72,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signUp = async (email: string, password: string, fullName: string, country: Country) => {
-    const { data, error } = await supabase.auth.signUp({
+    // The server stores the country on the new profile (register() in
+    // server/src/auth/registration.ts). A profile upsert from here used to do
+    // it, and always failed: there is no session until the address is
+    // verified, so every account fell back to the column's default.
+    const { error } = await supabase.auth.signUp({
       email,
       password,
       options: {
@@ -73,17 +88,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
     });
 
-    // Update the profiles table with country preference
-    if (!error && data.user) {
-      setTimeout(async () => {
-        await supabase.from('profiles').upsert({
-          user_id: data.user!.id,
-          full_name: fullName,
-          country: country,
-        }, { onConflict: 'user_id' });
-      }, 0);
-    }
-
     return { error: error as Error | null };
   };
 
@@ -92,7 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email,
       password,
     });
-    if (error) return { error: error as Error | null };
+    if (error) return { error: error as AuthFailure };
     if (data.requiresTwoFactor) {
       return { error: null, requiresTwoFactor: true as const, pendingToken: data.pendingToken };
     }

@@ -72,7 +72,13 @@ export function TwoFactorSetup({ open, onOpenChange, onComplete }: TwoFactorSetu
       setSecret(result.secret);
       setOtpauthUrl(result.otpauthUrl);
     } else {
-      toast.error(result.error || ui('Failed to start 2FA setup'));
+      // The server refuses to enrol an account that is already enrolled,
+      // rather than silently replacing the authenticator it already has.
+      toast.error(
+        result.code === 'two_factor_already_enabled'
+          ? ui('Two-factor authentication is already on. Turn it off first to set up a different authenticator.')
+          : result.error || ui('Failed to start 2FA setup'),
+      );
       onOpenChange(false);
     }
   };

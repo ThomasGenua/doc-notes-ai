@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useOptionalAuth } from '@/hooks/useAuth';
 import { REGIONAL_CONFIGS, type Country, type RegionalConfig } from '@/lib/regionalConfigs';
@@ -13,15 +13,84 @@ interface CountryContextType {
 
 const CountryContext = createContext<CountryContextType | undefined>(undefined);
 
-export function CountryProvider({ children }: { children: ReactNode }) {
-  const [country, setCountryState] = useState<Country>(() => {
-    return (localStorage.getItem('selected_country') as Country) || 'US';
-  });
+const STORAGE_KEY = 'selected_country';
 
-  const setCountry = (newCountry: Country) => {
-    setCountryState(newCountry);
-    localStorage.setItem('selected_country', newCountry);
-  };
+/** The countries profiles.country can hold (its CHECK); 'EU' is display-only. */
+const PROFILE_COUNTRIES: readonly Country[] = ['US', 'CA'];
+
+function isCountry(value: unknown): value is Country {
+  return typeof value === 'string' && value in REGIONAL_CONFIGS;
+}
+
+/**
+ * This browser's last choice, else Canada. The fallback was 'US', which is how
+ * a Canadian clinic's fresh workstation came up in pounds and mg/dL.
+ */
+function storedCountry(): Country {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    return isCountry(stored) ? stored : 'CA';
+  } catch {
+    return 'CA';
+  }
+}
+
+function remember(country: Country): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, country);
+  } catch {
+    // Storage disabled: the choice still holds for this page.
+  }
+}
+
+/**
+ * The clinician's country: display units, formats and coding labels.
+ *
+ * The profile is the record and this browser keeps a copy. The sidebar
+ * selector used to write only the copy, and the next sign-in overwrote it from
+ * the profile — so a change never survived, and the profile it lost to had
+ * been set by a sign-up write that always failed. Now a choice is saved to the
+ * profile too (for the countries the profile can hold), and the profile is
+ * read once per sign-in rather than on every render.
+ */
+export function CountryProvider({ children }: { children: ReactNode }) {
+  const [country, setCountryState] = useState<Country>(storedCountry);
+  const userId = useOptionalAuth()?.user?.id;
+
+  const setCountry = useCallback(
+    (next: Country) => {
+      setCountryState(next);
+      remember(next);
+      if (userId && PROFILE_COUNTRIES.includes(next)) {
+        void supabase
+          .from('profiles')
+          .update({ country: next })
+          .eq('user_id', userId)
+          .then(({ error }) => {
+            if (error) console.error('Could not save country to profile:', error);
+          });
+      }
+    },
+    [userId],
+  );
+
+  // Adopt the profile's country once per signed-in clinician.
+  const syncedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!userId || syncedFor.current === userId) return;
+    syncedFor.current = userId;
+    void supabase
+      .from('profiles')
+      .select('country')
+      .eq('user_id', userId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (isCountry(data?.country)) {
+          setCountryState(data.country);
+          remember(data.country);
+        }
+      });
+  }, [userId]);
 
   return (
     <CountryContext.Provider
@@ -32,33 +101,9 @@ export function CountryProvider({ children }: { children: ReactNode }) {
         allConfigs: REGIONAL_CONFIGS,
       }}
     >
-      <CountryAuthSync setCountry={setCountry} />
       {children}
     </CountryContext.Provider>
   );
-}
-
-function CountryAuthSync({ setCountry }: { setCountry: (c: Country) => void }) {
-  // Tolerates rendering outside AuthProvider (HMR, provider reordering)
-  // without the try/catch that made the hook call conditional.
-  const userId = useOptionalAuth()?.user?.id;
-
-  useEffect(() => {
-    if (userId) {
-      supabase
-        .from('profiles')
-        .select('country')
-        .eq('user_id', userId)
-        .single()
-        .then(({ data }) => {
-          if (data?.country && ['US', 'CA', 'EU'].includes(data.country)) {
-            setCountry(data.country as Country);
-          }
-        });
-    }
-  }, [userId, setCountry]);
-
-  return null;
 }
 
 export function useCountry() {

@@ -80,16 +80,12 @@ export interface SessionUser {
    */
   user_metadata: { full_name?: string; country?: string; [key: string]: unknown };
   /**
-   * Both timestamps are optional because nothing populates them today:
-   * /auth/login, /auth/refresh and /auth/me all return id, email and
-   * userMetadata and nothing else. ProfileSettingsView reads them and renders
-   * an em dash when they are missing, which is what it will do. They are
-   * declared here so that call site keeps compiling against a type that admits
-   * they may be absent, instead of against supabase-js's User, which promised
-   * both were always there.
+   * Only /auth/me returns these (see fetchAccount()); /auth/login and
+   * /auth/refresh send id, email and userMetadata. Optional, then, rather than
+   * supabase-js's promise that both were always there.
    */
   created_at?: string;
-  last_sign_in_at?: string;
+  last_sign_in_at?: string | null;
 }
 
 export interface Session {
@@ -268,6 +264,30 @@ function announceRateLimit(response: Response, body: unknown, path: string): voi
   }
 }
 
+/**
+ * Codes an access-token failure may carry. The server's authenticate
+ * middleware sends none today — a bare `{ error }` — so a 401 with no code is
+ * read as one too. Every other 401 the server sends names what was wrong with
+ * the request itself (invalid_credentials, invalid_2fa_code, bad_password…),
+ * and a new token would not change that answer.
+ */
+const ACCESS_TOKEN_CODES = new Set(['invalid_access_token', 'missing_access_token']);
+
+function isAccessTokenRejection(body: unknown): boolean {
+  const code = (body as { code?: unknown } | null)?.code;
+  return typeof code !== 'string' || ACCESS_TOKEN_CODES.has(code);
+}
+
+/**
+ * A 429 that means the server is shedding requests, as opposed to one account
+ * having given too many wrong answers. A 429 with no code at all is most
+ * likely a proxy in front of the server doing the same thing.
+ */
+function isRequestLimit(body: unknown): boolean {
+  const code = (body as { code?: unknown } | null)?.code;
+  return code === undefined || code === 'rate_limited';
+}
+
 async function request<T>(
   path: string,
   init: RequestInit = {},
@@ -286,8 +306,15 @@ async function request<T>(
 
     // A 401 usually means the short-lived access token expired mid-session.
     // Refresh once and replay; if that fails the user is genuinely signed out.
+    // Only then, though: a 401 that answers the credentials in the body — a
+    // wrong password at sign-in, a wrong code, account deletion's password
+    // check — was replayed as well, so every mistake counted twice toward the
+    // lockout it was being measured against.
     if (response.status === 401 && retryOn401) {
-      if (await refreshSession()) return request<T>(path, init, false);
+      const rejected = await response.clone().json().catch(() => null);
+      if (isAccessTokenRejection(rejected) && (await refreshSession())) {
+        return request<T>(path, init, false);
+      }
     }
 
     // PostgREST's Content-Range carries the total when a count was requested:
@@ -305,7 +332,10 @@ async function request<T>(
     if (!response.ok) {
       // Announced before returning, so the notice appears even though the
       // caller is about to discard this error — which almost all of them do.
-      if (response.status === 429) announceRateLimit(response, body, path);
+      // Not for a sign-in or two-factor lockout ('too_many_attempts'): that is
+      // one account's wrong answers, the screen that asked already says so,
+      // and "some information on screen may be missing" is not true of it.
+      if (response.status === 429 && isRequestLimit(body)) announceRateLimit(response, body, path);
 
       return {
         data: null,
@@ -1280,6 +1310,10 @@ export const api = {
       // is still returned so a caller that promised "all devices" can say the
       // revoke did not go through.
       setSessionState(null, 'SIGNED_OUT');
+      // Other tabs hold their own copy of the access token in memory and
+      // would keep using it until it expired. The refresh cookie they share
+      // is gone, so they are signed out here too, now.
+      authBus()?.postMessage({ type: 'signed_out' });
       return { error: result.error };
     },
 
@@ -1288,6 +1322,10 @@ export const api = {
       email?: string;
       data?: Record<string, unknown>;
     }): Promise<{ data: { user: SessionUser | null }; error: ApiError | null }> {
+      // A password sent from here has no current password with it, and the
+      // server refuses it (current_password_required); changePassword() below
+      // is the call that can change one.
+      //
       // PATCH /auth/user reads `password` and `data` and nothing else (see
       // server/src/auth/routes.ts). There is no email-change path on the server
       // at all: no re-verification mail, no write to public.users.email. Sending
@@ -1386,3 +1424,79 @@ export const api = {
 };
 
 export type ApiClient = typeof api;
+
+// --- account -----------------------------------------------------------------
+//
+// Account calls with no supabase-js equivalent. Standalone exports rather than
+// methods on `api.auth`, because every call site reaches `api` through the
+// SupabaseClient-typed `supabase` export and could not see a method it lacks.
+
+/** The authenticated transport, for modules with a route of their own to call. */
+export function authenticatedRequest<T>(path: string, init: RequestInit = {}): Promise<Result<T>> {
+  return request<T>(path, init);
+}
+
+/**
+ * Changes the signed-in clinician's password. The server checks
+ * `currentPassword`, and `code` when two-factor is on, and answers a wrong one
+ * with a 403 (`invalid_current_password` / `invalid_code`), so it is never
+ * replayed after a token refresh.
+ *
+ * Success revokes every session on every device and returns a new one for
+ * this device, which is adopted here and handed to this browser's other tabs.
+ */
+export async function changePassword(change: {
+  currentPassword: string;
+  newPassword: string;
+  code?: string;
+}): Promise<{ error: ApiError | null }> {
+  const result = await request<{ accessToken: string; user: SessionUser }>('/auth/user', {
+    method: 'PATCH',
+    body: JSON.stringify({
+      password: change.newPassword,
+      currentPassword: change.currentPassword,
+      ...(change.code ? { code: change.code } : {}),
+    }),
+  });
+  if (result.error || !result.data?.accessToken) {
+    return { error: result.error ?? { message: 'Could not update password' } };
+  }
+  const next = { access_token: result.data.accessToken, user: toSessionUser(result.data.user) };
+  setSessionState(next, 'TOKEN_REFRESHED');
+  authBus()?.postMessage({ type: 'session', accessToken: next.access_token, user: next.user });
+  return { error: null };
+}
+
+export interface SignInAttempt {
+  id: string;
+  createdAt: string;
+  succeeded: boolean;
+  /** login_attempts.failure_reason; null on a completed sign-in. */
+  reason: string | null;
+  ipAddress: string | null;
+  userAgent: string | null;
+}
+
+export interface SignInHistory {
+  attempts: SignInAttempt[];
+  /** Completed sign-ins in the last `windowDays` days. */
+  successfulSignIns: number;
+  windowDays: number;
+}
+
+/** The caller's own recent sign-in attempts, as the server recorded them. */
+export function fetchSignInHistory(): Promise<Result<SignInHistory>> {
+  return request<SignInHistory>('/auth/sign-in-history');
+}
+
+/** Which sign-in methods this deployment can complete. Public. */
+export function fetchAuthProviders(): Promise<Result<{ google: boolean }>> {
+  return request<{ google: boolean }>('/auth/providers');
+}
+
+/** The account as the server holds it, including when it was created. */
+export async function fetchAccount(): Promise<Result<SessionUser>> {
+  const result = await request<{ user: SessionUser }>('/auth/me');
+  if (result.error || !result.data) return { data: null, error: result.error };
+  return { data: toSessionUser(result.data.user), error: null };
+}

@@ -27,6 +27,14 @@ export function twoFactorRoutes(app: Express): void {
 
     switch (action) {
       case 'setup': {
+        // Enrolling again while enrolled used to overwrite the live secret
+        // with a fresh one — so the authenticator the clinician already had
+        // stopped working the moment the dialog opened, before they had
+        // scanned anything. Turning it off first (which asks for a code) is
+        // the way to change authenticators.
+        const current = await loadState(userId, req);
+        if (current?.enabled) return res.status(409).json(ALREADY_ENABLED);
+
         const secret = generateSecret();
         const url = otpauthUrl(secret, req.actor.email);
 
@@ -43,11 +51,16 @@ export function twoFactorRoutes(app: Express): void {
       case 'verify-setup': {
         if (!code) return res.status(400).json({ error: 'Verification code is required' });
 
+        // Same reason as setup: once on, a code here would only regenerate the
+        // backup codes, which has its own action that asks for proof.
+        const current = await loadState(userId, req);
+        if (current?.enabled) return res.status(409).json(ALREADY_ENABLED);
+
         const secret = await loadSecret(userId, req);
         if (!secret) return res.status(400).json({ error: 'No 2FA setup in progress' });
 
         if (!verify(secret, code)) {
-          return res.status(400).json({ error: 'Invalid verification code' });
+          return res.status(400).json({ error: 'Invalid verification code', code: 'invalid_code' });
         }
 
         const backupCodes = generateBackupCodes(10);
@@ -101,8 +114,10 @@ export function twoFactorRoutes(app: Express): void {
         if (!state?.enabled || !state.secret) {
           return res.status(400).json({ error: '2FA not enabled' });
         }
-        if (!verify(state.secret, code)) {
-          return res.status(400).json({ error: 'Invalid verification code' });
+        // A backup code as well as the authenticator's: the clinician who most
+        // needs to turn this off is the one who lost the phone.
+        if (!matchesCodeOrBackup(state, code)) {
+          return res.status(400).json({ error: 'Invalid verification code', code: 'invalid_code' });
         }
 
         await withActor(req.actor, (tx) =>
@@ -129,8 +144,10 @@ export function twoFactorRoutes(app: Express): void {
         if (!state?.enabled || !state.secret) {
           return res.status(400).json({ error: '2FA not enabled' });
         }
-        if (!verify(state.secret, code)) {
-          return res.status(400).json({ error: 'Invalid verification code' });
+        // Accepts a backup code for the same reason disable does. The one
+        // spent here goes with the rest of the old set, replaced just below.
+        if (!matchesCodeOrBackup(state, code)) {
+          return res.status(400).json({ error: 'Invalid verification code', code: 'invalid_code' });
         }
 
         const backupCodes = generateBackupCodes(10);
@@ -148,6 +165,22 @@ export function twoFactorRoutes(app: Express): void {
         return res.status(400).json({ error: 'Invalid action' });
     }
   });
+}
+
+const ALREADY_ENABLED = {
+  error: 'Two-factor authentication is already on. Turn it off first to set up a different authenticator.',
+  code: 'two_factor_already_enabled',
+};
+
+/**
+ * A current authenticator code, or one of the account's unused backup codes.
+ *
+ * Both actions that call this replace or wipe the backup codes in the same
+ * request, so a matched backup code needs no separate consuming.
+ */
+function matchesCodeOrBackup(state: TwoFactorState, code: string): boolean {
+  if (state.secret && verify(state.secret, code)) return true;
+  return (state.backupCodes ?? []).includes(normalizeBackupCode(code));
 }
 
 interface TwoFactorState {

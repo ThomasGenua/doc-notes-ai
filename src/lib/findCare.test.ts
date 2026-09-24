@@ -93,21 +93,43 @@ describe('directory listing management', () => {
     bio: '',
   };
 
-  it('fetchOwnListing sends the bearer token — this one is authenticated', async () => {
-    const fetchMock = vi.fn<typeof fetch>(async () => okJson(sample));
+  it('fetchOwnListing refreshes a stale session and asks again, rather than failing', async () => {
+    // It used to be a bare fetch with whatever token the caller had. A stale
+    // one failed the read, the screen showed a listed clinician as unlisted,
+    // and saving that form unlisted them.
+    const calls: Array<{ url: string; auth: string | null }> = [];
+    let listingCalls = 0;
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      calls.push({ url, auth: new Headers(init?.headers).get('Authorization') });
+      if (url.endsWith('/auth/refresh')) {
+        return okJson({ accessToken: 'fresh-token', user: { id: 'u1', email: 'dr@example.ca' } });
+      }
+      listingCalls += 1;
+      return listingCalls === 1 ? errJson(401, 'Invalid or expired token') : okJson(sample);
+    });
     vi.stubGlobal('fetch', fetchMock);
 
-    await fetchOwnListing('a-token');
+    await expect(fetchOwnListing()).resolves.toEqual(sample);
 
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer a-token');
+    expect(calls.map((c) => c.url.replace(/^.*:\d+/, ''))).toEqual([
+      '/account/directory-listing',
+      '/auth/refresh',
+      '/account/directory-listing',
+    ]);
+    expect(calls[2]!.auth).toBe('Bearer fresh-token');
+  });
+
+  it('fetchOwnListing reports a failed read instead of an empty listing', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => errJson(500, 'Could not reach the database')));
+    await expect(fetchOwnListing()).rejects.toThrow(/Could not reach the database/);
   });
 
   it('saveOwnListing sends the camelCase shape the server route expects', async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => okJson(sample));
     vi.stubGlobal('fetch', fetchMock);
 
-    await saveOwnListing('a-token', sample);
+    await saveOwnListing(sample);
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(init.method).toBe('PUT');

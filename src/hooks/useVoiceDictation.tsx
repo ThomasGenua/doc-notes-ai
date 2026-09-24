@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { FLUSH_SECONDS, pendingSeconds, shouldFlush } from '@/lib/recordingRecovery';
 import { transcribeAudio } from '@/lib/api/client';
+import { holdSessionActive } from '@/lib/sessionActivity';
 import {
   canFinish,
   isActiveEncounter,
@@ -1101,6 +1102,9 @@ export function useVoiceDictation({
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [audioOnlyInMemory]);
+
+  // Capturing audio is activity: the idle sign-out must not end a hands-free visit (src/lib/sessionActivity.ts).
+  useEffect(() => (isListening || recordingState === 'recording' ? holdSessionActive() : undefined), [isListening, recordingState]);
 
   /**
    * Everything to show right now: the confirmed transcript, plus whatever the
