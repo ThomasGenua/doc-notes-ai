@@ -1,4 +1,4 @@
-import { useCallback, useState, useEffect } from "react";
+import { useCallback, useState, useEffect, useRef } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -16,7 +16,8 @@ import {
   Stethoscope,
   DoorOpen,
   ClipboardCheck,
-  LogOut
+  LogOut,
+  Upload,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { api } from "@/lib/api/client";
@@ -28,6 +29,7 @@ import { BookAppointmentDialog } from "./BookAppointmentDialog";
 import { useToast } from "@/hooks/use-toast";
 import { clinicDayRange, clinicToday, CLINIC_TIME_ZONE, formatClinicTime } from "@/lib/clinicTime";
 import { canStartEncounter } from "@/lib/appointmentStatus";
+import { parseAppointmentsFromICS } from "@/utils/exportUtils";
 
 interface DailyScheduleViewProps {
   patients: Patient[];
@@ -44,6 +46,8 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
   const [bookDialogOpen, setBookDialogOpen] = useState(false);
   const [selectedAppointmentForCheckIn, setSelectedAppointmentForCheckIn] = useState<Appointment | null>(null);
   const [selectedAppointmentForManage, setSelectedAppointmentForManage] = useState<Appointment | null>(null);
+  const [icsImporting, setIcsImporting] = useState(false);
+  const icsInputRef = useRef<HTMLInputElement>(null);
 
   // Generate time slots from 7 AM to 7 PM
   const timeSlots = Array.from({ length: 24 }, (_, i) => {
@@ -197,6 +201,59 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
     onStartEncounter?.(appointment);
   };
 
+  const handleIcsUpload = async (file: File) => {
+    if (!user) return;
+    setIcsImporting(true);
+    try {
+      const text = await file.text();
+      const parsed = parseAppointmentsFromICS(text);
+      if (parsed.length === 0) {
+        toast({
+          title: "No events found",
+          description: "That .ics file did not contain usable appointments.",
+          variant: "destructive",
+        });
+        return;
+      }
+      let created = 0;
+      let failed = 0;
+      for (const event of parsed) {
+        const matched = patients.find((p) => {
+          const full = `${p.firstName} ${p.lastName}`.trim().toLowerCase();
+          return full && event.patientName.toLowerCase().includes(full);
+        });
+        const { error } = await api.from('appointments').insert({
+          physician_id: user.id,
+          patient_id: matched?.id ?? null,
+          patient_name: event.patientName,
+          appointment_type: 'follow-up',
+          scheduled_at: event.scheduledAt.toISOString(),
+          duration_minutes: event.durationMinutes,
+          status: 'scheduled',
+          notes: event.notes ? `Imported from ICS (uid: ${event.uid}). ${event.notes}` : `Imported from ICS (uid: ${event.uid})`,
+        });
+        if (error) failed += 1;
+        else created += 1;
+      }
+      toast({
+        title: "ICS import finished",
+        description: `Created ${created} appointment${created === 1 ? '' : 's'}${failed ? `, ${failed} failed` : ''}.`,
+        variant: failed && !created ? "destructive" : undefined,
+      });
+      await fetchAppointments();
+    } catch (error) {
+      console.error('ICS import failed', error);
+      toast({
+        title: "ICS import failed",
+        description: error instanceof Error ? error.message : "Could not read that calendar file.",
+        variant: "destructive",
+      });
+    } finally {
+      setIcsImporting(false);
+      if (icsInputRef.current) icsInputRef.current.value = '';
+    }
+  };
+
   const updateStatus = async (appointmentId: string, newStatus: string) => {
     try {
       const { error } = await api
@@ -339,6 +396,26 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
           </Button>
           <Button variant="outline" size="icon" className="touch-target" aria-label="Next day" onClick={() => setSelectedDate(addDays(selectedDate, 1))}>
             <ChevronRight className="w-4 h-4" />
+          </Button>
+          <input
+            ref={icsInputRef}
+            type="file"
+            accept=".ics,text/calendar"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void handleIcsUpload(file);
+            }}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full sm:w-auto min-h-11 gap-2"
+            disabled={icsImporting}
+            onClick={() => icsInputRef.current?.click()}
+          >
+            <Upload className="w-4 h-4" />
+            {icsImporting ? 'Importing...' : 'Import ICS'}
           </Button>
           <Button
             onClick={() => {

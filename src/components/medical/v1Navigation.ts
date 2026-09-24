@@ -1,5 +1,4 @@
 import {
-  Bell,
   BarChart3,
   Calculator,
   CalendarDays,
@@ -22,21 +21,20 @@ export interface V1NavigationItem {
 }
 
 /**
- * Active V1 primary journey — consultation-first.
- * Schedule, Patients, and Notifications are secondary.
+ * Active V1 primary journey — consultation-first with Schedule reinstated.
+ * Notifications live in the header bell only (not the sidebar).
  */
 export const V1_PRIMARY_NAVIGATION: readonly V1NavigationItem[] = [
   { id: "dashboard", label: "Today", icon: LayoutDashboard },
+  { id: "daily-schedule", label: "Schedule", icon: CalendarDays },
   { id: "voice-notes", label: "Consultations", icon: Stethoscope },
   { id: "notes", label: "Notes", icon: FileText },
   { id: "chat", label: "AI Assistant", icon: MessageSquare },
 ] as const;
 
-/** Secondary / dormant areas under More — not the consultation starting path. */
+/** Secondary areas under More — not the consultation starting path. */
 export const V1_CONTEXTUAL_TOOLS: readonly V1NavigationItem[] = [
   { id: "reports", label: "Reports", icon: BarChart3 },
-  { id: "notifications", label: "Notifications", icon: Bell },
-  { id: "daily-schedule", label: "Schedule (coming later)", icon: CalendarDays },
   { id: "patients", label: "Patients (optional)", icon: Users },
   { id: "calculators", label: "Clinical Calculators", icon: Calculator },
   { id: "code-lookup", label: "Clinical Code Lookup", icon: FileCode2 },
@@ -53,6 +51,8 @@ export const V1_NAVIGATION_IDS = new Set<ViewType>([
   ...V1_PRIMARY_NAVIGATION.map((item) => item.id),
   ...V1_CONTEXTUAL_TOOLS.map((item) => item.id),
   ...V1_ACCOUNT_NAVIGATION.map((item) => item.id),
+  // Reachable from the header bell — not listed in the sidebar.
+  "notifications",
 ]);
 
 export function isV1NavigationView(view: ViewType): boolean {

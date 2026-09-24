@@ -133,7 +133,7 @@ export function V1Sidebar({
       <Sheet open={mobileOpen} onOpenChange={onMobileOpenChange}>
         <SheetContent side="left" className="w-[280px] p-0">
           <SheetTitle className="sr-only">GPTDoc navigation</SheetTitle>
-          <SheetDescription className="sr-only">Today, consultations, notes, notifications, and account settings.</SheetDescription>
+          <SheetDescription className="sr-only">Today, schedule, consultations, notes, and account settings.</SheetDescription>
           <div className="flex h-full flex-col"><SidebarContent /></div>
         </SheetContent>
       </Sheet>

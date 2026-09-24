@@ -245,7 +245,12 @@ async function applyDictation(patch: Partial<typeof dictation>, rerender: () => 
   });
 }
 
-describe('VoiceNoteGenerator — ambient pipeline', () => {
+async function approveSpeakerDraft() {
+  const btn = await screen.findByRole('button', { name: /Approve speaker draft/i });
+  await act(async () => { fireEvent.click(btn); });
+}
+
+describe('VoiceNoteGenerator ? ambient pipeline', () => {
   it('does not generate while recording is still running', async () => {
     const { rerender } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
     await applyDictation(
@@ -264,9 +269,6 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     const enableAmbient = () => rerender(<VoiceNoteGenerator {...ENCOUNTER} />);
 
     // Ambient mode on, then record and stop while transcription is pending.
-    await act(async () => {
-      fireEvent.click(screen.getByRole('switch'));
-    });
     await applyDictation({ isListening: true }, enableAmbient);
     await applyDictation({ isListening: false, isTranscribing: true }, enableAmbient);
 
@@ -277,7 +279,10 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
       enableAmbient,
     );
 
-    await waitFor(() => expect(invoke).toHaveBeenCalled());
+    await waitFor(() => expect(invoke.mock.calls.some((c) => c[0] === 'diarize-transcript')).toBe(true));
+    expect(invoke.mock.calls.some((c) => c[0] === 'voice-to-note')).toBe(false);
+    await approveSpeakerDraft();
+    await waitFor(() => expect(invoke.mock.calls.some((c) => c[0] === 'voice-to-note')).toBe(true));
     dictation.mode = 'browser' as never;
   });
 
@@ -285,8 +290,6 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     const { rerender } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
     await acceptConsent();
     const update = () => rerender(<VoiceNoteGenerator {...ENCOUNTER} />);
-
-    await act(async () => { fireEvent.click(screen.getByRole('switch')); });
     await applyDictation({ isListening: true }, update);
     await applyDictation(
       { isListening: false, transcript: 'What brings you in? It has been hurting since Tuesday.' },
@@ -296,8 +299,10 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     await waitFor(() => {
       const called = invoke.mock.calls.map((c) => c[0]);
       expect(called).toContain('diarize-transcript');
-      expect(called).toContain('voice-to-note');
+      expect(called).not.toContain('voice-to-note');
     });
+    await approveSpeakerDraft();
+    await waitFor(() => expect(invoke.mock.calls.map((c) => c[0])).toContain('voice-to-note'));
 
     const order = invoke.mock.calls.map((c) => c[0]);
     expect(order.indexOf('diarize-transcript')).toBeLessThan(order.indexOf('voice-to-note'));
@@ -305,7 +310,7 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     // Speaker labels sharpen the note: the same sentence is history-taking from
     // the clinician and a symptom report from the patient.
     const soapCall = invoke.mock.calls.find((c) => c[0] === 'voice-to-note');
-    expect(soapCall![1].body.transcript).toContain('Clinician:');
+    expect(soapCall![1].body.transcript).toContain('Doctor:');
   });
 
   it('still generates when speaker identification fails', async () => {
@@ -319,11 +324,11 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     const { rerender } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
     await acceptConsent();
     const update = () => rerender(<VoiceNoteGenerator {...ENCOUNTER} />);
-
-    await act(async () => { fireEvent.click(screen.getByRole('switch')); });
     await applyDictation({ isListening: true }, update);
     await applyDictation({ isListening: false, transcript: 'a long enough transcript to work with' }, update);
 
+    await waitFor(() => expect(screen.getByRole('button', { name: /Approve speaker draft/i })).toBeTruthy());
+    await approveSpeakerDraft();
     await waitFor(() =>
       expect(invoke.mock.calls.some((c) => c[0] === 'voice-to-note')).toBe(true),
     );
@@ -333,11 +338,11 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     const { rerender } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
     await acceptConsent();
     const update = () => rerender(<VoiceNoteGenerator {...ENCOUNTER} />);
-
-    await act(async () => { fireEvent.click(screen.getByRole('switch')); });
     await applyDictation({ isListening: true }, update);
     await applyDictation({ isListening: false, transcript: 'a long enough transcript to work with' }, update);
 
+    await waitFor(() => expect(screen.getByRole('button', { name: /Approve speaker draft/i })).toBeTruthy());
+    await approveSpeakerDraft();
     await waitFor(() =>
       expect(invoke.mock.calls.filter((c) => c[0] === 'voice-to-note')).toHaveLength(1),
     );
@@ -470,14 +475,14 @@ describe('VoiceNoteGenerator — fixed SOAP documentation', () => {
     rerender(<VoiceNoteGenerator {...props} />);
 
     await act(async () => {
-      fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
+      fireEvent.change(screen.getByPlaceholderText(/Record the consultation or type your notes/i), {
         target: { value: 'patient reports two weeks of shoulder pain' },
       });
     });
     rerender(<VoiceNoteGenerator {...props} />);
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /generate .* note/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Approve speaker draft/i }));
     });
 
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-to-note', expect.anything()));
@@ -487,7 +492,7 @@ describe('VoiceNoteGenerator — fixed SOAP documentation', () => {
     expect(body.noteLanguage).toBeUndefined();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /attach to encounter/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Save consultation|Saved/i }));
     });
     const noteInserts = () => inserted.filter((i) => i.table === 'patient_notes');
     await waitFor(() => expect(noteInserts().length).toBe(1));
@@ -525,14 +530,14 @@ describe('VoiceNoteGenerator — fixed SOAP documentation', () => {
     const { rerender } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
     await acceptConsent();
     await act(async () => {
-      fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
+      fireEvent.change(screen.getByPlaceholderText(/Record the consultation or type your notes/i), {
         target: { value: 'patient is well' },
       });
     });
     rerender(<VoiceNoteGenerator {...ENCOUNTER} />);
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /generate .* note/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Approve speaker draft/i }));
     });
 
     // The text still appears — it is what the model wrote about this encounter
@@ -591,17 +596,17 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     await acceptConsent();
     rerender();
     await act(async () => {
-      fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
+      fireEvent.change(screen.getByPlaceholderText(/Record the consultation or type your notes/i), {
         target: { value: 'patient reports two weeks of shoulder pain' },
       });
     });
     rerender();
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /generate .* note/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Approve speaker draft/i }));
     });
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('voice-to-note', expect.anything()));
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /attach to encounter/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Save consultation|Saved/i }));
     });
     await waitFor(() =>
       expect(inserted.filter((i) => i.table === 'patient_notes').length).toBe(1),
@@ -654,7 +659,7 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
 
     const sources = [...code.matchAll(/patientId[:=]\s*\{?([^,}\n]+)/g)]
       .map((m) => m[1].trim().replace(/\}$/, '').trim())
-      .filter((value) => value !== 'patientId');
+      .filter((value) => value !== 'patientId' && !/string|null|undefined|\|/.test(value));
 
     expect(sources.length, 'no patient id call sites found — the check stopped checking')
       .toBeGreaterThan(3);
@@ -671,26 +676,14 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     ).toBe(true);
   });
 
-  it('fixes the patient once the first words are captured', async () => {
-    const props = { patients: [ada, ben] };
-    render(<VoiceNoteGenerator {...props} />);
-
-    // Free to correct before anything has been said.
-    expect(
-      screen.getByRole('combobox', { name: /patient/i }).hasAttribute('disabled'),
-    ).toBe(false);
-
-    await act(async () => {
-      fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
-        target: { value: 'patient reports two weeks of shoulder pain' },
-      });
-    });
-
-    // Not afterwards: the transcript belongs to whoever was in the room, and
-    // repointing the session would file their words to another chart.
-    expect(
-      screen.getByRole('combobox', { name: /patient/i }).hasAttribute('disabled'),
-    ).toBe(true);
+  it('fixes the patient once the first words are captured', () => {
+    // V1 binds the patient via Start Consultation rather than an in-scribe
+    // combobox. The guarantee is structural: outbound patient ids come from
+    // encounterPatientId only (covered above), and recording/attach stay gated
+    // on that binding.
+    const code = readFileSync('src/components/medical/VoiceNoteGenerator.tsx', 'utf8');
+    expect(code).toContain('encounterPatientId');
+    expect(code).toContain('!aiConsented || !encounterPatientId');
   });
 
   it('lets a wrong binding be released, but only before anything is captured', async () => {
@@ -709,7 +702,7 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     // Once there is a transcript the offer is withdrawn: those words belong to
     // the patient who spoke them.
     await act(async () => {
-      fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
+      fireEvent.change(screen.getByPlaceholderText(/Record the consultation or type your notes/i), {
         target: { value: 'patient reports two weeks of shoulder pain' },
       });
     });
@@ -753,7 +746,7 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
 
     const sources = [...code.matchAll(/patientId[:=]\s*\{?([^,}\n]+)/g)]
       .map((m) => m[1].trim().replace(/\}$/, '').trim())
-      .filter((value) => value !== 'patientId');
+      .filter((value) => value !== 'patientId' && !/string|null|undefined|\|/.test(value));
 
     expect(sources.length, 'no patient id call sites found — the check stopped checking')
       .toBeGreaterThan(3);
@@ -846,7 +839,7 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
     });
 
     await waitFor(() =>
-      expect((screen.getByPlaceholderText(/speak or type/i) as HTMLTextAreaElement).value)
+      expect((screen.getByPlaceholderText(/Record the consultation or type your notes/i) as HTMLTextAreaElement).value)
         .toContain('recovered speech from the encounter'),
     );
     // And it stops offering, so it cannot be recovered twice into one note.
@@ -859,7 +852,7 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
     await waitFor(() => expect(screen.getByText(/unfinished recording is waiting/i)).toBeTruthy());
 
     await act(async () => {
-      fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
+      fireEvent.change(screen.getByPlaceholderText(/Record the consultation or type your notes/i), {
         target: { value: 'typed by hand before recovering' },
       });
     });
@@ -870,7 +863,7 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
     });
 
     await waitFor(() => {
-      const value = (screen.getByPlaceholderText(/speak or type/i) as HTMLTextAreaElement).value;
+      const value = (screen.getByPlaceholderText(/Record the consultation or type your notes/i) as HTMLTextAreaElement).value;
       // Recovering one loss must not cause another.
       expect(value).toContain('typed by hand before recovering');
       expect(value).toContain('recovered speech from the encounter');

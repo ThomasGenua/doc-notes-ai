@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { Mic, MicOff, Wand2, FileText, AlertCircle, Copy, Check, Loader2, Sparkles, Radio, Save, Users, AudioLines, RefreshCw, Stethoscope } from "lucide-react";
+import { Mic, MicOff, Wand2, FileText, AlertCircle, Copy, Check, CheckCircle2, Loader2, Sparkles, Radio, Save, Users, AudioLines, RefreshCw, Stethoscope } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -32,6 +32,7 @@ import {
 } from "@/lib/noteTemplate";
 import { cn } from "@/lib/utils";
 import { toDbStatus } from "@/lib/noteStatus";
+import { scrubIdentifiers } from "@/lib/errorScrub";
 import type { Patient, TranscriptTurn } from "@/types/medical";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -97,6 +98,10 @@ export function VoiceNoteGenerator({
   const [recordingCountdown, setRecordingCountdown] = useState<number | null>(null);
   const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [showSpeakerEditor, setShowSpeakerEditor] = useState(false);
+  /** Clinician must approve the speaker draft before SOAP / ICD-10 generation. */
+  const [speakerDraftApproved, setSpeakerDraftApproved] = useState(false);
+  const [awaitingSpeakerApproval, setAwaitingSpeakerApproval] = useState(false);
+  const [generationStatus, setGenerationStatus] = useState<string | null>(null);
   const [showNotePreview, setShowNotePreview] = useState(false);
   const [isAttaching, setIsAttaching] = useState(false);
   const [attachedId, setAttachedId] = useState<string | null>(null);
@@ -180,6 +185,7 @@ export function VoiceNoteGenerator({
   const [aiConsented, setAiConsented] = useState(false);
   const aiConsentKindRef = useRef<ConsentKind>('cross-border');
   const wasListeningRef = useRef(false);
+  const wasTranscribingRef = useRef(false);
   const pendingAmbientRef = useRef(false);
 
   /**
@@ -255,7 +261,7 @@ export function VoiceNoteGenerator({
     clearTranscript,
     clearAudio,
   } = useVoiceDictation({
-    retainAudio: true,
+    retainAudio: false,
     patientId: encounterPatientId,
     onFlushSegment: handleFlushSegment,
     // Let the transcription provider detect the spoken language. Notes are
@@ -274,6 +280,28 @@ export function VoiceNoteGenerator({
       });
     },
   });
+
+  /**
+   * Deletes encounter audio from object storage / DB as soon as transcription
+   * finishes (success or failure). Scribed audio is never kept with the note.
+   */
+  const discardEncounterAudio = useCallback(async (status: 'claimed' | 'discarded' = 'discarded') => {
+    const open = recordingRef.current;
+    clearAudio();
+    if (!open) return;
+    const closed = await closeRecording({
+      recordingId: open.id,
+      status,
+      segmentKeys: open.segmentKeys,
+    });
+    if (closed.error) {
+      console.error('could not discard encounter audio', closed.error.message);
+      return;
+    }
+    recordingRef.current = null;
+    setRecording(null);
+  }, [clearAudio]);
+
 
   /**
    * Splits the note on the headings that were actually asked for.
@@ -312,22 +340,7 @@ export function VoiceNoteGenerator({
    * the clinical record, and losing the audio is a degradation rather than a
    * reason to discard a completed note. The caller is told either way.
    */
-  const uploadAudio = useCallback(async (): Promise<{ path: string; seconds: number } | null> => {
-    if (!audio || !user) return null;
-    const path = `${user.id}/encounter-audio/${crypto.randomUUID()}.wav`;
-    const { data, error } = await api.storage
-      .from("patient-documents")
-      .upload(path, audio.blob, { contentType: "audio/wav" });
-    if (error) {
-      console.error("audio upload failed", error);
-      return null;
-    }
-    // The standalone API server mints its own key and returns it; the path we
-    // asked for is not necessarily the one the object landed at.
-    return { path: data?.path ?? path, seconds: Math.round(audio.durationSeconds) };
-  }, [audio, user]);
-
-  /**
+    /**
    * Looks for an encounter that was being recorded when something ended the
    * session. Read-only: nothing is transcribed or discarded until the
    * clinician says which.
@@ -422,25 +435,9 @@ export function VoiceNoteGenerator({
       const subjective = textForRole(activeSections, split, "subjective");
       const assessment = textForRole(activeSections, split, "assessment");
       const plan = textForRole(activeSections, split, "plan");
-      const uploaded = await uploadAudio();
-
-      // The note now carries the audio, and the retention purge follows it
-      // from there. Leaving the recording open would prompt to recover an
-      // encounter that has already been documented.
-      const open = recordingRef.current;
-      if (open) {
-        const closed = await closeRecording({
-          recordingId: open.id,
-          status: 'claimed',
-          segmentKeys: open.segmentKeys,
-        });
-        if (closed.error) {
-          console.error('could not close the encounter recording', closed.error.message);
-        } else {
-          recordingRef.current = null;
-          setRecording(null);
-        }
-      }
+      // Encounter audio must already be gone after transcription; discard again
+      // in case a mid-session crash left segments behind.
+      await discardEncounterAudio('claimed');
 
       const { data, error } = await api.from("patient_notes").insert({
         physician_id: user.id,
@@ -456,8 +453,9 @@ export function VoiceNoteGenerator({
         // against its source instead of being taken on trust.
         transcript: transcript.trim() || null,
         transcript_turns: turns.length ? turnsToJson(turns) : null,
-        audio_path: uploaded?.path ?? null,
-        audio_duration_seconds: uploaded?.seconds ?? null,
+        // Policy: never persist scribed audio with the note.
+        audio_path: null,
+        audio_duration_seconds: null,
         // Null when the model ignored the structure: storing headings with no
         // text under them would record a set of empty sections as though the
         // note had been written that way. The full text is in `notes` either
@@ -488,10 +486,8 @@ export function VoiceNoteGenerator({
         title: linked ? "Attached to encounter" : "Note saved; OSCAR link needs attention",
         description: !linked
           ? "The GPTDoc note is safe. Retry the OSCAR consultation link below before leaving this consultation."
-          : audio && !uploaded
-            ? "SOAP note and transcript saved. The recording could not be stored."
-            : "SOAP note saved with transcript" + (uploaded ? ", recording" : "") + ".",
-        variant: !linked || (audio && !uploaded) ? "destructive" : undefined,
+          : "SOAP note saved with transcript. Encounter audio was discarded after transcription.",
+        variant: !linked ? "destructive" : undefined,
       });
     } catch (e) {
       console.error("attach error", e);
@@ -543,8 +539,9 @@ export function VoiceNoteGenerator({
     if (text.trim().length < 20) return [];
     setIsDiarizing(true);
     try {
+      const knownNames = [encounterPatientName].filter(Boolean) as string[];
       const { data, error } = await api.functions.invoke('diarize-transcript', {
-        body: { transcript: text, patientId: encounterPatientId, aiConsent: true },
+        body: { transcript: scrubIdentifiers(text, knownNames), patientId: encounterPatientId, aiConsent: true },
       });
       if (error) throw error;
       const parsed = normalizeTurns(data);
@@ -558,7 +555,7 @@ export function VoiceNoteGenerator({
     } finally {
       setIsDiarizing(false);
     }
-  }, [encounterPatientId]);
+  }, [encounterPatientId, encounterPatientName]);
 
   const handleDiarize = async () => {
     const found = await runDiarization(transcript);
@@ -571,12 +568,26 @@ export function VoiceNoteGenerator({
     }
   };
 
-  const handleGenerateNote = useCallback(async (textOverride?: string, turnsOverride?: TranscriptTurn[]) => {
+  const handleGenerateNote = useCallback(async (
+    textOverride?: string,
+    turnsOverride?: TranscriptTurn[],
+    opts?: { approved?: boolean },
+  ) => {
     const text = (textOverride ?? transcript).trim();
     if (!text) {
       toast({
         title: "No notes yet",
         description: "Record the consultation or type notes before generating a clinical note.",
+        variant: "destructive",
+      });
+      return;
+    }
+    // opts.approved covers the Approve click path: setState has not flushed yet
+    // when generation starts in the same turn.
+    if (!speakerDraftApproved && !opts?.approved) {
+      toast({
+        title: "Approve the speaker draft first",
+        description: "Review Speaker 1 / Speaker 2 labels, then Approve before SOAP and ICD-10 generation.",
         variant: "destructive",
       });
       return;
@@ -612,11 +623,17 @@ export function VoiceNoteGenerator({
       // from the patient, and a flat transcript leaves that to be guessed.
       const effectiveTurns = turnsOverride ?? turns;
       const promptText = effectiveTurns.length ? turnsToPrompt(effectiveTurns) : text;
+      const knownNames = [encounterPatientName, patientContext?.name].filter(Boolean) as string[];
+      const scrubbedPrompt = scrubIdentifiers(promptText, knownNames);
+      const scrubbedContext = patientContext
+        ? { ...patientContext, name: patientContext.name ? '<name>' : patientContext.name }
+        : patientContext;
 
+      setGenerationStatus('Generating SOAP note and ICD-10 suggestions...');
       const { data, error } = await api.functions.invoke('voice-to-note', {
         body: {
-          transcript: promptText,
-          patientContext,
+          transcript: scrubbedPrompt,
+          patientContext: scrubbedContext,
           aiConsent: true,
         },
       });
@@ -654,9 +671,10 @@ export function VoiceNoteGenerator({
       });
     } finally {
       setIsGenerating(false);
+      setGenerationStatus(null);
     }
   }, [
-    aiConsented, ambientMode, onNoteGenerated, patientContext, toast, transcript, turns,
+    aiConsented, ambientMode, onNoteGenerated, patientContext, toast, transcript, turns, speakerDraftApproved, encounterPatientName,
     // The patient and the clinician: the coding call is made for one and the
     // pilot metric is attributed to the other. Frozen from the first render,
     // both are whatever they were before the encounter was bound — which is
@@ -671,7 +689,8 @@ export function VoiceNoteGenerator({
    */
   const { isDrafting, reset: resetDraft } = useLiveSoapDraft({
     transcript,
-    active: isListening && ambientMode,
+    // Live SOAP drafts are blocked until the clinician approves the speaker draft.
+    active: false,
     patientContext,
     onDraft: useCallback((soapNote: string) => {
       setGeneratedNote(soapNote);
@@ -703,16 +722,45 @@ export function VoiceNoteGenerator({
     if (!transcript.trim()) return;
     pendingAmbientRef.current = false;
     void (async () => {
+      // Discard audio as soon as transcription has produced text.
+      await discardEncounterAudio('claimed');
       const parsed = await runDiarization(transcript);
-      await handleGenerateNote(transcript, parsed);
+      if (parsed.length === 0) {
+        // Still require explicit approval of the flat transcript before SOAP.
+        setTurns([]);
+      }
+      setShowSpeakerEditor(true);
+      setSpeakerDraftApproved(false);
+      setAwaitingSpeakerApproval(true);
+      setGenerationStatus('Review speakers, then Approve to generate SOAP + ICD-10.');
+      toast({
+        title: "Speaker draft ready",
+        description: "Approve the speaker labels before SOAP and ICD-10 are generated.",
+      });
     })();
-  }, [isListening, isTranscribing, liveTranscript, transcript, runDiarization, handleGenerateNote]);
+  }, [isListening, isTranscribing, liveTranscript, transcript, runDiarization, discardEncounterAudio, toast]);
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(generatedNote);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
     toast({ title: "Copied to clipboard" });
+  };
+
+  const handleApproveSpeakerDraft = async () => {
+    if (!transcript.trim()) {
+      toast({
+        title: "Nothing to approve",
+        description: "Record or type a transcript first.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setSpeakerDraftApproved(true);
+    setAwaitingSpeakerApproval(false);
+    setGenerationStatus('Approved ? generating SOAP + ICD-10?');
+    toast({ title: "Speaker draft approved", description: "Generating structured SOAP note?" });
+    await handleGenerateNote(undefined, undefined, { approved: true });
   };
 
   const handleClear = () => {
@@ -724,7 +772,10 @@ export function VoiceNoteGenerator({
     setTurns([]);
     setIsDraft(false);
     setStructureIgnored(false);
-    clearAudio();
+    setSpeakerDraftApproved(false);
+    setAwaitingSpeakerApproval(false);
+    setGenerationStatus(null);
+    void discardEncounterAudio('discarded');
     resetDraft();
   };
 
@@ -1049,7 +1100,7 @@ export function VoiceNoteGenerator({
               </div>
               <audio controls src={audioUrl} className="w-full" />
               <p className="text-xs text-muted-foreground">
-                Saved with the note when you attach it, so the note can be checked against what was said.
+                Audio is discarded as soon as transcription succeeds and is never saved with the note.
               </p>
             </div>
           )}
@@ -1099,25 +1150,49 @@ export function VoiceNoteGenerator({
             )}
           </div>
 
+          {generationStatus && (
+            <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+              {generationStatus}
+            </div>
+          )}
+
           {/* Actions */}
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            {(awaitingSpeakerApproval || (transcript.trim() && !speakerDraftApproved)) && (
+              <Button
+                variant="medical"
+                onClick={() => void handleApproveSpeakerDraft()}
+                disabled={!transcript.trim() || busy || speakerDraftApproved}
+                className="gap-2"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                Approve speaker draft
+              </Button>
+            )}
             <Button
-              variant="medical"
+              variant={speakerDraftApproved ? "medical" : "outline"}
               onClick={() => handleGenerateNote()}
-              disabled={!transcript.trim() || busy}
+              disabled={!transcript.trim() || busy || !speakerDraftApproved}
               className="gap-2"
+              title={!speakerDraftApproved ? "Approve the speaker draft before generating SOAP + ICD-10" : undefined}
             >
               {isGenerating ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
                 <Wand2 className="w-4 h-4" />
               )}
-              Generate Clinical Note
+              Generate SOAP + ICD-10
             </Button>
             <Button variant="outline" onClick={handleClear}>
               Clear
             </Button>
           </div>
+          {speakerDraftApproved && (
+            <p className="text-xs text-muted-foreground flex items-center gap-1">
+              <CheckCircle2 className="w-3.5 h-3.5 text-success" />
+              Speaker draft approved ? SOAP generation unlocked.
+            </p>
+          )}
         </CardContent>
       </Card>
 

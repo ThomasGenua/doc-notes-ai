@@ -20,10 +20,10 @@ describe("isClinicTabActive", () => {
     expect(isClinicTabActive("notes", "dashboard")).toBe(false);
   });
 
-  it("keeps Patients marked while a chart is open", () => {
-    expect(isClinicTabActive("patients", "patient-detail")).toBe(true);
-    expect(isClinicTabActive("patients", "patients")).toBe(true);
-    expect(isClinicTabActive("patients", "voice-notes")).toBe(false);
+  it("keeps Schedule marked while an appointment form is open", () => {
+    expect(isClinicTabActive("daily-schedule", "appointment-form")).toBe(true);
+    expect(isClinicTabActive("daily-schedule", "daily-schedule")).toBe(true);
+    expect(isClinicTabActive("daily-schedule", "voice-notes")).toBe(false);
   });
 });
 

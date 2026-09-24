@@ -202,6 +202,7 @@ export default function Index() {
     const requested = new URLSearchParams(window.location.search).get("view");
     return requested === "subscription" || requested === "settings" ? requested : "dashboard";
   });
+  const [searchOpen, setSearchOpen] = useState(false);
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
   const [showShortcutsDialog, setShowShortcutsDialog] = useState(false);
   const [notes, setNotes] = useState<PatientNote[]>([]);
@@ -773,7 +774,7 @@ export default function Index() {
       <div className="clinic-shell flex flex-col bg-background">
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
       <Suspense fallback={null}>
-        <GlobalSearch onNavigate={handleGlobalSearch} />
+        <GlobalSearch onNavigate={handleGlobalSearch} open={searchOpen} onOpenChange={setSearchOpen} />
       </Suspense>
       <Suspense fallback={<div className="hidden md:block w-64 bg-card border-r border-border" />}>
         <Sidebar
@@ -792,6 +793,8 @@ export default function Index() {
             onOpenNavigation={() => setMobileNavigationOpen(true)}
             onNewConsultation={handleNewConsultation}
             onNewNote={handleNewNote}
+            onOpenSearch={() => setSearchOpen(true)}
+            onNavigate={setCurrentView}
           />
         </Suspense>
         <Suspense fallback={null}>

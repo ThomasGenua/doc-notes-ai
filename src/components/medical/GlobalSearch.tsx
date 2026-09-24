@@ -68,13 +68,22 @@ interface GlobalSearchProps {
   onNewNote?: () => void;
   onNewAppointment?: () => void;
   onNewPrescription?: () => void;
+  /** When set with onOpenChange, search dialog is controlled from the header. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 const SEARCH_HISTORY_KEY = 'ehr_search_history';
 
-export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPrescription }: GlobalSearchProps) {
+export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPrescription, open: openProp, onOpenChange }: GlobalSearchProps) {
   const { user } = useAuth();
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = openProp ?? uncontrolledOpen;
+  const setOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const value = typeof next === 'function' ? next(open) : next;
+    onOpenChange?.(value);
+    if (openProp === undefined) setUncontrolledOpen(value);
+  };
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [recentPatients, setRecentPatients] = useState<SearchResult[]>([]);
@@ -234,7 +243,7 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
           id: n.id,
           type: 'note' as const,
           title: n.patient_name,
-          subtitle: n.chief_complaint || 'Clinical note',
+          subtitle: n.chief_complaint || 'Consultation note',
           date: new Date(n.created_at),
         })));
       }

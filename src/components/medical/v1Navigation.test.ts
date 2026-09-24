@@ -2,27 +2,27 @@ import { describe, expect, it } from "vitest";
 import { V1_ACCOUNT_NAVIGATION, V1_CONTEXTUAL_TOOLS, V1_NAVIGATION_IDS, V1_PRIMARY_NAVIGATION } from "./v1Navigation";
 
 describe("GPTDoc V1 navigation", () => {
-  it("keeps the primary clinical journey consultation-first", () => {
+  it("keeps the primary clinical journey with Schedule reinstated", () => {
     expect(V1_PRIMARY_NAVIGATION.map((item) => item.label)).toEqual([
-      "Today", "Consultations", "Notes", "AI Assistant",
+      "Today", "Schedule", "Consultations", "Notes", "AI Assistant",
     ]);
+    expect(V1_PRIMARY_NAVIGATION.map((item) => item.id)).toContain("daily-schedule");
     expect(V1_PRIMARY_NAVIGATION.map((item) => item.id)).not.toContain("patients");
-    expect(V1_PRIMARY_NAVIGATION.map((item) => item.id)).not.toContain("daily-schedule");
     expect(V1_PRIMARY_NAVIGATION.map((item) => item.id)).not.toContain("notifications");
   });
 
-  it("places Schedule, Patients, and Notifications under More", () => {
+  it("keeps Patients under More and omits Notifications from the sidebar", () => {
     expect(V1_CONTEXTUAL_TOOLS.map((item) => item.id)).toEqual([
       "reports",
-      "notifications",
-      "daily-schedule",
       "patients",
       "calculators",
       "code-lookup",
       "drug-interactions",
       "referral-letter",
     ]);
-    expect(V1_CONTEXTUAL_TOOLS.find((item) => item.id === "daily-schedule")?.label).toMatch(/coming later/i);
+    expect(V1_CONTEXTUAL_TOOLS.map((item) => item.id)).not.toContain("notifications");
+    expect(V1_CONTEXTUAL_TOOLS.map((item) => item.id)).not.toContain("daily-schedule");
+    expect(V1_NAVIGATION_IDS.has("notifications")).toBe(true);
   });
 
   it("separates GPTDoc subscription from medical billing", () => {

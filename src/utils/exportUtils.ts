@@ -130,3 +130,87 @@ function downloadFile(content: string, filename: string, mimeType: string): void
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 }
+
+export interface ParsedIcsAppointment {
+  uid: string;
+  summary: string;
+  patientName: string;
+  scheduledAt: Date;
+  durationMinutes: number;
+  notes: string;
+}
+
+/**
+ * Parses VEVENT blocks from an .ics calendar file into appointment drafts.
+ * No Google OAuth — file upload only for V1.
+ */
+export function parseAppointmentsFromICS(icsContent: string): ParsedIcsAppointment[] {
+  const normalized = icsContent.replace(/\r\n/g, '\n').replace(/\n[ \t]/g, '');
+  const events = normalized.split('BEGIN:VEVENT').slice(1);
+  const results: ParsedIcsAppointment[] = [];
+
+  for (const block of events) {
+    const body = block.split('END:VEVENT')[0] ?? '';
+    const field = (name: string): string => {
+      const match = body.match(new RegExp(`^${name}[^:]*:(.+)$`, 'mi'));
+      return match?.[1]?.trim() ?? '';
+    };
+    const dtStartRaw = field('DTSTART');
+    const dtEndRaw = field('DTEND');
+    const summary = unescapeICSText(field('SUMMARY'));
+    const description = unescapeICSText(field('DESCRIPTION'));
+    const uid = field('UID') || `ics-${results.length}-${Date.now()}`;
+    if (!dtStartRaw) continue;
+
+    const scheduledAt = parseICSDate(dtStartRaw);
+    if (Number.isNaN(scheduledAt.getTime())) continue;
+    let durationMinutes = 30;
+    if (dtEndRaw) {
+      const end = parseICSDate(dtEndRaw);
+      if (!Number.isNaN(end.getTime())) {
+        durationMinutes = Math.max(5, Math.round((end.getTime() - scheduledAt.getTime()) / 60000));
+      }
+    }
+    const patientName = summary.includes(' - ')
+      ? summary.split(' - ')[0].trim()
+      : (summary.trim() || 'Imported patient');
+
+    results.push({
+      uid,
+      summary,
+      patientName,
+      scheduledAt,
+      durationMinutes,
+      notes: description,
+    });
+  }
+  return results;
+}
+
+function parseICSDate(value: string): Date {
+  // YYYYMMDDTHHMMSSZ or YYYYMMDDTHHMMSS or YYYYMMDD
+  const v = value.trim();
+  if (/^\d{8}T\d{6}Z$/i.test(v)) {
+    return new Date(
+      `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}T${v.slice(9, 11)}:${v.slice(11, 13)}:${v.slice(13, 15)}Z`,
+    );
+  }
+  if (/^\d{8}T\d{6}$/i.test(v)) {
+    return new Date(
+      `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}T${v.slice(9, 11)}:${v.slice(11, 13)}:${v.slice(13, 15)}`,
+    );
+  }
+  if (/^\d{8}$/.test(v)) {
+    return new Date(`${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}T09:00:00`);
+  }
+  const parsed = new Date(v);
+  return parsed;
+}
+
+function unescapeICSText(text: string): string {
+  return text
+    .replace(/\\n/gi, '\n')
+    .replace(/\\,/g, ',')
+    .replace(/\\;/g, ';')
+    .replace(/\\\\/g, '\\');
+}
