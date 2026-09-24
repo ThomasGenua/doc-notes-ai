@@ -68,7 +68,7 @@ describe('OAuth email verification', { skip: !HAS_DB }, () => {
     await db?.withoutActor(async (tx) => {
       await tx.query(`DELETE FROM public.users WHERE email = ANY($1)`, [accounts]);
     });
-    await new Promise<void>((r) => api?.close(() => r()));
+    if (api) await new Promise<void>((r) => api.close(() => r()));
     await db?.pool.end();
   });
 

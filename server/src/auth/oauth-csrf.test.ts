@@ -44,7 +44,7 @@ describe('OAuth login CSRF protection', { skip: !HAS_DB }, () => {
   });
 
   after(async () => {
-    await new Promise<void>((r) => api?.close(() => r()));
+    if (api) await new Promise<void>((r) => api.close(() => r()));
   });
 
   const start = () => fetch(`${baseUrl}/auth/google/start`, { redirect: 'manual' });

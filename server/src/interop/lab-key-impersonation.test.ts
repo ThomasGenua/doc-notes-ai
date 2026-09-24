@@ -97,7 +97,7 @@ describe('lab integration key identity', { skip: !HAS_DB }, () => {
       await tx.query(`DELETE FROM public.patients WHERE id = ANY($1)`, [[patientA, patientB]]);
       await tx.query(`DELETE FROM public.users WHERE id = ANY($1)`, [[physicianA, physicianB]]);
     });
-    await new Promise<void>((r) => api?.close(() => r()));
+    if (api) await new Promise<void>((r) => api.close(() => r()));
     await db?.pool.end();
   });
 

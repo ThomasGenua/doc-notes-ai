@@ -39,7 +39,7 @@ describe('durable instruction workflow', { skip: !process.env.DATABASE_URL }, ()
     base = `http://127.0.0.1:${(app.address() as { port: number }).port}`;
     await consent(patient);
   });
-  after(async () => { await new Promise<void>(r => app?.close(() => r())); await new Promise<void>(r => gateway?.close(() => r())); await db?.pool.end(); if (db?.adminPool !== db?.pool) await db?.adminPool.end(); });
+  after(async () => { if (app) await new Promise<void>(r => app.close(() => r())); if (gateway) await new Promise<void>(r => gateway.close(() => r())); await db?.pool.end(); if (db?.adminPool !== db?.pool) await db?.adminPool.end(); });
   const enqueue = (extra = {}) => ({ patientId: patient, sourceText: 'Synthetic original — 5 mg.', targetLanguage: 'fr', idempotencyKey: randomUUID(), aiConsent: true, ...extra });
   const get = async (id: string): Promise<Instruction> => {
     const rows = await (await call('/instructions/list', { patientId: patient })).json() as Instruction[];

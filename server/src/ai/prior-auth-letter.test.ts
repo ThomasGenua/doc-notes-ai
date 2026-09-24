@@ -84,8 +84,8 @@ describe('the prior-auth letter function, end to end', { skip: !HAS_DB }, () => 
   });
 
   after(async () => {
-    await new Promise<void>((r) => api?.close(() => r()));
-    await new Promise<void>((r) => gateway?.close(() => r()));
+    if (api) await new Promise<void>((r) => api.close(() => r()));
+    if (gateway) await new Promise<void>((r) => gateway.close(() => r()));
     await db?.withoutActor(async (tx) => {
       await tx.query(`SELECT set_config('app.allow_destructive_purge', 'on', true)`);
       await tx.query(`DELETE FROM public.patient_ai_consent_events WHERE physician_id = $1`, [physicianId]);

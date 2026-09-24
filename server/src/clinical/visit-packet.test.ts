@@ -141,8 +141,8 @@ describe('visit packets', { skip: !HAS_DB }, () => {
   });
 
   after(async () => {
-    await new Promise<void>((r) => api?.close(() => r()));
-    await new Promise<void>((r) => store?.close(() => r()));
+    if (api) await new Promise<void>((r) => api.close(() => r()));
+    if (store) await new Promise<void>((r) => store.close(() => r()));
     await db?.withoutActor(async (tx) => {
       const ids = [[physicianId, otherPhysicianId]];
       // Fixtures include signed notes; enforce_patient_note_integrity() (record-integrity.sql)

@@ -57,7 +57,7 @@ describe('two-factor at the OAuth and magic-link doors', { skip: !HAS_DB }, () =
       await tx.query(`DELETE FROM public.login_attempts WHERE email = ANY($1)`, [accounts]);
       await tx.query(`DELETE FROM public.users WHERE email = ANY($1)`, [accounts]);
     });
-    await new Promise<void>((r) => api?.close(() => r()));
+    if (api) await new Promise<void>((r) => api.close(() => r()));
     await db?.pool.end();
   });
 
