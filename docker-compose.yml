@@ -84,6 +84,7 @@ services:
       APP_URL: ${APP_URL:-}
       S3_BUCKET: ${S3_BUCKET:-}
       S3_EXPECTED_BUCKET_OWNER: ${S3_EXPECTED_BUCKET_OWNER:-}
+      PILOT_METRICS_RETENTION_DAYS: ${PILOT_METRICS_RETENTION_DAYS:-}
       NODE_ENV: production
     volumes:
       - backups:/var/backups/gptdoc

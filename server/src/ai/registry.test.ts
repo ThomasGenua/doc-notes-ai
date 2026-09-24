@@ -225,3 +225,28 @@ describe('encounter consent covers every function that sends a transcript', () =
     }
   });
 });
+
+describe('voice-to-note patient', () => {
+  const spec = AI_FUNCTIONS['voice-to-note']!;
+
+  it('reads the patient from the visit context when one is sent', () => {
+    assert.equal(spec.patientIdFrom({ patientContext: { id: 'from-visit', name: 'A' }, patientId: 'other' }), 'from-visit');
+  });
+
+  it('reads patientId when the patient was picked on the scribe screen, with no visit context', () => {
+    // The screen's own dropdown. Without this every note drafted that way was
+    // refused as naming no patient, and the clinician saw a toast and no note.
+    assert.equal(spec.patientIdFrom({ patientId: 'picked', transcript: 'x' }), 'picked');
+  });
+
+  it('does not let patientId stand in for a context that names nobody', () => {
+    // The prompt is written from the context, so the consent checked must be
+    // the context's patient's; a context with no id is refused as before.
+    assert.equal(spec.patientIdFrom({ patientContext: { name: 'A' }, patientId: 'other' }), null);
+  });
+
+  it('puts no invented chart context in front of the model when none was sent', () => {
+    const message = String(spec.buildUserMessage({ patientId: 'picked', transcript: 'Doctor: any allergies?' }));
+    assert.doesNotMatch(message, /Known Allergies/);
+  });
+});

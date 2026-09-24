@@ -123,6 +123,10 @@ the new semantics, and now also prints the median number of visits per note
   `duration_ms` on rows written before this PR keeps its old, single-visit
   meaning — there is no way to reconstruct the visits behind it after the
   fact.
+- `server/migrations/0017_review_duration_comment.sql` — corrects the column
+  comment 0016 put on `pilot_metric_events.duration_ms`, which described an
+  earlier draft of the merge (a pure interval union) rather than the
+  sum-per-device algorithm that shipped. Comment only; no data or type change.
 - `check-schema.ts` invariant 9 (new): no unchecked free-text column on
   `pilot_metric_events` or `note_review_sessions`.
 - `server/src/data/rpc.ts` — `close_stale_review_sessions` added to the
@@ -145,9 +149,13 @@ the new semantics, and now also prints the median number of visits per note
   physician_id` and every RLS policy scope strictly to the reviewing
   physician; a `note_revisions.action = 'cosign'` workflow would need its
   own accounting.
-- **No retention/purge policy**, matching `pilot_metric_events`'s own
-  standing gap — rows accumulate indefinitely; an operator decision, not one
-  this PR makes unprompted.
+- **Retention is off until an operator sets it.** `PILOT_METRICS_RETENTION_DAYS`
+  (minimum 30) makes the daily `purge-review-metrics` job
+  (`server/src/cron/purge-review-metrics.ts`) delete `note_review_sessions` and
+  `pilot_metric_events` rows older than that; unset, the job deletes nothing and
+  reports `retentionDays: null`. A session ages from its last heartbeat, so a
+  note under review keeps its sessions — but a note left unsigned longer than
+  the retention period signs with only the sessions still inside it.
 - **Heartbeat interval (20s) and server timeout (300s) are starting
   numbers**, not validated against real-world background-tab throttling
   (Chrome/Safari throttle or suspend backgrounded timers differently). A

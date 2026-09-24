@@ -8,10 +8,15 @@ import {
   RETAINED_BROWSER_STORES,
   MIGRATED_BROWSER_STORES,
   NON_PHI_BROWSER_KEYS,
+  PURGED_SESSION_KEYS,
   clearPhiBrowserStorage,
 } from './phiStorage';
+import { setEvidenceSnippet } from '../utils/evidenceSnippetBus';
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+});
 
 describe('clearPhiBrowserStorage', () => {
   it('removes the stores that have a copy elsewhere', () => {
@@ -91,6 +96,20 @@ describe('clearPhiBrowserStorage', () => {
   it('is safe to run when nothing is stored', () => {
     expect(() => clearPhiBrowserStorage()).not.toThrow();
   });
+
+  it('removes the Evidence excerpts a tab is carrying, under the keys the bus really writes', () => {
+    // Written through the bus rather than by key name, so renaming the bus's
+    // keys without updating PURGED_SESSION_KEYS fails here instead of leaving
+    // the excerpt in the next person's tab.
+    for (const target of ['cds', 'treatment'] as const) {
+      setEvidenceSnippet(target, { text: 'an excerpt quoting the chart', savedAt: 0 });
+    }
+    expect(sessionStorage.length).toBe(2);
+
+    clearPhiBrowserStorage();
+
+    expect(sessionStorage.length, 'an Evidence excerpt survived sign-out').toBe(0);
+  });
 });
 
 describe('the inventory itself', () => {
@@ -106,6 +125,9 @@ describe('the inventory itself', () => {
     const migrated = MIGRATED_BROWSER_STORES.map((s) => s.key);
     expect(migrated.filter((k) => purged.has(k))).toEqual([]);
     expect(migrated.filter((k) => retained.includes(k))).toEqual([]);
+
+    const nonPhi = NON_PHI_BROWSER_KEYS as readonly string[];
+    expect(PURGED_SESSION_KEYS.filter((k) => phi.includes(k) || nonPhi.includes(k))).toEqual([]);
   });
 
   it('names the importer that drains each migrated store', () => {
@@ -132,7 +154,7 @@ describe('the inventory itself', () => {
     }
   });
 
-  it('accounts for every key the application writes', () => {
+  it('accounts for every key the application writes, to either storage', () => {
     // The purge is only as good as the inventory. A feature that starts
     // storing patient data under a new key would otherwise leave it behind at
     // sign-out silently — this fails the build instead, and the fix is to
@@ -144,33 +166,62 @@ describe('the inventory itself', () => {
     // mode of every check that scans a tree.
     expect(sources.length).toBeGreaterThan(100);
 
-    const written = new Set<string>();
-    for (const file of sources) {
-      const text = readFileSync(file, 'utf8');
-      // Literal keys: localStorage.setItem('x', …)
-      for (const m of text.matchAll(/localStorage\.setItem\(\s*['"]([^'"]+)['"]/g)) {
-        written.add(m[1]);
+    const texts = new Map(sources.map((f) => [f, readFileSync(f, 'utf8')]));
+    const constantDecl = (name: string) =>
+      new RegExp(`\\bconst\\s+${name}\\s*(?::[^=]+)?=\\s*['"]([^'"]+)['"]`);
+
+    // Every string constant in the tree, so a key imported from another module
+    // (PracticeEncounter's PRACTICE_KEY) resolves like one declared locally.
+    const constants = new Map<string, Set<string>>();
+    for (const text of texts.values()) {
+      for (const m of text.matchAll(/\bconst\s+([A-Z_][A-Z0-9_]*)\s*(?::[^=]+)?=\s*['"]([^'"]+)['"]/g)) {
+        constants.set(m[1], (constants.get(m[1]) ?? new Set<string>()).add(m[2]));
       }
-      // Keys held in a constant: const KEY = 'x' … localStorage.setItem(KEY, …)
-      for (const m of text.matchAll(/localStorage\.setItem\(\s*([A-Z_][A-Z0-9_]*)\s*,/g)) {
-        const decl = new RegExp(`${m[1]}\\s*=\\s*['"]([^'"]+)['"]`).exec(text);
-        if (decl) written.add(decl[1]);
+    }
+
+    const written = new Set<string>();
+    const computed: string[] = [];
+    for (const [file, text] of texts) {
+      for (const m of text.matchAll(/\b(?:localStorage|sessionStorage)\.setItem\(\s*([^,]+?)\s*,/g)) {
+        const arg = m[1];
+        const literal = /^['"]([^'"]+)['"]$/.exec(arg);
+        if (literal) {
+          written.add(literal[1]);
+          continue;
+        }
+        if (/^[A-Z_][A-Z0-9_]*$/.test(arg)) {
+          const local = constantDecl(arg).exec(text);
+          const anywhere = constants.get(arg);
+          const value = local?.[1] ?? (anywhere?.size === 1 ? [...anywhere][0] : undefined);
+          if (value) {
+            written.add(value);
+            continue;
+          }
+        }
+        computed.push(`${file}: ${arg}`);
       }
     }
 
     const known = new Set<string>([
       ...PHI_BROWSER_STORES.map((s) => s.key),
       ...NON_PHI_BROWSER_KEYS,
+      ...PURGED_SESSION_KEYS,
       // Session plumbing rather than stored records.
       'demo_mode',
     ]);
 
-    // Template-literal keys (e.g. `onboarding_complete_${user.id}`) are not
-    // captured by the patterns above; they carry no patient data.
     expect(written.size).toBeGreaterThan(5);
 
-    const unclassified = [...written].filter((k) => !known.has(k) && !k.includes('${'));
+    const unclassified = [...written].filter((k) => !known.has(k));
+    expect(unclassified, `unclassified browser storage keys: ${unclassified.join(', ')}`).toEqual([]);
 
-    expect(unclassified, `unclassified localStorage keys: ${unclassified.join(', ')}`).toEqual([]);
+    // A key computed at runtime cannot be held against the inventory by reading
+    // it. Each such write is listed with where its keys are accounted for, and
+    // a new one fails here until someone does the same for it.
+    expect(computed.sort()).toEqual([
+      // lovable.evidenceSnippet.{cds,treatment}: PURGED_SESSION_KEYS, and the
+      // bus-level test above proves the two agree.
+      'src/utils/evidenceSnippetBus.ts: KEY(target)',
+    ]);
   });
 });

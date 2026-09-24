@@ -148,7 +148,8 @@ describe('recording listening index', { skip: !HAS_DB }, () => {
       await tx.query(`DELETE FROM public.note_revisions WHERE physician_id = ANY($1::uuid[])`, ids);
       await tx.query(`DELETE FROM public.patient_notes WHERE physician_id = ANY($1::uuid[])`, ids);
       await tx.query(`DELETE FROM public.patient_ai_consent_events WHERE physician_id = ANY($1::uuid[])`, ids);
-      await tx.query(`DELETE FROM public.audit_logs WHERE physician_id = ANY($1::uuid[])`, ids);
+      // audit_logs rows stay: audit_logs_block_mutations() refuses DELETE from
+      // the admin role CI connects as, and the table has no foreign keys to hold.
       await tx.query(`DELETE FROM public.profiles WHERE user_id = ANY($1::uuid[])`, ids);
       await tx.query(`DELETE FROM public.patients WHERE physician_id = ANY($1::uuid[])`, ids);
       await tx.query(`DELETE FROM public.users WHERE id = ANY($1::uuid[])`, ids);

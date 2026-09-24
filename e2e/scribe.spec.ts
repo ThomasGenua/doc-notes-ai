@@ -220,7 +220,7 @@ test.describe('the scribe workflow', () => {
     await page.getByRole('button', { name: /Check note/i }).click();
     // The stub answers the audit shape, so a real result renders rather than
     // the inconclusive state.
-    await expect(page.getByText(/No issues were flagged by this check/i)).toBeVisible({
+    await expect(page.getByText(/No issues flagged across \d+ assertions/i)).toBeVisible({
       timeout: 30_000,
     });
 
@@ -230,7 +230,7 @@ test.describe('the scribe workflow', () => {
     await noteBox.press('End');
     await noteBox.pressSequentially(' Added after the check.');
 
-    await expect(page.getByText(/No issues were flagged by this check/i)).toBeHidden({
+    await expect(page.getByText(/No issues flagged across \d+ assertions/i)).toBeHidden({
       timeout: 10_000,
     });
     // It used to empty itself entirely here, and this asserted that the button
@@ -240,7 +240,7 @@ test.describe('the scribe workflow', () => {
     // describing an earlier version. The safety property above is unchanged and
     // is the one that matters: no reassurance survives the edit. What is
     // asserted here now is that the panel says why, rather than going quiet.
-    await expect(page.getByText(/the note has changed since this check ran/i)).toBeVisible({
+    await expect(page.getByText(/These findings describe an earlier version/i)).toBeVisible({
       timeout: 10_000,
     });
     await expect(page.getByRole('button', { name: 'Check again' })).toBeVisible();

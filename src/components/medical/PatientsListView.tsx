@@ -429,6 +429,7 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
             {/* Select All */}
             <div className="flex items-center gap-2 px-1">
               <Checkbox
+                aria-label={ui("Select all")}
                 checked={selectedIds.size === filteredPatients.length && filteredPatients.length > 0}
                 onCheckedChange={toggleSelectAll}
               />
@@ -445,6 +446,7 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
                 } ${selectedIds.has(patient.id) ? 'ring-2 ring-primary' : ''}`}
               >
                 <Checkbox
+                  aria-label={ui("Select {name}", { name: `${patient.lastName}, ${patient.firstName}` })}
                   checked={selectedIds.has(patient.id)}
                   onCheckedChange={() => {}}
                   onClick={(e) => toggleSelection(patient.id, e)}

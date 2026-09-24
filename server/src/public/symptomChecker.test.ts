@@ -69,6 +69,10 @@ describe('public symptom checker', () => {
     process.env.AI_GATEWAY_URL = `http://127.0.0.1:${port}/v1/chat/completions`;
     process.env.AI_GATEWAY_API_KEY = 'test-key';
     process.env.CORS_ORIGINS ??= 'http://localhost:5173';
+    // config.ts refuses to load without these, and this route uses neither. In
+    // the no-database CI job they are unset, and the import below threw.
+    process.env.DATABASE_URL ??= 'postgres://unused@127.0.0.1:1/unused';
+    process.env.JWT_SIGNING_KEY ??= 'symptom-checker-test-key-not-a-real-secret';
 
     const { buildApp } = await import('../app.js');
     ({ config } = await import('../config.js'));
@@ -82,9 +86,11 @@ describe('public symptom checker', () => {
     baseUrl = `http://127.0.0.1:${(api.address() as { port: number }).port}`;
   });
 
+  // `new Promise((r) => api?.close(() => r()))` never settles when setup failed
+  // before `api` was assigned, and a hook that never settles hangs the job.
   after(async () => {
-    await new Promise<void>((r) => api?.close(() => r()));
-    await new Promise<void>((r) => gateway?.close(() => r()));
+    if (api) await new Promise<void>((r) => api.close(() => r()));
+    if (gateway) await new Promise<void>((r) => gateway.close(() => r()));
   });
 
   beforeEach(() => {

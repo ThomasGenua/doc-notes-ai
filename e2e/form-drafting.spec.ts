@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { type Page } from '@playwright/test';
-import { test, expect, listName, openApp } from './fixtures';
+import { test, expect, listName, openApp, openTool } from './fixtures';
 
 /**
  * Drafting a form's answers from a chart — the whole workflow, on a synthetic
@@ -67,7 +67,7 @@ async function signNote(page: Page, complaint: string) {
 }
 
 async function openFormDrafting(page: Page) {
-  await page.getByRole('button', { name: 'Form Drafting' }).first().click();
+  await openTool(page, 'Form Drafting');
   await expect(page.getByRole('heading', { name: 'Draft form answers from this chart' })).toBeVisible({ timeout: 15_000 });
 }
 

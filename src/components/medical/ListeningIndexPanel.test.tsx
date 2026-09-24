@@ -86,6 +86,16 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/**
+ * The button renders before it is usable: it stays disabled until the
+ * transcript hash and the estimate have arrived. A click on it while disabled
+ * does nothing, which under a loaded test run made the build never start.
+ */
+async function clickWhenEnabled(name: RegExp) {
+  await waitFor(() => expect(screen.getByRole('button', { name }).hasAttribute('disabled')).toBe(false));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+}
+
 describe('ListeningIndexPanel', () => {
   it('shows the estimate, including that an unpriced build is not free, before offering to build', async () => {
     apiGet.mockResolvedValue({ data: estimate(), error: null });
@@ -123,10 +133,9 @@ describe('ListeningIndexPanel', () => {
     });
     apiPost.mockResolvedValue({ data: index({ status: 'building', completedSegments: 0, segments: [] }), error: null });
     mount();
-    await waitFor(() => expect(screen.getByRole('button', { name: /Build listening index/ })).toBeTruthy());
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Build listening index/ })); });
+    await clickWhenEnabled(/Build listening index/);
 
-    expect(apiPost).toHaveBeenCalledWith('/audio-index', expect.objectContaining({ noteId: 'note-1', aiConsent: true, transcriptHash: expect.stringMatching(/^[0-9a-f]{64}$/) }));
+    await waitFor(() => expect(apiPost).toHaveBeenCalledWith('/audio-index', expect.objectContaining({ noteId: 'note-1', aiConsent: true, transcriptHash: expect.stringMatching(/^[0-9a-f]{64}$/) })));
     await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/Indexing segment 1 of 3/));
     await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
     await waitFor(() => expect(screen.getByTestId('listening-index-ready')).toBeTruthy());
@@ -153,11 +162,10 @@ describe('ListeningIndexPanel', () => {
       return { data: index({ status: 'building', completedSegments: 0 }), error: null };
     });
     mount();
-    await waitFor(() => expect(screen.getByRole('button', { name: /Build listening index/ })).toBeTruthy());
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Build listening index/ })); });
+    await clickWhenEnabled(/Build listening index/);
     await waitFor(() => expect(screen.getByRole('button', { name: /Stop indexing/ })).toBeTruthy());
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Stop indexing/ })); });
-    expect(apiPost).toHaveBeenCalledWith('/audio-index/idx-1/cancel', {});
+    await waitFor(() => expect(apiPost).toHaveBeenCalledWith('/audio-index/idx-1/cancel', {}));
 
     await act(async () => { await vi.advanceTimersByTimeAsync(3200); });
     await waitFor(() => expect(screen.getByRole('button', { name: /Resume listening index \(1 of 3 done\)/ })).toBeTruthy());

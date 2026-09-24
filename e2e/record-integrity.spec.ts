@@ -70,12 +70,10 @@ test.describe('record integrity', () => {
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText(listName(patient)).first()).toBeVisible({ timeout: 15_000 });
 
-    await page
-      .locator('div')
-      .filter({ hasText: listName(patient) })
-      .getByRole('checkbox')
-      .first()
-      .click();
+    // By the row's own name. The first checkbox inside "a div containing this
+    // name" is Select all, which archived every patient on the list.
+    await page.getByRole('checkbox', { name: `Select ${listName(patient)}`, exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Archive (1)' })).toBeVisible();
     await page.getByRole('button', { name: /Archive \(/ }).click();
     await expect(page.getByText(/permanently delete/i)).toHaveCount(0);
     await expect(page.getByText(/not a deletion/i)).toBeVisible();

@@ -45,6 +45,8 @@ interface UseLiveSoapDraftArgs {
   /** True while the encounter is being recorded. */
   active: boolean;
   patientContext?: PatientContext;
+  /** The encounter's patient, however it was chosen; see VoiceNoteGenerator. */
+  patientId?: string | null;
   onDraft: (soapNote: string) => void;
   /**
    * The template's headings, the note language, and the clinician's style.
@@ -65,6 +67,7 @@ export function useLiveSoapDraft({
   transcript,
   active,
   patientContext,
+  patientId = null,
   onDraft,
   sections,
   noteLanguage = null,
@@ -81,10 +84,12 @@ export function useLiveSoapDraft({
   const transcriptRef = useRef(transcript);
   const onDraftRef = useRef(onDraft);
   const contextRef = useRef(patientContext);
+  const patientIdRef = useRef(patientId);
   const shapeRef = useRef({ sections, noteLanguage, noteLength, noteFormat });
   transcriptRef.current = transcript;
   onDraftRef.current = onDraft;
   contextRef.current = patientContext;
+  patientIdRef.current = patientId;
   shapeRef.current = { sections, noteLanguage, noteLength, noteFormat };
 
   const reset = useCallback(() => {
@@ -112,6 +117,7 @@ export function useLiveSoapDraft({
           body: {
             transcript: text,
             patientContext: contextRef.current,
+            patientId: patientIdRef.current,
             sections: shapeRef.current.sections,
             noteLanguage: shapeRef.current.noteLanguage,
             noteLength: shapeRef.current.noteLength,

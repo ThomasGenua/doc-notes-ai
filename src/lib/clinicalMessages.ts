@@ -44,6 +44,7 @@ export const CLINICAL_MESSAGES = {
   'Add your first patient to start building your panel.': ['Ajoutez votre premier patient pour commencer.', 'Añade tu primer paciente para comenzar tu lista.', 'Adicione seu primeiro paciente para começar sua lista.', '添加首位患者以开始建立患者名单。', '最初の患者を追加して患者一覧を作成しましょう。', 'Aggiungi il primo paziente per iniziare il tuo elenco.'],
   'Try a different search or clear filters.': ['Essayez une autre recherche ou effacez les filtres.', 'Prueba otra búsqueda o borra los filtros.', 'Tente outra busca ou limpe os filtros.', '请更换搜索条件或清除筛选。', '別の条件で検索するかフィルターを解除してください。', 'Prova un’altra ricerca o cancella i filtri.'],
   'Select all': ['Tout sélectionner', 'Seleccionar todo', 'Selecionar todos', '全选', 'すべて選択', 'Seleziona tutti'],
+  'Select {name}': ['Sélectionner {name}', 'Seleccionar a {name}', 'Selecionar {name}', '选择{name}', '{name}を選択', 'Seleziona {name}'],
   'Reactivate': ['Réactiver', 'Reactivar', 'Reativar', '重新启用', '再開', 'Riattiva'],
   'Archived': ['Archivé', 'Archivado', 'Arquivado', '已归档', 'アーカイブ済み', 'Archiviato'],
   'Legal hold': ['Conservation légale', 'Retención legal', 'Retenção legal', '法律保全', '法的保存措置', 'Conservazione legale'],

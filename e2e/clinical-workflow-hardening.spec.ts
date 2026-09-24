@@ -19,7 +19,11 @@ for (const [language, record, dictionary] of labels) {
     const source = 'Fictional source stays unchanged: negation, 5 mg, 日本語.';
     await page.locator('#transcript').fill(source);
     const before = await page.evaluate(() => localStorage.getItem('scribe_preferences_v1'));
-    await page.locator('select').filter({ has: page.locator('option[value="pt-BR"]') }).first().selectOption(language);
+    // At phone width the selector lives in the menu drawer. The first <select>
+    // offering pt-BR is the desktop sidebar's copy, hidden at this width.
+    await page.getByRole('button', { name: 'Open menu' }).click();
+    await page.getByRole('combobox', { name: 'Interface language' }).selectOption(language);
+    await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: record, exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: dictionary, exact: true })).toBeVisible();
     await expect(page.locator('#transcript')).toHaveValue(source);

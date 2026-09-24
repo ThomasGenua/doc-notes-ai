@@ -282,6 +282,20 @@ const schema = z.object({
    */
   CRON_SECRET: z.string().min(16, 'CRON_SECRET must be at least 16 characters').optional(),
   /**
+   * Days to keep pilot measurement rows — note_review_sessions and
+   * pilot_metric_events — before cron/purge-review-metrics.ts deletes them.
+   *
+   * Unset keeps them indefinitely, as before the purge existed: how long a
+   * pilot's measurements are kept is the operator's decision, not a default
+   * this code makes. Empty counts as unset because that is what compose passes
+   * for a variable nobody set. The floor stops a typo erasing a pilot's data on
+   * the next run.
+   */
+  PILOT_METRICS_RETENTION_DAYS: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.coerce.number().int().min(30, 'PILOT_METRICS_RETENTION_DAYS must be at least 30').optional(),
+  ),
+  /**
    * The From address on every mail this server sends.
    *
    * Not validated as an email, because the format Resend wants is

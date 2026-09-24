@@ -197,7 +197,7 @@ export function EmrHandoffCard({
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold text-foreground">
-            {ui(amended ? 'Filed in clinic EMR - amended since' : handoffLabel(handoff?.status))}
+            {ui(amended ? 'Filed in clinic EMR — amended since' : handoffLabel(handoff?.status))}
           </h2>
           <p className="text-xs text-muted-foreground mt-1">
             {ui('The clinic’s certified EMR is the system of record. Approving this note completed the visit; it did not file the document in the EMR.')}
