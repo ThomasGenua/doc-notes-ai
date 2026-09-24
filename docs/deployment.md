@@ -157,15 +157,18 @@ Rules that follow from the code rather than from taste:
 
 ## Rate-limit sizing for a clinic (issue #36)
 
-Every request ceiling is keyed on the client's public IP, and a clinic has
-ONE: every workstation shares it. The failure-counting controls (per-account
-lockout, per-address failure ceiling) are the brute-force defence and need no
-tuning. The REQUEST ceilings are capacity numbers, and the defaults assume a
-small practice:
+A clinic has ONE public IP: every workstation shares it. So request ceilings
+on signed-in traffic are per clinician, and only the routes with no clinician
+yet (sign-in, refresh, registration, public pages) are keyed on the address.
+The global ceiling also caps each address at ten times its per-clinician
+number, so one machine cannot multiply its budget by signing in as many
+accounts. The failure-counting controls (per-account lockout, per-address
+failure ceiling) are the brute-force defence and need no tuning. The REQUEST
+ceilings are capacity numbers, and the defaults assume a small practice:
 
 | Variable | Default | Sized for | Guidance |
 |---|---|---|---|
-| `RATE_LIMIT_MAX_PER_MINUTE` | 300 | ~20 page loads/min per clinic | ~15 × concurrent staff; a dashboard load is a dozen queries |
+| `RATE_LIMIT_MAX_PER_MINUTE` | 300 | ~20 page loads/min per clinician; 3,000/min per address | a dashboard load is a dozen queries; raise if one clinic address has more than ~10 staff working at once |
 | `LOGIN_REQUESTS_PER_MINUTE` | per-minute since #37 | a Monday-morning arrival wave | raise only if a real clinic hits it while signing in normally |
 | `REFRESH_REQUESTS_PER_MINUTE` | 120 | ~6 app boots/min × 20 staff | every reload and every new tab posts one; see below |
 
