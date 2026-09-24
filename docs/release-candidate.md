@@ -51,7 +51,7 @@ Follow [pilot-acceptance.md](./pilot-acceptance.md) on a **real Canadian host** 
 | #36 Encounter continuity | **Resolved** on `main` — see [encounter-continuity.md](./encounter-continuity.md) |
 | #16 Deploy | **Operational checklist** — [ops/deployment-checklist.md](./ops/deployment-checklist.md). Not a product feature. |
 | #17 Cron | **Operational checklist** — [ops/cron-jobs.md](./ops/cron-jobs.md). Not a product feature. |
-| #12 Clinical AI | Remain **disabled** outside an approved pilot (`AI_DATA_BOUNDARY_ACKNOWLEDGED` + allowlisted models). |
+| #12 Clinical AI | Clinical decision functions remain **disabled** outside an approved pilot (`AI_CLINICAL_FUNCTIONS_ENABLED` + allowlisted models). Data-boundary acknowledgment is no longer a runtime halt. |
 | #20 CodeQL | Workflow exists; **results must be enabled** in GitHub’s Security tab — [protect-main.md](./protect-main.md). |
 
 See [tracker.md](./tracker.md).

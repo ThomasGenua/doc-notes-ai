@@ -22,7 +22,9 @@ npm run build
 
 At minimum, set `DATABASE_URL`, `DATABASE_ADMIN_URL` when using separate RLS
 roles, `JWT_SIGNING_KEY`, `CORS_ORIGINS`, and `APP_URL`. AI is disabled unless
-an explicit `AI_GATEWAY_URL` and key are supplied.
+an explicit `AI_GATEWAY_URL` and key are supplied. The former production
+runtime gate that refused AI until `AI_DATA_BOUNDARY_ACKNOWLEDGED=true` has
+been removed; that env var is optional/unused for enforcement.
 
 ## Prepare the frontend
 

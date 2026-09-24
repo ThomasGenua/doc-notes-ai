@@ -24,8 +24,8 @@ legal contact, infrastructure contact, and vendor escalation contacts below.
 3. Contain the path:
    - stolen session: revoke the session and reset that account's credentials;
    - leaked API/cron credential: rotate only that credential;
-   - AI gateway concern: set `AI_DATA_BOUNDARY_ACKNOWLEDGED=false` and restart
-     the API, which makes AI routes fail closed;
+   - AI gateway concern: unset or rotate `AI_GATEWAY_URL` / API keys and restart
+     the API (the former `AI_DATA_BOUNDARY_ACKNOWLEDGED=false` kill-switch is no longer enforced);
    - database concern: remove public/network access before changing data;
    - backup credential concern: revoke its write credential without deleting
      object-locked history.

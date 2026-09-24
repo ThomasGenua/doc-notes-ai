@@ -52,17 +52,11 @@ const schema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
-  // Identifiable health information — and the consultation audio itself —
-  // leaves the platform on every AI call, bound for whatever AI_GATEWAY_URL
-  // points at. The privacy assessment (docs/regulatory/) requires that flow to
-  // be assessed for the configured gateway BEFORE a pilot, and the default
-  // gateway is not in Canada. Setting this to true is the operator's statement
-  // that the assessment is done for their gateway. In production the AI and
-  // transcription routes refuse until it is; outside production nothing
-  // changes, so development and CI are unaffected.
+  // Legacy optional flag. No longer enforced: dataBoundaryRefusal() always
+  // returns null. Kept so existing .env files still parse; default true.
   AI_DATA_BOUNDARY_ACKNOWLEDGED: z
     .enum(['true', 'false'])
-    .default('false')
+    .default('true')
     .transform((v) => v === 'true'),
   // Operator statement that the configured AI_GATEWAY_URL processes in Canada.
   // A Canadian-resident or self-hosted URL plus this flag is required.

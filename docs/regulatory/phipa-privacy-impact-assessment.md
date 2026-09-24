@@ -86,14 +86,13 @@ that Canadian customer data stays in `ca-central-1` — a commitment repeated in
 object storage may well be in `ca-central-1`; the AI path is not, and the AI
 path carries the consultation itself.
 
-**Now enforced in code** (`server/src/ai/boundary.ts`): in production, every
-AI and transcription call answers 503 until the deployment sets
-`AI_DATA_BOUNDARY_ACKNOWLEDGED=true` — the operator's recorded statement that
-the questions below have been answered for the configured gateway. The default
-is refusal, so a deployment cannot reach a pilot with this section unread. The
-clinical-function boundary is likewise enforced: functions that diagnose or
+**Runtime acknowledgment gate removed** (`server/src/ai/boundary.ts`): production
+no longer answers 503 for a missing `AI_DATA_BOUNDARY_ACKNOWLEDGED` flag.
+Operators should still complete the questions below for the configured gateway
+as part of clinic onboarding; the env var is optional and unused for enforcement.
+The clinical-function boundary remains enforced: functions that diagnose or
 recommend treatment answer 403 unless `AI_CLINICAL_FUNCTIONS_ENABLED=true`
-(`server/src/ai/clinical-boundary.test.ts` holds both).
+(`server/src/ai/clinical-boundary.test.ts`).
 
 The scribe additionally requires **express consent** before a recording or
 transcript leaves: `aiConsent` on the request, and, when a patient is named,

@@ -7,8 +7,8 @@ process.env.JWT_SIGNING_KEY ??= 'test-signing-key-that-is-long-enough';
 /**
  * Residency and consent copy, without a database.
  *
- * The production 503 is covered against a live gateway in
- * clinical-boundary.test.ts. This file also proves that residency cannot be
+ * Production no longer fails closed on data-boundary acknowledgment
+ * (see clinical-boundary.test.ts). This file proves that residency cannot be
  * claimed when no inference endpoint is configured.
  */
 
@@ -66,5 +66,24 @@ describe('encounter-consent request flag', () => {
     assert.match(requestConsentRefusal({}, true) ?? '', /aiConsent/);
     assert.equal(requestConsentRefusal({ aiConsent: true }, true), null);
     assert.equal(requestConsentRefusal({}, false), null);
+  });
+});
+
+describe('dataBoundaryRefusal', () => {
+  it('always returns null (acknowledgment halt removed)', async () => {
+    const { config } = await import('../config.js');
+    const { dataBoundaryRefusal, boundaryPublicState } = await import('./boundary.js');
+    const c = config as { NODE_ENV: string; AI_DATA_BOUNDARY_ACKNOWLEDGED: boolean };
+    const priorEnv = c.NODE_ENV;
+    const priorAck = c.AI_DATA_BOUNDARY_ACKNOWLEDGED;
+    try {
+      c.NODE_ENV = 'production';
+      c.AI_DATA_BOUNDARY_ACKNOWLEDGED = false;
+      assert.equal(dataBoundaryRefusal(), null);
+      assert.equal(boundaryPublicState().acknowledged, true);
+    } finally {
+      c.NODE_ENV = priorEnv;
+      c.AI_DATA_BOUNDARY_ACKNOWLEDGED = priorAck;
+    }
   });
 });

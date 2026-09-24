@@ -31,8 +31,8 @@ or `BYPASSRLS` role for registration, login, account deletion, and scheduled
 jobs. Do not use the administrative URL for ordinary authenticated requests.
 
 AI routes have no vendor default. They remain unavailable until both
-`AI_GATEWAY_URL` and the server-only `OPENAI_API_KEY` are explicitly set. Production also
-requires the data-boundary acknowledgement described in `.env.example`.
+`AI_GATEWAY_URL` and the server-only `OPENAI_API_KEY` are explicitly set.
+The former production data-boundary acknowledgment halt is no longer enforced.
 
 OSCAR Pro configuration, OAuth, provider/schedule access, the test adapter, and
 the deliberately disabled live note-write contract are documented in

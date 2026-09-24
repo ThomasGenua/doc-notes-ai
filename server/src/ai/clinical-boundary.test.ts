@@ -159,31 +159,18 @@ describe('clinical function boundary', { skip: !HAS_DB }, () => {
     assert.equal(received.length, 1, 'a documentation call must reach the gateway');
   });
 
-  it('production refuses every AI call until the data boundary is acknowledged', async () => {
-    // The cross-border control (src/ai/boundary.ts). NODE_ENV is flipped on
-    // the parsed config rather than the process env because config is read
-    // once at import; restored in finally so a failure cannot leave the rest
-    // of the suite running "in production".
+  it('production does not refuse AI calls for missing data-boundary acknowledgment', async () => {
+    // Runtime acknowledgment halt removed: dataBoundaryRefusal() is always null.
     received = [];
-    const c = config as { NODE_ENV: string; AI_DATA_BOUNDARY_ACKNOWLEDGED: boolean };
+    const c = config as { NODE_ENV: string };
     const prior = c.NODE_ENV;
     c.NODE_ENV = 'production';
     try {
-      // Even a pure documentation function: the boundary is about where the
-      // data goes, not what the function does.
-      const refused = await call('after-visit-summary', { noteText: 'Plan\nContinue.', patientId: null });
-      assert.equal(refused.status, 503);
-      const parsed = (await refused.json()) as { error?: string };
-      assert.match(parsed.error ?? '', /data-boundary/);
-      assert.equal(received.length, 0, 'a refused request must not be transmitted');
-
-      c.AI_DATA_BOUNDARY_ACKNOWLEDGED = true;
       const allowed = await call('after-visit-summary', { noteText: 'Plan\nContinue.', patientId: null });
       assert.equal(allowed.status, 200);
-      assert.equal(received.length, 1);
+      assert.equal(received.length, 1, 'production AI must reach the gateway without acknowledgment');
     } finally {
       c.NODE_ENV = prior;
-      c.AI_DATA_BOUNDARY_ACKNOWLEDGED = false;
     }
   });
 
