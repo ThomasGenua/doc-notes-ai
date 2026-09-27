@@ -151,6 +151,9 @@ const dictation = {
   elapsedSeconds: 0,
   previewUnavailableForDevice: false,
   flushFailed: false,
+  isSavingRecovery: false,
+  retryRecoverySave: vi.fn(),
+  clearRecoveryAudio: vi.fn(),
   canRetryTranscription: false,
   retryTranscription: vi.fn(),
   pauseListening: vi.fn(),
@@ -236,6 +239,7 @@ function resetDictation() {
     elapsedSeconds: 0,
     previewUnavailableForDevice: false,
     flushFailed: false,
+    isSavingRecovery: false,
     canRetryTranscription: false,
   });
 }
@@ -1174,6 +1178,7 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /attach to encounter/i })); });
     expect(noteSave).toHaveBeenCalledOnce();
     expect(storageRemove).not.toHaveBeenCalled();
+    expect(dictation.clearRecoveryAudio).not.toHaveBeenCalled();
     expect(updated.filter(row => row.table === 'encounter_recordings')).toHaveLength(0);
     expect(screen.getByText(/Recovered text is not saved yet/)).toBeTruthy();
     expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: 'Could not attach' }));
@@ -1193,6 +1198,7 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
     expect(storageRemove.mock.calls.map(call => call[0])).toEqual([['k1', 'k2'], ['seg-key']]);
     expect(updated.filter(row => row.table === 'encounter_recordings' && (row.row as { status?: string }).status === 'claimed')).toHaveLength(2);
     expect(inserted.filter(row => row.table === 'patient_notes')).toHaveLength(1);
+    expect(dictation.clearRecoveryAudio).toHaveBeenCalledOnce();
   });
 
   it('does not delete newly captured recovery segments on a failed note insert', async () => {
@@ -1477,5 +1483,23 @@ describe('VoiceNoteGenerator — recording controls', () => {
     );
 
     expect(screen.getByText(/only listen to the system default/i)).toBeTruthy();
+  });
+
+  it('keeps a failed recovery save visible after capture ends and offers a deliberate retry', async () => {
+    const rerender = mount();
+    await acceptConsent();
+    await applyDictation({ recordingState: 'ready', isListening: false, flushFailed: true }, rerender);
+    expect(screen.getByRole('alert').textContent).toContain('Some recovery audio is only in this tab');
+    expect(screen.getByRole('button', { name: /Start Recording/i }).hasAttribute('disabled')).toBe(true);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry recovery save' })); });
+    expect(dictation.retryRecoverySave).toHaveBeenCalledOnce();
+  });
+
+  it('blocks Clear and another retry while a recovery save is in flight', async () => {
+    const rerender = mount();
+    await applyDictation({ recordingState: 'ready', flushFailed: true, isSavingRecovery: true }, rerender);
+    expect(screen.getByText('Saving recovery audio…')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry recovery save' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Clear' }).hasAttribute('disabled')).toBe(true);
   });
 });

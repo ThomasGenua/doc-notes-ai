@@ -423,6 +423,9 @@ export function VoiceNoteGenerator({
     retryTranscription,
     maxRetainedMinutes,
     flushFailed,
+    isSavingRecovery,
+    retryRecoverySave,
+    clearRecoveryAudio,
     error: dictationError,
     toggleListening,
     clearTranscript,
@@ -481,7 +484,7 @@ export function VoiceNoteGenerator({
    * belong to whoever was in the room, and repointing the session would file
    * their words to someone else's chart.
    */
-  const sessionStarted = Boolean(patientLocked(recordingState) || transcript.trim() || audio || recovering || discarding || isAttaching);
+  const sessionStarted = Boolean(patientLocked(recordingState) || transcript.trim() || audio || flushFailed || isSavingRecovery || recovering || discarding || isAttaching);
   useEffect(() => {
     if (!audioUrl) return;
     return () => URL.revokeObjectURL(audioUrl);
@@ -597,6 +600,16 @@ export function VoiceNoteGenerator({
     }
   };
 
+  const handleRetryRecoverySave = async () => {
+    if (recoveryOperationRef.current || attachingRef.current || attachedId || isActiveEncounter(recordingState)) return;
+    const operation = Symbol('retry-save');
+    recoveryOperationRef.current = operation;
+    try { await retryRecoverySave(); }
+    finally {
+      if (recoveryOperationRef.current === operation) recoveryOperationRef.current = null;
+    }
+  };
+
   /**
    * Moving this session off the patient it was started for.
    *
@@ -647,7 +660,7 @@ export function VoiceNoteGenerator({
 
   const handleAttach = async () => {
     if (!user || !generatedNote || attachingRef.current || attachedId || recoveryOperationRef.current ||
-      isActiveEncounter(recordingState) || isTranscribing) return;
+      isActiveEncounter(recordingState) || isTranscribing || isSavingRecovery) return;
     const patientId = encounterPatientId;
     const patientName = encounterPatientName;
     // Checked before anything is written, and again by the database after.
@@ -731,6 +744,9 @@ export function VoiceNoteGenerator({
       }).select("id").single();
       if (error || !data?.id) throw error ?? new Error('The note save was not confirmed.');
       setAttachedId(data.id);
+      // A completed clinical record ends this in-memory retry session. A
+      // subsequent recovery retry must not append to a recording we now close.
+      clearRecoveryAudio();
       let cleanupFailed = false;
       for (const source of sources) {
         // Cleanup is not the save: its failure must not invite another insert
@@ -1040,7 +1056,7 @@ export function VoiceNoteGenerator({
   };
 
   const handleClear = () => {
-    if (attachingRef.current || recoveryOperationRef.current || isActiveEncounter(recordingState)) return;
+    if (attachingRef.current || recoveryOperationRef.current || isActiveEncounter(recordingState) || isSavingRecovery) return;
     // Clear discards the editor contents, not the server recovery copy. A new
     // capture must get a new recording row instead of appending to this one.
     recordingRef.current = null;
@@ -1076,7 +1092,7 @@ export function VoiceNoteGenerator({
     );
   }
 
-  const busy = isGenerating || isDiarizing || isTranscribing || recovering || discarding || isAttaching;
+  const busy = isGenerating || isDiarizing || isTranscribing || isSavingRecovery || recovering || discarding || isAttaching;
 
   return (
     <div className="space-y-4">
@@ -1158,9 +1174,14 @@ export function VoiceNoteGenerator({
             </div>
           )}
 
-          {flushFailed && isListening && (
-            <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-3">
-              <p className="text-sm text-foreground">{ui("This recording is not being saved. It is still being captured, but if this tab closes now the audio will be lost.")}</p>
+          {flushFailed && !attachedId && (
+            <div role="alert" className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 space-y-2">
+              <p className="text-sm text-foreground">{isListening
+                ? ui("This recording is not being saved. It is still being captured, but if this tab closes now the audio will be lost.")
+                : ui("Some recovery audio is only in this tab. Keep it open and retry saving before leaving.")}</p>
+              {!encounterActive && <Button size="sm" variant="outline" disabled={busy} onClick={() => void handleRetryRecoverySave()}>
+                {ui("Retry recovery save")}
+              </Button>}
             </div>
           )}
 
@@ -1318,7 +1339,8 @@ export function VoiceNoteGenerator({
               disabled={
                 (!encounterActive && (!aiConsented || !encounterPatientId)) ||
                 recordingState === 'starting' ||
-                recordingState === 'finishing' || recovering || discarding || isAttaching
+                recordingState === 'finishing' || recovering || discarding || isAttaching ||
+                (!encounterActive && (isTranscribing || isSavingRecovery || flushFailed))
               }
               className="gap-2 w-full min-h-11 sm:w-auto"
             >
@@ -1399,6 +1421,7 @@ export function VoiceNoteGenerator({
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="w-4 h-4 animate-spin" />{ui("Transcribing recording…")}</div>
             )}
+            {isSavingRecovery && <p role="status" className="text-sm text-muted-foreground">{ui("Saving recovery audio…")}</p>}
           </div>
 
           <p className="text-xs text-muted-foreground md:hidden">{ui("Recording uses this phone's microphone. It needs a tap on Start and a secure page (HTTPS). Safari will not grant the mic to a background tab.")}</p>

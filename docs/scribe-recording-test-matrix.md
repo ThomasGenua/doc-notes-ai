@@ -104,6 +104,10 @@ pass; leave it empty rather than assuming.
 | E2 | Pause, kill the tab, reopen | Same — the pause flushed the tail | | | | |
 | E3 | Break the network, record, restore it | Durable-storage failure shown **separately** from any microphone error | | | | |
 | E4 | Retry after a failed transcription | No duplicate segments; no second transcription of the same audio | | | | |
+| E5 | Finish while a periodic recovery upload is stalled; allow it to complete | Microphone releases immediately; finishing waits for that upload and then the final tail; new capture/attachment cannot overtake it | | | | |
+| E6 | Fail a recovery upload, resume recording, then retry | The failed batch is retried unchanged; newer audio is saved after it without gaps or overlap | | | | |
+| E7 | Allow the audio upload but fail its database link; retry without reloading | Retry writes the same object key, with no second audio upload; successful recovery survives a subsequent reload | | | | |
+| E8 | Finish with recovery saving unavailable but transcription successful | Warning remains visible; Retry recovery save is offered; tab-close warning remains until saved, attached, or explicitly cleared | | | | |
 
 ### F. Devices worth covering
 
@@ -147,3 +151,10 @@ These are properties of the browsers, not defects to be filed:
   must not capture conversation after Pause. A rejected storage callback leaves
   the samples available for retry, and an old encounter's upload receipt cannot
   advance the durability pointer of a newly started encounter.
+- **Finish joins the recovery queue.** Recovery retries keep an immutable
+  batch boundary, and stopping drains any remaining tail after an in-flight
+  write. A failed final save stays retryable in memory. Pointer-write retries
+  reuse a known uploaded key, but closing the tab before that write succeeds
+  still requires the future server upload ledger; this is not a crash-proof
+  storage or exactly-once guarantee. See
+  [recording-flush-qualification.md](./recording-flush-qualification.md).

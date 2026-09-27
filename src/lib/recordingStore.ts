@@ -12,6 +12,17 @@ import type { OpenRecording } from './recordingRecovery';
 
 const BUCKET = 'patient-documents';
 
+// The queue retries the SAME immutable batch. If bytes landed but the row
+// update failed (or its acknowledgement was lost), retry that pointer write,
+// not a second object upload. Memory only: reload reconciliation still needs a
+// server-side upload ledger; this cache makes no crash-durability claim.
+const uploadedBatches = new WeakMap<Int16Array[], {
+  recordingId: string;
+  key: string;
+  priorKeys: string;
+  durationSeconds: number;
+}>();
+
 export interface RecordingHandle {
   id: string;
   segmentKeys: string[];
@@ -55,29 +66,34 @@ export async function flushSegment(args: {
   priorKeys: string[];
   durationSeconds: number;
 }): Promise<Result<{ key: string; keys: string[] }>> {
-  const blob = encodeWav(args.chunks);
-  const upload = await supabase.storage
-    .from(BUCKET)
-    .upload(`encounter-audio/${args.recordingId}.wav`, blob, { contentType: 'audio/wav' });
-  if (upload.error || !upload.data?.path) {
-    return { data: null, error: { message: upload.error?.message ?? 'Segment upload failed' } };
-  }
-
-  const keys = [...args.priorKeys, upload.data.path];
-  const { error } = await supabase
-    .from('encounter_recordings')
-    .update({
+  try {
+    let uploaded = uploadedBatches.get(args.chunks);
+    const priorKeys = JSON.stringify(args.priorKeys);
+    if (uploaded && (uploaded.recordingId !== args.recordingId || uploaded.priorKeys !== priorKeys ||
+      uploaded.durationSeconds !== args.durationSeconds)) {
+      return { data: null, error: { message: 'The recovery batch belongs to a different recording position.' } };
+    }
+    if (!uploaded) {
+      const upload = await supabase.storage.from(BUCKET)
+        .upload(`encounter-audio/${args.recordingId}.wav`, encodeWav(args.chunks), { contentType: 'audio/wav' });
+      if (upload.error || !upload.data?.path) {
+        return { data: null, error: { message: upload.error?.message ?? 'Segment upload failed' } };
+      }
+      uploaded = { recordingId: args.recordingId, key: upload.data.path, priorKeys, durationSeconds: args.durationSeconds };
+      uploadedBatches.set(args.chunks, uploaded);
+    }
+    const keys = [...args.priorKeys, uploaded.key];
+    const { error } = await supabase.from('encounter_recordings').update({
       segment_keys: keys,
       duration_seconds: Math.round(args.durationSeconds),
       updated_at: new Date().toISOString(),
-    })
-    .eq('id', args.recordingId);
-  if (error) {
-    // The bytes are safe; the pointer to them is not. Recovery reads the row,
-    // so an unrecorded key is an orphaned object and a lost segment.
-    return { data: null, error: { message: error.message } };
+    }).eq('id', args.recordingId);
+    if (error) return { data: null, error: { message: error.message } };
+    uploadedBatches.delete(args.chunks);
+    return { data: { key: uploaded.key, keys }, error: null };
+  } catch {
+    return { data: null, error: { message: 'The recovery segment could not be saved.' } };
   }
-  return { data: { key: upload.data.path, keys }, error: null };
 }
 
 /** This clinician's recordings that were never closed. */

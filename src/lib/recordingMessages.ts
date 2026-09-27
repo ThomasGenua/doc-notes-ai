@@ -1,5 +1,15 @@
 type Translations = readonly [string, string, string, string, string, string];
 export const RECORDING_MESSAGES = {
+  'Some recovery audio is only in this tab. Keep it open and retry saving before leaving.': [
+    'Une partie de l’audio à récupérer se trouve uniquement dans cet onglet. Gardez-le ouvert et réessayez l’enregistrement avant de quitter.',
+    'Parte del audio de recuperación solo está en esta pestaña. Mantenla abierta y vuelve a intentar guardarlo antes de salir.',
+    'Parte do áudio de recuperação está apenas nesta aba. Mantenha-a aberta e tente salvar novamente antes de sair.',
+    '部分用于恢复的录音仅保存在此标签页中。请保持标签页打开，并在离开前重试保存。',
+    '復元用の音声の一部はこのタブにしかありません。タブを開いたままにし、閉じる前に保存を再試行してください。',
+    'Parte dell’audio da recuperare è presente solo in questa scheda. Lasciala aperta e riprova a salvare prima di uscire.',
+  ],
+  'Retry recovery save': ['Réessayer la sauvegarde de récupération', 'Reintentar guardar el audio de recuperación', 'Tentar salvar o áudio de recuperação novamente', '重试保存恢复录音', '復元用音声の保存を再試行', 'Riprova a salvare l’audio da recuperare'],
+  'Saving recovery audio…': ['Sauvegarde de l’audio de récupération…', 'Guardando el audio de recuperación…', 'Salvando o áudio de recuperação…', '正在保存恢复录音…', '復元用音声を保存中…', 'Salvataggio dell’audio da recuperare…'],
   'No complete transcript was recovered. The source recording has been kept.': [
     'Aucune transcription complète n’a été récupérée. L’enregistrement source a été conservé.',
     'No se recuperó una transcripción completa. Se ha conservado la grabación original.',
