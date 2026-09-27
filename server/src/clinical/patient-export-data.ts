@@ -16,6 +16,7 @@ export const EXPORT_TABLES = [
   ['instruction_reviews', 'patient_instruction_reviews'], ['instruction_drafts', 'patient_instruction_drafts'],
   ['note_revisions', 'note_revisions'], ['note_addenda', 'note_addenda'],
   ['note_cosignatures', 'note_cosignatures'],
+  ['unfinished_visits', 'scribe_workspaces'],
 ] as const;
 
 const PAGE_SIZE = 250;
@@ -39,6 +40,8 @@ export async function collectPatientExport(tx: Pick<PoolClient, 'query'>, physic
     // Recovery keys are operational secrets, not part of the clinical record.
     const selection = table === 'patient_instruction_drafts'
       ? 'r.id,r.patient_id,r.note_id,r.physician_id,r.source_text,r.language,r.version,r.state,r.submitted_instruction_id,r.updated_at'
+      : table === 'scribe_workspaces'
+      ? 'r.id,r.patient_id,r.appointment_id,r.physician_id,r.payload,r.version,r.state,r.note_id,r.updated_at'
       : 'r.*';
     const scope = NOTE_CHILDREN.has(table)
       ? 'EXISTS (SELECT 1 FROM public.patient_notes n WHERE n.id=r.note_id AND n.patient_id=$1 AND n.physician_id=$2)'

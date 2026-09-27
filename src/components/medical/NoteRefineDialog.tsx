@@ -1,5 +1,5 @@
 import { useUiTranslation } from '@/hooks/useUiTranslation';
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Loader2, Sparkles } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,8 @@ import { straySections } from "@/lib/noteRefineScope";
 import { extractSoapNote, gatewayErrorMessage } from "@/lib/scribe";
 import type { NoteFormat, NoteLength } from "@/lib/noteStyle";
 import type { TemplateSection } from "@/types/medical";
+import { preserveLockedSections, revisionChunks, selectRevision } from '@/lib/noteRevision';
+import { VoiceEditCommand } from './VoiceEditCommand';
 
 /**
  * Steering a finished note with an instruction.
@@ -62,6 +64,7 @@ interface NoteRefineDialogProps {
   noteFormat?: NoteFormat;
   patientId?: string | null;
   onApply: (note: string) => void;
+  lockedSections?: readonly string[];
 }
 
 /** Select cannot hold an empty string, so "the whole note" needs a sentinel. */
@@ -78,6 +81,7 @@ export function NoteRefineDialog({
   noteFormat,
   patientId = null,
   onApply,
+  lockedSections = [],
 }: NoteRefineDialogProps) {
   const ui = useUiTranslation();
   const [instruction, setInstruction] = useState("");
@@ -86,6 +90,16 @@ export function NoteRefineDialog({
   const [error, setError] = useState<string | null>(null);
   const [proposed, setProposed] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [accepted, setAccepted] = useState<Set<number>>(new Set());
+  const [commandBusy, setCommandBusy] = useState(false);
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const identity = JSON.stringify([note, transcript, patientId, sections, lockedSections]);
+  const currentIdentity = useRef(identity);
+  currentIdentity.current = identity;
+  const generation = useRef(0);
+  const [proposalIdentity, setProposalIdentity] = useState<string | null>(null);
+  useEffect(() => { if (!open) { generation.current++; setVoiceEnabled(false); } }, [open]);
+  useEffect(() => () => { generation.current++; }, []);
 
   const headings = useMemo(() => (sections ?? []).map((s) => s.heading), [sections]);
   // Only offered for a note that actually parses into the shape it was written
@@ -101,15 +115,22 @@ export function NoteRefineDialog({
     setRefusal(null);
     setError(null);
     setBusy(false);
+    setVoiceEnabled(false);
+    setAccepted(new Set());
+    setProposalIdentity(null);
+    generation.current++;
   };
 
   const close = (next: boolean) => {
+    if (!next && commandBusy) return;
     if (!next) reset();
     onOpenChange(next);
   };
 
   const handleRefine = async () => {
-    if (!instruction.trim()) return;
+    if (!instruction.trim() || busy || commandBusy) return;
+    const requestIdentity = identity;
+    const requestGeneration = ++generation.current;
     setBusy(true);
     setError(null);
     try {
@@ -128,6 +149,8 @@ export function NoteRefineDialog({
         },
       });
       if (invokeError) throw invokeError;
+      if (requestGeneration !== generation.current) return;
+      if (currentIdentity.current !== requestIdentity) throw new Error('The note or source changed. Request a new revision.');
 
       const text = extractSoapNote(data);
       if (!text) throw new Error("The service returned nothing to review.");
@@ -135,14 +158,20 @@ export function NoteRefineDialog({
       // The refusal is lifted out before the text is shown, so it cannot be
       // mistaken for — or filed as — part of the clinical record.
       const split = splitRefusal(text);
-      setProposed(split.note);
+      // Scope is enforced as well as requested: preserve exact original bytes.
+      const locks = [...new Set([...lockedSections, ...(section ? headings.filter(h => h !== section) : [])])];
+      const protectedNote = preserveLockedSections(note, split.note, headings, locks);
+      setProposed(protectedNote);
+      setProposalIdentity(requestIdentity);
+      setAccepted(new Set(revisionChunks(note, protectedNote).flatMap((chunk, i) => chunk.changed ? [i] : [])));
       setRefusal(split.refusal);
     } catch (e) {
+      if (requestGeneration !== generation.current) return;
       // The server's own wording where there is one — "no section titled ..."
       // tells a clinician what to do; "Could not revise the note" does not.
       setError(gatewayErrorMessage(e, "Could not revise the note."));
     } finally {
-      setBusy(false);
+      if (requestGeneration === generation.current) setBusy(false);
     }
   };
 
@@ -150,6 +179,9 @@ export function NoteRefineDialog({
   const { added, removed } = diffStat(ops);
   const unchanged = proposed !== null && added === 0 && removed === 0;
   const strayed = proposed !== null ? straySections(note, proposed, headings, section) : [];
+  const chunks = proposed === null ? [] : revisionChunks(note, proposed);
+  const selectedRevision = selectRevision(chunks, accepted);
+  const stale = proposalIdentity !== null && proposalIdentity !== identity;
 
   return (
     <Dialog open={open} onOpenChange={close}>
@@ -178,24 +210,32 @@ export function NoteRefineDialog({
                   <SelectContent>
                     <SelectItem value={WHOLE_NOTE}>{ui("The whole note")}</SelectItem>
                     {headings.map((heading) => (
-                      <SelectItem key={heading} value={heading}>
+                      <SelectItem key={heading} value={heading} disabled={lockedSections.includes(heading)}>
                         {heading}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
                 {section && (
-                  <p className="text-xs text-muted-foreground">{ui("The rest of the note is sent as context. Review changes outside your selected section before applying.")}</p>
+                  <p className="text-xs text-muted-foreground">{ui('Other sections are context only and will be kept exactly unchanged.')}</p>
                 )}
               </div>
             )}
             <Textarea
               autoFocus
               rows={3}
+              maxLength={1000}
+              disabled={busy || commandBusy}
               placeholder={ui("Describe the revision you want.")}
               value={instruction}
               onChange={(e) => setInstruction(e.target.value)}
             />
+            {instruction.length > 1000 && <p role="alert">{ui('Editing commands must be at most 1000 characters.')}</p>}
+            {lockedSections.length > 0 && <p className="text-xs">{ui('Locked sections: {sections}', { sections: lockedSections.join(', ') })}</p>}
+            {patientId && !busy && <>
+              <Button type="button" size="sm" variant="outline" disabled={commandBusy} onClick={() => setVoiceEnabled(!voiceEnabled)}>{ui('Voice editing command')}</Button>
+              {open && voiceEnabled && <VoiceEditCommand key={patientId} patientId={patientId} onText={setInstruction} onBusy={setCommandBusy} />}
+            </>}
             <div className="flex flex-wrap gap-2">
               {QUICK_INSTRUCTIONS.map((quick) => (
                 <Badge
@@ -217,6 +257,11 @@ export function NoteRefineDialog({
           </div>
         ) : (
           <div className="space-y-3 overflow-y-auto">
+            {stale && <p role="alert" className="text-destructive">{ui('The note or source changed. Request a new revision.')}</p>}
+            <div className="space-y-2">{chunks.map((chunk, i) => chunk.changed && <label key={i} className="flex gap-2 rounded border p-2 text-xs">
+              <input type="checkbox" checked={accepted.has(i)} onChange={e => setAccepted(previous => { const next = new Set(previous); if (e.target.checked) next.add(i); else next.delete(i); return next; })} />
+              <span><span className="block line-through whitespace-pre-wrap">{chunk.before.join('\n')}</span><span className="block whitespace-pre-wrap">{chunk.after.join('\n') || ui('(Remove this text)')}</span></span>
+            </label>)}</div>
             {refusal && (
               <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
                 <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-warning" />
@@ -260,10 +305,11 @@ export function NoteRefineDialog({
         )}
 
         <DialogFooter>
+          {proposed !== null && error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           {proposed === null ? (
             <>
-              <Button variant="outline" onClick={() => close(false)}>{ui("Cancel")}</Button>
-              <Button variant="medical" onClick={handleRefine} disabled={busy || !instruction.trim()}>
+              <Button variant="outline" disabled={commandBusy} onClick={() => close(false)}>{ui("Cancel")}</Button>
+              <Button variant="medical" onClick={handleRefine} disabled={busy || commandBusy || !instruction.trim() || instruction.length > 1000 || (section !== null && lockedSections.includes(section))}>
                 {busy ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Sparkles className="w-4 h-4 mr-1" />}{ui("Revise")}</Button>
             </>
           ) : (
@@ -272,8 +318,12 @@ export function NoteRefineDialog({
               <Button variant="outline" onClick={() => close(false)}>{ui("Discard")}</Button>
               <Button
                 variant="medical"
-                disabled={unchanged}
-                onClick={() => { onApply(proposed); close(false); }}
+                disabled={unchanged || stale || selectedRevision === note}
+                onClick={() => {
+                  if (stale) return;
+                  try { onApply(preserveLockedSections(note, selectedRevision, headings, [...new Set([...lockedSections, ...(section ? headings.filter(h => h !== section) : [])])])); close(false); }
+                  catch (e) { setError(gatewayErrorMessage(e, 'Cannot apply this revision')); }
+                }}
               >{ui("Apply revision")}</Button>
             </>
           )}

@@ -74,6 +74,12 @@ async function openScribe(page: Page, patient?: { first: string; last: string })
     await page.locator('#scribe-patient').click();
     await page.getByRole('option', { name: listName(patient) }).click();
   }
+  if (patient) await expect(page.getByRole('status').filter({ hasText: /Visit workspace: (Ready to autosave|An unfinished visit is available|Visit saved on server)/ })).toBeVisible();
+  const resume = page.getByRole('button', { name: 'Confirm patient and resume here' });
+  if (await resume.isVisible()) {
+    page.once('dialog', dialog => dialog.accept());
+    await resume.click();
+  }
   // The server refuses transcribe / voice-to-note without this.
   await page.getByRole('checkbox', { name: /I have obtained/i }).check();
 }
@@ -200,13 +206,13 @@ test.describe('the scribe workflow', () => {
     const attach = page.getByRole('button', { name: 'Attach to encounter' });
     await expect(attach).toBeEnabled();
 
-    await page.route('**/data/patient_notes*', async route => {
+    await page.route('**/scribe/workspace/attach', async route => {
       if (route.request().method() !== 'POST') return route.continue();
       await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Synthetic note save failure' }) });
     });
     await attach.click();
     await expect(page.getByText('Could not attach', { exact: true }).first()).toBeVisible();
-    await expect(attach).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Retry unconfirmed workspace action' })).toBeVisible();
     expect(attemptedDeletes).toBe(0);
     const read = await http.get(`${api}/data/encounter_recordings?id=eq.${recording.id}`, { headers });
     expect(read.ok()).toBeTruthy();
@@ -217,8 +223,9 @@ test.describe('the scribe workflow', () => {
     await page.reload();
     await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
     await openScribe(page, patient);
-    await expect(page.getByText('An unfinished recording is waiting')).toBeVisible();
-    await page.getByRole('button', { name: 'Recover it' }).click();
+    // The workspace restores already-transcribed text, without transcribing
+    // and appending the same retained recording a second time.
+    await expect(page.getByText('An unfinished recording is waiting')).toHaveCount(0);
     await expect(page.locator('#transcript')).toHaveValue('stub transcription');
     expect(attemptedDeletes).toBe(0);
   });

@@ -25,6 +25,8 @@ import { normalizeBackupCode, verify as verifyTotp } from '../auth/totp.js';
  * DELETE below is still filtered to their own user id.
  */
 const TABLES_TO_CLEAN = [
+  'scribe_workspaces',
+  'scribe_phrases',
   'portal_messages',
   'patient_documents',
   'patient_notes',

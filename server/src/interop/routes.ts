@@ -4,6 +4,7 @@ import { authenticate, limiter } from '../middleware.js';
 import { withActor, withoutActor, type Actor } from '../db.js';
 import { config } from '../config.js';
 import { buildMsaAck, buildOrm, parseHL7 } from './hl7.js';
+import { emrReadiness, requireEmrAdapter } from './emr-adapter.js';
 
 /** Result segments accepted in one ORU message; each becomes one insert. */
 const MAX_OBX_PER_MESSAGE = 500;
@@ -59,6 +60,9 @@ function isUuid(value: string): boolean {
 }
 
 export function interopRoutes(app: Express): void {
+  app.get('/interop/emr/readiness', authenticate, (_req, res) => res.json(emrReadiness()));
+  // Fail closed; accepting a URL or credentials here would invent an integration.
+  app.post('/interop/emr/file', authenticate, (_req, _res) => requireEmrAdapter(null));
   app.post('/interop/hl7/oru', authenticateOrLabKey, limiter(30, 60_000), async (req, res) => {
     const raw = typeof req.body?.payload === 'string'
       ? req.body.payload

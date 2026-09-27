@@ -34,6 +34,9 @@ describe('patient record export collection', () => {
     }
     assert.ok(calls.at(-1)!.sql.startsWith('INSERT INTO public.audit_logs'));
     assert.ok(!calls.find(c => c.sql.includes('FROM public.patient_instruction_drafts r'))!.sql.includes('r.*'));
+    const workspaceSelection = calls.find(c => c.sql.includes('FROM public.scribe_workspaces r'))!.sql;
+    assert.ok(workspaceSelection.includes('r.payload'));
+    for (const secret of ['r.*', 'owner_session', 'mutation_id', 'payload_hash']) assert.ok(!workspaceSelection.includes(secret));
     assert.ok(calls.find(c => c.sql.includes('FROM public.note_addenda r'))!.sql.includes('n.id=r.note_id'));
   });
   it('does not query clinical sections for an unavailable chart', async () => {
