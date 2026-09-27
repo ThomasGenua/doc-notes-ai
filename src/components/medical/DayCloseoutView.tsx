@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { ClinicalCommitmentsPanel } from './ClinicalCommitmentsPanel';
+import { DueTaskReminders } from './DueTaskReminders';
 import { clinicToday, formatClinicTime } from "@/lib/clinicTime";
 import { useFinishDay, sourceLabel, type FinishDaySourceState } from "@/hooks/useFinishDay";
 import { useUiTranslation } from '@/hooks/useUiTranslation';
@@ -231,6 +232,7 @@ export function DayCloseoutView({
         {!loading && failures.length === 0 && !allSourcesRead && !encounters && (
           <p className="text-sm text-muted-foreground">{ui("Sign in to check the day.")}</p>
         )}
+        <DueTaskReminders onOpenNote={onOpenNote} />
         <ClinicalCommitmentsPanel onOpenNote={onOpenNote} onOpenPatient={onOpenPatient} />
       </div>
     </div>

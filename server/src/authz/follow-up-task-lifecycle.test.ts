@@ -913,4 +913,60 @@ describe('follow-up commitment lifecycle', { skip: !HAS_DB }, () => {
       (e: { code?: string }) => e.code === '22023',
     );
   });
+
+  it('constrains statuses and requires a closure outcome even outside the RPC', async () => {
+    const { task } = await noteWithTask();
+    await assert.rejects(db.withActor(actor, tx => tx.query(`UPDATE public.tasks SET status='banana' WHERE id=$1`, [task.id])),
+      (error: { code?: string }) => error.code === '23514');
+    await assert.rejects(db.withActor(actor, tx => tx.query(`UPDATE public.tasks SET status='completed' WHERE id=$1`, [task.id])),
+      (error: { code?: string }) => error.code === '22023');
+    await db.withActor(actor, tx => tx.query(`UPDATE public.tasks SET status='in-progress' WHERE id=$1`, [task.id]));
+    assert.equal((await historyFor(task.id))?.events[0]?.action, 'started');
+  });
+
+  it('refuses past-date rescheduling on the server, but still lets overdue work close', async () => {
+    const { task } = await noteWithTask({ due_date: '2000-01-01' });
+    await assert.rejects(act({ p_task_id: task.id, p_action: 'reschedule', p_expected_updated_at: task.updated_at, p_due_date: '2000-01-02' }),
+      (error: { code?: string }) => error.code === '22023');
+    await act({ p_task_id: task.id, p_action: 'complete', p_expected_updated_at: task.updated_at, p_outcome: 'no-action-needed' });
+    assert.equal((await taskRow(task.id)).status, 'completed');
+  });
+
+  it('uses the server clinic timezone, not the database session timezone', async () => {
+    for (const zone of ['America/Vancouver', 'America/Toronto', 'Pacific/Kiritimati']) {
+      const { rows } = await db.withActor(actor, async tx => {
+        await tx.query(`SELECT set_config('app.clinic_time_zone',$1,true)`, [zone]);
+        await tx.query(`SET LOCAL TIME ZONE 'UTC'`);
+        return tx.query(`SELECT public.clinic_today() = (now() AT TIME ZONE $1)::date AS matches`, [zone]);
+      });
+      assert.equal(rows[0]!.matches, true);
+    }
+  });
+
+  it('acknowledges and snoozes only the nudge, with replay safety and owner isolation', async () => {
+    const { note, task } = await noteWithTask({ due_date: '2000-01-01' });
+    const reminder = (who = actor, action = 'acknowledge', token = task.updated_at, until: string | null = null, key = randomUUID()) =>
+      db.withActor(who, tx => tx.query(`SELECT public.set_task_reminder($1,$2,$3,$4,$5) AS result`, [task.id,token,action,until,key]));
+    await assert.rejects(reminder(otherActor), (error: { code?: string }) => error.code === '42501');
+    const key = randomUUID();
+    await reminder(actor, 'acknowledge', task.updated_at, null, key);
+    const replay = await reminder(actor, 'acknowledge', task.updated_at, null, key);
+    assert.equal(replay.rows[0]!.result.idempotent, true);
+    assert.equal((await historyFor(task.id))?.events.length, 1);
+    assert.equal((await taskRow(task.id)).status, 'pending');
+    assert.equal((await taskRow(task.id)).due_date, '2000-01-01');
+    const queued = await db.withActor(actor, tx => tx.query(`SELECT public.due_task_reminders(1000) AS result`));
+    assert.ok(!queued.rows[0]!.result.rows.some((row: { id: string }) => row.id === task.id));
+    const dates = await db.withActor(actor, tx => tx.query(`SELECT to_char(public.clinic_today()+1,'YYYY-MM-DD') AS tomorrow`));
+    const fresh = (await listFor(note.id))[0]!;
+    await assert.rejects(reminder(actor, 'snooze', fresh.updated_at, '2000-01-01'), (error: { code?: string }) => error.code === '22023');
+    await reminder(actor, 'snooze', fresh.updated_at, dates.rows[0]!.tomorrow);
+    assert.equal((await taskRow(task.id)).due_date, '2000-01-01');
+    assert.equal((await historyFor(task.id))?.events[1]?.action, 'snoozed');
+    const latest = (await listFor(note.id))[0]!;
+    await act({ p_task_id: task.id, p_action: 'reschedule', p_expected_updated_at: latest.updated_at, p_due_date: dates.rows[0]!.tomorrow });
+    const reset = await db.withActor(actor, tx => tx.query(`SELECT reminder_snoozed_until,reminder_acknowledged_on FROM public.tasks WHERE id=$1`, [task.id]));
+    assert.equal(reset.rows[0]!.reminder_snoozed_until, null);
+    assert.equal(reset.rows[0]!.reminder_acknowledged_on, null);
+  });
 });

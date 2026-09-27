@@ -135,6 +135,15 @@ These are properties of the browsers, not defects to be filed:
 - **Safari on iOS suspends audio capture** for calls, Siri and sometimes
   backgrounding. This is detected and reported as an interruption; it is not
   something the page can prevent.
-- **`ScriptProcessorNode` is deprecated** in favour of `AudioWorklet`. It still
-  works everywhere the pilot supports and is unchanged by this work; replacing
-  it is a separate change with its own risk.
+- **Capture now prefers `AudioWorklet`**, with `ScriptProcessorNode` only as a
+  compatibility path when the worklet API is absent. A missing/blocked worklet
+  asset fails capture rather than silently downgrading. Serve
+  `/audio/pcm-capture.worklet.js` with the frontend (including under a base path).
+  Automated tests cover fractional resampling over 30 simulated minutes at
+  44.1/48 kHz, bounded chunk packing, immutable upload snapshots and teardown.
+  These are not headset, Safari, mobile-background or transcription-quality
+  qualification. The device/browser matrix above still requires witnessed runs.
+- **Pause releases the microphone before awaiting storage.** A stalled upload
+  must not capture conversation after Pause. A rejected storage callback leaves
+  the samples available for retry, and an old encounter's upload receipt cannot
+  advance the durability pointer of a newly started encounter.

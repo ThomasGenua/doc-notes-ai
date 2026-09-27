@@ -143,7 +143,12 @@ describe('interface strings asked for by the code', () => {
  * the translator wrappers themselves, and error strings held in state — a few
  * of which can still carry a server message (EmrHandoffCard, NoteStyleSettings).
  */
-const DYNAMIC_ALLOWANCE = 76;
+// Four new dynamic sites in TaskLifecycleControls reuse the already-tested
+// lifecycle vocabulary: submitIssue, lifecycleErrorMessage, CONFIRMATION and
+// ACTION_LABELS. catalogSources() and followUpLifecycle.test.ts hold those
+// maps against all six locales; TasksView.test.tsx exercises their decisions.
+// No clinical record text is sent to the translator by these controls.
+const DYNAMIC_ALLOWANCE = 80;
 
 /**
  * One source string, one entry.

@@ -19,6 +19,11 @@
  * anything.
  */
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+
+const require = createRequire(import.meta.url);
+const eslintBin = join(dirname(require.resolve('eslint/package.json')), 'bin/eslint.js');
 
 const CEILINGS = {
   '@typescript-eslint/no-explicit-any': 239,
@@ -30,7 +35,9 @@ const CEILINGS = {
 
 let raw;
 try {
-  raw = execFileSync('npx', ['eslint', '.', '--format', 'json'], {
+  // Invoke the installed CLI directly; npx is a .cmd shim on Windows and
+  // cannot be launched with execFileSync without an unnecessary shell.
+  raw = execFileSync(process.execPath, [eslintBin, '.', '--format', 'json'], {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   });

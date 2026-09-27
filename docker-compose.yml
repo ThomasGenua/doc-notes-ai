@@ -59,6 +59,7 @@ services:
       DATABASE_URL: postgres://gptdoc_api:${GPTDOC_API_PASSWORD:?set in .env}@postgres:5432/gptdoc
       DATABASE_ADMIN_URL: postgres://gptdoc_admin:${GPTDOC_ADMIN_PASSWORD:?set in .env}@postgres:5432/gptdoc
       ENFORCE_DATABASE_RLS: 'true'
+      CLINIC_TIME_ZONE: ${CLINIC_TIME_ZONE:-America/Toronto}
       JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?set in .env}
       TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY:?set in .env}
       CORS_ORIGINS: ${CORS_ORIGINS:?set in .env}

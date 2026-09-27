@@ -27,6 +27,7 @@
  * needed" resolves to no date. A clinician can set one; the note did not.
  */
 
+import { readDocumentedInterval } from './documentedInterval';
 import { formatInTimeZone } from 'date-fns-tz';
 import { CLINIC_TIME_ZONE } from '@/lib/clinicTime';
 import { inEnglish, type Translate } from '@/lib/uiMessages';
@@ -88,22 +89,6 @@ export type TimingResolution =
   /** No timing was documented at all. */
   | { status: 'none' };
 
-const NUMBER_WORDS: Record<string, number> = {
-  a: 1,
-  an: 1,
-  one: 1,
-  two: 2,
-  three: 3,
-  four: 4,
-  five: 5,
-  six: 6,
-  seven: 7,
-  eight: 8,
-  nine: 9,
-  ten: 10,
-  eleven: 11,
-  twelve: 12,
-};
 
 /**
  * Wording that names a time without naming an interval.
@@ -131,14 +116,6 @@ const AMBIGUOUS = [
   'ongoing',
 ];
 
-const UNIT_DAYS: Record<string, number> = {
-  day: 1,
-  days: 1,
-  week: 7,
-  weeks: 7,
-};
-
-const MONTH_UNITS = new Set(['month', 'months', 'year', 'years']);
 
 /**
  * Resolves documented timing against the date of the encounter.
@@ -159,28 +136,14 @@ export function resolveTiming(
     return { status: 'ambiguous', why: ui('The encounter date is not known, so an interval cannot be resolved.') };
   }
 
-  // "today" and "tomorrow" are explicit, and a task due today is allowed.
-  if (/\btoday\b/.test(text)) {
-    return { status: 'resolved', date: encounterDate, unit: 'day', amount: 0 };
-  }
-  if (/\btomorrow\b/.test(text)) {
-    return { status: 'resolved', date: addCalendarDays(encounterDate, 1), unit: 'day', amount: 1 };
-  }
-
-  // An already-explicit calendar date in the wording wins over any interval.
-  const explicit = text.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+  // Only a single explicit date with an optional date prefix is accepted.
+  // Dates embedded in negations, conditions or alternatives are not deadlines.
+  const explicit = text.match(/^(?:(?:on|le|el|em|il)\s+)?(\d{4}-\d{2}-\d{2})[.!。]?$/);
   if (explicit && isCalendarDate(explicit[1])) {
     return { status: 'resolved', date: explicit[1], unit: 'date', amount: 0 };
   }
-
-  // A range — "in 2 to 3 weeks" — is not one date. Picking either end is a
-  // clinical choice, and picking the near end silently is the kind of help
-  // that turns into a booking nobody made.
-  if (/\b\d+\s*(?:-|–|to|or)\s*\d+\s*(day|days|week|weeks|month|months|year|years)\b/.test(text)) {
-    return {
-      status: 'ambiguous',
-      why: ui('The note gives a range rather than one interval. Choose the date you mean.'),
-    };
+  if (/\b(?:\d+|two|three|deux|trois)\s*(?:-|–|to|or|a|à|ou)\s*(?:\d+|two|three|deux|trois)\b/.test(text)) {
+    return { status: 'ambiguous', why: ui('The note gives a range rather than one interval. Choose the date you mean.') };
   }
 
   for (const phrase of AMBIGUOUS) {
@@ -194,38 +157,15 @@ export function resolveTiming(
     }
   }
 
-  const interval = text.match(
-    /\b(\d{1,3}|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*[-\s]?\s*(day|days|week|weeks|month|months|year|years)\b/,
-  );
+  const interval = readDocumentedInterval(timingText);
   if (!interval) {
-    return {
-      status: 'ambiguous',
-      why: ui('The note says “{quote}”, and no interval could be read from it.', { quote: timingText.trim() }),
-    };
+    return { status: 'ambiguous', why: ui('The note says “{quote}”, and no interval could be read from it.', { quote: timingText.trim() }) };
   }
-
-  const [, rawAmount, rawUnit] = interval;
-  const amount = NUMBER_WORDS[rawAmount] ?? Number(rawAmount);
-  if (!Number.isFinite(amount) || amount <= 0) {
-    return { status: 'ambiguous', why: ui('The interval in the note could not be read as a number.') };
-  }
-
-  if (MONTH_UNITS.has(rawUnit)) {
-    const months = rawUnit.startsWith('year') ? amount * 12 : amount;
-    return {
-      status: 'resolved',
-      date: addCalendarMonths(encounterDate, months),
-      unit: rawUnit,
-      amount,
-    };
-  }
-
-  return {
-    status: 'resolved',
-    date: addCalendarDays(encounterDate, amount * UNIT_DAYS[rawUnit]),
-    unit: rawUnit,
-    amount,
-  };
+  const { amount, unit } = interval;
+  const date = unit === 'months' || unit === 'years'
+    ? addCalendarMonths(encounterDate, amount * (unit === 'years' ? 12 : 1))
+    : addCalendarDays(encounterDate, amount * (unit === 'weeks' ? 7 : 1));
+  return { status: 'resolved', date, unit, amount };
 }
 
 /**

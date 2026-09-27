@@ -214,6 +214,8 @@ export interface Vitals {
 }
 
 export interface Task {
+  /** Exact database token; do not round through Date before lifecycle writes. */
+  updatedAtToken?: string;
   id: string;
   patientId?: string;
   patientName?: string;

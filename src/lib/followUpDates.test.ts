@@ -47,6 +47,19 @@ describe('calendar arithmetic', () => {
 });
 
 describe('resolveTiming', () => {
+  it.each(['dans deux semaines', 'en dos semanas', 'daqui a duas semanas', 'tra due settimane', '两周后', '二週間後'])('resolves %s from the encounter', wording => {
+    expect(resolveTiming(wording, ENCOUNTER)).toMatchObject({ date: '2026-09-22', amount: 2 });
+  });
+  it.each(['demain', 'mañana', 'amanhã', 'domani', '明天', '明日'])('resolves %s without depending on the UI language', wording => {
+    expect(resolveTiming(wording, ENCOUNTER)).toMatchObject({ date: '2026-09-09' });
+  });
+  it.each(['not in two weeks', 'pas dans deux semaines', 'si persiste dans deux semaines', 'no en dos semanas', 'não em duas semanas', 'non tra due settimane', '不要两周后', '二週間後ではない', 'today or tomorrow', 'not today', 'in two to three weeks', 'dans 2 à 3 semaines', 'en dos o tres semanas', '2-3周后', '二〜三週間後', 'on 2026-09-30 or 2026-10-01', 'not on 2026-10-01', '1.5 weeks', 'in 0 weeks', 'in 999 years'])('does not invent a deadline from %s', wording => {
+    expect(resolveTiming(wording, ENCOUNTER).status).toBe('ambiguous');
+  });
+  it('keeps month clamping and DST-safe arithmetic in other languages', () => {
+    expect(resolveTiming('dans un mois', '2028-01-31')).toMatchObject({ date: '2028-02-29' });
+    expect(resolveTiming('两周后', '2026-10-28')).toMatchObject({ date: '2026-11-11' });
+  });
   it('resolves an interval against the encounter, not against today', () => {
     // The defect this exists to prevent: a note opened three weeks later would
     // otherwise put the two-week review five weeks after the visit.

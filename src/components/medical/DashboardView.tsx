@@ -32,6 +32,7 @@ import { FollowUpRemindersWidget } from "./FollowUpRemindersWidget";
 import { AbnormalLabsWidget } from "./AbnormalLabsWidget";
 import { PinnedPatientsWidget } from "./PinnedPatientsWidget";
 import { OnboardingChecklist } from "./OnboardingChecklist";
+import { DueTaskReminders } from './DueTaskReminders';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface DashboardViewProps {
@@ -308,6 +309,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
 
       {/* Onboarding checklist (first-run) */}
       <OnboardingChecklist />
+      {!isDemoMode && onOpenNote && <DueTaskReminders onOpenNote={onOpenNote} />}
 
       {/* Clinical Alerts Widget */}
       <ClinicalAlertsWidget compact />
