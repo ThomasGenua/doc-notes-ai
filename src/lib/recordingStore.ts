@@ -147,31 +147,36 @@ export async function transcribeRecording(args: {
   patientId: string | null;
   language?: string | null;
 }): Promise<Result<string>> {
+  if (!args.segmentKeys.length) return { data: null, error: { message: 'The recording has no audio segments.' } };
   const pieces: string[] = [];
   for (let i = 0; i < args.segmentKeys.length; i++) {
-    const segment = await fetchSegment(args.segmentKeys[i]);
-    if (segment.error || !segment.data) {
-      return {
-        data: null,
-        error: {
-          message: `${segment.error?.message ?? 'Segment missing'} (part ${i + 1} of ${args.segmentKeys.length})`,
-        },
-      };
+    try {
+      const segment = await fetchSegment(args.segmentKeys[i]);
+      if (segment.error || !segment.data) {
+        return {
+          data: null,
+          error: {
+            message: `${segment.error?.message ?? 'Segment missing'} (part ${i + 1} of ${args.segmentKeys.length})`,
+          },
+        };
+      }
+      const { data, error } = await transcribeAudio(
+        segment.data,
+        `recovered-${i + 1}.wav`,
+        args.patientId,
+        args.language ?? null,
+        true,
+      );
+      if (error || !data?.text?.trim()) {
+        return {
+          data: null,
+          error: { message: `${error?.message ?? 'No speech was returned'} (part ${i + 1} of ${args.segmentKeys.length})` },
+        };
+      }
+      pieces.push(data.text.trim());
+    } catch {
+      return { data: null, error: { message: `Recording recovery failed (part ${i + 1} of ${args.segmentKeys.length})` } };
     }
-    const { data, error } = await transcribeAudio(
-      segment.data,
-      `recovered-${i + 1}.wav`,
-      args.patientId,
-      args.language ?? null,
-      true,
-    );
-    if (error) {
-      return {
-        data: null,
-        error: { message: `${error.message} (part ${i + 1} of ${args.segmentKeys.length})` },
-      };
-    }
-    if (data?.text) pieces.push(data.text);
   }
   return { data: pieces.join(' ').trim(), error: null };
 }

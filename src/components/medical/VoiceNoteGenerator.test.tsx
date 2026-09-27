@@ -35,6 +35,12 @@ let templateFetches = 0;
  * call site pass that cannot work against the actual client.
  */
 let noteInsertError: { message: string; status?: number } | null = null;
+const noteSave = vi.fn<() => Promise<{ data: { id: string } | null; error: { message: string } | null }>>();
+const storageRemove = vi.fn<(_keys: string[]) => Promise<{ error: { message: string } | null }>>();
+const transcribe = vi.fn<() => Promise<{ data: { text: string } | null; error: { message: string } | null }>>();
+const toastMock = vi.fn();
+const persistenceEvents: string[] = [];
+let flushCaptured: ((chunks: Int16Array[], seconds: number) => Promise<boolean>) | null = null;
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     functions: { invoke: (...args: unknown[]) => invoke(...args) },
@@ -43,10 +49,7 @@ vi.mock('@/integrations/supabase/client', () => ({
         inserted.push({ table, row });
         return {
           select: () => ({
-            single: async () =>
-              noteInsertError && table === 'patient_notes'
-                ? { data: null, error: noteInsertError }
-                : { data: { id: 'note-1' }, error: null },
+            single: async () => table === 'patient_notes' ? noteSave() : { data: { id: 'rec-captured' }, error: null },
           }),
           // The metric emitter awaits the insert directly (fire-and-forget,
           // checking only the error), so the builder must be thenable the way
@@ -100,7 +103,7 @@ vi.mock('@/integrations/supabase/client', () => ({
       from: () => ({
         upload: async () => ({ data: { path: 'seg-key' }, error: null }),
         createSignedUrl: async () => ({ data: { signedUrl: 'https://signed.example/seg' }, error: null }),
-        remove: async () => ({ error: null }),
+        remove: (keys: string[]) => storageRemove(keys),
       }),
     },
   },
@@ -110,7 +113,7 @@ vi.mock('@/integrations/supabase/client', () => ({
 const SESSION = { user: { id: 'phys-1' } };
 vi.mock('@/hooks/useDemoMode', () => ({ useDemoMode: () => ({ isDemoMode: false }) }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => SESSION }));
-vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
+vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: toastMock }) }));
 
 /** Drives the dictation hook by hand so the tests control the transcript. */
 const dictation = {
@@ -154,13 +157,16 @@ const dictation = {
   resumeListening: vi.fn(),
 };
 vi.mock('@/hooks/useVoiceDictation', () => ({
-  useVoiceDictation: () => ({
-    ...dictation,
-    recordingState: dictation.recordingState ?? (dictation.isListening ? 'recording' : 'ready'),
-    isRecording: dictation.recordingState
-      ? dictation.recordingState === 'recording'
-      : dictation.isListening,
-  }),
+  useVoiceDictation: (options: { onFlushSegment: typeof flushCaptured }) => {
+    flushCaptured = options.onFlushSegment;
+    return ({
+      ...dictation,
+      recordingState: dictation.recordingState ?? (dictation.isListening ? 'recording' : 'ready'),
+      isRecording: dictation.recordingState
+        ? dictation.recordingState === 'recording'
+        : dictation.isListening,
+    });
+  },
 }));
 
 // The live draft is exercised in its own suite; here it must simply not fire.
@@ -183,7 +189,7 @@ vi.mock('@/lib/api/client', () => ({
     error: null,
   }),
   recordPatientAiConsent: async () => ({ data: { id: 'consent-event' }, error: null }),
-  transcribeAudio: async () => ({ data: { text: 'recovered speech from the encounter' }, error: null }),
+  transcribeAudio: () => transcribe(),
 }));
 
 const { VoiceNoteGenerator } = await import('./VoiceNoteGenerator');
@@ -244,6 +250,18 @@ beforeEach(() => {
   profileRow = null;
   templateFetches = 0;
   noteInsertError = null;
+  flushCaptured = null;
+  persistenceEvents.length = 0;
+  noteSave.mockReset().mockImplementation(async () => {
+    if (noteInsertError) return { data: null, error: noteInsertError };
+    persistenceEvents.push('saved');
+    return { data: { id: 'note-1' }, error: null };
+  });
+  storageRemove.mockReset().mockImplementation(async () => {
+    persistenceEvents.push('deleted');
+    return { error: null };
+  });
+  transcribe.mockReset().mockResolvedValue({ data: { text: 'recovered speech from the encounter' }, error: null });
   // Preferences persist across mounts by design, so one test's template
   // selection would otherwise be in force for every test after it.
   localStorage.clear();
@@ -1005,6 +1023,7 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
     recordingRows = [openRow()];
     render(<VoiceNoteGenerator {...bound} />);
     await waitFor(() => expect(screen.getByText(/unfinished recording is waiting/i)).toBeTruthy());
+    await acceptConsent();
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /recover it/i }));
@@ -1016,12 +1035,16 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
     );
     // And it stops offering, so it cannot be recovered twice into one note.
     expect(screen.queryByText(/unfinished recording is waiting/i)).toBeNull();
+    expect(storageRemove).not.toHaveBeenCalled();
+    expect(updated.filter(row => row.table === 'encounter_recordings')).toHaveLength(0);
+    expect(screen.getByText(/Recovered text is not saved yet/)).toBeTruthy();
   });
 
   it('appends to what the clinician already wrote rather than replacing it', async () => {
     recordingRows = [openRow()];
     const { rerender } = render(<VoiceNoteGenerator {...bound} />);
     await waitFor(() => expect(screen.getByText(/unfinished recording is waiting/i)).toBeTruthy());
+    await acceptConsent();
 
     await act(async () => {
       fireEvent.change(screen.getByPlaceholderText(/speak or type/i), {
@@ -1074,6 +1097,144 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
       fireEvent.click(screen.getByRole('button', { name: /discard/i }));
     });
     await waitFor(() => expect(screen.queryByText(/unfinished recording is waiting/i)).toBeNull());
+  });
+
+  async function recoverAndDraft() {
+    recordingRows = [openRow()];
+    const view = render(<VoiceNoteGenerator {...bound} />);
+    await screen.findByText(/unfinished recording is waiting/i);
+    await acceptConsent();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /recover it/i })); });
+    await screen.findByText(/Recovered text is not saved yet/);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /generate .* note/i })); });
+    await screen.findByRole('button', { name: /attach to encounter/i });
+    return view;
+  }
+
+  it('requires current encounter consent before retransmitting recovery audio', async () => {
+    recordingRows = [openRow()];
+    render(<VoiceNoteGenerator {...bound} />);
+    const recover = await screen.findByRole('button', { name: /recover it/i });
+    expect(recover.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(recover);
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(storageRemove).not.toHaveBeenCalled();
+  });
+
+  it('offers the audio again after a recovered but unsaved tab closes', async () => {
+    const view = await recoverAndDraft();
+    view.unmount();
+    render(<VoiceNoteGenerator {...bound} />);
+    await screen.findByText(/unfinished recording is waiting/i);
+    expect(storageRemove).not.toHaveBeenCalled();
+  });
+
+  it('does not suppress an unsaved source after leaving and returning to its encounter', async () => {
+    const view = await recoverAndDraft();
+    view.rerender(<VoiceNoteGenerator {...bound} patientContext={{ id: 'pat-other', name: 'Synthetic other patient' }} />);
+    view.rerender(<VoiceNoteGenerator {...bound} />);
+    await screen.findByText(/unfinished recording is waiting/i);
+    expect(storageRemove).not.toHaveBeenCalled();
+  });
+
+  it('serializes repeated recovery clicks and refuses to discard during recovery', async () => {
+    recordingRows = [openRow()];
+    render(<VoiceNoteGenerator {...bound} />);
+    await screen.findByText(/unfinished recording is waiting/i);
+    await acceptConsent();
+    let resolveTranscription!: (value: { data: { text: string }; error: null }) => void;
+    transcribe.mockImplementationOnce(() => new Promise(resolve => { resolveTranscription = resolve; }));
+    const recover = screen.getByRole('button', { name: /recover it/i });
+    const discard = screen.getByRole('button', { name: /^discard$/i });
+    act(() => { fireEvent.click(recover); fireEvent.click(recover); fireEvent.click(discard); });
+    await waitFor(() => expect(transcribe).toHaveBeenCalledOnce());
+    expect(storageRemove).not.toHaveBeenCalled();
+    await act(async () => { resolveTranscription({ data: { text: 'first part' }, error: null }); });
+    await screen.findByText(/Recovered text is not saved yet/);
+    expect(transcribe).toHaveBeenCalledTimes(2); // two source segments, only one recovery
+    expect(storageRemove).not.toHaveBeenCalled();
+  });
+
+  it('keeps recovery available instead of accepting an empty segment as success', async () => {
+    recordingRows = [openRow()];
+    transcribe.mockResolvedValueOnce({ data: { text: ' ' }, error: null });
+    render(<VoiceNoteGenerator {...bound} />);
+    await screen.findByText(/unfinished recording is waiting/i);
+    await acceptConsent();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /recover it/i })); });
+    expect(screen.getByRole('button', { name: /recover it/i }).hasAttribute('disabled')).toBe(false);
+    expect((screen.getByPlaceholderText(/speak or type/i) as HTMLTextAreaElement).value).toBe('');
+    expect(storageRemove).not.toHaveBeenCalled();
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: 'Could not recover the recording' }));
+  });
+
+  it('keeps recovered sources when attaching the note fails', async () => {
+    await recoverAndDraft();
+    noteInsertError = { message: 'offline' };
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /attach to encounter/i })); });
+    expect(noteSave).toHaveBeenCalledOnce();
+    expect(storageRemove).not.toHaveBeenCalled();
+    expect(updated.filter(row => row.table === 'encounter_recordings')).toHaveLength(0);
+    expect(screen.getByText(/Recovered text is not saved yet/)).toBeTruthy();
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: 'Could not attach' }));
+  });
+
+  it('waits for the note-save acknowledgement before deleting either recovered or captured sources', async () => {
+    await recoverAndDraft();
+    await act(async () => { expect(await flushCaptured!([new Int16Array(32_000)], 2)).toBe(true); });
+    let resolveSave!: (value: { data: { id: string }; error: null }) => void;
+    noteSave.mockImplementationOnce(() => new Promise(resolve => { resolveSave = resolve; }));
+    const attach = screen.getByRole('button', { name: /attach to encounter/i });
+    act(() => { fireEvent.click(attach); fireEvent.click(attach); });
+    await waitFor(() => expect(noteSave).toHaveBeenCalledOnce());
+    expect(storageRemove).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Clear' }).hasAttribute('disabled')).toBe(true);
+    await act(async () => { resolveSave({ data: { id: 'note-1' }, error: null }); });
+    expect(storageRemove.mock.calls.map(call => call[0])).toEqual([['k1', 'k2'], ['seg-key']]);
+    expect(updated.filter(row => row.table === 'encounter_recordings' && (row.row as { status?: string }).status === 'claimed')).toHaveLength(2);
+    expect(inserted.filter(row => row.table === 'patient_notes')).toHaveLength(1);
+  });
+
+  it('does not delete newly captured recovery segments on a failed note insert', async () => {
+    await recoverAndDraft();
+    await act(async () => { await flushCaptured!([new Int16Array(32_000)], 2); });
+    noteInsertError = { message: 'offline' };
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /attach to encounter/i })); });
+    expect(storageRemove).not.toHaveBeenCalled();
+    expect(updated.some(row => row.table === 'encounter_recordings' && (row.row as { status?: string }).status === 'claimed')).toBe(false);
+  });
+
+  it('reports cleanup separately without inviting a duplicate saved note', async () => {
+    await recoverAndDraft();
+    storageRemove.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /attach to encounter/i })); });
+    expect(persistenceEvents[0]).toBe('saved');
+    expect(screen.getByRole('button', { name: 'Attached' }).hasAttribute('disabled')).toBe(true);
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: 'Attached to encounter', description: expect.stringMatching(/note is saved.*cleanup is incomplete/) }));
+    expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Could not attach' }));
+  });
+
+  it('Clear leaves server audio intact and re-offers recovery', async () => {
+    await recoverAndDraft();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Clear' })); });
+    await screen.findByText(/unfinished recording is waiting/i);
+    expect(storageRemove).not.toHaveBeenCalled();
+    expect((screen.getByPlaceholderText(/speak or type/i) as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('ignores a recovery response that arrives after the encounter changes', async () => {
+    recordingRows = [openRow()];
+    const view = render(<VoiceNoteGenerator {...bound} />);
+    await screen.findByText(/unfinished recording is waiting/i);
+    await acceptConsent();
+    let resolveTranscription!: (value: { data: { text: string }; error: null }) => void;
+    transcribe.mockImplementationOnce(() => new Promise(resolve => { resolveTranscription = resolve; }));
+    act(() => { fireEvent.click(screen.getByRole('button', { name: /recover it/i })); });
+    await waitFor(() => expect(transcribe).toHaveBeenCalledOnce());
+    view.rerender(<VoiceNoteGenerator {...bound} patientContext={{ id: 'pat-other', name: 'Synthetic other patient' }} />);
+    await act(async () => { resolveTranscription({ data: { text: 'original patient speech' }, error: null }); });
+    expect((screen.getByPlaceholderText(/speak or type/i) as HTMLTextAreaElement).value).toBe('');
+    expect(storageRemove).not.toHaveBeenCalled();
   });
 });
 
