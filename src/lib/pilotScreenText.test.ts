@@ -92,7 +92,7 @@ function reachableComponents(roots: string[]): string[] {
       if (spec.startsWith('@/components/')) base = join(SRC, spec.slice(2));
       else if (spec.startsWith('./') || spec.startsWith('../')) base = resolve(dirname(file), spec);
       // The ui/ primitives are chrome, not copy.
-      if (!base || base.includes('/components/ui/')) continue;
+      if (!base || base.replace(/\\/g, '/').includes('/components/ui/')) continue;
       for (const candidate of [`${base}.tsx`, join(base, 'index.tsx')]) {
         if (existsSync(candidate)) queue.push(candidate);
       }

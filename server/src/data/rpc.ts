@@ -140,6 +140,12 @@ export const FUNCTIONS: Record<string, RpcSpec> = {
     params: ['p_task_id'],
     required: ['p_task_id'],
   },
+  set_task_reminder: {
+    params: ['p_task_id', 'p_expected_updated_at', 'p_action', 'p_until', 'p_idempotency_key'],
+    required: ['p_task_id', 'p_expected_updated_at', 'p_action'],
+  },
+  clinic_today: { params: [] },
+  due_task_reminders: { params: ['p_limit'] },
   // Closes this physician's own review sessions abandoned without a clean
   // pagehide (crash, killed process, OS sleep). Called opportunistically by
   // the client on every note visit; no required params, the SQL default

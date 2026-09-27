@@ -48,6 +48,7 @@ import {
   type Priority,
 } from "@/lib/followUpReview";
 import { resolveTiming } from "@/lib/followUpDates";
+import { possibleDuplicateCommitments } from '@/lib/possibleDuplicateCommitments';
 import { formatDocumentCalendarDate } from "@/lib/clinicTime";
 import type { ReviewSource } from "@/lib/sourceLocator";
 import { useUiTranslation } from "@/hooks/useUiTranslation";
@@ -418,6 +419,12 @@ export function FollowUpReviewDialog({
           )}
 
           {drafts.map((draft, index) => (
+            <div key={draft.proposal.id}>
+            {!draft.alreadyCreated && possibleDuplicateCommitments({ title: draft.title }, [
+              ...(existing ?? []), ...drafts.slice(0, index).filter(other => !other.dismissed),
+            ]).length > 0 && <p role="note" className="text-sm border border-warning p-2">
+              {ui('A similar commitment is already listed. Check whether this is separate work; nothing has been merged or deselected.')}
+            </p>}
             <ProposalRow
               key={draft.proposal.id}
               draft={draft}
@@ -429,6 +436,7 @@ export function FollowUpReviewDialog({
               }
               onChange={(next) => update(index, next)}
             />
+            </div>
           ))}
         </div>
 

@@ -116,6 +116,27 @@ describe('act_on_follow_up_task over HTTP', { skip: !HAS_DB }, () => {
       body: JSON.stringify(body),
     });
 
+  it('refuses generic lifecycle writes, upserts and deletion, preserving exact read tokens', async () => {
+    const task = await newCommitment();
+    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    for (const field of ['status', 'due_date', 'closure_note', 'completed_at', 'reminder_snoozed_until']) {
+      const result = await fetch(`${baseUrl}/data/tasks?id=eq.${task.id}`, {
+        method: 'PATCH', headers, body: JSON.stringify({ [field]: null }),
+      });
+      assert.equal(result.status, 403, field);
+    }
+    const removed = await fetch(`${baseUrl}/data/tasks?id=eq.${task.id}`, { method: 'DELETE', headers });
+    assert.equal(removed.status, 403);
+    const upserted = await fetch(`${baseUrl}/data/tasks?on_conflict=id`, {
+      method: 'POST', headers: { ...headers, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ id: task.id, status: 'completed' }),
+    });
+    assert.equal(upserted.status, 403);
+    const read = await fetch(`${baseUrl}/data/tasks?id=eq.${task.id}&select=id,updated_at`, { headers });
+    assert.equal(read.status, 200);
+    const rows = await read.json() as Listed[];
+    assert.equal(rows[0]?.updated_at, task.updated_at);
+  });
+
   it('completes a commitment and hands back the next token', async () => {
     const task = await newCommitment();
     const res = await call({

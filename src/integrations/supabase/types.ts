@@ -5901,6 +5901,8 @@ export type Database = {
           physician_id: string
           priority: string
           proposal_fingerprint: string | null
+          reminder_acknowledged_on: string | null
+          reminder_snoozed_until: string | null
           source_appointment_id: string | null
           source_note_id: string | null
           source_note_version: number | null
@@ -5925,6 +5927,8 @@ export type Database = {
           physician_id: string
           priority?: string
           proposal_fingerprint?: string | null
+          reminder_acknowledged_on?: string | null
+          reminder_snoozed_until?: string | null
           source_appointment_id?: string | null
           source_note_id?: string | null
           source_note_version?: number | null
@@ -5949,6 +5953,8 @@ export type Database = {
           physician_id?: string
           priority?: string
           proposal_fingerprint?: string | null
+          reminder_acknowledged_on?: string | null
+          reminder_snoozed_until?: string | null
           source_appointment_id?: string | null
           source_note_id?: string | null
           source_note_version?: number | null

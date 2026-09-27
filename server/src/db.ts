@@ -75,6 +75,7 @@ export async function withActor<T>(
     await client.query('BEGIN');
     // Must precede the claims SELECT: the snapshot covers every export page.
     if (options.repeatableRead) await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    await client.query('SELECT set_config($1, $2, true)', ['app.clinic_time_zone', config.CLINIC_TIME_ZONE]);
 
     if (config.ENFORCE_DATABASE_RLS) {
       await client.query('SELECT set_config($1, $2, true)', [

@@ -482,6 +482,9 @@ test.describe('acting on a follow-up commitment', () => {
       await expect(second.getByTestId('note-follow-up-tasks')).toBeVisible({ timeout: 15_000 });
 
       // The first tab closes it.
+      // Select each tab like a clinician would. Desktop Chromium can suspend
+      // a background renderer; that is not the stale-write race under test.
+      await page.bringToFront();
       const first = commitment(page, 'Refer to cardiology');
       await first.getByRole('button', { name: 'Complete', exact: true }).click();
       await first.getByRole('radio', { name: /carried out elsewhere/i }).check();
@@ -489,6 +492,7 @@ test.describe('acting on a follow-up commitment', () => {
       await expect(first).toContainText(/Closed —/, { timeout: 15_000 });
 
       // The second tab, which still shows it open, tries to withdraw it.
+      await second.bringToFront();
       const stale = commitment(second, 'Refer to cardiology');
       await stale.getByRole('button', { name: 'Withdraw', exact: true }).click();
       await stale.getByRole('radio', { name: /No longer indicated/i }).check();

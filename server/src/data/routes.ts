@@ -92,7 +92,7 @@ export function dataRoutes(app: Express): void {
       // pg's Date parser truncates microseconds on ordinary SELECTs; INSERT
       // and PATCH already return database JSON and keep them. Preserve the
       // same representation here without changing other tables' date APIs.
-      const preserveVersion = table === 'patient_instructions';
+      const preserveVersion = table === 'patient_instructions' || table === 'tasks';
       const result = await tx.query(preserveVersion ? `SELECT to_jsonb(selected) AS row FROM (${sql}) selected` : sql, [...p.params]);
       return { rows: preserveVersion ? result.rows.map(row => row.row) : result.rows, total: totalValue };
     });
@@ -125,6 +125,10 @@ export function dataRoutes(app: Express): void {
     const prefer = request.headers['prefer'];
     const isUpsert =
       typeof prefer === 'string' && prefer.includes('resolution=merge-duplicates');
+    if (table === 'tasks' && isUpsert) throw new Forbidden('Use the audited task workflow');
+    if (table === 'tasks' && rows.some(row => row && ['reminder_acknowledged_on', 'reminder_snoozed_until', 'closure_outcome', 'closure_note', 'completed_at'].some(key => row[key] != null))) {
+      throw new Forbidden('Use the audited task workflow');
+    }
     const onConflict = single(query['on_conflict'])
       ?.split(',')
       .map((c) => c.trim())
@@ -164,6 +168,10 @@ export function dataRoutes(app: Express): void {
     const patch = request.body as Record<string, unknown>;
     const columns = Object.keys(patch);
     if (columns.length === 0) throw new BadRequest('Empty update');
+    if (table === 'tasks' && columns.some(column => [
+      'status', 'due_date', 'completed_at', 'closure_outcome', 'closure_note',
+      'reminder_acknowledged_on', 'reminder_snoozed_until',
+    ].includes(column))) throw new Forbidden('Use the audited task workflow');
 
     const encoded = encodeJson(table, patch, await jsonColumns());
 
@@ -214,6 +222,7 @@ export function dataRoutes(app: Express): void {
 
   router.delete('/data/:table', authenticate, async (request, response) => {
     const { table } = params(request);
+    if (table === 'tasks') throw new Forbidden('Withdraw the reminder to preserve its history');
     if (table === 'patient_instructions') throw new Forbidden('Use the reviewed instruction workflow');
     const query = request.query as RawQuery;
     const p = new ParamBuilder();

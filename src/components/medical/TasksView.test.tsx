@@ -56,6 +56,8 @@ const { USER } = vi.hoisted(() => ({ USER: { id: 'phys-1' } }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: USER }) }));
 vi.mock('@/hooks/useAuditLog', () => ({ useAuditLog: () => ({ logAction: vi.fn() }) }));
 
+const lifecycle = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/api/client', () => ({ api: { rpc: lifecycle } }));
 const { TasksView } = await import('./TasksView');
 
 function row(overrides: Record<string, unknown> = {}) {
@@ -85,6 +87,8 @@ beforeEach(() => {
   tasksResult = { data: [], error: null };
   updates.length = 0;
   updateResults = [];
+  lifecycle.mockReset();
+  lifecycle.mockResolvedValue({ data: {}, error: null });
   toastError.mockReset();
   toastSuccess.mockReset();
   // Pin "now" so due-today and overdue are decidable. 14:00 UTC is mid-morning
@@ -164,106 +168,50 @@ describe('due dates', () => {
   });
 });
 
-/**
- * Closing a task from this screen, which has no vocabulary for why.
- *
- * The note's own follow-up list asks what closing a reminder means and keeps
- * a history; this screen does neither, and is not in the pilot surface. What
- * it must not do is leave the two records contradicting each other — a
- * reopened task still carrying "carried out elsewhere", or a completed one
- * carrying "no longer indicated". tasks_closure_outcome_check refuses those
- * outright, so the clearing below is what keeps these buttons working at all.
- *
- * Each row carries two Radix checkboxes: the first selects it for a batch,
- * the second is the quick complete/reopen toggle. They are found INSIDE the
- * row, by role and position — the header has a select-all checkbox before
- * them, and "the first button with an icon" is a Select trigger, which opening
- * in jsdom hangs the worker.
- */
-describe('closing and reopening from the task screen', () => {
-  const rowBoxes = () => {
-    const card = screen.getByText('Refer to cardiology').closest('.cursor-pointer') as HTMLElement;
-    return within(card).getAllByRole('checkbox');
-  };
-  const selectBox = () => rowBoxes()[0]!;
-  const toggleBox = () => rowBoxes()[1]!;
 
-  it('clears the closure reason when a task is reopened', async () => {
-    tasksResult = {
-      data: [
-        row({ status: 'completed', closure_outcome: 'actioned-elsewhere', closure_note: 'Faxed.' }),
-      ],
-      error: null,
-    };
+describe('audited lifecycle controls', () => {
+  it('asks for a reason and sends the exact token, never a direct update', async () => {
+    tasksResult = { data: [row({ updated_at: '2026-09-08T12:00:00.123456+00:00' })], error: null };
     mount();
-    await waitFor(() => expect(screen.getByText('Refer to cardiology')).toBeTruthy());
-
-    await act(async () => {
-      fireEvent.click(toggleBox());
-    });
-
-    expect(updates[0]).toMatchObject({
-      status: 'pending',
-      completed_at: null,
-      closure_outcome: null,
-      closure_note: null,
-    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Complete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(lifecycle).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('radio', { name: /Reviewed, and nothing was needed/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(lifecycle).toHaveBeenCalledWith('act_on_follow_up_task', expect.objectContaining({
+      p_action: 'complete', p_outcome: 'no-action-needed', p_expected_updated_at: '2026-09-08T12:00:00.123456+00:00',
+    })));
+    expect(updates).toEqual([]);
+    expect(screen.queryByRole('checkbox')).toBeNull();
   });
-
-  it('clears the closure reason when a task is completed here, too', async () => {
-    // A withdrawal reason on a completed row is a contradiction the constraint
-    // refuses; without the clearing, this click would fail outright.
-    tasksResult = {
-      data: [row({ status: 'cancelled', closure_outcome: 'duplicate' })],
-      error: null,
-    };
+  it('reopens withdrawn tasks instead of completing them directly', async () => {
+    tasksResult = { data: [row({ status: 'cancelled', closure_outcome: 'duplicate' })], error: null };
     mount();
-    await waitFor(() => expect(screen.getByText('Refer to cardiology')).toBeTruthy());
-
-    await act(async () => {
-      fireEvent.click(toggleBox());
-    });
-
-    expect(updates[0]).toMatchObject({ status: 'completed', closure_outcome: null, closure_note: null });
-    expect(typeof updates[0]!.completed_at).toBe('string');
+    fireEvent.click(await screen.findByRole('button', { name: 'Reopen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(lifecycle).toHaveBeenCalledWith('act_on_follow_up_task', expect.objectContaining({ p_action: 'reopen' })));
+    expect(updates).toEqual([]);
   });
-
-  it('does not claim a batch was completed when some of it was refused', async () => {
-    // It reported "N task(s) marked complete" whatever came back, so a refused
-    // write left a clinician believing work was closed that was still open.
-    tasksResult = { data: [row()], error: null };
-    updateResults = [{ error: { message: 'permission denied' } }];
+  it('retains the receipt for an uncertain retry and does not claim success', async () => {
+    tasksResult = { data: [row({ status: 'completed' })], error: null };
+    lifecycle.mockResolvedValue({ data: null, error: { message: 'Request failed' } });
     mount();
-    await waitFor(() => expect(screen.getByText('Refer to cardiology')).toBeTruthy());
-
-    await act(async () => {
-      fireEvent.click(selectBox());
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Complete \(1\)/ }));
-    });
-
-    await waitFor(() => expect(updates.length).toBe(1));
-    expect(updates[0]).toMatchObject({ status: 'completed', closure_outcome: null });
+    fireEvent.click(await screen.findByRole('button', { name: 'Reopen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await screen.findByRole('alert');
+    const key = lifecycle.mock.calls[0][1].p_idempotency_key;
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(lifecycle).toHaveBeenCalledTimes(2));
+    expect(lifecycle.mock.calls[1][1].p_idempotency_key).toBe(key);
     expect(toastSuccess).not.toHaveBeenCalled();
-    expect(toastError).toHaveBeenCalledTimes(1);
-    expect(String(toastError.mock.calls[0]![0])).toMatch(/0 of 1 task\(s\) marked complete/);
-    expect(String(toastError.mock.calls[0]![0])).toMatch(/still open/);
   });
-
-  it('still reports a clean batch as complete', async () => {
-    tasksResult = { data: [row()], error: null };
+  it('reports concurrent changes and reloads instead of reversing them', async () => {
+    tasksResult = { data: [row({ status: 'completed' })], error: null };
+    lifecycle.mockResolvedValue({ data: null, error: { code: '40001', status: 409 } });
     mount();
-    await waitFor(() => expect(screen.getByText('Refer to cardiology')).toBeTruthy());
-
-    await act(async () => {
-      fireEvent.click(selectBox());
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Complete \(1\)/ }));
-    });
-
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalledTimes(1));
-    expect(toastError).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Reopen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringMatching(/changed somewhere else/)));
+    expect(toastSuccess).not.toHaveBeenCalled();
   });
 });

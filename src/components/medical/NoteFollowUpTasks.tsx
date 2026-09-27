@@ -78,7 +78,7 @@ interface TaskHistory {
 }
 
 /** The action a clinician has opened, and what they have filled in so far. */
-interface Draft {
+export interface LifecycleDraft {
   taskId: string;
   action: FollowUpAction;
   outcome: string | null;
@@ -101,7 +101,7 @@ export function NoteFollowUpTasks({ noteId, epoch }: NoteFollowUpTasksProps) {
   const [failed, setFailed] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [reconciling, setReconciling] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [draft, setDraft] = useState<LifecycleDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [blocked, setBlocked] = useState<string | null>(null);
   const [history, setHistory] = useState<Record<string, TaskHistory | "failed">>({});
@@ -374,7 +374,7 @@ export function NoteFollowUpTasks({ noteId, epoch }: NoteFollowUpTasksProps) {
                   saving={saving}
                   blocked={blocked}
                   ui={ui}
-                  onChange={(patch) => setDraft((d) => (d ? { ...d, ...patch } : d))}
+                  onChange={(patch) => { if (!saving) setDraft((d) => (d ? { ...d, ...patch, idempotencyKey: crypto.randomUUID() } : d)); }}
                   onCancel={() => {
                     setDraft(null);
                     setBlocked(null);
@@ -400,7 +400,7 @@ export function NoteFollowUpTasks({ noteId, epoch }: NoteFollowUpTasksProps) {
   );
 }
 
-function LifecycleForm({
+export function LifecycleForm({
   draft,
   task,
   saving,
@@ -410,12 +410,12 @@ function LifecycleForm({
   onCancel,
   onSubmit,
 }: {
-  draft: Draft;
-  task: ExistingTask;
+  draft: LifecycleDraft;
+  task: Pick<ExistingTask, 'id' | 'title'>;
   saving: boolean;
   blocked: string | null;
   ui: (source: string) => string;
-  onChange: (patch: Partial<Draft>) => void;
+  onChange: (patch: Partial<LifecycleDraft>) => void;
   onCancel: () => void;
   onSubmit: () => void;
 }) {

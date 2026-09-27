@@ -286,46 +286,77 @@ returns the original result instead of applying the action twice.
   columns. `task_events` is not in the generated types because nothing reaches
   it through `supabase.from()`.
 
-## Known limitations
+## Follow-up safeguards and in-app nudges (0024)
 
-- **The same commitment described differently is offered twice.** The
-  fingerprint is exact: a second extraction that quotes a longer span, or
-  retitles "Refer to cardiology" as "Cardiology referral", produces a different
-  identity and is offered again. That is the deliberate side to fail on — the
-  screen lists what has already been created, so a repeat is visible, whereas
-  silently merging two genuinely different referrals is not.
-- **Only the treating clinician's own tasks.** Assignment to another member of
-  the clinic is not in this version; `physician_id` is always the caller.
-- **The review reads the saved note.** Unsaved edits in the editor are not
-  included, and the dialog says so — a task cannot cite text that is not in the
-  record yet.
-- **Consent is required and is recorded elsewhere.** Reading a plan sends the
-  note to the gateway, so it is gated on the same consent the scribe records. A
-  patient with none cannot have their plan read; the manual path still works.
-- **Timing parsing is English-only.** `resolveTiming` reads English intervals.
-  A French note's "dans deux semaines" is carried through as wording and shown,
-  but resolves to no date, so the clinician sets it. That is the safe failure,
-  not a silent one.
-- **Closing a commitment records no evidence, by design.** `actioned-elsewhere`
-  is a clinician's assertion that the work happened somewhere this app cannot
-  see. There is no receipt, no confirmation from the EMR, and nothing here
-  should ever be presented as one.
-- **The task screen closes tasks without a reason or a history.** It writes
-  `status` directly and is not in the pilot surface; it now clears
-  `closure_outcome`/`closure_note` alongside so the two records cannot
-  contradict each other, but it records no event. A task closed there shows
-  "Closed — no reason recorded" on the note.
-- **`tasks.status` still has no CHECK constraint.** The lifecycle functions
-  only ever write `pending`, `completed` or `cancelled`, and the note panel
-  offers no actions at all for a status it does not recognise, but a direct
-  write can still put anything in the column. Adding a constraint needs a
-  survey of existing rows first.
-- **Only the owning physician.** Ownership is re-checked inside the function
-  beyond RLS, and there is no delegation: another member of the clinic cannot
-  close a commitment on the treating clinician's behalf.
-- **Rescheduling into the past is refused by the browser, not the server.** The
-  clinic's timezone lives in the frontend (`CLINIC_TIME_ZONE`), so the server
-  parses the date and stores it without judging it — the same division as the
-  creation path. A direct API call can set a past due date.
-- **No reminders, no escalation.** An overdue commitment is shown as overdue
-  and nothing else happens. Nothing emails, pages or notifies.
+Migration `0024_follow_up_safeguards.sql` surveys existing task statuses before
+adding a CHECK constraint. It fails without rewriting rows if it finds an
+unsupported value. Supported values remain pending, in-progress, completed and
+cancelled. Before deployment, the operator should review this PHI-free summary:
+
+```sql
+SELECT status, count(*) FROM public.tasks GROUP BY status ORDER BY status;
+```
+
+Lifecycle history is now written by a database trigger, including writes made
+outside the lifecycle function. The lifecycle RPC no longer inserts a second
+event. The generic HTTP data endpoint refuses status, due-date, closure and
+reminder-preference updates, upserts and deletion of tasks. The old task screen
+uses the same reason/confirmation form as the note; quick/bulk completion and
+destructive deletion are removed. Withdraw preserves the record. General task
+details can still be edited separately; this does not promote that screen into
+the pilot surface.
+
+Rescheduling into the past is refused in PostgreSQL using server-owned
+`CLINIC_TIME_ZONE` (default America/Toronto). Compose supplies the same
+setting to the API and frontend build. An unchanged overdue due date is preserved
+when completing or reopening a task. Historical dates on creation remain
+accepted for imported/backfilled work; the ordinary review UI still requires a
+current/future date. Date-only values and full-precision concurrency tokens are
+returned unchanged by the data API.
+
+The dashboard and End of Day now show a private **Follow-up reminders** queue:
+
+- Open commitments due today or overdue, scoped to the owning clinician.
+- **Acknowledge for today** hides only today's nudge. It is not task completion.
+- **Snooze until tomorrow** hides only the nudge until the next clinic day. The
+  API accepts an explicit future date up to 30 days away.
+- Both actions persist server-side, have concurrency tokens, idempotent retry
+  receipts and append-only task history. Rescheduling or changing lifecycle
+  state clears old acknowledgement/snooze preferences.
+- Opening the app, returning to a visible tab and a 60-second visible-tab poll
+  refresh the queue. Pagination explicitly reports incomplete queues.
+- No notification/email/push payload, automated escalation, patient contact,
+  order, referral or booking is generated. Nothing runs while the app is closed.
+- Acknowledged/snoozed tasks remain visible in the all-open commitments list.
+
+## Timing and duplicate review
+
+Explicit interval phrases now support English, French, Spanish, Portuguese,
+Chinese and Japanese numerals, and Italian. Examples: “dans deux semaines”,
+“en dos semanas”, “daqui a duas semanas”, “两周后”, “二週間後”, “tra due settimane”.
+The parser uses the wording in the note, independently of the interface
+language. It is a small deterministic grammar, not a claim to understand all
+clinical prose. Negations, conditions, alternative dates, ranges and unsupported
+phrases remain unset. The encounter is still the date anchor, and calculated
+dates still require the existing clinician confirmation before task creation.
+
+Possible duplicate warnings compare proposed titles to tasks already created
+from that note and earlier proposals in the same review. Word order and a small
+referral/refer normalization can flag “Refer to cardiology” / “Cardiology
+referral”. The heuristic is advisory: it never merges, deselects or closes
+anything. The exact fingerprint constraint remains the authoritative protection
+against submitting the identical proposal twice.
+
+## Remaining limitations
+
+- Only the treating clinician's own work; no delegation or cross-clinic queue.
+- The review reads the saved note, not unsaved edits.
+- AI processing still requires the recorded consent; manual tasks remain possible.
+- Similarity is not semantic identity. Warnings can miss duplicates or flag
+  distinct work, including two different actions with similar titles.
+- Timing support is intentionally restricted, including limited number words.
+  Native-speaking clinical review is still required for release qualification.
+- Closing with actioned-elsewhere remains a clinician assertion, not a delivery
+  receipt or evidence an EMR accepted anything.
+- In-app reminders are not a background monitoring or emergency alert service.
+- Apply the migration before deploying clients which call the new reminder RPCs.

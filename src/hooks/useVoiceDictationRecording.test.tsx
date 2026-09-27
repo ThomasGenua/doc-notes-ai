@@ -293,10 +293,10 @@ describe('pause and resume', () => {
 
   it('does not discard the recording while the pause flush is still in flight', async () => {
     // The window that matters. Pause clears isListening immediately but only
-    // releases the graph once the tail has been written durably, which on a
-    // real connection takes time. React's teardown net — the effect that
+    // waits for the tail to be written durably, which on a real connection
+    // takes time. The graph must already be released. React's teardown net — the effect that
     // catches a recording whose recognition ended on its own — runs in
-    // between, with the stream still open. Unguarded, it empties the buffer
+    // between. Unguarded, it empties the buffer
     // and takes the consultation with it, and it is invisible on a fast flush.
     installSpeechRecognition();
     installAudio();
@@ -308,8 +308,12 @@ describe('pause and resume', () => {
     act(() => { feedAudio(6); });
 
     act(() => { result.current.pauseListening(); });
+    expect(tracks[0].stopped).toBe(true);
+    expect(contexts[0].closed).toBe(true);
+    // Even while storage is stalled, the paused microphone cannot append.
+    act(() => { feedAudio(2); });
     // Let React commit the isListening:false render and run its effects while
-    // the flush, and so the capture graph, is still open.
+    // the flush is still pending, with the microphone already released.
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     await act(async () => { releaseFlush(true); });
 
@@ -319,6 +323,25 @@ describe('pause and resume', () => {
     // And the six seconds really are still there to transcribe.
     await act(async () => { result.current.stopListening(); });
     await waitFor(() => expect(transcribeAudio).toHaveBeenCalled());
+  });
+
+  it('keeps audio retryable when a pause upload rejects', async () => {
+    installSpeechRecognition();
+    installAudio();
+    const onFlushSegment = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(true);
+    const { result } = scribe({ onFlushSegment });
+    await act(async () => { await result.current.startListening(); });
+    act(() => { feedAudio(4); });
+    await act(async () => { result.current.pauseListening(); });
+    expect(result.current.recordingState).toBe('paused');
+    expect(result.current.flushFailed).toBe(true);
+    expect(tracks[0].stopped).toBe(true);
+    await act(async () => { await result.current.resumeListening(); });
+    act(() => { feedAudio(2); });
+    await act(async () => { result.current.pauseListening(); });
+    expect(onFlushSegment).toHaveBeenCalledTimes(2);
+    expect(onFlushSegment.mock.calls[1][1]).toBeCloseTo(6, 1);
+    expect(result.current.flushFailed).toBe(false);
   });
 
   it('keeps the elapsed clock running through a pause while captured time stops', async () => {

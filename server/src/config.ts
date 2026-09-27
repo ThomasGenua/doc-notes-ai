@@ -7,6 +7,10 @@ import { z } from 'zod';
  * a server that refuses to start.
  */
 const schema = z.object({
+  CLINIC_TIME_ZONE: z.string().default('America/Toronto').refine(value => {
+    try { new Intl.DateTimeFormat('en', { timeZone: value }).format(); return true; }
+    catch { return false; }
+  }, 'CLINIC_TIME_ZONE must be an IANA timezone'),
   DATABASE_URL: z.string().min(1),
   // Connection string for a genuinely BYPASSRLS (or superuser) role, used only
   // for the handful of operations that have no per-user actor to scope by:

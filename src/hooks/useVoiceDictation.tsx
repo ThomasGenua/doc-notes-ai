@@ -11,9 +11,9 @@ import {
   type RecordingState,
 } from '@/lib/recordingState';
 import { constraintsFor, previewMatchesCapture } from '@/lib/audioDevices';
+import { appendPcmChunks, createPcmCapture, pcmResampler } from '@/lib/pcmCapture';
 import {
   BYTES_PER_SECOND,
-  downsampleToInt16,
   durationSeconds,
   encodeWav,
   segmentForTranscription,
@@ -298,7 +298,10 @@ export function useVoiceDictation({
   // retaining a recording means running our own capture graph alongside it.
   const streamRef = useRef<MediaStream | null>(null);
   const ctxRef = useRef<AudioContext | null>(null);
-  const nodeRef = useRef<ScriptProcessorNode | null>(null);
+  const nodeRef = useRef<AudioNode | null>(null);
+  const disposeCaptureRef = useRef<(() => void) | null>(null);
+  const sealedChunksRef = useRef(0);
+  const captureEpochRef = useRef(0);
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const pcmRef = useRef<Int16Array[]>([]);
   const captureFailedRef = useRef(false);
@@ -463,7 +466,8 @@ export function useVoiceDictation({
   const livePreview = browserSupported && mode === 'server' && !previewWouldMismatch;
 
   const cleanupRecorder = useCallback(() => {
-    nodeRef.current?.disconnect();
+    disposeCaptureRef.current?.();
+    disposeCaptureRef.current = null;
     sourceRef.current?.disconnect();
     // Detached before stopping, so our own teardown does not arrive back as an
     // interruption: track.stop() fires 'ended' just like an unplugged device.
@@ -474,7 +478,6 @@ export function useVoiceDictation({
     });
     if (ctxRef.current) ctxRef.current.onstatechange = null;
     ctxRef.current?.close().catch(() => undefined);
-    if (nodeRef.current) nodeRef.current.onaudioprocess = null;
     nodeRef.current = null;
     sourceRef.current = null;
     streamRef.current = null;
@@ -539,9 +542,9 @@ export function useVoiceDictation({
       ctxRef.current = ctx;
       const source = ctx.createMediaStreamSource(stream);
       sourceRef.current = source;
-      const node = ctx.createScriptProcessor(4096, 1, 1);
-      nodeRef.current = node;
       if (resetBuffer) {
+        ++captureEpochRef.current;
+        sealedChunksRef.current = 0;
         pcmRef.current = [];
         flushedRef.current = 0;
       }
@@ -551,9 +554,9 @@ export function useVoiceDictation({
       lastLoudAtRef.current = now;
       setLowInput(false);
       const inputRate = ctx.sampleRate;
-      node.onaudioprocess = (e) => {
-        // Copied because the event's buffer is reused between callbacks.
-        const block = new Float32Array(e.inputBuffer.getChannelData(0));
+      const resample = pcmResampler(inputRate);
+      const capture = await createPcmCapture(ctx, (block) => {
+        if (ctxRef.current !== ctx) return;
         // Proof that the graph is alive, recorded before anything can go wrong
         // with the sample itself. A silent room still lands here every ~85 ms,
         // which is exactly why an absence of buffers means something different
@@ -564,8 +567,14 @@ export function useVoiceDictation({
         if (Math.sqrt(sum / block.length) > LOW_INPUT_RMS) {
           lastLoudAtRef.current = lastBufferAtRef.current;
         }
-        pcmRef.current.push(downsampleToInt16(block, inputRate));
-      };
+        const samples = resample(block);
+        appendPcmChunks(pcmRef.current, samples, Math.max(flushedRef.current, sealedChunksRef.current));
+      });
+      // Navigation/interrupt can dispose the graph while the module loads.
+      if (ctxRef.current !== ctx) { capture.dispose(); return false; }
+      const node = capture.node;
+      nodeRef.current = node;
+      disposeCaptureRef.current = capture.dispose;
 
       // The microphone going away mid-consultation. track.stop() raises this
       // too, which is why cleanupRecorder detaches the handler before stopping.
@@ -586,7 +595,7 @@ export function useVoiceDictation({
       };
 
       source.connect(node);
-      // ScriptProcessorNode only pulls audio while connected to a destination.
+      // Keep the graph connected to a destination on both capture paths.
       // A zero gain keeps the clinician's own voice from being played back
       // through the speakers, which would otherwise feed back into the mic.
       const sink = ctx.createGain();
@@ -641,17 +650,25 @@ export function useVoiceDictation({
     if (!shouldFlush(pending, stopping)) return;
 
     flushingRef.current = true;
+    const captureEpoch = captureEpochRef.current;
     const upTo = pcmRef.current.length;
+    sealedChunksRef.current = upTo;
     try {
       const ok = await onFlushSegment(pending, pendingSeconds(pending));
+      if (captureEpoch !== captureEpochRef.current) return;
       if (ok) {
         flushedRef.current = upTo;
         setFlushFailed(false);
       } else {
         setFlushFailed(true);
       }
+    } catch {
+      // A callback may reject on a transport failure instead of returning
+      // false. Keep all samples available for retry and surface the same warning.
+      if (captureEpoch === captureEpochRef.current) setFlushFailed(true);
     } finally {
       flushingRef.current = false;
+      sealedChunksRef.current = 0;
     }
   }, [onFlushSegment]);
 
@@ -922,6 +939,10 @@ export function useVoiceDictation({
     }
     setIsListening(false);
     setLowInput(false);
+
+    // Release the microphone before waiting on storage. A slow or failed
+    // upload must never keep capturing a conversation after Pause was pressed.
+    cleanupRecorder();
 
     void (async () => {
       try {

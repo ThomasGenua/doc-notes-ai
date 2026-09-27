@@ -173,6 +173,9 @@ export const ACTION_LABELS: Readonly<Record<FollowUpAction, string>> = {
 };
 
 export const HISTORY_LABELS: Readonly<Record<string, string>> = {
+  acknowledged: 'Acknowledged',
+  snoozed: 'Snoozed',
+  started: 'In progress',
   completed: 'Closed',
   reopened: 'Reopened',
   rescheduled: 'Rescheduled',

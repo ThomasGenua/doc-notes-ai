@@ -160,6 +160,7 @@ describe('the inventory itself', () => {
     // sign-out silently — this fails the build instead, and the fix is to
     // classify the key rather than to edit this test.
     const sources = globSync('src/**/*.{ts,tsx}', { cwd: process.cwd() })
+      .map(file => file.replace(/\\/g, '/'))
       .filter((f) => !f.endsWith('.test.ts') && !f.endsWith('.test.tsx'));
 
     // Without this the test passes by finding nothing, which is the failure

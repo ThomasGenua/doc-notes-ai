@@ -3,16 +3,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
+import { TaskLifecycleControls } from "./TaskLifecycleControls";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Plus, Search, Calendar, User, AlertCircle, CheckCircle2, Clock, Filter, CheckCheck } from "lucide-react";
+import { Plus, Search, Calendar, User, AlertCircle, CheckCircle2, Clock } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { useAuditLog } from "@/hooks/useAuditLog";
 import { Task } from "@/types/medical";
 import { formatDocumentCalendarDate } from "@/lib/clinicTime";
 import { isOverdueDate, isTodayDate } from "@/lib/followUpDates";
-import { toast } from "sonner";
 import { TableSkeleton } from "@/components/TableSkeleton";
 import { EmptyState } from "@/components/EmptyState";
 
@@ -23,7 +21,6 @@ interface TasksViewProps {
 
 export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
   const { user } = useAuth();
-  const { logAction } = useAuditLog();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   /**
@@ -40,7 +37,6 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [priorityFilter, setPriorityFilter] = useState<string>("all");
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (user) fetchTasks();
@@ -81,53 +77,12 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
       completedAt: t.completed_at ? new Date(t.completed_at) : undefined,
       createdAt: new Date(t.created_at),
       updatedAt: new Date(t.updated_at),
+      updatedAtToken: t.updated_at,
       sourceNoteId: t.source_note_id || undefined,
       sourceNoteVersion: t.source_note_version ?? undefined,
       origin: (t.origin as Task['origin']) ?? 'manual',
     })));
     setLoading(false);
-  };
-
-  const handleQuickComplete = async (task: Task, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!user) return;
-
-    const newStatus = task.status === 'completed' ? 'pending' : 'completed';
-    // The closure reason goes with the status. It is a statement about a
-    // CLOSED reminder — "carried out elsewhere", "no longer indicated" — so
-    // carrying it onto a reopened one would leave a live task claiming it had
-    // been discharged, and carrying a withdrawal reason onto a completed one
-    // would say it was both. tasks_closure_outcome_check refuses the
-    // combination outright, so this is also what keeps this button working.
-    //
-    // Closing from here records no reason and no history: this screen is not
-    // in the pilot surface and has no vocabulary for one. The note's own
-    // follow-up list (NoteFollowUpTasks) is where a closure is explained.
-    const { error } = await supabase
-      .from('tasks')
-      .update({
-        status: newStatus,
-        completed_at: newStatus === 'completed' ? new Date().toISOString() : null,
-        closure_outcome: null,
-        closure_note: null,
-      })
-      .eq('id', task.id);
-
-    if (error) {
-      toast.error('Failed to update task');
-    } else {
-      await logAction({
-        action: 'update',
-        tableName: 'tasks',
-        recordId: task.id,
-        patientId: task.patientId,
-        patientName: task.patientName,
-        oldValues: { status: task.status },
-        newValues: { status: newStatus },
-      });
-      toast.success(newStatus === 'completed' ? 'Task completed!' : 'Task reopened');
-      fetchTasks();
-    }
   };
 
   const getPriorityColor = (priority: Task['priority']) => {
@@ -173,62 +128,6 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
     t.dueDate && isOverdueDate(t.dueDate) && t.status !== 'completed' && t.status !== 'cancelled'
   ).length;
 
-  const toggleSelection = (taskId: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setSelectedIds(prev => {
-      const next = new Set(prev);
-      if (next.has(taskId)) {
-        next.delete(taskId);
-      } else {
-        next.add(taskId);
-      }
-      return next;
-    });
-  };
-
-  const toggleSelectAll = () => {
-    if (selectedIds.size === filteredTasks.length) {
-      setSelectedIds(new Set());
-    } else {
-      setSelectedIds(new Set(filteredTasks.map(t => t.id)));
-    }
-  };
-
-  const handleBatchComplete = async () => {
-    if (!user) return;
-
-    const idsToComplete = Array.from(selectedIds);
-    const results = await Promise.all(
-      idsToComplete.map(id =>
-        supabase.from('tasks').update({
-          status: 'completed',
-          completed_at: new Date().toISOString(),
-          // Cleared for the same reason as the single toggle above: a
-          // withdrawal reason on a completed row is a contradiction, and the
-          // check constraint refuses it.
-          closure_outcome: null,
-          closure_note: null,
-        }).eq('id', id)
-      )
-    );
-
-    // Counted rather than assumed. This reported "N task(s) marked complete"
-    // whatever came back, so a refused write — an RLS decision, a constraint,
-    // a dropped connection — left a clinician believing work was closed that
-    // was still open, which is the failure this screen can least afford.
-    const failed = results.filter(r => r.error).length;
-    if (failed > 0) {
-      toast.error(
-        `${idsToComplete.length - failed} of ${idsToComplete.length} task(s) marked complete. ` +
-          `${failed} could not be saved and ${failed === 1 ? 'is' : 'are'} still open.`,
-      );
-    } else {
-      toast.success(`${idsToComplete.length} task(s) marked complete`);
-    }
-    setSelectedIds(new Set());
-    fetchTasks();
-  };
-
   return (
     <div className="flex-1 flex flex-col p-6 overflow-hidden">
       {/* Header */}
@@ -240,12 +139,6 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
           </p>
         </div>
         <div className="flex gap-2">
-          {selectedIds.size > 0 && (
-            <Button variant="outline" onClick={handleBatchComplete}>
-              <CheckCheck className="w-4 h-4 mr-2" />
-              Complete ({selectedIds.size})
-            </Button>
-          )}
           <Button variant="medical" onClick={onNewTask}>
             <Plus className="w-4 h-4 mr-2" />
             New Task
@@ -306,17 +199,6 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
 
       {/* Task List */}
       <div className="flex-1 overflow-y-auto space-y-2">
-        {/* Select All */}
-        {filteredTasks.length > 0 && (
-          <div className="flex items-center gap-2 px-1 mb-2">
-            <Checkbox
-              checked={selectedIds.size === filteredTasks.length && filteredTasks.length > 0}
-              onCheckedChange={toggleSelectAll}
-            />
-            <span className="text-sm text-muted-foreground">Select all</span>
-          </div>
-        )}
-        
         {loading ? (
           <TableSkeleton rows={5} />
         ) : loadError ? (
@@ -359,29 +241,9 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
                 onClick={() => onSelectTask(task)}
                 className={`p-4 cursor-pointer hover:bg-accent/50 transition-colors ${
                   isOverdue ? 'border-destructive/50 bg-destructive/5' : ''
-                } ${task.status === 'completed' ? 'opacity-60' : ''} ${
-                  selectedIds.has(task.id) ? 'ring-2 ring-primary' : ''
-                }`}
+                } ${task.status === 'completed' ? 'opacity-60' : ''}`}
               >
                 <div className="flex items-start gap-3">
-                  <div 
-                    onClick={(e) => toggleSelection(task.id, e)}
-                    className="mt-1"
-                  >
-                    <Checkbox
-                      checked={selectedIds.has(task.id)}
-                      className="pointer-events-none"
-                    />
-                  </div>
-                  <div
-                    onClick={(e) => handleQuickComplete(task, e)}
-                    className="mt-1 cursor-pointer"
-                  >
-                    <Checkbox
-                      checked={task.status === 'completed'}
-                      className="pointer-events-none"
-                    />
-                  </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
                       <h3 className={`font-medium ${task.status === 'completed' ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
@@ -394,6 +256,7 @@ export function TasksView({ onNewTask, onSelectTask }: TasksViewProps) {
                         {task.priority}
                       </Badge>
                     </div>
+                    <TaskLifecycleControls key={`${task.id}:${task.updatedAtToken}`} task={{ id: task.id, title: task.title, status: task.status, due_date: task.dueDate ?? null, updated_at: task.updatedAtToken ?? "" }} onChanged={() => void fetchTasks()} />
                     {task.description && (
                       <p className="text-sm text-muted-foreground line-clamp-1 mb-1">
                         {task.description}
