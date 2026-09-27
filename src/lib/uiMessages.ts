@@ -1,5 +1,6 @@
 import type { Language } from './uiLanguage';
 import { REMINDER_MESSAGES } from './reminderMessages';
+import { RECORDING_MESSAGES } from './recordingMessages';
 import { WORKFLOW_MESSAGES } from './workflowMessages';
 import { AUTH_MESSAGES } from './authMessages';
 import { CLINICAL_MESSAGES } from './clinicalMessages';
@@ -23,6 +24,7 @@ import { AI_ASSIST_MESSAGES } from './aiAssistMessages';
 type Translations = readonly [string, string, string, string, string, string];
 export const UI_MESSAGES = {
   ...REMINDER_MESSAGES,
+  ...RECORDING_MESSAGES,
   ...WORKFLOW_MESSAGES,
   ...AUTH_MESSAGES,
   ...CLINICAL_MESSAGES,

@@ -93,6 +93,79 @@ async function draftFrom(page: Page, transcript: string) {
 }
 
 test.describe('the scribe workflow', () => {
+  test('recovered audio remains available after a failed note save and reload', async ({ alicePage: page }) => {
+    test.setTimeout(90_000);
+    await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'en'));
+    await openApp(page);
+    const patient = { first: 'Synthetic', last: `Recovery-${caseMarker()}` };
+    await createPatient(page, patient);
+
+    const api = process.env.VITE_API_URL ?? 'http://localhost:8080';
+    const http = page.context().request;
+    const refreshed = await http.post(`${api}/auth/refresh`);
+    expect(refreshed.ok()).toBeTruthy();
+    const session = await refreshed.json() as { accessToken: string; user: { id: string } };
+    const headers = { Authorization: `Bearer ${session.accessToken}` };
+    const patients = await http.get(`${api}/data/patients?last_name=eq.${patient.last}`, { headers });
+    expect(patients.ok()).toBeTruthy();
+    const [savedPatient] = await patients.json() as { id: string }[];
+    expect(savedPatient?.id).toBeTruthy();
+    const key = `${session.user.id}/synthetic-recovery-${patient.last}.wav`;
+    const created = await http.post(`${api}/data/encounter_recordings`, { headers, data: {
+      physician_id: session.user.id, patient_id: savedPatient.id,
+      segment_keys: [key], duration_seconds: 1, status: 'recording',
+    } });
+    expect(created.ok()).toBeTruthy();
+    const [recording] = await created.json() as { id: string }[];
+
+    // The recovery lookup, URL signer, consent/disclosure, transcription API
+    // and database are real. Only the object bytes and model are synthetic.
+    // This proves the handoff/reload contract, NOT an S3 storage round trip.
+    const wav = Buffer.alloc(44 + 32_000);
+    wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8);
+    wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(16_000, 24); wav.writeUInt32LE(32_000, 28);
+    wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36);
+    wav.writeUInt32LE(32_000, 40);
+    await page.route(`**/${key}?*`, route => route.fulfill({ status: 200, contentType: 'audio/wav', body: wav }));
+    let attemptedDeletes = 0;
+    await page.route('**/storage/object?*', async route => {
+      if (route.request().method() !== 'DELETE') return route.continue();
+      attemptedDeletes++;
+      // Never contact real storage, even if the premature-delete bug regresses.
+      await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Synthetic cleanup failure' }) });
+    });
+    await openScribe(page, patient);
+    await page.getByRole('button', { name: 'Recover it' }).click();
+    await expect(page.locator('#transcript')).toHaveValue('stub transcription');
+    await expect(page.getByText(/Recovered text is not saved yet/)).toBeVisible();
+    await page.getByRole('button', { name: /Generate .* Note/ }).click();
+    const attach = page.getByRole('button', { name: 'Attach to encounter' });
+    await expect(attach).toBeEnabled();
+
+    await page.route('**/data/patient_notes*', async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Synthetic note save failure' }) });
+    });
+    await attach.click();
+    await expect(page.getByText('Could not attach', { exact: true }).first()).toBeVisible();
+    await expect(attach).toBeEnabled();
+    expect(attemptedDeletes).toBe(0);
+    const read = await http.get(`${api}/data/encounter_recordings?id=eq.${recording.id}`, { headers });
+    expect(read.ok()).toBeTruthy();
+    const [source] = await read.json() as { status: string; segment_keys: string[] }[];
+    expect(source.status).toBe('recording');
+    expect(source.segment_keys).toEqual([key]);
+
+    await page.reload();
+    await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
+    await openScribe(page, patient);
+    await expect(page.getByText('An unfinished recording is waiting')).toBeVisible();
+    await page.getByRole('button', { name: 'Recover it' }).click();
+    await expect(page.locator('#transcript')).toHaveValue('stub transcription');
+    expect(attemptedDeletes).toBe(0);
+  });
+
   /**
    * One journey rather than four tests.
    *
