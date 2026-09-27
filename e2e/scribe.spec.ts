@@ -93,6 +93,63 @@ async function draftFrom(page: Page, transcript: string) {
 }
 
 test.describe('the scribe workflow', () => {
+  test('a failed recovery link retries the same upload and survives reload', async ({ alicePage: page }) => {
+    test.setTimeout(90_000);
+    await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'en'));
+    await openApp(page);
+    const patient = { first: 'Synthetic', last: `Flush-${caseMarker()}` };
+    await createPatient(page, patient);
+    await openScribe(page, patient);
+
+    // A browser/API/database integration test with deliberately fake object
+    // storage. It counts PUTs, not S3 durability or signature enforcement.
+    let uploads = 0;
+    const objects = new Map<string, Buffer>();
+    const endpoint = process.env.S3_ENDPOINT ?? 'http://localhost:9000';
+    await page.route(`${endpoint}/**`, async route => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, PUT, OPTIONS',
+        'access-control-allow-headers': 'content-type,x-amz-server-side-encryption' };
+      if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+      if (request.method() === 'PUT') {
+        uploads++;
+        objects.set(path, request.postDataBuffer() ?? Buffer.alloc(0));
+        return route.fulfill({ status: 200, headers: cors });
+      }
+      const body = objects.get(path);
+      return route.fulfill({ status: body ? 200 : 404, headers: cors, contentType: 'audio/wav', body: body ?? '' });
+    });
+    let linkAttempts = 0;
+    await page.route('**/data/encounter_recordings*', async route => {
+      if (route.request().method() === 'PATCH' && ++linkAttempts === 1) {
+        return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Synthetic pointer-write failure' }) });
+      }
+      return route.continue();
+    });
+
+    await page.getByRole('button', { name: 'Start Recording' }).click();
+    await expect(page.getByText('Recording…')).toBeVisible();
+    await page.waitForTimeout(2_000);
+    await page.getByRole('button', { name: 'Finish Recording' }).click();
+    await expect(page.locator('#transcript')).toHaveValue('stub transcription');
+    await expect(page.getByText(/Some recovery audio is only in this tab/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Start Recording' })).toBeDisabled();
+    expect(uploads).toBe(1);
+    await page.getByRole('button', { name: 'Retry recovery save' }).click();
+    await expect(page.getByText(/Some recovery audio is only in this tab/)).toBeHidden();
+    expect(linkAttempts).toBe(2);
+    expect(uploads).toBe(1);
+
+    await page.reload();
+    await expect(page.getByText('Welcome back')).toBeVisible();
+    await openScribe(page, patient);
+    await expect(page.getByText('An unfinished recording is waiting')).toBeVisible();
+    await page.getByRole('button', { name: 'Recover it' }).click();
+    await expect(page.locator('#transcript')).toHaveValue('stub transcription');
+    expect(uploads).toBe(1);
+  });
+
   test('recovered audio remains available after a failed note save and reload', async ({ alicePage: page }) => {
     test.setTimeout(90_000);
     await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'en'));

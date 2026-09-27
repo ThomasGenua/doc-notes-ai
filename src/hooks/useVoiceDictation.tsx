@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { FLUSH_SECONDS, pendingSeconds, shouldFlush } from '@/lib/recordingRecovery';
+import { FLUSH_SECONDS } from '@/lib/recordingRecovery';
+import { RecordingFlushQueue } from '@/lib/recordingFlushQueue';
 import { transcribeAudio } from '@/lib/api/client';
 import { holdSessionActive } from '@/lib/sessionActivity';
 import {
@@ -300,16 +301,13 @@ export function useVoiceDictation({
   const ctxRef = useRef<AudioContext | null>(null);
   const nodeRef = useRef<AudioNode | null>(null);
   const disposeCaptureRef = useRef<(() => void) | null>(null);
-  const sealedChunksRef = useRef(0);
   const captureEpochRef = useRef(0);
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const pcmRef = useRef<Int16Array[]>([]);
   const captureFailedRef = useRef(false);
-  /** How many captured chunks have already been written durably. */
-  const flushedRef = useRef(0);
-  /** Guards against a second flush starting while one is still uploading. */
-  const flushingRef = useRef(false);
+  const flushQueueRef = useRef<RecordingFlushQueue | null>(null);
   const [flushFailed, setFlushFailed] = useState(false);
+  const [isSavingRecovery, setIsSavingRecovery] = useState(false);
   // isListening only becomes true once recognition reports it, which is after
   // the microphone prompt resolves. Without this, a second click during that
   // window opens a second capture graph and orphans the first stream.
@@ -488,7 +486,7 @@ export function useVoiceDictation({
    * Lets the interruption path reach flushPending, which is defined below it.
    * They are mutually recursive in construction order only.
    */
-  const flushPendingRef = useRef<((stopping?: boolean) => Promise<void>) | null>(null);
+  const flushPendingRef = useRef<((stopping?: boolean) => Promise<boolean>) | null>(null);
 
   /**
    * Records that capture stopped without being asked to.
@@ -529,7 +527,7 @@ export function useVoiceDictation({
   const startCapture = useCallback(async (
     /**
      * False when resuming. The samples captured before the pause are still in
-     * pcmRef and flushedRef still marks how much of them is durable; resetting
+     * pcmRef and the flush queue still mark how much of them is durable; resetting
      * either would either discard the first half of the consultation or upload
      * it a second time as a duplicate segment.
      */
@@ -544,11 +542,17 @@ export function useVoiceDictation({
       sourceRef.current = source;
       if (resetBuffer) {
         ++captureEpochRef.current;
-        sealedChunksRef.current = 0;
+        flushQueueRef.current?.cancel();
         pcmRef.current = [];
-        flushedRef.current = 0;
+        const queue = onFlushSegment ? new RecordingFlushQueue(pcmRef.current, onFlushSegment, () => {
+          if (flushQueueRef.current !== queue) return;
+          setFlushFailed(queue.failed);
+          setIsSavingRecovery(queue.saving);
+        }) : null;
+        flushQueueRef.current = queue;
+        setFlushFailed(false);
+        setIsSavingRecovery(false);
       }
-      setFlushFailed(false);
       const now = performance.now();
       lastBufferAtRef.current = now;
       lastLoudAtRef.current = now;
@@ -568,7 +572,7 @@ export function useVoiceDictation({
           lastLoudAtRef.current = lastBufferAtRef.current;
         }
         const samples = resample(block);
-        appendPcmChunks(pcmRef.current, samples, Math.max(flushedRef.current, sealedChunksRef.current));
+        appendPcmChunks(pcmRef.current, samples, flushQueueRef.current?.sealedChunks ?? 0);
       });
       // Navigation/interrupt can dispose the graph while the module loads.
       if (ctxRef.current !== ctx) { capture.dispose(); return false; }
@@ -607,7 +611,7 @@ export function useVoiceDictation({
       cleanupRecorder();
       return false;
     }
-  }, [cleanupRecorder, deviceId, interrupt]);
+  }, [cleanupRecorder, deviceId, interrupt, onFlushSegment]);
 
   /** Finalises the capture graph and returns the recording, if any. */
   const finishCapture = useCallback((): CapturedAudio | null => {
@@ -640,37 +644,11 @@ export function useVoiceDictation({
   /**
    * Writes whatever has been captured since the last successful write.
    *
-   * Samples stay in `pcmRef` either way — that is what transcription reads at
-   * the end. `flushedRef` only marks how much of it is also durable, so a
-   * failed upload costs nothing but a retry on the next tick.
+   * The queue owns immutable retry boundaries. Final requests join the active
+   * upload and then write the tail instead of returning early and losing it.
    */
-  const flushPending = useCallback(async (stopping = false) => {
-    if (!onFlushSegment || flushingRef.current) return;
-    const pending = pcmRef.current.slice(flushedRef.current);
-    if (!shouldFlush(pending, stopping)) return;
-
-    flushingRef.current = true;
-    const captureEpoch = captureEpochRef.current;
-    const upTo = pcmRef.current.length;
-    sealedChunksRef.current = upTo;
-    try {
-      const ok = await onFlushSegment(pending, pendingSeconds(pending));
-      if (captureEpoch !== captureEpochRef.current) return;
-      if (ok) {
-        flushedRef.current = upTo;
-        setFlushFailed(false);
-      } else {
-        setFlushFailed(true);
-      }
-    } catch {
-      // A callback may reject on a transport failure instead of returning
-      // false. Keep all samples available for retry and surface the same warning.
-      if (captureEpoch === captureEpochRef.current) setFlushFailed(true);
-    } finally {
-      flushingRef.current = false;
-      sealedChunksRef.current = 0;
-    }
-  }, [onFlushSegment]);
+  const flushPending = useCallback((stopping = false) =>
+    flushQueueRef.current?.flush(stopping) ?? Promise.resolve(true), []);
 
   flushPendingRef.current = flushPending;
 
@@ -844,7 +822,8 @@ export function useVoiceDictation({
   const capturing = mode === 'server' || retainAudio;
 
   const startListening = useCallback(async () => {
-    if (isListening || startingRef.current) return;
+    if (isListening || startingRef.current || isTranscribing ||
+      flushQueueRef.current?.saving || flushQueueRef.current?.failed) return;
     startingRef.current = true;
     setError(null);
     setAudioTooLarge(false);
@@ -911,7 +890,7 @@ export function useVoiceDictation({
     } finally {
       startingRef.current = false;
     }
-  }, [capturing, cleanupRecorder, dispatch, isListening, livePreview, mode, onLifecycle, startCapture]);
+  }, [capturing, cleanupRecorder, dispatch, isListening, isTranscribing, livePreview, mode, onLifecycle, startCapture]);
 
   /**
    * Stops capturing without ending the encounter.
@@ -923,7 +902,7 @@ export function useVoiceDictation({
    * thing a pause button is pressed to prevent.
    *
    * pcmRef is left alone. It is append-only for the whole encounter and
-   * flushedRef keeps marking how much of it is durable, so resuming appends
+   * the flush queue keeps marking how much is durable, so resuming appends
    * after what is already there: the segments stay in order and none is written
    * twice. The tail is flushed on the way out, so a pause is also a save point.
    */
@@ -948,9 +927,12 @@ export function useVoiceDictation({
       try {
         await flushPending(true);
       } finally {
-        cleanupRecorder();
-        setCapturedSeconds(durationSeconds(pcmRef.current));
-        dispatch('paused');
+        // An interruption can be resumed before this save settles. Never
+        // close the newly opened capture graph from an old pause callback.
+        if (stateRef.current === 'pausing') {
+          setCapturedSeconds(durationSeconds(pcmRef.current));
+          dispatch('paused');
+        }
       }
     })();
   }, [cleanupRecorder, dispatch, flushPending, mode]);
@@ -973,7 +955,7 @@ export function useVoiceDictation({
     setInterruption(null);
 
     // resetBuffer false: everything captured before the pause stays, and
-    // flushedRef still marks the durable boundary within it.
+    // the flush queue still marks the durable boundary within it.
     const captured = await startCapture(false);
     if (!captured) {
       // Back to 'paused', not 'ready'. The encounter is still live and still
@@ -1018,20 +1000,26 @@ export function useVoiceDictation({
         previewOnlyRef.current = false;
       }
 
-      // The tail before anything else. Without it the closing minute of every
-      // encounter — often the plan — is the one stretch that was never durable.
-      void flushPending(true);
       const chunks = pcmRef.current;
+      const epoch = captureEpochRef.current;
+      // Release the microphone immediately. The finishing state remains until
+      // both transcription and the queued final save settle, so no new capture
+      // or note attachment can overtake the last source-audio write.
       const recording = finishCapture();
       if (recording && retainAudio) setAudio(recording);
       setIsListening(false);
       setLowInput(false);
       setInterruption(null);
       encounterStartRef.current = null;
-      void transcribeCaptured(chunks);
-      pcmRef.current = [];
-      flushedRef.current = 0;
-      dispatch('finished');
+      void (async () => {
+        const [saved] = await Promise.all([flushPending(true), transcribeCaptured(chunks)]);
+        if (captureEpochRef.current !== epoch) return;
+        if (saved) {
+          flushQueueRef.current = null;
+          pcmRef.current = [];
+        }
+        dispatch('finished');
+      })();
       return;
     }
 
@@ -1066,6 +1054,9 @@ export function useVoiceDictation({
   }, [finishCapture, isListening, retainAudio]);
 
   useEffect(() => () => {
+    ++captureEpochRef.current;
+    flushQueueRef.current?.cancel();
+    flushQueueRef.current = null;
     stateRef.current = 'ready';
     cleanupRecorder();
   }, [cleanupRecorder]);
@@ -1084,10 +1075,26 @@ export function useVoiceDictation({
     setPreview('');
   }, []);
 
+  const clearRecoveryAudio = useCallback(() => {
+    if (isActiveEncounter(stateRef.current) || flushQueueRef.current?.saving) return;
+    flushQueueRef.current?.cancel();
+    flushQueueRef.current = null;
+    pcmRef.current = [];
+    setFlushFailed(false);
+    setIsSavingRecovery(false);
+  }, []);
+
+  const retryRecoverySave = useCallback(async () => {
+    if (isActiveEncounter(stateRef.current)) return;
+    const queue = flushQueueRef.current;
+    if (queue && await queue.flush(true) && flushQueueRef.current === queue) clearRecoveryAudio();
+  }, [clearRecoveryAudio]);
+
   const clearAudio = useCallback(() => {
+    clearRecoveryAudio();
     setAudio(null);
     setAudioTooLarge(false);
-  }, []);
+  }, [clearRecoveryAudio]);
 
   /**
    * Warns before the tab closes while audio exists only in memory.
@@ -1111,7 +1118,7 @@ export function useVoiceDictation({
     mode === 'server' &&
     // Paused and interrupted encounters hold captured audio too, and closing
     // the tab on one loses whatever has not been flushed yet.
-    (isListening || isTranscribing || canRetry || isActiveEncounter(recordingState));
+    (isListening || isTranscribing || canRetry || flushFailed || isSavingRecovery || isActiveEncounter(recordingState));
   useEffect(() => {
     if (!audioOnlyInMemory) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -1210,6 +1217,9 @@ export function useVoiceDictation({
      * it currently would not.
      */
     flushFailed,
+    isSavingRecovery,
+    retryRecoverySave,
+    clearRecoveryAudio,
     startListening,
     stopListening,
     toggleListening,

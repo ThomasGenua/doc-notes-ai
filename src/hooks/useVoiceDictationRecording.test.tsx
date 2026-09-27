@@ -337,11 +337,86 @@ describe('pause and resume', () => {
     expect(result.current.flushFailed).toBe(true);
     expect(tracks[0].stopped).toBe(true);
     await act(async () => { await result.current.resumeListening(); });
+    expect(result.current.flushFailed).toBe(true);
     act(() => { feedAudio(2); });
     await act(async () => { result.current.pauseListening(); });
-    expect(onFlushSegment).toHaveBeenCalledTimes(2);
-    expect(onFlushSegment.mock.calls[1][1]).toBeCloseTo(6, 1);
+    expect(onFlushSegment).toHaveBeenCalledTimes(3);
+    expect(onFlushSegment.mock.calls[1][0]).toBe(onFlushSegment.mock.calls[0][0]);
+    expect(onFlushSegment.mock.calls.map(call => call[1])).toEqual([
+      expect.closeTo(4, 1), expect.closeTo(4, 1), expect.closeTo(2, 1),
+    ]);
     expect(result.current.flushFailed).toBe(false);
+  });
+
+  it('finishing joins a slow periodic save, then saves the final tail before becoming ready', async () => {
+    installSpeechRecognition();
+    const gum = installAudio();
+    const interval = vi.spyOn(globalThis, 'setInterval');
+    const releases: Array<(ok: boolean) => void> = [];
+    const onFlushSegment = vi.fn((_chunks: Int16Array[], _seconds: number) => new Promise<boolean>(resolve => { releases.push(resolve); }));
+    const { result } = scribe({ onFlushSegment });
+    await act(async () => { await result.current.startListening(); });
+    act(() => { feedAudio(30); });
+    const periodic = interval.mock.calls.find(call => call[1] === 30_000)?.[0];
+    expect(typeof periodic).toBe('function');
+    await act(async () => { (periodic as () => void)(); });
+    expect(onFlushSegment).toHaveBeenCalledTimes(1);
+    act(() => { feedAudio(2); });
+    await act(async () => { result.current.stopListening(); });
+    expect(tracks[0].stopped).toBe(true);
+    expect(result.current.recordingState).toBe('finishing');
+    expect(result.current.isSavingRecovery).toBe(true);
+    expect(result.current.isTranscribing).toBe(false); // The model already replied.
+    await act(async () => { await result.current.startListening(); });
+    expect(gum).toHaveBeenCalledTimes(1);
+    await act(async () => { releases[0](true); });
+    expect(onFlushSegment).toHaveBeenCalledTimes(2);
+    expect(result.current.recordingState).toBe('finishing');
+    await act(async () => { releases[1](true); });
+    expect(result.current.recordingState).toBe('ready');
+    expect(result.current.isSavingRecovery).toBe(false);
+    expect(onFlushSegment.mock.calls.map(call => call[1])).toEqual([expect.closeTo(30, 1), expect.closeTo(2, 1)]);
+  });
+
+  it('keeps a failed final save retryable and warns before tab close after transcription succeeds', async () => {
+    installSpeechRecognition();
+    const gum = installAudio();
+    const onFlushSegment = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    const { result } = scribe({ onFlushSegment });
+    await act(async () => { await result.current.startListening(); });
+    act(() => { feedAudio(4); });
+    await act(async () => { result.current.stopListening(); });
+    expect(result.current.recordingState).toBe('ready');
+    expect(result.current.transcript).toBe('server transcript');
+    expect(result.current.flushFailed).toBe(true);
+    const leaving = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).toBe(true);
+    await act(async () => { await result.current.startListening(); });
+    expect(gum).toHaveBeenCalledTimes(1);
+    await act(async () => { await result.current.retryRecoverySave(); });
+    expect(onFlushSegment.mock.calls[1][0]).toBe(onFlushSegment.mock.calls[0][0]);
+    expect(result.current.flushFailed).toBe(false);
+    const done = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(done);
+    expect(done.defaultPrevented).toBe(false);
+  });
+
+  it('an explicit Clear releases a failed recovery buffer without another upload', async () => {
+    installSpeechRecognition();
+    const gum = installAudio();
+    const onFlushSegment = vi.fn().mockResolvedValue(false);
+    const { result } = scribe({ onFlushSegment });
+    await act(async () => { await result.current.startListening(); });
+    act(() => { feedAudio(2); });
+    await act(async () => { result.current.stopListening(); });
+    act(() => { result.current.clearAudio(); });
+    expect(result.current.flushFailed).toBe(false);
+    expect(result.current.audio).toBeNull();
+    await act(async () => { await result.current.retryRecoverySave(); });
+    expect(onFlushSegment).toHaveBeenCalledTimes(1);
+    await act(async () => { await result.current.startListening(); });
+    expect(gum).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the elapsed clock running through a pause while captured time stops', async () => {
