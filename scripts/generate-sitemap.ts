@@ -18,6 +18,7 @@ const entries: SitemapEntry[] = [
   { path: "/terms", changefreq: "monthly", priority: "0.3" },
   { path: "/privacy", changefreq: "monthly", priority: "0.3" },
   { path: "/auth", changefreq: "monthly", priority: "0.5" },
+  { path: "/find-care", changefreq: "weekly", priority: "0.6" },
 ];
 
 function generateSitemap(entries: SitemapEntry[]) {
@@ -42,5 +43,5 @@ function generateSitemap(entries: SitemapEntry[]) {
   ].join("\n");
 }
 
-writeFileSync(resolve("public/sitemap.xml"), generateSitemap(entries));
+writeFileSync(resolve("public/sitemap.xml"), `${generateSitemap(entries)}\n`);
 console.log(`sitemap.xml written (${entries.length} entries)`);
