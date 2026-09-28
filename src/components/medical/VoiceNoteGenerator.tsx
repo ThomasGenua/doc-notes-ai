@@ -883,7 +883,7 @@ export function VoiceNoteGenerator({
    * generation without waiting for a render.
    */
   const runDiarization = useCallback(async (text: string): Promise<TranscriptTurn[]> => {
-    if (text.trim().length < 20) return [];
+    if (!aiConsented || text.trim().length < 20) return [];
     setIsDiarizing(true);
     try {
       const { data, error } = await supabase.functions.invoke('diarize-transcript', {
@@ -902,9 +902,10 @@ export function VoiceNoteGenerator({
     } finally {
       setIsDiarizing(false);
     }
-  }, [encounterPatientId]);
+  }, [encounterPatientId, aiConsented]);
 
   const handleDiarize = async () => {
+    if (generatedNote || isDiarizing || isGenerating || isAttaching || isTranscribing || encounterActive || !aiConsented) return;
     const found = await runDiarization(transcript);
     if (found.length === 0) {
       toast({
@@ -1609,7 +1610,7 @@ export function VoiceNoteGenerator({
                   variant="outline"
                   size="sm"
                   onClick={handleDiarize}
-                  disabled={!transcript.trim() || isDiarizing || isListening}
+                  disabled={!transcript.trim() || busy || encounterActive || !aiConsented || !!generatedNote}
                   className="gap-1 h-8"
                 >
                   {isDiarizing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Users className="w-3 h-3" />}{ui("Identify speakers")}</Button>
@@ -1620,7 +1621,7 @@ export function VoiceNoteGenerator({
               <Textarea
                 id="transcript"
                 value={transcript}
-                disabled={isAttaching}
+                disabled={isAttaching || isDiarizing || isGenerating}
                 onChange={(e) => {
                   setTranscript(e.target.value);
                   // Turns describe the text they were derived from; once it is

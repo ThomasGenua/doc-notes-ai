@@ -385,6 +385,21 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     expect(soapCall![1].body.transcript).toContain('Clinician:');
   });
 
+  it('requires consent for speaker identification and cannot silently replace a drafted note’s attribution', async () => {
+    const { container } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await waitFor(() => expect(templateFetches).toBe(1));
+    fireEvent.change(container.querySelector('#transcript')!, { target: { value: 'The caregiver describes the symptoms during this consultation.' } });
+    const identify = screen.getByRole('button', { name: 'Identify speakers' });
+    expect(identify.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(identify);
+    expect(invoke).not.toHaveBeenCalled();
+    await acceptConsent();
+    expect(identify.hasAttribute('disabled')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: /Generate .* Note/ }));
+    await screen.findByRole('textbox', { name: 'Edit generated note' });
+    expect(identify.hasAttribute('disabled')).toBe(true);
+  });
+
   it('still generates when speaker identification fails', async () => {
     // Diarization is an aid, not a prerequisite. A failure there must not cost
     // the clinician the note.
