@@ -14,6 +14,7 @@ interface TranscriptTurnsProps {
   className?: string;
   contentLanguage?: string;
   onSpeakerChange?: (index: number, speaker: TranscriptSpeaker) => void;
+  onParticipantChange?: (index: number, participant: string) => void;
 }
 
 const SPEAKER_STYLES: Record<TranscriptSpeaker, string> = {
@@ -32,7 +33,7 @@ const SPEAKER_STYLES: Record<TranscriptSpeaker, string> = {
  * them without that caveat would invite a clinician to rely on "the patient
  * said X" in a way the data does not support.
  */
-export function TranscriptTurns({ turns, showDisclaimer = true, className, contentLanguage, onSpeakerChange }: TranscriptTurnsProps) {
+export function TranscriptTurns({ turns, showDisclaimer = true, className, contentLanguage, onSpeakerChange, onParticipantChange }: TranscriptTurnsProps) {
   const ui = useUiTranslation();
   if (turns.length === 0) return null;
 
@@ -62,7 +63,14 @@ export function TranscriptTurns({ turns, showDisclaimer = true, className, conte
               {ui(SPEAKER_LABELS[turn.speaker])}
             </Badge>
             </>}
-            <p lang={contentLanguage} translate="no" className="text-sm leading-relaxed">{turn.text}</p>
+            <div className="min-w-0 flex-1 space-y-1">
+              {onParticipantChange ? <input className="w-full max-w-xs rounded border bg-background p-1 text-xs"
+                aria-label={ui('Participant for turn {turn}', { turn: i + 1 })} maxLength={80}
+                placeholder={ui('Optional name or relationship, e.g. mother')}
+                value={turn.participant ?? ''} onChange={event => onParticipantChange(i, event.target.value.replace(/[\r\n\t]/g, ' '))} />
+                : turn.participant && <p className="text-xs font-medium" translate="no">{turn.participant}</p>}
+              <p lang={contentLanguage} translate="no" className="text-sm leading-relaxed">{turn.text}</p>
+            </div>
           </div>
         ))}
       </div>

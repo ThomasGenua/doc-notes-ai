@@ -1,6 +1,7 @@
 import { VoiceNoteGenerator } from "./VoiceNoteGenerator";
 import type { Patient } from "@/types/medical";
 import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { EmrIntegrationReadiness } from './EmrIntegrationReadiness';
 
 interface VoiceNotesViewProps {
   patients?: Patient[];
@@ -26,6 +27,7 @@ export function VoiceNotesView({ patients = [], appointmentId, appointmentPatien
         <p className="text-sm text-muted-foreground">
           {ui("Record clinical encounters and convert them to structured SOAP notes with AI. The transcript and recording are saved with the note so it can be checked against what was said.")}
         </p>
+        <EmrIntegrationReadiness />
       </div>
       <div className="flex-1 overflow-y-auto p-4 md:p-6">
         <div className="max-w-3xl mx-auto">

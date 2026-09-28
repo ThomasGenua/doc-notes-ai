@@ -41,6 +41,7 @@ import {
 import { SourcePassage } from "./SourcePassage";
 import type { ReactNode } from 'react';
 import { FindingRevisionDialog } from "./FindingRevisionDialog";
+import type { GroundingCheckpoint } from '@/lib/groundingCheckpoint';
 
 /**
  * Review with sources: every finding next to the passage it rests on, and the
@@ -119,6 +120,8 @@ interface NoteGroundingPanelProps {
   /** Selects the passage in the note editor, so "Show in note" can go somewhere. */
   onRevealInNote?: (range: { start: number; end: number }) => void;
   renderAudioLink?: (sourceText: string, quote: string) => ReactNode;
+  initialCheckpoint?: GroundingCheckpoint | null;
+  onCheckpoint?: (checkpoint: GroundingCheckpoint | null) => void;
 }
 
 export function NoteGroundingPanel({
@@ -136,6 +139,8 @@ export function NoteGroundingPanel({
   readOnly = false,
   onRevealInNote,
   renderAudioLink,
+  initialCheckpoint,
+  onCheckpoint,
 }: NoteGroundingPanelProps) {
   const ui = useUiTranslation();
   const { toast } = useToast();
@@ -205,6 +210,10 @@ export function NoteGroundingPanel({
     () => snapshotOf({ patientId, encounterId, note: "", sources }),
     [patientId, encounterId, sources],
   );
+  const sourceKey = JSON.stringify([patientId, encounterId, sources.map(source => [source.id, source.text])]);
+  const checkpointCallback = useRef(onCheckpoint); checkpointCallback.current = onCheckpoint;
+  const savedCheckpoint = useRef(initialCheckpoint); savedCheckpoint.current = initialCheckpoint;
+  const skipCheckpoint = useRef(false);
 
   /**
    * The current snapshot, readable from a callback that has already closed over
@@ -241,7 +250,20 @@ export function NoteGroundingPanel({
 
   useEffect(() => {
     reset();
-  }, [identity, reset]);
+    skipCheckpoint.current = true;
+    const checkpoint = savedCheckpoint.current;
+    if (checkpoint?.sourceKey === sourceKey) {
+      setStatus('checked'); setClaims(checkpoint.claims); setOmissions(checkpoint.omissions);
+      setInconclusive(checkpoint.inconclusive); setCheckedNote(checkpoint.checkedNote);
+      setMarks(checkpoint.checkedNote === note ? new Map(checkpoint.marks) : marksAfterNoteEdit(new Map(checkpoint.marks), note));
+    }
+  // Source content, not just its length, binds restored review work.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identity, sourceKey, reset]);
+  useEffect(() => {
+    if (skipCheckpoint.current) { skipCheckpoint.current = false; return; }
+    checkpointCallback.current?.(claims && checkedNote !== null ? { sourceKey, checkedNote, claims, omissions, inconclusive, marks: [...marks] } : null);
+  }, [sourceKey, checkedNote, claims, omissions, inconclusive, marks]);
 
   /**
    * A note edit invalidates what it touched, and only that.

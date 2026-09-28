@@ -17,6 +17,7 @@ import { FOLLOW_UP_DIALOG_MESSAGES } from './followUpDialogMessages';
 import { PATIENT_RECORD_MESSAGES } from './patientRecordMessages';
 import { ACCOUNT_SECURITY_MESSAGES } from './accountSecurityMessages';
 import { AI_ASSIST_MESSAGES } from './aiAssistMessages';
+import { SCRIBE_PRODUCTIVITY_MESSAGES } from './scribeProductivityMessages';
 
 // Static interface copy only. Never translate patient records, transcript turns,
 // model output, or form values here. Order: French, Spanish, Brazilian Portuguese,
@@ -41,6 +42,7 @@ export const UI_MESSAGES = {
   ...PATIENT_RECORD_MESSAGES,
   ...ACCOUNT_SECURITY_MESSAGES,
   ...AI_ASSIST_MESSAGES,
+  ...SCRIBE_PRODUCTIVITY_MESSAGES,
   'Interface language': ['Langue de l’interface', 'Idioma de la interfaz', 'Idioma da interface', '界面语言', '表示言語', 'Lingua dell’interfaccia'],
   'Dashboard': ['Tableau de bord', 'Panel', 'Painel', '概览', 'ダッシュボード', 'Panoramica'],
   'Appointments': ['Rendez-vous', 'Citas', 'Agendamentos', '预约', '予約', 'Appuntamenti'],

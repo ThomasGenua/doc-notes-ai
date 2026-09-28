@@ -40,6 +40,7 @@ const storageRemove = vi.fn<(_keys: string[]) => Promise<{ error: { message: str
 const transcribe = vi.fn<() => Promise<{ data: { text: string } | null; error: { message: string } | null }>>();
 const toastMock = vi.fn();
 const persistenceEvents: string[] = [];
+let workspaceVersion = 0;
 let flushCaptured: ((chunks: Int16Array[], seconds: number) => Promise<boolean>) | null = null;
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
@@ -178,6 +179,17 @@ vi.mock('@/hooks/useLiveSoapDraft', () => ({
 }));
 
 vi.mock('@/lib/api/client', () => ({
+  apiPost: async (path: string, body: Record<string, unknown>) => {
+    if (path.endsWith('/load')) return { data: null, error: null };
+    if (path.endsWith('/list')) return { data: [], error: null };
+    if (path.endsWith('/attach')) {
+      inserted.push({ table: 'patient_notes', row: body.note });
+      const result = await noteSave();
+      if (result.error) return result;
+      return { data: { id: 'workspace-1', note_id: result.data?.id, version: ++workspaceVersion, owner_session: body.sessionId, state: 'attached' }, error: null };
+    }
+    return { data: { id: 'workspace-1', payload: body.payload, version: ++workspaceVersion, owner_session: body.sessionId, state: path.endsWith('/discard') ? 'discarded' : 'active' }, error: null };
+  },
   fetchAiBoundary: async () => ({
     data: {
       gatewayHost: 'ai.gateway.lovable.dev',
@@ -245,6 +257,8 @@ function resetDictation() {
 }
 
 beforeEach(() => {
+  workspaceVersion = 0;
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
   invoke.mockReset();
   resetDictation();
   inserted.length = 0;
@@ -369,6 +383,21 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     // the clinician and a symptom report from the patient.
     const soapCall = invoke.mock.calls.find((c) => c[0] === 'voice-to-note');
     expect(soapCall![1].body.transcript).toContain('Clinician:');
+  });
+
+  it('requires consent for speaker identification and cannot silently replace a drafted note’s attribution', async () => {
+    const { container } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await waitFor(() => expect(templateFetches).toBe(1));
+    fireEvent.change(container.querySelector('#transcript')!, { target: { value: 'The caregiver describes the symptoms during this consultation.' } });
+    const identify = screen.getByRole('button', { name: 'Identify speakers' });
+    expect(identify.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(identify);
+    expect(invoke).not.toHaveBeenCalled();
+    await acceptConsent();
+    expect(identify.hasAttribute('disabled')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: /Generate .* Note/ }));
+    await screen.findByRole('textbox', { name: 'Edit generated note' });
+    expect(identify.hasAttribute('disabled')).toBe(true);
   });
 
   it('still generates when speaker identification fails', async () => {
@@ -897,7 +926,8 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     await waitFor(() =>
       expect(inserted.filter((i) => i.table === 'patient_notes').length).toBe(1),
     );
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('This encounter is for two different patients')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain(noteInsertError!.message);
   });
 
   it('abandons the audio when a wrong binding is released', async () => {

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -250,9 +250,11 @@ export function useRoleAccess(): RoleAccess {
    */
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const loadedUserId = useRef<string | null>(null);
 
   useEffect(() => {
     if (!user) {
+      loadedUserId.current = null;
       setRoles([]);
       setPermissions([]);
       setError(null);
@@ -263,7 +265,11 @@ export function useRoleAccess(): RoleAccess {
     let cancelled = false;
 
     const fetchAccess = async () => {
-      setLoading(true);
+      // A token refresh (including another tab opening) still refreshes roles,
+      // but must not unmount an active recorder/editor for the same clinician.
+      // Initial loads, account changes and failed fetches remain fail-closed;
+      // the server enforces authorization throughout background revalidation.
+      setLoading(loadedUserId.current !== user.id);
       setError(null);
       try {
         // Fetch user roles
@@ -303,8 +309,10 @@ export function useRoleAccess(): RoleAccess {
         // from this attempt beside permissions from the last one.
         setRoles(userRoleNames);
         setPermissions(nextPermissions);
+        loadedUserId.current = user.id;
       } catch (e) {
         if (cancelled) return;
+        loadedUserId.current = null;
         // Cleared rather than left stale: showing the previous user's or the
         // previous attempt's permissions would be a worse failure than showing
         // none, and `error` is what the UI reads to say which of the two

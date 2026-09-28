@@ -1,0 +1,33 @@
+import type { ScribePreferences } from '@/hooks/useScribePreferences';
+import type { TemplateSection, TranscriptTurn } from '@/types/medical';
+import type { GroundingCheckpoint } from './groundingCheckpoint';
+
+export interface ScribeWorkspacePayload {
+  transcript: string;
+  note: string;
+  aiDraft: string;
+  turns: TranscriptTurn[];
+  preferences: ScribePreferences;
+  sections: readonly TemplateSection[];
+  templateName: string | null;
+  isDraft: boolean;
+  lockedSections: string[];
+  includedRecordingIds: string[];
+  review: GroundingCheckpoint | null;
+  // Locks identify reviewed text, not an AI assertion of clinical correctness.
+}
+export interface ScribeWorkspace {
+  id: string;
+  patient_id: string;
+  appointment_id: string | null;
+  owner_session: string;
+  version: number;
+  state: 'active' | 'attached' | 'discarded';
+  payload: ScribeWorkspacePayload;
+  note_id: string | null;
+  updated_at: string;
+}
+
+export function workspaceSignature(value: ScribeWorkspacePayload): string {
+  return JSON.stringify(value);
+}

@@ -125,6 +125,8 @@ export interface CapturedAudio {
 }
 
 export interface VoiceDictationOptions {
+  /** Disable optional browser-service preview for clinician command capture. */
+  browserPreview?: boolean;
   /**
    * Keep the recording after dictation ends so it can be saved with the note.
    *
@@ -236,6 +238,7 @@ export interface VoiceDictationOptions {
 }
 
 export function useVoiceDictation({
+  browserPreview = true,
   retainAudio = false,
   onFlushSegment,
   patientId = null,
@@ -461,7 +464,7 @@ export function useVoiceDictation({
   // spoken. Without it a server-transcribed consultation shows nothing at all
   // until the clinician stops talking — so it is suppressed only when it would
   // be transcribing the wrong microphone.
-  const livePreview = browserSupported && mode === 'server' && !previewWouldMismatch;
+  const livePreview = browserPreview && browserSupported && mode === 'server' && !previewWouldMismatch;
 
   const cleanupRecorder = useCallback(() => {
     disposeCaptureRef.current?.();

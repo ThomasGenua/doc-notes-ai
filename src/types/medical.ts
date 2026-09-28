@@ -42,6 +42,8 @@ export type TranscriptSpeaker = 'clinician' | 'patient' | 'interpreter' | 'other
 export interface TranscriptTurn {
   speaker: TranscriptSpeaker;
   text: string;
+  /** Clinician-confirmed attribution, never inferred from a person's name. */
+  participant?: string;
 }
 
 export interface PatientNote {

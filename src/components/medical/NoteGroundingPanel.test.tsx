@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { NoteSupplement } from '@/lib/noteSupplement';
+import type { GroundingCheckpoint } from '@/lib/groundingCheckpoint';
 
 const invoke = vi.fn();
 vi.mock('@/integrations/supabase/client', () => ({
@@ -256,6 +257,21 @@ describe('NoteGroundingPanel — review marks', () => {
     await screen.findByText('1 marked reviewed by you');
     await screen.findByText('0 to review');
     expect(screen.queryByText(/no issues flagged/i)).toBeNull();
+  });
+
+  it('restores review marks only for the exact saved patient and source content', async () => {
+    invoke.mockResolvedValue(oneFinding);
+    let saved: GroundingCheckpoint | null = null;
+    const onCheckpoint = (checkpoint: GroundingCheckpoint | null) => { if (checkpoint) saved = checkpoint; };
+    const view = render(<NoteGroundingPanel patientId="patient-a" transcript={TRANSCRIPT} note={NOTE} onCheckpoint={onCheckpoint} />);
+    await check(); await open('Ibuprofen 400 mg three times daily.');
+    fireEvent.click(screen.getByRole('button', { name: /mark reviewed/i }));
+    await screen.findByText('1 marked reviewed by you');
+    expect(saved).not.toBeNull(); view.unmount();
+    const restored = render(<NoteGroundingPanel patientId="patient-a" transcript={TRANSCRIPT} note={NOTE} initialCheckpoint={saved} />);
+    await screen.findByText('1 marked reviewed by you'); restored.unmount();
+    render(<NoteGroundingPanel patientId="patient-a" transcript={TRANSCRIPT.replace('right', 'left!')} note={NOTE} initialCheckpoint={saved} />);
+    expect(screen.queryByText('1 marked reviewed by you')).toBeNull();
   });
 
   it('lets a mark be taken back', async () => {

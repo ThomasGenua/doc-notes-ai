@@ -19,7 +19,7 @@ vi.mock('@/integrations/supabase/client', () => ({
 // A stable reference on purpose. The fetch effect keys on the user object,
 // so returning a fresh literal per render would re-run it forever and the
 // hook would never finish loading — an artifact of the mock, not the hook.
-const USER = { id: 'user-1' };
+let USER = { id: 'user-1' };
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: USER }),
 }));
@@ -27,10 +27,36 @@ vi.mock('@/hooks/useAuth', () => ({
 const { useRoleAccess } = await import('./useRoleAccess');
 
 beforeEach(() => {
+  USER = { id: 'user-1' };
   rolesQuery.mockReset();
   permsQuery.mockReset();
   rolesQuery.mockResolvedValue({ data: [{ role: 'physician' }], error: null });
   permsQuery.mockResolvedValue({ data: [{ permission: 'view_dashboard' }], error: null });
+});
+
+it('refreshes permissions without unmounting an editor on a same-user token refresh', async () => {
+  const hook = renderHook(() => useRoleAccess());
+  await waitFor(() => expect(hook.result.current.loading).toBe(false));
+  let finish!: (value: unknown) => void;
+  rolesQuery.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  USER = { id: 'user-1' }; hook.rerender();
+  await waitFor(() => expect(rolesQuery).toHaveBeenCalledTimes(2));
+  expect(hook.result.current.loading).toBe(false);
+  permsQuery.mockResolvedValueOnce({ data: [], error: null });
+  await act(async () => { finish({ data: [{ role: 'physician' }], error: null }); });
+  expect(hook.result.current.permissions).toEqual([]);
+});
+
+it('blocks a different account while its permissions are being loaded', async () => {
+  const hook = renderHook(() => useRoleAccess());
+  await waitFor(() => expect(hook.result.current.loading).toBe(false));
+  let finish!: (value: unknown) => void;
+  rolesQuery.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  USER = { id: 'user-2' }; hook.rerender();
+  await waitFor(() => expect(hook.result.current.loading).toBe(true));
+  await act(async () => { finish({ data: null, error: { message: 'Access could not be checked' } }); });
+  expect(hook.result.current.permissions).toEqual([]);
+  expect(hook.result.current.error).toBe('Access could not be checked');
 });
 
 afterEach(() => cleanup());
