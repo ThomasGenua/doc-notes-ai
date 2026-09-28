@@ -43,7 +43,10 @@ const buildInfo = {
   builtAt: new Date().toISOString(),
 };
 
-const outputPath = resolve(repoRoot, output);
+// npm runs this script from the package being built. Resolve the output from
+// that package so `dist/version.json` means root/dist for the frontend and
+// server/dist for the API, even when both builds run at the same time.
+const outputPath = resolve(process.cwd(), output);
 mkdirSync(dirname(outputPath), { recursive: true });
 writeFileSync(outputPath, `${JSON.stringify(buildInfo, null, 2)}\n`);
 console.log(`${component} build version: ${buildInfo.shortCommit}${dirty ? ' (dirty)' : ''}`);
