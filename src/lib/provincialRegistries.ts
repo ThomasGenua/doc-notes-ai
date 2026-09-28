@@ -84,15 +84,15 @@ export const PROVINCIAL_REGISTRIES: ProvincialRegistry[] = [
     nameFr: 'Territoires du Nord-Ouest',
     collegeNameEn: 'Government of NWT — Health & Social Services',
     collegeNameFr: 'Gouvernement des T.N.-O. — Santé et Services sociaux',
-    collegeUrl: 'https://www.hss.gov.nt.ca/en',
+    collegeUrl: 'https://www.hss.gov.nt.ca/en/services/medical-licence',
   },
   {
     code: 'NU',
     nameEn: 'Nunavut',
     nameFr: 'Nunavut',
-    collegeNameEn: 'Government of Nunavut — Health',
-    collegeNameFr: 'Gouvernement du Nunavut — Santé',
-    collegeUrl: 'https://www.gov.nu.ca/health',
+    collegeNameEn: 'Nunavut Registrar of Health Professions',
+    collegeNameFr: 'Registraire des professions de la santé du Nunavut',
+    collegeUrl: 'https://nuphysicians.ca/contact-us',
   },
   {
     code: 'ON',
@@ -127,7 +127,7 @@ export const PROVINCIAL_REGISTRIES: ProvincialRegistry[] = [
     nameFr: 'Saskatchewan',
     collegeNameEn: 'College of Physicians and Surgeons of Saskatchewan',
     collegeNameFr: 'Collège des médecins et chirurgiens de la Saskatchewan',
-    collegeUrl: 'https://www.cps.sk.ca/imis/CPSS/Physician_Search/CPSS/Physician_Search/Physician_Search.aspx',
+    collegeUrl: 'https://www.cps.sk.ca/imis/PhysicianSearch',
     healthLine: { label: 'HealthLine 811' },
   },
   {
@@ -136,7 +136,7 @@ export const PROVINCIAL_REGISTRIES: ProvincialRegistry[] = [
     nameFr: 'Yukon',
     collegeNameEn: 'Yukon Medical Council',
     collegeNameFr: 'Conseil médical du Yukon',
-    collegeUrl: 'https://yukon.ca/en/health-and-wellness',
+    collegeUrl: 'https://www.yukonmedicalcouncil.ca/index.php/public/check-if-a-physician-is-licensed',
     healthLine: { label: '811' },
   },
 ];

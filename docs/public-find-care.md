@@ -95,13 +95,14 @@ the page, not hidden: **"this directory is new and only includes physicians
 who opted in."**
 
 **The provincial registry fallback** is what makes the feature useful
-before the directory has coverage. Every Canadian province and territory
-publishes its own complete registry of licensed physicians; a static,
-hand-authored list (`src/lib/provincialRegistries.ts`) links to each
-college's public search and names the local non-emergency health line where
-one exists. This is deliberately not an API integration — it changes rarely
-enough that hand-maintained data is the honest choice, and it should be
-reviewed periodically rather than trusted indefinitely, the same caveat this
+before the directory has coverage. A static, hand-authored list
+(`src/lib/provincialRegistries.ts`) links to each college's public register
+where one exists, and names the local non-emergency health line where one
+exists. The Northwest Territories and Nunavut do not publish a searchable
+register; those links go to the licensing office, and the page says so.
+This is deliberately not an API integration — it changes rarely enough that
+hand-maintained data is the honest choice, and it should be reviewed
+periodically rather than trusted indefinitely, the same caveat this
 codebase already applies to its other public claims.
 
 A result from the symptom checker hands its recommended specialty into the

@@ -21,5 +21,13 @@ describe('provincial physician registers', () => {
     expect(urls).not.toContain('https://www.cpsnl.ca/web/PhysicianSearch.asp');
     expect(urls).not.toContain('https://cpsns.ns.ca/find-a-doctor/');
     expect(urls).not.toContain('https://www.cmq.org/page/fr/trouver-un-medecin.aspx');
+    expect(urls).toContain('https://www.cps.sk.ca/imis/PhysicianSearch');
+    expect(urls).toContain('https://www.hss.gov.nt.ca/en/services/medical-licence');
+    expect(urls).toContain('https://nuphysicians.ca/contact-us');
+    expect(urls).toContain(
+      'https://www.yukonmedicalcouncil.ca/index.php/public/check-if-a-physician-is-licensed',
+    );
+    expect(urls).not.toContain('https://yukon.ca/en/health-and-wellness');
+    expect(urls).not.toContain('https://www.gov.nu.ca/health');
   });
 });

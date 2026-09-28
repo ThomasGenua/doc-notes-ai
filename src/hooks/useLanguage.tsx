@@ -124,7 +124,7 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "findcare.doctors.contact": "Contact",
     "findcare.doctors.registryFallback.title": "Or search your provincial registry directly",
     "findcare.doctors.registryFallback.body":
-      "Every province and territory publishes its own complete list of licensed physicians.",
+      "Most provinces publish a public register of licensed physicians. The Northwest Territories and Nunavut do not; those links go to the licensing office.",
     "findcare.doctors.registryFallback.selectRegion": "Choose a province or territory above to see its registry",
     "findcare.doctors.healthLine": "Non-emergency health line:",
   },
@@ -244,7 +244,7 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "findcare.doctors.contact": "Contact",
     "findcare.doctors.registryFallback.title": "Ou consultez directement votre registre provincial",
     "findcare.doctors.registryFallback.body":
-      "Chaque province et territoire publie sa propre liste complète de médecins autorisés.",
+      "La plupart des provinces publient un registre public des médecins autorisés. Les Territoires du Nord-Ouest et le Nunavut n'en publient pas ; ces liens mènent au bureau des permis.",
     "findcare.doctors.registryFallback.selectRegion": "Choisissez une province ou un territoire ci-dessus pour voir son registre",
     "findcare.doctors.healthLine": "Ligne santé non urgente :",
   },
