@@ -597,7 +597,7 @@ export default function Index() {
   const handleBackFromAppointment = useCallback(() => {
     setSelectedAppointment(null);
     setIsNewAppointment(false);
-    setCurrentView("appointments");
+    setCurrentView("appointment-calendar");
   }, []);
 
   const handleNewLab = useCallback(() => {

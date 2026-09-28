@@ -74,6 +74,7 @@ export interface ViewReadiness {
  */
 const V1_ENABLED_VIEWS = new Set([
   'dashboard',
+  'appointment-calendar',
   'daily-schedule',
   'patients',
   'patient-detail',

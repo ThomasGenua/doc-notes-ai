@@ -25,7 +25,7 @@ export interface V1NavigationItem {
  */
 export const V1_PRIMARY_NAVIGATION: readonly V1NavigationItem[] = [
   { id: "dashboard", label: "Today", icon: LayoutDashboard },
-  { id: "daily-schedule", label: "Schedule", icon: CalendarDays },
+  { id: "appointment-calendar", label: "Schedule", icon: CalendarDays },
   { id: "voice-notes", label: "Consultations", icon: Stethoscope },
   { id: "notes", label: "Notes", icon: FileText },
   { id: "chat", label: "AI Assistant", icon: MessageSquare },
@@ -60,7 +60,7 @@ export function isV1NavigationView(view: ViewType): boolean {
 export function isV1NavigationItemActive(item: ViewType, current: ViewType): boolean {
   if (item === current) return true;
   if (item === "notes" && current === "note-detail") return true;
-  if (item === "daily-schedule" && current === "appointment-form") return true;
+  if (item === "appointment-calendar" && (current === "appointment-form" || current === "daily-schedule")) return true;
   if (item === "settings" && current === "security-settings") return true;
   if (item === "chat" && current === "chat") return true;
   return false;

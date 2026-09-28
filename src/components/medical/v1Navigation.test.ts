@@ -6,7 +6,8 @@ describe("GPTDoc V1 navigation", () => {
     expect(V1_PRIMARY_NAVIGATION.map((item) => item.label)).toEqual([
       "Today", "Schedule", "Consultations", "Notes", "AI Assistant",
     ]);
-    expect(V1_PRIMARY_NAVIGATION.map((item) => item.id)).toContain("daily-schedule");
+    expect(V1_PRIMARY_NAVIGATION.map((item) => item.id)).toContain("appointment-calendar");
+    expect(V1_PRIMARY_NAVIGATION.map((item) => item.id)).not.toContain("daily-schedule");
     expect(V1_PRIMARY_NAVIGATION.map((item) => item.id)).not.toContain("patients");
     expect(V1_PRIMARY_NAVIGATION.map((item) => item.id)).not.toContain("notifications");
   });
@@ -21,7 +22,7 @@ describe("GPTDoc V1 navigation", () => {
     ]);
     expect(V1_CONTEXTUAL_TOOLS.map((item) => item.id)).not.toContain("patients");
     expect(V1_CONTEXTUAL_TOOLS.map((item) => item.id)).not.toContain("notifications");
-    expect(V1_CONTEXTUAL_TOOLS.map((item) => item.id)).not.toContain("daily-schedule");
+    expect(V1_CONTEXTUAL_TOOLS.map((item) => item.id)).not.toContain("appointment-calendar");
     expect(V1_NAVIGATION_IDS.has("notifications")).toBe(true);
     expect(V1_NAVIGATION_IDS.has("patients")).toBe(false);
   });
