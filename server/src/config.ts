@@ -83,6 +83,16 @@ const schema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  // Separate from the switch above on purpose. AI_CLINICAL_FUNCTIONS_ENABLED
+  // is the pilot decision for authenticated clinical functions a clinician
+  // reads. POST /public/symptom-checker has no account and no clinician in
+  // the loop, and it tells a member of the public possible conditions and an
+  // urgency. Turning the pilot switch on must not publish that. This stays
+  // off until a regulatory assessment says the public checker may be offered.
+  PUBLIC_SYMPTOM_CHECKER_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   // Identifiable health information — and the consultation audio itself —
   // leaves the platform on every AI call, bound for whatever AI_GATEWAY_URL
   // points at. The privacy assessment (docs/regulatory/) requires that flow to

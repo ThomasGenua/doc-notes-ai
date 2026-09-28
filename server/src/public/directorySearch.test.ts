@@ -125,6 +125,19 @@ describe('the public doctor directory search', { skip: !HAS_DB }, () => {
     assert.equal(acceptingOnly.doctors[0]!.display_name, 'Dr. Open');
   });
 
+  it('a wildcard is not a request to list every opted-in physician', async () => {
+    const marker = `Wild-${randomUUID()}`;
+    await seedListing({ city: marker, display_name: 'Dr. Wildcard Target' });
+
+    const res = await search('city=%');
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { doctors: Array<{ display_name: string }> };
+    assert.equal(
+      body.doctors.some((d) => d.display_name === 'Dr. Wildcard Target'),
+      false,
+    );
+  });
+
   it('does not expose the physician account email, only the listing fields', async () => {
     const marker = `NoEmail-${randomUUID()}`;
     await seedListing({ city: marker });

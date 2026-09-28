@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Helmet } from "react-helmet-async";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -7,41 +6,33 @@ import { AlertTriangle, ArrowLeft } from "lucide-react";
 import { useLanguage } from "@/hooks/useLanguage";
 import { LanguageToggle } from "@/components/LanguageToggle";
 import { publicSiteUrl } from "@/lib/publicSite";
-import { SymptomChecker } from "@/components/findcare/SymptomChecker";
 import { DoctorSearch } from "@/components/findcare/DoctorSearch";
 
 /**
  * The one public, unauthenticated page in the app. Everything else here is
  * behind a sign-in — the clinician app, and the patient portal, which is
- * scoped to a patient of a specific clinician's practice. This page is free
- * and open to anyone with no account, which is what "find a doctor near you"
- * has to mean for someone who does not have one yet.
+ * scoped to a patient of a specific clinician's practice. This page is a
+ * directory: clinicians who opted in, and a link to the provincial registry.
  *
- * Two sections, deliberately chained: describing symptoms can surface a
- * recommended specialty, which hands off into the doctor search below —
- * pre-filling the field, never auto-running the search, so nothing here
- * makes a network call the visitor did not explicitly ask for.
+ * It does not check symptoms. The checker component and route still exist,
+ * and they stay off until a regulatory assessment says a public condition
+ * list may be offered. Turning on clinical AI for a signed-in clinician
+ * must not put that list on this page.
  */
 const FindCare = () => {
   const { t, language } = useLanguage();
   const isFr = language === "fr";
-  const [handoffSpecialty, setHandoffSpecialty] = useState("");
-
-  const handleSpecialtyFound = (specialty: string) => {
-    setHandoffSpecialty(specialty);
-    document.getElementById("find-a-doctor")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
 
   return (
     <>
       <Helmet>
-        <title>{isFr ? "Vérifiez vos symptômes — GPTDoc" : "Check your symptoms — GPTDoc"}</title>
+        <title>{isFr ? "Trouver un médecin — GPTDoc" : "Find a doctor — GPTDoc"}</title>
         <meta
           name="description"
           content={
             isFr
-              ? "Outil gratuit et sans compte pour vérifier vos symptômes et trouver un médecin près de chez vous au Canada."
-              : "A free, no-account tool to check your symptoms and find a doctor near you in Canada."
+              ? "Annuaire public, sans compte, des médecins qui ont choisi d’y figurer, et lien vers le registre de votre province."
+              : "A free, no-account directory of physicians who opted in, plus a link to your provincial registry."
           }
         />
         <link rel="canonical" href={publicSiteUrl("/find-care")} />
@@ -71,8 +62,7 @@ const FindCare = () => {
             <AlertDescription>{t("findcare.emergency.banner")}</AlertDescription>
           </Alert>
 
-          <SymptomChecker onSpecialtyFound={handleSpecialtyFound} />
-          <DoctorSearch prefilledSpecialty={handoffSpecialty} />
+          <DoctorSearch prefilledSpecialty="" />
         </main>
       </div>
     </>

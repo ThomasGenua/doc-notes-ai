@@ -28,13 +28,14 @@ const REQUEST_TIMEOUT_MS = 20_000;
  * There is no chart to disclose from and nobody to get consent from other
  * than the person already using the form.
  *
- * What still applies, deliberately: `AI_CLINICAL_FUNCTIONS_ENABLED` and
- * `dataBoundaryRefusal()`. This route reports possible conditions and an
- * urgency level to a member of the public with no clinician in the loop at
- * all — a materially higher-stakes version of the same "diagnose or
- * recommend treatment" line the rest of the app keeps off by default, so it
- * is refused under exactly the same switch rather than a separate, looser
- * one.
+ * What still applies, deliberately, and in this order:
+ * `PUBLIC_SYMPTOM_CHECKER_ENABLED`, then `AI_CLINICAL_FUNCTIONS_ENABLED`,
+ * then `dataBoundaryRefusal()`. The public flag is its own switch because
+ * this route reports possible conditions and an urgency to a member of the
+ * public with no clinician in the loop. Sharing the pilot's clinical switch
+ * would publish that the moment a deployment turned clinical functions on
+ * for a signed-in clinician. Both have to be on, and the public one defaults
+ * off.
  *
  * The emergency check below runs before the model is ever called, and is not
  * a downgrade from "AI-powered" — it is the same pre-filter every public
@@ -49,6 +50,14 @@ export function publicSymptomCheckerRoutes(app: Express): void {
     '/public/symptom-checker',
     limiter(config.SYMPTOM_CHECKER_REQUESTS_PER_MINUTE, 60_000),
     async (req, res) => {
+      if (!config.PUBLIC_SYMPTOM_CHECKER_ENABLED) {
+        return void res.status(403).json({
+          error:
+            'Public symptom checking is not offered. It stays off until a regulatory ' +
+            'assessment says otherwise (PUBLIC_SYMPTOM_CHECKER_ENABLED).',
+        });
+      }
+
       const boundary = dataBoundaryRefusal();
       if (boundary) return void res.status(503).json({ error: boundary });
 

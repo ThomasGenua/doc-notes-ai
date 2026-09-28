@@ -39,7 +39,7 @@ export const PROVINCIAL_REGISTRIES: ProvincialRegistry[] = [
     nameFr: 'Colombie-Britannique',
     collegeNameEn: 'College of Physicians and Surgeons of British Columbia',
     collegeNameFr: 'Collège des médecins et chirurgiens de la Colombie-Britannique',
-    collegeUrl: 'https://www.cpsbc.ca/physician_search',
+    collegeUrl: 'https://www.cpsbc.ca/directory',
     healthLine: { label: 'HealthLink BC 811' },
   },
   {
@@ -48,7 +48,7 @@ export const PROVINCIAL_REGISTRIES: ProvincialRegistry[] = [
     nameFr: 'Manitoba',
     collegeNameEn: 'College of Physicians and Surgeons of Manitoba',
     collegeNameFr: 'Collège des médecins et chirurgiens du Manitoba',
-    collegeUrl: 'https://www.cpsm.mb.ca/find-a-physician',
+    collegeUrl: 'https://member.cpsm.mb.ca/member/profilesearch',
     healthLine: { label: 'Health Links – Info Santé' },
   },
   {
@@ -57,7 +57,7 @@ export const PROVINCIAL_REGISTRIES: ProvincialRegistry[] = [
     nameFr: 'Nouveau-Brunswick',
     collegeNameEn: 'College of Physicians and Surgeons of New Brunswick',
     collegeNameFr: 'Collège des médecins et chirurgiens du Nouveau-Brunswick',
-    collegeUrl: 'https://www.cpsnb.org/en/public/find-physician',
+    collegeUrl: 'https://cpsnb.org/public/find-physician',
     healthLine: { label: 'Tele-Care 811' },
   },
   {
@@ -66,7 +66,7 @@ export const PROVINCIAL_REGISTRIES: ProvincialRegistry[] = [
     nameFr: 'Terre-Neuve-et-Labrador',
     collegeNameEn: 'College of Physicians and Surgeons of Newfoundland and Labrador',
     collegeNameFr: 'Collège des médecins et chirurgiens de Terre-Neuve-et-Labrador',
-    collegeUrl: 'https://www.cpsnl.ca/web/PhysicianSearch.asp',
+    collegeUrl: 'https://cpsnl.alinityapp.com/Client/PublicDirectory/',
     healthLine: { label: 'HealthLine 811' },
   },
   {
@@ -75,7 +75,7 @@ export const PROVINCIAL_REGISTRIES: ProvincialRegistry[] = [
     nameFr: 'Nouvelle-Écosse',
     collegeNameEn: 'College of Physicians and Surgeons of Nova Scotia',
     collegeNameFr: 'Collège des médecins et chirurgiens de la Nouvelle-Écosse',
-    collegeUrl: 'https://cpsns.ns.ca/find-a-doctor/',
+    collegeUrl: 'https://cpsns.ns.ca/registrant-search/',
     healthLine: { label: '811' },
   },
   {
@@ -100,7 +100,7 @@ export const PROVINCIAL_REGISTRIES: ProvincialRegistry[] = [
     nameFr: 'Ontario',
     collegeNameEn: 'College of Physicians and Surgeons of Ontario',
     collegeNameFr: "Ordre des médecins et chirurgiens de l'Ontario",
-    collegeUrl: 'https://doctors.cpso.on.ca/',
+    collegeUrl: 'https://register.cpso.on.ca/',
     healthLine: { label: 'Health811' },
   },
   {
@@ -118,7 +118,7 @@ export const PROVINCIAL_REGISTRIES: ProvincialRegistry[] = [
     nameFr: 'Québec',
     collegeNameEn: 'Collège des médecins du Québec',
     collegeNameFr: 'Collège des médecins du Québec',
-    collegeUrl: 'https://www.cmq.org/page/fr/trouver-un-medecin.aspx',
+    collegeUrl: 'https://www.cmq.org/fr/proteger-le-public/acceder-repertoire-medecins',
     healthLine: { label: 'Info-Santé 811' },
   },
   {

@@ -81,11 +81,11 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "footer.security": "Safety",
     "footer.rights": "All rights reserved.",
 
-    "nav.findcare": "Check symptoms",
+    "nav.findcare": "Find a doctor",
 
-    "findcare.title": "Check your symptoms, find a doctor",
+    "findcare.title": "Find a doctor near you",
     "findcare.subtitle":
-      "Free, no account needed. General information only — not a diagnosis.",
+      "A public directory of clinicians who opted in, plus a link to your provincial registry. No account needed. This does not check symptoms or make a diagnosis.",
     "findcare.emergency.banner":
       "If this is a medical emergency, call 911 (or your local emergency number) now.",
     "findcare.emergency.result.title": "Seek emergency care now",
@@ -109,7 +109,7 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "findcare.urgency.urgent": "See a doctor soon",
     "findcare.urgency.routine": "See a doctor when convenient",
     "findcare.urgency.self_care": "Usually manageable at home",
-    "findcare.doctors.heading": "2. Find a doctor near you",
+    "findcare.doctors.heading": "Search the directory",
     "findcare.doctors.city": "City",
     "findcare.doctors.region": "Province / territory",
     "findcare.doctors.specialty": "Specialty",
@@ -201,11 +201,11 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "footer.security": "Sécurité",
     "footer.rights": "Tous droits réservés.",
 
-    "nav.findcare": "Vérifier mes symptômes",
+    "nav.findcare": "Trouver un médecin",
 
-    "findcare.title": "Vérifiez vos symptômes, trouvez un médecin",
+    "findcare.title": "Trouvez un médecin près de chez vous",
     "findcare.subtitle":
-      "Gratuit, aucun compte requis. Renseignements généraux seulement — pas un diagnostic.",
+      "Un annuaire public des cliniciennes et cliniciens qui ont choisi d’y figurer, plus un lien vers le registre de votre province. Aucun compte requis. Ceci ne vérifie pas les symptômes et ne pose pas de diagnostic.",
     "findcare.emergency.banner":
       "S'il s'agit d'une urgence médicale, appelez le 911 (ou votre numéro d'urgence local) maintenant.",
     "findcare.emergency.result.title": "Consultez les urgences maintenant",
@@ -229,7 +229,7 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "findcare.urgency.urgent": "Consultez bientôt",
     "findcare.urgency.routine": "Consultez quand cela vous convient",
     "findcare.urgency.self_care": "Généralement gérable à la maison",
-    "findcare.doctors.heading": "2. Trouvez un médecin près de chez vous",
+    "findcare.doctors.heading": "Chercher dans l’annuaire",
     "findcare.doctors.city": "Ville",
     "findcare.doctors.region": "Province / territoire",
     "findcare.doctors.specialty": "Spécialité",

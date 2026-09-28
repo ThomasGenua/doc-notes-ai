@@ -1,6 +1,7 @@
 import { Router, type Express } from 'express';
 import { limiter } from '../middleware.js';
 import { withoutActor } from '../db.js';
+import { escapeIlike } from './ilike.js';
 
 /**
  * The unauthenticated half of "find a doctor near you": a stranger with no
@@ -47,13 +48,13 @@ export function directorySearchRoutes(app: Express): void {
                 accepting_new_patients, contact_url, bio
            FROM public.physician_directory_listings
           WHERE listed_publicly = true
-            AND ($1::text IS NULL OR city ILIKE '%' || $1 || '%')
-            AND ($2::text IS NULL OR region ILIKE '%' || $2 || '%')
-            AND ($3::text IS NULL OR specialty ILIKE '%' || $3 || '%')
+            AND ($1::text IS NULL OR city ILIKE '%' || $1 || '%' ESCAPE '\\')
+            AND ($2::text IS NULL OR region ILIKE '%' || $2 || '%' ESCAPE '\\')
+            AND ($3::text IS NULL OR specialty ILIKE '%' || $3 || '%' ESCAPE '\\')
             AND (NOT $4 OR accepting_new_patients)
           ORDER BY display_name
           LIMIT 50`,
-        [city, region, specialty, acceptingOnly],
+        [city && escapeIlike(city), region && escapeIlike(region), specialty && escapeIlike(specialty), acceptingOnly],
       ),
     );
 

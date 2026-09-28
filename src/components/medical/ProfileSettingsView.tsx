@@ -352,7 +352,7 @@ export function ProfileSettingsView() {
               {ui("Public Doctor Directory")}
             </CardTitle>
             <CardDescription>
-              {ui("Let people using the free symptom-checker and doctor-search tool find you. Nothing here is visible to anyone until you turn this on.")}
+              {ui("Let people using the public doctor directory find you. Nothing here is visible to anyone until you turn this on.")}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">

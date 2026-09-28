@@ -1,17 +1,22 @@
 // @vitest-environment jsdom
+import { useState } from 'react';
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
 import { LanguageProvider } from '@/hooks/useLanguage';
 import FindCare from './FindCare';
+import { SymptomChecker } from '@/components/findcare/SymptomChecker';
+import { DoctorSearch } from '@/components/findcare/DoctorSearch';
 
 /**
- * The safety-critical rendering paths of the one public, unauthenticated
- * page in the app: the emergency banner is always there, an emergency
- * result renders as an emergency alert rather than a normal breakdown, and
- * the symptom-to-doctor-search handoff fills a field without ever making a
- * network call the visitor did not ask for.
+ * The public page is a directory. It must not offer the symptom checker.
+ *
+ * The checker component is still tested here because the route and the
+ * component remain in the tree, switched off. If a later assessment turns
+ * it back on, an emergency result still has to render as an alert rather
+ * than a condition list, and the specialty handoff still must not search
+ * on its own.
  */
 
 beforeAll(() => {
@@ -51,13 +56,38 @@ function renderFindCare() {
   );
 }
 
+function renderChecker() {
+  return render(
+    <HelmetProvider>
+      <LanguageProvider>
+        <MemoryRouter>
+          <SymptomChecker onSpecialtyFound={() => {}} />
+        </MemoryRouter>
+      </LanguageProvider>
+    </HelmetProvider>,
+  );
+}
+
+function HandoffHarness() {
+  const [specialty, setSpecialty] = useState('');
+  return (
+    <>
+      <SymptomChecker onSpecialtyFound={setSpecialty} />
+      <DoctorSearch prefilledSpecialty={specialty} />
+    </>
+  );
+}
+
 const jsonResponse = (body: unknown) =>
   new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
 
-describe('the emergency banner', () => {
-  it('is present before anyone interacts with the page', () => {
+describe('the public directory page', () => {
+  it('is present before anyone interacts with the page, and does not check symptoms', () => {
     renderFindCare();
     expect(screen.getByTestId('emergency-banner').textContent).toMatch(/911/);
+    expect(screen.queryByTestId('symptom-checker')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Check my symptoms/i })).toBeNull();
+    expect(screen.getByRole('heading', { name: /Find a doctor near you/i })).toBeTruthy();
   });
 });
 
@@ -85,7 +115,7 @@ describe('checking symptoms', () => {
       ),
     );
 
-    renderFindCare();
+    renderChecker();
     fireEvent.change(screen.getByPlaceholderText(/Describe your symptoms/i), {
       target: { value: 'sore throat and runny nose' },
     });
@@ -112,7 +142,7 @@ describe('checking symptoms', () => {
       ),
     );
 
-    renderFindCare();
+    renderChecker();
     fireEvent.change(screen.getByPlaceholderText(/Describe your symptoms/i), {
       target: { value: 'crushing chest pain and cannot breathe' },
     });
@@ -132,7 +162,7 @@ describe('checking symptoms', () => {
       vi.fn(async () => new Response(JSON.stringify({ error: 'Too many requests.' }), { status: 429 })),
     );
 
-    renderFindCare();
+    renderChecker();
     fireEvent.change(screen.getByPlaceholderText(/Describe your symptoms/i), {
       target: { value: 'a headache' },
     });
@@ -167,7 +197,15 @@ describe('finding a doctor', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    renderFindCare();
+    render(
+      <HelmetProvider>
+        <LanguageProvider>
+          <MemoryRouter>
+            <HandoffHarness />
+          </MemoryRouter>
+        </LanguageProvider>
+      </HelmetProvider>,
+    );
     fireEvent.change(screen.getByPlaceholderText(/Describe your symptoms/i), {
       target: { value: 'an itchy rash' },
     });

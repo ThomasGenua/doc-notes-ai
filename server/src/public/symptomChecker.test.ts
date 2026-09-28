@@ -7,9 +7,11 @@ import { createServer, type Server } from 'node:http';
  *
  * The claim that matters most here is what does NOT reach the gateway: an
  * emergency description must never depend on a model call to be recognised,
- * and a deployment that has not turned on AI_CLINICAL_FUNCTIONS_ENABLED or
- * acknowledged the data boundary must refuse the request before any bytes
- * leave. Every refusal below is checked two ways — the status, and that the
+ * and a deployment that has not turned on PUBLIC_SYMPTOM_CHECKER_ENABLED,
+ * AI_CLINICAL_FUNCTIONS_ENABLED, or acknowledged the data boundary must
+ * refuse the request before any bytes leave. The public flag is separate:
+ * turning clinical functions on for a signed-in clinician must not publish
+ * this route. Every refusal below is checked two ways — the status, and that the
  * stub gateway recorded nothing — the same discipline clinical-boundary.test.ts
  * uses, because a 403 whose request still went out is the worst version of
  * this.
@@ -77,6 +79,7 @@ describe('public symptom checker', () => {
     const { buildApp } = await import('../app.js');
     ({ config } = await import('../config.js'));
     config.AI_CLINICAL_FUNCTIONS_ENABLED = true;
+    config.PUBLIC_SYMPTOM_CHECKER_ENABLED = true;
     // High enough that the other cases in this file, which share one server
     // and one IP, never trip the limiter meant for the isolated case below.
     config.SYMPTOM_CHECKER_REQUESTS_PER_MINUTE = 10_000;
@@ -145,6 +148,18 @@ describe('public symptom checker', () => {
 
     const sent = JSON.parse(received[0]!) as { messages: Array<{ content: string }> };
     assert.match(sent.messages[1]!.content, /a mild sore throat for two days/);
+  });
+
+  it('refuses when the public checker is off, even if clinical functions are on', async () => {
+    const prior = config.PUBLIC_SYMPTOM_CHECKER_ENABLED;
+    config.PUBLIC_SYMPTOM_CHECKER_ENABLED = false;
+    try {
+      const res = await check({ symptoms: 'a mild sore throat', language: 'en' });
+      assert.equal(res.status, 403);
+      assert.deepEqual(received, []);
+    } finally {
+      config.PUBLIC_SYMPTOM_CHECKER_ENABLED = prior;
+    }
   });
 
   it('refuses when clinical functions are disabled, and nothing reaches the gateway', async () => {
