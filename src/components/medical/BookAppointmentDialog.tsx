@@ -210,8 +210,8 @@ export function BookAppointmentDialog({
         onOpenChange(next);
       }}
     >
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-lg flex-col gap-0 overflow-hidden p-0 sm:max-h-[calc(100dvh-2rem)]">
+        <DialogHeader className="shrink-0 border-b px-5 py-4 pr-12 sm:px-6">
           <DialogTitle className="flex items-center gap-2">
             <CalendarIcon className="w-5 h-5 text-primary" />
             {appointment ? "Manage Appointment" : "New Appointment"}
@@ -222,7 +222,7 @@ export function BookAppointmentDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
           {browserTimeZone() !== CLINIC_TIME_ZONE && (
             <Alert>
               <AlertTitle>Clinic time</AlertTitle>
@@ -244,7 +244,7 @@ export function BookAppointmentDialog({
               GPTDoc does not collect patient names for appointments. Leave blank to use the visit type.
             </p>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="book-time">Time</Label>
               <Select value={time} onValueChange={(value) => {
@@ -349,16 +349,17 @@ export function BookAppointmentDialog({
           )}
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0 gap-2 border-t bg-background px-5 py-4 sm:flex-wrap sm:px-6 sm:space-x-0">
           {appointment && (
-            <Button variant="destructive" onClick={() => void cancelAppointment()} disabled={saving}>
+            <Button className="w-full sm:w-auto sm:mr-auto" variant="destructive" onClick={() => void cancelAppointment()} disabled={saving}>
               Cancel Appointment
             </Button>
           )}
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button className="w-full sm:w-auto" variant="outline" onClick={() => onOpenChange(false)}>
             Close
           </Button>
           <Button
+            className="w-full sm:w-auto"
             onClick={() => void handleBook()}
             disabled={saving || (hasConflict && !overlapAcknowledged)}
           >

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { format } from "date-fns";
-import { AlertTriangle, CheckCircle2, Clock, Key, Loader2, Lock, Shield, Smartphone } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Key, Loader2, Lock, Shield, Smartphone, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { DisableTwoFactorDialog } from "@/components/auth/DisableTwoFactorDialog";
 import { PasswordInput } from "@/components/auth/PasswordInput";
@@ -8,6 +8,18 @@ import { TwoFactorSetup } from "@/components/auth/TwoFactorSetup";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
@@ -19,7 +31,7 @@ import type { ViewType } from "@/types/medical";
 import { AccountSettingsTabs } from "./AccountSettingsTabs";
 
 export function SecuritySettingsView({ onNavigate }: { onNavigate?: (view: ViewType) => void }) {
-  const { user } = useAuth();
+  const { user, signOut } = useAuth();
   const { history: loginHistory, isLoading: isLoadingHistory, logEvent } = useLoginHistory();
   const { isEnabled: twoFactorEnabled, isLoading: is2FALoading, refetchStatus } = useTwoFactorAuth();
   const [showSetup2FA, setShowSetup2FA] = useState(false);
@@ -28,6 +40,8 @@ export function SecuritySettingsView({ onNavigate }: { onNavigate?: (view: ViewT
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deletingAccount, setDeletingAccount] = useState(false);
 
   const handleChangePassword = async () => {
     if (!currentPassword || !newPassword || !confirmPassword) {
@@ -69,6 +83,20 @@ export function SecuritySettingsView({ onNavigate }: { onNavigate?: (view: ViewT
       toast.error(error instanceof Error ? error.message : "Could not update password");
     } finally {
       setChangingPassword(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (deleteConfirmText !== "DELETE" || deletingAccount) return;
+    setDeletingAccount(true);
+    try {
+      const { error } = await api.functions.invoke("delete-account");
+      if (error) throw error;
+      toast.success("Your account has been permanently deleted");
+      await signOut();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not delete account");
+      setDeletingAccount(false);
     }
   };
 
@@ -186,7 +214,7 @@ export function SecuritySettingsView({ onNavigate }: { onNavigate?: (view: ViewT
                 {loginHistory.map((entry) => (
                   <div key={entry.id} className="flex items-center justify-between gap-4 rounded-lg border border-border p-3">
                     <div className="min-w-0">
-                      <p className="text-sm font-medium">{entry.event_type.replaceAll("_", " ")}</p>
+                      <p className="text-sm font-medium">{entry.event_type.replace(/_/g, " ")}</p>
                       <p className="truncate text-xs text-muted-foreground">{entry.user_agent || "Unknown device"}{entry.location ? ` • ${entry.location}` : ""}</p>
                     </div>
                     <span className="shrink-0 text-xs text-muted-foreground">{format(new Date(entry.created_at), "MMM d, h:mm a")}</span>
@@ -195,6 +223,74 @@ export function SecuritySettingsView({ onNavigate }: { onNavigate?: (view: ViewT
               </div>
             </ScrollArea>
           )}
+        </CardContent>
+      </Card>
+
+      <Card className="border-destructive/40">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-destructive">
+            <Trash2 className="h-5 w-5" />
+            Delete account
+          </CardTitle>
+          <CardDescription>
+            Permanently remove your GPTDoc account and associated application data.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            This cannot be undone. Export any records you are legally required to retain before deleting your account.
+          </p>
+          <AlertDialog onOpenChange={(open) => { if (!open && !deletingAccount) setDeleteConfirmText(""); }}>
+            <AlertDialogTrigger asChild>
+              <Button variant="destructive">
+                <Trash2 className="mr-2 h-4 w-4" />
+                Delete my account
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent className="max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] overflow-y-auto sm:max-w-lg">
+              <AlertDialogHeader>
+                <AlertDialogTitle className="flex items-center gap-2 text-destructive">
+                  <AlertTriangle className="h-5 w-5" />
+                  Permanently delete this account?
+                </AlertDialogTitle>
+                <AlertDialogDescription asChild>
+                  <div className="space-y-4 text-left">
+                    <p>
+                      Your account, appointments, notes, clinical records, messages, and account settings will be permanently removed.
+                    </p>
+                    <p>You remain responsible for retaining any records required by your licensing regulator.</p>
+                    <div className="space-y-2">
+                      <Label htmlFor="delete-account-confirm" className="text-foreground">
+                        Type <strong>DELETE</strong> to confirm
+                      </Label>
+                      <Input
+                        id="delete-account-confirm"
+                        value={deleteConfirmText}
+                        onChange={(event) => setDeleteConfirmText(event.target.value)}
+                        placeholder="DELETE"
+                        autoComplete="off"
+                        disabled={deletingAccount}
+                      />
+                    </div>
+                  </div>
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel disabled={deletingAccount}>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  disabled={deleteConfirmText !== "DELETE" || deletingAccount}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    void handleDeleteAccount();
+                  }}
+                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                >
+                  {deletingAccount ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
+                  {deletingAccount ? "Deleting account…" : "Delete account permanently"}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </CardContent>
       </Card>
     </div>
