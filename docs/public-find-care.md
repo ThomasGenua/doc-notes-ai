@@ -1,28 +1,37 @@
-# The public symptom checker and doctor directory
+# The public doctor directory
 
-The one page in this application that needs no account: `/find-care`. A
-free, AI-powered symptom checker and a "find a doctor near you" search, open
-to anyone who lands on it.
+The one page in this application that needs no account: `/find-care`. It is
+a directory of clinicians who opted in, plus links to provincial registries.
+It does not check symptoms, and the landing page does not offer to.
+
+The symptom-checker route and component are still in the repository. They
+stay off. `POST /public/symptom-checker` answers 403 unless
+`PUBLIC_SYMPTOM_CHECKER_ENABLED=true`. That flag is separate from
+`AI_CLINICAL_FUNCTIONS_ENABLED`: turning clinical functions on for a
+signed-in clinician does not publish possible conditions to anonymous
+visitors. Leave the public flag off until counsel has assessed intended use
+(`docs/legal-signoff.md`). The rest of this document describes the withheld
+checker, so that assessment has the design in one place.
+
+# The withheld symptom checker
+
+When that flag is on, `/find-care` is not what serves it — the page stays a
+directory. The route below is the checker. It is not linked from the landing
+page.
 
 ## Why this is a different kind of feature than the rest of the app
 
-Everything else here is behind a sign-in. The clinician app is one
-clinician, one chart. The patient portal is scoped to a patient of a
-specific clinician's practice. Neither has anything that answers "I don't
-have a doctor yet, and I don't know what's wrong" — which is the question
-this page exists for, and answering it structurally requires the one thing
-nothing else in this app offers: a surface a stranger can use with no
-account.
+Everything else that sends content to the AI gateway is behind a sign-in,
+is about a named patient, and has a clinician reading the output before it
+reaches anyone. This route would report possible conditions and an urgency
+level directly to a member of the public, with nobody in the loop. That is
+why it has its own switch, `PUBLIC_SYMPTOM_CHECKER_ENABLED`, default off,
+and why `AI_CLINICAL_FUNCTIONS_ENABLED` is not enough to open it.
+`dataBoundaryRefusal()` still applies once the public switch is on.
 
-That also makes it the highest-stakes AI feature in the app. Every other
-function that sends content to the gateway is authenticated, is about a
-named patient, and has a clinician reading the output before it reaches
-anyone. This one reports possible conditions and an urgency level directly
-to a member of the public, with nobody in the loop. It is gated on
-`AI_CLINICAL_FUNCTIONS_ENABLED` and `dataBoundaryRefusal()` for exactly that
-reason — the same switch that keeps differential-diagnosis-style output off
-by default for licensed clinicians applies here, not a separate and looser
-one.
+The directory page is the public surface that does ship. It answers "I
+don't have a doctor yet" with an opt-in listing and a provincial registry
+link. It does not answer "I don't know what's wrong."
 
 ## The emergency check runs before the model does
 
