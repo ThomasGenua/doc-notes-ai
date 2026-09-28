@@ -18,6 +18,7 @@ node_modules
 # Frontend build output — build on the server; do not commit.
 dist
 dist-ssr
+public/version.json
 
 # Editor directories and files
 .vscode/*

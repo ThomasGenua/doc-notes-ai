@@ -30,6 +30,7 @@ import { oscarRoutes } from './oscar/routes.js';
 import { platformAdminRoutes } from './platform/routes.js';
 import { limiter } from './middleware.js';
 import { pool } from './db.js';
+import { getBuildInfo } from './build-info.js';
 
 export function buildApp(): Express {
   const app = express();
@@ -145,6 +146,13 @@ export function buildApp(): Express {
   // process over a dependency it cannot fix by restarting.
   app.get('/health', (_req, res) => {
     res.json({ status: 'ok' });
+  });
+
+  // Public deployment fingerprint. It contains no host, credentials or user
+  // data; operators use it to prove that the running API matches the frontend
+  // and the checked-out commit after a deployment.
+  app.get('/version', (_req, res) => {
+    res.json(getBuildInfo());
   });
 
   // Readiness: can this instance actually serve a request that needs data?

@@ -56,6 +56,28 @@ curl http://127.0.0.1:8080/health
 curl http://127.0.0.1:8080/ready
 ```
 
+## Verify the deployed release
+
+Every production build records its exact Git commit. From the repository root,
+verify that the checked-out source and both local build outputs match:
+
+```bash
+npm run version:check
+```
+
+Also verify what Nginx and PM2 are actually serving. Replace the example URLs
+with the public frontend and API base URLs used by the deployment:
+
+```bash
+npm run version:check -- \
+  --public-url=https://app.example.com \
+  --api-url=https://api.example.com
+```
+
+The frontend fingerprint is available at `/version.json`; the API fingerprint
+is available at `/version`. The command exits unsuccessfully when any commit
+differs or a bundle was built from uncommitted source.
+
 `/health` confirms the process is responding. `/ready` also checks the
 PostgreSQL connection. Put TLS and a reverse proxy in front of port 8080; do
 not expose an unencrypted clinical API directly to the internet.
