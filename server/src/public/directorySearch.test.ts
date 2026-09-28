@@ -125,17 +125,24 @@ describe('the public doctor directory search', { skip: !HAS_DB }, () => {
     assert.equal(acceptingOnly.doctors[0]!.display_name, 'Dr. Open');
   });
 
-  it('a wildcard is not a request to list every opted-in physician', async () => {
+  it('a one-character filter is not a search', async () => {
     const marker = `Wild-${randomUUID()}`;
     await seedListing({ city: marker, display_name: 'Dr. Wildcard Target' });
 
-    const res = await search('city=%');
+    for (const query of ['city=%', 'city=_', 'city=a']) {
+      const res = await search(query);
+      assert.equal(res.status, 400, query);
+    }
+  });
+
+  it('a percent sign inside a real query stays literal', async () => {
+    const marker = `Percent-${randomUUID()}`;
+    await seedListing({ city: marker, display_name: 'Dr. No Percent' });
+
+    const res = await search(`city=${encodeURIComponent('100%')}`);
     assert.equal(res.status, 200);
     const body = (await res.json()) as { doctors: Array<{ display_name: string }> };
-    assert.equal(
-      body.doctors.some((d) => d.display_name === 'Dr. Wildcard Target'),
-      false,
-    );
+    assert.equal(body.doctors.some((d) => d.display_name === 'Dr. No Percent'), false);
   });
 
   it('does not expose the physician account email, only the listing fields', async () => {

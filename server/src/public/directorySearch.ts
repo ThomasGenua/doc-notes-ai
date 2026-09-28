@@ -1,7 +1,7 @@
 import { Router, type Express } from 'express';
 import { limiter } from '../middleware.js';
 import { withoutActor } from '../db.js';
-import { escapeIlike } from './ilike.js';
+import { directorySearchTerm, escapeIlike } from './ilike.js';
 
 /**
  * The unauthenticated half of "find a doctor near you": a stranger with no
@@ -26,16 +26,15 @@ export function directorySearchRoutes(app: Express): void {
   // against an indexed table, not a paid inference call, so the limit exists
   // to slow scraping rather than to bound cost.
   router.get('/public/doctors', limiter(30, 60_000), async (req, res) => {
-    const city = strParam(req.query.city);
-    const region = strParam(req.query.region);
-    const specialty = strParam(req.query.specialty);
+    const city = directorySearchTerm(req.query.city);
+    const region = directorySearchTerm(req.query.region);
+    const specialty = directorySearchTerm(req.query.specialty);
     const acceptingOnly = req.query.acceptingOnly === 'true';
 
     // A bare "list everyone who opted in" is not a search, and a directory
     // with real coverage would make that a meaningful privacy leak of who is
-    // listed at all. Requiring one filter keeps this a lookup rather than a
-    // dump — a visitor who does not know their doctor's city or specialty is
-    // not this route's problem to solve.
+    // listed at all. Requiring one filter of at least two characters keeps
+    // this a lookup rather than a dump — `a` and `%` match nearly every row.
     if (!city && !region && !specialty) {
       return void res
         .status(400)
@@ -75,8 +74,3 @@ interface ListingRow {
   bio: string;
 }
 
-function strParam(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed.slice(0, 200) : null;
-}
