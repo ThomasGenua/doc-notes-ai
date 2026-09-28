@@ -74,7 +74,14 @@ interface Migration {
   name: string;
   path: string;
   sql: string;
+  /** Canonical LF checksum written for new ledger rows. */
   checksum: string;
+  /** Equivalent historical hashes produced by LF/CRLF checkouts. */
+  acceptedChecksums: ReadonlySet<string>;
+}
+
+function checksum(value: string): string {
+  return createHash('sha256').update(value).digest('hex');
 }
 
 function load(dir: string, prefix: string, filter?: (f: string) => boolean): Migration[] {
@@ -86,11 +93,22 @@ function load(dir: string, prefix: string, filter?: (f: string) => boolean): Mig
     .map((f) => {
       const path = join(dir, f);
       const sql = readFileSync(path, 'utf8');
+      // Git may materialize the same migration with LF on Linux and CRLF on
+      // Windows. SQL semantics do not change, so neither should migration
+      // identity. Keep accepting raw CRLF hashes already stored by older
+      // runner versions, but write the canonical LF hash for new rows.
+      const canonicalSql = sql.replace(/\r\n?/g, '\n');
+      const crlfSql = canonicalSql.replace(/\n/g, '\r\n');
       return {
         name: `${prefix}/${basename(f)}`,
         path,
         sql,
-        checksum: createHash('sha256').update(sql).digest('hex'),
+        checksum: checksum(canonicalSql),
+        acceptedChecksums: new Set([
+          checksum(sql),
+          checksum(canonicalSql),
+          checksum(crlfSql),
+        ]),
       };
     });
 }
@@ -156,7 +174,7 @@ async function main() {
     for (const m of migrations) {
       const basename = m.name.slice(m.name.lastIndexOf('/') + 1);
       const priorByBasename = rows.find((row) =>
-        row.name.endsWith(`/${basename}`) && row.checksum === m.checksum,
+        row.name.endsWith(`/${basename}`) && m.acceptedChecksums.has(row.checksum),
       );
       const previous = applied.get(m.name) ?? priorByBasename?.checksum;
 
@@ -171,7 +189,7 @@ async function main() {
       }
 
       if (previous) {
-        if (previous !== m.checksum) {
+        if (!m.acceptedChecksums.has(previous)) {
           throw new Error(
             `${m.name} has already been applied but its contents have changed.\n` +
               `The database and this repository now disagree about the schema. Write a new ` +
