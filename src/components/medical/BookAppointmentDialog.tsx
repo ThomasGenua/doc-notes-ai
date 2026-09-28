@@ -34,8 +34,19 @@ interface BookAppointmentDialogProps {
   patients?: unknown[];
   selectedDate: Date;
   appointment?: Appointment | null;
+  defaultType?: Appointment["appointmentType"];
+  defaultColor?: string;
   onBooked: () => void;
 }
+
+const APPOINTMENT_COLORS = [
+  { value: "#0f9f95", label: "Teal" },
+  { value: "#2563eb", label: "Blue" },
+  { value: "#7c3aed", label: "Purple" },
+  { value: "#d97706", label: "Amber" },
+  { value: "#dc2626", label: "Red" },
+  { value: "#475569", label: "Slate" },
+] as const;
 
 const VISIT_TYPE_LABELS: Record<Appointment["appointmentType"], string> = {
   "new-patient": "New patient",
@@ -63,6 +74,8 @@ export function BookAppointmentDialog({
   onOpenChange,
   selectedDate,
   appointment,
+  defaultType,
+  defaultColor,
   onBooked,
 }: BookAppointmentDialogProps) {
   const { user } = useAuth();
@@ -71,6 +84,7 @@ export function BookAppointmentDialog({
   const [time, setTime] = useState("10:00");
   const [appointmentType, setAppointmentType] = useState<Appointment["appointmentType"]>("follow-up");
   const [durationMinutes, setDurationMinutes] = useState("30");
+  const [calendarColor, setCalendarColor] = useState("#0f9f95");
   const [overlapAcknowledged, setOverlapAcknowledged] = useState(false);
   const [hasConflict, setHasConflict] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -84,9 +98,10 @@ export function BookAppointmentDialog({
   useEffect(() => {
     if (!open) return;
     setVisitLabel(appointment?.patientName ?? "");
-    setTime(appointment ? formatClinicTime(appointment.scheduledAt, "HH:mm") : "10:00");
-    setAppointmentType(appointment?.appointmentType ?? "follow-up");
+    setTime(appointment ? formatClinicTime(appointment.scheduledAt, "HH:mm") : format(selectedDate, "HH:mm"));
+    setAppointmentType(appointment?.appointmentType ?? defaultType ?? "follow-up");
     setDurationMinutes(String(appointment?.durationMinutes ?? 30));
+    setCalendarColor(appointment?.calendarColor ?? defaultColor ?? "#0f9f95");
     setOverlapAcknowledged(Boolean((appointment as Appointment & { overlapOverride?: boolean } | null)?.overlapOverride));
     setHasConflict(false);
     setEvents([]);
@@ -99,13 +114,14 @@ export function BookAppointmentDialog({
       .then(({ data }) => {
         if (data) setEvents(data);
       });
-  }, [open, appointment]);
+  }, [open, appointment, defaultType, defaultColor, selectedDate]);
 
   const reset = () => {
     setVisitLabel("");
     setTime("10:00");
     setAppointmentType("follow-up");
     setDurationMinutes("30");
+    setCalendarColor("#0f9f95");
     setOverlapAcknowledged(false);
     setHasConflict(false);
     setEvents([]);
@@ -124,6 +140,7 @@ export function BookAppointmentDialog({
       appointment_type: appointmentType,
       scheduled_at: scheduledAt.toISOString(),
       duration_minutes: Number(durationMinutes),
+      calendar_color: calendarColor,
       status: appointment?.status ?? "scheduled",
       overlap_override: overlapAcknowledged,
       last_event_reason: appointment ? "Rescheduled" : "Booked",
@@ -275,6 +292,28 @@ export function BookAppointmentDialog({
                 <SelectItem value="annual-physical">Annual physical</SelectItem>
               </SelectContent>
             </Select>
+          </div>
+          <div className="space-y-2">
+            <Label>Calendar colour</Label>
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Calendar colour">
+              {APPOINTMENT_COLORS.map((colour) => (
+                <button
+                  key={colour.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={calendarColor === colour.value}
+                  aria-label={colour.label}
+                  title={colour.label}
+                  onClick={() => setCalendarColor(colour.value)}
+                  className={`h-8 w-8 rounded-full border-2 transition-transform hover:scale-105 ${
+                    calendarColor === colour.value
+                      ? "border-foreground ring-2 ring-ring ring-offset-2"
+                      : "border-transparent"
+                  }`}
+                  style={{ backgroundColor: colour.value }}
+                />
+              ))}
+            </div>
           </div>
           {appointment && events.length > 0 && (
             <div className="space-y-2">

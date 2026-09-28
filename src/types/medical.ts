@@ -142,6 +142,7 @@ export interface Appointment {
     | 'cancelled'
     | 'no-show';
   notes?: string;
+  calendarColor?: string;
   isRecurring?: boolean;
   recurrencePattern?: 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'annual';
   recurrenceEndDate?: Date;

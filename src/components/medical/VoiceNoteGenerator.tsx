@@ -592,7 +592,7 @@ export function VoiceNoteGenerator({
       });
       return;
     }
-    // Recording requires the consent checkbox. Manual notes may proceed with an
+    // Recording requires the data-residency acknowledgement. Manual notes may proceed with an
     // explicit confirmation that content will be sent to GPTDoc AI for structuring.
     if (!aiConsented) {
       const ok = window.confirm(
@@ -606,7 +606,7 @@ export function VoiceNoteGenerator({
           if (consentError) {
             toast({
               title: "Could not record AI consent",
-              description: consentError.message || "Try again, or confirm the recording consent checkbox.",
+              description: consentError.message || "Try again, or confirm the data-residency acknowledgement.",
               variant: "destructive",
             });
             return;
@@ -805,7 +805,7 @@ export function VoiceNoteGenerator({
     if (!aiConsented) {
       toast({
         title: "Consent required",
-        description: "Confirm patient recording consent before starting the microphone.",
+        description: "Confirm the Canadian data-residency acknowledgement before starting the microphone.",
         variant: "destructive",
       });
       return;

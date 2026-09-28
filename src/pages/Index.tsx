@@ -195,10 +195,29 @@ export default function Index() {
     timeoutMinutes: sessionTimeoutMinutes,
     warningMinutes: 2,
   });
-  const [currentView, setCurrentView] = useState<ViewType>(() => {
+  const [currentView, setCurrentViewState] = useState<ViewType>(() => {
     const requested = new URLSearchParams(window.location.search).get("view");
-    return requested === "subscription" || requested === "settings" ? requested : "dashboard";
+    return requested ? requested as ViewType : "dashboard";
   });
+
+  const setCurrentView = useCallback((view: ViewType) => {
+    setCurrentViewState((current) => {
+      if (current === view) return current;
+      const url = new URL(window.location.href);
+      url.searchParams.set("view", view);
+      window.history.pushState({ ...window.history.state, gptdocView: view }, "", url);
+      return view;
+    });
+  }, []);
+
+  useEffect(() => {
+    const syncViewFromHistory = () => {
+      const requested = new URLSearchParams(window.location.search).get("view");
+      setCurrentViewState(requested ? requested as ViewType : "dashboard");
+    };
+    window.addEventListener("popstate", syncViewFromHistory);
+    return () => window.removeEventListener("popstate", syncViewFromHistory);
+  }, []);
   const [searchOpen, setSearchOpen] = useState(false);
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
   const [showShortcutsDialog, setShowShortcutsDialog] = useState(false);
@@ -923,7 +942,7 @@ export default function Index() {
           {currentView === "code-lookup" && <CodeLookupView />}
           {currentView === "drug-interactions" && <DrugInteractionView />}
           {currentView === "referral-letter" && <ReferralLetterView />}
-          {currentView === "settings" && <ProfileSettingsView onNavigate={setCurrentView} onReplayWorkflowTour={() => setShowOnboarding(true)} />}
+          {currentView === "settings" && <ProfileSettingsView onNavigate={setCurrentView} />}
           {currentView === "subscription" && <SubscriptionView />}
           {currentView === "tasks" && <TasksView onNewTask={handleNewTask} onSelectTask={handleSelectTask} />}
           {currentView === "task-form" && <TaskFormView task={selectedTask} patients={patients} onBack={handleBackFromTask} isNew={isNewTask} />}
@@ -936,7 +955,7 @@ export default function Index() {
           {currentView === "waitlist" && <WaitlistView patients={patients} onScheduleFromWaitlist={handleScheduleFromWaitlist} />}
           {currentView === "portal-messages" && <PortalMessagesView />}
           {currentView === "practice" && <PracticeManagementView />}
-          {currentView === "appointment-calendar" && <AppointmentCalendarView onNewAppointment={handleNewAppointment} onSelectAppointment={handleSelectAppointment} />}
+          {currentView === "appointment-calendar" && <AppointmentCalendarView />}
           {currentView === "medication-favorites" && <MedicationFavoritesView />}
           {currentView === "worklist" && (
             <WorklistView onNavigate={(view, id) => {

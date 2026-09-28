@@ -45,6 +45,8 @@ const FUNCTION_ROUTES: Record<string, string> = {
   'pre-chart-brief': '/clinical/pre-chart-brief',
   'triage-message': '/clinical/triage-messages',
   'verify-citations': '/clinical/verify-citations',
+  'send-referral-letter': '/clinical/referral-letter/email',
+  'health-canada-drug-search': '/clinical/health-canada-drugs/search',
 };
 
 export interface ApiError {

@@ -72,8 +72,8 @@ export function ScribeConsent({ patientId, consented, onConsented, disabled }: S
     const { error } = await recordPatientAiConsent(patientId, 'granted', boundary);
     setSaving(false);
     if (error) {
-      console.error('scribe consent: could not append patient consent', error);
-      toast.error(error.message || 'Could not record AI processing consent');
+      console.error('scribe acknowledgement: could not append processing record', error);
+      toast.error(error.message || 'Could not record the data-residency acknowledgement');
       setVisualChecked(false);
       onConsented(false, kind);
       return;
@@ -103,7 +103,7 @@ export function ScribeConsent({ patientId, consented, onConsented, disabled }: S
       )}
       {boundaryFailed && (
         <p className="mt-2 text-xs text-destructive pl-7">
-          The current processing boundary could not be verified. Consent cannot be recorded.
+          The current processing boundary could not be verified. Recording cannot begin.
         </p>
       )}
     </div>

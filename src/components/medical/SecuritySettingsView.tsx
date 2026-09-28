@@ -1,423 +1,165 @@
+import { useState } from "react";
+import { format } from "date-fns";
+import { AlertTriangle, CheckCircle2, Clock, Key, Loader2, Lock, Shield, Smartphone } from "lucide-react";
+import { toast } from "sonner";
+import { DisableTwoFactorDialog } from "@/components/auth/DisableTwoFactorDialog";
 import { PasswordInput } from "@/components/auth/PasswordInput";
-import { useState, useEffect } from "react";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
+import { TwoFactorSetup } from "@/components/auth/TwoFactorSetup";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
-import { 
-  Shield, 
-  Key, 
-  Smartphone, 
-  Monitor, 
-  Clock,
-  AlertTriangle,
-  CheckCircle2,
-  LogOut,
-  Lock,
-  Eye,
-  EyeOff,
-  Trash2,
-  Loader2,
-  RefreshCw,
-  AudioLines
-} from "lucide-react";
+import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/hooks/useAuth";
-import type { ViewType } from "@/types/medical";
 import { useLoginHistory } from "@/hooks/useLoginHistory";
 import { useTwoFactorAuth } from "@/hooks/useTwoFactorAuth";
-import {
-  useSecurityPreferences,
-  SESSION_TIMEOUT_BOUNDS,
-  AUDIO_RETENTION_BOUNDS,
-} from "@/hooks/useSecurityPreferences";
-import { useNavigate } from "react-router-dom";
 import { api } from "@/lib/api/client";
-import { clearPhiBrowserStorage } from "@/lib/phiStorage";
-import { toast } from "sonner";
-import { format } from "date-fns";
-import { TwoFactorSetup } from "@/components/auth/TwoFactorSetup";
-import { DisableTwoFactorDialog } from "@/components/auth/DisableTwoFactorDialog";
+import type { ViewType } from "@/types/medical";
+import { AccountSettingsTabs } from "./AccountSettingsTabs";
 
 export function SecuritySettingsView({ onNavigate }: { onNavigate?: (view: ViewType) => void }) {
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
   const { history: loginHistory, isLoading: isLoadingHistory, logEvent } = useLoginHistory();
   const { isEnabled: twoFactorEnabled, isLoading: is2FALoading, refetchStatus } = useTwoFactorAuth();
-  const navigate = useNavigate();
   const [showSetup2FA, setShowSetup2FA] = useState(false);
   const [showDisable2FA, setShowDisable2FA] = useState(false);
-  const [sessionTimeoutMinutes, setSessionTimeoutMinutes] = useState(30);
-  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
-  const [showNewPassword, setShowNewPassword] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
-  const [signingOutAll, setSigningOutAll] = useState(false);
-  const [deleteConfirmText, setDeleteConfirmText] = useState('');
-  
-  // Password change form
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-
-  // Both preferences come from the shared hook so this screen and the app
-  // shell cannot disagree about what is currently in force.
-  const preferences = useSecurityPreferences();
-  const [audioRetentionDays, setAudioRetentionDays] = useState<number | null>(null);
-  const [savingRetention, setSavingRetention] = useState(false);
-  const [savingTimeout, setSavingTimeout] = useState(false);
-
-  // Seed the editable copies once the stored values arrive.
-  useEffect(() => {
-    if (preferences.loading) return;
-    setAudioRetentionDays(preferences.encounterAudioRetentionDays);
-    setSessionTimeoutMinutes(preferences.sessionTimeoutMinutes);
-  }, [preferences.loading, preferences.encounterAudioRetentionDays, preferences.sessionTimeoutMinutes]);
-
-  const saveAudioRetention = async () => {
-    // Mirrors the database CHECK, so a typo gets a sentence rather than a
-    // constraint violation.
-    if (audioRetentionDays !== null &&
-        (!Number.isFinite(audioRetentionDays) ||
-          audioRetentionDays < AUDIO_RETENTION_BOUNDS.min ||
-          audioRetentionDays > AUDIO_RETENTION_BOUNDS.max)) {
-      toast.error(
-        `Enter between ${AUDIO_RETENTION_BOUNDS.min} and ${AUDIO_RETENTION_BOUNDS.max} days, or leave blank to keep recordings.`,
-      );
-      return;
-    }
-    setSavingRetention(true);
-    const { error } = await preferences.save({ encounterAudioRetentionDays: audioRetentionDays });
-    setSavingRetention(false);
-
-    if (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not save retention setting');
-      return;
-    }
-    toast.success(
-      audioRetentionDays === null
-        ? 'Recordings will be kept indefinitely.'
-        : `Recordings will be deleted after ${audioRetentionDays} days.`,
-    );
-  };
-
-  const saveSessionTimeout = async () => {
-    if (!Number.isFinite(sessionTimeoutMinutes) ||
-        sessionTimeoutMinutes < SESSION_TIMEOUT_BOUNDS.min ||
-        sessionTimeoutMinutes > SESSION_TIMEOUT_BOUNDS.max) {
-      toast.error(
-        `Enter between ${SESSION_TIMEOUT_BOUNDS.min} and ${SESSION_TIMEOUT_BOUNDS.max} minutes.`,
-      );
-      return;
-    }
-    setSavingTimeout(true);
-    const { error } = await preferences.save({ sessionTimeoutMinutes });
-    setSavingTimeout(false);
-
-    if (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not save session timeout');
-      return;
-    }
-    // The timer re-arms from this value, so the change is in force immediately
-    // rather than at the next sign-in.
-    toast.success(`You will be signed out after ${sessionTimeoutMinutes} minutes of inactivity.`);
-  };
-
-  /**
-   * Revokes every refresh token the account holds, not just this tab's.
-   *
-   * The card below used to offer this as a button that raised a success toast
-   * and did nothing. api exposes no way to *enumerate* a user's sessions —
-   * which is why the device list it showed could never have been real — but it
-   * can revoke them all at once, and that is the control that matters after a
-   * lost laptop. It signs this device out too; the copy says so rather than
-   * surprising the clinician with it.
-   */
-  const signOutEverywhere = async () => {
-    setSigningOutAll(true);
-    try {
-      const { error } = await api.auth.signOut({ scope: 'global' });
-      if (error) {
-        toast.error(error.message);
-        return;
-      }
-      await logEvent('logout');
-      // This path calls api.auth.signOut() directly rather than going
-      // through useAuth's signOut, so it has to clear the browser-local PHI
-      // stores itself. Revoking every session and leaving the previous
-      // clinician's search history on the machine would be a strange place to
-      // stop.
-      clearPhiBrowserStorage();
-      toast.success('Signed out on all devices');
-      navigate('/auth');
-    } finally {
-      setSigningOutAll(false);
-    }
-  };
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
 
   const handleChangePassword = async () => {
     if (!currentPassword || !newPassword || !confirmPassword) {
-      toast.error('Please fill in all password fields');
+      toast.error("Complete all password fields");
       return;
     }
-    
     if (newPassword !== confirmPassword) {
-      toast.error('New passwords do not match');
+      toast.error("New passwords do not match");
       return;
     }
-    
     if (newPassword.length < 8) {
-      toast.error('Password must be at least 8 characters');
+      toast.error("Password must be at least 8 characters");
       return;
     }
-
     if (!user?.email) {
-      toast.error('Could not identify the signed-in account');
+      toast.error("Could not identify the signed-in account");
       return;
     }
 
     setChangingPassword(true);
     try {
-      // Re-authenticate before changing. updateUser does not require the old
-      // password, so without this anyone who reaches an unlocked screen could
-      // lock the clinician out of their own account. The form has always
-      // collected the current password; it was simply never checked.
-      const { error: reauthError } = await api.auth.signInWithPassword({
+      const { error: reauthenticationError } = await api.auth.signInWithPassword({
         email: user.email,
         password: currentPassword,
       });
-      if (reauthError) {
-        toast.error('Current password is incorrect');
-        // A failed re-authentication is a failed login, and belongs in the
-        // same record a clinician reviews when checking for intrusion.
-        await logEvent('login_failed');
+      if (reauthenticationError) {
+        await logEvent("login_failed");
+        toast.error("Current password is incorrect");
         return;
       }
-
       const { error } = await api.auth.updateUser({ password: newPassword });
       if (error) throw error;
-
-      await logEvent('password_change');
-      toast.success('Password updated');
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not update password');
+      await logEvent("password_change");
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      toast.success("Password updated");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update password");
     } finally {
       setChangingPassword(false);
     }
   };
 
   return (
-    <div className="flex-1 p-4 md:p-6 space-y-6 overflow-auto">
+    <div className="flex-1 space-y-6 overflow-auto p-4 md:p-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div><h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-          <Shield className="w-6 h-6 text-primary" />
-          Security Settings
-        </h1>
-        <p className="text-muted-foreground mt-1">
-          Manage your account security and access controls
-        </p></div>
-        <div className="flex rounded-lg border border-border bg-muted/40 p-1" aria-label="Settings sections"><Button size="sm" variant="ghost" onClick={() => onNavigate?.("settings")}>Profile</Button><Button size="sm" variant="secondary">Security</Button></div>
+        <div>
+          <h1 className="flex items-center gap-2 text-2xl font-bold text-foreground">
+            <Shield className="h-6 w-6 text-primary" />
+            Security Settings
+          </h1>
+          <p className="mt-1 text-muted-foreground">Manage password security and two-factor authentication.</p>
+        </div>
+        <AccountSettingsTabs active="security" onNavigate={onNavigate} />
       </div>
 
-      {/* Security Status */}
       <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Shield className="w-5 h-5" />
-            Security Status
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="flex items-center gap-3 p-4 bg-accent/50 rounded-lg">
-              {twoFactorEnabled ? (
-                <CheckCircle2 className="w-8 h-8 text-success" />
-              ) : (
-                <AlertTriangle className="w-8 h-8 text-warning" />
-              )}
-              <div>
-                <p className="font-medium">Two-Factor Auth</p>
-                <Badge variant={twoFactorEnabled ? 'default' : 'secondary'}>
-                  {twoFactorEnabled ? 'Enabled' : 'Disabled'}
-                </Badge>
-              </div>
+        <CardHeader><CardTitle>Security Status</CardTitle></CardHeader>
+        <CardContent className="grid gap-4 sm:grid-cols-2">
+          <div className="flex items-center gap-3 rounded-lg bg-accent/50 p-4">
+            {twoFactorEnabled
+              ? <CheckCircle2 className="h-8 w-8 text-success" />
+              : <AlertTriangle className="h-8 w-8 text-warning" />}
+            <div>
+              <p className="font-medium">Two-factor authentication</p>
+              <Badge variant={twoFactorEnabled ? "default" : "secondary"}>
+                {twoFactorEnabled ? "Enabled" : "Disabled"}
+              </Badge>
             </div>
-            {/* These two tiles used to read "Password: Strong" — a fixed
-                string, never assessed — and a count of the hardcoded session
-                list. Both now report something the app actually knows. */}
-            <div className="flex items-center gap-3 p-4 bg-accent/50 rounded-lg">
-              {audioRetentionDays === null ? (
-                <AlertTriangle className="w-8 h-8 text-warning" />
-              ) : (
-                <CheckCircle2 className="w-8 h-8 text-success" />
-              )}
-              <div>
-                <p className="font-medium">Recording Retention</p>
-                <Badge variant={audioRetentionDays === null ? 'secondary' : 'default'}>
-                  {audioRetentionDays === null ? 'Kept indefinitely' : `${audioRetentionDays} days`}
-                </Badge>
-              </div>
-            </div>
-            <div className="flex items-center gap-3 p-4 bg-accent/50 rounded-lg">
-              <Monitor className="w-8 h-8 text-info" />
-              <div>
-                <p className="font-medium">Recent Sign-ins</p>
-                <Badge variant="secondary">
-                  {isLoadingHistory ? '—' : loginHistory.length}
-                </Badge>
-              </div>
+          </div>
+          <div className="flex items-center gap-3 rounded-lg bg-accent/50 p-4">
+            <Clock className="h-8 w-8 text-info" />
+            <div>
+              <p className="font-medium">Recent authentication events</p>
+              <Badge variant="secondary">{isLoadingHistory ? "—" : loginHistory.length}</Badge>
             </div>
           </div>
         </CardContent>
       </Card>
 
-      <div className="grid grid-cols-2 gap-6">
-        {/* Change Password */}
+      <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Key className="w-5 h-5" />
-              Change Password
-            </CardTitle>
-            <CardDescription>
-              Update your password regularly for better security
-            </CardDescription>
+            <CardTitle className="flex items-center gap-2"><Key className="h-5 w-5" />Change Password</CardTitle>
+            <CardDescription>Your current password is verified before it is changed.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2">
-              <Label>Current Password</Label>
-              <div className="relative">
-                <Input 
-                  type={showCurrentPassword ? 'text' : 'password'}
-                  value={currentPassword}
-                  onChange={e => setCurrentPassword(e.target.value)}
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="absolute right-2 top-1/2 -translate-y-1/2"
-                  onClick={() => setShowCurrentPassword(!showCurrentPassword)}
-                >
-                  {showCurrentPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </Button>
-              </div>
+              <Label>Current password</Label>
+              <PasswordInput value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} autoComplete="current-password" toggleLabel="Show or hide current password" />
             </div>
             <div className="space-y-2">
-              <Label>New Password</Label>
-              <div className="relative">
-                <Input 
-                  type={showNewPassword ? 'text' : 'password'}
-                  value={newPassword}
-                  onChange={e => setNewPassword(e.target.value)}
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="absolute right-2 top-1/2 -translate-y-1/2"
-                  onClick={() => setShowNewPassword(!showNewPassword)}
-                >
-                  {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </Button>
-              </div>
+              <Label>New password</Label>
+              <PasswordInput value={newPassword} onChange={(event) => setNewPassword(event.target.value)} autoComplete="new-password" toggleLabel="Show or hide new password" />
             </div>
             <div className="space-y-2">
-              <Label>Confirm New Password</Label>
-              <PasswordInput
-                value={confirmPassword}
-                onChange={e => setConfirmPassword(e.target.value)}
-                autoComplete="new-password"
-                toggleLabel="Show or hide confirm password"
-              />
+              <Label>Confirm new password</Label>
+              <PasswordInput value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" toggleLabel="Show or hide confirmation password" />
             </div>
-            <Button onClick={handleChangePassword} className="w-full">
-              Update Password
+            <Button className="w-full" onClick={() => void handleChangePassword()} disabled={changingPassword}>
+              {changingPassword && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Update password
             </Button>
           </CardContent>
         </Card>
 
-        {/* Two-Factor Authentication */}
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Smartphone className="w-5 h-5" />
-              Two-Factor Authentication
-            </CardTitle>
-            <CardDescription>
-              Add an extra layer of security to your account
-            </CardDescription>
+            <CardTitle className="flex items-center gap-2"><Smartphone className="h-5 w-5" />Two-Factor Authentication</CardTitle>
+            <CardDescription>Add an extra layer of protection to your account.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {is2FALoading ? (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-              </div>
+              <div className="flex justify-center py-8"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
             ) : (
               <>
-                <div className="flex items-center justify-between p-4 bg-accent/50 rounded-lg">
+                <div className="flex items-center justify-between rounded-lg bg-accent/50 p-4">
                   <div className="flex items-center gap-3">
-                    <Lock className={twoFactorEnabled ? 'text-success' : 'text-muted-foreground'} />
+                    <Lock className={twoFactorEnabled ? "text-success" : "text-muted-foreground"} />
                     <div>
-                      <p className="font-medium">2FA Status</p>
-                      <p className="text-sm text-muted-foreground">
-                        {twoFactorEnabled ? 'Your account is protected' : 'Not enabled'}
-                      </p>
+                      <p className="font-medium">2FA status</p>
+                      <p className="text-sm text-muted-foreground">{twoFactorEnabled ? "Your account is protected" : "Not enabled"}</p>
                     </div>
                   </div>
-                  <Switch 
-                    checked={twoFactorEnabled}
-                    onCheckedChange={checked => {
-                      if (checked) {
-                        setShowSetup2FA(true);
-                      } else {
-                        setShowDisable2FA(true);
-                      }
-                    }}
-                  />
+                  <Switch checked={twoFactorEnabled} onCheckedChange={(checked) => checked ? setShowSetup2FA(true) : setShowDisable2FA(true)} />
                 </div>
-                
                 {!twoFactorEnabled && (
-                  <div className="p-4 border border-warning/50 bg-warning/10 rounded-lg">
-                    <div className="flex items-start gap-3">
-                      <AlertTriangle className="w-5 h-5 text-warning flex-shrink-0 mt-0.5" />
-                      <div>
-                        <p className="font-medium text-warning">
-                          Recommended for HIPAA Compliance
-                        </p>
-                        <p className="text-sm text-muted-foreground mt-1">
-                          Two-factor authentication helps protect patient data and is recommended for HIPAA compliance.
-                        </p>
-                      </div>
-                    </div>
+                  <div className="flex items-start gap-3 rounded-lg border border-warning/50 bg-warning/10 p-4">
+                    <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" />
+                    <p className="text-sm text-muted-foreground">Two-factor authentication is recommended for accounts that access clinical information.</p>
                   </div>
-                )}
-
-                {twoFactorEnabled && (
-                  <Button 
-                    variant="outline" 
-                    onClick={() => toast.info('Regenerate backup codes coming soon')}
-                    className="w-full"
-                  >
-                    <RefreshCw className="w-4 h-4 mr-2" />
-                    Regenerate Backup Codes
-                  </Button>
                 )}
               </>
             )}
@@ -425,342 +167,34 @@ export function SecuritySettingsView({ onNavigate }: { onNavigate?: (view: ViewT
         </Card>
       </div>
 
-      {/* 2FA Setup Dialog */}
-      <TwoFactorSetup 
-        open={showSetup2FA} 
-        onOpenChange={setShowSetup2FA}
-        onComplete={refetchStatus}
-      />
+      <TwoFactorSetup open={showSetup2FA} onOpenChange={setShowSetup2FA} onComplete={refetchStatus} />
+      <DisableTwoFactorDialog open={showDisable2FA} onOpenChange={setShowDisable2FA} onDisabled={refetchStatus} />
 
-      {/* Disable 2FA Dialog */}
-      <DisableTwoFactorDialog
-        open={showDisable2FA}
-        onOpenChange={setShowDisable2FA}
-        onDisabled={refetchStatus}
-      />
-
-      {/* Session Timeout */}
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Clock className="w-5 h-5" />
-            Session Timeout
-          </CardTitle>
-          <CardDescription>
-            Automatically log out after period of inactivity
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="flex items-center gap-4">
-            <Label className="flex-shrink-0">Auto-logout after</Label>
-            <Input 
-              type="number" 
-              value={sessionTimeoutMinutes}
-              onChange={e => setSessionTimeoutMinutes(parseInt(e.target.value) || 30)}
-              className="w-24"
-              min={SESSION_TIMEOUT_BOUNDS.min}
-              max={SESSION_TIMEOUT_BOUNDS.max}
-            />
-            <span className="text-muted-foreground">minutes of inactivity</span>
-            <Button variant="outline" onClick={saveSessionTimeout} disabled={savingTimeout}>
-              {savingTimeout ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Save'}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Encounter audio retention */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <AudioLines className="w-5 h-5" />
-            Encounter Recording Retention
-          </CardTitle>
-          <CardDescription>
-            How long the ambient scribe keeps the audio a note was generated from
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {/* Stated plainly because the default is to keep them. A clinician
-              should not have to infer that recordings accumulate forever. */}
-          <div
-            className={`flex items-start gap-2 rounded-lg border p-3 text-sm ${
-              audioRetentionDays === null
-                ? "border-warning/30 bg-warning/5"
-                : "border-border bg-muted/40"
-            }`}
-          >
-            <AlertTriangle
-              className={`w-4 h-4 mt-0.5 flex-shrink-0 ${
-                audioRetentionDays === null ? "text-warning" : "text-muted-foreground"
-              }`}
-            />
-            <span>
-              {audioRetentionDays === null ? (
-                <>
-                  Recordings are currently kept <strong>indefinitely</strong>. A recording is the
-                  most identifying part of an encounter — set a period unless your retention
-                  obligations require keeping them.
-                </>
-              ) : (
-                <>
-                  Recordings are deleted {audioRetentionDays} days after the encounter. The
-                  transcript and the note are part of the clinical record and are never removed by
-                  this setting.
-                </>
-              )}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-4 flex-wrap">
-            <Label className="flex-shrink-0">Delete recordings after</Label>
-            <Input
-              type="number"
-              value={audioRetentionDays ?? ""}
-              placeholder="Never"
-              onChange={(e) => {
-                const raw = e.target.value.trim();
-                setAudioRetentionDays(raw === "" ? null : parseInt(raw, 10));
-              }}
-              className="w-28"
-              min={AUDIO_RETENTION_BOUNDS.min}
-              max={AUDIO_RETENTION_BOUNDS.max}
-            />
-            <span className="text-muted-foreground">days (blank to keep indefinitely)</span>
-            <Button variant="outline" onClick={saveAudioRetention} disabled={savingRetention}>
-              {savingRetention ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save"}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Sessions
-          The card here used to list two hardcoded devices ("Chrome on Windows,
-          New York, NY") identically for every user, with Revoke and Sign out
-          all other sessions buttons that only raised a success toast. That is
-          the surface a clinician checks when they suspect someone else is in
-          their account: it showed them fiction and then confirmed an action it
-          had not performed. Nothing here tracks sessions server-side, so the
-          honest version says what cannot be done, and does the part that can. */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Monitor className="w-5 h-5" />
-            Sessions
-          </CardTitle>
-          <CardDescription>
-            Where your account is signed in
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm">
-            <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-warning" />
-            <span>
-              Individual sessions are not tracked, so this account cannot list its signed-in
-              devices or revoke just one. It can end them all at once, below. If you believe
-              someone else has access, do that, change your password, and review the login
-              history — that history is the only record of who has signed in.
-            </span>
-          </div>
-          <p className="text-sm text-muted-foreground">
-            Signing out everywhere immediately ends every session on every device, including this
-            one. You will need to sign in again.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => void signOutEverywhere()} disabled={signingOutAll}>
-              {signingOutAll ? (
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-              ) : (
-                <LogOut className="w-4 h-4 mr-2" />
-              )}
-              Sign out on all devices
-            </Button>
-            <Button variant="ghost" onClick={signOut}>
-              Sign out on this device
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Login History */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Clock className="w-5 h-5" />
-            Login History
-          </CardTitle>
-          <CardDescription>
-            Recent authentication events for your account
-          </CardDescription>
+          <CardTitle className="flex items-center gap-2"><Clock className="h-5 w-5" />Login History</CardTitle>
+          <CardDescription>Recent authentication events for your account.</CardDescription>
         </CardHeader>
         <CardContent>
           {isLoadingHistory ? (
-            <div className="flex items-center justify-center py-8">
-              <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-            </div>
+            <div className="flex justify-center py-8"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
           ) : loginHistory.length === 0 ? (
-            <div className="text-center py-8 text-muted-foreground">
-              <Clock className="w-8 h-8 mx-auto mb-2 opacity-50" />
-              <p>No login history available</p>
-            </div>
+            <div className="py-8 text-center text-muted-foreground">No login history available</div>
           ) : (
             <ScrollArea className="h-[250px]">
               <div className="space-y-2">
                 {loginHistory.map((entry) => (
-                  <div 
-                    key={entry.id}
-                    className="flex items-center justify-between p-3 border border-border rounded-lg"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className={`w-2 h-2 rounded-full ${
-                        entry.event_type === 'login_success' ? 'bg-success' :
-                        entry.event_type === 'login_failed' ? 'bg-destructive' :
-                        entry.event_type === 'logout' ? 'bg-muted0' :
-                        'bg-warning'
-                      }`} />
-                      <div>
-                        <p className="font-medium text-sm">
-                          {entry.event_type === 'login_success' && 'Successful Login'}
-                          {entry.event_type === 'login_failed' && 'Failed Login Attempt'}
-                          {entry.event_type === 'logout' && 'Signed Out'}
-                          {entry.event_type === 'password_reset' && 'Password Reset'}
-                          {entry.event_type === 'password_change' && 'Password Changed'}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {entry.user_agent ? entry.user_agent.substring(0, 50) + '...' : 'Unknown device'}
-                          {entry.location && ` • ${entry.location}`}
-                        </p>
-                      </div>
+                  <div key={entry.id} className="flex items-center justify-between gap-4 rounded-lg border border-border p-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium">{entry.event_type.replaceAll("_", " ")}</p>
+                      <p className="truncate text-xs text-muted-foreground">{entry.user_agent || "Unknown device"}{entry.location ? ` • ${entry.location}` : ""}</p>
                     </div>
-                    <span className="text-xs text-muted-foreground">
-                      {format(new Date(entry.created_at), 'MMM d, h:mm a')}
-                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground">{format(new Date(entry.created_at), "MMM d, h:mm a")}</span>
                   </div>
                 ))}
               </div>
             </ScrollArea>
           )}
-        </CardContent>
-      </Card>
-
-      {/* Danger Zone - Account Deletion */}
-      <Card className="border-destructive/50">
-        <CardHeader className="bg-destructive/5">
-          <CardTitle className="flex items-center gap-2 text-destructive">
-            <Trash2 className="w-5 h-5" />
-            Danger Zone
-          </CardTitle>
-          <CardDescription>
-            Irreversible actions that permanently affect your account
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="pt-6">
-          <div className="space-y-4">
-            <div className="p-4 bg-destructive/5 border border-destructive/20 rounded-lg">
-              <h4 className="font-medium text-foreground mb-2">Delete Account</h4>
-              <p className="text-sm text-muted-foreground mb-4">
-                Permanently delete your account and all associated data. This action cannot be undone. 
-                All patient records, notes, appointments, and other data will be permanently removed.
-              </p>
-              
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button variant="destructive">
-                    <Trash2 className="w-4 h-4 mr-2" />
-                    Delete My Account
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle className="flex items-center gap-2 text-destructive">
-                      <AlertTriangle className="w-5 h-5" />
-                      Are you absolutely sure?
-                    </AlertDialogTitle>
-                    <AlertDialogDescription className="space-y-4">
-                      <p>
-                        This action <strong>cannot be undone</strong>. This will permanently delete your 
-                        account and remove all of your data from our servers, including:
-                      </p>
-                      <ul className="list-disc list-inside space-y-1 text-sm">
-                        <li>All patient records and medical history</li>
-                        <li>Clinical notes and documentation</li>
-                        <li>Appointments and scheduling data</li>
-                        <li>Prescriptions and lab orders</li>
-                        <li>Messages and communications</li>
-                        <li>Profile and account settings</li>
-                      </ul>
-                      <div className="pt-2">
-                        <Label htmlFor="delete-confirm" className="text-foreground">
-                          Type <strong>DELETE</strong> to confirm:
-                        </Label>
-                        <Input
-                          id="delete-confirm"
-                          value={deleteConfirmText}
-                          onChange={(e) => setDeleteConfirmText(e.target.value)}
-                          placeholder="DELETE"
-                          className="mt-2"
-                        />
-                      </div>
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel onClick={() => setDeleteConfirmText('')}>
-                      Cancel
-                    </AlertDialogCancel>
-                    <AlertDialogAction
-                      disabled={deleteConfirmText !== 'DELETE' || isDeleting}
-                      onClick={async (e) => {
-                        e.preventDefault();
-                        if (deleteConfirmText !== 'DELETE') return;
-                        
-                        setIsDeleting(true);
-                        try {
-                          const { data: { session } } = await api.auth.getSession();
-                          
-                          if (!session) {
-                            toast.error('Please sign in again to delete your account');
-                            return;
-                          }
-
-                          const response = await api.functions.invoke('delete-account', {
-                            headers: {
-                              Authorization: `Bearer ${session.access_token}`,
-                            },
-                          });
-
-                          if (response.error) {
-                            throw new Error(response.error.message || 'Failed to delete account');
-                          }
-
-                          toast.success('Account deleted successfully');
-                          await signOut();
-                          navigate('/');
-                        } catch (error) {
-                          console.error('Account deletion error:', error);
-                          toast.error(error instanceof Error ? error.message : 'Failed to delete account');
-                        } finally {
-                          setIsDeleting(false);
-                        }
-                      }}
-                      className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                    >
-                      {isDeleting ? (
-                        <>
-                          <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                          Deleting...
-                        </>
-                      ) : (
-                        <>
-                          <Trash2 className="w-4 h-4 mr-2" />
-                          Delete Account Permanently
-                        </>
-                      )}
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            </div>
-          </div>
         </CardContent>
       </Card>
     </div>

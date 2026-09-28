@@ -20,6 +20,11 @@ const FROM = process.env.MAIL_FROM ?? 'GPTDoc <no-reply@gptdoc.example>';
 const RESEND_KEY = process.env.RESEND_API_KEY;
 const CAPTURE_DIR = process.env.MAIL_CAPTURE_DIR;
 
+/** True only when this process can hand a message to a real delivery provider. */
+export function mailDeliveryConfigured(): boolean {
+  return Boolean(RESEND_KEY);
+}
+
 export async function send(mail: Mail): Promise<void> {
   if (CAPTURE_DIR) {
     await mkdir(CAPTURE_DIR, { recursive: true });

@@ -1,5 +1,6 @@
--- Ensure the launch catalogue annual price is USD $550.
--- Existing historical migrations remain immutable; this migration corrects databases that already applied them.
+-- Correct the launch catalogue after the annual price was previously entered
+-- as $550. Existing historical migrations remain immutable; this migration is
+-- the authoritative correction for databases that already applied them.
 
 UPDATE public.gptdoc_plans
    SET name = 'Professional Monthly',
@@ -12,7 +13,7 @@ UPDATE public.gptdoc_plans
 
 UPDATE public.gptdoc_plans
    SET name = 'Professional Annual',
-       amount_cents = 55000,
+       amount_cents = 45000,
        currency = 'usd',
        billing_interval = 'year',
        is_active = true,
@@ -20,4 +21,4 @@ UPDATE public.gptdoc_plans
  WHERE key = 'pro_yearly';
 
 COMMENT ON TABLE public.gptdoc_plans IS
-  'Authoritative GPTDoc product catalogue. Professional Monthly is USD $50 and Professional Annual is USD $550. No free plan or trial is offered.';
+  'Authoritative GPTDoc product catalogue. Professional Monthly is USD $50 and Professional Annual is USD $450. No free plan or trial is offered.';
