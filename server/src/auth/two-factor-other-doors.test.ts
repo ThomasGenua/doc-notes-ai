@@ -109,7 +109,9 @@ describe('two-factor at the OAuth and magic-link doors', { skip: !HAS_DB }, () =
     await fetch(`${baseUrl}/auth/2fa`, {
       method: 'POST',
       headers: auth,
-      body: JSON.stringify({ action: 'verify-setup', code: currentCode(secret) }),
+      // The step before this one: the code that enrols is spent, so the sign-in
+      // that follows uses the current step.
+      body: JSON.stringify({ action: 'verify-setup', code: currentCode(secret, -1) }),
     });
     return secret;
   }

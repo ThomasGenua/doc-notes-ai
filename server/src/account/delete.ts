@@ -5,7 +5,8 @@ import { adminPool, withoutActor } from '../db.js';
 import { config } from '../config.js';
 import { verifyPassword } from '../auth/password.js';
 import { decryptSecret } from '../auth/secretBox.js';
-import { normalizeBackupCode, verify as verifyTotp } from '../auth/totp.js';
+import { normalizeBackupCode } from '../auth/totp.js';
+import { acceptTotp } from '../auth/totp-replay.js';
 import { objectStoreConfigured, purgeObjectsOwnedBy } from '../storage/purgePrefix.js';
 
 /**
@@ -366,9 +367,15 @@ async function reauthRefusal(
     }
     const secret = decryptSecret(account.two_factor_secret!);
     const backupCodes = account.backup_codes ?? [];
-    const matches =
-      verifyTotp(secret, code) || backupCodes.includes(normalizeBackupCode(code));
-    if (!matches) {
+    const totp = await withoutActor((tx) => acceptTotp(tx, userId, secret, code));
+    if (totp === 'reused') {
+      return {
+        status: 401,
+        error: 'That code was just used. Wait for the next code from your authenticator app and enter it.',
+        reason: 'code_already_used',
+      };
+    }
+    if (totp !== 'accepted' && !backupCodes.includes(normalizeBackupCode(code))) {
       return { status: 401, error: 'That code is not correct.', reason: 'bad_code' };
     }
   }

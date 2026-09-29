@@ -18,7 +18,8 @@ import {
   verifyPending2FAToken,
 } from './tokens.js';
 import { decryptSecret } from './secretBox.js';
-import { normalizeBackupCode, verify as verifyTotp } from './totp.js';
+import { normalizeBackupCode } from './totp.js';
+import { acceptTotp } from './totp-replay.js';
 
 export class AuthError extends Error {
   constructor(
@@ -310,7 +311,9 @@ export async function completeTwoFactorLogin(
     }
 
     const secret = decryptSecret(row.two_factor_secret);
-    if (verifyTotp(secret, code)) {
+    // 'reused' is treated as wrong here: before a session exists there is no
+    // reason to tell whoever is typing that the code was once good.
+    if ((await acceptTotp(tx, userId, secret, code)) === 'accepted') {
       return {
         ok: true,
         value: await issueSession(tx, userId, email, row.user_metadata, ctx),

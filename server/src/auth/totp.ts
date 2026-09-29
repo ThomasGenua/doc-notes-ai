@@ -78,27 +78,36 @@ export function hotp(secret: string, counter: bigint): string {
   return String(code % 1_000_000).padStart(6, '0');
 }
 
-export function currentCode(secret: string, timeStepSeconds = 30): string {
-  const counter = BigInt(Math.floor(Date.now() / 1000 / timeStepSeconds));
+export const TOTP_STEP_SECONDS = 30;
+
+/** The code for the current time step, or one `stepOffset` steps away (tests). */
+export function currentCode(secret: string, stepOffset = 0, now = Date.now()): string {
+  const counter = BigInt(Math.floor(now / 1000 / TOTP_STEP_SECONDS) + stepOffset);
   return hotp(secret, counter);
 }
 
 /**
- * Accepts the current step and one step on either side, which is the
- * standard tolerance for clock drift between the server and the user's phone.
+ * The time-step counters, oldest first, whose code is `code`.
+ *
+ * The window is the current step and one on either side, the standard
+ * tolerance for clock drift between the server and the user's phone. This says
+ * only that the code is a real one; whether it may be used is decided by
+ * acceptTotp (auth/totp-replay.ts), which refuses a step at or before the last
+ * one accepted. Nothing should treat a match here as authentication.
  */
-export function verify(secret: string, code: string, windowSteps = 1): boolean {
-  if (!/^\d{6}$/.test(code)) return false;
+export function matchingSteps(secret: string, code: string, windowSteps = 1, now = Date.now()): bigint[] {
+  if (!/^\d{6}$/.test(code)) return [];
 
-  const timeStep = 30;
-  const currentCounter = BigInt(Math.floor(Date.now() / 1000 / timeStep));
+  const currentCounter = BigInt(Math.floor(now / 1000 / TOTP_STEP_SECONDS));
   const codeBuf = Buffer.from(code);
+  const matches: bigint[] = [];
 
   for (let i = -windowSteps; i <= windowSteps; i++) {
-    const expected = Buffer.from(hotp(secret, currentCounter + BigInt(i)));
-    if (expected.length === codeBuf.length && timingSafeEqual(expected, codeBuf)) return true;
+    const counter = currentCounter + BigInt(i);
+    const expected = Buffer.from(hotp(secret, counter));
+    if (expected.length === codeBuf.length && timingSafeEqual(expected, codeBuf)) matches.push(counter);
   }
-  return false;
+  return matches;
 }
 
 export function otpauthUrl(secret: string, accountEmail: string, issuer = 'GPTDoc'): string {
