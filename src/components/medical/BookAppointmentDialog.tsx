@@ -27,6 +27,15 @@ import {
   formatClinicTime,
 } from "@/lib/clinicTime";
 import type { Appointment } from "@/types/medical";
+import {
+  canCancelVisit,
+  canMarkNoShow,
+  classifyScheduleRefusal,
+  patientChangeLocked,
+  refusalNeedsRefresh,
+  scheduleRefusalMessage,
+  type ScheduleWriteFailure,
+} from "@/lib/scheduleDay";
 
 interface BookAppointmentDialogProps {
   open: boolean;
@@ -72,6 +81,9 @@ export function BookAppointmentDialog({
   const [overlapAcknowledged, setOverlapAcknowledged] = useState(false);
   const [hasConflict, setHasConflict] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirming, setConfirming] = useState<"cancel" | "no-show" | null>(null);
+  // Whether a note or recording is filed against the visit; null until read.
+  const [filedAgainst, setFiledAgainst] = useState<boolean | null>(null);
   const [events, setEvents] = useState<Array<{
     id: string;
     event_type: string;
@@ -83,6 +95,9 @@ export function BookAppointmentDialog({
   const patientName = patient
     ? `${patient.firstName} ${patient.lastName}`
     : appointment?.patientName ?? "";
+  // The database refuses a change of patient once the visit has started or
+  // something is filed against it; the picker says so up front.
+  const patientLocked = appointment ? patientChangeLocked(appointment, filedAgainst) : false;
 
   useEffect(() => {
     if (!open) return;
@@ -92,16 +107,32 @@ export function BookAppointmentDialog({
     setDurationMinutes(String(appointment?.durationMinutes ?? 30));
     setOverlapAcknowledged(Boolean((appointment as Appointment & { overlapOverride?: boolean } | null)?.overlapOverride));
     setHasConflict(false);
+    setConfirming(null);
     setEvents([]);
+    setFiledAgainst(null);
     if (!appointment) return;
+    let current = true;
     void supabase
       .from("appointment_events")
       .select("id, event_type, reason, created_at")
       .eq("appointment_id", appointment.id)
       .order("created_at", { ascending: true })
       .then(({ data }) => {
-        if (data) setEvents(data as { id: string; event_type: string; reason: string; created_at: string }[]);
+        if (current && data) setEvents(data as { id: string; event_type: string; reason: string; created_at: string }[]);
       });
+    // A note or recording of any status counts, as it does for the database.
+    void Promise.all([
+      supabase.from("patient_notes").select("id").eq("appointment_id", appointment.id).limit(1),
+      supabase.from("encounter_recordings").select("id").eq("appointment_id", appointment.id).limit(1),
+    ]).then(([notes, recordings]) => {
+      if (!current) return;
+      // An unreadable answer leaves the picker locked rather than guessing.
+      if (notes.error || recordings.error) return;
+      setFiledAgainst((notes.data ?? []).length > 0 || (recordings.data ?? []).length > 0);
+    });
+    return () => {
+      current = false;
+    };
   }, [open, appointment]);
 
   const reset = () => {
@@ -111,6 +142,8 @@ export function BookAppointmentDialog({
     setDurationMinutes("30");
     setOverlapAcknowledged(false);
     setHasConflict(false);
+    setConfirming(null);
+    setFiledAgainst(null);
     setEvents([]);
   };
 
@@ -120,22 +153,31 @@ export function BookAppointmentDialog({
       toast.error(ui("Select a patient"));
       return;
     }
-    const effectivePatientId = patient?.id ?? appointment?.patientId;
+    const effectivePatientId = patientLocked ? appointment?.patientId : patient?.id ?? appointment?.patientId;
 
     const scheduledAt = clinicDateTime(selectedDate, time);
 
     setSaving(true);
-    const appointmentData = {
-      physician_id: user.id,
-      patient_id: effectivePatientId ?? null,
-      patient_name: patientName,
+    const schedule = {
       appointment_type: appointmentType,
       scheduled_at: scheduledAt.toISOString(),
       duration_minutes: Number(durationMinutes),
-      status: appointment?.status ?? "scheduled",
       overlap_override: overlapAcknowledged,
       last_event_reason: appointment ? "Rescheduled" : "Booked",
     };
+    // An edit writes what the dialog changes and nothing else. It used to send
+    // back the status it was opened with, which — if the visit had moved on in
+    // the meantime — asked the database to put it back.
+    const patientChanged = Boolean(appointment && !patientLocked && patient && patient.id !== appointment.patientId);
+    const appointmentData = appointment
+      ? { ...schedule, ...(patientChanged ? { patient_id: patient?.id ?? null, patient_name: patientName } : {}) }
+      : {
+          ...schedule,
+          physician_id: user.id,
+          patient_id: effectivePatientId ?? null,
+          patient_name: patientName,
+          status: "scheduled",
+        };
 
     const query = appointment
       ? supabase.from("appointments").update(appointmentData).eq("id", appointment.id).select().single()
@@ -144,13 +186,19 @@ export function BookAppointmentDialog({
     setSaving(false);
 
     if (error) {
-      if (error.status === 409) {
+      const refusal = classifyScheduleRefusal(error as ScheduleWriteFailure);
+      if (refusal === "overlap") {
         setHasConflict(true);
-        toast.error(ui("This time overlaps another appointment"));
-        return;
       }
-      toast.error(appointment ? ui("Failed to reschedule appointment") : ui("Failed to book appointment"));
-      console.error(error);
+      toast.error(scheduleRefusalMessage(refusal, appointment ? "save" : "book", ui));
+      if (refusalNeedsRefresh(refusal)) {
+        // What this dialog shows is no longer what the visit is.
+        reset();
+        onOpenChange(false);
+        onBooked();
+      } else if (refusal === "other") {
+        console.error(error);
+      }
       return;
     }
 
@@ -171,23 +219,36 @@ export function BookAppointmentDialog({
     onBooked();
   };
 
-  const cancelAppointment = async () => {
+  /** Cancel or record a no-show: one confirmed status change. */
+  const changeVisitStatus = async (status: "cancelled" | "no-show") => {
     if (!appointment) return;
     setSaving(true);
     const { error } = await supabase
       .from("appointments")
       .update({
-        status: "cancelled",
-        check_in_status: "cancelled",
-        last_event_reason: "Cancelled",
+        status,
+        check_in_status: status,
+        last_event_reason: status === "cancelled" ? "Cancelled" : "No show",
       })
       .eq("id", appointment.id);
     setSaving(false);
     if (error) {
-      toast.error(ui("Failed to cancel appointment"));
+      const refusal = classifyScheduleRefusal(error as ScheduleWriteFailure);
+      toast.error(scheduleRefusalMessage(refusal, status === "cancelled" ? "cancel" : "no-show", ui));
+      if (refusal === "other") console.error(error);
+      setConfirming(null);
+      if (refusalNeedsRefresh(refusal)) {
+        reset();
+        onOpenChange(false);
+        onBooked();
+      }
       return;
     }
-    toast.success(ui('Cancelled appointment for {name}', { name: appointment.patientName }));
+    toast.success(
+      status === "cancelled"
+        ? ui('Cancelled appointment for {name}', { name: appointment.patientName })
+        : ui('Recorded a no-show for {name}', { name: appointment.patientName }),
+    );
     reset();
     onOpenChange(false);
     onBooked();
@@ -223,9 +284,11 @@ export function BookAppointmentDialog({
           )}
           <div className="space-y-2">
             <Label htmlFor="book-patient">{ui("Patient")}</Label>
-            <Select value={patientId} onValueChange={setPatientId}>
-              <SelectTrigger id="book-patient">
-                <SelectValue placeholder={ui("Choose a patient...")} />
+            <Select value={patientId} onValueChange={setPatientId} disabled={patientLocked}>
+              <SelectTrigger id="book-patient" aria-describedby={patientLocked ? "book-patient-locked" : undefined}>
+                <SelectValue placeholder={ui("Choose a patient...")}>
+                  {patientLocked ? patientName : undefined}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {patients.map((p) => (
@@ -235,6 +298,11 @@ export function BookAppointmentDialog({
                 ))}
               </SelectContent>
             </Select>
+            {patientLocked && (
+              <p id="book-patient-locked" className="text-xs text-muted-foreground">
+                {ui("The patient cannot be changed once the visit has started or a note or recording is filed against it.")}
+              </p>
+            )}
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2">
@@ -291,7 +359,7 @@ export function BookAppointmentDialog({
               <ul className="text-sm text-muted-foreground space-y-1 max-h-32 overflow-y-auto">
                 {events.map((event) => (
                   <li key={event.id}>
-                    {format(new Date(event.created_at), "MMM d, h:mm a")} · {event.event_type.replace(/_/g, " ")}
+                    {formatClinicTime(new Date(event.created_at), "MMM d, h:mm a")} · {event.event_type.replace(/_/g, " ")}
                     {event.reason ? ` — ${event.reason}` : ""}
                   </li>
                 ))}
@@ -314,18 +382,48 @@ export function BookAppointmentDialog({
           )}
         </div>
 
-        <DialogFooter>
-          {appointment && (
-            <Button variant="destructive" onClick={() => void cancelAppointment()} disabled={saving}>{ui("Cancel Appointment")}</Button>
-          )}
-          <Button variant="outline" onClick={() => onOpenChange(false)}>{ui("Close")}</Button>
-          <Button
-            onClick={() => void handleBook()}
-            disabled={saving || (!patientId && !appointment?.patientId) || (hasConflict && !overlapAcknowledged)}
-          >
-            {appointment ? ui("Save Changes") : ui("Book Appointment")}
-          </Button>
-        </DialogFooter>
+        {confirming && appointment ? (
+          <DialogFooter className="flex-col gap-3 sm:flex-col sm:space-x-0">
+            <div role="alertdialog" aria-labelledby="visit-confirm-title" className="space-y-1">
+              <p id="visit-confirm-title" className="text-sm font-medium">
+                {confirming === "cancel" ? ui("Cancel this appointment?") : ui("Record a no-show?")}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                {confirming === "cancel"
+                  ? ui("The appointment for {name} will be marked cancelled and removed from the schedule.", { name: appointment.patientName })
+                  : ui("The appointment for {name} will be marked as a no-show. This cannot be undone.", { name: appointment.patientName })}
+              </p>
+            </div>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button variant="outline" onClick={() => setConfirming(null)} disabled={saving}>
+                {ui("Keep appointment")}
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => void changeVisitStatus(confirming === "cancel" ? "cancelled" : "no-show")}
+                disabled={saving}
+              >
+                {confirming === "cancel" ? ui("Yes, cancel appointment") : ui("Record no-show")}
+              </Button>
+            </div>
+          </DialogFooter>
+        ) : (
+          <DialogFooter>
+            {appointment && canMarkNoShow(appointment, new Date()) && (
+              <Button variant="outline" onClick={() => setConfirming("no-show")} disabled={saving}>{ui("No Show")}</Button>
+            )}
+            {appointment && canCancelVisit(appointment.status) && (
+              <Button variant="destructive" onClick={() => setConfirming("cancel")} disabled={saving}>{ui("Cancel Appointment")}</Button>
+            )}
+            <Button variant="outline" onClick={() => onOpenChange(false)}>{ui("Close")}</Button>
+            <Button
+              onClick={() => void handleBook()}
+              disabled={saving || (!patientId && !appointment?.patientId) || (hasConflict && !overlapAcknowledged)}
+            >
+              {appointment ? ui("Save Changes") : ui("Book Appointment")}
+            </Button>
+          </DialogFooter>
+        )}
       </DialogContent>
     </Dialog>
   );

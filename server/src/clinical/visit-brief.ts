@@ -96,6 +96,33 @@ export async function findPriorEncounter(
   };
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Whether a visit the clinician chose to compare against is one of THIS
+ * patient's, under THIS clinician.
+ *
+ * `findPriorEncounter` already refuses to read another patient's visit, but it
+ * refuses by finding nothing — and a brief with no prior encounter says
+ * "First visit". A stale picker, or a request made by hand, naming another
+ * patient's visit (or none at all) therefore produced a confident, false
+ * statement about the patient's history. The route asks this first and answers
+ * 400 instead.
+ */
+export async function isPatientsOwnVisit(
+  tx: Executor,
+  patientId: string,
+  physicianId: string,
+  visitId: unknown,
+): Promise<boolean> {
+  if (typeof visitId !== 'string' || !UUID.test(visitId)) return false;
+  const { rows } = await tx.query(
+    `SELECT 1 FROM public.appointments WHERE id = $1 AND patient_id = $2 AND physician_id = $3`,
+    [visitId, patientId, physicianId],
+  );
+  return rows.length > 0;
+}
+
 export async function buildVisitBrief(
   tx: Executor,
   patientId: string,

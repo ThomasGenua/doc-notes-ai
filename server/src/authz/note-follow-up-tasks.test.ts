@@ -18,6 +18,11 @@ import { randomUUID } from 'node:crypto';
 
 const HAS_DB = Boolean(process.env.DATABASE_URL && process.env.DATABASE_ADMIN_URL);
 
+/** A task cannot be created in the past, so the dates here move with the clock. */
+const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+const PROPOSED_DUE = inDays(20);
+const OTHER_DUE = inDays(30);
+
 describe('note follow-up tasks', { skip: !HAS_DB }, () => {
   let db: typeof import('../db.js');
   const physicianId = randomUUID();
@@ -71,7 +76,7 @@ describe('note follow-up tasks', { skip: !HAS_DB }, () => {
       description: 'From the documented plan.',
       task_type: 'referral',
       priority: 'medium',
-      due_date: '2026-09-22',
+      due_date: PROPOSED_DUE,
       source_quote: 'I will refer him to cardiology',
       fingerprint: 'i will refer him to cardiology refer to cardiology',
       ...overrides,
@@ -193,7 +198,7 @@ describe('note follow-up tasks', { skip: !HAS_DB }, () => {
     // Greenwich, which is all of Canada.
     const note = await newNote();
     const result = await create(note.id, note.version, [
-      proposal({ due_date: '2026-09-22', fingerprint: 'date-1' }),
+      proposal({ due_date: PROPOSED_DUE, fingerprint: 'date-1' }),
     ]);
     const { rows } = await db.withActor(actor, (tx) =>
       tx.query<{ due: string }>(
@@ -201,7 +206,7 @@ describe('note follow-up tasks', { skip: !HAS_DB }, () => {
         [result.created[0]!.id],
       ),
     );
-    assert.equal(rows[0]?.due, '2026-09-22');
+    assert.equal(rows[0]?.due, PROPOSED_DUE);
   });
 
   it('accepts a task with no due date rather than inventing one', async () => {
@@ -399,9 +404,9 @@ describe('note follow-up tasks', { skip: !HAS_DB }, () => {
   it('reports a due date as a calendar string, not shifted by a timezone', async () => {
     const note = await newNote();
     await create(note.id, note.version, [
-      proposal({ due_date: '2026-09-30', fingerprint: 'shape-date' }),
+      proposal({ due_date: OTHER_DUE, fingerprint: 'shape-date' }),
     ]);
-    assert.equal((await listFor(note.id))[0]?.due_date, '2026-09-30');
+    assert.equal((await listFor(note.id))[0]?.due_date, OTHER_DUE);
   });
 
   it('returns an empty array for a note that produced nothing', async () => {

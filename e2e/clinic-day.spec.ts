@@ -210,6 +210,9 @@ test.describe('daily schedule', () => {
 
     await page.getByRole('button', { name: secondName }).click();
     await page.getByRole('button', { name: 'Cancel Appointment' }).click();
+    // Cancelling asks first; nothing has changed until it is confirmed.
+    await expect(page.getByText('Cancel this appointment?')).toBeVisible();
+    await page.getByRole('button', { name: 'Yes, cancel appointment' }).click();
     await expect(page.getByText(secondName)).toHaveCount(0);
   });
 

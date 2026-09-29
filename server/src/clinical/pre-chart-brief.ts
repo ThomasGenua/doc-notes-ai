@@ -4,7 +4,7 @@ import { withActor } from '../db.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
 import { consentKindForCurrentGateway } from '../ai/consent.js';
 import { cacheIsForPatient, compareFingerprints, describeStaleness, type SourceFingerprintEntry } from './brief-freshness.js';
-import { buildVisitBrief } from './visit-brief.js';
+import { buildVisitBrief, isPatientsOwnVisit } from './visit-brief.js';
 import type { ChartChange, CoverageNote } from './chart-changes.js';
 
 const GATEWAY = gatewayUrl();
@@ -57,6 +57,16 @@ export function preChartBriefRoutes(app: Express): void {
       );
       if (!apptEarly.rows[0]) return { kind: 'not_found' as const };
       const currentPatientId = apptEarly.rows[0].patient_id;
+
+      // A chosen comparison visit must be one of this patient's own. Anything
+      // else is refused rather than quietly read as "no prior visit", which the
+      // brief would then present as a first visit.
+      if (
+        priorAppointmentId !== undefined && priorAppointmentId !== null
+        && !(await isPatientsOwnVisit(tx, currentPatientId, req.actor.userId, priorAppointmentId))
+      ) {
+        return { kind: 'bad_prior' as const };
+      }
 
       const apptRow = await tx.query<{ scheduled_at: Date; from_encounter_id: string | null }>(
         `SELECT scheduled_at FROM public.appointments WHERE id = $1`,
@@ -199,6 +209,9 @@ export function preChartBriefRoutes(app: Express): void {
     }
     if (prepared.kind === 'not_found') {
       return res.status(404).json({ error: 'Appointment not found' });
+    }
+    if (prepared.kind === 'bad_prior') {
+      return res.status(400).json({ error: 'That visit is not one of this patient\'s visits' });
     }
     if (prepared.kind === 'boundary_refused') {
       return res.status(503).json({ error: prepared.error });

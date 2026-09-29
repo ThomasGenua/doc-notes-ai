@@ -175,6 +175,35 @@ describe('buildVisitBrief', { skip: !HAS_DB }, () => {
     );
   });
 
+  it("recognises only this patient's own visits as a comparison point", async () => {
+    // The route asks this before building anything, and answers 400 when it is
+    // false — because "no prior visit" is read by the brief as "first visit".
+    const own = (id: unknown, patient = ada) =>
+      db.withActor(actor(), (tx) => visit.isPatientsOwnVisit(tx, patient, physician, id));
+    assert.equal(await own(adaOld), true);
+    assert.equal(await own(adaRecent), true);
+    // Choosing a booked-but-missed visit is allowed; it is just never the default.
+    assert.equal(await own(adaSkipped), true);
+    // Ben's, though it is Ada's clinician's and more recent than any of hers.
+    assert.equal(await own(benRecent), false);
+    assert.equal(await own(benRecent, ben), true);
+    // Unknown, malformed, and not a string at all.
+    assert.equal(await own(randomUUID()), false);
+    assert.equal(await own('not-a-uuid'), false);
+    assert.equal(await own(''), false);
+    assert.equal(await own(null), false);
+    assert.equal(await own({ id: adaOld }), false);
+    assert.equal(await own(`${adaOld}' OR '1'='1`), false);
+  });
+
+  it("does not recognise another clinician's visit, even for the same patient id", async () => {
+    const stranger = { userId: randomUUID(), email: 'stranger@test.local' };
+    const seen = await db.withActor(stranger, (tx) => visit.isPatientsOwnVisit(tx, ada, stranger.userId, adaOld));
+    assert.equal(seen, false);
+    const asOwner = await db.withActor(actor(), (tx) => visit.isPatientsOwnVisit(tx, ada, stranger.userId, adaOld));
+    assert.equal(asOwner, false);
+  });
+
   it('never treats a scheduled visit as the prior encounter', async () => {
     // Booked 5 days ago and never completed. Choosing it explicitly is allowed
     // (it is the same patient's), but it is never the default.
