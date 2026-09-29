@@ -1,6 +1,7 @@
 import { before, after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { workspaceFailure } from './failure.js';
 
 describe('saved visits under real RLS', { skip: !process.env.DATABASE_ADMIN_URL }, () => {
   let db: typeof import('../db.js');
@@ -213,7 +214,6 @@ describe('closed visits, deletion and recordings under real RLS', { skip: !proce
 
 describe('workspace failures the caller can act on', () => {
   it('maps constraint failures to 4xx with a reason, and leaves unknown ones as unconfirmed', async () => {
-    const { workspaceFailure } = await import('./workspaces.js');
     assert.equal(workspaceFailure({ code: '23505' })?.status, 409);
     assert.match(workspaceFailure({ code: '23505' })!.message, /another device/);
     assert.equal(workspaceFailure({ code: '23503' })?.status, 409);
