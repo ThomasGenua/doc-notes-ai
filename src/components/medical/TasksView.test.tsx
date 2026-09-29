@@ -131,7 +131,43 @@ describe('when the task list cannot be loaded', () => {
   });
 });
 
+describe('the status filter', () => {
+  const statusOptions = async () => {
+    // jsdom lacks what Radix's select needs to open.
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
+    window.HTMLElement.prototype.hasPointerCapture = vi.fn();
+    window.HTMLElement.prototype.releasePointerCapture = vi.fn();
+    await screen.findByText('Refer to cardiology');
+    fireEvent.click(screen.getAllByRole('combobox')[0]!);
+    return (await screen.findAllByRole('option')).map((option) => option.textContent);
+  };
+
+  it('does not offer "In Progress", which nothing can set any more', async () => {
+    // The status select is gone from the task form, the API refuses a direct
+    // status change, and no lifecycle action starts a task: an option that can
+    // only ever show an empty list.
+    tasksResult = { data: [row()], error: null };
+    mount();
+    expect(await statusOptions()).toEqual(['All Status', 'Pending', 'Completed', 'Cancelled']);
+  });
+
+  it('still lists a row an older version left in progress, and counts it as pending', async () => {
+    tasksResult = { data: [row({ status: 'in-progress', due_date: '2026-09-30' })], error: null };
+    mount();
+    await screen.findByText('Refer to cardiology');
+    expect(screen.getByText(/1 pending/)).toBeTruthy();
+  });
+});
+
 describe('due dates', () => {
+  it('reads a due date sent as a timestamp at UTC midnight as the same day', async () => {
+    // Until the server sends plain dates, a `date` column arrives this way.
+    tasksResult = { data: [row({ due_date: '2026-09-30T00:00:00.000Z' })], error: null };
+    mount();
+    await waitFor(() => expect(screen.getByText(/September 30, 2026/)).toBeTruthy());
+    expect(screen.queryByText(/overdue/i)).toBeNull();
+  });
+
   it('prints the day that was stored, not the day before it', async () => {
     // `new Date('2026-09-30')` is 20:00 on the 29th in Toronto, and
     // format(...,'MMM d') on that prints "Sep 29".

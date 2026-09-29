@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 /**
  * The screen answers "is anything unfinished?", and the dangerous answer is
@@ -9,32 +9,20 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
  * the empty state must not be reachable through either.
  *
  * The rest cover what a row is allowed to do (open something, and nothing
- * else), that filters survive, and that the keyboard works.
+ * else), that filters survive, that the keyboard works, and that a long
+ * history does not stop a finished day from reading as finished.
+ *
+ * The data API is an in-memory stand-in that honours the filters the screen
+ * sends (src/hooks/finishDayFakeDb.ts), so these tests fail if the screen
+ * asks for the wrong rows, not only if it draws the right ones wrongly.
  */
 
-type Result = { data: unknown[]; error: { message: string } | null };
+import { createFakeDb, type Row } from '@/hooks/finishDayFakeDb';
 
-const results: Record<string, Result> = {};
-/** Set to delay a table's answer, so a late response can be tested. */
-let gate: { table: string; release: () => void; promise: Promise<void> } | null = null;
-const queried: string[] = [];
-
-function builder(table: string): Record<string, unknown> {
-  const b: Record<string, unknown> = {
-    then: async (resolve: (v: Result) => unknown) => {
-      queried.push(table);
-      if (gate && gate.table === table) await gate.promise;
-      return resolve(results[table] ?? { data: [], error: null });
-    },
-  };
-  for (const method of ['select', 'eq', 'in', 'gte', 'lt', 'order', 'limit', 'neq', 'range']) {
-    b[method] = () => b;
-  }
-  return b;
-}
+const db = createFakeDb();
 
 vi.mock('@/integrations/supabase/client', () => ({
-  supabase: { from: (table: string) => builder(table) },
+  supabase: { from: (table: string) => db.from(table) },
 }));
 
 /** One object, not a fresh one per render: the loader is memoised on it. */
@@ -47,39 +35,78 @@ const { clinicToday, clinicDayRange } = await import('@/lib/clinicTime');
 const dayStart = clinicDayRange(clinicToday()).start.getTime();
 const TODAY = new Date(dayStart + 9 * 60 * 60 * 1000).toISOString();
 const YESTERDAY = new Date(dayStart - 15 * 60 * 60 * 1000).toISOString();
+const OWNER = 'phys-1';
 
-const APPOINTMENT = {
-  id: 'appt-1',
-  patient_id: 'pat-1',
-  patient_name: 'Jordan Avery',
-  scheduled_at: TODAY,
-  status: 'completed',
-};
+function appointment(id: string, over: Row = {}): Row {
+  return {
+    id,
+    physician_id: OWNER,
+    patient_id: 'pat-1',
+    patient_name: 'Jordan Avery',
+    scheduled_at: TODAY,
+    status: 'completed',
+    documenting_note_id: null,
+    ...over,
+  };
+}
 
-const DRAFT_NOTE = {
-  id: 'note-1',
-  patient_id: 'pat-2',
-  patient_name: 'Sam Okafor',
-  appointment_id: null,
-  status: 'draft',
-  created_at: TODAY,
-  updated_at: TODAY,
-  version: 1,
-};
+function note(id: string, over: Row = {}): Row {
+  return {
+    id,
+    physician_id: OWNER,
+    patient_id: 'pat-2',
+    patient_name: 'Sam Okafor',
+    appointment_id: null,
+    status: 'draft',
+    created_at: TODAY,
+    updated_at: TODAY,
+    version: 1,
+    ...over,
+  };
+}
+
+function handoff(noteId: string, status: string): Row {
+  return { note_id: noteId, physician_id: OWNER, status, created_at: TODAY };
+}
+
+function recording(id: string, over: Row = {}): Row {
+  return {
+    id,
+    physician_id: OWNER,
+    patient_id: 'pat-9',
+    appointment_id: null,
+    segment_keys: ['a', 'b'],
+    duration_seconds: 240,
+    status: 'recording',
+    started_at: new Date(Date.now() - 3600_000).toISOString(),
+    updated_at: new Date(Date.now() - 1800_000).toISOString(),
+    expiry_acknowledged_at: null,
+    ...over,
+  };
+}
+
+/** Puts rows in a table, appending to what is there. */
+function seed(table: string, rows: Row[]) {
+  db.tables[table] = [...(db.tables[table] ?? []), ...rows];
+}
 
 const onOpenNote = vi.fn();
 const onStartEncounter = vi.fn();
 const onOpenPatient = vi.fn();
 
-function renderView(props: Record<string, unknown> = {}) {
-  return render(
+function view(props: Record<string, unknown> = {}) {
+  return (
     <DayCloseoutView
       onOpenNote={onOpenNote}
       onStartEncounter={onStartEncounter}
       onOpenPatient={onOpenPatient}
       {...props}
-    />,
+    />
   );
+}
+
+function renderView(props: Record<string, unknown> = {}) {
+  return render(view(props));
 }
 
 /** Waits for the load to settle, whatever it settled into. */
@@ -88,9 +115,7 @@ async function settle() {
 }
 
 beforeEach(() => {
-  for (const key of Object.keys(results)) delete results[key];
-  queried.length = 0;
-  gate = null;
+  db.reset();
   SESSION.user = { id: 'phys-1' };
   onOpenNote.mockReset();
   onStartEncounter.mockReset();
@@ -107,7 +132,7 @@ describe('when every source can be read', () => {
   });
 
   it('lists a visit with no note and starts the encounter on click', async () => {
-    results.appointments = { data: [APPOINTMENT], error: null };
+    seed('appointments', [appointment('appt-1')]);
     renderView();
     const row = await screen.findByRole('button', { name: /Jordan Avery.*No note yet.*Start the note/s });
     fireEvent.click(row);
@@ -116,7 +141,7 @@ describe('when every source can be read', () => {
   });
 
   it('lists an unsigned note and opens it on click', async () => {
-    results.patient_notes = { data: [DRAFT_NOTE], error: null };
+    seed('patient_notes', [note('note-1')]);
     renderView();
     const row = await screen.findByRole('button', { name: /Sam Okafor.*Note not signed.*Continue note/s });
     fireEvent.click(row);
@@ -124,41 +149,44 @@ describe('when every source can be read', () => {
   });
 
   it('separates today from work carried over', async () => {
-    results.appointments = {
-      data: [APPOINTMENT, { ...APPOINTMENT, id: 'appt-old', scheduled_at: YESTERDAY }],
-      error: null,
-    };
+    seed('appointments', [appointment('appt-1'), appointment('appt-old', { scheduled_at: YESTERDAY })]);
     renderView();
     await screen.findByRole('heading', { name: /^Today/ });
     await screen.findByRole('heading', { name: /Carried over from earlier days/ });
   });
 
-  it('reads a fixed set of sources, however many encounters there are', async () => {
+  it('asks the same questions however many encounters there are', async () => {
     // One query per encounter is the shape this screen must not have: it is
     // opened at the end of a day, by someone tired, on a long list.
-    results.appointments = {
-      data: Array.from({ length: 12 }, (_, i) => ({ ...APPOINTMENT, id: `appt-${i}` })),
-      error: null,
-    };
-    results.patient_notes = { data: [DRAFT_NOTE], error: null };
+    seed('appointments', Array.from({ length: 12 }, (_, i) => appointment(`appt-${i}`, { patient_id: `pat-${i}` })));
+    seed('patient_notes', [note('note-1')]);
     renderView();
     await settle();
-    expect(queried.sort()).toEqual([
-      'appointments',
-      'emr_handoffs',
-      'encounter_recordings',
-      'note_drafts',
-      'patient_notes',
-      'tasks',
-    ]);
+    const twelve = db.queries.length;
+
+    cleanup();
+    db.reset();
+    seed('appointments', [appointment('appt-1')]);
+    seed('patient_notes', [note('note-1')]);
+    renderView();
+    await settle();
+    expect(db.queries.length).toBe(twelve);
   });
 
-  it('does not ask the ledger about nothing', async () => {
+  it('never asks a question about nothing', async () => {
     // An empty `in` is a question with no answer, and its result would be
-    // indistinguishable from "no handoff confirmed".
+    // indistinguishable from "nothing found".
+    seed('appointments', [appointment('appt-1')]);
     renderView();
     await settle();
-    expect(queried).not.toContain('emr_handoffs');
+    const empty = db.queries.filter((q) =>
+      q.filters.some(([op, , value]) => op === 'in' && Array.isArray(value) && value.length === 0),
+    );
+    expect(empty).toEqual([]);
+    // No unsigned note, so no autosaved-edit question; no signed note, so no
+    // per-note ledger question.
+    expect(db.to('note_drafts')).toEqual([]);
+    expect(db.to('emr_handoffs').every((q) => !q.filters.some(([, column]) => column === 'note_id'))).toBe(true);
   });
 });
 
@@ -166,48 +194,55 @@ describe('when the answer cannot be trusted', () => {
   it.each([
     ['appointments', /schedule could not be read/i],
     ['patient_notes', /Notes could not be read/i],
-    ['note_drafts', /Autosaved edits could not be read/i],
     ['encounter_recordings', /Recordings could not be read/i],
+    ['emr_handoffs', /EMR handoff ledger could not be read/i],
   ])('names %s as unread rather than showing a clean day', async (table, message) => {
-    results[table] = { data: [], error: { message: 'boom' } };
+    db.failingReads.add(table);
     renderView();
     await screen.findByText('The day could not be checked');
     await screen.findByText(message);
     expect(screen.queryByText('Documentation caught up')).toBeNull();
   });
 
-  it('reports a failed handoff query, which the other sources cannot reveal', async () => {
-    results.patient_notes = { data: [{ ...DRAFT_NOTE, status: 'approved' }], error: null };
-    results.emr_handoffs = { data: [], error: { message: 'boom' } };
+  it('names the autosaved edits as unread when they cannot be read', async () => {
+    seed('patient_notes', [note('note-1')]);
+    db.failingReads.add('note_drafts');
+    renderView();
+    await screen.findByText('The day could not be checked');
+    await screen.findByText(/Autosaved edits could not be read/i);
+    expect(screen.queryByText('Documentation caught up')).toBeNull();
+  });
+
+  it('reports a failed per-note ledger read, which the other sources cannot reveal', async () => {
+    seed('patient_notes', [note('note-1', { status: 'approved' })]);
+    seed('emr_handoffs', [handoff('note-1', 'approved')]);
+    // The ledger's first-page question answers; asking it about the notes by
+    // id is what fails.
+    db.failingWhere.push({
+      table: 'emr_handoffs',
+      test: (query) => query.filters.some(([, column]) => column === 'note_id' && query.filters.some(([op]) => op === 'in')),
+    });
     renderView();
     await screen.findByText(/EMR handoff ledger could not be read/i);
     expect(screen.queryByText('Documentation caught up')).toBeNull();
   });
 
   it('never certifies a day off the back of a partial read', async () => {
-    results.encounter_recordings = { data: [], error: { message: 'boom' } };
+    db.failingReads.add('encounter_recordings');
     renderView();
     await screen.findByText(/Do not treat this as a clear day/i);
     expect(screen.queryByText('Documentation caught up')).toBeNull();
   });
 
-  it('does not say "Documentation caught up" when a page ran out', async () => {
+  it('does not say "Documentation caught up" when the ledger page ran out', async () => {
     // A full page means there is more behind it. Saying the day is clear on
     // the strength of a truncated list is the same lie as saying it after a
-    // failed query.
-    results.patient_notes = {
-      data: Array.from({ length: 100 }, (_, i) => ({
-        ...DRAFT_NOTE,
-        id: `n-${i}`,
-        status: 'approved',
-        appointment_id: null,
-      })),
-      error: null,
-    };
-    results.emr_handoffs = {
-      data: Array.from({ length: 100 }, (_, i) => ({ note_id: `n-${i}`, status: 'export_confirmed' })),
-      error: null,
-    };
+    // failed query. Here the ledger's page is full of rows whose notes are not
+    // outstanding, so nothing is listed — and nothing is claimed either.
+    seed(
+      'emr_handoffs',
+      Array.from({ length: 100 }, (_, i) => handoff(`gone-${i}`, 'export_attempted')),
+    );
     renderView();
     await settle();
     expect(screen.queryByText('Documentation caught up')).toBeNull();
@@ -215,57 +250,121 @@ describe('when the answer cannot be trusted', () => {
     await screen.findByText(/reached the page limit/i);
   });
 
-  it('offers to read further when a list was cut short', async () => {
-    results.note_drafts = {
-      data: Array.from({ length: 100 }, (_, i) => ({
-        note_id: `n-${i}`,
-        base_version: 1,
-        updated_at: TODAY,
-      })),
-      error: null,
-    };
+  it('offers to read further when a list was cut short, and asks for a larger page', async () => {
+    seed(
+      'patient_notes',
+      Array.from({ length: 100 }, (_, i) => note(`n-${i}`, { patient_id: `p-${i}`, patient_name: `Patient ${i}` })),
+    );
     renderView();
     await settle();
+    expect(screen.queryByText('Documentation caught up')).toBeNull();
     const more = await screen.findByRole('button', { name: 'Load more' });
     fireEvent.click(more);
-    await waitFor(() => expect(queried.filter((t) => t === 'note_drafts').length).toBeGreaterThan(1));
+    await waitFor(() => expect(db.to('patient_notes').some((q) => q.limit === 200)).toBe(true));
+  });
+});
+
+describe('a long history does not stop a finished day from being finished', () => {
+  /** A visit that was documented, signed and confirmed in the EMR, long ago. */
+  function finishedVisit(i: number) {
+    const at = new Date(dayStart - (i + 1) * 24 * 3600_000).toISOString();
+    seed('appointments', [
+      appointment(`old-${i}`, { patient_id: `p-${i}`, scheduled_at: at, documenting_note_id: `old-note-${i}` }),
+    ]);
+    seed('patient_notes', [
+      note(`old-note-${i}`, { patient_id: `p-${i}`, appointment_id: `old-${i}`, status: 'approved', created_at: at, updated_at: at }),
+    ]);
+    seed('emr_handoffs', [handoff(`old-note-${i}`, 'export_confirmed')]);
+  }
+
+  it('reaches "caught up" with hundreds of finished visits behind it', async () => {
+    for (let i = 0; i < 350; i += 1) finishedVisit(i);
+    renderView();
+    await screen.findByText('Documentation caught up');
+    expect(screen.queryByText(/reached the page limit/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    // A documented visit is never called undocumented, however old its note.
+    expect(screen.queryByText('No note yet')).toBeNull();
+  });
+
+  it('shows only the one thing that is unfinished among them', async () => {
+    for (let i = 0; i < 350; i += 1) finishedVisit(i);
+    seed('appointments', [appointment('today-1', { patient_name: 'Today Patient' })]);
+    renderView();
+    await screen.findByRole('button', { name: /Today Patient.*No note yet/s });
+    expect(screen.getAllByRole('button', { name: /Start the note/ })).toHaveLength(1);
+    expect(screen.queryByText(/reached the page limit/i)).toBeNull();
+  });
+
+  it('still lists a signed note whose handoff is unconfirmed, wherever it is in the history', async () => {
+    for (let i = 0; i < 250; i += 1) finishedVisit(i);
+    seed('appointments', [
+      appointment('lost', { patient_id: 'p-lost', patient_name: 'Lost Patient', documenting_note_id: 'lost-note', scheduled_at: YESTERDAY }),
+    ]);
+    seed('patient_notes', [
+      note('lost-note', { patient_id: 'p-lost', patient_name: 'Lost Patient', appointment_id: 'lost', status: 'approved', created_at: YESTERDAY }),
+    ]);
+    seed('emr_handoffs', [handoff('lost-note', 'approved')]);
+    renderView();
+    await screen.findByRole('button', { name: /Lost Patient.*Not confirmed in the EMR.*Record EMR handoff/s });
+    // Its visit, read for context, is documented: not "No note yet" as well.
+    expect(screen.queryByText('No note yet')).toBeNull();
+  });
+
+  it('opens the note for a documented visit that is only outstanding for its recording', async () => {
+    seed('appointments', [appointment('a1', { documenting_note_id: 'n1' })]);
+    seed('patient_notes', [note('n1', { patient_id: 'pat-1', appointment_id: 'a1', status: 'approved' })]);
+    seed('emr_handoffs', [handoff('n1', 'export_confirmed')]);
+    seed('encounter_recordings', [recording('r1', { patient_id: 'pat-1', appointment_id: 'a1' })]);
+    renderView();
+    const row = await screen.findByRole('button', { name: /Recording interrupted\./ });
+    fireEvent.click(row);
+    // Not "start the note": the visit already has one.
+    expect(onOpenNote).toHaveBeenCalledWith('n1');
+    expect(onStartEncounter).not.toHaveBeenCalled();
   });
 });
 
 describe('late answers and a changed account', () => {
   it('drops a response for a request that has been superseded', async () => {
-    let release!: () => void;
-    const promise = new Promise<void>((r) => { release = r; });
-    gate = { table: 'appointments', release, promise };
-    results.appointments = { data: [APPOINTMENT], error: null };
+    // A slow first answer must not overwrite the second — and must never put a
+    // previous account's work on the screen.
+    seed('appointments', [appointment('appt-1')]);
+    const held = db.hold('appointments');
 
-    renderView();
-    // Second request supersedes the first while it is still gated.
-    fireEvent.click(screen.getByRole('button', { name: /^Refresh$/ }));
+    const mounted = renderView();
+    await waitFor(() => expect(db.waiting).toBe(1));
 
-    results.appointments = { data: [], error: null };
-    gate = null;
-    await act(async () => { release(); await promise; });
-    await settle();
+    // A different clinician signs in. Their request is asked without the hold
+    // and answers at once, with a day that has nothing outstanding.
+    SESSION.user = { id: 'phys-2' };
+    db.stopHolding();
+    mounted.rerender(view());
+    await screen.findByText('Documentation caught up');
 
-    // The superseded answer carried a row; the current one does not.
+    // The first arrives late, carrying a row that belongs to the other account.
+    await act(async () => {
+      held.release();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
     expect(screen.queryByText('Jordan Avery')).toBeNull();
+    expect(screen.getByText('Documentation caught up')).toBeTruthy();
   });
 
   it('shows nothing at all when there is no signed-in clinician', async () => {
     SESSION.user = null;
     renderView();
     await screen.findByText('Sign in to check the day.');
-    expect(queried).toEqual([]);
+    expect(db.queries).toEqual([]);
   });
 });
 
 describe('filters', () => {
   beforeEach(() => {
-    results.appointments = {
-      data: [APPOINTMENT, { ...APPOINTMENT, id: 'appt-old', patient_name: 'Rae Lindqvist', scheduled_at: YESTERDAY }],
-      error: null,
-    };
+    seed('appointments', [
+      appointment('appt-1'),
+      appointment('appt-old', { patient_name: 'Rae Lindqvist', scheduled_at: YESTERDAY }),
+    ]);
   });
 
   it('narrows to today and to carried-over work', async () => {
@@ -282,7 +381,7 @@ describe('filters', () => {
   });
 
   it('says why the list is empty under a filter, without claiming a clean day', async () => {
-    results.appointments = { data: [{ ...APPOINTMENT, scheduled_at: YESTERDAY }], error: null };
+    db.tables.appointments = [appointment('appt-old', { scheduled_at: YESTERDAY })];
     renderView();
     fireEvent.click(await screen.findByRole('button', { name: 'Today' }));
     await screen.findByText('Nothing matches these filters');
@@ -304,30 +403,19 @@ describe('filters', () => {
 
 describe('after work is finished', () => {
   it('drops only the row that was completed, and keeps the rest', async () => {
-    results.appointments = {
-      data: [
-        { ...APPOINTMENT, id: 'a1', patient_name: 'Finished Patient' },
-        { ...APPOINTMENT, id: 'a2', patient_name: 'Still Waiting' },
-      ],
-      error: null,
-    };
+    seed('appointments', [
+      appointment('a1', { patient_name: 'Finished Patient' }),
+      appointment('a2', { patient_name: 'Still Waiting', patient_id: 'pat-2' }),
+    ]);
     renderView();
     await screen.findByText('Finished Patient');
     await screen.findByText('Still Waiting');
 
-    // The first visit now has a note; the second still has nothing.
-    results.appointments = {
-      data: [
-        { ...APPOINTMENT, id: 'a1', patient_name: 'Finished Patient' },
-        { ...APPOINTMENT, id: 'a2', patient_name: 'Still Waiting' },
-      ],
-      error: null,
-    };
-    results.patient_notes = {
-      data: [{ ...DRAFT_NOTE, id: 'n1', appointment_id: 'a1', status: 'approved' }],
-      error: null,
-    };
-    results.emr_handoffs = { data: [{ note_id: 'n1', status: 'export_confirmed' }], error: null };
+    // The first visit now has a note that is signed and confirmed; the second
+    // still has nothing.
+    db.tables.appointments![0]!.documenting_note_id = 'n1';
+    seed('patient_notes', [note('n1', { patient_id: 'pat-1', appointment_id: 'a1', status: 'approved' })]);
+    seed('emr_handoffs', [handoff('n1', 'export_confirmed')]);
 
     fireEvent.click(screen.getByRole('button', { name: /^Refresh$/ }));
     await waitFor(() => expect(screen.queryByText('Finished Patient')).toBeNull());
@@ -336,11 +424,11 @@ describe('after work is finished', () => {
   });
 
   it('keeps every outstanding item when a refresh fails', async () => {
-    results.appointments = { data: [APPOINTMENT], error: null };
+    seed('appointments', [appointment('appt-1')]);
     renderView();
     await screen.findByText('Jordan Avery');
 
-    results.appointments = { data: [], error: { message: 'boom' } };
+    db.failingReads.add('appointments');
     fireEvent.click(screen.getByRole('button', { name: /^Refresh$/ }));
 
     // The list is replaced by the failure rather than by a clean day: what was
@@ -352,13 +440,10 @@ describe('after work is finished', () => {
 
 describe('the keyboard', () => {
   it('moves between rows with the arrow keys and opens with Enter', async () => {
-    results.appointments = {
-      data: [
-        { ...APPOINTMENT, id: 'a1', patient_name: 'First Patient', scheduled_at: TODAY },
-        { ...APPOINTMENT, id: 'a2', patient_name: 'Second Patient', scheduled_at: new Date(dayStart + 10 * 3600_000).toISOString() },
-      ],
-      error: null,
-    };
+    seed('appointments', [
+      appointment('a1', { patient_name: 'First Patient', scheduled_at: TODAY }),
+      appointment('a2', { patient_name: 'Second Patient', scheduled_at: new Date(dayStart + 10 * 3600_000).toISOString() }),
+    ]);
     renderView();
     const first = await screen.findByRole('button', { name: /First Patient/ });
     first.focus();
@@ -381,42 +466,15 @@ describe('what a row is allowed to do', () => {
   it('names the patient on a recording that never became a note', async () => {
     // A recording carries a patient id and no name. Without resolving it the
     // row reads "Patient not identified", which nobody can act on.
-    results.encounter_recordings = {
-      data: [{
-        id: 'rec-1',
-        patient_id: 'pat-9',
-        appointment_id: null,
-        segment_keys: ['a', 'b'],
-        duration_seconds: 240,
-        status: 'recording',
-        started_at: new Date(Date.now() - 3600_000).toISOString(),
-        updated_at: new Date(Date.now() - 1800_000).toISOString(),
-      }],
-      error: null,
-    };
-    results.patients = {
-      data: [{ id: 'pat-9', first_name: 'Wren', last_name: 'Halloway' }],
-      error: null,
-    };
+    seed('encounter_recordings', [recording('rec-1')]);
+    seed('patients', [{ id: 'pat-9', first_name: 'Wren', last_name: 'Halloway' }]);
     renderView();
     await screen.findByText('Wren Halloway');
     expect(screen.queryByText('Patient not identified')).toBeNull();
   });
 
   it('opens the patient for a recording that is linked to nothing else', async () => {
-    results.encounter_recordings = {
-      data: [{
-        id: 'rec-1',
-        patient_id: 'pat-9',
-        appointment_id: null,
-        segment_keys: ['a', 'b'],
-        duration_seconds: 240,
-        status: 'recording',
-        started_at: new Date(Date.now() - 3600_000).toISOString(),
-        updated_at: new Date(Date.now() - 1800_000).toISOString(),
-      }],
-      error: null,
-    };
+    seed('encounter_recordings', [recording('rec-1')]);
     renderView();
     const row = await screen.findByRole('button', { name: /Recording interrupted.*Recover recording/s });
     fireEvent.click(row);
@@ -424,23 +482,90 @@ describe('what a row is allowed to do', () => {
     // Opening is all it did: nothing was claimed, signed or discarded.
     expect(onOpenNote).not.toHaveBeenCalled();
     expect(onStartEncounter).not.toHaveBeenCalled();
+    expect(db.updates).toEqual([]);
   });
 
   it('shows when recoverable audio stops being offered', async () => {
-    results.encounter_recordings = {
-      data: [{
-        id: 'rec-1',
-        patient_id: 'pat-9',
-        appointment_id: null,
-        segment_keys: ['a'],
-        duration_seconds: 120,
-        status: 'recording',
-        started_at: new Date(Date.now() - 3600_000).toISOString(),
-        updated_at: new Date(Date.now() - 1800_000).toISOString(),
-      }],
-      error: null,
-    };
+    seed('encounter_recordings', [recording('rec-1', { segment_keys: ['a'], duration_seconds: 120 })]);
     renderView();
     await screen.findByText(/Recoverable until/);
+  });
+});
+
+describe('a recording the retention purge removed', () => {
+  const expired = (id: string, over: Row = {}) => recording(id, { status: 'expired', segment_keys: [], ...over });
+
+  it('is offered an Acknowledge, and clicking it clears the row', async () => {
+    seed('encounter_recordings', [expired('rec-1')]);
+    seed('patients', [{ id: 'pat-9', first_name: 'Wren', last_name: 'Halloway' }]);
+    renderView();
+    await screen.findByRole('button', { name: /Recording no longer available\./ });
+
+    fireEvent.click(screen.getByRole('button', { name: /Acknowledge the expired recording for Wren Halloway/ }));
+
+    await waitFor(() => expect(screen.queryByText('Wren Halloway')).toBeNull());
+    expect(db.updates).toHaveLength(1);
+    expect(db.updates[0]).toMatchObject({ table: 'encounter_recordings', matched: 1 });
+    expect(db.updates[0]!.values).toHaveProperty('expiry_acknowledged_at');
+    // Restricted to an expired recording of this clinician, by id.
+    const filters = db.updates[0]!.filters;
+    expect(filters).toContainEqual(['eq', 'status', 'expired']);
+    expect(filters).toContainEqual(['eq', 'physician_id', OWNER]);
+    expect(filters).toContainEqual(['in', 'id', ['rec-1']]);
+    await screen.findByText('Documentation caught up');
+  });
+
+  it('does not write anything merely because the row was opened', async () => {
+    seed('encounter_recordings', [expired('rec-1')]);
+    renderView();
+    fireEvent.click(await screen.findByRole('button', { name: /Recording no longer available\./ }));
+    expect(onOpenPatient).toHaveBeenCalledWith('pat-9');
+    expect(db.updates).toEqual([]);
+  });
+
+  it('says so, and keeps the row, when the acknowledgement cannot be saved', async () => {
+    seed('encounter_recordings', [expired('rec-1')]);
+    renderView();
+    await screen.findByRole('button', { name: /Recording no longer available\./ });
+    db.failingWrites.add('encounter_recordings');
+    fireEvent.click(screen.getByRole('button', { name: /^Acknowledge/ }));
+    await screen.findByText('The acknowledgement could not be saved. Try again.');
+    expect(screen.getByRole('button', { name: /Recording no longer available\./ })).toBeTruthy();
+    expect(screen.queryByText('Documentation caught up')).toBeNull();
+  });
+
+  it('is not listed again once acknowledged', async () => {
+    seed('encounter_recordings', [expired('rec-1', { expiry_acknowledged_at: TODAY })]);
+    renderView();
+    await screen.findByText('Documentation caught up');
+  });
+
+  it('drops off by itself once its visit has a note', async () => {
+    seed('appointments', [appointment('a1', { documenting_note_id: 'n1' })]);
+    seed('patient_notes', [note('n1', { patient_id: 'pat-1', appointment_id: 'a1', status: 'approved' })]);
+    seed('emr_handoffs', [handoff('n1', 'export_confirmed')]);
+    seed('encounter_recordings', [expired('rec-1', { patient_id: 'pat-1', appointment_id: 'a1' })]);
+    renderView();
+    await screen.findByText('Documentation caught up');
+  });
+
+  it('stays, beside "No note yet", while its visit has no note — and acknowledging clears only the recording', async () => {
+    seed('appointments', [appointment('a1')]);
+    seed('encounter_recordings', [expired('rec-1', { patient_id: 'pat-1', appointment_id: 'a1' })]);
+    renderView();
+    const row = await screen.findByRole('button', { name: /Jordan Avery.*No note yet/s });
+    expect(within(row).getByText(/also:.*Recording no longer available/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Acknowledge/ }));
+    await waitFor(() => expect(screen.queryByText(/Recording no longer available/)).toBeNull());
+    await screen.findByRole('button', { name: /Jordan Avery.*No note yet/s });
+    expect(screen.queryByRole('button', { name: /^Acknowledge/ })).toBeNull();
+  });
+
+  it('is not offered for a live recording or an interrupted one', async () => {
+    seed('encounter_recordings', [recording('rec-1')]);
+    renderView();
+    await screen.findByRole('button', { name: /Recording interrupted\./ });
+    expect(screen.queryByRole('button', { name: /^Acknowledge/ })).toBeNull();
   });
 });

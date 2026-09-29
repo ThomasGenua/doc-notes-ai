@@ -19,6 +19,7 @@ import { ACCOUNT_SECURITY_MESSAGES } from './accountSecurityMessages';
 import { AI_ASSIST_MESSAGES } from './aiAssistMessages';
 import { SCRIBE_PRODUCTIVITY_MESSAGES } from './scribeProductivityMessages';
 import { SCRIBE_SHELL_MESSAGES } from './scribeShellMessages';
+import { DAY_FIXES_MESSAGES } from './dayFixesMessages';
 
 // Static interface copy only. Never translate patient records, transcript turns,
 // model output, or form values here. Order: French, Spanish, Brazilian Portuguese,
@@ -45,6 +46,7 @@ export const UI_MESSAGES = {
   ...AI_ASSIST_MESSAGES,
   ...SCRIBE_PRODUCTIVITY_MESSAGES,
   ...SCRIBE_SHELL_MESSAGES,
+  ...DAY_FIXES_MESSAGES,
   'Interface language': ['Langue de l’interface', 'Idioma de la interfaz', 'Idioma da interface', '界面语言', '表示言語', 'Lingua dell’interfaccia'],
   'Dashboard': ['Tableau de bord', 'Panel', 'Painel', '概览', 'ダッシュボード', 'Panoramica'],
   'Appointments': ['Rendez-vous', 'Citas', 'Agendamentos', '预约', '予約', 'Appuntamenti'],
@@ -180,7 +182,11 @@ export const UI_MESSAGES = {
 const LOCALE_INDEX: Record<Exclude<Language, 'en'>, number> = { fr: 0, es: 1, 'pt-BR': 2, 'zh-Hans': 3, ja: 4, it: 5 };
 export type UiParams = Record<string, string | number>;
 export function uiMessage(language: Language, source: string, params: UiParams = {}): string {
-  const row = Object.prototype.hasOwnProperty.call(UI_MESSAGES, source) ? UI_MESSAGES[source as keyof typeof UI_MESSAGES] : undefined;
+  // Indexed through a plain record: `keyof typeof UI_MESSAGES` is a union of every
+  // catalog key, each with its own tuple type, and past ~2,300 entries TypeScript
+  // refuses to build it (TS2590). The tuple shape is still checked where the
+  // object is declared, by `satisfies` above.
+  const row = Object.prototype.hasOwnProperty.call(UI_MESSAGES, source) ? (UI_MESSAGES as Record<string, Translations>)[source] : undefined;
   const message = language === 'en' || !row ? source : row[LOCALE_INDEX[language]];
   // A single pass: substituted values are never interpreted as more messages or HTML.
   return message.replace(/\{(\w+)\}/g, (match, key: string) => Object.prototype.hasOwnProperty.call(params, key) ? String(params[key]) : match);

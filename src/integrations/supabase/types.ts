@@ -236,6 +236,7 @@ export type Database = {
           check_in_status: string | null
           checked_in_at: string | null
           created_at: string
+          documenting_note_id: string | null
           duration_minutes: number
           id: string
           is_recurring: boolean | null
@@ -257,6 +258,7 @@ export type Database = {
           check_in_status?: string | null
           checked_in_at?: string | null
           created_at?: string
+          documenting_note_id?: string | null
           duration_minutes?: number
           id?: string
           is_recurring?: boolean | null
@@ -278,6 +280,7 @@ export type Database = {
           check_in_status?: string | null
           checked_in_at?: string | null
           created_at?: string
+          documenting_note_id?: string | null
           duration_minutes?: number
           id?: string
           is_recurring?: boolean | null
@@ -295,6 +298,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "appointments_documenting_note_id_fkey"
+            columns: ["documenting_note_id"]
+            isOneToOne: false
+            referencedRelation: "patient_notes"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "appointments_parent_appointment_id_fkey"
             columns: ["parent_appointment_id"]
@@ -1600,6 +1610,7 @@ export type Database = {
         Row: {
           appointment_id: string | null
           duration_seconds: number
+          expiry_acknowledged_at: string | null
           id: string
           patient_id: string | null
           physician_id: string
@@ -1611,6 +1622,7 @@ export type Database = {
         Insert: {
           appointment_id?: string | null
           duration_seconds?: number
+          expiry_acknowledged_at?: string | null
           id?: string
           patient_id?: string | null
           physician_id: string
@@ -1622,6 +1634,7 @@ export type Database = {
         Update: {
           appointment_id?: string | null
           duration_seconds?: number
+          expiry_acknowledged_at?: string | null
           id?: string
           patient_id?: string | null
           physician_id?: string

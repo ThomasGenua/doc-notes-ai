@@ -127,6 +127,39 @@ describe('a visit the patient attended', () => {
   });
 });
 
+describe('a visit whose documenting note was not among the rows', () => {
+  // Finish-my-day reads only unfinished work, so a documented visit arrives
+  // as context — with the database's record of its note, not the note itself.
+  it('is not called undocumented', () => {
+    const rows = build({ appointments: [appointment({ documenting_note_id: 'note-elsewhere' })] });
+    expect(rows).toEqual([]);
+  });
+
+  it('is undocumented when the column is null and no note is present', () => {
+    expect(stages(build({ appointments: [appointment({ documenting_note_id: null })] }))).toEqual(['not-documented']);
+  });
+
+  it('opens the note the database says documents it', () => {
+    const rows = build({
+      appointments: [appointment({ documenting_note_id: 'note-elsewhere' })],
+      recordings: [recording({ updated_at: '2026-09-15T13:20:00Z' })],
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.noteId).toBe('note-elsewhere');
+  });
+
+  it('is not a candidate for an unlinked note to be linked to', () => {
+    // A documented visit has nothing to be linked; flagging the note as a
+    // link to resolve would send the clinician looking for a problem.
+    const rows = build({
+      appointments: [appointment({ documenting_note_id: 'note-elsewhere' })],
+      notes: [note({ id: 'note-2', appointment_id: null, status: 'approved' })],
+      handoffs: [{ note_id: 'note-2', status: 'export_confirmed' }],
+    });
+    expect(rows).toEqual([]);
+  });
+});
+
 describe('two visits by one patient on the same day', () => {
   const morning = appointment({ id: 'appt-am', scheduled_at: at('2026-09-15T13:00:00Z') });
   const afternoon = appointment({ id: 'appt-pm', scheduled_at: at('2026-09-15T19:00:00Z') });
@@ -249,14 +282,28 @@ describe('notes', () => {
 describe('autosaved edits', () => {
   const draft: FinishDayDraft = { note_id: 'note-1', base_version: 1, updated_at: at('2026-09-15T14:00:00Z') };
 
-  it('is outstanding when a draft row exists for a saved note', () => {
+  it('is outstanding when a draft row exists for a note that can still be edited', () => {
+    for (const status of ['draft', 'transcript_pending', 'soap_pending']) {
+      const rows = build({ notes: [note({ appointment_id: null, status })], drafts: [draft] });
+      expect(rows, status).toHaveLength(1);
+      expect(rows[0]!.stage, status).toBe('draft-unreconciled');
+    }
+  });
+
+  it('is ignored when the note it belonged to has since been signed', () => {
+    // Autosaved edits to a note that no longer accepts any are stale, not
+    // unfinished. Old ones remain in the table after signing.
     const rows = build({
       notes: [note({ appointment_id: null, status: 'approved' })],
       drafts: [draft],
       handoffs: [{ note_id: 'note-1', status: 'export_confirmed' }],
     });
-    expect(rows).toHaveLength(1);
-    expect(rows[0]!.stage).toBe('draft-unreconciled');
+    expect(rows).toEqual([]);
+  });
+
+  it('still leaves a signed note with a stale draft outstanding for its handoff, and only that', () => {
+    const rows = build({ notes: [note({ appointment_id: null, status: 'approved' })], drafts: [draft] });
+    expect(rows[0]!.outstanding).toEqual(['not-in-emr']);
   });
 
   it('outranks signing, because unreviewed edits are the thing that gets lost', () => {
@@ -304,6 +351,65 @@ describe('recordings', () => {
 
   it('reports a row the retention purge marked expired', () => {
     expect(recordingStage(recording({ status: 'expired' }), NOW)).toBe('recording-expired');
+  });
+
+  describe('one the retention purge removed', () => {
+    const expired = (over: Partial<FinishDayRecording> = {}) =>
+      recording({ status: 'expired', segment_count: 0, ...over });
+
+    it('has nothing outstanding once the clinician has acknowledged it', () => {
+      const r = expired({ expiry_acknowledged_at: minutesAgo(5) });
+      expect(recordingStage(r, NOW)).toBeNull();
+      expect(build({ recordings: [r] })).toEqual([]);
+    });
+
+    it('names the recordings that can be acknowledged', () => {
+      const rows = build({ recordings: [expired({ id: 'rec-a', appointment_id: null }), expired({ id: 'rec-b', appointment_id: null })] });
+      expect(rows).toHaveLength(2);
+      expect(rows.map((r) => r.expiredRecordingIds).sort()).toEqual([['rec-a'], ['rec-b']]);
+    });
+
+    it('has nothing to acknowledge for a recording that is not expired', () => {
+      const rows = build({ recordings: [recording({ updated_at: hoursAgo(1) })] });
+      expect(rows[0]!.expiredRecordingIds).toEqual([]);
+    });
+
+    it('drops off once its visit has a note', () => {
+      const viaNote = build({
+        appointments: [appointment()],
+        notes: [note({ status: 'approved' })],
+        handoffs: [{ note_id: 'note-1', status: 'export_confirmed' }],
+        recordings: [expired()],
+      });
+      expect(viaNote).toEqual([]);
+      const viaColumn = build({
+        appointments: [appointment({ documenting_note_id: 'note-1' })],
+        recordings: [expired()],
+      });
+      expect(viaColumn).toEqual([]);
+    });
+
+    it('stays, beside the missing note, while its visit has none', () => {
+      const rows = build({ appointments: [appointment()], recordings: [expired()] });
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.outstanding).toEqual(['not-documented', 'recording-expired']);
+      expect(rows[0]!.expiredRecordingIds).toEqual(['rec-1']);
+    });
+
+    it('stays when it is linked to no visit', () => {
+      const rows = build({ recordings: [expired({ appointment_id: null })] });
+      expect(stages(rows)).toEqual(['recording-expired']);
+    });
+
+    it('does not hide a recoverable recording on a documented visit', () => {
+      // Only the loss of audio is dropped once the visit has a note. Audio that
+      // can still be recovered is still worth saying.
+      const rows = build({
+        appointments: [appointment({ documenting_note_id: 'note-1' })],
+        recordings: [recording({ updated_at: hoursAgo(1) })],
+      });
+      expect(stages(rows)).toEqual(['recording-recoverable']);
+    });
   });
 
   it.each(['claimed', 'discarded'])('has nothing outstanding once %s', (status) => {

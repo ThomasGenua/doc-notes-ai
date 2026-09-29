@@ -103,6 +103,30 @@ describe('NoteFollowUpTasks', () => {
     expect(screen.queryByText(/overdue/)).toBeNull();
   });
 
+  it('calls an open task past its date overdue', async () => {
+    for (const status of ['pending', 'in-progress']) {
+      cleanup();
+      rpc.mockResolvedValue({ data: [task({ due_date: '2026-09-10', status })], error: null });
+      mount();
+      await waitFor(() => expect(screen.getByText(/\(overdue\)/)).toBeTruthy());
+    }
+  });
+
+  it.each([
+    ['completed', 'no-action-needed'],
+    ['cancelled', 'created-in-error'],
+  ])('does not call a %s task overdue, whatever its date', async (status, outcome) => {
+    // A withdrawn reminder kept saying "(overdue)": its date passed, but nothing
+    // was missed. Only work that is still open can be late.
+    rpc.mockResolvedValue({
+      data: [task({ due_date: '2026-09-10', status, closure_outcome: outcome })],
+      error: null,
+    });
+    mount();
+    await waitFor(() => expect(screen.getByText(/September 10, 2026/)).toBeTruthy());
+    expect(screen.queryByText(/overdue/)).toBeNull();
+  });
+
   it('flags a task whose source note has changed, without changing the task', async () => {
     rpc.mockResolvedValue({ data: [task({ source_changed: true })], error: null });
     mount();

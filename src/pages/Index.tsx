@@ -732,6 +732,7 @@ export default function Index() {
               onNewNote={handleNewNote} 
               onNewTask={handleNewTask}
               onSelectPatient={handleSelectPatient}
+              onOpenPatient={handleOpenPatientById}
               onOpenNote={handleOpenNoteById}
             />
           )}
