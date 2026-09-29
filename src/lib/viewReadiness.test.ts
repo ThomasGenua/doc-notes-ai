@@ -59,6 +59,9 @@ describe('the view readiness inventory', () => {
       'notes',
       'patient-detail',
       'patients',
+      // What follows the note: a referral letter to a specialist, written from
+      // the chart and a signed note (docs/referral-letters.md).
+      'referral-letter',
       // Not part of the documentation workflow, but a build that ships no way
       // to enable two-factor authentication or change a password is not a
       // product for health records. The nudge that prompts for 2FA pointed at
