@@ -11,6 +11,20 @@ it('bounds workspaces and accepts supported encounter language choices', () => {
   assert.equal(workspacePayload.safeParse({ ...emptyWorkspace, surprise: true }).success, false);
   assert.equal(workspacePayload.safeParse({ ...emptyWorkspace, turns: [{ speaker: 'patient', text: 'words', participant: 'x'.repeat(81) }] }).success, false);
 });
+it('accepts a long visit with the transcript held three times, and per-recording segment counts', () => {
+  const transcript = 'x'.repeat(120000);
+  const value = { ...emptyWorkspace, transcript, turns: [{ speaker: 'other', text: transcript }],
+    review: { sourceKey: transcript, checkedNote: '', claims: [], omissions: [], inconclusive: false, marks: [] },
+    includedRecordingIds: ['0b3f6a52-7e44-4b0e-9d4c-1a1f7e1d2c33'], includedSegments: { '0b3f6a52-7e44-4b0e-9d4c-1a1f7e1d2c33': 4 } };
+  assert.ok(workspacePayload.safeParse(value).success);
+  assert.equal(workspacePayload.safeParse({ ...value, includedSegments: { 'not-a-uuid': 1 } }).success, false);
+  assert.equal(workspacePayload.safeParse({ ...value, includedSegments: { '0b3f6a52-7e44-4b0e-9d4c-1a1f7e1d2c33': -1 } }).success, false);
+  // The ceiling is bytes, matching the table's own octet limit, so CJK text cannot slip past it.
+  assert.equal(workspacePayload.safeParse({ ...emptyWorkspace, transcript: '記'.repeat(200000), note: '記'.repeat(100000), aiDraft: '記'.repeat(100000), turns: [{ speaker: 'other', text: '記'.repeat(200000) }] }).success, false);
+});
+it('rejects a whitespace-only participant name, so the client has to drop it', () => {
+  assert.equal(workspacePayload.safeParse({ ...emptyWorkspace, turns: [{ speaker: 'patient', text: 'words', participant: '   ' }] }).success, false);
+});
 it('validates phrase shortcut and body without inventing defaults', () => {
   assert.ok(phraseInput.safeParse({ shortcut: '.followup', body: 'Review {{interval}}' }).success);
   for (const shortcut of ['followup', '.UPPER', '.a b', '']) assert.equal(phraseInput.safeParse({ shortcut, body: 'text' }).success, false);

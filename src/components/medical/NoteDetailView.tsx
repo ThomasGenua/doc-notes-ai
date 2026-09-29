@@ -8,7 +8,9 @@ import { DictationSupplementDialog } from "./DictationSupplementDialog";
 import { type NoteSupplement } from "@/lib/noteSupplement";
 import type { NoteAddendum } from "@/lib/addenda";
 import { TranscriptTurns } from "./TranscriptTurns";
-import { extractSoapNote, formatDuration, normalizeTurns, turnsToPrompt } from "@/lib/scribe";
+import { extractSoapNote, formatDuration, gatewayErrorMessage, normalizeTurns, turnsToPrompt } from "@/lib/scribe";
+import { splitStoredRecording, transcribePieces } from "@/lib/storedRecording";
+import { fetchLinkableVisits, pickVisitToAutoLink, type LinkableVisit } from "@/lib/visitLink";
 import type { TranscriptTurn } from "@/types/medical";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +25,8 @@ import {
   draftsDiffer,
   isDraftWorthRestoring,
   shouldAutosave,
+  settleSaveState,
+  type DraftFields,
   type SaveState,
   type StoredDraft,
 } from "@/lib/noteDraft";
@@ -50,6 +54,7 @@ import { usePdfTemplatePreferences } from "@/hooks/usePdfTemplatePreferences";
 import { NoteToTaskDialog } from "./NoteToTaskDialog";
 import { FollowUpReviewDialog } from "./FollowUpReviewDialog";
 import { fetchPatientAiConsent } from "@/lib/api/client";
+import { useAiClinicalFunctions } from "@/hooks/useAiClinicalFunctions";
 import { TreatmentSuggestionsWidget } from "./TreatmentSuggestionsWidget";
 import { NotePresenceIndicator } from "./NotePresenceIndicator";
 import { AICodingSuggestionsWidget } from "./AICodingSuggestionsWidget";
@@ -140,6 +145,9 @@ interface NoteCosignRow {
 }
 
 
+/** Select cannot hold an empty string, so "no visit" needs a value of its own. */
+const NO_VISIT = "__no_visit__";
+
 const DEFAULT_TEMPLATES: Omit<NoteTemplate, 'id' | 'createdAt' | 'updatedAt'>[] = [
   {
     name: 'Annual Physical',
@@ -200,28 +208,23 @@ export function NoteDetailView({
    * while it is being looked up; the manual path is unaffected either way.
    */
   const [aiConsentActive, setAiConsentActive] = useState<boolean | null>(null);
+  // The pilot drafts documentation only: the server refuses treatment and coding
+  // suggestions unless the deployment enables them, so they are offered only
+  // when it says so — not while unknown, and not when it says no.
+  const aiClinicalFunctions = useAiClinicalFunctions();
   /** Bumped after tasks are created, so the note's own list re-reads. */
   const [followUpTaskEpoch, setFollowUpTaskEpoch] = useState(0);
 
-  useEffect(() => {
-    const patientId = note?.patientId;
-    if (!patientId) {
-      setAiConsentActive(false);
-      return;
-    }
-    let cancelled = false;
-    void fetchPatientAiConsent(patientId).then(({ data, error }) => {
-      if (cancelled) return;
-      // A failed lookup is treated as no consent. Sending the note on the
-      // strength of a read that did not come back would be deciding a consent
-      // question by guessing at it.
-      setAiConsentActive(error ? false : Boolean(data?.active));
-    });
-    return () => { cancelled = true; };
-  }, [note?.patientId]);
   const [showAVSDialog, setShowAVSDialog] = useState(false);
   const [showPdfFormatDialog, setShowPdfFormatDialog] = useState(false);
   const [avsContent, setAvsContent] = useState("");
+  /**
+   * Why the summary could not be made. Held apart from `avsContent` on purpose:
+   * the failure message used to be stored AS the summary, so the dialog offered
+   * Download and Print for a sentence saying it had failed — a document a
+   * patient could take home.
+   */
+  const [avsError, setAvsError] = useState<string | null>(null);
   const [avsLoading, setAvsLoading] = useState(false);
   const [showTreatmentSuggestions, setShowTreatmentSuggestions] = useState(false);
   const [pdfExportHistory, setPdfExportHistory] = useState<PdfExportRecord[]>(() => {
@@ -246,6 +249,18 @@ export function NoteDetailView({
    * patient binding closes on the other side of the workflow.
    */
   const [chartPatientId, setChartPatientId] = useState(note?.patientId ?? "");
+  /**
+   * The visit this note documents, on an unsigned note.
+   *
+   * Nothing on any screen used to set it, so a note written from New Note or the
+   * scribe without a scheduled encounter stayed unlinked for ever and Finish my
+   * day kept reporting "Encounter link unresolved". Signed notes keep the value
+   * they were signed with — the database refuses to change it.
+   */
+  const [linkedVisitId, setLinkedVisitId] = useState(note?.appointmentId ?? "");
+  // Whether the clinician has chosen; an automatic link never overrides a choice.
+  const linkTouchedRef = useRef(false);
+  const [visitOptions, setVisitOptions] = useState<LinkableVisit[]>([]);
 
   /**
    * Unsaved edits, kept out of the note itself.
@@ -259,6 +274,14 @@ export function NoteDetailView({
   const [pendingDraft, setPendingDraft] = useState<StoredDraft | null>(null);
   /** The text last written durably, so 'dirty' means something specific. */
   const savedTextRef = useRef<{ chiefComplaint: string; notes: string; transcript: string } | null>(null);
+  /**
+   * Bumped whenever the note itself takes the text a draft was holding — a save,
+   * signing, a rejection. An autosave timer or write that began under an earlier
+   * value must not put the draft back afterwards.
+   */
+  const draftEpochRef = useRef(0);
+  /** The draft write in flight, so a removal can wait for it rather than race it. */
+  const draftWriteRef = useRef<Promise<unknown> | null>(null);
   const [formData, setFormData] = useState({
     patientName: "",
     chiefComplaint: "",
@@ -422,12 +445,32 @@ export function NoteDetailView({
    */
   const notePatientId = chartPatientId || note?.patientId || null;
 
+  // Keyed on the chart the note is being filed against, not only the one it
+  // already has: a new note's chart is picked on this screen, and dictating
+  // into it needs that chart's consent, not nobody's.
+  useEffect(() => {
+    if (!notePatientId) {
+      setAiConsentActive(false);
+      return;
+    }
+    setAiConsentActive(null);
+    let cancelled = false;
+    void fetchPatientAiConsent(notePatientId).then(({ data, error }) => {
+      if (cancelled) return;
+      // A failed lookup is treated as no consent. Sending the note on the
+      // strength of a read that did not come back would be deciding a consent
+      // question by guessing at it.
+      setAiConsentActive(error ? false : Boolean(data?.active));
+    });
+    return () => { cancelled = true; };
+  }, [notePatientId]);
+
   const buildCurrentNote = (): PatientNote => {
     const now = new Date();
     return {
       id: note?.id || crypto.randomUUID(),
       patientId: notePatientId,
-      appointmentId: note?.appointmentId,
+      appointmentId: linkedVisitId || undefined,
       patientName: chartPatientName.trim() || "Unnamed Patient",
       chiefComplaint: formData.chiefComplaint.trim() || "Not specified",
       notes: formData.notes.trim() || "No clinical notes entered.",
@@ -558,6 +601,8 @@ export function NoteDetailView({
     }
 
     setAvsLoading(true);
+    setAvsError(null);
+    setAvsContent("");
     setShowAVSDialog(true);
     
     try {
@@ -586,10 +631,12 @@ export function NoteDetailView({
         ? (data as { content: string }).content
         : '';
 
-      setAvsContent(content || "After-Visit Summary could not be generated. Please try again.");
+      if (!content.trim()) throw new Error(ui("The service returned no summary."));
+      setAvsContent(content);
     } catch (error) {
       console.error('AVS generation error:', error);
-      setAvsContent("Error generating summary. Please try again.");
+      setAvsContent("");
+      setAvsError(gatewayErrorMessage(error, ui("The summary could not be generated.")));
     } finally {
       setAvsLoading(false);
     }
@@ -611,9 +658,13 @@ export function NoteDetailView({
     transcript,
     interimTranscript,
     isSupported,
+    isTranscribing: dictationTranscribing,
+    error: dictationError,
+    canRetryTranscription: canRetryDictation,
+    retryTranscription: retryDictation,
     toggleListening,
     clearTranscript,
-  } = useVoiceDictation({ patientId: notePatientId });
+  } = useVoiceDictation({ patientId: notePatientId, aiConsent: aiConsentActive === true });
 
   // Append transcript to notes when it changes
   useEffect(() => {
@@ -728,6 +779,7 @@ export function NoteDetailView({
         rejectionReason: note.rejectionReason || "",
       });
       setChartPatientId(note.patientId ?? "");
+      setLinkedVisitId(note.appointmentId ?? "");
       savedTextRef.current = {
         chiefComplaint: note.chiefComplaint,
         notes: note.notes,
@@ -737,6 +789,7 @@ export function NoteDetailView({
       setShowTurns((note.transcriptTurns?.length ?? 0) > 0);
     } else {
       setChartPatientId("");
+      setLinkedVisitId("");
       savedTextRef.current = null;
       setFormData({
         patientName: "",
@@ -749,6 +802,7 @@ export function NoteDetailView({
       setTurns([]);
       setShowTurns(false);
     }
+    linkTouchedRef.current = false;
     setAddenda([]);
     setRevisions([]);
     setCosignatures([]);
@@ -757,6 +811,32 @@ export function NoteDetailView({
     setSaveState('clean');
     setPendingDraft(null);
   }, [note]);
+
+  // The visits this note could document: this patient's, seen, on the note's
+  // clinic day, with no other note. A signed note takes no link.
+  useEffect(() => {
+    if (isLocked || !notePatientId || !user?.id) {
+      setVisitOptions([]);
+      return;
+    }
+    let cancelled = false;
+    void fetchLinkableVisits({
+      physicianId: user.id,
+      patientId: notePatientId,
+      when: note?.createdAt ?? new Date(),
+      ownNoteId: note?.id ?? null,
+    }).then((visits) => {
+      if (cancelled) return;
+      setVisitOptions(visits);
+      // A new note for a patient with exactly one visit under way is that
+      // visit's note. It is shown in the control, so it can be undone.
+      if (isNew && !linkTouchedRef.current) {
+        const only = pickVisitToAutoLink(visits);
+        if (only) setLinkedVisitId(only.id);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [isLocked, isNew, notePatientId, note?.id, note?.createdAt, user?.id]);
 
   useEffect(() => {
     if (!note?.id || isNew) return;
@@ -818,7 +898,7 @@ export function NoteDetailView({
     return {
       id: note?.id || crypto.randomUUID(),
       patientId: notePatientId,
-      appointmentId: note?.appointmentId,
+      appointmentId: linkedVisitId || undefined,
       patientName: chartPatientName.trim() || "Unnamed Patient",
       chiefComplaint: formData.chiefComplaint.trim() || "Not specified",
       notes: formData.notes.trim(),
@@ -843,8 +923,15 @@ export function NoteDetailView({
   };
 
   /** Splits the transcript into speaker turns. Shared by the button and re-transcription. */
+  // Why the last attempt found nothing, read by the button straight after the
+  // call returns. A ref, because it is only ever wanted for that one message.
+  const diarizeFailureRef = useRef<string | null>(null);
   const diarize = useCallback(async (text: string): Promise<TranscriptTurn[]> => {
-    if (text.trim().length < 20) return [];
+    diarizeFailureRef.current = null;
+    if (text.trim().length < 20) {
+      diarizeFailureRef.current = ui("The transcript is too short to tell speakers apart.");
+      return [];
+    }
     setDiarizing(true);
     try {
       const { data, error } = await supabase.functions.invoke('diarize-transcript', {
@@ -858,24 +945,38 @@ export function NoteDetailView({
         },
       });
       if (error) throw error;
-      const parsed = normalizeTurns(data);
+      // Identities are the clinician's to give, not the model's: a participant
+      // name it supplied is dropped here as it is in the scribe.
+      const parsed = normalizeTurns(data).map(({ speaker, text }) => ({ speaker, text }));
       setTurns(parsed);
       if (parsed.length) setShowTurns(true);
+      else diarizeFailureRef.current = ui("The service returned no speaker turns for this transcript.");
       return parsed;
     } catch (e) {
       console.warn('diarization failed', e);
+      // The real reason, not a guess at one: a consent refusal and an outage are
+      // not "the transcript may be too short".
+      diarizeFailureRef.current = gatewayErrorMessage(e, ui("The service is unavailable."));
       return [];
     } finally {
       setDiarizing(false);
     }
-  }, [notePatientId]);
+  }, [notePatientId, ui]);
 
   const handleDiarize = async () => {
+    if (aiConsentActive !== true) {
+      toast({
+        title: ui("Consent required"),
+        description: ui("Record this patient's consent for AI processing before sending their note to the AI service."),
+        variant: "destructive",
+      });
+      return;
+    }
     const found = await diarize(formData.transcript);
     toast(
       found.length
-        ? { title: ui("Speakers identified"), description: `${found.length} turns. Labels are inferred — check them.` }
-        : { title: ui("Could not identify speakers"), description: ui("The transcript may be too short or the service is unavailable."), variant: "destructive" },
+        ? { title: ui("Speakers identified"), description: ui('{count} turns. Labels are inferred — check them.', { count: found.length }) }
+        : { title: ui("Could not identify speakers"), description: diarizeFailureRef.current ?? ui("The service is unavailable."), variant: "destructive" },
     );
   };
 
@@ -890,25 +991,37 @@ export function NoteDetailView({
    */
   const handleRetranscribe = async () => {
     if (isLocked || !note?.audioPath) return;
+    if (aiConsentActive !== true) {
+      toast({
+        title: ui("Consent required"),
+        description: ui("Record this patient's consent for AI processing before sending their note to the AI service."),
+        variant: "destructive",
+      });
+      return;
+    }
     setRetranscribing(true);
     try {
       const { data: signed, error: signError } = await supabase.storage
         .from('patient-documents')
         .createSignedUrl(note.audioPath, 300);
-      if (signError || !signed?.signedUrl) throw new Error('Could not read the stored recording');
+      if (signError || !signed?.signedUrl) throw new Error(ui('Could not read the stored recording'));
 
       const audioResponse = await fetch(signed.signedUrl);
-      if (!audioResponse.ok) throw new Error('Could not download the stored recording');
+      if (!audioResponse.ok) throw new Error(ui('Could not download the stored recording'));
       const blob = await audioResponse.blob();
 
-      const { data, error } = await transcribeAudio(blob, 'recording.wav', note.patientId, null, true);
-      // See useVoiceDictation: transcription requires a real user, and
-      // transcribeAudio has already tried a refresh by the time a 401 gets here.
-      if (error?.status === 401) throw new Error('Your session has expired. Sign in again.');
-      if (error) throw new Error(error.message);
-      if (!data?.text?.trim()) throw new Error('The recording produced no text');
+      // Cut into the scribe's eight-minute pieces: the whole visit in one
+      // request is over the transcription limit after about thirteen minutes.
+      // Sent in order, and the first piece to fail ends it — a transcript with
+      // a hole in the middle must not pass for the whole visit.
+      const pieces = await splitStoredRecording(blob);
+      const text = await transcribePieces(pieces, (piece, filename) =>
+        // The language the visit was held in, when the note says so: leaving it
+        // to detection is what garbled a recording that begins in one language
+        // and moves to another. 'mul' means mixed, which is detection too.
+        transcribeAudio(piece, filename, notePatientId, note.encounterLanguage && note.encounterLanguage !== 'mul' ? note.encounterLanguage : null, true));
 
-      setFormData((prev) => ({ ...prev, transcript: data.text.trim() }));
+      setFormData((prev) => ({ ...prev, transcript: text }));
       // The old turns described the old transcript.
       setTurns([]);
       toast({
@@ -916,7 +1029,7 @@ export function NoteDetailView({
         description: ui("Transcript replaced from the recording. Regenerate the SOAP note to apply it."),
       });
     } catch (e) {
-      toast({ title: ui("Re-transcription failed"), description: e?.message || "Unknown error", variant: "destructive" });
+      toast({ title: ui("Re-transcription failed"), description: gatewayErrorMessage(e, ui("Unknown error")), variant: "destructive" });
     } finally {
       setRetranscribing(false);
     }
@@ -1033,9 +1146,17 @@ export function NoteDetailView({
     const activeReviewMs = merged?.totalActiveMs ?? reviewClock.read();
     const activeReviewSessions = merged?.sessionCount ?? null;
     setSigning(true);
-    const ok = await onSave(buildSaveNote({ status: "approved", rejectionReason: undefined }));
+    const signedNote = buildSaveNote({ status: "approved", rejectionReason: undefined });
+    const ok = await onSave(signedNote);
     setSigning(false);
     if (ok === false) return;
+    // Signed text is the record. A draft left behind is offered back, and
+    // flagged on Finish my day, for edits that are already in the signed note.
+    await clearDraftAfterSave({
+      chiefComplaint: signedNote.chiefComplaint,
+      notes: signedNote.notes,
+      transcript: signedNote.transcript || '',
+    });
     setShowSignDialog(false);
     setFormData((prev) => ({ ...prev, status: "approved", rejectionReason: "" }));
     // Acceptance is computed here, in the browser, between two texts the
@@ -1058,8 +1179,14 @@ export function NoteDetailView({
       toast({ title: ui("Reason required"), description: ui("Add a short rejection reason."), variant: "destructive" });
       return;
     }
-    const ok = await onSave(buildSaveNote({ status: "rejected", rejectionReason: rejectDraft.trim() }));
+    const rejectedNote = buildSaveNote({ status: "rejected", rejectionReason: rejectDraft.trim() });
+    const ok = await onSave(rejectedNote);
     if (ok === false) return;
+    await clearDraftAfterSave({
+      chiefComplaint: rejectedNote.chiefComplaint,
+      notes: rejectedNote.notes,
+      transcript: rejectedNote.transcript || '',
+    });
     setFormData((prev) => ({ ...prev, status: "rejected", rejectionReason: rejectDraft.trim() }));
     // The explicit "this draft is wrong" signal — the pilot's critical-
     // corrections metric. The reason itself stays on the note, not here.
@@ -1077,11 +1204,18 @@ export function NoteDetailView({
    * record with text nobody has looked at.
    */
   useEffect(() => {
-    if (!note?.id || isNew || isLocked) return;
+    if (!note?.id || isNew) return;
     let cancelled = false;
     void (async () => {
       const { data } = await fetchDraft(note.id);
       if (cancelled || !data) return;
+      // A signed note has nothing to restore, and a draft row left from before
+      // it was signed is what Finish my day would flag for ever. Cleared, never
+      // offered: the signed text is not up for replacement.
+      if (isLocked) {
+        void deleteDraft(note.id);
+        return;
+      }
       const current = {
         chiefComplaint: note.chiefComplaint,
         notes: note.notes,
@@ -1109,20 +1243,35 @@ export function NoteDetailView({
     const saved = savedTextRef.current;
     const dirty = saved ? draftsDiffer(saved, fields) : false;
 
+    // The form and the saved baseline are set in the same commit when a note
+    // is opened, but the form reaches its value a render later; a difference
+    // seen in between must not outlive the render that removes it.
+    const settled = settleSaveState(saveState, dirty);
+    if (settled !== saveState) {
+      setSaveState(settled);
+      return;
+    }
     if (!shouldAutosave({ noteId, locked: isLocked, isNew, saving: saveState === 'saving', dirty })) {
       return;
     }
     setSaveState('unsaved');
+    const epoch = draftEpochRef.current;
     const timer = setTimeout(() => {
       void (async () => {
-        if (!user || !noteId) return;
+        if (!user || !noteId || draftEpochRef.current !== epoch) return;
         setSaveState('saving');
-        const { error } = await saveDraft({
+        const write = saveDraft({
           noteId,
           physicianId: user.id,
           baseVersion: note?.version ?? null,
           fields,
         });
+        draftWriteRef.current = write;
+        const { error } = await write;
+        if (draftWriteRef.current === write) draftWriteRef.current = null;
+        // The note took this text while the write was in flight; the removal
+        // that followed has already reset the indicator.
+        if (draftEpochRef.current !== epoch) return;
         if (error) {
           setSaveState('failed');
           return;
@@ -1133,6 +1282,28 @@ export function NoteDetailView({
     }, AUTOSAVE_DELAY_MS);
     return () => clearTimeout(timer);
   }, [formData.chiefComplaint, formData.notes, formData.transcript, isLocked, isNew, note, saveState, user]);
+
+  /**
+   * The note in the record now holds this text, so the autosaved draft is no
+   * longer unsaved work and is removed.
+   *
+   * Every route that puts the editor's text into the record goes through here —
+   * saving, signing and rejecting. Only saving used to, so a note signed straight
+   * from a draft kept its draft row for ever: Finish my day flags any note with
+   * one, and the next visit offered edits that were already in the signed text.
+   * The epoch stops a timer that was already waiting, and the in-flight write is
+   * awaited so the removal cannot be overtaken by it.
+   */
+  const clearDraftAfterSave = async (saved: DraftFields) => {
+    draftEpochRef.current += 1;
+    try { await draftWriteRef.current; } catch { /* reported where it was made */ }
+    if (note?.id) {
+      const { error } = await deleteDraft(note.id);
+      if (error) console.error('could not clear the note draft', error.message);
+    }
+    savedTextRef.current = saved;
+    setSaveState('clean');
+  };
 
   const handleRestoreDraft = () => {
     if (!pendingDraft) return;
@@ -1191,16 +1362,11 @@ export function NoteDetailView({
     // In the record now, so it is no longer unsaved work. Left behind, the
     // draft would be offered back on the next visit as though the save had not
     // happened.
-    if (note?.id) {
-      const { error } = await deleteDraft(note.id);
-      if (error) console.error('could not clear the note draft', error.message);
-    }
-    savedTextRef.current = {
+    await clearDraftAfterSave({
       chiefComplaint: savedNote.chiefComplaint,
       notes: savedNote.notes,
       transcript: savedNote.transcript || '',
-    };
-    setSaveState('clean');
+    });
     toast({
       title: isNew ? "Note Created" : "Note Saved",
       description: `Patient note for ${savedNote.patientName} has been ${isNew ? "created" : "updated"}.`,
@@ -1563,17 +1729,30 @@ export function NoteDetailView({
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="bg-muted p-4 rounded-lg">
-                <pre className="whitespace-pre-wrap text-sm leading-relaxed font-sans">
-                  {avsContent}
-                </pre>
-              </div>
+              {avsError ? (
+                <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm space-y-1">
+                  <p className="font-medium text-foreground">{ui("The after-visit summary could not be made.")}</p>
+                  <p className="text-muted-foreground break-words">{avsError}</p>
+                </div>
+              ) : (
+                <div className="bg-muted p-4 rounded-lg">
+                  <pre className="whitespace-pre-wrap text-sm leading-relaxed font-sans">
+                    {avsContent}
+                  </pre>
+                </div>
+              )}
               <div className="flex justify-end gap-2">
                 <Button variant="outline" onClick={() => setShowAVSDialog(false)}>{ui("Close")}</Button>
-                <Button variant="outline" onClick={() => handleDownloadPdf("after-visit-summary", avsContent)}>
-                  <FileDown className="w-4 h-4 mr-2" />{ui("Download PDF")}</Button>
-                <Button variant="medical" onClick={printAVS}>
-                  <Printer className="w-4 h-4 mr-2" />{ui("Print Summary")}</Button>
+                {avsError ? (
+                  <Button variant="medical" onClick={() => void generateAVS()}>{ui("Try again")}</Button>
+                ) : (
+                  <>
+                    <Button variant="outline" onClick={() => handleDownloadPdf("after-visit-summary", avsContent)} disabled={!avsContent.trim()}>
+                      <FileDown className="w-4 h-4 mr-2" />{ui("Download PDF")}</Button>
+                    <Button variant="medical" onClick={printAVS} disabled={!avsContent.trim()}>
+                      <Printer className="w-4 h-4 mr-2" />{ui("Print Summary")}</Button>
+                  </>
+                )}
               </div>
             </div>
           )}
@@ -1709,6 +1888,37 @@ export function NoteDetailView({
                 <div className="space-y-2">
                   <Label>{ui("Patient")}</Label>
                   <p className="text-sm font-medium text-foreground">{chartPatientName}</p>
+                </div>
+              )}
+
+              {!isLocked && (visitOptions.length > 0 || linkedVisitId) && (
+                <div className="space-y-2">
+                  <Label htmlFor="note-visit">{ui("Link to visit")}</Label>
+                  <Select
+                    value={linkedVisitId || NO_VISIT}
+                    onValueChange={(value) => {
+                      linkTouchedRef.current = true;
+                      setLinkedVisitId(value === NO_VISIT ? "" : value);
+                    }}
+                  >
+                    <SelectTrigger id="note-visit">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NO_VISIT}>{ui("Not linked to a visit")}</SelectItem>
+                      {/* A link the note already has stays on the list even when
+                          that visit is no longer one that could be chosen. */}
+                      {linkedVisitId && !visitOptions.some((visit) => visit.id === linkedVisitId) && (
+                        <SelectItem value={linkedVisitId}>{ui("The visit it is linked to")}</SelectItem>
+                      )}
+                      {visitOptions.map((visit) => (
+                        <SelectItem key={visit.id} value={visit.id}>
+                          {ui('Visit at {time} ({type})', { time: formatClinicTime(visit.scheduledAt, 'HH:mm'), type: visit.appointmentType })}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">{ui("Finish my day counts a visit with a linked note as documented. The link is saved with the note and cannot be changed once it is signed.")}</p>
                 </div>
               )}
 
@@ -1930,6 +2140,7 @@ export function NoteDetailView({
             // The sections above are the note's own, for the same reason.
 
             patientId={notePatientId}
+            aiConsented={aiConsentActive === true}
             onApply={(revised) => {
               // Held in the form, not written. The clinician still has to save,
               // which keeps a revision on the same footing as anything else
@@ -1948,6 +2159,7 @@ export function NoteDetailView({
             transcript={formData.transcript}
             headings={note?.sections?.map((s) => s.heading) ?? []}
             noteLanguage={note?.noteLanguage ?? null}
+            aiConsented={aiConsentActive === true}
             onApply={(revised) => {
               // Held in the form, not written, exactly as a revision is. The
               // clinician still saves.
@@ -1981,6 +2193,10 @@ export function NoteDetailView({
                   variant={isListening ? "destructive" : "outline"}
                   size="sm"
                   onClick={toggleListening}
+                  // The server refuses audio for a patient with no consent on
+                  // file, so the microphone stays off rather than recording a
+                  // dictation that can only fail afterwards.
+                  disabled={!isListening && (aiConsentActive !== true || dictationTranscribing)}
                   className="gap-2"
                 >
                   {isListening ? (
@@ -1993,6 +2209,29 @@ export function NoteDetailView({
                 </Button>
               )}
             </div>
+
+            {isSupported && !isLocked && !isListening && aiConsentActive !== true && (
+              <p className="text-xs text-muted-foreground" role="status">
+                {!notePatientId
+                  ? ui("Choose the patient's chart before dictating.")
+                  : aiConsentActive === null
+                    ? ui("Checking whether this patient's AI consent is on file…")
+                    : ui("Dictation is sent to the AI transcription service, which needs this patient's consent on file. Record it on their chart first.")}
+              </p>
+            )}
+
+            {dictationTranscribing && (
+              <p className="text-sm text-muted-foreground" role="status">{ui("Transcribing recording…")}</p>
+            )}
+
+            {dictationError && (
+              <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+                <span>{dictationError}</span>
+                {canRetryDictation && (
+                  <Button type="button" size="sm" variant="outline" onClick={retryDictation} disabled={dictationTranscribing}>{ui("Retry transcription")}</Button>
+                )}
+              </div>
+            )}
 
             {isListening && (
               <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-center gap-3">
@@ -2089,7 +2328,7 @@ export function NoteDetailView({
           )}
 
           {/* AI Treatment Suggestions */}
-          {!isNew && note && formData.notes && (
+          {aiClinicalFunctions === true && !isNew && note && formData.notes && (
             <Collapsible open={showTreatmentSuggestions} onOpenChange={setShowTreatmentSuggestions}>
               <CollapsibleTrigger asChild>
                 <Button variant="outline" className="w-full justify-between">
@@ -2113,7 +2352,7 @@ export function NoteDetailView({
           )}
 
           {/* AI Coding Suggestions */}
-          {!isNew && note && formData.notes && (
+          {aiClinicalFunctions === true && !isNew && note && formData.notes && (
             <AICodingSuggestionsWidget
               patientId={notePatientId ?? undefined}
               // Same gate as the follow-up review above: the note goes to the
@@ -2148,6 +2387,7 @@ export function NoteDetailView({
                 medications: patientData.medications,
               })}
               patientId={notePatientId}
+              aiConsented={aiConsentActive === true}
               /* Binds the result to this note. Two visits by the same patient
                  on the same day are two encounters, and a result from one must
                  never survive into the other. */
@@ -2177,6 +2417,7 @@ export function NoteDetailView({
               transcript={turns.length ? turnsToPrompt(turns) : formData.transcript}
               note={formData.notes}
               patientId={notePatientId}
+              aiConsented={aiConsentActive === true}
               /* The note's OWN sections, not a template's: a proposal has to
                  target a heading that exists in this note, and a note written
                  under a template that has since changed still has its own. */

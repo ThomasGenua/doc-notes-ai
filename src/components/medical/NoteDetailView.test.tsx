@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render as renderRaw, screen, waitFor, cleanup, fireEvent, within } from '@testing-library/react';
+import { render as renderRaw, screen, waitFor, cleanup, fireEvent, within, act } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { DemoModeProvider } from '@/hooks/useDemoMode';
 import type { PatientNote } from '@/types/medical';
@@ -35,14 +35,19 @@ const createSignedUrl = vi.fn();
 let draftRow: Record<string, unknown> | null = null;
 /** Rows handed to .upsert(), so a test can assert a draft was written. */
 const upserted: Array<{ table: string; row: unknown }> = [];
+/** Tables a delete was issued against, so a test can assert a draft was removed. */
+const deletedFrom: string[] = [];
 /** Makes the draft write fail, to prove the screen says so. */
 let upsertFails = false;
+
+/** Rows a table answers a list query with; empty unless a test sets them. */
+const tableRows: Record<string, unknown[]> = {};
 
 /** A PostgREST-shaped builder that resolves to an empty result. */
 function query(table?: string): Record<string, unknown> {
   const builder: Record<string, unknown> = {
-    then: (resolve: (v: { data: never[]; error: null }) => unknown) =>
-      Promise.resolve(resolve({ data: [], error: null })),
+    then: (resolve: (v: { data: unknown[]; error: null }) => unknown) =>
+      Promise.resolve(resolve({ data: tableRows[table ?? ''] ?? [], error: null })),
   };
   for (const method of [
     'select', 'insert', 'update', 'delete', 'upsert', 'eq', 'neq', 'is', 'in',
@@ -50,6 +55,7 @@ function query(table?: string): Record<string, unknown> {
   ]) {
     builder[method] = () => builder;
   }
+  builder.delete = () => { deletedFrom.push(table ?? ''); return builder; };
   builder.single = async () => ({ data: null, error: null });
   // note_drafts is read with maybeSingle; everything else still answers empty.
   builder.maybeSingle = async () =>
@@ -87,20 +93,47 @@ vi.mock('@/integrations/supabase/client', () => ({
 }));
 
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'phys-1' } }) }));
-vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
+const toastCalls: Array<{ title?: unknown; description?: unknown }> = [];
+vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: (call: { title?: unknown; description?: unknown }) => { toastCalls.push(call); } }) }));
 vi.mock('@/hooks/useAuditLog', () => ({ useAuditLog: () => ({ logAction: vi.fn() }) }));
+/** What the note screen last asked the dictation hook for, and what the hook reports back. */
+let dictationOptions: { patientId?: string | null; aiConsent?: boolean; browserPreview?: boolean } = {};
+let dictationError: string | null = null;
 vi.mock('@/hooks/useVoiceDictation', () => ({
-  useVoiceDictation: () => ({
-    isListening: false,
-    transcript: '',
-    interimTranscript: '',
-    isSupported: true,
-    toggleListening: vi.fn(),
-    clearTranscript: vi.fn(),
-  }),
+  useVoiceDictation: (options: typeof dictationOptions) => {
+    dictationOptions = options;
+    return {
+      isListening: false,
+      isTranscribing: false,
+      error: dictationError,
+      canRetryTranscription: false,
+      retryTranscription: vi.fn(),
+      transcript: '',
+      interimTranscript: '',
+      isSupported: true,
+      toggleListening: vi.fn(),
+      clearTranscript: vi.fn(),
+    };
+  },
+}));
+
+/** Whether this deployment lets the clinical-decision AI functions run. */
+let clinicalFunctionsEnabled: boolean | null = false;
+/** The patient's recorded AI consent, by chart id. Absent means none on file. */
+const consentOnFile = new Set<string>();
+const consentLookup = vi.fn(async (patientId: string) => ({ data: { active: consentOnFile.has(patientId) }, error: null }));
+const transcribeMock = vi.fn();
+vi.mock('@/lib/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/client')>()),
+  fetchPatientAiConsent: (patientId: string) => consentLookup(patientId),
+  transcribeAudio: (...args: unknown[]) => transcribeMock(...args),
+  fetchAiBoundary: async () => clinicalFunctionsEnabled === null
+    ? { data: null, error: { message: 'unavailable' } }
+    : { data: { clinicalFunctionsEnabled }, error: null },
 }));
 
 const { NoteDetailView } = await import('./NoteDetailView');
+const { resetAiClinicalFunctions } = await import('@/hooks/useAiClinicalFunctions');
 
 const baseNote: PatientNote = {
   id: 'note-1',
@@ -118,7 +151,17 @@ const renderNote = (note: PatientNote) =>
   render(<NoteDetailView note={note} onBack={noop} onSave={noop} />);
 
 beforeEach(() => {
+  for (const key of Object.keys(tableRows)) delete tableRows[key];
+  toastCalls.length = 0;
+  transcribeMock.mockReset();
+  clinicalFunctionsEnabled = false;
+  resetAiClinicalFunctions();
+  consentOnFile.clear();
+  consentLookup.mockClear();
+  dictationError = null;
+  dictationOptions = {};
   draftRow = null;
+  deletedFrom.length = 0;
   upserted.length = 0;
   upsertFails = false;
   invoke.mockReset();
@@ -522,5 +565,369 @@ describe('unsaved edits', () => {
     await waitFor(() => expect(screen.getByText(/would be lost/i)).toBeTruthy(), {
       timeout: 6_000,
     });
+  });
+});
+
+
+/**
+ * Dictation into the note goes to the AI transcription service, which the
+ * server refuses without the patient's recorded consent. It used to be sent
+ * with no consent at all, so every dictation was a silent 403.
+ */
+describe('NoteDetailView — dictation consent', () => {
+  it('passes the patient\'s recorded consent to the microphone and enables it', async () => {
+    consentOnFile.add('pat-1');
+    renderNote(baseNote);
+    await waitFor(() => expect(dictationOptions.aiConsent).toBe(true));
+    expect(dictationOptions.patientId).toBe('pat-1');
+    expect((screen.getByRole('button', { name: /^dictate$/i }) as HTMLButtonElement).disabled).toBe(false);
+    // Not asked for: the browser vendor's own speech service stays off.
+    expect(dictationOptions.browserPreview ?? false).toBe(false);
+  });
+
+  it('turns the microphone off and says why when no consent is on file', async () => {
+    renderNote(baseNote);
+    await waitFor(() => expect(consentLookup).toHaveBeenCalledWith('pat-1'));
+    await waitFor(() => expect(screen.getByText(/needs this patient's consent on file/i)).toBeTruthy());
+    expect(dictationOptions.aiConsent).toBe(false);
+    expect((screen.getByRole('button', { name: /^dictate$/i }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('shows the dictation error instead of failing silently', async () => {
+    dictationError = 'Record the patient\'s consent first (aiConsent).';
+    consentOnFile.add('pat-1');
+    renderNote(baseNote);
+    expect((await screen.findByRole('alert')).textContent).toContain('Record the patient');
+  });
+
+  it('asks for a chart before a new note can be dictated', async () => {
+    render(<NoteDetailView note={null} isNew onBack={noop} onSave={noop} patients={PATIENTS} />);
+    expect(consentLookup).not.toHaveBeenCalled();
+    expect(screen.getByText(/choose the patient's chart before dictating/i)).toBeTruthy();
+    expect((screen.getByRole('button', { name: /^dictate$/i }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('reads the consent of the chart chosen for a new note', async () => {
+    consentOnFile.add('pat-2');
+    Element.prototype.scrollIntoView = vi.fn();
+    Element.prototype.hasPointerCapture = vi.fn(() => false);
+    Element.prototype.releasePointerCapture = vi.fn();
+    render(<NoteDetailView note={null} isNew onBack={noop} onSave={noop} patients={PATIENTS} />);
+    fireEvent.keyDown(screen.getByRole('combobox', { name: /^patient$/i }), { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('option', { name: /Larsson/ }));
+
+    await waitFor(() => expect(consentLookup).toHaveBeenCalledWith('pat-2'));
+    await waitFor(() => expect(dictationOptions.aiConsent).toBe(true));
+    expect(dictationOptions.patientId).toBe('pat-2');
+  });
+});
+
+
+/**
+ * The pilot drafts documentation only. Treatment and coding suggestions are
+ * refused by the server unless the deployment enables them, so the note screen
+ * offers them only when the server says they can run.
+ */
+describe('NoteDetailView — clinical-decision AI functions', () => {
+  it.each([false, null])('does not offer treatment or coding suggestions when the deployment says %s', async (state) => {
+    clinicalFunctionsEnabled = state;
+    renderNote(baseNote);
+    await waitFor(() => expect(consentLookup).toHaveBeenCalled());
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(screen.queryByText('AI Treatment Suggestions')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Suggest ICD-10 \/ CPT Codes/i })).toBeNull();
+  });
+
+  it('offers them when the deployment enables them', async () => {
+    clinicalFunctionsEnabled = true;
+    renderNote(baseNote);
+    expect(await screen.findByText('AI Treatment Suggestions')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Suggest ICD-10 \/ CPT Codes/i })).toBeTruthy();
+  });
+});
+
+
+/**
+ * Opening a draft note showed "Unsaved changes" straight away and never cleared
+ * it. The saved baseline is set in the same commit that opens the note, the form
+ * takes the note's text one render later, and the first autosave pass compared
+ * the two, saw a difference that did not exist and marked the note unsaved.
+ */
+describe('NoteDetailView — the unsaved indicator', () => {
+  it('does not say "Unsaved changes" for a note that has just been opened', async () => {
+    renderNote(baseNote);
+    await waitFor(() => expect((screen.getByLabelText(/^notes$/i) as HTMLTextAreaElement).value).toBe(baseNote.notes));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+    // ...and no draft was written for text nobody touched.
+    expect(upserted).toEqual([]);
+  });
+
+  it('says it while text differs from the saved note, and stops when it is put back', async () => {
+    renderNote(baseNote);
+    const notes = await screen.findByLabelText(/^notes$/i) as HTMLTextAreaElement;
+    await waitFor(() => expect(notes.value).toBe(baseNote.notes));
+    fireEvent.change(notes, { target: { value: 'SUBJECTIVE: edited' } });
+    await screen.findByText('Unsaved changes');
+    fireEvent.change(notes, { target: { value: baseNote.notes } });
+    await waitFor(() => expect(screen.queryByText('Unsaved changes')).toBeNull());
+  });
+
+  it('is not left unsaved when switching to another note', async () => {
+    const view = renderNote(baseNote);
+    await waitFor(() => expect((screen.getByLabelText(/^notes$/i) as HTMLTextAreaElement).value).toBe(baseNote.notes));
+    view.rerender(<DemoModeProvider><NoteDetailView note={{ ...baseNote, id: 'note-2', notes: 'SUBJECTIVE: another patient' }} onBack={noop} onSave={noop} /></DemoModeProvider>);
+    await waitFor(() => expect((screen.getByLabelText(/^notes$/i) as HTMLTextAreaElement).value).toBe('SUBJECTIVE: another patient'));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+  });
+});
+
+
+/**
+ * Only saving removed the autosaved draft. A note signed straight from its
+ * draft kept the draft row: Finish my day flags any note that has one, and the
+ * next visit offered edits that were already in the signed text.
+ */
+describe('NoteDetailView — the autosaved draft after signing or rejecting', () => {
+  async function sign() {
+    fireEvent.click(screen.getByRole('button', { name: /^sign and lock$/i }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('checkbox'));
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: /^sign and lock$/i })); });
+  }
+
+  it('removes the draft once the note is signed', async () => {
+    const onSave = vi.fn(async () => true);
+    render(<NoteDetailView note={baseNote} onBack={noop} onSave={onSave} patients={PATIENTS} />);
+    await waitFor(() => expect((screen.getByLabelText(/^notes$/i) as HTMLTextAreaElement).value).toBe(baseNote.notes));
+    await sign();
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    await waitFor(() => expect(deletedFrom).toContain('note_drafts'));
+  });
+
+  it('does not let a waiting autosave put the draft back after signing', async () => {
+    const onSave = vi.fn(async () => true);
+    render(<NoteDetailView note={baseNote} onBack={noop} onSave={onSave} patients={PATIENTS} />);
+    const notes = await screen.findByLabelText(/^notes$/i) as HTMLTextAreaElement;
+    await waitFor(() => expect(notes.value).toBe(baseNote.notes));
+    fireEvent.change(notes, { target: { value: 'SUBJECTIVE: reviewed and corrected' } });
+    await screen.findByText('Unsaved changes');
+    // Signed inside the autosave delay: its timer is already waiting.
+    await sign();
+    await waitFor(() => expect(deletedFrom).toContain('note_drafts'));
+    await new Promise(resolve => setTimeout(resolve, 3_500));
+    expect(upserted.filter(u => u.table === 'note_drafts')).toEqual([]);
+  }, 15_000);
+
+  it('removes the draft when the note is rejected too', async () => {
+    const onSave = vi.fn(async () => true);
+    render(<NoteDetailView note={baseNote} onBack={noop} onSave={onSave} patients={PATIENTS} />);
+    await waitFor(() => expect((screen.getByLabelText(/^notes$/i) as HTMLTextAreaElement).value).toBe(baseNote.notes));
+    fireEvent.click(screen.getByRole('button', { name: /^reject$/i }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Wrong patient details' } });
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: /^reject note$/i })); });
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    await waitFor(() => expect(deletedFrom).toContain('note_drafts'));
+  });
+
+  it('clears a draft left on a note that is already signed, without offering it back', async () => {
+    draftRow = { note_id: 'note-1', chief_complaint: baseNote.chiefComplaint, notes: 'SUBJECTIVE: an old edit', transcript: baseNote.transcript, base_version: 1, updated_at: '2026-01-01T10:00:00Z' };
+    render(<NoteDetailView note={{ ...baseNote, status: 'approved', signedAt: new Date('2026-01-02'), version: 2 }} onBack={noop} onSave={noop} patients={PATIENTS} />);
+    await waitFor(() => expect(deletedFrom).toContain('note_drafts'));
+    expect(screen.queryByText(/unsaved edits from an earlier session/i)).toBeNull();
+    expect(upserted).toEqual([]);
+  });
+
+  it('keeps the draft while the note is only saved-as-draft text being edited', async () => {
+    render(<NoteDetailView note={baseNote} onBack={noop} onSave={noop} patients={PATIENTS} />);
+    const notes = await screen.findByLabelText(/^notes$/i) as HTMLTextAreaElement;
+    await waitFor(() => expect(notes.value).toBe(baseNote.notes));
+    fireEvent.change(notes, { target: { value: 'SUBJECTIVE: still being edited' } });
+    await waitFor(() => expect(upserted.some(u => u.table === 'note_drafts')).toBe(true), { timeout: 6_000 });
+    expect(deletedFrom).not.toContain('note_drafts');
+  }, 15_000);
+});
+
+
+/**
+ * Re-transcription sent the whole stored WAV in one request, and the endpoint
+ * refuses bodies over 24 MB — about thirteen minutes. Anything longer failed.
+ */
+describe('NoteDetailView — re-transcribing a long recording', () => {
+  const audioNote = { ...baseNote, audioPath: 'phys-1/encounter-audio/a.wav', audioDurationSeconds: 17 * 60, encounterLanguage: 'fr' };
+
+  async function stubRecording(minutes: number) {
+    const { encodeWav } = await import('@/lib/audio');
+    const wav = encodeWav([new Int16Array(minutes * 60 * 16_000)]);
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, blob: async () => wav })));
+    return wav;
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('sends it in pieces under the request limit, in order, in the visit\'s language, and joins the text', async () => {
+    const wav = await stubRecording(17);
+    expect(wav.size).toBeGreaterThan(24 * 1024 * 1024);
+    consentOnFile.add('pat-1');
+    transcribeMock.mockImplementation(async (_blob: Blob, filename: string) => ({ data: { text: `words from ${filename}` }, error: null }));
+    renderNote(audioNote);
+    // The lookup has answered once dictation is offered.
+    await waitFor(() => expect((screen.getByRole('button', { name: /^dictate$/i }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: /re-transcribe/i }));
+
+    await waitFor(() => expect(transcribeMock).toHaveBeenCalledTimes(3));
+    for (const [piece, , patient, language] of transcribeMock.mock.calls) {
+      expect((piece as Blob).size).toBeLessThan(24 * 1024 * 1024);
+      expect(patient).toBe('pat-1');
+      expect(language).toBe('fr');
+    }
+    expect(transcribeMock.mock.calls.map(call => call[1])).toEqual(['recording-1.wav', 'recording-2.wav', 'recording-3.wav']);
+    await waitFor(() => expect((screen.getByPlaceholderText(/paste or edit the visit transcript/i) as HTMLTextAreaElement).value)
+      .toBe('words from recording-1.wav words from recording-2.wav words from recording-3.wav'));
+  }, 30_000);
+
+  it('stops at the first piece that fails and leaves the transcript as it was', async () => {
+    await stubRecording(17);
+    consentOnFile.add('pat-1');
+    transcribeMock
+      .mockResolvedValueOnce({ data: { text: 'first piece' }, error: null })
+      .mockResolvedValueOnce({ data: null, error: { message: 'Service unavailable', status: 503 } });
+    renderNote(audioNote);
+    await waitFor(() => expect((screen.getByRole('button', { name: /^dictate$/i }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: /re-transcribe/i }));
+    await waitFor(() => expect(transcribeMock).toHaveBeenCalledTimes(2));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(transcribeMock).toHaveBeenCalledTimes(2);
+    expect((screen.getByPlaceholderText(/paste or edit the visit transcript/i) as HTMLTextAreaElement).value).toBe(baseNote.transcript);
+  }, 30_000);
+
+  it('does not send the recording when no consent is on file', async () => {
+    await stubRecording(1);
+    renderNote(audioNote);
+    await waitFor(() => expect(consentLookup).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: /re-transcribe/i }));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(transcribeMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('NoteDetailView — speaker identification', () => {
+  it('shows the real reason instead of guessing that the transcript is too short', async () => {
+    consentOnFile.add('pat-1');
+    invoke.mockResolvedValue({ data: null, error: { message: 'This patient withdrew consent for AI processing of their encounter.' } });
+    renderNote(baseNote);
+    await waitFor(() => expect((screen.getByRole('button', { name: /identify speakers/i }) as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect(consentLookup).toHaveBeenCalled());
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /identify speakers/i })); });
+    await waitFor(() => expect(invoke).toHaveBeenCalled());
+    // The toast is rendered by the mocked hook; assert what it was given.
+    await waitFor(() => expect(toastCalls.some(call => /withdrew consent/.test(String(call.description)))).toBe(true));
+    expect(toastCalls.some(call => /too short/.test(String(call.description)))).toBe(false);
+  });
+
+  it('does not keep a participant name the model supplied', async () => {
+    consentOnFile.add('pat-1');
+    invoke.mockResolvedValue({ data: { turns: [{ speaker: 'patient', text: 'It has been hurting since Tuesday.', participant: 'Dr Somebody' }] }, error: null });
+    renderNote(baseNote);
+    await waitFor(() => expect(consentLookup).toHaveBeenCalled());
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /identify speakers/i })); });
+    await screen.findByText(/1 turns/i);
+    expect(screen.queryByText(/Dr Somebody/)).toBeNull();
+  });
+});
+
+describe('NoteDetailView — the after-visit summary', () => {
+  it('shows a failure as a failure, with a retry and no Download or Print', async () => {
+    consentOnFile.add('pat-1');
+    invoke.mockResolvedValue({ data: null, error: { message: 'The AI service is unavailable.' } });
+    renderNote(baseNote);
+    await waitFor(() => expect(consentLookup).toHaveBeenCalled());
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /after-visit summary/i })); });
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText('The AI service is unavailable.');
+    expect(within(dialog).getByText(/could not be made/i)).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: /download pdf/i })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: /print summary/i })).toBeNull();
+
+    invoke.mockResolvedValue({ data: { content: 'You were seen for a cough. Rest and fluids.' }, error: null });
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: /try again/i })); });
+    await within(dialog).findByText(/Rest and fluids/);
+    expect((within(dialog).getByRole('button', { name: /download pdf/i }) as HTMLButtonElement).disabled).toBe(false);
+    expect(within(dialog).queryByText(/could not be made/i)).toBeNull();
+  });
+});
+
+
+/**
+ * A note is linked to the visit it documents, or Finish my day reports
+ * "Encounter link unresolved" for ever. Unsigned notes can be linked here;
+ * signed ones cannot (the database refuses), and are not offered it.
+ */
+describe('NoteDetailView — link to visit', () => {
+  const visit = (id: string, status: string, at: string) => ({ id, patient_id: 'pat-1', scheduled_at: at, status, appointment_type: 'follow-up' });
+
+  async function pickVisit(name: RegExp) {
+    Element.prototype.scrollIntoView = vi.fn();
+    Element.prototype.hasPointerCapture = vi.fn(() => false);
+    Element.prototype.releasePointerCapture = vi.fn();
+    fireEvent.keyDown(await screen.findByRole('combobox', { name: /link to visit/i }), { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('option', { name }));
+  }
+
+  it('offers the patient\'s seen visits of the note\'s day and saves the chosen one with the note', async () => {
+    tableRows.appointments = [visit('appt-1', 'completed', '2026-01-01T15:00:00Z'), visit('appt-2', 'completed', '2026-01-01T19:00:00Z')];
+    tableRows.patient_notes = [{ id: 'someone-elses-note', appointment_id: 'appt-1', status: 'soap_pending' }];
+    const onSave = vi.fn(async (_note: unknown) => true);
+    render(<NoteDetailView note={baseNote} onBack={noop} onSave={onSave} patients={PATIENTS} />);
+    await pickVisit(/Visit at 14:00 \(follow-up\)/);
+    // The visit another note already documents is not on offer.
+    expect(screen.queryByRole('option', { name: /Visit at 10:00/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^save/i }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0]![0]).toMatchObject({ id: 'note-1', appointmentId: 'appt-2' });
+  });
+
+  it('shows nothing to link when the patient had no visit that day', async () => {
+    renderNote(baseNote);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(screen.queryByRole('combobox', { name: /link to visit/i })).toBeNull();
+  });
+
+  it('does not offer a link on a signed note', async () => {
+    tableRows.appointments = [visit('appt-2', 'completed', '2026-01-01T19:00:00Z')];
+    render(<NoteDetailView note={{ ...baseNote, status: 'approved', signedAt: new Date('2026-01-02'), appointmentId: 'appt-9' }} onBack={noop} onSave={noop} patients={PATIENTS} />);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(screen.queryByRole('combobox', { name: /link to visit/i })).toBeNull();
+  });
+
+  it('links a new note to the only visit under way, visibly, and lets the clinician undo it', async () => {
+    tableRows.appointments = [visit('appt-1', 'completed', '2026-09-29T13:00:00Z'), visit('appt-2', 'in-room', '2026-09-29T15:00:00Z')];
+    const view = render(<NoteDetailView note={null} isNew onBack={noop} onSave={noop} patients={PATIENTS} />);
+    Element.prototype.scrollIntoView = vi.fn();
+    Element.prototype.hasPointerCapture = vi.fn(() => false);
+    Element.prototype.releasePointerCapture = vi.fn();
+    fireEvent.keyDown(screen.getByRole('combobox', { name: /^patient$/i }), { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('option', { name: /Okoye/ }));
+    const link = await screen.findByRole('combobox', { name: /link to visit/i });
+    await waitFor(() => expect(link.textContent).toMatch(/Visit at \d\d:\d\d \(follow-up\)/));
+    fireEvent.keyDown(link, { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('option', { name: /not linked to a visit/i }));
+    await waitFor(() => expect(link.textContent).toMatch(/Not linked to a visit/));
+    view.unmount();
+  });
+
+  it('does not guess between two visits under way', async () => {
+    tableRows.appointments = [visit('appt-1', 'in-room', '2026-09-29T13:00:00Z'), visit('appt-2', 'checked-in', '2026-09-29T15:00:00Z')];
+    render(<NoteDetailView note={null} isNew onBack={noop} onSave={noop} patients={PATIENTS} />);
+    Element.prototype.scrollIntoView = vi.fn();
+    Element.prototype.hasPointerCapture = vi.fn(() => false);
+    Element.prototype.releasePointerCapture = vi.fn();
+    fireEvent.keyDown(screen.getByRole('combobox', { name: /^patient$/i }), { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('option', { name: /Okoye/ }));
+    const link = await screen.findByRole('combobox', { name: /link to visit/i });
+    expect(link.textContent).toMatch(/Not linked to a visit/);
   });
 });

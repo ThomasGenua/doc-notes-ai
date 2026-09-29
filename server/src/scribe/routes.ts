@@ -2,14 +2,15 @@ import type { Express } from 'express';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
 import { InstructionError, uuid } from '../instructions/shared.js';
-import { workspaceAction } from './workspaces.js';
+import { workspaceAction, workspaceFailure } from './workspaces.js';
 import { phraseInput } from './validation.js';
 
 export function scribeRoutes(app: Express): void {
   app.post('/scribe/workspace/:action', authenticate, limiter(120, 60000), async (req, res) => {
     try { res.json(await workspaceAction(req.actor, String(req.params.action), req.body ?? {})); }
     catch (error) {
-      if (error instanceof InstructionError) return res.status(error.status).json({ error: error.message });
+      const refusal = workspaceFailure(error);
+      if (refusal) return res.status(refusal.status).json({ error: refusal.message });
       req.log.error('workspace operation failed');
       res.status(500).json({ error: 'Workspace operation could not be confirmed' });
     }

@@ -261,8 +261,11 @@ test.describe('daily schedule', () => {
     await page.getByRole('button', { name: 'Attach to encounter' }).click();
     await expect(page.getByRole('button', { name: 'Attached' })).toBeVisible({ timeout: 20_000 });
 
-    // Same claim as the scribe spec: the list after a save is component state;
-    // surviving a reload is Postgres. Index does not refetch notes on attach.
+    // The shell reads the notes list again when the scribe attaches, so the
+    // note is on the list without a reload; then the reload proves it is in
+    // Postgres and not only in component state.
+    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await expect(page.getByText(id).first()).toBeVisible({ timeout: 20_000 });
     await page.reload();
     await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button', { name: 'Patient Notes' }).first().click();

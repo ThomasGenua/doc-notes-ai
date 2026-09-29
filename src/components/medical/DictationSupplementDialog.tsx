@@ -71,6 +71,13 @@ interface DictationSupplementDialogProps {
   /** The note's headings, so the dictation can be aimed at one. */
   headings?: readonly string[];
   noteLanguage?: string | null;
+  /**
+   * The patient has AI processing consent on file. Both the transcription and
+   * the edit it feeds are sent to the AI service, and the server refuses either
+   * for a patient without it — so the dialog does not offer them, rather than
+   * recording a dictation that can only fail.
+   */
+  aiConsented?: boolean;
   onApply: (note: string) => void;
 }
 
@@ -88,6 +95,7 @@ export function DictationSupplementDialog({
   transcript,
   headings = [],
   noteLanguage = null,
+  aiConsented = false,
   onApply,
 }: DictationSupplementDialogProps) {
   const ui = useUiTranslation();
@@ -108,8 +116,8 @@ export function DictationSupplementDialog({
 
   const {
     isListening, transcript: dictated, interimTranscript, isSupported,
-    toggleListening, clearTranscript,
-  } = useVoiceDictation({ patientId });
+    isTranscribing, error: dictationError, toggleListening, clearTranscript,
+  } = useVoiceDictation({ patientId, aiConsent: aiConsented });
 
   // Dictation lands in the box the clinician can correct, never straight into
   // the note. Transcription is wrong often enough that an uncorrected
@@ -150,7 +158,7 @@ export function DictationSupplementDialog({
   const targetSection = section === WHOLE_NOTE ? null : section;
 
   const generate = async () => {
-    if (!body.trim() || !noteId || !user) return;
+    if (!body.trim() || !noteId || !user || !aiConsented) return;
     setBusy(true);
     setError(null);
     try {
@@ -271,6 +279,7 @@ export function DictationSupplementDialog({
                     variant={isListening ? "destructive" : "outline"}
                     size="sm"
                     onClick={toggleListening}
+                    disabled={!isListening && (!aiConsented || isTranscribing)}
                     className="gap-1"
                   >
                     {isListening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
@@ -289,6 +298,11 @@ export function DictationSupplementDialog({
               {isListening && (
                 <p className="text-xs text-muted-foreground">{ui("Listening.")} {interimTranscript || "…"}
                 </p>
+              )}
+              {isTranscribing && <p className="text-xs text-muted-foreground" role="status">{ui("Transcribing recording…")}</p>}
+              {dictationError && <p className="text-sm text-destructive" role="alert">{dictationError}</p>}
+              {!aiConsented && (
+                <p className="text-xs text-muted-foreground" role="status">{ui("Dictation is sent to the AI transcription service, which needs this patient's consent on file. Record it on their chart first.")}</p>
               )}
               <p className="text-xs text-muted-foreground">{ui("Dictation lands here first so you can correct it. Nothing reaches the note until you have read the change.")}</p>
             </div>
@@ -394,7 +408,7 @@ export function DictationSupplementDialog({
               <Button
                 variant="medical"
                 onClick={() => void generate()}
-                disabled={busy || !body.trim() || !noteId}
+                disabled={busy || !body.trim() || !noteId || !aiConsented}
               >
                 {busy ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Sparkles className="w-4 h-4 mr-1" />}{ui("Add to the note")}</Button>
             </>

@@ -24,6 +24,14 @@ let templateRows: unknown[] = [];
 let recordingRows: unknown[] = [];
 /** What `profiles` returns, so a test can put a saved note style in front of the screen. */
 let profileRow: Record<string, unknown> | null = null;
+/** Today's visits for the chosen patient, as the appointments table answers. */
+let appointmentRows: unknown[] = [];
+/** How many times appointments were read, to prove a scheduled encounter does not look. */
+let appointmentReads = 0;
+/** When set, the appointments read waits for it — a visit lookup still in flight. */
+let appointmentGate: Promise<void> | null = null;
+/** Every request the workspace made, so a test can see which visit it was scoped to. */
+const workspaceRequests: Array<{ path: string; body: Record<string, unknown> }> = [];
 /** How many times the template list was fetched, to catch a re-fetch loop. */
 let templateFetches = 0;
 /**
@@ -42,6 +50,8 @@ const toastMock = vi.fn();
 const persistenceEvents: string[] = [];
 let workspaceVersion = 0;
 let flushCaptured: ((chunks: Int16Array[], seconds: number) => Promise<boolean>) | null = null;
+/** What the screen last asked the dictation hook for. */
+let dictationOptions: { browserPreview?: boolean; aiConsent?: boolean } = {};
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     functions: { invoke: (...args: unknown[]) => invoke(...args) },
@@ -79,6 +89,7 @@ vi.mock('@/integrations/supabase/client', () => ({
         const result = async () => {
           if (table === 'note_templates') templateFetches++;
           if (table === 'encounter_recordings') return { data: recordingRows, error: null };
+          if (table === 'appointments') { appointmentReads++; if (appointmentGate) await appointmentGate; return { data: appointmentRows, error: null }; }
           if (table === 'profiles') return { data: profileRow, error: null };
           return { data: table === 'note_templates' ? templateRows : null, error: null };
         };
@@ -161,8 +172,9 @@ const dictation = {
   resumeListening: vi.fn(),
 };
 vi.mock('@/hooks/useVoiceDictation', () => ({
-  useVoiceDictation: (options: { onFlushSegment: typeof flushCaptured }) => {
+  useVoiceDictation: (options: { onFlushSegment: typeof flushCaptured; browserPreview?: boolean; aiConsent?: boolean }) => {
     flushCaptured = options.onFlushSegment;
+    dictationOptions = options;
     return ({
       ...dictation,
       recordingState: dictation.recordingState ?? (dictation.isListening ? 'recording' : 'ready'),
@@ -178,9 +190,17 @@ vi.mock('@/hooks/useLiveSoapDraft', () => ({
   useLiveSoapDraft: () => ({ isDrafting: false, reset: vi.fn() }),
 }));
 
+/** What the saved-visit service answers to a load. Set per test. */
+let workspaceLoad: { data: unknown; error: { status?: number; message: string } | null } = { data: null, error: null };
 vi.mock('@/lib/api/client', () => ({
   apiPost: async (path: string, body: Record<string, unknown>) => {
-    if (path.endsWith('/load')) return { data: null, error: null };
+    workspaceRequests.push({ path, body });
+    if (path.endsWith('/load')) return workspaceLoad;
+    if (path.endsWith('/takeover')) {
+      // The row as the other device left it, now owned by this session.
+      const remote = workspaceLoad.data as { version: number };
+      return { data: { ...remote, owner_session: body.sessionId, version: remote.version + 1 }, error: null };
+    }
     if (path.endsWith('/list')) return { data: [], error: null };
     if (path.endsWith('/attach')) {
       inserted.push({ table: 'patient_notes', row: body.note });
@@ -258,7 +278,12 @@ function resetDictation() {
 }
 
 beforeEach(() => {
+  appointmentRows = [];
+  appointmentReads = 0;
+  appointmentGate = null;
+  workspaceRequests.length = 0;
   workspaceVersion = 0;
+  workspaceLoad = { data: null, error: null };
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   invoke.mockReset();
   resetDictation();
@@ -343,7 +368,7 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
 
     // Ambient mode on, then record and stop while transcription is pending.
     await act(async () => {
-      fireEvent.click(screen.getByRole('switch'));
+      fireEvent.click(screen.getByRole('switch', { name: /ambient scribe mode/i }));
     });
     await applyDictation({ isListening: true }, enableAmbient);
     await applyDictation({ isListening: false, isTranscribing: true }, enableAmbient);
@@ -364,7 +389,7 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     await acceptConsent();
     const update = () => rerender(<VoiceNoteGenerator {...ENCOUNTER} />);
 
-    await act(async () => { fireEvent.click(screen.getByRole('switch')); });
+    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: /ambient scribe mode/i })); });
     await applyDictation({ isListening: true }, update);
     await applyDictation(
       { isListening: false, transcript: 'What brings you in? It has been hurting since Tuesday.' },
@@ -401,6 +426,33 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     expect(identify.hasAttribute('disabled')).toBe(true);
   });
 
+  it('says why speaker identification failed instead of guessing the transcript is too short', async () => {
+    invoke.mockImplementation(async (name: string) => name === 'diarize-transcript'
+      ? { data: null, error: { message: 'This patient withdrew consent for AI processing of their encounter.', status: 403 } }
+      : { data: {}, error: null });
+    const { container } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await acceptConsent();
+    fireEvent.change(container.querySelector('#transcript')!, { target: { value: 'The caregiver describes the symptoms during this consultation.' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Identify speakers' })); });
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Could not identify speakers',
+      description: 'This patient withdrew consent for AI processing of their encounter.',
+    })));
+  });
+
+  it('names a too-short transcript as that, and an empty answer as that', async () => {
+    const { container } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await acceptConsent();
+    fireEvent.change(container.querySelector('#transcript')!, { target: { value: 'Too short.' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Identify speakers' })); });
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ description: 'The transcript is too short to tell speakers apart.' }));
+    toastMock.mockClear();
+    invoke.mockImplementation(async () => ({ data: { turns: [] }, error: null }));
+    fireEvent.change(container.querySelector('#transcript')!, { target: { value: 'The caregiver describes the symptoms during this consultation.' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Identify speakers' })); });
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ description: 'The service returned no speaker turns for this transcript.' })));
+  });
+
   it('still generates when speaker identification fails', async () => {
     // Diarization is an aid, not a prerequisite. A failure there must not cost
     // the clinician the note.
@@ -413,7 +465,7 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     await acceptConsent();
     const update = () => rerender(<VoiceNoteGenerator {...ENCOUNTER} />);
 
-    await act(async () => { fireEvent.click(screen.getByRole('switch')); });
+    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: /ambient scribe mode/i })); });
     await applyDictation({ isListening: true }, update);
     await applyDictation({ isListening: false, transcript: 'a long enough transcript to work with' }, update);
 
@@ -427,7 +479,7 @@ describe('VoiceNoteGenerator — ambient pipeline', () => {
     await acceptConsent();
     const update = () => rerender(<VoiceNoteGenerator {...ENCOUNTER} />);
 
-    await act(async () => { fireEvent.click(screen.getByRole('switch')); });
+    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: /ambient scribe mode/i })); });
     await applyDictation({ isListening: true }, update);
     await applyDictation({ isListening: false, transcript: 'a long enough transcript to work with' }, update);
 
@@ -464,23 +516,68 @@ describe('VoiceNoteGenerator — recording state', () => {
     expect(screen.getByText(/microphone access is blocked/i)).toBeTruthy();
   });
 
-  it('says the recording is transcribed on stop, and that the live text is a preview', async () => {
+  it('says the recording is transcribed on stop, and only promises live words once they are switched on', async () => {
     // Server transcription is now the path for every browser, so the old copy
     // ("this browser has no live speech recognition") was wrong for everyone.
-    // Where recognition exists the clinician does see words appearing — they
-    // just are not what the note is generated from.
+    // Live words come from the browser vendor's own service, so they are an
+    // opt-in and the sentence describing them appears with the opt-in.
     dictation.mode = 'server';
     dictation.browserSupported = true;
     const { unmount } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    expect(screen.getByText(/recorded and transcribed when you stop/i)).toBeTruthy();
+    expect(screen.queryByText(/transcribed for the note when you stop/i)).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: /live words while recording/i })); });
     expect(screen.getByText(/transcribed for the note when you stop/i)).toBeTruthy();
     unmount();
 
     dictation.browserSupported = false;
     render(<VoiceNoteGenerator {...ENCOUNTER} />);
     expect(screen.getByText(/recorded and transcribed when you stop/i)).toBeTruthy();
+    expect(screen.queryByRole('switch', { name: /live words while recording/i })).toBeNull();
 
     dictation.mode = 'browser';
     dictation.browserSupported = true;
+  });
+
+  it('keeps the browser speech preview off by default and says where the audio goes when it is on', async () => {
+    dictation.mode = 'server';
+    dictation.browserSupported = true;
+    render(<VoiceNoteGenerator {...ENCOUNTER} />);
+
+    // Off: nothing is sent to the browser vendor's speech service.
+    expect(dictationOptions.browserPreview).toBe(false);
+    const toggle = screen.getByRole('switch', { name: /live words while recording/i });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByText(/Chrome sends it to Google, Edge to Microsoft/i)).toBeTruthy();
+
+    await act(async () => { fireEvent.click(toggle); });
+    expect(dictationOptions.browserPreview).toBe(true);
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+
+    // Clear means the next visit, and the next visit starts with it off again.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Clear' })); });
+    expect(dictationOptions.browserPreview).toBe(false);
+
+    dictation.mode = 'browser';
+  });
+
+  it('cannot be switched on mid-recording, but can always be switched off', async () => {
+    dictation.mode = 'server';
+    dictation.browserSupported = true;
+    const { rerender } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    const toggle = screen.getByRole('switch', { name: /live words while recording/i });
+    await act(async () => { fireEvent.click(toggle); });
+    expect(dictationOptions.browserPreview).toBe(true);
+
+    await applyDictation({ isListening: true }, () => rerender(<VoiceNoteGenerator {...ENCOUNTER} />));
+    expect(toggle.hasAttribute('disabled')).toBe(false);
+    await act(async () => { fireEvent.click(toggle); });
+    expect(dictationOptions.browserPreview).toBe(false);
+    // Off and capturing: it may not be switched back on until a pause.
+    expect(toggle.hasAttribute('disabled')).toBe(true);
+
+    dictation.isListening = false;
+    dictation.mode = 'browser';
   });
 
   it('labels the live text as a preview rather than as the transcript', async () => {
@@ -1190,9 +1287,9 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
     expect(storageRemove).not.toHaveBeenCalled();
   });
 
-  it('keeps recovery available instead of accepting an empty segment as success', async () => {
+  it('keeps recovery available instead of accepting a recording with no speech at all as success', async () => {
     recordingRows = [openRow()];
-    transcribe.mockResolvedValueOnce({ data: { text: ' ' }, error: null });
+    transcribe.mockResolvedValue({ data: { text: ' ' }, error: null });
     render(<VoiceNoteGenerator {...bound} />);
     await screen.findByText(/unfinished recording is waiting/i);
     await acceptConsent();
@@ -1201,6 +1298,19 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
     expect((screen.getByPlaceholderText(/speak or type/i) as HTMLTextAreaElement).value).toBe('');
     expect(storageRemove).not.toHaveBeenCalled();
     expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: 'Could not recover the recording' }));
+  });
+
+  it('recovers the parts that have speech when one silent part comes back empty, and names the part', async () => {
+    recordingRows = [openRow({ segment_keys: ['k1', 'k2', 'k3'] })];
+    transcribe.mockResolvedValueOnce({ data: { text: 'first words' }, error: null })
+      .mockResolvedValueOnce({ data: { text: ' ' }, error: null })
+      .mockResolvedValueOnce({ data: { text: 'last words' }, error: null });
+    render(<VoiceNoteGenerator {...bound} />);
+    await screen.findByText(/unfinished recording is waiting/i);
+    await acceptConsent();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /recover it/i })); });
+    await waitFor(() => expect((screen.getByPlaceholderText(/speak or type/i) as HTMLTextAreaElement).value).toBe('first words last words'));
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: 'Recording recovered', description: 'The transcript is in the box below. Part 2 had no speech and was left out.' }));
   });
 
   it('keeps recovered sources when attaching the note fails', async () => {
@@ -1216,8 +1326,10 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
   });
 
   it('waits for the note-save acknowledgement before deleting either recovered or captured sources', async () => {
-    await recoverAndDraft();
+    const view = await recoverAndDraft();
     await act(async () => { expect(await flushCaptured!([new Int16Array(32_000)], 2)).toBe(true); });
+    // The capture's own transcript arrives, so its audio is in the text.
+    await applyDictation({ transcript: 'captured words' }, () => view.rerender(<VoiceNoteGenerator {...bound} />));
     let resolveSave!: (value: { data: { id: string }; error: null }) => void;
     noteSave.mockImplementationOnce(() => new Promise(resolve => { resolveSave = resolve; }));
     const attach = screen.getByRole('button', { name: /attach to encounter/i });
@@ -1230,6 +1342,51 @@ describe('VoiceNoteGenerator — recovering an unfinished recording', () => {
     expect(updated.filter(row => row.table === 'encounter_recordings' && (row.row as { status?: string }).status === 'claimed')).toHaveLength(2);
     expect(inserted.filter(row => row.table === 'patient_notes')).toHaveLength(1);
     expect(dictation.clearRecoveryAudio).toHaveBeenCalledOnce();
+  });
+
+  it('keeps audio that was flushed but never transcribed, and says so, instead of deleting the only copy', async () => {
+    await recoverAndDraft();
+    // A capture whose upload landed but whose transcription has not (failed, or
+    // the visit was taken over from another device before it ran).
+    await act(async () => { expect(await flushCaptured!([new Int16Array(32_000)], 2)).toBe(true); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /attach to encounter/i })); });
+    await waitFor(() => expect(noteSave).toHaveBeenCalledOnce());
+    // The recovered recording is fully in the transcript and is cleaned up; the new capture is not.
+    expect(storageRemove.mock.calls.map(call => call[0])).toEqual([['k1', 'k2']]);
+    expect(updated.filter(row => row.table === 'encounter_recordings' && (row.row as { status?: string }).status === 'claimed')).toHaveLength(1);
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ title: 'Attached to encounter', description: expect.stringContaining('never transcribed') }));
+  });
+
+  it('offers only the untranscribed tail of a recording taken over from another device', async () => {
+    // Device A transcribed the first segment; a later capture flushed a second
+    // that never reached the text. The takeover restores "one segment included".
+    recordingRows = [openRow()];
+    workspaceLoad = { data: { id: 'workspace-9', patient_id: 'pat-ada', appointment_id: 'appt-ada', owner_session: 'other-device', version: 4, state: 'active', updated_at: '2026-09-27',
+      payload: { transcript: 'First capture words.', note: '', aiDraft: '', turns: [], preferences: { templateId: null, encounterLanguage: null, noteLanguage: null }, sections: [{ heading: 'Subjective' }], templateName: null,
+        isDraft: false, lockedSections: [], includedRecordingIds: ['rec-1'], includedSegments: { 'rec-1': 1 }, review: null }, note_id: null }, error: null };
+    render(<VoiceNoteGenerator {...bound} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: /confirm patient and resume here/i })).toBeTruthy());
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /confirm patient and resume here/i })); });
+    // Not treated as fully recovered: the second segment is still waiting.
+    await screen.findByText(/unfinished recording is waiting/i);
+    await acceptConsent();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /recover it/i })); });
+    await waitFor(() => expect(transcribe).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect((screen.getByPlaceholderText(/speak or type/i) as HTMLTextAreaElement).value).toContain('recovered speech'));
+    expect((screen.getByPlaceholderText(/speak or type/i) as HTMLTextAreaElement).value).toContain('First capture words.');
+    expect(storageRemove).not.toHaveBeenCalled();
+  });
+
+  it('treats a workspace saved before segment counts existed as fully transcribed', async () => {
+    recordingRows = [openRow()];
+    workspaceLoad = { data: { id: 'workspace-9', patient_id: 'pat-ada', appointment_id: 'appt-ada', owner_session: 'other-device', version: 4, state: 'active', updated_at: '2026-09-27',
+      payload: { transcript: 'Whole visit words.', note: '', aiDraft: '', turns: [], preferences: { templateId: null, encounterLanguage: null, noteLanguage: null }, sections: [{ heading: 'Subjective' }], templateName: null,
+        isDraft: false, lockedSections: [], includedRecordingIds: ['rec-1'], review: null }, note_id: null }, error: null };
+    render(<VoiceNoteGenerator {...bound} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: /confirm patient and resume here/i })).toBeTruthy());
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /confirm patient and resume here/i })); });
+    await waitFor(() => expect(screen.getByText(/Recovered text is not saved yet/)).toBeTruthy());
+    expect(screen.queryByText(/unfinished recording is waiting/i)).toBeNull();
   });
 
   it('does not delete newly captured recovery segments on a failed note insert', async () => {
@@ -1487,7 +1644,7 @@ describe('VoiceNoteGenerator — recording controls', () => {
     dictation.mode = 'server' as never;
     const rerender = mount();
     await acceptConsent();
-    await act(async () => { fireEvent.click(screen.getByRole('switch')); });
+    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: /ambient scribe mode/i })); });
 
     await applyDictation(
       { recordingState: 'recording', isListening: true, transcript: 'chest tightness on exertion' },
@@ -1532,5 +1689,115 @@ describe('VoiceNoteGenerator — recording controls', () => {
     expect(screen.getByText('Saving recovery audio…')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retry recovery save' }).hasAttribute('disabled')).toBe(true);
     expect(screen.getByRole('button', { name: 'Clear' }).hasAttribute('disabled')).toBe(true);
+  });
+});
+
+
+describe('VoiceNoteGenerator — the saved-visit service', () => {
+  it('leaves recording usable, and says what is not saved, when the service cannot be loaded', async () => {
+    workspaceLoad = { data: null, error: { status: 503, message: 'Workspace service unavailable' } };
+    const { container } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await waitFor(() => expect(screen.getByText(/Saved visits are not available right now/i)).toBeTruthy());
+    expect(screen.getByText('Workspace service unavailable')).toBeTruthy();
+    await acceptConsent();
+
+    // The scribe is not locked: the microphone, the transcript box and Clear all work.
+    const record = screen.getByRole('button', { name: /start recording/i }) as HTMLButtonElement;
+    expect(record.disabled).toBe(false);
+    expect((container.querySelector('#transcript') as HTMLTextAreaElement).disabled).toBe(false);
+    expect(container.querySelector('fieldset')?.hasAttribute('disabled')).toBe(false);
+    fireEvent.click(record);
+    expect(dictation.toggleListening).toHaveBeenCalled();
+
+    // ...but it cannot pretend to save: attaching waits for the reconnect.
+    fireEvent.change(container.querySelector('#transcript')!, { target: { value: 'Chest tightness on exertion for two weeks.' } });
+    workspaceLoad = { data: null, error: null };
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /retry saved visits/i })); });
+    await waitFor(() => expect(screen.queryByText(/Saved visits are not available right now/i)).toBeNull());
+  });
+
+  it('offers the note of a visit that was already attached, rather than an empty editor', async () => {
+    workspaceLoad = { data: { id: 'workspace-9', patient_id: 'pat-pipeline', appointment_id: null, owner_session: 'x', version: 3, payload: {}, state: 'attached', note_id: 'note-77', updated_at: '2026-09-27' }, error: null };
+    const onOpenNote = vi.fn();
+    render(<VoiceNoteGenerator {...ENCOUNTER} onOpenNote={onOpenNote} />);
+    await waitFor(() => expect(screen.getByText(/Already attached/i)).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /open the note/i }));
+    expect(onOpenNote).toHaveBeenCalledWith('note-77');
+  });
+});
+
+
+describe('VoiceNoteGenerator — the visit a note documents', () => {
+  const visit = (id: string, status: string, at = '2026-09-29T15:00:00Z') =>
+    ({ id, patient_id: 'pat-pipeline', scheduled_at: at, status, appointment_type: 'follow-up' });
+
+  it('links a session started outside the schedule to the only visit under way, and says so', async () => {
+    appointmentRows = [visit('appt-live', 'in-room')];
+    render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await screen.findByText(/Linked to today's visit at/);
+    await waitFor(() => expect(workspaceRequests.some(r => r.path.endsWith('/load') && r.body.appointmentId === 'appt-live')).toBe(true));
+    // Never scoped to the un-linked session first and moved later.
+    expect(workspaceRequests.filter(r => r.path.endsWith('/load')).every(r => r.body.appointmentId === null || r.body.appointmentId === 'appt-live')).toBe(true);
+  });
+
+  it('files the attached note against the linked visit', async () => {
+    appointmentRows = [visit('appt-live', 'in-room')];
+    const { container } = render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await screen.findByText(/Linked to today's visit at/);
+    await acceptConsent();
+    fireEvent.change(container.querySelector('#transcript')!, { target: { value: 'Doctor: any chest pain. Patient: none. Ongoing cough for three weeks.' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Generate .* Note/ })); });
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: /attach to encounter/i })); });
+    await waitFor(() => expect(workspaceRequests.some(r => r.path.endsWith('/attach'))).toBe(true));
+    const attach = workspaceRequests.find(r => r.path.endsWith('/attach'))!;
+    expect(attach.body.appointmentId).toBe('appt-live');
+    // No new recording or workspace was ever scoped to anything else.
+    expect(workspaceRequests.filter(r => !r.path.endsWith('/load')).every(r => r.body.appointmentId === 'appt-live')).toBe(true);
+  });
+
+  it('keeps the microphone waiting for the answer, so the visit cannot change under a recording', async () => {
+    let release!: () => void;
+    appointmentGate = new Promise<void>(resolve => { release = resolve; });
+    appointmentRows = [visit('appt-live', 'in-room')];
+    render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await acceptConsent();
+    await screen.findByText(/Checking today's visits/);
+    expect((screen.getByRole('button', { name: /start recording/i }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { release(); });
+    await screen.findByText(/Linked to today's visit at/);
+    expect((screen.getByRole('button', { name: /start recording/i }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('does not guess between two visits under way, or link a visit that is already over', async () => {
+    appointmentRows = [visit('appt-1', 'in-room'), visit('appt-2', 'checked-in')];
+    const view = render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await waitFor(() => expect(appointmentReads).toBeGreaterThan(0));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(screen.queryByText(/Linked to today's visit/)).toBeNull();
+    view.unmount();
+    appointmentRows = [visit('appt-3', 'completed')];
+    render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await waitFor(() => expect(appointmentReads).toBeGreaterThanOrEqual(2));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(screen.queryByText(/Linked to today's visit/)).toBeNull();
+  });
+
+  it('lets the clinician decline the link before anything is recorded', async () => {
+    appointmentRows = [visit('appt-live', 'in-room')];
+    render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await screen.findByText(/Linked to today's visit at/);
+    fireEvent.click(screen.getByRole('button', { name: 'Do not link' }));
+    await waitFor(() => expect(screen.queryByText(/Linked to today's visit/)).toBeNull());
+    await waitFor(() => expect(workspaceRequests.filter(r => r.path.endsWith('/load')).at(-1)?.body.appointmentId).toBeNull());
+  });
+
+  it('does not look for a visit when the encounter was started from the schedule', async () => {
+    appointmentRows = [visit('appt-live', 'in-room')];
+    render(<VoiceNoteGenerator {...ENCOUNTER} appointmentId="appt-scheduled" />);
+    await waitFor(() => expect(templateFetches).toBe(1));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(appointmentReads).toBe(0);
+    expect(screen.queryByText(/Linked to today's visit/)).toBeNull();
+    expect(workspaceRequests.find(r => r.path.endsWith('/load'))?.body.appointmentId).toBe('appt-scheduled');
   });
 });

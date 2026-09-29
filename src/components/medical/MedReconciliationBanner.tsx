@@ -4,6 +4,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { ViewType } from '@/types/medical';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { isViewEnabled } from '@/lib/viewReadiness';
 
 interface Props {
   patientId?: string;
@@ -12,11 +13,15 @@ interface Props {
 
 export function MedReconciliationBanner({ patientId, onNavigate }: Props) {
   const ui = useUiTranslation();
+  // The only thing this offers is a way into the reconciliation screen, which
+  // the pilot does not ship; there, "Reconcile now" opened a page saying the
+  // screen is unavailable. Nothing is shown, and nothing is read, until it is.
+  const reconciliationShips = isViewEnabled('med-reconciliation');
   const [state, setState] = useState<'loading' | 'ok' | 'stale'>('loading');
   const [lastDate, setLastDate] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!patientId) return;
+    if (!patientId || !reconciliationShips) return;
     (async () => {
       const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
       const { data } = await supabase
@@ -33,9 +38,9 @@ export function MedReconciliationBanner({ patientId, onNavigate }: Props) {
         setState('stale');
       }
     })();
-  }, [patientId]);
+  }, [patientId, reconciliationShips]);
 
-  if (!patientId || state === 'loading') return null;
+  if (!reconciliationShips || !patientId || state === 'loading') return null;
 
   if (state === 'ok') {
     return (

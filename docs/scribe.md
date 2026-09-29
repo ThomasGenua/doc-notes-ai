@@ -48,7 +48,21 @@ Dropping it to ready would put minutes of already-captured consultation beyond
 both Finish and a second Resume, losing it to a device merely unplugged during
 the pause.
 
-The browser's live preview cannot follow the device: `SpeechRecognition` takes
+**The live preview is off unless the clinician switches it on.** It is not a
+local feature: `SpeechRecognition` in Chrome streams the microphone to Google's
+speech service and Edge streams it to Microsoft's. The consent notice covers
+this platform's AI processor, not the browser vendor, and that notice is owned
+by the legal reviewers and is not changed for this. So `useVoiceDictation`
+defaults `browserPreview` to false everywhere (the scribe, the note screen,
+the dictation supplement dialog), and the scribe shows a per-visit switch —
+"Show live words while recording" — that says plainly the browser's own speech
+service receives the audio while it is on. The switch turns itself off again for
+each new visit and after Clear, is never remembered, may be turned off at any
+moment (recognition is aborted at once, not at the next pause) and may be turned
+on only while nothing is being captured. The recording and its server
+transcript do not depend on it.
+
+When it is on, the preview cannot follow the device: `SpeechRecognition` takes
 no device parameter and always opens the system default. On a deliberately
 chosen non-default microphone it would be transcribing a different microphone
 than the one being recorded, and words from the wrong room look like evidence
@@ -57,6 +71,67 @@ the recording is working — so it is suppressed there and the screen says why.
 Hardware behaviour that simulation cannot settle is in
 [the manual test matrix](scribe-recording-test-matrix.md), which also lists the
 browser limitations above in checkable form.
+
+## Unfinished visits, and what survives a lost connection
+
+An unfinished visit is a server-side *workspace* (`scribe_workspaces`, one active
+row per clinician, chart and appointment), never browser storage: PHI does not
+rest on the workstation. It holds the transcript, the draft, the speaker turns,
+the reviewed-section locks and the review checkpoint, saved a second after the
+last change with an optimistic version, and it can be taken over on another
+device only by an explicit, patient-confirmed action.
+
+**Recording never depends on it.** If the workspace cannot be loaded — the
+service is down, the migration is not applied, the appointment has no chart —
+the scribe does not lock. It goes *local only*: the microphone, the transcript
+box, the patient picker and Clear all keep working, a notice says plainly that
+the visit is not being saved to the server and cannot be resumed elsewhere,
+closing the tab warns while there is text, and Attach waits. **Retry saved
+visits** loads again, and whatever was captured in the meantime becomes the
+visit's first save (an existing unfinished visit for the chart is offered for
+resume instead, and replaces the local text only when the clinician confirms).
+
+**A lost attach acknowledgement does not become a second note.** Attaching
+inserts the note, closes the workspace and claims the recordings behind it in
+one transaction. If the response is lost and the page reloaded, `load` returns
+the closed workspace with its note (for a visit tied to an appointment, for as
+long as the note exists; for a walk-in, for 36 hours), and the scribe shows
+"Already attached" with a button to open it rather than an empty editor. The
+recordings were claimed in the same transaction, so the recovery prompt does not
+offer their audio again; a sweep on the next scribe screen removes any segments
+a lost acknowledgement left in storage.
+
+**Only audio that was transcribed is ever settled or deleted.** A recording can
+grow across several captures in one session, and another device can take the
+visit over between them. The workspace records how many leading segments of each
+recording are in the transcript (`includedSegments`; absent on older workspaces,
+which meant all of them). Attach, on the server and on the client, closes a
+recording only when every one of its segments is counted. Anything later stays
+open and is offered for recovery — transcribing just the part that was not yet
+read — and a silent part of a recovered recording is skipped and named instead of
+failing the rest.
+
+**Deleting.** `scribe_workspaces.note_id` is `ON DELETE SET NULL`, so an unsigned
+note attached from the scribe can be deleted like any other; the workspace stays
+as a closed tombstone without a note. Signed notes are still refused by the
+record-integrity trigger, and nothing here changes that.
+
+**Sizes and errors.** The serialised workspace may be up to 1,350,000 bytes
+(bytes, because the table's own CHECK counts octets): a long visit holds its
+transcript up to three times — the text, the speaker turns, and the review
+checkpoint's source key. Refusals are 4xx with the field that failed and never
+its contents; database conflicts (another device opened the visit, the chart or
+note is gone, the payload is too large) map to 409/400/403 with a reason, and
+only an unconfirmed operation is a 500 that keeps the request for retry.
+
+**The visit a note documents.** A session started from the schedule is scoped
+to that appointment. A session started any other way (the sidebar's New
+Consultation) looks up the chosen patient's seen visits for today that no other
+note documents; if exactly one is under way it is used, said on screen, and can
+be declined before recording starts. The microphone waits for the lookup so the
+visit cannot change under a recording. On the note screen an unsigned note can be
+linked to one of those visits, and a new note is linked automatically under the
+same rule. A signed note's link cannot change; the database enforces it.
 
 ## Templates shape the note
 

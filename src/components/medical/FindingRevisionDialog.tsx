@@ -59,6 +59,11 @@ interface FindingRevisionDialogProps {
   headings: readonly string[];
   noteLanguage?: string | null;
   patientId?: string | null;
+  /**
+   * Consent for this visit's AI processing is in place. A rewrite goes to the
+   * AI service; the omission insertion is computed here and needs none.
+   */
+  aiConsented: boolean;
   /** Applies the revision. `previous` is handed back so the panel can undo it. */
   onApply: (next: string, previous: string) => void;
 }
@@ -106,6 +111,7 @@ function RevisionBody({
   headings,
   noteLanguage = null,
   patientId = null,
+  aiConsented,
   onApply,
 }: RevisionBodyProps) {
   const ui = useUiTranslation();
@@ -145,7 +151,7 @@ function RevisionBody({
   const strayed = nextNote ? straySections(note, nextNote, headings, scope) : [];
 
   const requestRevision = async () => {
-    if (!instruction.trim()) return;
+    if (!instruction.trim() || !aiConsented) return;
     setBusy(true);
     setError(null);
     setStale(false);
@@ -160,7 +166,7 @@ function RevisionBody({
           sections: headings.map((heading) => ({ heading })),
           noteLanguage,
           patientId,
-          aiConsent: true,
+          aiConsent: aiConsented,
         },
       });
       if (invokeError) throw invokeError;
@@ -328,11 +334,14 @@ function RevisionBody({
       </div>
 
       <DialogFooter>
+        {!isOmission && !aiConsented && (
+          <p className="text-xs text-muted-foreground" role="status">{ui("Record the patient's consent before sending a transcript to the AI service.")}</p>
+        )}
         <Button variant="outline" onClick={() => onOpenChange(false)}>
           {ui("Cancel")}
         </Button>
         {!isOmission && (
-          <Button variant="outline" onClick={requestRevision} disabled={busy || !instruction.trim()}>
+          <Button variant="outline" onClick={requestRevision} disabled={busy || !instruction.trim() || !aiConsented}>
             {busy ? (
               <Loader2 className="w-4 h-4 mr-1 animate-spin" />
             ) : (
