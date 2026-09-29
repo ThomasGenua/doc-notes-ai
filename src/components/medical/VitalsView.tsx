@@ -11,6 +11,7 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import { exportVitalsToCSV } from "@/utils/exportUtils";
 import { toast } from "sonner";
 import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { assessVitals, readingFromVitals, type VitalConcern } from '@/lib/vitalThresholds';
 
 interface VitalsViewProps {
   onNewVitals: () => void;
@@ -22,6 +23,9 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
   const { user } = useAuth();
   const [vitals, setVitals] = useState<Vitals[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
+  // Keyed by the patient's id. Two patients can share a name; grouping trends
+  // by name drew one line through both. A legacy reading with no patient falls
+  // back to its name.
   const [selectedPatient, setSelectedPatient] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -72,11 +76,18 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
     v.patientName.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  const uniquePatients = [...new Set(vitals.map(v => v.patientName))];
+  const patientKey = (v: Vitals) => v.patientId ?? `name:${v.patientName}`;
 
-  const patientVitals = selectedPatient 
-    ? vitals.filter(v => v.patientName === selectedPatient).reverse()
+  // A reading that a later one corrects is kept, and shown as corrected, but it
+  // is no longer a measurement to flag, chart or alert on.
+  const correctedIds = new Set(vitals.map(v => v.supersedesId).filter((id): id is string => Boolean(id)));
+
+  const patientVitals = selectedPatient
+    ? vitals.filter(v => patientKey(v) === selectedPatient && !correctedIds.has(v.id)).reverse()
     : [];
+  const selectedName = selectedPatient
+    ? vitals.find(v => patientKey(v) === selectedPatient)?.patientName ?? ''
+    : '';
 
   const chartData = patientVitals.map(v => ({
     date: format(v.recordedAt, 'MM/dd'),
@@ -87,13 +98,25 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
     temp: v.temperature,
   }));
 
-  const getVitalStatus = (vital: Vitals) => {
-    const issues: string[] = [];
-    if (vital.bloodPressureSystolic && vital.bloodPressureSystolic > 140) issues.push('High BP');
-    if (vital.heartRate && (vital.heartRate < 60 || vital.heartRate > 100)) issues.push('HR');
-    if (vital.oxygenSaturation && vital.oxygenSaturation < 95) issues.push('Low O2');
-    if (vital.temperature && vital.temperature > 38) issues.push('Fever');
-    return issues;
+  // The same ranges the entry form and the dashboard alerts use.
+  const getVitalConcerns = (vital: Vitals): VitalConcern[] =>
+    correctedIds.has(vital.id) ? [] : assessVitals(readingFromVitals(vital)).concerns;
+
+  const concernLabel = (c: VitalConcern) => {
+    switch (`${c.key}:${c.direction}`) {
+      case 'systolic:high': return ui('High systolic');
+      case 'systolic:low': return ui('Low systolic');
+      case 'diastolic:high': return ui('High diastolic');
+      case 'diastolic:low': return ui('Low diastolic');
+      case 'heartRate:high': return ui('High heart rate');
+      case 'heartRate:low': return ui('Low heart rate');
+      case 'temperature:high': return ui('Fever');
+      case 'temperature:low': return ui('Low temperature');
+      case 'oxygenSaturation:low': return ui('Low O2');
+      case 'respiratoryRate:high': return ui('High respiratory rate');
+      case 'respiratoryRate:low': return ui('Low respiratory rate');
+      default: return c.key;
+    }
   };
 
   return (
@@ -138,14 +161,17 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
 
           <div className="flex-1 overflow-y-auto space-y-3">
             {filteredVitals.map((vital) => {
-              const issues = getVitalStatus(vital);
+              const concerns = getVitalConcerns(vital);
+              const issues = concerns.map(concernLabel);
+              const critical = concerns.some(c => c.severity === 'critical');
+              const corrected = correctedIds.has(vital.id);
               return (
                 <Card 
                   key={vital.id}
                   className={`cursor-pointer transition-all hover:shadow-md ${
-                    selectedPatient === vital.patientName ? 'ring-2 ring-primary' : ''
-                  }`}
-                  onClick={() => setSelectedPatient(vital.patientName)}
+                    selectedPatient === patientKey(vital) ? 'ring-2 ring-primary' : ''
+                  } ${corrected ? 'opacity-60' : ''}`}
+                  onClick={() => setSelectedPatient(patientKey(vital))}
                 >
                   <CardContent className="p-4">
                     <div className="flex justify-between items-start mb-3">
@@ -161,8 +187,13 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
+                        {corrected && (
+                          <span className="px-2 py-1 text-xs font-medium rounded-full bg-muted text-muted-foreground">
+                            {ui('Corrected by a later reading')}
+                          </span>
+                        )}
                         {issues.length > 0 && (
-                          <span className="px-2 py-1 text-xs font-medium rounded-full bg-destructive/10 text-destructive">
+                          <span className={`px-2 py-1 text-xs font-medium rounded-full ${critical ? 'bg-destructive/10 text-destructive' : 'bg-warning/10 text-warning'}`}>
                             {vital.criticalWarningAcknowledged
                               ? ui('{issues} · verified', { issues: issues.join(', ') })
                               : issues.join(', ')}
@@ -246,7 +277,7 @@ export function VitalsView({ onNewVitals, onCorrectVitals }: VitalsViewProps) {
             <>
               <Card className="mb-4">
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-lg">{ui("{patient} — Trends", { patient: selectedPatient })}</CardTitle>
+                  <CardTitle className="text-lg">{ui("{patient} — Trends", { patient: selectedName })}</CardTitle>
                 </CardHeader>
                 <CardContent>
                   {chartData.length > 1 ? (

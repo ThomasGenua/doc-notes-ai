@@ -1,6 +1,7 @@
 import { before, after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { workspaceFailure } from './failure.js';
 
 describe('saved visits under real RLS', { skip: !process.env.DATABASE_ADMIN_URL }, () => {
   let db: typeof import('../db.js');
@@ -30,7 +31,6 @@ describe('saved visits under real RLS', { skip: !process.env.DATABASE_ADMIN_URL 
       await tx.query('DELETE FROM public.patients WHERE id=ANY($1::uuid[])', [[patientId,otherPatient]]);
       await tx.query('DELETE FROM public.users WHERE id=ANY($1::uuid[])', [[physicianId,otherId]]);
     });
-    await db.pool.end(); if (db.adminPool !== db.pool) await db.adminPool.end();
   });
   it('creates one durable row and replays the exact save without another version', async () => {
     const body = request({ payload });
@@ -80,4 +80,153 @@ describe('saved visits under real RLS', { skip: !process.env.DATABASE_ADMIN_URL 
     assert.equal((await db.withActor(other, tx => tx.query('UPDATE public.scribe_phrases SET body=$2 WHERE id=$1', [phraseId, 'Changed']))).rowCount, 0);
     await assert.rejects(db.withActor(other, tx => tx.query('INSERT INTO public.scribe_phrases(physician_id,shortcut,body) VALUES($1,$2,$3)', [physicianId, '.forbidden', 'No access'])));
   });
+});
+
+describe('closed visits, deletion and recordings under real RLS', { skip: !process.env.DATABASE_ADMIN_URL }, () => {
+  let db: typeof import('../db.js');
+  let action: typeof import('./workspaces.js').workspaceAction;
+  const physicianId = randomUUID(), patientId = randomUUID(), otherPatient = randomUUID(), appointmentId = randomUUID();
+  const actor = { userId: physicianId, email: `workspace-b-${physicianId}@test.local` };
+  const base = { transcript: 'Patient reports cough.', note: 'Plan: review', aiDraft: 'Plan: draft', turns: [],
+    preferences: { templateId: null, encounterLanguage: null, noteLanguage: null }, sections: [{ heading: 'Plan', role: 'plan' }],
+    templateName: null, isDraft: false, lockedSections: [], includedRecordingIds: [] as string[], review: null };
+  const note = { chief_complaint: 'Cough', notes: base.note, diagnosis: null, treatment_plan: 'review', audio_path: null, audio_duration_seconds: null, sections: null };
+  const session = randomUUID();
+  const scope = (extra: Record<string, unknown> = {}) => ({ patientId, ...extra });
+  /** Saves then attaches one visit, returning the closed row. */
+  async function attachVisit(extra: Record<string, unknown> = {}, payload: Record<string, unknown> = base) {
+    const saved = await action(actor, 'save', { ...scope(extra), sessionId: session, expectedVersion: 0, mutationId: randomUUID(), payload });
+    return action(actor, 'attach', { ...scope(extra), id: saved.id, sessionId: session, expectedVersion: saved.version, mutationId: randomUUID(), note });
+  }
+  const openRecording = async (segments: number, forPatient = patientId) => {
+    const id = randomUUID();
+    await db.withoutActor(tx => tx.query(
+      `INSERT INTO public.encounter_recordings(id,physician_id,patient_id,segment_keys) VALUES($1,$2,$3,$4)`,
+      [id, physicianId, forPatient, Array.from({ length: segments }, (_, i) => `${physicianId}/${id}-${i}.wav`)]));
+    return id;
+  };
+  const recordingStatus = async (id: string) => (await db.withoutActor(tx => tx.query('SELECT status FROM public.encounter_recordings WHERE id=$1', [id]))).rows[0].status;
+
+  before(async () => {
+    db = await import('../db.js'); action = (await import('./workspaces.js')).workspaceAction;
+    await db.withoutActor(async tx => {
+      await tx.query('INSERT INTO public.users(id,email,email_confirmed_at) VALUES($1,$2,now())', [physicianId, actor.email]);
+      await tx.query("INSERT INTO public.patients(id,physician_id,first_name,last_name) VALUES($1,$2,'Closed','Visit'),($3,$2,'Other','Chart')", [patientId, physicianId, otherPatient]);
+      await tx.query("INSERT INTO public.appointments(id,physician_id,patient_id,patient_name,scheduled_at,status) VALUES($1,$2,$3,'Closed Visit',now(),'scheduled')", [appointmentId, physicianId, patientId]);
+      await tx.query("UPDATE public.appointments SET status='checked-in' WHERE id=$1", [appointmentId]);
+    });
+  });
+  after(async () => {
+    await db.withoutActor(async tx => {
+      await tx.query("SELECT set_config('app.allow_destructive_purge','on',true)");
+      await tx.query('DELETE FROM public.encounter_recordings WHERE physician_id=$1', [physicianId]);
+      await tx.query('DELETE FROM public.scribe_workspaces WHERE physician_id=$1', [physicianId]);
+      await tx.query('DELETE FROM public.note_revisions WHERE note_id IN (SELECT id FROM public.patient_notes WHERE physician_id=$1)', [physicianId]);
+      await tx.query('DELETE FROM public.patient_notes WHERE physician_id=$1', [physicianId]);
+      await tx.query('DELETE FROM public.appointments WHERE physician_id=$1', [physicianId]);
+      await tx.query('DELETE FROM public.patients WHERE physician_id=$1', [physicianId]);
+      await tx.query('DELETE FROM public.users WHERE id=$1', [physicianId]);
+    });
+  });
+
+  it('lets an unsigned note attached from the scribe be deleted, and keeps the tombstone', async () => {
+    const closed = await attachVisit();
+    assert.ok(closed.note_id);
+    const deleted = await db.withActor(actor, tx => tx.query('DELETE FROM public.patient_notes WHERE id=$1', [closed.note_id]));
+    assert.equal(deleted.rowCount, 1);
+    const row = (await db.withActor(actor, tx => tx.query('SELECT state, note_id FROM public.scribe_workspaces WHERE id=$1', [closed.id]))).rows[0];
+    assert.deepEqual({ state: row.state, note_id: row.note_id }, { state: 'attached', note_id: null });
+    // Nothing to open any more, and the closed visit is not resurrected as an editor.
+    assert.equal(await action(actor, 'load', scope()), null);
+  });
+
+  it('still refuses to delete a signed note that came from the scribe', async () => {
+    const closed = await attachVisit();
+    await db.withActor(actor, tx => tx.query(`UPDATE public.patient_notes SET status='approved' WHERE id=$1`, [closed.note_id]));
+    await assert.rejects(db.withActor(actor, tx => tx.query('DELETE FROM public.patient_notes WHERE id=$1', [closed.note_id])));
+    assert.equal((await db.withActor(actor, tx => tx.query('SELECT 1 FROM public.patient_notes WHERE id=$1', [closed.note_id]))).rowCount, 1);
+    assert.equal((await db.withActor(actor, tx => tx.query('SELECT note_id FROM public.scribe_workspaces WHERE id=$1', [closed.id]))).rows[0].note_id, closed.note_id);
+  });
+
+  it('offers the note of a just-attached visit back on load, so a lost acknowledgement is not rewritten', async () => {
+    const closed = await attachVisit();
+    const offered = await action(actor, 'load', scope());
+    assert.equal(offered?.state, 'attached');
+    assert.equal(offered?.note_id, closed.note_id);
+    // Nothing of the visit's text is returned with it.
+    assert.deepEqual(offered?.payload, {});
+  });
+
+  it('does not offer a closed visit that was discarded after the attach', async () => {
+    await attachVisit();
+    const next = await action(actor, 'save', { ...scope(), sessionId: session, expectedVersion: 0, mutationId: randomUUID(), payload: base });
+    await action(actor, 'discard', { ...scope(), id: next.id, sessionId: session, expectedVersion: next.version, mutationId: randomUUID() });
+    assert.equal(await action(actor, 'load', scope()), null);
+  });
+
+  it('prefers an open visit over a closed one', async () => {
+    await attachVisit();
+    const open = await action(actor, 'save', { ...scope(), sessionId: session, expectedVersion: 0, mutationId: randomUUID(), payload: base });
+    assert.equal((await action(actor, 'load', scope()))?.id, open.id);
+    await action(actor, 'discard', { ...scope(), id: open.id, sessionId: session, expectedVersion: open.version, mutationId: randomUUID() });
+  });
+
+  it('stops offering a walk-in visit after the recovery window, but keeps offering a scheduled visit\'s note', async () => {
+    const walkIn = await attachVisit();
+    await db.withoutActor(tx => tx.query(`UPDATE public.scribe_workspaces SET updated_at = now() - interval '40 hours' WHERE id=$1`, [walkIn.id]));
+    assert.equal(await action(actor, 'load', scope()), null);
+
+    const scheduled = await attachVisit({ appointmentId });
+    await db.withoutActor(tx => tx.query(`UPDATE public.scribe_workspaces SET updated_at = now() - interval '400 hours' WHERE id=$1`, [scheduled.id]));
+    assert.equal((await action(actor, 'load', scope({ appointmentId })))?.note_id, scheduled.note_id);
+  });
+
+  it('claims, in the attach transaction, the recordings whose audio is all in the transcript', async () => {
+    const whole = await openRecording(3), partial = await openRecording(5), legacy = await openRecording(2), notIncluded = await openRecording(1), otherChart = await openRecording(1, otherPatient);
+    await attachVisit({}, { ...base, includedRecordingIds: [whole, partial, legacy, otherChart],
+      // Three of three transcribed; three of five (a later capture was flushed but never transcribed);
+      // legacy payloads carry no counts and meant "all of it".
+      includedSegments: { [whole]: 3, [partial]: 3 } });
+    assert.equal(await recordingStatus(whole), 'claimed');
+    assert.equal(await recordingStatus(legacy), 'claimed');
+    assert.equal(await recordingStatus(partial), 'recording', 'audio that was never transcribed stays recoverable');
+    assert.equal(await recordingStatus(notIncluded), 'recording');
+    assert.equal(await recordingStatus(otherChart), 'recording', 'another chart\'s recording is never claimed');
+  });
+
+  it('accepts a long visit with the transcript held three times over', async () => {
+    const transcript = 'The patient describes a cough. '.repeat(3800);
+    assert.ok(transcript.length > 115000 && transcript.length < 200000);
+    const payload = { ...base, transcript, turns: [{ speaker: 'other', text: transcript }],
+      review: { sourceKey: JSON.stringify([patientId, null, [['t', transcript]]]), checkedNote: 'Plan: review', claims: [], omissions: [], inconclusive: false, marks: [] } };
+    const saved = await action(actor, 'save', { ...scope(), sessionId: session, expectedVersion: 0, mutationId: randomUUID(), payload });
+    assert.equal(saved.payload.transcript.length, transcript.length);
+    await action(actor, 'discard', { ...scope(), id: saved.id, sessionId: session, expectedVersion: saved.version, mutationId: randomUUID() });
+  });
+
+  it('says which field was refused, without echoing its contents', async () => {
+    const secret = 'PRIVATE-DETAIL';
+    await assert.rejects(
+      action(actor, 'save', { ...scope(), sessionId: session, expectedVersion: 0, mutationId: randomUUID(), payload: { ...base, turns: [{ speaker: 'patient', text: secret, participant: '   ' }] } }),
+      (error: { status: number; message: string }) => error.status === 400 && /turns\.0\.participant/.test(error.message) && !error.message.includes(secret));
+  });
+});
+
+describe('workspace failures the caller can act on', () => {
+  it('maps constraint failures to 4xx with a reason, and leaves unknown ones as unconfirmed', async () => {
+    assert.equal(workspaceFailure({ code: '23505' })?.status, 409);
+    assert.match(workspaceFailure({ code: '23505' })!.message, /another device/);
+    assert.equal(workspaceFailure({ code: '23503' })?.status, 409);
+    assert.equal(workspaceFailure({ code: '42501' })?.status, 403);
+    assert.equal(workspaceFailure({ code: '23514' })?.status, 400);
+    assert.equal(workspaceFailure({ code: '57P01' }), null);
+    assert.equal(workspaceFailure(new Error('connection reset')), null);
+  });
+});
+
+// Both suites share one pool; it is closed once, after the last of them.
+after(async () => {
+  if (!process.env.DATABASE_ADMIN_URL) return;
+  const db = await import('../db.js');
+  await db.pool.end(); if (db.adminPool !== db.pool) await db.adminPool.end();
 });

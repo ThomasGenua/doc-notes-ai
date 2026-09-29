@@ -201,6 +201,47 @@ describe('splitByHeadings', () => {
     expect(split.sections['Assessment (impression)']).toBe('URTI.');
   });
 
+  it('does not open a section on a line that only starts with the heading letters', () => {
+    // The reproduction: "Plantar fasciitis" at line start used to become a Plan
+    // heading whose text was "tar fasciitis, right." — and the real plan below
+    // it was appended to that.
+    const note = [
+      'Assessment:',
+      'Plantar fasciitis, right.',
+      '',
+      'Plan:',
+      'Stretching, NSAIDs.',
+    ].join('\n');
+    const split = splitByHeadings(note, ['Assessment', 'Plan']);
+    expect(split.sections['Assessment']).toBe('Plantar fasciitis, right.');
+    expect(split.sections['Plan']).toBe('Stretching, NSAIDs.');
+
+    const bare = splitByHeadings('Plantar fasciitis, right.\n\nStretching, NSAIDs.', ['Assessment', 'Plan']);
+    expect(bare.sections).toEqual({});
+    expect(bare.preamble).toBe('Plantar fasciitis, right.\n\nStretching, NSAIDs.');
+  });
+
+  it('does not read "Plan to ..." or "Objective findings ..." at line start as headings', () => {
+    const note = ['Assessment:', 'Sprain.', 'Plan to review in a week.', 'Objective findings are stable.'].join('\n');
+    const split = splitByHeadings(note, ['Assessment', 'Plan', 'Objective']);
+    expect(Object.keys(split.sections)).toEqual(['Assessment']);
+    expect(split.sections['Assessment']).toBe('Sprain.\nPlan to review in a week.\nObjective findings are stable.');
+  });
+
+  it('still reads a heading that stands alone on its line, decorated or not', () => {
+    for (const spelling of ['Plan', 'PLAN', '## Plan', '**Plan**', '__Plan__', '  Plan  ', 'Plan :']) {
+      const split = splitByHeadings(`Assessment:\nSprain.\n${spelling}\nRest.`, ['Assessment', 'Plan']);
+      expect(split.sections['Plan'], spelling).toBe('Rest.');
+      expect(split.sections['Assessment'], spelling).toBe('Sprain.');
+    }
+  });
+
+  it('reads Windows line endings', () => {
+    const split = splitByHeadings('Assessment:\r\nSprain.\r\nPlan\r\nRest.\r\n', ['Assessment', 'Plan']);
+    expect(split.sections['Assessment']).toBe('Sprain.');
+    expect(split.sections['Plan']).toBe('Rest.');
+  });
+
   it('returns everything as preamble for an empty heading list', () => {
     const split = splitByHeadings('Some text.', []);
     expect(split.preamble).toBe('Some text.');

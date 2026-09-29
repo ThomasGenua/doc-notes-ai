@@ -49,6 +49,25 @@ export function isCalendarDate(value: unknown): value is CalendarDate {
   );
 }
 
+/**
+ * The calendar date in a value read from a `date` column.
+ *
+ * It arrives as 'YYYY-MM-DD' — or, from a server that has not been told to
+ * leave dates alone, as a timestamp at UTC midnight ('2026-09-22T00:00:00.000Z').
+ * Both name the same day, and the first ten characters read it without going
+ * through a `Date`, which would put it on the evening before west of Greenwich.
+ * Anything else — a timestamp at another hour, a word — is not a calendar date
+ * and is null.
+ */
+export function toCalendarDate(value: unknown): CalendarDate | null {
+  if (typeof value !== 'string') return null;
+  const head = value.slice(0, 10);
+  const rest = value.slice(10);
+  if (!DATE_ONLY.test(head) || !isCalendarDate(head)) return null;
+  if (rest === '' || /^T00:00:00(\.0+)?(Z|[+-]00:?00)?$/.test(rest)) return head;
+  return null;
+}
+
 /** Today in the clinic's zone. The one place a timezone legitimately applies. */
 export function clinicTodayDate(now: Date = new Date()): CalendarDate {
   return formatInTimeZone(now, CLINIC_TIME_ZONE, 'yyyy-MM-dd');
@@ -192,9 +211,10 @@ export function dueDateAllowed(date: CalendarDate, today: CalendarDate = clinicT
  * because 'YYYY-MM-DD' sorts lexicographically the way it sorts as a date.
  */
 export function isOverdueDate(due: CalendarDate, today: CalendarDate = clinicTodayDate()): boolean {
-  return isCalendarDate(due) && due < today;
+  const day = toCalendarDate(due);
+  return day !== null && day < today;
 }
 
 export function isTodayDate(due: CalendarDate, today: CalendarDate = clinicTodayDate()): boolean {
-  return due === today;
+  return toCalendarDate(due) === today;
 }

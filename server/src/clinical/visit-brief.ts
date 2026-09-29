@@ -1,10 +1,12 @@
 import type pg from 'pg';
+import { config } from '../config.js';
 import {
   compareMedications, compareProblems, compareResults, compareTasks,
   type ChartChange, type ComparisonWindow, type CoverageNote,
   type LabRow, type PrescriptionRow, type ProblemRow, type TaskRow,
 } from './chart-changes.js';
 import type { SourceFingerprintEntry } from './brief-freshness.js';
+import { reviewedAssessmentAndPlan } from './note-body.js';
 
 type Executor = Pick<pg.PoolClient, 'query'>;
 
@@ -73,10 +75,13 @@ export async function findPriorEncounter(
   const appt = rows[0];
   if (!appt) return null;
 
+  // The note BODY, not the diagnosis / treatment_plan columns: those are the AI
+  // draft as it was attached and never follow the clinician's edits, so a plan
+  // the clinician changed would reach the brief (and the model) as the old one.
   const { rows: noteRows } = await tx.query<{
-    id: string; diagnosis: string | null; treatment_plan: string | null; version: number | null;
+    id: string; notes: string | null; sections: unknown; version: number | null;
   }>(
-    `SELECT id, diagnosis, treatment_plan, version FROM public.patient_notes
+    `SELECT id, notes, sections, version FROM public.patient_notes
       WHERE appointment_id = $1 ORDER BY created_at DESC, id LIMIT 1`,
     [appt.id],
   );
@@ -86,9 +91,36 @@ export async function findPriorEncounter(
     id: appt.id,
     scheduledAt: appt.scheduled_at.toISOString(),
     note: note
-      ? { id: note.id, assessment: note.diagnosis, plan: note.treatment_plan, version: note.version }
+      ? { id: note.id, ...reviewedAssessmentAndPlan(note.notes, note.sections), version: note.version }
       : null,
   };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Whether a visit the clinician chose to compare against is one of THIS
+ * patient's, under THIS clinician.
+ *
+ * `findPriorEncounter` already refuses to read another patient's visit, but it
+ * refuses by finding nothing — and a brief with no prior encounter says
+ * "First visit". A stale picker, or a request made by hand, naming another
+ * patient's visit (or none at all) therefore produced a confident, false
+ * statement about the patient's history. The route asks this first and answers
+ * 400 instead.
+ */
+export async function isPatientsOwnVisit(
+  tx: Executor,
+  patientId: string,
+  physicianId: string,
+  visitId: unknown,
+): Promise<boolean> {
+  if (typeof visitId !== 'string' || !UUID.test(visitId)) return false;
+  const { rows } = await tx.query(
+    `SELECT 1 FROM public.appointments WHERE id = $1 AND patient_id = $2 AND physician_id = $3`,
+    [visitId, patientId, physicianId],
+  );
+  return rows.length > 0;
 }
 
 export async function buildVisitBrief(
@@ -148,7 +180,7 @@ export async function buildVisitBrief(
     ...compareProblems(p.rows, window),
     ...compareMedications(rx.rows, window),
     ...compareResults(lab.rows, window),
-    ...compareTasks(t.rows, now),
+    ...compareTasks(t.rows, now, config.CLINIC_TIME_ZONE),
   ];
 
   // What was read, with its version, so the brief can later be checked against

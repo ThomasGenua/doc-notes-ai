@@ -92,3 +92,42 @@ it('does not publish a delayed close result into a different chart', async () =>
   await act(async () => { finish({ data: { state: 'attached', note_id: 'old-note' }, error: null }); await closing; });
   expect(hook.result.current.status).toBe('idle'); expect(hook.result.current.row).toBeNull();
 });
+
+it('keeps working locally when the saved-visit service cannot be loaded, and saves what was captured once it can', async () => {
+  post.mockImplementation(async (path) => path.endsWith('/load') ? { data: null, error: { status: 503, message: 'Workspace service unavailable' } } : { data: null, error: { message: 'unreachable' } });
+  const hook = mount();
+  await waitFor(() => expect(hook.result.current.status).toBe('unavailable'));
+  // Not locked: the caller keeps recording, and is told why nothing is saved.
+  expect(hook.result.current.localOnly).toBe(true);
+  expect(hook.result.current.error).toBe('Workspace service unavailable');
+  expect(hook.result.current.writable).toBe(false);
+  // Text captured in the meantime produces no request and no error.
+  hook.rerender({ value: { ...empty, transcript: 'Captured while offline' } });
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  expect(post.mock.calls.some(([path]) => path.endsWith('/save'))).toBe(false);
+  // Closing the tab would lose it, so it says so.
+  const leave = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(leave);
+  expect(leave.defaultPrevented).toBe(true);
+
+  post.mockImplementation(async (path, body) => path.endsWith('/load') ? { data: null, error: null } : answer(body));
+  await act(async () => { await hook.result.current.load(); });
+  await waitFor(() => expect(hook.result.current.localOnly).toBe(false));
+  expect(hook.result.current.writable).toBe(true);
+  // The text captured while offline becomes the visit's first save.
+  await waitFor(() => expect(post.mock.calls.find(([path]) => path.endsWith('/save'))?.[1]).toMatchObject({ expectedVersion: 0, payload: { transcript: 'Captured while offline' } }), { timeout: 3000 });
+});
+
+it('shows a visit that was already attached as closed, with its note, instead of an empty editor', async () => {
+  post.mockImplementation(async (path) => path.endsWith('/load')
+    ? { data: { id: 'workspace', patient_id: 'patient', appointment_id: null, owner_session: 'other', version: 4, payload: {}, state: 'attached', note_id: 'saved-note', updated_at: '2026-09-27' }, error: null }
+    : { data: null, error: { message: 'unexpected' } });
+  const hook = mount();
+  await waitFor(() => expect(hook.result.current.status).toBe('closed'));
+  expect(hook.result.current.row?.note_id).toBe('saved-note');
+  expect(hook.result.current.writable).toBe(false);
+  // Typing into the closed screen must not create a second visit.
+  hook.rerender({ value: { ...empty, note: 'Second attempt' } });
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  expect(post.mock.calls.some(([path]) => path.endsWith('/save'))).toBe(false);
+});

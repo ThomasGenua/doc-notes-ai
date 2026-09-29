@@ -16,6 +16,9 @@ import { useAuth } from "@/hooks/useAuth";
 import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { parseCalendarDate } from "@/lib/calendarDate";
+import { noteExcerpt, noteKind, type NoteKind } from "@/lib/timelineNotes";
 
 interface TimelineEvent {
   id: string;
@@ -33,6 +36,8 @@ interface TimelineEvent {
   doseNumber?: number;
   date: Date;
   status?: string;
+  /** For a note: signed, rejected or an unsigned draft. */
+  noteKind?: NoteKind;
   isAbnormal?: boolean;
 }
 
@@ -46,6 +51,9 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
   const ui = useUiTranslation();
   const [events, setEvents] = useState<TimelineEvent[]>([]);
   const [loading, setLoading] = useState(true);
+  // Kinds of record that could not be read. An empty timeline that is really a
+  // failed read must not look like a patient with no history.
+  const [failedSources, setFailedSources] = useState<string[]>([]);
 
   useEffect(() => {
     if (user && patientId) {
@@ -58,15 +66,17 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
     setLoading(true);
 
     const allEvents: TimelineEvent[] = [];
+    const failed: string[] = [];
 
     // Fetch appointments
-    const { data: appointments } = await supabase
+    const { data: appointments, error: appointmentsError } = await supabase
       .from('appointments')
       .select('*')
       .eq('physician_id', user.id)
       .eq('patient_id', patientId)
       .order('scheduled_at', { ascending: false });
 
+    if (appointmentsError) failed.push('appointments');
     appointments?.forEach(appt => {
       allEvents.push({
         id: appt.id,
@@ -81,31 +91,36 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
     });
 
     // Fetch notes
-    const { data: notes } = await supabase
+    const { data: notes, error: notesError } = await supabase
       .from('patient_notes')
       .select('*')
       .eq('physician_id', user.id)
       .eq('patient_id', patientId)
       .order('created_at', { ascending: false });
 
+    if (notesError) failed.push('notes');
     notes?.forEach(note => {
       allEvents.push({
         id: note.id,
         type: 'note',
         title: note.chief_complaint || null,
-        subtitle: note.diagnosis || null,
+        // The note's own text. `diagnosis` is the AI draft's, and stays frozen
+        // there until someone has reviewed it.
+        subtitle: noteExcerpt(note.notes),
+        noteKind: noteKind(note),
         date: new Date(note.created_at),
       });
     });
 
     // Fetch prescriptions
-    const { data: prescriptions } = await supabase
+    const { data: prescriptions, error: prescriptionsError } = await supabase
       .from('prescriptions')
       .select('*')
       .eq('physician_id', user.id)
       .eq('patient_id', patientId)
       .order('created_at', { ascending: false });
 
+    if (prescriptionsError) failed.push('prescriptions');
     prescriptions?.forEach(rx => {
       allEvents.push({
         id: rx.id,
@@ -117,32 +132,35 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
     });
 
     // Fetch lab results
-    const { data: labs } = await supabase
+    const { data: labs, error: labsError } = await supabase
       .from('lab_results')
       .select('*')
       .eq('physician_id', user.id)
       .eq('patient_id', patientId)
       .order('test_date', { ascending: false });
 
+    if (labsError) failed.push('labs');
     labs?.forEach(lab => {
       allEvents.push({
         id: lab.id,
         type: 'lab',
         title: lab.test_name,
         subtitle: `${lab.value} ${lab.unit || ''}`,
-        date: new Date(lab.test_date),
+        // A calendar day, read as one.
+        date: parseCalendarDate(lab.test_date) ?? new Date(lab.created_at),
         isAbnormal: lab.is_abnormal,
       });
     });
 
     // Fetch documents
-    const { data: documents } = await supabase
+    const { data: documents, error: documentsError } = await supabase
       .from('patient_documents')
       .select('*')
       .eq('physician_id', user.id)
       .eq('patient_id', patientId)
       .order('uploaded_at', { ascending: false });
 
+    if (documentsError) failed.push('documents');
     documents?.forEach(doc => {
       allEvents.push({
         id: doc.id,
@@ -155,13 +173,14 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
     });
 
     // Fetch immunizations
-    const { data: immunizations } = await supabase
+    const { data: immunizations, error: immunizationsError } = await supabase
       .from('immunizations')
       .select('*')
       .eq('physician_id', user.id)
       .eq('patient_id', patientId)
       .order('administered_date', { ascending: false });
 
+    if (immunizationsError) failed.push('immunizations');
     immunizations?.forEach(imm => {
       allEvents.push({
         id: imm.id,
@@ -169,13 +188,14 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
         title: imm.vaccine_name,
         subtitle: null,
         doseNumber: imm.dose_number || 1,
-        date: new Date(imm.administered_date),
+        date: parseCalendarDate(imm.administered_date) ?? new Date(imm.created_at),
       });
     });
 
     // Sort by date
     allEvents.sort((a, b) => b.date.getTime() - a.date.getTime());
     setEvents(allEvents);
+    setFailedSources(failed);
     setLoading(false);
   };
 
@@ -255,10 +275,23 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
   const getEventSubtitle = (event: TimelineEvent) => {
     switch (event.type) {
       case 'appointment': return event.subtitle ?? ui('{count} min', { count: event.durationMinutes ?? 0 });
-      case 'note': return event.subtitle ?? ui('No diagnosis recorded');
+      case 'note': return event.subtitle ?? ui('No note text recorded');
       case 'document': return event.documentCategory ? documentCategoryLabel(event.documentCategory) : ui('Document');
       case 'immunization': return ui('Dose {number}', { number: event.doseNumber ?? 1 });
       default: return event.subtitle ?? '';
+    }
+  };
+
+  const noteKindBadge = (kind?: NoteKind) => {
+    switch (kind) {
+      case 'signed':
+        return <Badge variant="outline" className="text-xs">{ui('Signed')}</Badge>;
+      case 'rejected':
+        return <Badge variant="destructive" className="text-xs">{ui('Rejected')}</Badge>;
+      case 'draft':
+        return <Badge variant="secondary" className="text-xs">{ui('Unsigned draft')}</Badge>;
+      default:
+        return null;
     }
   };
 
@@ -299,7 +332,13 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
         </CardTitle>
       </CardHeader>
       <CardContent>
-        {events.length === 0 ? (
+        {failedSources.length > 0 && (
+          <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-md border border-warning bg-warning/10 p-3 text-sm">
+            <span>{ui('Some of this history could not be loaded, so the timeline may be incomplete.')}</span>
+            <Button size="sm" variant="outline" onClick={() => void fetchTimelineEvents()}>{ui('Try again')}</Button>
+          </div>
+        )}
+        {events.length === 0 && failedSources.length > 0 ? null : events.length === 0 ? (
           <div className="text-center py-8 text-muted-foreground">
             <Activity className="w-12 h-12 mx-auto mb-3 opacity-50" />
             <p>{ui('No timeline events for this patient')}</p>
@@ -327,6 +366,7 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
                       <div className="flex items-center gap-2 mb-1">
                         <p className="font-medium text-foreground">{getEventTitle(event)}</p>
                         {event.status && getStatusBadge(event.status)}
+                        {event.type === 'note' && noteKindBadge(event.noteKind)}
                         {event.isAbnormal && (
                           <Badge variant="destructive" className="text-xs">{ui('Abnormal')}</Badge>
                         )}

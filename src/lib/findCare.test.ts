@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
+  canSearchDoctors,
   checkSymptoms,
   searchDoctors,
   fetchOwnListing,
@@ -54,6 +55,27 @@ describe('checkSymptoms', () => {
       vi.fn(async () => new Response('not json', { status: 500 })),
     );
     await expect(checkSymptoms({ symptoms: 'x', language: 'en' })).rejects.toThrow(/went wrong/i);
+  });
+});
+
+describe('canSearchDoctors', () => {
+  it('needs a filter, and every filter that is filled in has to be long enough', () => {
+    expect(canSearchDoctors({})).toBe(false);
+    expect(canSearchDoctors({ city: '  ' })).toBe(false);
+    // The server refuses these (a one-letter city matches most of the directory).
+    expect(canSearchDoctors({ city: 'a' })).toBe(false);
+    expect(canSearchDoctors({ city: 'Ot' })).toBe(false);
+    expect(canSearchDoctors({ specialty: 'd' })).toBe(false);
+    // A short entry is not rescued by a long one beside it: the request would still be refused.
+    expect(canSearchDoctors({ city: 'a', specialty: 'dermatology' })).toBe(false);
+    expect(canSearchDoctors({ city: 'a', region: 'ON' })).toBe(false);
+  });
+
+  it('accepts a province alone, and names of three or more letters (spaces do not count)', () => {
+    expect(canSearchDoctors({ region: 'ON' })).toBe(true);
+    expect(canSearchDoctors({ city: 'Ely' })).toBe(true);
+    expect(canSearchDoctors({ city: '  Ely  ' })).toBe(true);
+    expect(canSearchDoctors({ specialty: 'ENT', region: 'BC' })).toBe(true);
   });
 });
 

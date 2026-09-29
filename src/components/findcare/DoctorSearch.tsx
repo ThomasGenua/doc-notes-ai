@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ExternalLink, Loader2, MapPin, Search } from "lucide-react";
 import { useLanguage } from "@/hooks/useLanguage";
-import { searchDoctors, type DoctorListing } from "@/lib/findCare";
+import { canSearchDoctors, searchDoctors, type DoctorListing } from "@/lib/findCare";
 import { PROVINCIAL_REGISTRIES, registryFor } from "@/lib/provincialRegistries";
 
 interface Props {
@@ -36,7 +36,7 @@ export function DoctorSearch({ prefilledSpecialty }: Props) {
     if (prefilledSpecialty) setSpecialty(prefilledSpecialty);
   }, [prefilledSpecialty]);
 
-  const canSearch = Boolean(city.trim() || region || specialty.trim());
+  const canSearch = canSearchDoctors({ city, region, specialty });
 
   const submit = async () => {
     if (!canSearch || loading) return;

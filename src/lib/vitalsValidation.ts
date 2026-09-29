@@ -1,3 +1,5 @@
+import { assessVitals, type VitalConcern, type VitalKey, type VitalReading } from './vitalThresholds';
+
 export interface VitalValues {
   bloodPressureSystolic: number | null;
   bloodPressureDiastolic: number | null;
@@ -12,6 +14,28 @@ export interface VitalValues {
 export interface VitalsValidation {
   errors: string[];
   warnings: string[];
+  /** The values behind `warnings`, so the form can word them in the current language. */
+  critical: VitalConcern[];
+}
+
+const CRITICAL_WARNING: Record<VitalKey, string> = {
+  systolic: 'Systolic blood pressure is in a critical range.',
+  diastolic: 'Diastolic blood pressure is in a critical range.',
+  heartRate: 'Heart rate is in a critical range.',
+  temperature: 'Temperature is in a critical range.',
+  oxygenSaturation: 'Oxygen saturation is in a critical range.',
+  respiratoryRate: 'Respiratory rate is in a critical range.',
+};
+
+function readingFromValues(v: VitalValues): VitalReading {
+  return {
+    systolic: v.bloodPressureSystolic,
+    diastolic: v.bloodPressureDiastolic,
+    heartRate: v.heartRate,
+    temperature: v.temperature,
+    oxygenSaturation: v.oxygenSaturation,
+    respiratoryRate: v.respiratoryRate,
+  };
 }
 
 function outside(value: number | null, min: number, max: number): boolean {
@@ -60,30 +84,11 @@ export function validateVitals(v: VitalValues): VitalsValidation {
     errors.push('Respiratory rate must be between 4 and 80/min.');
   }
 
-  if (
-    v.bloodPressureSystolic !== null
-    && (v.bloodPressureSystolic >= 180 || v.bloodPressureSystolic < 80)
-  ) {
-    warnings.push('Systolic blood pressure is in a critical range.');
-  }
-  if (
-    v.bloodPressureDiastolic !== null
-    && (v.bloodPressureDiastolic >= 120 || v.bloodPressureDiastolic < 40)
-  ) {
-    warnings.push('Diastolic blood pressure is in a critical range.');
-  }
-  if (v.heartRate !== null && (v.heartRate < 40 || v.heartRate > 150)) {
-    warnings.push('Heart rate is in a critical range.');
-  }
-  if (v.temperature !== null && (v.temperature < 35 || v.temperature >= 40)) {
-    warnings.push('Temperature is in a critical range.');
-  }
-  if (v.oxygenSaturation !== null && v.oxygenSaturation < 90) {
-    warnings.push('Oxygen saturation is in a critical range.');
-  }
-  if (v.respiratoryRate !== null && (v.respiratoryRate < 8 || v.respiratoryRate > 30)) {
-    warnings.push('Respiratory rate is in a critical range.');
-  }
+  // The critical ranges are the database's own (vitalThresholds.ts): outside
+  // them the CHECK on vitals refuses the row unless it is acknowledged, so the
+  // form asks here first with the same numbers.
+  const critical = assessVitals(readingFromValues(v)).concerns.filter((c) => c.severity === 'critical');
+  for (const concern of critical) warnings.push(CRITICAL_WARNING[concern.key]);
 
-  return { errors, warnings };
+  return { errors, warnings, critical };
 }

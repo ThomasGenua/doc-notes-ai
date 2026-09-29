@@ -78,7 +78,8 @@ describe('buildVisitBrief', { skip: !HAS_DB }, () => {
       );
       await tx.query(
         `INSERT INTO public.patient_notes (id, physician_id, patient_id, patient_name, appointment_id, notes, diagnosis, treatment_plan)
-         VALUES ($1, $2, $3, 'Ada Okoye', $4, 'Visit note.', 'Well-controlled hypertension.', 'Continue ramipril.')`,
+         VALUES ($1, $2, $3, 'Ada Okoye', $4, 'Subjective:\nRoutine review.\n\nAssessment:\nWell-controlled hypertension.\n\nPlan:\nContinue ramipril.',
+                 'AI draft: uncontrolled hypertension.', 'AI draft: start amlodipine.')`,
         [adaNote, physician, ada, adaRecent],
       );
       // Prescribed after the recent visit — inside the default window.
@@ -117,6 +118,29 @@ describe('buildVisitBrief', { skip: !HAS_DB }, () => {
     assert.equal(built.prior?.note?.plan, 'Continue ramipril.');
   });
 
+  it('reads the assessment and plan from the edited note, not from the frozen AI-draft columns', async () => {
+    // diagnosis / treatment_plan are set once when the scribe attaches and never
+    // follow the clinician's edits. The fixture's still say "start amlodipine";
+    // an edit to the note's plan must be what the brief (and the model) sees.
+    const edit = (notes: string) =>
+      db.withoutActor((tx) => tx.query(`UPDATE public.patient_notes SET notes = $2 WHERE id = $1`, [adaNote, notes]));
+    try {
+      await edit('Subjective:\nRoutine review.\n\nAssessment:\nWell-controlled hypertension. Suspects plantar fasciitis.\n\nPlan:\nStop ramipril; start lisinopril.');
+      const built = await build(null);
+      assert.equal(built.prior?.note?.assessment, 'Well-controlled hypertension. Suspects plantar fasciitis.');
+      assert.equal(built.prior?.note?.plan, 'Stop ramipril; start lisinopril.');
+      assert.ok(!JSON.stringify(built.prior).includes('amlodipine'), 'the AI draft never reaches the brief');
+
+      // A note with no recognisable heading reports nothing rather than the AI draft.
+      await edit('Seen for routine review. Plan to continue current medication.');
+      const flat = await build(null);
+      assert.equal(flat.prior?.note?.assessment, null);
+      assert.equal(flat.prior?.note?.plan, null);
+    } finally {
+      await edit('Subjective:\nRoutine review.\n\nAssessment:\nWell-controlled hypertension.\n\nPlan:\nContinue ramipril.');
+    }
+  });
+
   it('reports the prescription written after that visit, as prescribed and undated', async () => {
     const built = await build(null);
     const started = built.changes.find((c) => c.kind === 'medication-started');
@@ -149,6 +173,35 @@ describe('buildVisitBrief', { skip: !HAS_DB }, () => {
       built.coverage.find((c) => c.category === 'Previous encounter note')?.available,
       false,
     );
+  });
+
+  it("recognises only this patient's own visits as a comparison point", async () => {
+    // The route asks this before building anything, and answers 400 when it is
+    // false — because "no prior visit" is read by the brief as "first visit".
+    const own = (id: unknown, patient = ada) =>
+      db.withActor(actor(), (tx) => visit.isPatientsOwnVisit(tx, patient, physician, id));
+    assert.equal(await own(adaOld), true);
+    assert.equal(await own(adaRecent), true);
+    // Choosing a booked-but-missed visit is allowed; it is just never the default.
+    assert.equal(await own(adaSkipped), true);
+    // Ben's, though it is Ada's clinician's and more recent than any of hers.
+    assert.equal(await own(benRecent), false);
+    assert.equal(await own(benRecent, ben), true);
+    // Unknown, malformed, and not a string at all.
+    assert.equal(await own(randomUUID()), false);
+    assert.equal(await own('not-a-uuid'), false);
+    assert.equal(await own(''), false);
+    assert.equal(await own(null), false);
+    assert.equal(await own({ id: adaOld }), false);
+    assert.equal(await own(`${adaOld}' OR '1'='1`), false);
+  });
+
+  it("does not recognise another clinician's visit, even for the same patient id", async () => {
+    const stranger = { userId: randomUUID(), email: 'stranger@test.local' };
+    const seen = await db.withActor(stranger, (tx) => visit.isPatientsOwnVisit(tx, ada, stranger.userId, adaOld));
+    assert.equal(seen, false);
+    const asOwner = await db.withActor(actor(), (tx) => visit.isPatientsOwnVisit(tx, ada, stranger.userId, adaOld));
+    assert.equal(asOwner, false);
   });
 
   it('never treats a scheduled visit as the prior encounter', async () => {

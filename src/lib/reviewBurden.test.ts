@@ -89,6 +89,51 @@ describe('mergeReviewSessions', () => {
     expect(mergeReviewSessions(sessions)).toEqual({ totalActiveMs: t(10), sessionCount: 2 });
   });
 
+  it('adds visits that never overlap, across days and devices: 8 + 8 min on a workstation and 15 min on a laptop between them is 31', () => {
+    // Monday and Tuesday at the workstation, an afternoon on the laptop in
+    // between. The old code wrapped the workstation's two sessions in one
+    // first-to-last span (all of Monday to all of Tuesday), which swallowed the
+    // laptop's session and reported the larger of the two claims: 16.
+    const DAY = 24 * 60 * MIN;
+    const sessions = [
+      span({ deviceId: 'workstation', openedAt: 9 * 60 * MIN, effectiveEnd: 9 * 60 * MIN + t(20), activeMs: t(8) }),
+      span({ deviceId: 'laptop', openedAt: 15 * 60 * MIN, effectiveEnd: 15 * 60 * MIN + t(30), activeMs: t(15) }),
+      span({ deviceId: 'workstation', openedAt: DAY + 9 * 60 * MIN, effectiveEnd: DAY + 9 * 60 * MIN + t(20), activeMs: t(8) }),
+    ];
+    expect(mergeReviewSessions(sessions)).toEqual({ totalActiveMs: t(31), sessionCount: 3 });
+    // Whatever order the rows came back in.
+    expect(mergeReviewSessions([...sessions].reverse()).totalActiveMs).toBe(t(31));
+  });
+
+  it('counts an overlap once and everything around it in full', () => {
+    // Laptop 0-25 (5 active) overlaps tablet 5-15 (10 active): one cluster, the
+    // larger claim. Then a separate visit at 60-70 (4 active) adds on top.
+    const sessions = [
+      span({ deviceId: 'laptop', openedAt: t(0), effectiveEnd: t(25), activeMs: t(5) }),
+      span({ deviceId: 'tablet', openedAt: t(5), effectiveEnd: t(15), activeMs: t(10) }),
+      span({ deviceId: 'laptop', openedAt: t(60), effectiveEnd: t(70), activeMs: t(4) }),
+    ];
+    expect(mergeReviewSessions(sessions)).toEqual({ totalActiveMs: t(14), sessionCount: 3 });
+  });
+
+  it('chains overlaps: a session that overlaps a cluster joins it, one that only follows it does not', () => {
+    const sessions = [
+      span({ deviceId: 'a', openedAt: t(0), effectiveEnd: t(10), activeMs: t(6) }),
+      span({ deviceId: 'b', openedAt: t(8), effectiveEnd: t(20), activeMs: t(9) }),
+      span({ deviceId: 'a', openedAt: t(21), effectiveEnd: t(30), activeMs: t(7) }),
+    ];
+    // {a 0-10, b 8-20} -> max(6, 9) = 9; a 21-30 stands alone -> 7.
+    expect(mergeReviewSessions(sessions).totalActiveMs).toBe(t(16));
+  });
+
+  it('clamps each session to its own span, so one bad row cannot inflate a day it did not occupy', () => {
+    const sessions = [
+      span({ deviceId: 'a', openedAt: t(0), effectiveEnd: t(5), activeMs: t(40) }),
+      span({ deviceId: 'a', openedAt: t(100), effectiveEnd: t(110), activeMs: t(4) }),
+    ];
+    expect(mergeReviewSessions(sessions).totalActiveMs).toBe(t(9));
+  });
+
   it('a session with no readable device id never merges with another, even one that also has none', () => {
     const sessions = [
       span({ deviceId: null, openedAt: t(0), effectiveEnd: t(10), activeMs: t(5) }),

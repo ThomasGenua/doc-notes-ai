@@ -50,9 +50,9 @@ afterEach(() => {
   cleanup();
 });
 
-function renderDialog(finding = unsupported, onApply = vi.fn(), note = NOTE) {
+function renderDialog(finding = unsupported, onApply = vi.fn(), note = NOTE, aiConsented = true) {
   render(
-    <FindingRevisionDialog
+    <FindingRevisionDialog aiConsented={aiConsented}
       open
       onOpenChange={() => {}}
       finding={finding}
@@ -137,7 +137,7 @@ describe('FindingRevisionDialog — correcting a claim', () => {
 
     const onApply = vi.fn();
     const { rerender } = render(
-      <FindingRevisionDialog
+      <FindingRevisionDialog aiConsented
         open
         onOpenChange={() => {}}
         finding={unsupported}
@@ -160,7 +160,7 @@ describe('FindingRevisionDialog — correcting a claim', () => {
     const edited = `${NOTE}\nSafety-netting advice given.`;
     await act(async () => {
       rerender(
-        <FindingRevisionDialog
+        <FindingRevisionDialog aiConsented
           open
           onOpenChange={() => {}}
           finding={unsupported}
@@ -186,7 +186,7 @@ describe('FindingRevisionDialog — correcting a claim', () => {
     const onApply = vi.fn();
     const closed: boolean[] = [];
     render(
-      <FindingRevisionDialog
+      <FindingRevisionDialog aiConsented
         open
         onOpenChange={(next) => closed.push(next)}
         finding={unsupported}
@@ -274,5 +274,31 @@ describe('FindingRevisionDialog — adding an omission', () => {
   it('does not offer to ask a model for an insertion', async () => {
     renderDialog(omission);
     expect(screen.queryByRole('button', { name: /propose a revision/i })).toBeNull();
+  });
+});
+
+
+describe('FindingRevisionDialog — consent for this visit', () => {
+  it('does not ask the AI service for a rewrite without it, and says why', () => {
+    renderDialog(unsupported, vi.fn(), NOTE, false);
+    expect((screen.getByRole('button', { name: /propose a revision/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/Record the patient's consent before sending a transcript/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /propose a revision/i }));
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('still inserts an omission, which involves no AI service', () => {
+    const onApply = renderDialog(omission, vi.fn(), NOTE, false);
+    expect(screen.queryByText(/Record the patient's consent/i)).toBeNull();
+    expect(invoke).not.toHaveBeenCalled();
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it('sends the consent it was given', async () => {
+    invoke.mockResolvedValue({ data: { content: NOTE }, error: null });
+    renderDialog();
+    fireEvent.click(screen.getByRole('button', { name: /propose a revision/i }));
+    await waitFor(() => expect(invoke).toHaveBeenCalled());
+    expect(invoke.mock.calls[0]![1].body.aiConsent).toBe(true);
   });
 });

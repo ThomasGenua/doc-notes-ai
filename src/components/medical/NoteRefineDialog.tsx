@@ -63,6 +63,11 @@ interface NoteRefineDialogProps {
   noteLength?: NoteLength;
   noteFormat?: NoteFormat;
   patientId?: string | null;
+  /**
+   * The patient's consent for AI processing is in place for this visit. Asked of
+   * the caller rather than assumed: a resumed visit starts without it.
+   */
+  aiConsented: boolean;
   onApply: (note: string) => void;
   lockedSections?: readonly string[];
 }
@@ -80,6 +85,7 @@ export function NoteRefineDialog({
   noteLength,
   noteFormat,
   patientId = null,
+  aiConsented,
   onApply,
   lockedSections = [],
 }: NoteRefineDialogProps) {
@@ -128,7 +134,7 @@ export function NoteRefineDialog({
   };
 
   const handleRefine = async () => {
-    if (!instruction.trim() || busy || commandBusy) return;
+    if (!instruction.trim() || busy || commandBusy || !aiConsented) return;
     const requestIdentity = identity;
     const requestGeneration = ++generation.current;
     setBusy(true);
@@ -145,7 +151,7 @@ export function NoteRefineDialog({
           noteLength,
           noteFormat,
           patientId,
-          aiConsent: true,
+          aiConsent: aiConsented,
         },
       });
       if (invokeError) throw invokeError;
@@ -253,6 +259,7 @@ export function NoteRefineDialog({
               // rearrange what the note already claims.
               <p className="text-xs text-muted-foreground">{ui("No transcript is stored for this note, so the revision can only work with what the note already says — it cannot add anything from the encounter.")}</p>
             )}
+            {!aiConsented && <p className="text-sm text-muted-foreground" role="status">{ui("Record the patient's consent before sending a transcript to the AI service.")}</p>}
             {error && <p className="text-sm text-destructive">{error}</p>}
           </div>
         ) : (
@@ -309,7 +316,7 @@ export function NoteRefineDialog({
           {proposed === null ? (
             <>
               <Button variant="outline" disabled={commandBusy} onClick={() => close(false)}>{ui("Cancel")}</Button>
-              <Button variant="medical" onClick={handleRefine} disabled={busy || commandBusy || !instruction.trim() || instruction.length > 1000 || (section !== null && lockedSections.includes(section))}>
+              <Button variant="medical" onClick={handleRefine} disabled={busy || commandBusy || !aiConsented || !instruction.trim() || instruction.length > 1000 || (section !== null && lockedSections.includes(section))}>
                 {busy ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Sparkles className="w-4 h-4 mr-1" />}{ui("Revise")}</Button>
             </>
           ) : (

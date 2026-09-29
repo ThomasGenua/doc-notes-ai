@@ -65,6 +65,10 @@ export function PatientAiConsent({ patientId }: PatientAiConsentProps) {
       <h2 className="font-medium text-foreground">{ui("AI processing consent")}</h2>
       {loadError ? (
         <p className="text-sm text-destructive">{ui("Could not load consent status.")}</p>
+      ) : status === null ? (
+        // Until the answer arrives nothing is known; saying "no consent on
+        // file" for that moment would tell a clinician something untrue.
+        <p className="text-sm text-muted-foreground" role="status">{ui("Checking consent status...")}</p>
       ) : status?.active && latest ? (
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">

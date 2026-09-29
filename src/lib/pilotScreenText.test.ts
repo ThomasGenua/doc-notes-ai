@@ -54,7 +54,6 @@ const NOT_TRANSLATED = new Set(['GPTDoc', 'DELETE', 'https://...']);
 const FIRST_PAINT = [
   'components/medical/OnboardingChecklist.tsx',
   'components/medical/ClinicalAlertsWidget.tsx',
-  'components/medical/FollowUpRemindersWidget.tsx',
   'components/medical/PrescriptionRenewalQueue.tsx',
   'components/medical/AbnormalLabsWidget.tsx',
   'components/medical/PinnedPatientsWidget.tsx',

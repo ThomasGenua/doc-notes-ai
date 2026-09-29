@@ -155,6 +155,59 @@ Rules that follow from the code rather than from taste:
   It is not a secret store — copy the file off the machine or replace it
   with whatever injects secrets in this environment.
 
+## The clinical bucket needs a CORS rule
+
+The browser talks to the bucket directly. The API only signs the URLs
+(`/storage/upload-url`, `/storage/download-url`); the recording upload, the
+stored-audio download and the document uploads are then plain `fetch` calls from
+the app's origin to the bucket's origin. Without a CORS rule on the bucket the
+browser blocks them, and nothing on the server side notices: the API never sees
+the request, so there is no error in its log. The symptom is an upload that
+fails with a generic network error in the browser console, on a recording whose
+audio then stays on the device.
+
+Set it once on `S3_BUCKET` (not on the backup bucket), with the app's own origin
+— the value of `APP_URL` — and nothing wider:
+
+```json
+{
+  "CORSRules": [
+    {
+      "AllowedOrigins": ["https://app.example.ca"],
+      "AllowedMethods": ["PUT", "GET", "HEAD"],
+      "AllowedHeaders": ["Content-Type", "x-amz-server-side-encryption"],
+      "ExposeHeaders": ["ETag"],
+      "MaxAgeSeconds": 3000
+    }
+  ]
+}
+```
+
+```sh
+aws s3api put-bucket-cors --bucket "$S3_BUCKET" --cors-configuration file://bucket-cors.json
+```
+
+`x-amz-server-side-encryption` has to be an allowed header because the upload is
+signed with it (see `/storage/upload-url`); a rule that allows only
+`Content-Type` fails the preflight. A wildcard origin would let any page that
+obtains a presigned URL use it from a browser, so list the origin explicitly.
+
+Check it from outside the app, using your real origin and any object key under
+the bucket:
+
+```sh
+curl -sS -i -X OPTIONS "https://<bucket-endpoint>/<key>" \
+  -H "Origin: https://app.example.ca" \
+  -H "Access-Control-Request-Method: PUT" \
+  -H "Access-Control-Request-Headers: content-type,x-amz-server-side-encryption"
+```
+
+The response must carry `Access-Control-Allow-Origin` with your origin and
+`Access-Control-Allow-Methods` including `PUT`. This cannot be verified from
+the repository: the end-to-end suite runs against a local object store whose
+CORS is configured by the test harness, so a green run says nothing about the
+production bucket. Record the check in the go-live evidence.
+
 ## Rate-limit sizing for a clinic (issue #36)
 
 A clinic has ONE public IP: every workstation shares it. So request ceilings
