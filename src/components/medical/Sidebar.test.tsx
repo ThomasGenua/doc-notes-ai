@@ -82,7 +82,7 @@ const OWN_FOOTER_BUTTON = new Set(["settings", "security-settings"]);
 
 // Pilot screens reached from the Tools drawer rather than the always-visible
 // list: what follows the note, not part of the day's core loop.
-const IN_TOOLS_DRAWER = new Set(["referral-letter"]);
+const IN_TOOLS_DRAWER = new Set(["referral-letter", "work-note"]);
 
 const expectedMainNav = PILOT_VIEWS.filter(
   (id) => !NOT_TOP_LEVEL_NAV.has(id) && !OWN_FOOTER_BUTTON.has(id) && !IN_TOOLS_DRAWER.has(id),
@@ -133,6 +133,12 @@ describe("Sidebar main navigation", () => {
     // ...and it did not add to the always-visible list.
     expect(within(mainNavList()).queryByRole("button", { name: "Referral Letters" })).toBeNull();
     expect(within(mainNavList()).getAllByRole("button")).toHaveLength(7);
+  });
+
+  it("offers the work and school note from Tools too", () => {
+    renderSidebar("work-note");
+    expect(screen.getByRole("button", { name: "Work & School Notes" })).toBeTruthy();
+    expect(within(mainNavList()).queryByRole("button", { name: "Work & School Notes" })).toBeNull();
   });
 
   it("does not put a non-pilot view in the main list", () => {

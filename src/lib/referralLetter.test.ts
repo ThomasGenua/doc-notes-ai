@@ -135,10 +135,10 @@ describe('the letter in French', () => {
   });
 
   it('dates the letter in French and puts a no-break space before each colon', () => {
-    expect(french).toContain('Date : 29 septembre 2026');
-    expect(french).toContain('De :');
-    expect(french).toContain('Objet : Margaret Adeyemi');
-    expect(french).toContain('Degré d’urgence : Bientôt');
+    expect(french).toContain('Date\u00a0: 29 septembre 2026');
+    expect(french).toContain('De\u00a0:');
+    expect(french).toContain('Objet\u00a0: Margaret Adeyemi');
+    expect(french).toContain('Degré d’urgence\u00a0: Bientôt');
   });
 
   it('says nothing is recorded, in French, rather than "aucune allergie"', () => {

@@ -119,6 +119,7 @@ export const VIEW_PERMISSIONS: Record<string, string[]> = {
   "code-lookup": [],
   "drug-interactions": [],
   "referral-letter": ["view_patients"],
+  "work-note": ["view_patients"],
   templates: ["manage_templates"],
   waitlist: ["view_appointments"],
   // Open to every signed-in user, because everything on this screen is about
