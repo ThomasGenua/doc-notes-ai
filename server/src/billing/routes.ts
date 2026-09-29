@@ -41,6 +41,13 @@ function timestamp(value: number | null | undefined): Date | null {
   return value ? new Date(value * 1000) : null;
 }
 
+function isMissingStripeResource(error: unknown): boolean {
+  return typeof error === 'object'
+    && error !== null
+    && 'code' in error
+    && error.code === 'resource_missing';
+}
+
 async function syncSubscription(subscription: Stripe.Subscription): Promise<void> {
   const item = subscription.items.data[0];
   const priceId = item?.price.id ?? null;
@@ -240,20 +247,52 @@ export function billingRoutes(app: Express): void {
          FROM public.gptdoc_subscriptions WHERE user_id = $1`, [req.actor.userId],
     );
     const current = existing.rows[0];
-    if (current?.stripe_subscription_id && ['active', 'past_due'].includes(current.status)) {
+    let customerId = current?.stripe_customer_id ?? null;
+    if (customerId) {
+      try {
+        const customer = await client.customers.retrieve(customerId);
+        if (customer.deleted) customerId = null;
+      } catch (error) {
+        if (!isMissingStripeResource(error)) throw error;
+        // This commonly happens when a test-mode customer ID remains after a
+        // deployment switches to live Stripe keys. The live account is the
+        // authority: discard the stale linkage and create a live customer.
+        customerId = null;
+        req.log.warn({ userId: req.actor.userId }, 'Replacing stale Stripe customer linkage');
+      }
+    }
+    if (customerId && current?.stripe_subscription_id && isManageableSubscriptionStatus(current.status)) {
       res.status(409).json({ error: 'Manage your existing plan through Billing settings' });
       return;
     }
-
-    let customerId = current?.stripe_customer_id ?? null;
     if (!customerId) {
       const customer = await client.customers.create({ email: req.actor.email, metadata: { gptdoc_user_id: req.actor.userId } });
       customerId = customer.id;
       await adminPool.query(
         `INSERT INTO public.gptdoc_subscriptions (user_id, plan_key, status, stripe_customer_id)
          VALUES ($1, $2, 'incomplete', $3)
-         ON CONFLICT (user_id) DO UPDATE SET stripe_customer_id = EXCLUDED.stripe_customer_id, updated_at = now()`,
+         ON CONFLICT (user_id) DO UPDATE SET
+           plan_key = EXCLUDED.plan_key,
+           status = 'incomplete',
+           stripe_customer_id = EXCLUDED.stripe_customer_id,
+           stripe_subscription_id = NULL,
+           stripe_price_id = NULL,
+           current_period_start = NULL,
+           current_period_end = NULL,
+           cancel_at_period_end = false,
+           canceled_at = NULL,
+           updated_at = now()`,
         [req.actor.userId, plan, customerId],
+      );
+    } else {
+      await adminPool.query(
+        `UPDATE public.gptdoc_subscriptions
+            SET plan_key = $2, status = 'incomplete', stripe_subscription_id = NULL,
+                stripe_price_id = NULL, current_period_start = NULL,
+                current_period_end = NULL, cancel_at_period_end = false,
+                canceled_at = NULL, updated_at = now()
+          WHERE user_id = $1`,
+        [req.actor.userId, plan],
       );
     }
     const checkout = await client.checkout.sessions.create({
