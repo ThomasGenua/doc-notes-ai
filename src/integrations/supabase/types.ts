@@ -4936,6 +4936,7 @@ export type Database = {
           session_timeout_minutes: number | null
           specialty: string | null
           two_factor_enabled: boolean | null
+          two_factor_last_step: number | null
           two_factor_secret: string | null
           updated_at: string
           user_id: string
@@ -4959,6 +4960,7 @@ export type Database = {
           session_timeout_minutes?: number | null
           specialty?: string | null
           two_factor_enabled?: boolean | null
+          two_factor_last_step?: number | null
           two_factor_secret?: string | null
           updated_at?: string
           user_id: string
@@ -4982,6 +4984,7 @@ export type Database = {
           session_timeout_minutes?: number | null
           specialty?: string | null
           two_factor_enabled?: boolean | null
+          two_factor_last_step?: number | null
           two_factor_secret?: string | null
           updated_at?: string
           user_id?: string

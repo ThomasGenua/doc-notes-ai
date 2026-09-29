@@ -92,7 +92,10 @@ test('two-factor: set up, sign in with the authenticator, then with a backup cod
     await signOut(page);
     await reachSecondFactor(page);
     await expect(page.getByText(/Welcome back/)).toHaveCount(0);
-    await page.locator('[id="2fa-code"]').fill(totp(secret));
+    // The code that switched it on is spent (a code works once), so this one is
+    // the next step's, which the server accepts as clock drift. A person would
+    // simply wait for their app to show the next code.
+    await page.locator('[id="2fa-code"]').fill(totp(secret, Date.now() + 30_000));
     await page.getByRole('button', { name: 'Verify', exact: true }).click();
     await expect(page.getByText(`Welcome back, Dr. ${account.fullName}`)).toBeVisible({ timeout: 20_000 });
 

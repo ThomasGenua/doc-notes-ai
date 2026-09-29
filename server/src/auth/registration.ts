@@ -13,7 +13,8 @@ import {
 } from './service.js';
 import { hashPassword, verifyPassword } from './password.js';
 import { decryptSecret } from './secretBox.js';
-import { normalizeBackupCode, verify as verifyTotp } from './totp.js';
+import { normalizeBackupCode } from './totp.js';
+import { acceptTotp } from './totp-replay.js';
 import {
   generateOneTimeToken,
   hashRefreshToken,
@@ -353,7 +354,20 @@ export async function changePassword(
         };
       }
       const secret = decryptSecret(account.two_factor_secret!);
-      if (!verifyTotp(secret, change.code)) {
+      const totp = await acceptTotp(tx, userId, secret, change.code);
+      if (totp === 'reused') {
+        // Signed in already, so saying why costs nothing: the usual cause is a
+        // clinician who signed in with this code a few seconds ago.
+        return {
+          ok: false,
+          error: new AuthError(
+            'That code was just used. Wait for the next code from your authenticator app and enter it.',
+            403,
+            'code_already_used',
+          ),
+        };
+      }
+      if (totp !== 'accepted') {
         const index = backupCodes.indexOf(normalizeBackupCode(change.code));
         if (index === -1) {
           await recordAttempt(tx, account.email, userId, false, BAD_REAUTH_CODE, ctx);

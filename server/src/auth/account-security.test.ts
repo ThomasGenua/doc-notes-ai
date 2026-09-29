@@ -320,7 +320,8 @@ describe('account security routes', { skip: !HAS_DB }, () => {
 
     it('still accepts the authenticator code for both', async () => {
       const acct = await account({ twoFactor: true });
-      const regen = await twoFactor(acct, { action: 'regenerate-backup', code: totp.currentCode(SECRET) });
+      // Each code is spent by being used, so the two calls need two steps.
+      const regen = await twoFactor(acct, { action: 'regenerate-backup', code: totp.currentCode(SECRET, -1) });
       assert.equal(regen.status, 200);
       const off = await twoFactor(acct, { action: 'disable', code: totp.currentCode(SECRET) });
       assert.equal(off.status, 200);

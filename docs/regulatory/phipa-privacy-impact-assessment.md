@@ -136,7 +136,7 @@ the DPA or the Canadian-resident inference option — those remain procurement.
 | Control | State |
 |---|---|
 | Row-level security | Enforced in the database. The API connects as a non-BYPASSRLS role when `ENFORCE_DATABASE_RLS=true`, so policies apply to application queries. Cross-clinician isolation is covered by end-to-end tests. |
-| Authentication | Password plus optional TOTP two-factor. Rate limits on login, with a per-address failure ceiling. |
+| Authentication | Password plus optional TOTP two-factor. Rate limits on login, with a per-address failure ceiling. A TOTP code is accepted once (RFC 6238 section 5.2: the last accepted time step is stored per account, so a code seen within its ~90-second window cannot be replayed). The two-factor columns of `profiles` can be changed only by the two-factor routes; a signed-in caller writing them directly through the data API is refused by a row-level guard (migration 0031). Authenticator secrets are 160 bits (32 base32 characters) and are encrypted at rest. |
 | Audit | Database triggers record create/update/delete on PHI tables regardless of how the write arrived. Views, exports and disclosures are recorded from the application, since PostgreSQL cannot trigger on `SELECT`. |
 | Audit integrity | Hash-chained (`server/src/authz/audit-chain.test.ts`). |
 | Object storage | Pre-signed URLs only; objects are never proxied through the server. Keys are prefixed with the owning physician's id and refused otherwise. |

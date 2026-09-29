@@ -123,7 +123,9 @@ describe('two-factor authentication at login', { skip: !HAS_DB }, () => {
     const confirm = await fetch(`${baseUrl}/auth/2fa`, {
       method: 'POST',
       headers: { ...auth, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'verify-setup', code: currentCode(secret) }),
+      // The step before this one: the code that enrols is spent, so the sign-in
+      // that follows uses the current step.
+      body: JSON.stringify({ action: 'verify-setup', code: currentCode(secret, -1) }),
     });
     assert.equal(confirm.status, 200);
     const { backupCodes } = (await confirm.json()) as { backupCodes: string[] };

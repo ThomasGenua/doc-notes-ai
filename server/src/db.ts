@@ -57,7 +57,7 @@ export interface Actor {
   email: string;
 }
 
-type Executor = Pick<pg.PoolClient, 'query'>;
+export type Executor = Pick<pg.PoolClient, 'query'>;
 
 /**
  * Runs `fn` inside a transaction whose database session is bound to `actor`.
