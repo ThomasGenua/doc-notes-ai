@@ -17,6 +17,11 @@ interface PatientPhotoUploadProps {
   patientName: string;
   /** Receives the storage key of the uploaded photo, or null when cleared. */
   onPhotoChange: (url: string | null) => void;
+  /**
+   * The photo the chart has saved. When `currentPhotoUrl` differs the change is
+   * only in the form, and the component says so until the chart is saved.
+   */
+  savedPhotoUrl?: string | null;
   disabled?: boolean;
 }
 
@@ -35,6 +40,7 @@ export function PatientPhotoUpload({
   currentPhotoUrl,
   patientName,
   onPhotoChange,
+  savedPhotoUrl,
   disabled = false,
 }: PatientPhotoUploadProps) {
   const { toast } = useToast();
@@ -174,12 +180,10 @@ export function PatientPhotoUpload({
       // time anyone opened the chart again. The key is the durable thing, and
       // the resolver above signs it on each render.
       const storedPath = uploaded?.path ?? filePath;
+      // No "uploaded" toast: the file is in storage but the chart does not
+      // point at it until Save, and a success message here read as "done" to
+      // clinicians who then left without saving. The hint below says so.
       onPhotoChange(storedPath);
-
-      toast({
-        title: ui("Photo Uploaded"),
-        description: ui("Patient photo has been uploaded successfully."),
-      });
     } catch (error) {
       console.error("Upload error:", error);
       // Drop the local preview so the avatar falls back to the stored photo.
@@ -200,11 +204,9 @@ export function PatientPhotoUpload({
   const handleRemovePhoto = async () => {
     setPendingFile(null);
     onPhotoChange(null);
-    toast({
-      title: ui("Photo Removed"),
-      description: ui("Patient photo has been removed."),
-    });
   };
+
+  const unsaved = savedPhotoUrl !== undefined && (currentPhotoUrl ?? '') !== (savedPhotoUrl ?? '');
 
   return (
     <div className="flex items-center gap-4">
@@ -262,6 +264,11 @@ export function PatientPhotoUpload({
             <X className="w-4 h-4 mr-2" />
             {ui("Remove")}
           </Button>
+        )}
+        {unsaved && (
+          <p role="status" className="text-xs text-muted-foreground">
+            {ui("Save the chart to keep this photo change.")}
+          </p>
         )}
       </div>
     </div>

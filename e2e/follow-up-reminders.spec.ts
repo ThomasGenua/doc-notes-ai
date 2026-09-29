@@ -2,6 +2,14 @@ import { test, expect, openApp } from './fixtures';
 
 const API_URL = process.env.VITE_API_URL ?? 'http://localhost:8080';
 
+/**
+ * A task cannot be created already overdue, so the reminders here are due
+ * today — which is when they first appear in the queue.
+ */
+const DUE_TODAY = new Intl.DateTimeFormat('en-CA', {
+  timeZone: process.env.CLINIC_TIME_ZONE ?? 'America/Toronto',
+}).format(new Date());
+
 test('due reminders survive reload; snooze and acknowledgement do not complete the work', async ({ alicePage: page }) => {
   await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'en'));
   await openApp(page);
@@ -12,7 +20,7 @@ test('due reminders survive reload; snooze and acknowledgement do not complete t
   const headers = { Authorization: `Bearer ${session.accessToken}` };
   const title = `Synthetic reminder ${Date.now()}`;
   const inserted = await http.post(`${API_URL}/data/tasks`, { headers, data: {
-    physician_id: session.user.id, title, status: 'pending', due_date: '2000-01-01', priority: 'medium', task_type: 'follow-up',
+    physician_id: session.user.id, title, status: 'pending', due_date: DUE_TODAY, priority: 'medium', task_type: 'follow-up',
   } });
   expect(inserted.ok()).toBeTruthy();
   const [task] = await inserted.json() as { id: string }[];
@@ -28,7 +36,7 @@ test('due reminders survive reload; snooze and acknowledgement do not complete t
   const read = await http.get(`${API_URL}/data/tasks?id=eq.${task.id}`, { headers });
   const [saved] = await read.json() as { status: string; due_date: string; reminder_snoozed_until: string | null; updated_at: string }[];
   expect(saved.status).toBe('pending');
-  expect(saved.due_date).toBe('2000-01-01');
+  expect(saved.due_date).toBe(DUE_TODAY);
   expect(saved.reminder_snoozed_until).toBeTruthy();
   // Close explicitly through the audited endpoint to leave no outstanding
   // synthetic work. This is an assertion about a reminder, not a referral.
@@ -48,7 +56,7 @@ test('the dashboard requires a closure reason and persists acknowledgement separ
   const headers = { Authorization: `Bearer ${session.accessToken}` };
   const title = `Synthetic acknowledge ${Date.now()}`;
   const inserted = await http.post(`${API_URL}/data/tasks`, { headers, data: {
-    physician_id: session.user.id, title, status: 'pending', due_date: '2000-01-01', priority: 'medium', task_type: 'follow-up',
+    physician_id: session.user.id, title, status: 'pending', due_date: DUE_TODAY, priority: 'medium', task_type: 'follow-up',
   } });
   expect(inserted.ok()).toBeTruthy();
   const [task] = await inserted.json() as { id: string }[];

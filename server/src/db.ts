@@ -1,6 +1,15 @@
 import pg from 'pg';
 import { config } from './config.js';
 
+// A DATE is a calendar day, not an instant. The driver's default parser turns
+// it into a JS Date at the server's local midnight, which serialises as
+// "1962-04-11T00:00:00.000Z" and, parsed again in a Canadian browser, shows and
+// saves the previous day — every date of birth, insurance and retention date
+// was a day out. Keep it the string Postgres sent ('YYYY-MM-DD'). The parser
+// registry is process-global, so this covers both pools and every pg.Client
+// (the realtime listener among them) created in this process.
+pg.types.setTypeParser(pg.types.builtins.DATE, (value: string) => value);
+
 export const pool = new pg.Pool({
   connectionString: config.DATABASE_URL,
   max: 20,

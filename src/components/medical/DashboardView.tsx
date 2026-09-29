@@ -21,14 +21,13 @@ import { PreChartBriefDialog } from "./PreChartBriefDialog";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useDemoMode, DEMO_USER } from "@/hooks/useDemoMode";
-import { format, isPast, isToday } from "date-fns";
-import { formatDocumentCalendarDate } from "@/lib/clinicTime";
+import { format } from "date-fns";
+import { clinicDayRange, clinicToday, formatClinicTime, formatDocumentCalendarDate } from "@/lib/clinicTime";
 import { isOverdueDate } from "@/lib/followUpDates";
 import { ViewType, Task, Patient } from "@/types/medical";
 import { isViewEnabled } from "@/lib/viewReadiness";
 import { ClinicalAlertsWidget } from "./ClinicalAlertsWidget";
 import { PrescriptionRenewalQueue } from "./PrescriptionRenewalQueue";
-import { FollowUpRemindersWidget } from "./FollowUpRemindersWidget";
 import { AbnormalLabsWidget } from "./AbnormalLabsWidget";
 import { PinnedPatientsWidget } from "./PinnedPatientsWidget";
 import { OnboardingChecklist } from "./OnboardingChecklist";
@@ -40,6 +39,8 @@ interface DashboardViewProps {
   onNewNote: () => void;
   onNewTask: () => void;
   onSelectPatient?: (patient: Patient) => void;
+  /** Opens the chart an alert is about, from the patient's id alone. */
+  onOpenPatient?: (patientId: string) => void;
   /** Opens a clinical note the pre-visit brief points at. */
   onOpenNote?: (noteId: string) => void;
 }
@@ -61,7 +62,7 @@ interface RecentActivity {
   timestamp: Date;
 }
 
-export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient, onOpenNote }: DashboardViewProps) {
+export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatient, onOpenPatient, onOpenNote }: DashboardViewProps) {
   const ui = useUiTranslation();
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
@@ -90,25 +91,28 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
   const fetchDashboardData = async () => {
     if (!effectiveUser) return;
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
+    // The clinic's day, not the device's: a phone set to another zone counted
+    // yesterday evening's or tomorrow morning's visits as today's, and the
+    // schedule screen disagreed with this tile.
+    const { start: dayStart, end: dayEnd } = clinicDayRange(clinicToday());
 
-    // Fetch today's appointments
+    // Fetch today's appointments. A cancelled visit is not one, here or on the
+    // schedule.
     const { data: todayAppts } = await supabase
       .from('appointments')
-      .select('*')
+      .select('id')
       .eq('physician_id', effectiveUser.id)
-      .gte('scheduled_at', today.toISOString())
-      .lt('scheduled_at', tomorrow.toISOString());
+      .gte('scheduled_at', dayStart.toISOString())
+      .lt('scheduled_at', dayEnd.toISOString())
+      .neq('status', 'cancelled');
 
-    // Fetch upcoming appointments (next 5)
+    // Fetch upcoming appointments (next 5), not counting cancelled ones.
     const { data: upcoming } = await supabase
       .from('appointments')
       .select('*')
       .eq('physician_id', effectiveUser.id)
       .gte('scheduled_at', new Date().toISOString())
+      .neq('status', 'cancelled')
       .order('scheduled_at', { ascending: true })
       .limit(5);
 
@@ -311,8 +315,9 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
       <OnboardingChecklist />
       {!isDemoMode && onOpenNote && <DueTaskReminders onOpenNote={onOpenNote} />}
 
-      {/* Clinical Alerts Widget */}
-      <ClinicalAlertsWidget compact />
+      {/* Clinical Alerts Widget. Spread so the row handler is passed only when
+          the caller can open a chart by id. */}
+      <ClinicalAlertsWidget compact {...(onOpenPatient ? { onSelectPatient: onOpenPatient } : {})} />
 
       {/* Stats Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -426,13 +431,10 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
         </Card>}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Pinned Patients Widget */}
         <PinnedPatientsWidget onNavigate={onNavigate} onSelectPatient={onSelectPatient} />
-        
-        {/* Follow-up Reminders Widget */}
-        <FollowUpRemindersWidget onNavigate={onNavigate} />
-        
+
         {/* Abnormal Labs Widget */}
         <AbnormalLabsWidget onNavigate={onNavigate} />
       </div>
@@ -468,7 +470,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-foreground truncate">{appt.patient_name}</p>
                       <p className="text-sm text-muted-foreground">
-                        {format(new Date(appt.scheduled_at), 'MMM d, h:mm a')}
+                        {formatClinicTime(new Date(appt.scheduled_at), 'MMM d, h:mm a')}
                       </p>
                     </div>
                     <Button

@@ -1,5 +1,5 @@
 import { useUiTranslation } from '@/hooks/useUiTranslation';
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -12,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { UserCheck, Clock } from "lucide-react";
-import { format } from "date-fns";
 import { CLINIC_TIME_ZONE, formatClinicTime } from "@/lib/clinicTime";
 
 interface CheckInDialogProps {
@@ -32,7 +31,16 @@ export function CheckInDialog({
 }: CheckInDialogProps) {
   const ui = useUiTranslation();
   const [notes, setNotes] = useState("");
-  const [arrivalTime] = useState(new Date());
+  const [arrivalTime, setArrivalTime] = useState(() => new Date());
+
+  // The dialog stays mounted between patients: without this the second patient
+  // of the day is "Arrived" at the time the first dialog mounted, and carries
+  // the first patient's unsent note.
+  useEffect(() => {
+    if (!open) return;
+    setArrivalTime(new Date());
+    setNotes("");
+  }, [open]);
 
   const handleConfirm = () => {
     onConfirm(notes || undefined);
@@ -62,7 +70,7 @@ export function CheckInDialog({
             </div>
             <div className="flex items-center gap-2 text-sm">
               <span className="text-muted-foreground">{ui("Arrived:")}</span>
-              <span className="font-medium text-primary">{format(arrivalTime, "h:mm a")}</span>
+              <span className="font-medium text-primary">{formatClinicTime(arrivalTime, "h:mm a")}</span>
             </div>
           </div>
 

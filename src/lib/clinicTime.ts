@@ -1,5 +1,6 @@
 import { addDays, format } from 'date-fns';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
+import { toCalendarDate } from './calendarDate';
 
 const DEFAULT_CLINIC_TIME_ZONE = 'America/Toronto';
 
@@ -83,10 +84,23 @@ export function formatDocumentDate(instant: Date): string {
  * because the only thing a parse can do here is reintroduce the problem.
  */
 export function formatDocumentCalendarDate(value: Date | string): string {
-  if (typeof value === 'string') {
-    const [y, m, d] = value.slice(0, 10).split('-').map(Number);
-    if (!y || !m || !d) return '';
-    return formatInTimeZone(new Date(Date.UTC(y, m - 1, d)), 'UTC', 'MMMM d, yyyy');
-  }
-  return formatInTimeZone(value, 'UTC', 'MMMM d, yyyy');
+  const day = typeof value === 'string' ? value.slice(0, 10) : calendarDayOf(value);
+  const [y, m, d] = day.split('-').map(Number);
+  if (!y || !m || !d) return '';
+  return formatInTimeZone(new Date(Date.UTC(y, m - 1, d)), 'UTC', 'MMMM d, yyyy');
+}
+
+/**
+ * The calendar day a Date names. A Date that stands for a day is held at LOCAL
+ * midnight (parseCalendarDate), so its day is its local parts. Older callers
+ * still build them with `new Date('YYYY-MM-DD')`, which is UTC midnight: read
+ * with local parts that is the evening before anywhere west of Greenwich, so a
+ * Date that is midnight in UTC and not in the local zone is read in UTC. The
+ * two forms cannot be confused outside a zone whose offset is zero, where they
+ * are the same Date.
+ */
+function calendarDayOf(date: Date): string {
+  const utcMidnight = date.getUTCHours() === 0 && date.getUTCMinutes() === 0 && date.getUTCSeconds() === 0 && date.getUTCMilliseconds() === 0;
+  const localMidnight = date.getHours() === 0 && date.getMinutes() === 0 && date.getSeconds() === 0 && date.getMilliseconds() === 0;
+  return utcMidnight && !localMidnight ? date.toISOString().slice(0, 10) : toCalendarDate(date);
 }

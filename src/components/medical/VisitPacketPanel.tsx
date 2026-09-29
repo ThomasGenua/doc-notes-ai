@@ -3,7 +3,10 @@ import { ChevronDown, ChevronRight, Download, Loader2, Package } from 'lucide-re
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { apiGet, apiPost, apiDelete } from '@/lib/api/client';
+import { formatDocumentDate } from '@/lib/clinicTime';
+import { languageLabel } from '@/lib/languages';
 import {
+  defaultSelection,
   emptySelection,
   formatBytes,
   packetFileName,
@@ -26,15 +29,30 @@ import { useUiTranslation } from '@/hooks/useUiTranslation';
  * would be its own kind of dishonesty. A small selection comes back built,
  * in the response; a larger one comes back queued and this panel polls it,
  * the same shape as the server's own inline/background split.
+ *
+ * Corrections start ticked with the note: a corrected note that ships without
+ * its correction reads as the final word. Every failure has somewhere to be
+ * read — a source list that would not load offers Retry, a status check that
+ * keeps failing stops the spinner and says so, and a download that fails says
+ * so beside the download button rather than in a part of the panel that is not
+ * on screen.
  */
 
 interface VisitPacketPanelProps {
   noteId: string;
+  /**
+   * Changes when the note does: signing it, or adding a correction. The list of
+   * what can go in is read again, and a packet built before the change is set
+   * aside — it does not contain it.
+   */
+  refreshKey?: string | number;
 }
 
 const POLL_MS = 1500;
+/** Consecutive failed status checks before the spinner gives way to an error. */
+const POLL_FAILURES_ALLOWED = 3;
 
-export function VisitPacketPanel({ noteId }: VisitPacketPanelProps) {
+export function VisitPacketPanel({ noteId, refreshKey = 0 }: VisitPacketPanelProps) {
   const ui = useUiTranslation();
   const [open, setOpen] = useState(false);
   const [sources, setSources] = useState<PacketSources | null>(null);
@@ -43,36 +61,69 @@ export function VisitPacketPanel({ noteId }: VisitPacketPanelProps) {
   const [packet, setPacket] = useState<VisitPacket | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  /** The status check gave up: the packet may well be fine, this screen just cannot see it. */
+  const [pollLost, setPollLost] = useState(false);
+  /** A packet was set aside because the note changed after it was built. */
+  const [packetSetAside, setPacketSetAside] = useState(false);
   /** Bumped when the panel is reopened or reset; a stale poll sees it and stops. */
   const epoch = useRef(0);
+  const loadSeq = useRef(0);
+  const packetRef = useRef<VisitPacket | null>(null);
+  packetRef.current = packet;
 
   const loadSources = useCallback(async () => {
+    const mine = ++loadSeq.current;
     setLoadError(null);
     const { data, error } = await apiGet<PacketSources>(`/visit-packets/sources?noteId=${encodeURIComponent(noteId)}`);
+    // A newer load (the note changed while this one was in flight) wins.
+    if (mine !== loadSeq.current) return;
     if (error || !data) {
       setLoadError(error?.message ?? ui('What can go into this packet could not be loaded.'));
       return;
     }
     setSources(data);
-    setSelection({ includeNote: true, addendumIds: [], instructionIds: [], attachmentIds: [] });
+    setSelection(defaultSelection(data));
   }, [noteId, ui]);
 
   useEffect(() => {
     if (open && !sources && !loadError) void loadSources();
   }, [open, sources, loadError, loadSources]);
 
+  // Signing the note or adding a correction changes what a packet holds. The
+  // list is read again on next use, and a packet built before the change is set
+  // aside, since it cannot contain it.
+  const seenRefreshKey = useRef(refreshKey);
+  useEffect(() => {
+    if (seenRefreshKey.current === refreshKey) return;
+    seenRefreshKey.current = refreshKey;
+    epoch.current++;
+    loadSeq.current++;
+    if (packetRef.current) setPacketSetAside(true);
+    setPacket(null);
+    setBusy(false);
+    setMessage(null);
+    setPollLost(false);
+    setLoadError(null);
+    setSources(null);
+  }, [refreshKey]);
+
   const poll = useCallback(
     async (id: string, mine: number) => {
+      let failures = 0;
       for (;;) {
         await new Promise((r) => setTimeout(r, POLL_MS));
         if (epoch.current !== mine) return;
         const { data, error } = await apiGet<VisitPacket>(`/visit-packets/${id}`);
         if (epoch.current !== mine) return;
         if (error || !data) {
-          setMessage(error?.message ?? ui('The packet could not be built.'));
+          // One dropped request is not a lost packet; a run of them is.
+          if (++failures < POLL_FAILURES_ALLOWED) continue;
+          setMessage(error?.message ?? ui('The packet status could not be checked.'));
+          setPollLost(true);
           setBusy(false);
           return;
         }
+        failures = 0;
         setPacket(data);
         if (data.status !== 'queued' && data.status !== 'building') {
           setBusy(false);
@@ -83,6 +134,15 @@ export function VisitPacketPanel({ noteId }: VisitPacketPanelProps) {
     [ui],
   );
 
+  const checkAgain = () => {
+    if (!packet) return;
+    const mine = ++epoch.current;
+    setPollLost(false);
+    setMessage(null);
+    setBusy(true);
+    void poll(packet.id, mine);
+  };
+
   const toggleNote = (checked: boolean) => setSelection((s) => ({ ...s, includeNote: checked }));
   const toggleId = (list: 'addendumIds' | 'instructionIds' | 'attachmentIds', id: string, checked: boolean) =>
     setSelection((s) => ({ ...s, [list]: checked ? [...s[list], id] : s[list].filter((x) => x !== id) }));
@@ -92,6 +152,8 @@ export function VisitPacketPanel({ noteId }: VisitPacketPanelProps) {
     const mine = ++epoch.current;
     setBusy(true);
     setMessage(null);
+    setPollLost(false);
+    setPacketSetAside(false);
     const { data, error } = await apiPost<VisitPacket>('/visit-packets', { noteId, selection });
     if (epoch.current !== mine) return;
     if (error || !data) {
@@ -109,21 +171,26 @@ export function VisitPacketPanel({ noteId }: VisitPacketPanelProps) {
 
   const download = async () => {
     if (!packet) return;
-    if (packet.delivery === 'inline' && packet.zipBase64) {
-      saveInlinePacket(packet.zipBase64, packet.manifest?.patientName ?? 'visit', packet.manifest?.builtAt ?? packet.createdAt);
-      return;
+    setMessage(null);
+    try {
+      if (packet.delivery === 'inline' && packet.zipBase64) {
+        saveInlinePacket(packet.zipBase64, packet.manifest?.patientName ?? 'visit', packet.manifest?.builtAt ?? packet.createdAt);
+        return;
+      }
+      const { data, error } = await apiGet<{ url: string }>(`/visit-packets/${packet.id}/download`);
+      if (error || !data) {
+        setMessage(error?.message ?? ui('The download link could not be prepared.'));
+        return;
+      }
+      const a = document.createElement('a');
+      a.href = data.url;
+      a.download = packetFileName(packet.manifest?.patientName ?? 'visit', packet.manifest?.builtAt ?? packet.createdAt);
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch {
+      setMessage(ui('The packet could not be saved.'));
     }
-    const { data, error } = await apiGet<{ url: string }>(`/visit-packets/${packet.id}/download`);
-    if (error || !data) {
-      setMessage(error?.message ?? ui('The download link could not be prepared.'));
-      return;
-    }
-    const a = document.createElement('a');
-    a.href = data.url;
-    a.download = packetFileName(packet.manifest?.patientName ?? 'visit', packet.manifest?.builtAt ?? packet.createdAt);
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
   };
 
   const retry = async () => {
@@ -131,6 +198,7 @@ export function VisitPacketPanel({ noteId }: VisitPacketPanelProps) {
     const mine = ++epoch.current;
     setBusy(true);
     setMessage(null);
+    setPollLost(false);
     const { data, error } = await apiPost<VisitPacket>(`/visit-packets/${packet.id}/retry`, {});
     if (epoch.current !== mine) return;
     if (error || !data) {
@@ -148,7 +216,9 @@ export function VisitPacketPanel({ noteId }: VisitPacketPanelProps) {
     setPacket(null);
     setBusy(false);
     setMessage(null);
-    setSelection({ includeNote: true, addendumIds: [], instructionIds: [], attachmentIds: [] });
+    setPollLost(false);
+    setPacketSetAside(false);
+    if (sources) setSelection(defaultSelection(sources));
   };
 
   return (
@@ -165,7 +235,19 @@ export function VisitPacketPanel({ noteId }: VisitPacketPanelProps) {
             {ui('Assemble a downloadable packet of this visit: the note, corrections, reviewed patient instructions, and chart attachments you choose.')}
           </p>
 
-          {loadError && <p role="alert" className="text-xs text-destructive">{loadError}</p>}
+          {loadError && (
+            <div className="space-y-2">
+              <p role="alert" className="text-xs text-destructive">{loadError}</p>
+              <Button type="button" variant="outline" size="sm" onClick={() => void loadSources()}>
+                {ui('Retry')}
+              </Button>
+            </div>
+          )}
+          {packetSetAside && !packet && (
+            <p role="status" className="text-xs text-amber-700" data-testid="visit-packet-set-aside">
+              {ui('This note changed after the packet was built, so that packet was set aside. Build it again to include the change.')}
+            </p>
+          )}
           {!sources && !loadError && (
             <p className="text-xs text-muted-foreground flex items-center gap-2">
               <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
@@ -175,6 +257,9 @@ export function VisitPacketPanel({ noteId }: VisitPacketPanelProps) {
 
           {sources && !packet && (
             <div className="space-y-3">
+              <p className="text-xs text-muted-foreground">
+                {ui('Visit of {date}', { date: formatDocumentDate(new Date(sources.note.visitDate)) })}
+              </p>
               <label className="flex items-start gap-2 text-sm">
                 <Checkbox checked={selection.includeNote} onCheckedChange={(c) => toggleNote(c === true)} />
                 <span>{sources.note.signed ? ui('Signed note') : ui('Unsigned draft — included and clearly marked as a draft, never as the signed record')}</span>
@@ -198,7 +283,7 @@ export function VisitPacketPanel({ noteId }: VisitPacketPanelProps) {
               <div className="space-y-1">
                 <p className="text-xs font-medium text-muted-foreground">{ui('Patient instructions')}</p>
                 {sources.instructions.length === 0 && (
-                  <p className="text-xs text-muted-foreground pl-1">{ui('No patient instructions on this chart.')}</p>
+                  <p className="text-xs text-muted-foreground pl-1">{ui('No patient instructions for this visit.')}</p>
                 )}
                 {sources.instructions.map((i) => (
                   <label key={i.id} className="flex items-start gap-2 text-sm pl-1">
@@ -208,7 +293,11 @@ export function VisitPacketPanel({ noteId }: VisitPacketPanelProps) {
                       onCheckedChange={(c) => toggleId('instructionIds', i.id, c === true)}
                     />
                     <span className={!i.reviewed ? 'text-muted-foreground' : undefined}>
-                      {i.title}
+                      {ui('{title} — {language}, {date}', {
+                        title: i.title,
+                        language: languageLabel(i.language),
+                        date: formatDocumentDate(new Date(i.createdAt)),
+                      })}
                       {!i.reviewed && ` — ${ui('Not reviewed since it was last edited — review it before including it')}`}
                     </span>
                   </label>
@@ -233,8 +322,6 @@ export function VisitPacketPanel({ noteId }: VisitPacketPanelProps) {
                 ))}
               </div>
 
-              {message && <p role="alert" className="text-xs text-destructive">{message}</p>}
-
               <Button type="button" variant="outline" size="sm" disabled={busy || selectionCount(selection) === 0} onClick={() => void build()}>
                 {busy ? <Loader2 className="w-3 h-3 animate-spin mr-2" aria-hidden="true" /> : null}
                 {ui('Build packet')}
@@ -246,10 +333,19 @@ export function VisitPacketPanel({ noteId }: VisitPacketPanelProps) {
           )}
 
           {packet && (packet.status === 'queued' || packet.status === 'building') && (
-            <p className="text-xs flex items-center gap-2" role="status">
-              <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
-              {packet.status === 'queued' ? ui('Queued to build in the background…') : ui('Building…')}
-            </p>
+            <div className="space-y-2">
+              {!pollLost && (
+                <p className="text-xs flex items-center gap-2" role="status">
+                  <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                  {packet.status === 'queued' ? ui('Queued to build in the background…') : ui('Building…')}
+                </p>
+              )}
+              {pollLost && (
+                <Button type="button" variant="outline" size="sm" onClick={checkAgain}>
+                  {ui('Check again')}
+                </Button>
+              )}
+            </div>
           )}
 
           {packet && packet.status === 'ready' && (
@@ -314,6 +410,11 @@ export function VisitPacketPanel({ noteId }: VisitPacketPanelProps) {
               </Button>
             </div>
           )}
+          {/* One place for every message: a build that failed to start, a status
+              check that gave up, a download that did not save. Each used to render
+              only in the view that raised it, and several were raised from views
+              that were not on screen. */}
+          {message && <p role="alert" className="text-xs text-destructive">{message}</p>}
         </div>
       )}
     </div>

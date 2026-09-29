@@ -72,6 +72,11 @@ Must run on a **real Canadian host**, not this repository's CI VM.
 - `deploy/qualify-production.sh --run` passes, including production mail
   (`RESEND_API_KEY`, `MAIL_FROM`, `APP_URL=https://APP_DOMAIN`) and a clinical
   `S3_BUCKET` that is not the backup bucket.
+- The clinical bucket has a CORS rule for `APP_DOMAIN`, and the preflight check
+  in [deployment.md](./deployment.md#the-clinical-bucket-needs-a-cors-rule)
+  returns the origin. Without it every browser recording upload fails and the
+  server logs nothing; a clinician then completes a real recording, finishes it
+  and confirms the audio is playable from the saved note.
 - A clinician can complete the password-reset mail loop (capture in CI,
   Resend on the host) and sign in with the new password.
 - External `deploy/monitor.sh` is scheduled and a forced failure pages the named

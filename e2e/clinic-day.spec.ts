@@ -210,6 +210,9 @@ test.describe('daily schedule', () => {
 
     await page.getByRole('button', { name: secondName }).click();
     await page.getByRole('button', { name: 'Cancel Appointment' }).click();
+    // Cancelling asks first; nothing has changed until it is confirmed.
+    await expect(page.getByText('Cancel this appointment?')).toBeVisible();
+    await page.getByRole('button', { name: 'Yes, cancel appointment' }).click();
     await expect(page.getByText(secondName)).toHaveCount(0);
   });
 
@@ -261,8 +264,11 @@ test.describe('daily schedule', () => {
     await page.getByRole('button', { name: 'Attach to encounter' }).click();
     await expect(page.getByRole('button', { name: 'Attached' })).toBeVisible({ timeout: 20_000 });
 
-    // Same claim as the scribe spec: the list after a save is component state;
-    // surviving a reload is Postgres. Index does not refetch notes on attach.
+    // The shell reads the notes list again when the scribe attaches, so the
+    // note is on the list without a reload; then the reload proves it is in
+    // Postgres and not only in component state.
+    await page.getByRole('button', { name: 'Patient Notes' }).first().click();
+    await expect(page.getByText(id).first()).toBeVisible({ timeout: 20_000 });
     await page.reload();
     await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button', { name: 'Patient Notes' }).first().click();
@@ -331,7 +337,7 @@ test.describe('vitals', () => {
 
     await page.getByLabel('Oxygen Saturation').fill('88');
     await expect(
-      page.getByRole('main').getByText('Oxygen saturation is in a critical range.'),
+      page.getByRole('main').getByText('Oxygen saturation 88% is in a critical range.'),
     ).toBeVisible();
     await page.getByRole('checkbox', { name: /I verified these values/ }).check();
     await page.getByRole('button', { name: 'Save Vitals' }).click();

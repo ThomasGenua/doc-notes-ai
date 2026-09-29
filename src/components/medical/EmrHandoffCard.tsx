@@ -49,6 +49,15 @@ import { ADDENDA_CARRYING_LABELS, filedCopyState, type NoteAddendum } from '@/li
  * The ledger's refusal to re-open a confirmed handoff is unchanged for every
  * other case — the server checks the addendum itself, so this screen cannot
  * talk its way past it.
+ *
+ * AND IT HAS TO PUT THE CORRECTIONS IN THE COPY IT HANDS OVER
+ *
+ * The copy and download used to format the signed note alone, so a note
+ * amended before it was first filed could be recorded as exported, confirmed,
+ * and still carry the uncorrected text into the EMR. The formatted output now
+ * ends with the addenda, dated and with their reasons, and Confirm stays
+ * disabled while any addendum was written after the last export attempt — that
+ * attempt's copy cannot have contained it.
  */
 
 const METHODS: { value: EmrExportMethod; label: string }[] = [
@@ -139,6 +148,11 @@ export function EmrHandoffCard({
   };
 
   const profile = profileById(profileId);
+  /** What actually leaves: the note plus every correction on it, whatever the caller assembled. */
+  const outgoing = useMemo(
+    () => (exportNote ? { ...exportNote, addenda: exportNote.addenda ?? addenda } : null),
+    [exportNote, addenda],
+  );
 
   const recordAttemptFor = async (via: EmrExportMethod, dest: string) => {
     const { data, error } = await recordEmrExportAttempt({
@@ -161,9 +175,9 @@ export function EmrHandoffCard({
   };
 
   const copyForEmr = async () => {
-    if (!exportNote) return;
+    if (!outgoing) return;
     try {
-      await navigator.clipboard.writeText(profile.format(exportNote));
+      await navigator.clipboard.writeText(profile.format(outgoing));
     } catch {
       toast({ title: ui('Clipboard unavailable'), description: ui('Use Download instead.'), variant: 'destructive' });
       return;
@@ -173,12 +187,12 @@ export function EmrHandoffCard({
   };
 
   const downloadForEmr = async () => {
-    if (!exportNote) return;
-    const blob = new Blob([profile.format(exportNote)], { type: 'text/plain;charset=utf-8' });
+    if (!outgoing) return;
+    const blob = new Blob([profile.format(outgoing)], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = profile.fileName(exportNote);
+    anchor.download = profile.fileName(outgoing);
     anchor.click();
     URL.revokeObjectURL(url);
     await recordAttemptFor('download', profile.destination);
@@ -188,6 +202,16 @@ export function EmrHandoffCard({
     () => filedCopyState(handoff?.confirmed_at ? new Date(handoff.confirmed_at) : null, addenda),
     [handoff?.confirmed_at, addenda],
   );
+  // Corrections the last export attempt cannot have carried. Ties count as
+  // written after, as in filedCopyState: a stale copy reported as current
+  // leaves a wrong document in the system of record.
+  const notInLastAttempt = useMemo(() => {
+    const attemptedAt = handoff?.attempted_at ? new Date(handoff.attempted_at) : null;
+    if (handoff?.status !== 'export_attempted' || !attemptedAt || Number.isNaN(attemptedAt.getTime())) return [];
+    return addenda
+      .filter((a) => a.createdAt.getTime() >= attemptedAt.getTime())
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  }, [handoff?.status, handoff?.attempted_at, addenda]);
   const amended = filed.status === 'amended';
   /** Done means filed AND current. A stale copy is not a finished handoff. */
   const settled = filed.status === 'current';
@@ -244,6 +268,21 @@ export function EmrHandoffCard({
                 that from a filed document would be the wrong moment. */}
             {ui('Corrections are included in the {exports} exports.', { exports: ADDENDA_CARRYING_LABELS.map(label => ui(label)).join(', ') })}
           </p>
+        </div>
+      )}
+
+      {notInLastAttempt.length > 0 && (
+        <div role="alert" className="rounded-md border border-warning/40 bg-warning/10 p-3 space-y-2 text-sm" data-testid="emr-addendum-after-attempt">
+          <p>
+            {ui('A correction was written after your last export attempt, so the copy you exported does not include it. Copy or download the note again, then confirm.')}
+          </p>
+          <ul className="space-y-1">
+            {notInLastAttempt.map((a) => (
+              <li key={a.id} className="text-xs text-muted-foreground break-words">
+                <span className="font-medium text-foreground">{new Date(a.createdAt).toLocaleString()}</span> — {a.reason}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -342,7 +381,7 @@ export function EmrHandoffCard({
             size="sm"
             className="min-h-11"
             onClick={confirm}
-            disabled={busy || handoff?.status !== 'export_attempted'}
+            disabled={busy || handoff?.status !== 'export_attempted' || notInLastAttempt.length > 0}
           >
             {ui('Confirm received in EMR')}
           </Button>

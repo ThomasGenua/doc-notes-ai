@@ -16,6 +16,7 @@ import {
   closureSummary,
   CONFIRMATION,
   HISTORY_LABELS,
+  isOpenStatus,
   lifecycleErrorMessage,
   needsReload,
   outcomeChoices,
@@ -275,6 +276,9 @@ export function NoteFollowUpTasks({ noteId, epoch }: NoteFollowUpTasksProps) {
         {tasks.map((task) => {
           const closed = closureSummary(task.status, task.closure_outcome ?? null);
           const actions = availableActions(task.status);
+          // Only work that is still open can be late. A withdrawn reminder's
+          // date passed without anything being missed.
+          const overdue = Boolean(task.due_date) && isOpenStatus(task.status) && isOverdueDate(task.due_date!);
           const editing = draft?.taskId === task.id ? draft : null;
 
           return (
@@ -287,7 +291,7 @@ export function NoteFollowUpTasks({ noteId, epoch }: NoteFollowUpTasksProps) {
                 {task.due_date && (
                   <span
                     className={`text-xs ${
-                      isOverdueDate(task.due_date) && task.status !== "completed"
+                      overdue
                         ? "text-destructive font-medium"
                         : "text-muted-foreground"
                     }`}
@@ -295,7 +299,7 @@ export function NoteFollowUpTasks({ noteId, epoch }: NoteFollowUpTasksProps) {
                     {isTodayDate(task.due_date)
                       ? ui("due today")
                       : `${ui("due")} ${formatDocumentCalendarDate(task.due_date)}`}
-                    {isOverdueDate(task.due_date) && task.status !== "completed" && ` (${ui("overdue")})`}
+                    {overdue && ` (${ui("overdue")})`}
                   </span>
                 )}
               </div>

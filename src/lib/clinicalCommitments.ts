@@ -1,4 +1,4 @@
-import { isOverdueDate, isTodayDate, clinicTodayDate } from './followUpDates';
+import { isOverdueDate, isTodayDate, clinicTodayDate, toCalendarDate } from './followUpDates';
 
 export interface ClinicalCommitment {
   id: string;
@@ -18,7 +18,12 @@ export function filterCommitments(rows: readonly ClinicalCommitment[], filter: C
     if (filter === 'today') return row.due_date !== null && isTodayDate(row.due_date, today);
     if (filter === 'undated') return row.due_date === null;
     return true;
-  }).sort((a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999') || a.id.localeCompare(b.id));
+  }).sort((a, b) => dayOf(a).localeCompare(dayOf(b)) || a.id.localeCompare(b.id));
+}
+
+/** The sort key: the calendar day, however the server sent it; undated last. */
+function dayOf(row: ClinicalCommitment): string {
+  return row.due_date === null ? '9999' : toCalendarDate(row.due_date) ?? row.due_date;
 }
 
 /**

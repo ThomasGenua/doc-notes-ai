@@ -265,7 +265,7 @@ describe('useVoiceDictation — authoritative: server, with a live preview', () 
 
   it('records and previews at the same time', async () => {
     const getUserMedia = installAudio();
-    const { result } = renderHook(() => useVoiceDictation());
+    const { result } = renderHook(() => useVoiceDictation({ browserPreview: true }));
 
     await act(async () => { await result.current.startListening(); });
 
@@ -278,7 +278,7 @@ describe('useVoiceDictation — authoritative: server, with a live preview', () 
     // The whole point. Browser text is a preview; the note is generated from
     // `transcript`, which only ever holds what the server returned.
     installAudio();
-    const { result } = renderHook(() => useVoiceDictation());
+    const { result } = renderHook(() => useVoiceDictation({ browserPreview: true }));
     await act(async () => { await result.current.startListening(); });
 
     act(() => { recognition!.onresult?.(recognitionResult('amoxicillin 500 milligrams', true)); });
@@ -294,7 +294,7 @@ describe('useVoiceDictation — authoritative: server, with a live preview', () 
     // end the consultation recording — and it restarts, because words simply
     // ceasing to appear mid-encounter reads exactly like a failed recording.
     installAudio();
-    const { result } = renderHook(() => useVoiceDictation());
+    const { result } = renderHook(() => useVoiceDictation({ browserPreview: true }));
     await act(async () => { await result.current.startListening(); });
 
     act(() => { recognition!.onend?.(); });
@@ -309,7 +309,7 @@ describe('useVoiceDictation — authoritative: server, with a live preview', () 
     // "voice recognition error" would tell the clinician their consultation
     // was not being captured when it was.
     installAudio();
-    const { result } = renderHook(() => useVoiceDictation());
+    const { result } = renderHook(() => useVoiceDictation({ browserPreview: true }));
     await act(async () => { await result.current.startListening(); });
 
     act(() => { recognition!.onerror?.({ error: 'network' }); });
@@ -320,7 +320,7 @@ describe('useVoiceDictation — authoritative: server, with a live preview', () 
 
   it('replaces the preview with the server transcript on stop', async () => {
     installAudio();
-    const { result } = renderHook(() => useVoiceDictation({ patientId: 'pat-1' }));
+    const { result } = renderHook(() => useVoiceDictation({ patientId: 'pat-1', browserPreview: true }));
     await act(async () => { await result.current.startListening(); });
 
     act(() => { recognition!.onresult?.(recognitionResult('amoxil 500', true)); });
@@ -333,6 +333,48 @@ describe('useVoiceDictation — authoritative: server, with a live preview', () 
     // the browser heard it and once as the server did.
     expect(result.current.previewTranscript).toBe('');
     expect(result.current.fullTranscript).toBe('server transcript');
+  });
+
+  it('does not start the browser speech service unless the caller opts in', async () => {
+    // Chrome and Edge stream the microphone to the browser vendor's speech
+    // service. The AI consent does not cover that, so the default is off.
+    installAudio();
+    const { result } = renderHook(() => useVoiceDictation({ patientId: 'pat-1' }));
+    await act(async () => { await result.current.startListening(); });
+
+    expect(result.current.isRecording).toBe(true);
+    expect(recognition!.started).toBe(false);
+    act(() => { recognition!.onend?.(); });
+    expect(recognition!.started).toBe(false);
+  });
+
+  it('does not start it on resume either', async () => {
+    installAudio();
+    const { result } = renderHook(() => useVoiceDictation({ patientId: 'pat-1' }));
+    await act(async () => { await result.current.startListening(); });
+    act(() => { result.current.pauseListening(); });
+    await waitFor(() => expect(result.current.recordingState).toBe('paused'));
+    await act(async () => { await result.current.resumeListening(); });
+
+    expect(result.current.isRecording).toBe(true);
+    expect(recognition!.started).toBe(false);
+  });
+
+  it('stops sending audio to the speech service the moment the preview is switched off', async () => {
+    installAudio();
+    const { result, rerender } = renderHook(({ on }) => useVoiceDictation({ patientId: 'pat-1', browserPreview: on }), { initialProps: { on: true } });
+    await act(async () => { await result.current.startListening(); });
+    expect(recognition!.started).toBe(true);
+
+    rerender({ on: false });
+
+    expect(recognition!.started).toBe(false);
+    // The recording itself carries on; only the preview is gone, and a late
+    // end event must not bring it back.
+    expect(result.current.isRecording).toBe(true);
+    act(() => { recognition!.onend?.(); });
+    expect(recognition!.started).toBe(false);
+    expect(result.current.isRecording).toBe(true);
   });
 
   it('sends the patient with the audio so the disclosure names them', async () => {

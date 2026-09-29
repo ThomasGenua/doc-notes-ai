@@ -103,6 +103,12 @@ interface NoteGroundingPanelProps {
   chartContext?: string;
   /** Names the patient in the PHI disclosure the server records before sending. */
   patientId?: string | null;
+  /**
+   * Consent for AI processing is in place for this visit. The check sends the
+   * transcript, so it is refused here rather than left to a 403 — and a resumed
+   * visit starts without it.
+   */
+  aiConsented: boolean;
   /** Post-visit dictation. Only accepted findings become sources. */
   supplements?: readonly NoteSupplement[];
   /** The note or encounter this review belongs to, so two visits never share one. */
@@ -129,6 +135,7 @@ export function NoteGroundingPanel({
   note,
   chartContext,
   patientId,
+  aiConsented,
   supplements,
   encounterId,
   encounterAt,
@@ -288,6 +295,7 @@ export function NoteGroundingPanel({
   const progress = reviewProgress(findings, marks);
 
   const runCheck = async () => {
+    if (!aiConsented) return;
     if (!composed.trim() || !note.trim()) {
       toast({
         title: ui("Nothing to check"),
@@ -318,7 +326,7 @@ export function NoteGroundingPanel({
           // the control is the server's lookup against the append-only
           // patient_ai_consent_events for this patientId, which is why the id
           // above is not optional in practice.
-          aiConsent: true,
+          aiConsent: aiConsented,
         },
       });
       if (error) throw error;
@@ -632,8 +640,12 @@ export function NoteGroundingPanel({
           <p className="text-xs text-muted-foreground">{ui("This note is signed, so nothing here can change it. A correction goes in an addendum.")}</p>
         )}
 
+        {!aiConsented && (
+          <p className="text-xs text-muted-foreground" role="status">{ui("Record the patient's consent before sending a transcript to the AI service.")}</p>
+        )}
+
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={runCheck} disabled={status === "checking"}>
+          <Button variant="outline" size="sm" onClick={runCheck} disabled={status === "checking" || !aiConsented}>
             {status === "checking" ? (
               <>
                 <Loader2 className="w-4 h-4 mr-2 animate-spin" />{ui("Checking")}</>
@@ -661,6 +673,7 @@ export function NoteGroundingPanel({
         headings={headings}
         noteLanguage={noteLanguage}
         patientId={patientId ?? null}
+        aiConsented={aiConsented}
         onApply={applyRevision}
       />
     </Card>

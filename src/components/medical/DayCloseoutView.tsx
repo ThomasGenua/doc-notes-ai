@@ -46,6 +46,11 @@ import {
  * No row signs a note, discards audio, completes an encounter or confirms an
  * export. Every action here is navigation to the screen where a person does
  * the work.
+ *
+ * The one write is separate from opening a row: an expired recording — audio
+ * the retention purge removed, which nothing in the product can bring back or
+ * discard — has an "Acknowledge" button of its own. It records that the
+ * clinician knows, once, and the row goes.
  */
 
 interface DayCloseoutViewProps {
@@ -83,8 +88,9 @@ export function DayCloseoutView({
   const filters = controlledFilters ?? ownFilters;
   const setFilters = onFiltersChange ?? setOwnFilters;
 
-  const { encounters, sources, loading, allSourcesRead, complete, reload, loadMore } =
+  const { encounters, sources, loading, allSourcesRead, complete, reload, loadMore, acknowledgeExpired } =
     useFinishDay(day);
+  const [acknowledgeFailed, setAcknowledgeFailed] = useState(false);
 
   const visible = useMemo(
     () => (encounters ? applyFinishDayFilters(encounters, filters) : []),
@@ -106,6 +112,15 @@ export function DayCloseoutView({
       if (encounter.patientId && onOpenPatient) return onOpenPatient(encounter.patientId);
     },
     [onOpenNote, onOpenPatient, onStartEncounter],
+  );
+
+  const acknowledge = useCallback(
+    async (encounter: FinishDayEncounter) => {
+      setAcknowledgeFailed(false);
+      const saved = await acknowledgeExpired(encounter.expiredRecordingIds);
+      if (!saved) setAcknowledgeFailed(true);
+    },
+    [acknowledgeExpired],
   );
 
   return (
@@ -193,11 +208,18 @@ export function DayCloseoutView({
               </Card>
             )}
 
+            {acknowledgeFailed && (
+              <p role="alert" className="text-sm text-destructive">
+                {ui("The acknowledgement could not be saved. Try again.")}
+              </p>
+            )}
+
             {today.length > 0 && (
               <EncounterGroup
                 title={ui("Today")}
                 encounters={today}
                 onOpen={open}
+                onAcknowledge={acknowledge}
               />
             )}
 
@@ -206,6 +228,7 @@ export function DayCloseoutView({
                 title={ui("Carried over from earlier days")}
                 encounters={carried}
                 onOpen={open}
+                onAcknowledge={acknowledge}
               />
             )}
 
@@ -320,11 +343,14 @@ function EncounterGroup({
   title,
   encounters,
   onOpen,
+  onAcknowledge,
 }: {
   title: string;
   encounters: FinishDayEncounter[];
   onOpen: (encounter: FinishDayEncounter) => void;
+  onAcknowledge: (encounter: FinishDayEncounter) => void;
 }) {
+  const ui = useUiTranslation();
   const [focused, setFocused] = useState(0);
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -358,14 +384,30 @@ function EncounterGroup({
           }}
         >
           {encounters.map((encounter, index) => (
-            <li key={encounter.key}>
-              <EncounterRow
-                encounter={encounter}
-                tabIndex={index === focused ? 0 : -1}
-                rowRef={(node) => { refs.current[index] = node; }}
-                onFocus={() => setFocused(index)}
-                onOpen={() => onOpen(encounter)}
-              />
+            <li key={encounter.key} className="flex items-start">
+              <div className="min-w-0 flex-1">
+                <EncounterRow
+                  encounter={encounter}
+                  tabIndex={index === focused ? 0 : -1}
+                  rowRef={(node) => { refs.current[index] = node; }}
+                  onFocus={() => setFocused(index)}
+                  onOpen={() => onOpen(encounter)}
+                />
+              </div>
+              {encounter.expiredRecordingIds.length > 0 && (
+                // Beside the row, not inside it: a button in a button is not
+                // valid, and opening a row must stay free of side effects.
+                <div className="shrink-0 py-3 pr-6">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    aria-label={ui("Acknowledge the expired recording for {name}", { name: encounter.patientName })}
+                    onClick={() => onAcknowledge(encounter)}
+                  >
+                    {ui("Acknowledge")}
+                  </Button>
+                </div>
+              )}
             </li>
           ))}
         </ul>

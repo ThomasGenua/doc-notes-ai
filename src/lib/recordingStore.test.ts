@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ sign: vi.fn(), transcribe: vi.fn() }));
+const mocks = vi.hoisted(() => ({ sign: vi.fn(), transcribe: vi.fn(), rows: vi.fn() }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {
   storage: { from: () => ({ createSignedUrl: mocks.sign }) },
+  from: () => ({ select: () => { const chain = { eq: () => chain, then: (resolve: (v: unknown) => void) => resolve(mocks.rows()) }; return chain; } }),
 } }));
 vi.mock('./api/client', () => ({ transcribeAudio: mocks.transcribe }));
-import { transcribeRecording } from './recordingStore';
+import { fetchClaimedWithAudio, transcribeRecording } from './recordingStore';
 
 beforeEach(() => {
   vi.restoreAllMocks();
@@ -19,16 +20,28 @@ describe('complete recording recovery', () => {
   it('joins all segments in their stored order and passes the original patient and language', async () => {
     mocks.transcribe.mockResolvedValueOnce({ data: { text: 'first part' }, error: null })
       .mockResolvedValueOnce({ data: { text: 'second part' }, error: null });
-    expect(await recover()).toEqual({ data: 'first part second part', error: null });
+    expect(await recover()).toEqual({ data: 'first part second part', error: null, skipped: [] });
     expect(mocks.sign.mock.calls.map(call => call[0])).toEqual(['first', 'second']);
     expect(mocks.transcribe).toHaveBeenNthCalledWith(1, expect.any(Blob), 'recovered-1.wav', 'synthetic-patient', 'fr', true);
   });
-  it.each(['', '   '])('never returns a partial transcript when one part is empty (%j)', async text => {
+  it.each(['', '   '])('recovers the rest and names the silent part instead of failing the recording (%j)', async text => {
     mocks.transcribe.mockResolvedValueOnce({ data: { text: 'first part' }, error: null })
-      .mockResolvedValueOnce({ data: { text }, error: null });
+      .mockResolvedValueOnce({ data: { text }, error: null })
+      .mockResolvedValueOnce({ data: { text: 'third part' }, error: null });
     const result = await recover(['first', 'second', 'third']);
-    expect(result.data).toBeNull();
-    expect(result.error?.message).toContain('part 2 of 3');
+    expect(result).toEqual({ data: 'first part third part', error: null, skipped: [2] });
+    expect(mocks.transcribe).toHaveBeenCalledTimes(3);
+  });
+  it('still fails when every part is silent, and when a part fails outright', async () => {
+    mocks.transcribe.mockResolvedValue({ data: { text: '' }, error: null });
+    const silent = await recover(['first', 'second']);
+    expect(silent.data).toBeNull();
+    expect(silent.error?.message).toMatch(/no speech/i);
+    mocks.transcribe.mockReset().mockResolvedValueOnce({ data: { text: 'first part' }, error: null })
+      .mockResolvedValueOnce({ data: null, error: { message: 'Service unavailable' } });
+    const failed = await recover(['first', 'second', 'third']);
+    expect(failed.data).toBeNull();
+    expect(failed.error?.message).toContain('part 2 of 3');
     expect(mocks.transcribe).toHaveBeenCalledTimes(2);
   });
   it('returns a checked failure when the object fetch throws', async () => {
@@ -45,5 +58,15 @@ describe('complete recording recovery', () => {
   it('refuses an empty recording instead of reporting successful recovery', async () => {
     expect((await recover([])).error).not.toBeNull();
     expect(mocks.sign).not.toHaveBeenCalled();
+  });
+});
+
+describe('claimed recordings that still hold audio', () => {
+  it('lists only those with segments left to remove', async () => {
+    mocks.rows.mockReturnValue({ data: [{ id: 'a', status: 'claimed', segment_keys: ['k1'] }, { id: 'b', status: 'claimed', segment_keys: [] }, { id: 'c', status: 'recording', segment_keys: ['k2'] }], error: null });
+    // Never a recording that is still open, whatever the query returned.
+    expect((await fetchClaimedWithAudio('phys')).data?.map(row => row.id)).toEqual(['a']);
+    mocks.rows.mockReturnValue({ data: null, error: { message: 'down' } });
+    expect((await fetchClaimedWithAudio('phys')).error?.message).toBe('down');
   });
 });

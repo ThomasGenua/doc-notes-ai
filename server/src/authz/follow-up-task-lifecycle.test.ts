@@ -27,6 +27,17 @@ import { randomUUID } from 'node:crypto';
 
 const HAS_DB = Boolean(process.env.DATABASE_URL && process.env.DATABASE_ADMIN_URL);
 
+/**
+ * Due dates relative to today. A task cannot be created or moved into the
+ * past, so a literal date in this file stops being valid on the day it passes.
+ * Far enough out that a clinic-zone day boundary cannot matter.
+ */
+const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+const CREATED_DUE = inDays(30);
+const RESCHEDULED_DUE = inDays(45);
+const RESCHEDULED_AGAIN_DUE = inDays(47);
+const LATER_DUE = inDays(75);
+
 describe('follow-up commitment lifecycle', { skip: !HAS_DB }, () => {
   let db: typeof import('../db.js');
   const physicianId = randomUUID();
@@ -110,7 +121,7 @@ describe('follow-up commitment lifecycle', { skip: !HAS_DB }, () => {
             description: 'From the documented plan.',
             task_type: 'referral',
             priority: 'medium',
-            due_date: '2026-10-15',
+            due_date: CREATED_DUE,
             source_quote: 'I will refer him to cardiology',
             fingerprint: `fp-${randomUUID()}`,
             ...overrides,
@@ -120,6 +131,26 @@ describe('follow-up commitment lifecycle', { skip: !HAS_DB }, () => {
     );
     const [task] = await listFor(note.id);
     return { note, task: task! };
+  }
+
+  /**
+   * A task that is already overdue. Time passing is the only legitimate way to
+   * get one — a task cannot be created or moved into the past — so the test
+   * backdates it with the lifecycle guards held off for that one statement.
+   * The triggers are back on before the transaction commits, so no other
+   * session ever sees them disabled.
+   */
+  async function overdueTask(): Promise<{ note: { id: string; version: number }; task: ListedTask }> {
+    const { note, task } = await noteWithTask();
+    await db.withoutActor(async (tx) => {
+      await tx.query(`ALTER TABLE public.tasks DISABLE TRIGGER tasks_guard_lifecycle`);
+      await tx.query(`ALTER TABLE public.tasks DISABLE TRIGGER tasks_audit_lifecycle`);
+      await tx.query(`UPDATE public.tasks SET due_date = '2000-01-01' WHERE id = $1`, [task.id]);
+      await tx.query(`ALTER TABLE public.tasks ENABLE TRIGGER tasks_guard_lifecycle`);
+      await tx.query(`ALTER TABLE public.tasks ENABLE TRIGGER tasks_audit_lifecycle`);
+    });
+    const [overdue] = await listFor(note.id);
+    return { note, task: overdue! };
   }
 
   async function listFor(noteId: string, who = actor): Promise<ListedTask[]> {
@@ -363,7 +394,7 @@ describe('follow-up commitment lifecycle', { skip: !HAS_DB }, () => {
     const steps: Array<Record<string, unknown>> = [
       { p_action: 'complete', p_outcome: 'actioned-elsewhere' },
       { p_action: 'reopen' },
-      { p_action: 'reschedule', p_due_date: '2026-11-01' },
+      { p_action: 'reschedule', p_due_date: RESCHEDULED_DUE },
       { p_action: 'cancel', p_outcome: 'no-longer-indicated' },
       { p_action: 'reopen' },
     ];
@@ -470,7 +501,7 @@ describe('follow-up commitment lifecycle', { skip: !HAS_DB }, () => {
         p_task_id: task.id,
         p_action: 'reschedule',
         p_expected_updated_at: stale,
-        p_due_date: '2026-12-01',
+        p_due_date: LATER_DUE,
       }),
       (e: { code?: string; message?: string }) =>
         e.code === '40001' && /changed since it was read/.test(e.message ?? ''),
@@ -556,7 +587,7 @@ describe('follow-up commitment lifecycle', { skip: !HAS_DB }, () => {
     for (const step of [
       { p_action: 'complete', p_outcome: 'actioned-elsewhere' },
       { p_action: 'cancel', p_outcome: 'duplicate' },
-      { p_action: 'reschedule', p_due_date: '2026-12-01' },
+      { p_action: 'reschedule', p_due_date: LATER_DUE },
     ]) {
       await assert.rejects(
         act({
@@ -629,25 +660,25 @@ describe('follow-up commitment lifecycle', { skip: !HAS_DB }, () => {
       p_task_id: task.id,
       p_action: 'reschedule',
       p_expected_updated_at: task.updated_at,
-      p_due_date: '2026-11-03',
+      p_due_date: RESCHEDULED_AGAIN_DUE,
       p_note: 'Patient away until November.',
     });
 
     assert.equal(moved.status, 'pending');
-    assert.equal(moved.due_date, '2026-11-03');
+    assert.equal(moved.due_date, RESCHEDULED_AGAIN_DUE);
 
     const row = await taskRow(task.id);
     // The date lands on the day it was set, not the day before — the column is
     // `date` and anything that casts through timestamptz moves it west of
     // Greenwich, which is all of Canada.
-    assert.equal(row.due_date, '2026-11-03');
+    assert.equal(row.due_date, RESCHEDULED_AGAIN_DUE);
     assert.equal(row.closure_outcome, null, 'rescheduling is not a closure');
     assert.equal(row.closure_note, null);
 
     const [event] = (await historyFor(task.id))!.events;
     assert.equal(event?.action, 'rescheduled');
-    assert.equal(event?.from_due_date, '2026-10-15');
-    assert.equal(event?.to_due_date, '2026-11-03');
+    assert.equal(event?.from_due_date, CREATED_DUE);
+    assert.equal(event?.to_due_date, RESCHEDULED_AGAIN_DUE);
     assert.equal(event?.note, 'Patient away until November.');
   });
 
@@ -667,7 +698,7 @@ describe('follow-up commitment lifecycle', { skip: !HAS_DB }, () => {
 
   it('refuses a date that is not one, and a move to the date it already has', async () => {
     const { task } = await noteWithTask();
-    for (const due of ['next tuesday', '2026-13-01', '15/10/2026', '2026-10-15']) {
+    for (const due of ['next tuesday', '2026-13-01', '15/10/2026', CREATED_DUE]) {
       await assert.rejects(
         act({
           p_task_id: task.id,
@@ -708,7 +739,7 @@ describe('follow-up commitment lifecycle', { skip: !HAS_DB }, () => {
     const { note, task } = await noteWithTask();
     let token = task.updated_at;
     for (const step of [
-      { p_action: 'reschedule', p_due_date: '2026-11-03' },
+      { p_action: 'reschedule', p_due_date: RESCHEDULED_AGAIN_DUE },
       { p_action: 'complete', p_outcome: 'actioned-elsewhere' },
       { p_action: 'reopen' },
       { p_action: 'cancel', p_outcome: 'duplicate' },
@@ -831,7 +862,7 @@ describe('follow-up commitment lifecycle', { skip: !HAS_DB }, () => {
     for (const step of [
       { p_action: 'complete', p_outcome: 'actioned-elsewhere' },
       { p_action: 'cancel', p_outcome: 'duplicate' },
-      { p_action: 'reschedule', p_due_date: '2026-12-01' },
+      { p_action: 'reschedule', p_due_date: LATER_DUE },
       { p_action: 'reopen' },
     ]) {
       await assert.rejects(
@@ -925,7 +956,7 @@ describe('follow-up commitment lifecycle', { skip: !HAS_DB }, () => {
   });
 
   it('refuses past-date rescheduling on the server, but still lets overdue work close', async () => {
-    const { task } = await noteWithTask({ due_date: '2000-01-01' });
+    const { task } = await overdueTask();
     await assert.rejects(act({ p_task_id: task.id, p_action: 'reschedule', p_expected_updated_at: task.updated_at, p_due_date: '2000-01-02' }),
       (error: { code?: string }) => error.code === '22023');
     await act({ p_task_id: task.id, p_action: 'complete', p_expected_updated_at: task.updated_at, p_outcome: 'no-action-needed' });
@@ -944,7 +975,7 @@ describe('follow-up commitment lifecycle', { skip: !HAS_DB }, () => {
   });
 
   it('acknowledges and snoozes only the nudge, with replay safety and owner isolation', async () => {
-    const { note, task } = await noteWithTask({ due_date: '2000-01-01' });
+    const { note, task } = await overdueTask();
     const reminder = (who = actor, action = 'acknowledge', token = task.updated_at, until: string | null = null, key = randomUUID()) =>
       db.withActor(who, tx => tx.query(`SELECT public.set_task_reminder($1,$2,$3,$4,$5) AS result`, [task.id,token,action,until,key]));
     await assert.rejects(reminder(otherActor), (error: { code?: string }) => error.code === '42501');

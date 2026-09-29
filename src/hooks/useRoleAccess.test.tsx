@@ -108,3 +108,45 @@ describe('useRoleAccess when the role fetch fails', () => {
     expect(result.current.permissions).toContain('view_dashboard');
   });
 });
+
+/**
+ * A background refresh that fails after roles have loaded must not look like a
+ * failed load. Index swaps the whole view tree for an error page whenever
+ * `error` is set, which unmounts a live recording and cancels its upload queue.
+ */
+describe('useRoleAccess when a background refresh fails', () => {
+  it('keeps the last good permissions and reports the failure separately', async () => {
+    const hook = renderHook(() => useRoleAccess());
+    await waitFor(() => expect(hook.result.current.loading).toBe(false));
+    expect(hook.result.current.permissions).toContain('view_dashboard');
+
+    rolesQuery.mockResolvedValueOnce({ data: null, error: { message: 'token refresh blip' } });
+    USER = { id: 'user-1' }; hook.rerender();
+    await waitFor(() => expect(hook.result.current.revalidationError).toBe('token refresh blip'));
+
+    expect(hook.result.current.error).toBeNull();
+    expect(hook.result.current.loading).toBe(false);
+    expect(hook.result.current.permissions).toContain('view_dashboard');
+    expect(hook.result.current.roles).toEqual(['physician']);
+  });
+
+  it('clears the notice when a later refresh succeeds', async () => {
+    const hook = renderHook(() => useRoleAccess());
+    await waitFor(() => expect(hook.result.current.loading).toBe(false));
+    rolesQuery.mockResolvedValueOnce({ data: null, error: { message: 'blip' } });
+    USER = { id: 'user-1' }; hook.rerender();
+    await waitFor(() => expect(hook.result.current.revalidationError).toBe('blip'));
+
+    await act(async () => { hook.result.current.retry(); });
+    await waitFor(() => expect(hook.result.current.revalidationError).toBeNull());
+    expect(hook.result.current.permissions).toContain('view_dashboard');
+  });
+
+  it('still fails closed for a first load and for a different account', async () => {
+    rolesQuery.mockResolvedValue({ data: null, error: { message: 'first load failed' } });
+    const first = renderHook(() => useRoleAccess());
+    await waitFor(() => expect(first.result.current.error).toBe('first load failed'));
+    expect(first.result.current.revalidationError).toBeNull();
+    expect(first.result.current.permissions).toEqual([]);
+  });
+});

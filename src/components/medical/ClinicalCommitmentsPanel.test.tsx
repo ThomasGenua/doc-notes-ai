@@ -16,6 +16,20 @@ const task = (i: number): ClinicalCommitment => ({ id: String(i), title: `Task $
 beforeEach(() => { state.owner = 'one'; state.rows = []; state.error = false; state.ranges = []; });
 afterEach(cleanup);
 describe('clinical commitments panel', () => {
+  it('reads a due date sent as a timestamp at UTC midnight as the same day', async () => {
+    // Before the server sends plain dates, a `date` column arrives as
+    // '2026-09-10T00:00:00.000Z'. That is the 10th, not the evening of the 9th,
+    // and not something to print with a time on it.
+    const stamped = (id: number, due: string) => ({ ...task(id), due_date: due });
+    state.rows = [stamped(1, '2000-01-01T00:00:00.000Z'), stamped(2, '2000-01-02'), stamped(3, '2999-01-01T00:00:00.000Z')];
+    render(<ClinicalCommitmentsPanel onOpenNote={vi.fn()} />);
+    await screen.findByText('Task 1');
+    expect(screen.getByText('Due: 2000-01-01 (overdue)')).toBeTruthy();
+    expect(screen.getByText('Due: 2000-01-02 (overdue)')).toBeTruthy();
+    expect(screen.getByText('Due: 2999-01-01')).toBeTruthy();
+    expect(screen.queryByText(/T00:00:00/)).toBeNull();
+  });
+
   it('never presents a read failure as an empty queue', async () => {
     state.error = true;
     render(<ClinicalCommitmentsPanel onOpenNote={vi.fn()} />);

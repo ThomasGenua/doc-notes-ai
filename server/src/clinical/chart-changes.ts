@@ -101,9 +101,9 @@ export interface ProblemRow {
   id: string;
   problem_name: string;
   status: string | null;
-  onset_date: Date | null;
+  onset_date: DateOnly | null;
   /** Set when a resolution was actually recorded. The only evidence of one. */
-  resolution_date: Date | null;
+  resolution_date: DateOnly | null;
   created_at: Date;
   updated_at: Date | null;
 }
@@ -129,7 +129,7 @@ export interface PrescriptionRow {
   /** When the prescription row was written. The only date it reliably has. */
   created_at: Date;
   /** When it lapses. NOT a stop: an expired repeat is not a decision. */
-  expiration_date: Date | null;
+  expiration_date: DateOnly | null;
 }
 
 export interface LabRow {
@@ -138,7 +138,7 @@ export interface LabRow {
   value: string | null;
   unit: string | null;
   is_abnormal: boolean | null;
-  test_date: Date | null;
+  test_date: DateOnly | null;
   created_at: Date;
 }
 
@@ -146,15 +146,29 @@ export interface TaskRow {
   id: string;
   title: string;
   status: string | null;
-  due_date: Date | null;
+  due_date: DateOnly | null;
   created_at: Date;
 }
 
-const iso = (value: Date | null | undefined): string | null =>
+/**
+ * A DATE column. The driver returns it as 'YYYY-MM-DD' (see db.ts), so it is
+ * a calendar day, not an instant. Tests and older callers may still pass a Date.
+ */
+export type DateOnly = string | Date;
+
+const iso = (value: Date | string | null | undefined): string | null =>
   value ? new Date(value).toISOString() : null;
 
+/** The calendar day of a DATE value, as 'YYYY-MM-DD'. */
+const calendarDay = (value: DateOnly): string =>
+  typeof value === 'string' ? value.slice(0, 10) : value.toISOString().slice(0, 10);
+
+/** Today's calendar day at the clinic, as 'YYYY-MM-DD'. */
+const clinicDay = (now: Date, timeZone: string): string =>
+  new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+
 /** Inside the window when it was recorded after `from`. Null `from` means everything. */
-function inWindow(window: ComparisonWindow, when: Date | null): boolean {
+function inWindow(window: ComparisonWindow, when: Date | string | null): boolean {
   if (!when) return false;
   if (!window.from) return true;
   return new Date(when).getTime() > new Date(window.from).getTime();
@@ -200,7 +214,7 @@ export function compareProblems(rows: readonly ProblemRow[], window: ComparisonW
       changes.push({
         kind: 'problem-status-changed',
         summary: `${row.problem_name} recorded as ${row.status ?? 'resolved'} on ${
-          new Date(row.resolution_date).toISOString().slice(0, 10)
+          calendarDay(row.resolution_date)
         }`,
         sources: [{ ...source, clinicalDate: iso(row.resolution_date) }],
         conflict: false,
@@ -331,17 +345,18 @@ export function compareResults(rows: readonly LabRow[], window: ComparisonWindow
  * outstanding, not late, and calling it late would invent an obligation the
  * record does not carry.
  */
-export function compareTasks(rows: readonly TaskRow[], now: Date): ChartChange[] {
+export function compareTasks(rows: readonly TaskRow[], now: Date, timeZone = 'America/Toronto'): ChartChange[] {
   const DONE = new Set(['completed', 'done', 'cancelled']);
 
   return rows
     .filter((row) => !DONE.has((row.status ?? '').toLowerCase()))
     .map((row) => {
-      const overdue = row.due_date ? new Date(row.due_date).getTime() < now.getTime() : false;
+      // Days, not instants: a task due today is not late until the clinic's day is over.
+      const overdue = row.due_date ? calendarDay(row.due_date) < clinicDay(now, timeZone) : false;
       return {
         kind: 'action-outstanding' as const,
         summary: row.due_date
-          ? `${row.title} — due ${new Date(row.due_date).toISOString().slice(0, 10)}${overdue ? ', overdue' : ''}`
+          ? `${row.title} — due ${calendarDay(row.due_date)}${overdue ? ', overdue' : ''}`
           : `${row.title} — no due date recorded, completion not documented`,
         sources: [
           {

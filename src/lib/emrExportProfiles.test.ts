@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EMR_EXPORT_PROFILES, profileById } from './emrExportProfiles';
+import type { NoteAddendum } from './addenda';
 
 const NOTE = {
   patientName: 'Jane Doe',
@@ -39,5 +40,35 @@ describe('EMR export profiles', () => {
     expect(profileById('epic-hyperspace').id).toBe('generic');
     expect(profileById(null).id).toBe('generic');
     expect(profileById('oscar').id).toBe('oscar');
+  });
+
+  describe('addenda', () => {
+    const addenda: NoteAddendum[] = [
+      { id: 'a2', body: 'Patient called back; no change.', reason: 'Phone follow-up', createdAt: new Date('2026-09-07T15:00:00Z') },
+      { id: 'a1', body: 'Dose corrected to metformin 500 mg.', reason: 'Transcription error', createdAt: new Date('2026-09-05T15:00:00Z') },
+    ];
+
+    it('every profile puts the corrections after the signed text, dated, with their reasons', () => {
+      for (const profile of EMR_EXPORT_PROFILES) {
+        const output = profile.format({ ...NOTE, addenda });
+        expect(output, profile.id).toContain('Continue metformin.');
+        expect(output, profile.id).toContain('Dose corrected to metformin 500 mg.');
+        expect(output, profile.id).toContain('Reason for correction: Transcription error');
+        expect(output, profile.id).toContain('Reason for correction: Phone follow-up');
+        expect(output, profile.id).toContain('September 5, 2026');
+        expect(output, profile.id).toContain('signed and then corrected 2 times');
+        // After the signed text, oldest first, and before the provenance footer.
+        expect(output.indexOf('Continue metformin.'), profile.id).toBeLessThan(output.indexOf('Dose corrected'));
+        expect(output.indexOf('Dose corrected'), profile.id).toBeLessThan(output.indexOf('Patient called back'));
+        expect(output.indexOf('Patient called back'), profile.id).toBeLessThan(output.indexOf('reviewed and approved'));
+      }
+    });
+
+    it('adds nothing for a note that was never corrected', () => {
+      for (const profile of EMR_EXPORT_PROFILES) {
+        expect(profile.format(NOTE), profile.id).not.toMatch(/addend/i);
+        expect(profile.format({ ...NOTE, addenda: [] }), profile.id).toBe(profile.format(NOTE));
+      }
+    });
   });
 });

@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
+import { splitNoteBody } from './note-body.js';
 
 /**
  * The visit packet's PDF content, composed server-side.
@@ -158,26 +159,24 @@ export interface PacketAddendum {
 export interface PacketNoteInput {
   patientName: string;
   chiefComplaint: string | null;
-  diagnosis: string | null;
-  treatmentPlan: string | null;
   notes: string | null;
+  /**
+   * `patient_notes.sections`: the headings the note was generated under. Only
+   * the headings are read — the stored text is the AI's first attempt.
+   *
+   * The frozen `diagnosis` and `treatment_plan` columns are deliberately not
+   * inputs. They are set once when the scribe attaches and never follow the
+   * clinician's edits, so printing them as their own sections put the AI's
+   * uncorrected text in the packet beside the note that superseded it.
+   */
+  storedSections?: unknown;
+  /** When the visit happened (the note's created_at) — not when it was last touched. */
   visitDate: Date;
   physicianName: string;
   /** Null = draft. Presence alone decides the watermark and the attestation line. */
   signedAt: Date | null;
   addenda: readonly PacketAddendum[];
   language: string | null;
-}
-
-function soapFrom(notes: string | null): { subjective: string; objective: string; assessment: string; plan: string } | null {
-  if (!notes) return null;
-  const grab = (label: string) => {
-    const m = new RegExp(`${label}:?\\s*([\\s\\S]*?)(?=\\n(?:Subjective|Objective|Assessment|Plan):|$)`, 'i').exec(notes);
-    return m?.[1]?.trim() || '';
-  };
-  const s = grab('Subjective'), o = grab('Objective'), a = grab('Assessment'), p = grab('Plan');
-  if (!s && !o && !a && !p) return null;
-  return { subjective: s, objective: o, assessment: a, plan: p };
 }
 
 const DATE_FMT = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: 'long', day: 'numeric' });
@@ -209,19 +208,19 @@ export interface NotePacketPlan {
  * pass through to here.
  */
 export function planNotePacket(input: PacketNoteInput): NotePacketPlan {
-  const soap = soapFrom(input.notes);
-  const sections: NotePacketSection[] = soap
+  // Split at the note's own headings (its stored ones, else the built-in
+  // shapes'), at the START of a line only. The text is the clinician's edited
+  // body, and none of it is dropped: what precedes the first heading gets a
+  // section of its own, and a note with no recognisable heading prints whole.
+  const body = splitNoteBody(input.notes, input.storedSections);
+  const sections: NotePacketSection[] = body.structured
     ? [
-        { heading: 'Subjective', body: soap.subjective },
-        { heading: 'Objective', body: soap.objective },
-        { heading: 'Assessment', body: soap.assessment || input.diagnosis || '' },
-        { heading: 'Plan', body: soap.plan || input.treatmentPlan || '' },
+        ...(body.preamble ? [{ heading: 'Clinical note', body: body.preamble }] : []),
+        ...body.sections.map((section) => ({ heading: section.heading, body: section.text })),
       ]
     : [
         { heading: 'Chief complaint', body: input.chiefComplaint || '' },
-        { heading: 'Clinical note', body: input.notes || '' },
-        { heading: 'Diagnosis', body: input.diagnosis || '' },
-        { heading: 'Treatment plan', body: input.treatmentPlan || '' },
+        { heading: 'Clinical note', body: body.preamble },
       ];
 
   // After the body, never folded into it — the signed text has to stay
@@ -249,7 +248,7 @@ export function planNotePacket(input: PacketNoteInput): NotePacketPlan {
 /** The signed note (or, watermarked, an unsigned draft), addenda after it. */
 export async function composeNotePdf(input: PacketNoteInput): Promise<Buffer> {
   const plan = planNotePacket(input);
-  const language = packetFontFor(input.language, [input.notes, input.diagnosis, input.treatmentPlan, input.chiefComplaint].filter(Boolean).join(' '));
+  const language = packetFontFor(input.language, [input.notes, input.chiefComplaint].filter(Boolean).join(' '));
   const doc = await PDFDocument.create();
   const w = await newWriter(doc, language);
 
@@ -296,13 +295,29 @@ export async function composeNotePdf(input: PacketNoteInput): Promise<Buffer> {
   return Buffer.from(await doc.save());
 }
 
-/** One reviewed patient instruction, as its own document in the packet. */
-export async function composeInstructionPdf(input: { title: string; text: string; language: string | null }): Promise<Buffer> {
+/** "Simplified Chinese" for zh-Hans; the code itself when the runtime does not know it. */
+function languageName(code: string | null | undefined): string {
+  if (!code) return '';
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+/**
+ * One reviewed patient instruction, as its own document in the packet.
+ *
+ * Every instruction is titled "Patient instructions", so the page says which
+ * one it is: the language it is written in and the day it was written.
+ */
+export async function composeInstructionPdf(input: { title: string; text: string; language: string | null; writtenAt?: Date | null }): Promise<Buffer> {
   const language = packetFontFor(input.language, input.text);
   const doc = await PDFDocument.create();
   const w = await newWriter(doc, language);
+  const detail = ['Reviewed patient instructions', languageName(input.language), input.writtenAt ? DATE_FMT.format(input.writtenAt) : ''].filter(Boolean).join(' · ');
   writeText(w, input.title || 'Patient instructions', { size: 14, gap: 19 });
-  writeText(w, 'Reviewed patient instructions', { size: 9, gap: 13, color: [0.4, 0.44, 0.48] });
+  writeText(w, detail, { size: 9, gap: 13, color: [0.4, 0.44, 0.48] });
   w.y -= 6;
   rule(w);
   writeText(w, input.text, { size: 10, gap: 15 });
@@ -320,7 +335,9 @@ export async function composeCoverPdf(input: {
   draftIncluded: boolean;
 }): Promise<Buffer> {
   const doc = await PDFDocument.create();
-  const w = await newWriter(doc, 'Latin');
+  // Chosen from what the page will say: a patient name or an addendum reason in
+  // Japanese or Chinese must print, not refuse the whole packet.
+  const w = await newWriter(doc, packetFontFor(null, [input.patientName, ...input.included, ...input.excluded.flatMap((e) => [e.item, e.reason])].join(' ')));
   writeText(w, 'Visit packet', { size: 18, gap: 24 });
   writeText(w, `${input.patientName} · visit ${DATE_FMT.format(input.visitDate)}`, { size: 11, gap: 16 });
   writeText(w, `Prepared by ${input.builtBy} on ${DATE_FMT.format(input.builtAt)}`, { size: 9, gap: 13, color: [0.4, 0.44, 0.48] });

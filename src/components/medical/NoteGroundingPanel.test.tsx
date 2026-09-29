@@ -54,7 +54,7 @@ async function open(statement: string | RegExp) {
 describe('NoteGroundingPanel — the check itself', () => {
   it('does not report a pass when the model returned no claims for a real note', async () => {
     invoke.mockResolvedValue({ data: { claims: [] }, error: null });
-    render(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} />);
+    render(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} />);
     await check();
 
     await screen.findByText(/check inconclusive/i);
@@ -63,7 +63,7 @@ describe('NoteGroundingPanel — the check itself', () => {
 
   it('does not report a pass when the response is malformed', async () => {
     invoke.mockResolvedValue({ data: 'not json at all', error: null });
-    render(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} />);
+    render(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} />);
     await check();
 
     await screen.findByText(/check inconclusive/i);
@@ -83,7 +83,7 @@ describe('NoteGroundingPanel — the check itself', () => {
       },
       error: null,
     });
-    render(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} />);
+    render(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} />);
     await check();
 
     await screen.findByText(/no issues flagged/i);
@@ -104,7 +104,7 @@ describe('NoteGroundingPanel — the check itself', () => {
       },
       error: null,
     });
-    render(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} />);
+    render(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} />);
     await check();
 
     // The warning survives a bad citation; the fabricated words do not.
@@ -136,7 +136,7 @@ describe('NoteGroundingPanel — findings and their sources', () => {
 
   it('shows the source passage, attributed to the source it is actually in', async () => {
     invoke.mockResolvedValue(withFindings);
-    render(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} chartContext={CHART} />);
+    render(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} chartContext={CHART} />);
     await check();
 
     await open('Blood pressure is well controlled.');
@@ -161,7 +161,7 @@ describe('NoteGroundingPanel — findings and their sources', () => {
       error: null,
     });
     render(
-      <NoteGroundingPanel
+      <NoteGroundingPanel aiConsented
         transcript={TRANSCRIPT}
         note={NOTE}
         supplements={[supplement({ id: 's1', body: 'The chest was clear with no added sounds.' })]}
@@ -179,7 +179,7 @@ describe('NoteGroundingPanel — findings and their sources', () => {
 
   it('says plainly that an unsupported line has no source, rather than reporting a failure', async () => {
     invoke.mockResolvedValue(withFindings);
-    render(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} chartContext={CHART} />);
+    render(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} chartContext={CHART} />);
     await check();
 
     await open('Ibuprofen 400 mg three times daily.');
@@ -201,7 +201,7 @@ describe('NoteGroundingPanel — findings and their sources', () => {
       },
       error: null,
     });
-    render(<NoteGroundingPanel transcript={repeated} note={NOTE} />);
+    render(<NoteGroundingPanel aiConsented transcript={repeated} note={NOTE} />);
     await check();
 
     await open('Denies chest pain.');
@@ -223,7 +223,7 @@ describe('NoteGroundingPanel — findings and their sources', () => {
       },
       error: null,
     });
-    render(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} />);
+    render(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} />);
     await check();
 
     await open('Family history of diabetes.');
@@ -246,7 +246,7 @@ describe('NoteGroundingPanel — review marks', () => {
 
   it('reports what a person reviewed separately from what the check concluded', async () => {
     invoke.mockResolvedValue(oneFinding);
-    render(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} />);
+    render(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} />);
     await check();
 
     await screen.findByText('1 to review');
@@ -263,20 +263,20 @@ describe('NoteGroundingPanel — review marks', () => {
     invoke.mockResolvedValue(oneFinding);
     let saved: GroundingCheckpoint | null = null;
     const onCheckpoint = (checkpoint: GroundingCheckpoint | null) => { if (checkpoint) saved = checkpoint; };
-    const view = render(<NoteGroundingPanel patientId="patient-a" transcript={TRANSCRIPT} note={NOTE} onCheckpoint={onCheckpoint} />);
+    const view = render(<NoteGroundingPanel aiConsented patientId="patient-a" transcript={TRANSCRIPT} note={NOTE} onCheckpoint={onCheckpoint} />);
     await check(); await open('Ibuprofen 400 mg three times daily.');
     fireEvent.click(screen.getByRole('button', { name: /mark reviewed/i }));
     await screen.findByText('1 marked reviewed by you');
     expect(saved).not.toBeNull(); view.unmount();
-    const restored = render(<NoteGroundingPanel patientId="patient-a" transcript={TRANSCRIPT} note={NOTE} initialCheckpoint={saved} />);
+    const restored = render(<NoteGroundingPanel aiConsented patientId="patient-a" transcript={TRANSCRIPT} note={NOTE} initialCheckpoint={saved} />);
     await screen.findByText('1 marked reviewed by you'); restored.unmount();
-    render(<NoteGroundingPanel patientId="patient-a" transcript={TRANSCRIPT.replace('right', 'left!')} note={NOTE} initialCheckpoint={saved} />);
+    render(<NoteGroundingPanel aiConsented patientId="patient-a" transcript={TRANSCRIPT.replace('right', 'left!')} note={NOTE} initialCheckpoint={saved} />);
     expect(screen.queryByText('1 marked reviewed by you')).toBeNull();
   });
 
   it('lets a mark be taken back', async () => {
     invoke.mockResolvedValue(oneFinding);
-    render(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} />);
+    render(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} />);
     await check();
     await open('Ibuprofen 400 mg three times daily.');
 
@@ -305,13 +305,13 @@ describe('NoteGroundingPanel — staleness', () => {
 
   it('never leaves a reassurance standing over a note it did not read', async () => {
     invoke.mockResolvedValue(supported);
-    const { rerender } = render(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} />);
+    const { rerender } = render(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} />);
     await check();
     await screen.findByText(/no issues flagged/i);
 
     // The clinician edits precisely BECAUSE of the result.
     await act(async () => {
-      rerender(<NoteGroundingPanel transcript={TRANSCRIPT} note={`${NOTE}\nStarted Tuesday.`} />);
+      rerender(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={`${NOTE}\nStarted Tuesday.`} />);
     });
 
     expect(screen.queryByText(/no issues flagged/i)).toBeNull();
@@ -320,12 +320,12 @@ describe('NoteGroundingPanel — staleness', () => {
 
   it('starts over when the transcript is replaced', async () => {
     invoke.mockResolvedValue(supported);
-    const { rerender } = render(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} />);
+    const { rerender } = render(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} />);
     await check();
     await screen.findByText(/no issues flagged/i);
 
     await act(async () => {
-      rerender(<NoteGroundingPanel transcript="An entirely different consultation." note={NOTE} />);
+      rerender(<NoteGroundingPanel aiConsented transcript="An entirely different consultation." note={NOTE} />);
     });
 
     expect(screen.queryByText(/no issues flagged/i)).toBeNull();
@@ -335,13 +335,13 @@ describe('NoteGroundingPanel — staleness', () => {
   it('starts over when the patient changes', async () => {
     invoke.mockResolvedValue(supported);
     const { rerender } = render(
-      <NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} patientId="patient-1" />,
+      <NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} patientId="patient-1" />,
     );
     await check();
     await screen.findByText(/no issues flagged/i);
 
     await act(async () => {
-      rerender(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} patientId="patient-2" />);
+      rerender(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} patientId="patient-2" />);
     });
 
     expect(screen.queryByText(/no issues flagged/i)).toBeNull();
@@ -350,14 +350,14 @@ describe('NoteGroundingPanel — staleness', () => {
   it('starts over for a second visit by the same patient on the same day', async () => {
     invoke.mockResolvedValue(supported);
     const { rerender } = render(
-      <NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} patientId="p1" encounterId="note-1" />,
+      <NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} patientId="p1" encounterId="note-1" />,
     );
     await check();
     await screen.findByText(/no issues flagged/i);
 
     await act(async () => {
       rerender(
-        <NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} patientId="p1" encounterId="note-2" />,
+        <NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} patientId="p1" encounterId="note-2" />,
       );
     });
 
@@ -376,12 +376,12 @@ describe('NoteGroundingPanel — staleness', () => {
         }),
     );
 
-    const { rerender } = render(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} />);
+    const { rerender } = render(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} />);
     fireEvent.click(screen.getByRole('button', { name: /check note/i }));
     await waitFor(() => expect(invoke).toHaveBeenCalled());
 
     await act(async () => {
-      rerender(<NoteGroundingPanel transcript={TRANSCRIPT} note={`${NOTE}\nAnd a cough.`} />);
+      rerender(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={`${NOTE}\nAnd a cough.`} />);
     });
     await act(async () => {
       settle(supported);
@@ -423,13 +423,13 @@ describe('NoteGroundingPanel — staleness', () => {
     };
 
     const { rerender } = render(
-      <NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} patientId="p1" />,
+      <NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} patientId="p1" />,
     );
     fireEvent.click(screen.getByRole('button', { name: /check note/i }));
     await waitFor(() => expect(settlers).toHaveLength(1));
 
     await act(async () => {
-      rerender(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} patientId="p2" />);
+      rerender(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} patientId="p2" />);
     });
     fireEvent.click(screen.getByRole('button', { name: /check note/i }));
     await waitFor(() => expect(settlers).toHaveLength(2));
@@ -457,7 +457,7 @@ describe('NoteGroundingPanel — staleness', () => {
       error: null,
     });
 
-    const { rerender } = render(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} />);
+    const { rerender } = render(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} />);
     await check();
     await screen.findByText('Ibuprofen 400 mg three times daily.');
 
@@ -471,7 +471,7 @@ describe('NoteGroundingPanel — staleness', () => {
     fireEvent.click(screen.getByRole('button', { name: /check again/i }));
 
     await act(async () => {
-      rerender(<NoteGroundingPanel transcript={TRANSCRIPT} note={`${NOTE}\nAnd a cough.`} />);
+      rerender(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={`${NOTE}\nAnd a cough.`} />);
     });
     await act(async () => {
       settle({ data: { claims: [] }, error: null });
@@ -494,13 +494,13 @@ describe('NoteGroundingPanel — staleness', () => {
     );
 
     const { rerender } = render(
-      <NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} patientId="p1" />,
+      <NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} patientId="p1" />,
     );
     fireEvent.click(screen.getByRole('button', { name: /check note/i }));
     await waitFor(() => expect(invoke).toHaveBeenCalled());
 
     await act(async () => {
-      rerender(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} patientId="p2" />);
+      rerender(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} patientId="p2" />);
     });
     await act(async () => {
       settle(supported);
@@ -520,7 +520,7 @@ describe('NoteGroundingPanel — failure and read-only', () => {
       },
       error: null,
     });
-    render(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} />);
+    render(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} />);
     await check();
     await open('Ibuprofen 400 mg three times daily.');
     fireEvent.click(screen.getByRole('button', { name: /mark reviewed/i }));
@@ -545,7 +545,7 @@ describe('NoteGroundingPanel — failure and read-only', () => {
       error: null,
     });
     render(
-      <NoteGroundingPanel
+      <NoteGroundingPanel aiConsented
         transcript={TRANSCRIPT}
         note={NOTE}
         headings={HEADINGS}
@@ -573,7 +573,7 @@ describe('NoteGroundingPanel — failure and read-only', () => {
       },
       error: null,
     });
-    render(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} headings={HEADINGS} />);
+    render(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} headings={HEADINGS} />);
     await check();
     await open('Ibuprofen 400 mg three times daily.');
 
@@ -596,7 +596,7 @@ describe('NoteGroundingPanel — undo', () => {
     const revised = NOTE.replace('Review in one week.', 'Review in two weeks.');
 
     const view = render(
-      <NoteGroundingPanel
+      <NoteGroundingPanel aiConsented
         transcript={TRANSCRIPT}
         note={NOTE}
         headings={HEADINGS}
@@ -621,7 +621,7 @@ describe('NoteGroundingPanel — undo', () => {
 
     await act(async () => {
       view.rerender(
-        <NoteGroundingPanel
+        <NoteGroundingPanel aiConsented
           transcript={TRANSCRIPT}
           note={revised}
           headings={HEADINGS}
@@ -643,7 +643,7 @@ describe('NoteGroundingPanel — undo', () => {
 
     await act(async () => {
       view.rerender(
-        <NoteGroundingPanel
+        <NoteGroundingPanel aiConsented
           transcript={TRANSCRIPT}
           note={`${revised}\nSafety-netting advice given.`}
           headings={HEADINGS}
@@ -672,7 +672,7 @@ describe('NoteGroundingPanel — navigation', () => {
 
   it('counts the findings and steps through them', async () => {
     invoke.mockResolvedValue(three);
-    render(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} />);
+    render(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} />);
     await check();
 
     await screen.findByText('1 of 3');
@@ -684,7 +684,7 @@ describe('NoteGroundingPanel — navigation', () => {
 
   it('moves between findings with the arrow keys', async () => {
     invoke.mockResolvedValue(three);
-    render(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} />);
+    render(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} />);
     await check();
 
     const first = (await screen.findByText(/discussed allergy/i)).closest('button')!;
@@ -710,10 +710,34 @@ describe('NoteGroundingPanel — navigation', () => {
       },
       error: null,
     });
-    render(<NoteGroundingPanel transcript={TRANSCRIPT} note={NOTE} />);
+    render(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} />);
     await check();
 
     const rows = await screen.findAllByRole('button', { expanded: false });
     expect(rows[0]!.textContent).toContain('A contradicted line.');
+  });
+});
+
+/**
+ * After a takeover or restore, the visit's consent confirmation is gone, but
+ * these three still asserted `aiConsent: true`. The server checks the patient's
+ * grant either way; the point is that a visit resumed elsewhere asks again
+ * before sending the transcript, and says why nothing is offered until it does.
+ */
+describe('NoteGroundingPanel — consent for this visit', () => {
+  it('does not send the transcript without it, and says why', async () => {
+    render(<NoteGroundingPanel aiConsented={false} transcript={TRANSCRIPT} note={NOTE} />);
+    const button = screen.getByRole('button', { name: /check note/i }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(screen.getByText(/Record the patient's consent before sending a transcript/i)).toBeTruthy();
+    fireEvent.click(button);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('sends the consent it was given, not a fixed yes', async () => {
+    invoke.mockResolvedValue({ data: { claims: [] }, error: null });
+    render(<NoteGroundingPanel aiConsented transcript={TRANSCRIPT} note={NOTE} />);
+    await check();
+    expect(invoke.mock.calls[0]![1].body.aiConsent).toBe(true);
   });
 });

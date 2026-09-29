@@ -13,6 +13,13 @@ export interface ScribeWorkspacePayload {
   isDraft: boolean;
   lockedSections: string[];
   includedRecordingIds: string[];
+  /**
+   * How many leading segments of each included recording are in the transcript.
+   * Later captures append to the same recording, so "included" alone cannot say
+   * whether the audio after the first capture was ever transcribed. Absent on
+   * workspaces saved before it existed, which meant every segment.
+   */
+  includedSegments?: Record<string, number>;
   review: GroundingCheckpoint | null;
   // Locks identify reviewed text, not an AI assertion of clinical correctness.
 }
