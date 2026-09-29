@@ -13,6 +13,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { format } from 'date-fns';
+import { parseCalendarDate, toCalendarDate } from '@/lib/calendarDate';
+import { saveInsurance, type InsuranceClient } from '@/lib/patientInsurance';
 
 interface PatientInsurance {
   id: string;
@@ -94,11 +96,11 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
         memberId: ins.member_id,
         groupNumber: ins.group_number || undefined,
         subscriberName: ins.subscriber_name || undefined,
-        subscriberDob: ins.subscriber_dob ? new Date(ins.subscriber_dob) : undefined,
+        subscriberDob: parseCalendarDate(ins.subscriber_dob) ?? undefined,
         relationshipToPatient: ins.relationship_to_patient || 'self',
         planType: ins.plan_type || 'Other',
-        effectiveDate: ins.effective_date ? new Date(ins.effective_date) : undefined,
-        terminationDate: ins.termination_date ? new Date(ins.termination_date) : undefined,
+        effectiveDate: parseCalendarDate(ins.effective_date) ?? undefined,
+        terminationDate: parseCalendarDate(ins.termination_date) ?? undefined,
         copayAmount: ins.copay_amount || undefined,
         deductibleAmount: ins.deductible_amount || undefined,
         insurancePhone: ins.insurance_phone || undefined,
@@ -139,11 +141,11 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
       memberId: insurance.memberId,
       groupNumber: insurance.groupNumber || '',
       subscriberName: insurance.subscriberName || '',
-      subscriberDob: insurance.subscriberDob ? format(insurance.subscriberDob, 'yyyy-MM-dd') : '',
+      subscriberDob: insurance.subscriberDob ? toCalendarDate(insurance.subscriberDob) : '',
       relationshipToPatient: insurance.relationshipToPatient,
       planType: insurance.planType,
-      effectiveDate: insurance.effectiveDate ? format(insurance.effectiveDate, 'yyyy-MM-dd') : '',
-      terminationDate: insurance.terminationDate ? format(insurance.terminationDate, 'yyyy-MM-dd') : '',
+      effectiveDate: insurance.effectiveDate ? toCalendarDate(insurance.effectiveDate) : '',
+      terminationDate: insurance.terminationDate ? toCalendarDate(insurance.terminationDate) : '',
       copayAmount: insurance.copayAmount?.toString() || '',
       deductibleAmount: insurance.deductibleAmount?.toString() || '',
       insurancePhone: insurance.insurancePhone || '',
@@ -178,40 +180,35 @@ export function PatientInsuranceView({ patientId, patientName }: PatientInsuranc
       notes: formData.notes || null,
     };
 
-    // If setting as primary, unset other primaries
-    if (formData.isPrimary) {
-      const { error: unsetError } = await supabase
-        .from('patient_insurance')
-        .update({ is_primary: false })
-        .eq('patient_id', patientId)
-        .neq('id', editingInsurance?.id || '');
-      if (unsetError) {
-        toast({ title: ui('Error'), description: ui('Failed to update primary insurance'), variant: 'destructive' });
+    // Save first, then make it the only primary. Clearing the others first,
+    // excluding "the plan being edited", sent `id <> ''` for a new plan and the
+    // database refused it as an invalid uuid: a first insurance never saved.
+    const result = await saveInsurance(supabase as unknown as InsuranceClient, {
+      patientId,
+      editingId: editingInsurance?.id ?? null,
+      values: insuranceData,
+    });
+    if (result.stage !== 'done') {
+      if (result.stage === 'save') {
+        toast({
+          title: ui('Error'),
+          description: editingInsurance ? ui('Failed to update insurance') : ui('Failed to add insurance'),
+          variant: 'destructive',
+        });
         return;
       }
-    }
-
-    if (editingInsurance) {
-      const { error } = await supabase
-        .from('patient_insurance')
-        .update(insuranceData)
-        .eq('id', editingInsurance.id);
-
-      if (error) {
-        toast({ title: ui('Error'), description: ui('Failed to update insurance'), variant: 'destructive' });
-        return;
-      }
-      toast({ title: ui('Insurance Updated'), description: ui('Insurance information has been saved') });
+      // Saved, but another plan is still marked primary: say exactly that.
+      toast({
+        title: ui('Error'),
+        description: ui('The insurance was saved, but the previous primary plan could not be unmarked. Check which plan is primary.'),
+        variant: 'destructive',
+      });
     } else {
-      const { error } = await supabase
-        .from('patient_insurance')
-        .insert(insuranceData);
-
-      if (error) {
-        toast({ title: ui('Error'), description: ui('Failed to add insurance'), variant: 'destructive' });
-        return;
-      }
-      toast({ title: ui('Insurance Added'), description: ui('New insurance has been added') });
+      toast(
+        editingInsurance
+          ? { title: ui('Insurance Updated'), description: ui('Insurance information has been saved') }
+          : { title: ui('Insurance Added'), description: ui('New insurance has been added') },
+      );
     }
 
     setDialogOpen(false);

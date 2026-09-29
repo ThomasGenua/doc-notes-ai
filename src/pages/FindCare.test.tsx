@@ -180,6 +180,15 @@ describe('finding a doctor', () => {
     expect((screen.getByRole('button', { name: /^Search$/i }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('keeps Search disabled for a one-letter city and says how much to enter', () => {
+    renderFindCare();
+    fireEvent.change(screen.getByLabelText(/^City$/i), { target: { value: 'a' } });
+    expect((screen.getByRole('button', { name: /^Search$/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/at least 3 letters/i)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/^City$/i), { target: { value: 'Ott' } });
+    expect((screen.getByRole('button', { name: /^Search$/i }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('the symptom result hand-off fills the specialty field without searching', async () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (String(url).includes('/public/symptom-checker')) {

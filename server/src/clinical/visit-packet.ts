@@ -39,6 +39,7 @@ const REGION = process.env.AWS_REGION ?? 'ca-central-1';
 const endpoint = clinicalEndpoint();
 const s3 = new S3Client(endpoint ? { region: REGION, endpoint, forcePathStyle: true } : { region: REGION });
 const URL_TTL_SECONDS = 300;
+const DATE_LABEL = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: 'long', day: 'numeric' });
 
 /** Larger than this and the packet is built in the background, not inline. */
 export const INLINE_ATTACHMENT_LIMIT = 3;
@@ -49,13 +50,12 @@ interface NoteRow {
   patient_id: string | null;
   patient_name: string | null;
   chief_complaint: string | null;
-  diagnosis: string | null;
-  treatment_plan: string | null;
   notes: string | null;
+  sections: unknown;
   note_language: string | null;
   signed_at: string | null;
   signed_by: string | null;
-  updated_at: string;
+  created_at: string;
 }
 
 interface AddendumRow {
@@ -71,6 +71,7 @@ interface InstructionRow {
   source_text: string;
   translated_text: string | null;
   language: string;
+  created_at: string;
   reviewed_at: string | null;
 }
 
@@ -85,9 +86,11 @@ interface DocumentRow {
 }
 
 export interface PacketSources {
-  note: { id: string; patientId: string | null; patientName: string; signed: boolean; signedAt: string | null; updatedAt: string };
+  /** `visitDate` is the note's created_at: updated_at moves on signing and on the audio purge. */
+  note: { id: string; patientId: string | null; patientName: string; signed: boolean; signedAt: string | null; visitDate: string };
   addenda: Array<{ id: string; reason: string; createdAt: string; preview: string }>;
-  instructions: Array<{ id: string; title: string; reviewed: boolean }>;
+  /** This note's own instructions, each with the date it was written and its language. */
+  instructions: Array<{ id: string; title: string; reviewed: boolean; language: string; createdAt: string }>;
   attachments: Array<{ id: string; fileName: string; fileType: string; fileSize: number; category: string | null }>;
 }
 
@@ -101,16 +104,20 @@ export async function previewPacketSources(actor: Actor, noteId: string): Promis
       [noteId],
     );
 
+    // This note's own instructions only. The chart may hold instructions from
+    // every visit, all titled "Patient instructions"; a packet for one visit that
+    // offers another visit's handout is a wrong-encounter disclosure waiting to
+    // be ticked.
     const { rows: instructions } = note.patient_id
-      ? await tx.query<{ id: string; title: string; reviewed_at: string | null }>(
-          `SELECT i.id, i.title,
+      ? await tx.query<{ id: string; title: string; language: string; created_at: string; reviewed_at: string | null }>(
+          `SELECT i.id, i.title, i.language, i.created_at,
                   (SELECT max(r.occurred_at) FROM public.patient_instruction_reviews r
                     WHERE r.instruction_id = i.id AND r.action = 'reviewed'
                       AND r.content_hash = public.instruction_content_hash(i)) AS reviewed_at
              FROM public.patient_instructions i
-            WHERE i.physician_id = $1 AND i.patient_id = $2
+            WHERE i.physician_id = $1 AND i.patient_id = $2 AND i.note_id = $3
             ORDER BY i.created_at DESC`,
-          [actor.userId, note.patient_id],
+          [actor.userId, note.patient_id, noteId],
         )
       : { rows: [] };
 
@@ -130,10 +137,10 @@ export async function previewPacketSources(actor: Actor, noteId: string): Promis
         patientName: note.patient_name || 'Unnamed patient',
         signed: note.signed_at !== null,
         signedAt: note.signed_at,
-        updatedAt: note.updated_at,
+        visitDate: note.created_at,
       },
       addenda: addenda.map((a) => ({ id: a.id, reason: a.reason, createdAt: a.created_at, preview: a.body.slice(0, 140) })),
-      instructions: instructions.map((i) => ({ id: i.id, title: i.title, reviewed: i.reviewed_at !== null })),
+      instructions: instructions.map((i) => ({ id: i.id, title: i.title, reviewed: i.reviewed_at !== null, language: i.language, createdAt: i.created_at })),
       attachments: documents.map((d) => ({ id: d.id, fileName: d.file_name, fileType: d.file_type, fileSize: d.file_size, category: d.category })),
     };
   });
@@ -172,8 +179,8 @@ async function requireNote(tx: Pick<PoolClient, 'query'>, actor: Actor, noteId: 
   // nonexistent id gets — telling a caller a note exists but is not theirs
   // is itself a disclosure. Mirrors create_note_follow_up_tasks (0008).
   const { rows } = await tx.query<NoteRow>(
-    `SELECT id, patient_id, patient_name, chief_complaint, diagnosis, treatment_plan, notes,
-            note_language, signed_at, signed_by, updated_at
+    `SELECT id, patient_id, patient_name, chief_complaint, notes, sections,
+            note_language, signed_at, signed_by, created_at
        FROM public.patient_notes WHERE id = $1 AND physician_id = $2`,
     [noteId, actor.userId],
   );
@@ -201,12 +208,12 @@ export async function buildPacket(actor: Actor, physicianName: string, noteId: s
     const excluded: ExcludedItem[] = [];
 
     let addenda: PacketAddendum[] = [];
+    const { rows: allAddenda } = await tx.query<AddendumRow>(
+      `SELECT id, body, reason, created_at FROM public.note_addenda WHERE note_id = $1 ORDER BY created_at`,
+      [noteId],
+    );
     if (selection.addendumIds.length > 0) {
-      const { rows } = await tx.query<AddendumRow>(
-        `SELECT id, body, reason, created_at FROM public.note_addenda WHERE note_id = $1 AND id = ANY($2::uuid[])`,
-        [noteId, selection.addendumIds],
-      );
-      const found = new Map(rows.map((r) => [r.id, r]));
+      const found = new Map(allAddenda.map((r) => [r.id, r]));
       for (const id of selection.addendumIds) {
         const row = found.get(id);
         if (row) addenda.push({ body: row.body, reason: row.reason, createdAt: new Date(row.created_at) });
@@ -222,6 +229,20 @@ export async function buildPacket(actor: Actor, physicianName: string, noteId: s
         included.push(`${addenda.length} addend${addenda.length === 1 ? 'um' : 'a'}`);
       }
     }
+    // A signed note that ships without a correction written after it reads as
+    // the final word when it is not. Every addendum the note has that is not
+    // going in is named, so the cover says what the reader is missing.
+    if (selection.includeNote) {
+      const chosen = new Set(selection.addendumIds);
+      for (const row of allAddenda) {
+        if (!chosen.has(row.id)) {
+          excluded.push({
+            item: `Addendum of ${DATE_LABEL.format(new Date(row.created_at))} (${row.reason})`,
+            reason: 'not selected, so the note in this packet does not include this correction',
+          });
+        }
+      }
+    }
 
     const pdfs: Buffer[] = [];
     const isDraft = note.signed_at === null;
@@ -230,10 +251,9 @@ export async function buildPacket(actor: Actor, physicianName: string, noteId: s
         await composeNotePdf({
           patientName: note.patient_name || 'Unnamed patient',
           chiefComplaint: note.chief_complaint,
-          diagnosis: note.diagnosis,
-          treatmentPlan: note.treatment_plan,
           notes: note.notes,
-          visitDate: new Date(note.updated_at),
+          storedSections: note.sections,
+          visitDate: new Date(note.created_at),
           physicianName,
           signedAt: note.signed_at ? new Date(note.signed_at) : null,
           addenda,
@@ -247,27 +267,27 @@ export async function buildPacket(actor: Actor, physicianName: string, noteId: s
 
     if (selection.instructionIds.length > 0) {
       const { rows } = await tx.query<InstructionRow>(
-        `SELECT i.id, i.title, i.source_text, i.translated_text, i.language,
+        `SELECT i.id, i.title, i.source_text, i.translated_text, i.language, i.created_at,
                 (SELECT max(r.occurred_at) FROM public.patient_instruction_reviews r
                   WHERE r.instruction_id = i.id AND r.action = 'reviewed'
                     AND r.content_hash = public.instruction_content_hash(i)) AS reviewed_at
            FROM public.patient_instructions i
-          WHERE i.physician_id = $1 AND i.patient_id = $2 AND i.id = ANY($3::uuid[])`,
-        [actor.userId, note.patient_id, selection.instructionIds],
+          WHERE i.physician_id = $1 AND i.patient_id = $2 AND i.note_id = $3 AND i.id = ANY($4::uuid[])`,
+        [actor.userId, note.patient_id, noteId, selection.instructionIds],
       );
       const found = new Map(rows.map((r) => [r.id, r]));
       let includedCount = 0;
       for (const id of selection.instructionIds) {
         const row = found.get(id);
         if (!row) {
-          excluded.push({ item: `Instruction ${id}`, reason: 'not on this chart' });
+          excluded.push({ item: `Instruction ${id}`, reason: 'not on this note' });
           continue;
         }
         if (!row.reviewed_at) {
           excluded.push({ item: row.title, reason: 'not reviewed since it was last edited' });
           continue;
         }
-        pdfs.push(await composeInstructionPdf({ title: row.title, text: row.translated_text || row.source_text, language: row.language }));
+        pdfs.push(await composeInstructionPdf({ title: row.title, text: row.translated_text || row.source_text, language: row.language, writtenAt: new Date(row.created_at) }));
         includedCount++;
       }
       if (includedCount > 0) included.push(`${includedCount} reviewed instruction${includedCount === 1 ? '' : 's'}`);
@@ -321,7 +341,7 @@ export async function buildPacket(actor: Actor, physicianName: string, noteId: s
     const builtAt = new Date();
     const cover = await composeCoverPdf({
       patientName: note.patient_name || 'Unnamed patient',
-      visitDate: new Date(note.updated_at),
+      visitDate: new Date(note.created_at),
       builtAt,
       builtBy: physicianName,
       included,
@@ -331,7 +351,7 @@ export async function buildPacket(actor: Actor, physicianName: string, noteId: s
 
     const manifest = {
       patientName: note.patient_name || 'Unnamed patient',
-      visitDate: note.updated_at,
+      visitDate: note.created_at,
       builtAt: builtAt.toISOString(),
       builtBy: physicianName,
       draftIncluded: selection.includeNote && isDraft,

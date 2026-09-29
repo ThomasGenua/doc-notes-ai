@@ -109,6 +109,24 @@ export async function fetchOpenRecordings(physicianId: string): Promise<Result<O
 }
 
 /**
+ * Recordings the server has already claimed that still hold audio.
+ *
+ * Attaching claims a recording in the same transaction as the note, so a lost
+ * acknowledgement or a tab closed mid-cleanup leaves the row claimed with its
+ * segments still in storage — and nothing else looks at a claimed row. This
+ * finds them so the audio can be removed like any other claimed recording.
+ */
+export async function fetchClaimedWithAudio(physicianId: string): Promise<Result<OpenRecording[]>> {
+  const { data, error } = await supabase
+    .from('encounter_recordings')
+    .select('id, patient_id, appointment_id, segment_keys, duration_seconds, status, started_at, updated_at')
+    .eq('physician_id', physicianId)
+    .eq('status', 'claimed');
+  if (error) return { data: null, error: { message: error.message } };
+  return { data: ((data ?? []) as OpenRecording[]).filter(row => row.status === 'claimed' && row.segment_keys.length > 0), error: null };
+}
+
+/**
  * Closes a recording, and removes its audio.
  *
  * The retention purge follows `patient_notes.audio_path`, which these segments
@@ -157,14 +175,21 @@ export async function fetchSegment(key: string): Promise<Result<Blob>> {
  * failure. A partial transcript presented as a whole one is worse than an
  * error: the clinician would review a note built from half the encounter with
  * nothing on screen saying so.
+ *
+ * A segment the service answers for with no words is different from one it
+ * failed on. Thirty quiet seconds — a patient undressing behind a curtain — is
+ * a real part of a consultation, and failing the whole recording over it threw
+ * away every segment that did have speech. It is skipped and named, so the
+ * clinician is told exactly which part had nothing rather than left to assume.
  */
 export async function transcribeRecording(args: {
   segmentKeys: string[];
   patientId: string | null;
   language?: string | null;
-}): Promise<Result<string>> {
-  if (!args.segmentKeys.length) return { data: null, error: { message: 'The recording has no audio segments.' } };
+}): Promise<Result<string> & { skipped: number[] }> {
+  if (!args.segmentKeys.length) return { data: null, error: { message: 'The recording has no audio segments.' }, skipped: [] };
   const pieces: string[] = [];
+  const skipped: number[] = [];
   for (let i = 0; i < args.segmentKeys.length; i++) {
     try {
       const segment = await fetchSegment(args.segmentKeys[i]);
@@ -174,6 +199,7 @@ export async function transcribeRecording(args: {
           error: {
             message: `${segment.error?.message ?? 'Segment missing'} (part ${i + 1} of ${args.segmentKeys.length})`,
           },
+          skipped: [],
         };
       }
       const { data, error } = await transcribeAudio(
@@ -183,16 +209,19 @@ export async function transcribeRecording(args: {
         args.language ?? null,
         true,
       );
-      if (error || !data?.text?.trim()) {
+      if (error) {
         return {
           data: null,
-          error: { message: `${error?.message ?? 'No speech was returned'} (part ${i + 1} of ${args.segmentKeys.length})` },
+          error: { message: `${error.message} (part ${i + 1} of ${args.segmentKeys.length})` },
+          skipped: [],
         };
       }
+      if (!data?.text?.trim()) { skipped.push(i + 1); continue; }
       pieces.push(data.text.trim());
     } catch {
-      return { data: null, error: { message: `Recording recovery failed (part ${i + 1} of ${args.segmentKeys.length})` } };
+      return { data: null, error: { message: `Recording recovery failed (part ${i + 1} of ${args.segmentKeys.length})` }, skipped: [] };
     }
   }
-  return { data: pieces.join(' ').trim(), error: null };
+  if (!pieces.length) return { data: null, error: { message: 'No speech was returned' }, skipped: [] };
+  return { data: pieces.join(' ').trim(), error: null, skipped };
 }

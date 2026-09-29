@@ -5,7 +5,10 @@ import {
   clinicTodayDate,
   dueDateAllowed,
   isCalendarDate,
+  isOverdueDate,
+  isTodayDate,
   resolveTiming,
+  toCalendarDate,
 } from './followUpDates';
 import { uiMessage, type Translate } from './uiMessages';
 
@@ -142,5 +145,48 @@ describe('clinicTodayDate', () => {
     // created then must not be dated tomorrow.
     expect(clinicTodayDate(new Date('2026-09-09T03:00:00Z'))).toBe('2026-09-08');
     expect(clinicTodayDate(new Date('2026-09-09T13:00:00Z'))).toBe('2026-09-09');
+  });
+});
+
+describe('a date column, however the server sends it', () => {
+  // As 'YYYY-MM-DD', or as a timestamp at UTC midnight from a server that has
+  // not been told to leave dates alone. Both are the same day.
+  it('reads the day from either form', () => {
+    expect(toCalendarDate('2026-09-22')).toBe('2026-09-22');
+    expect(toCalendarDate('2026-09-22T00:00:00.000Z')).toBe('2026-09-22');
+    expect(toCalendarDate('2026-09-22T00:00:00Z')).toBe('2026-09-22');
+    expect(toCalendarDate('2026-09-22T00:00:00+00:00')).toBe('2026-09-22');
+  });
+
+  it('does not read a day from what is not one', () => {
+    // A timestamp at another hour is an instant, not a calendar date: taking
+    // its date part would be a guess about which zone it was written in.
+    expect(toCalendarDate('2026-09-22T13:00:00Z')).toBeNull();
+    expect(toCalendarDate('2026-02-30')).toBeNull();
+    expect(toCalendarDate('22/09/2026')).toBeNull();
+    expect(toCalendarDate('')).toBeNull();
+    expect(toCalendarDate(null)).toBeNull();
+    expect(toCalendarDate(undefined)).toBeNull();
+    expect(toCalendarDate(20260922)).toBeNull();
+  });
+
+  it.each(['2026-09-22', '2026-09-22T00:00:00.000Z'])('calls %s due today on that day, not overdue', (due) => {
+    expect(isTodayDate(due, '2026-09-22')).toBe(true);
+    expect(isOverdueDate(due, '2026-09-22')).toBe(false);
+  });
+
+  it.each(['2026-09-21', '2026-09-21T00:00:00.000Z'])('calls %s overdue the next day', (due) => {
+    expect(isOverdueDate(due, '2026-09-22')).toBe(true);
+    expect(isTodayDate(due, '2026-09-22')).toBe(false);
+  });
+
+  it.each(['2026-09-23', '2026-09-23T00:00:00.000Z'])('calls %s neither overdue nor due today', (due) => {
+    expect(isOverdueDate(due, '2026-09-22')).toBe(false);
+    expect(isTodayDate(due, '2026-09-22')).toBe(false);
+  });
+
+  it('calls nothing overdue that is not a date', () => {
+    expect(isOverdueDate('soon', '2026-09-22')).toBe(false);
+    expect(isOverdueDate('2000-13-40', '2026-09-22')).toBe(false);
   });
 });

@@ -1,14 +1,34 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
   buildAfterVisitSummaryText,
   buildNoteAttestation,
   buildNoteDocumentSections,
+  createClinicalNotePdf,
   isEmrExportTemplate,
   CLINICAL_PDF_TEMPLATES,
 } from './pdfGenerator';
+import type { DocumentFont } from './documentFonts';
 import type { NoteAddendum } from '@/lib/addenda';
 import type { PatientNote } from '@/types/medical';
+
+// jsPDF's drawing methods are compressed into the output, so what a PDF SAYS is
+// only observable at the draw call. The real class, with text() recorded.
+const drawn = vi.hoisted(() => ({ lines: [] as string[] }));
+vi.mock('jspdf', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('jspdf')>();
+  class RecordingPdf extends actual.jsPDF {
+    constructor(...args: ConstructorParameters<typeof actual.jsPDF>) {
+      super(...args);
+      const text = this.text.bind(this) as (...a: unknown[]) => unknown;
+      this.text = ((value: unknown, ...rest: unknown[]) => {
+        drawn.lines.push(...[value].flat().map(String));
+        return text(value, ...rest);
+      }) as never;
+    }
+  }
+  return { ...actual, jsPDF: RecordingPdf };
+});
 
 /**
  * The after-visit summary is the one document from a visit that the patient
@@ -122,10 +142,9 @@ const plan = (
   addenda: NoteAddendum[] = [],
 ) =>
   buildNoteDocumentSections({
-    note: note({ notes: 'Reviewed symptoms.', treatmentPlan: 'Ramipril 25 mg once daily.' }),
+    note: note({ notes: 'Subjective:\nReviewed symptoms.\n\nPlan:\nRamipril 25 mg once daily.' }),
     format,
     avsText: 'YOUR VISIT\nYou were seen today.',
-    soapSections: null,
     addenda,
   });
 
@@ -189,6 +208,108 @@ describe('addenda in the exported document', () => {
     // Regression guard for the extraction: the body used to interpolate the
     // clinic name and the header prints it too.
     expect(text(plan('work-school-note'))).toContain('was seen by this practice on');
+  });
+});
+
+/**
+ * `diagnosis` and `treatmentPlan` are set once, when the scribe attaches the AI
+ * draft, and never follow an edit; they are also inside the signed content hash,
+ * so the stored values cannot be corrected. An export that prints them prints
+ * the AI's first attempt beside the note that superseded it.
+ */
+describe('the frozen AI-draft columns', () => {
+  const edited = note({
+    notes: 'Subjective:\nCough for three days.\n\nAssessment:\nViral URTI.\n\nPlan:\nFluids and rest.',
+    diagnosis: 'AI draft: community-acquired pneumonia (ICD-10 J18.9)',
+    treatmentPlan: 'AI draft: amoxicillin 500 mg (CPT 99213)',
+  });
+  const sectionsFor = (format: Parameters<typeof buildNoteDocumentSections>[0]['format'], n = edited) =>
+    buildNoteDocumentSections({ note: n, format, avsText: buildAfterVisitSummaryText(n), addenda: [] });
+
+  it('are printed by no export', () => {
+    for (const template of CLINICAL_PDF_TEMPLATES) {
+      const body = text(sectionsFor(template.id));
+      expect(body, template.id).not.toContain('AI draft');
+      expect(body, template.id).not.toContain('J18.9');
+      expect(body, template.id).not.toContain('99213');
+    }
+  });
+
+  it('give no separate Diagnosis or Treatment Plan section to the clinical summary', () => {
+    const headings = sectionsFor('clinical-summary').map((s) => s.heading);
+    expect(headings).toEqual(['Chief Complaint', 'Clinical Note']);
+    expect(text(sectionsFor('clinical-summary'))).toContain('Viral URTI.');
+  });
+
+  it('are replaced, where a document restates the assessment or plan, by the edited note', () => {
+    for (const format of ['soap-note', 'patient-summary', 'referral-letter', 'medication-plan', 'after-visit-summary'] as const) {
+      const body = text(sectionsFor(format));
+      expect(body, format).toContain('Viral URTI.');
+      expect(body, format).toContain('Fluids and rest.');
+    }
+    const soap = sectionsFor('soap-note');
+    expect(soap.find((s) => s.heading === 'Assessment')?.body).toBe('Viral URTI.');
+    expect(soap.find((s) => s.heading === 'Plan')?.body).toBe('Fluids and rest.');
+  });
+
+  it('do not reach a work or school note, which uses generic wording', () => {
+    const body = text(sectionsFor('work-school-note'));
+    expect(body).not.toContain('Fluids and rest.');
+    expect(body).not.toContain('Viral URTI.');
+    expect(body).toContain('Please excuse the patient as medically appropriate.');
+  });
+
+  it('are not a fallback either: no assessment heading means no assessment is claimed', () => {
+    const flat = note({
+      notes: 'Impression:\nAnxiety.\n\nSeen for routine review.',
+      diagnosis: 'AI draft: panic disorder',
+      treatmentPlan: 'AI draft: sertraline',
+    });
+    const referral = sectionsFor('referral-letter', flat);
+    expect(referral.find((s) => s.heading === 'Assessment')?.body).toBe('Assessment not specified.');
+    expect(referral.find((s) => s.heading === 'Current Plan')?.body).toBe('Please advise regarding next steps.');
+    expect(text(referral)).not.toContain('AI draft');
+    // "Impression" sounds like an assessment; only headings the app defines count.
+    expect(sectionsFor('medication-plan', flat).find((s) => s.heading === 'Diagnosis / Assessment')?.body).toBe('See provider assessment.');
+  });
+
+  it('do not stop a SOAP export keeping text outside the four sections', () => {
+    const custom = note({ notes: 'Seen with her daughter.\n\nHistory:\nTwo weeks of pain.\n\nImpression:\nTendinopathy.\n\nPlan:\nLoading.' });
+    const body = text(sectionsFor('soap-note', custom));
+    for (const phrase of ['Seen with her daughter.', 'Two weeks of pain.', 'Tendinopathy.', 'Loading.']) expect(body).toContain(phrase);
+  });
+
+  it('do not turn "Plantar fasciitis" or "Plan to ..." into a Plan', () => {
+    const tricky = note({ notes: 'Assessment:\nPlantar fasciitis, right.\nPlan to review in six weeks.\n\nPlan:\nStretching.' });
+    const soap = sectionsFor('soap-note', tricky);
+    expect(soap.find((s) => s.heading === 'Assessment')?.body).toBe('Plantar fasciitis, right.\nPlan to review in six weeks.');
+    expect(soap.find((s) => s.heading === 'Plan')?.body).toBe('Stretching.');
+  });
+});
+
+/** What createClinicalNotePdf draws, without decoding a compressed PDF. */
+async function drawnText(n: PatientNote, physicianName = 'Dr Okafor'): Promise<string[]> {
+  drawn.lines.length = 0;
+  const load = async (kind: DocumentFont) => readFileSync(`public/fonts/ClinicalDocument${kind}-Regular.ttf`).toString('base64');
+  await createClinicalNotePdf({ note: n, physicianName }, load);
+  return [...drawn.lines];
+}
+
+describe('the header and signature of an exported note', () => {
+  it('dates the visit from when it happened, not from when the note was last touched', async () => {
+    // updatedAt is export time when the screen rebuilds the note to export it.
+    const draws = await drawnText(note({ createdAt: new Date('2026-03-04T14:00:00Z'), updatedAt: new Date('2026-06-01T09:00:00Z') }));
+    expect(draws).toContain('2026-03-04');
+    expect(draws).not.toContain('2026-06-01');
+  });
+
+  it('signs a signed note and marks an unsigned one as a draft', async () => {
+    const signed = await drawnText(note({ signedAt: new Date('2026-03-04T15:00:00Z') }));
+    expect(signed).toContain('Electronically signed by Dr Okafor');
+    expect(signed.some((line) => line.startsWith('Unsigned draft'))).toBe(false);
+
+    const draft = await drawnText(note());
+    expect(draft.some((line) => line.startsWith('Unsigned draft'))).toBe(true);
   });
 });
 

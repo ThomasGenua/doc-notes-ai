@@ -129,13 +129,45 @@ describe('the public doctor directory search', { skip: !HAS_DB }, () => {
     const marker = `Wild-${randomUUID()}`;
     await seedListing({ city: marker, display_name: 'Dr. Wildcard Target' });
 
-    const res = await search('city=%');
+    // Long enough to be accepted, so the escaping (not the length rule) is
+    // what keeps it from matching every row.
+    const res = await search('city=%25%25%25');
     assert.equal(res.status, 200);
     const body = (await res.json()) as { doctors: Array<{ display_name: string }> };
     assert.equal(
       body.doctors.some((d) => d.display_name === 'Dr. Wildcard Target'),
       false,
     );
+  });
+
+  it('a one- or two-letter city or specialty is refused, not answered with most of the directory', async () => {
+    await seedListing({ city: 'Kingston', specialty: 'Dermatology', display_name: 'Dr. Broad Match' });
+    for (const query of ['city=a', 'city=ki', 'specialty=d', 'specialty=de', 'city=%25', 'region=O', 'city=a&region=ON']) {
+      const res = await search(query);
+      assert.equal(res.status, 400, query);
+      const body = (await res.json()) as { error: string; doctors?: unknown };
+      assert.match(body.error, /at least 3 letters/, query);
+      assert.equal(body.doctors, undefined, query);
+    }
+  });
+
+  it('a short filter is padded with whitespace to nothing, not to a match', async () => {
+    const res = await search('city=%20%20a%20%20');
+    assert.equal(res.status, 400);
+  });
+
+  it('a province code and a three-letter name are enough', async () => {
+    // Exactly at the minimum: accepted. Whether a seeded row is in the first
+    // 50 by name is not the point here, so the shortest forms only check status.
+    for (const query of ['region=ON', 'city=Ely', 'specialty=ENT']) {
+      assert.equal((await search(query)).status, 200, query);
+    }
+    const marker = `Ent-${randomUUID()}`;
+    await seedListing({ specialty: marker, display_name: 'Dr. Short Enough' });
+    const body = (await (await search(`specialty=${encodeURIComponent(marker)}`)).json()) as {
+      doctors: Array<{ display_name: string }>;
+    };
+    assert.ok(body.doctors.some((d) => d.display_name === 'Dr. Short Enough'));
   });
 
   it('does not expose the physician account email, only the listing fields', async () => {

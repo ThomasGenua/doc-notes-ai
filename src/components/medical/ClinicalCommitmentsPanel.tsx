@@ -5,7 +5,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { filterCommitments, priorityLabel, type ClinicalCommitment, type CommitmentFilter } from '@/lib/clinicalCommitments';
 import { statusLabel } from '@/lib/followUpLifecycle';
-import { isOverdueDate } from '@/lib/followUpDates';
+import { isOverdueDate, toCalendarDate } from '@/lib/followUpDates';
 
 const PAGE_SIZE = 100;
 
@@ -38,7 +38,12 @@ export function ClinicalCommitmentsPanel({ onOpenNote, onOpenPatient }: {
             .order('due_date', { ascending: true, nullsFirst: false }).order('id', { ascending: true }).range(offset, offset + PAGE_SIZE - 1);
           if (cancelled) return;
           if (error) throw new Error('Task read failed');
-          const page = (data ?? []) as ClinicalCommitment[];
+          // A `date` column arrives as 'YYYY-MM-DD' or as a timestamp at UTC
+          // midnight; either is the same day, read here as one.
+          const page = ((data ?? []) as ClinicalCommitment[]).map(row => ({
+            ...row,
+            due_date: row.due_date === null ? null : toCalendarDate(row.due_date) ?? row.due_date,
+          }));
           rows.push(...page);
           if (page.length < PAGE_SIZE) break;
         }

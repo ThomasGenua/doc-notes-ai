@@ -15,22 +15,16 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
  * exercises the comparison itself — that is tested in server/src/clinical.
  */
 
+import { createFakeDb } from '@/hooks/finishDayFakeDb';
+
 const invoke = vi.fn();
-const appointmentRows: Array<{ id: string; scheduled_at: string }> = [];
+/** The appointments the picker can read, filtered as the data API filters them. */
+const db = createFakeDb();
 
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     functions: { invoke: (...a: unknown[]) => invoke(...a) },
-    from: () => {
-      const chain = {
-        select: () => chain,
-        eq: () => chain,
-        lt: () => chain,
-        order: () => chain,
-        limit: async () => ({ data: appointmentRows, error: null }),
-      };
-      return chain;
-    },
+    from: (table: string) => db.from(table),
   },
 }));
 
@@ -93,9 +87,23 @@ const noteChange = {
   ],
 };
 
+/** A visit as the picker reads it. The appointment being briefed is `appt-A` and belongs to `pat-1`. */
+function visit(id: string, scheduledAt: string, over: Record<string, unknown> = {}) {
+  return { id, patient_id: 'pat-1', status: 'completed', scheduled_at: scheduledAt, ...over };
+}
+
+function seedBriefedAppointments() {
+  // Both appointments the tests brief belong to the same patient.
+  db.tables.appointments = [
+    visit('appt-A', '2026-09-05T09:00:00Z', { status: 'scheduled' }),
+    visit('appt-A2', '2026-09-05T09:00:00Z', { status: 'scheduled' }),
+  ];
+}
+
 beforeEach(() => {
   invoke.mockReset();
-  appointmentRows.length = 0;
+  db.reset();
+  seedBriefedAppointments();
 });
 afterEach(() => cleanup());
 
@@ -336,17 +344,84 @@ describe('PreChartBriefDialog', () => {
   });
 
   it('offers a different prior visit only when there is more than one to choose from', async () => {
-    appointmentRows.push({ id: 'appt-prior', scheduled_at: '2026-08-01T10:00:00Z' });
+    db.tables.appointments!.push(visit('appt-prior', '2026-08-01T10:00:00Z'));
     invoke.mockResolvedValue(response());
     const { rerender } = render(<PreChartBriefDialog open onOpenChange={() => {}} appointmentId="appt-A" />);
     await screen.findByText('Brief text.');
     await new Promise((r) => setTimeout(r, 10));
     expect(screen.queryByLabelText(/compare against a different visit/i)).toBeNull();
 
-    appointmentRows.push({ id: 'appt-older', scheduled_at: '2026-06-01T10:00:00Z' });
+    db.tables.appointments!.push(visit('appt-older', '2026-06-01T10:00:00Z'));
     rerender(<PreChartBriefDialog open onOpenChange={() => {}} appointmentId="appt-A2" />);
     await screen.findByText('Brief text.');
     await screen.findByLabelText(/compare against a different visit/i);
+  });
+
+  describe('the visits offered for comparison', () => {
+    const optionsOf = async () => {
+      const trigger = await screen.findByLabelText(/compare against a different visit/i);
+      fireEvent.click(trigger);
+      return (await screen.findAllByRole('option')).map((o) => o.textContent);
+    };
+
+    beforeEach(() => {
+      // Mixed with the briefed patient's own: another patient's more recent
+      // visit, and this patient's visits that are not completed or come after.
+      db.tables.appointments!.push(
+        visit('appt-prior', '2026-08-01T10:00:00Z'),
+        visit('appt-older', '2026-06-01T10:00:00Z'),
+        visit('other-recent', '2026-08-20T10:00:00Z', { patient_id: 'pat-2' }),
+        visit('other-older', '2026-07-01T10:00:00Z', { patient_id: 'pat-3' }),
+        visit('skipped', '2026-08-10T10:00:00Z', { status: 'scheduled' }),
+        visit('cancelled', '2026-08-11T10:00:00Z', { status: 'cancelled' }),
+        visit('later', '2026-09-20T10:00:00Z'),
+      );
+      // jsdom lacks what Radix's select needs to open.
+      window.HTMLElement.prototype.scrollIntoView = vi.fn();
+      window.HTMLElement.prototype.hasPointerCapture = vi.fn();
+      window.HTMLElement.prototype.releasePointerCapture = vi.fn();
+    });
+
+    it("lists only the appointment's own patient's earlier completed visits", async () => {
+      invoke.mockResolvedValue(response());
+      render(<PreChartBriefDialog open onOpenChange={() => {}} appointmentId="appt-A" />);
+      await screen.findByText('Brief text.');
+      const options = await optionsOf();
+      expect(options).toEqual(['Visit of 2026-08-01', 'Visit of 2026-06-01']);
+    });
+
+    it("asks for the patient's visits by patient, not for the clinician's last ten of anyone", async () => {
+      invoke.mockResolvedValue(response());
+      render(<PreChartBriefDialog open onOpenChange={() => {}} appointmentId="appt-A" />);
+      await screen.findByText('Brief text.');
+      await screen.findByLabelText(/compare against a different visit/i);
+      const priors = db.to('appointments').find((q) => q.select === 'id, scheduled_at')!;
+      expect(priors.filters).toContainEqual(['eq', 'patient_id', 'pat-1']);
+      expect(priors.filters).toContainEqual(['eq', 'status', 'completed']);
+    });
+
+    it('offers nothing to compare against when the appointment has no patient', async () => {
+      db.tables.appointments!.find((r) => r.id === 'appt-A')!.patient_id = null;
+      invoke.mockResolvedValue(response());
+      render(<PreChartBriefDialog open onOpenChange={() => {}} appointmentId="appt-A" />);
+      await screen.findByText('Brief text.');
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.queryByLabelText(/compare against a different visit/i)).toBeNull();
+      // And no list of anyone else's visits was read in its place.
+      expect(db.to('appointments').some((q) => q.select === 'id, scheduled_at')).toBe(false);
+    });
+
+    it('says so when the route refuses the chosen visit, instead of showing a first-visit brief', async () => {
+      invoke.mockResolvedValueOnce(response());
+      render(<PreChartBriefDialog open onOpenChange={() => {}} appointmentId="appt-A" />);
+      await screen.findByText('Brief text.');
+      invoke.mockResolvedValueOnce({ data: { error: "That visit is not one of this patient's visits" }, error: null });
+      const trigger = await screen.findByLabelText(/compare against a different visit/i);
+      fireEvent.click(trigger);
+      fireEvent.click(await screen.findByRole('option', { name: 'Visit of 2026-06-01' }));
+      await screen.findByText("That visit is not one of this patient's visits");
+      expect(screen.queryByText(/First visit/)).toBeNull();
+    });
   });
 
   it('does not show a brief the client cannot read as though it were one', async () => {

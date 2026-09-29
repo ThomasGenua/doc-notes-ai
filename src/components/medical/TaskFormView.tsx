@@ -12,6 +12,7 @@ import { useAuditLog } from "@/hooks/useAuditLog";
 import { Task, Patient } from "@/types/medical";
 import { toast } from "sonner";
 import { TaskLifecycleControls } from "./TaskLifecycleControls";
+import { clinicTodayDate } from "@/lib/followUpDates";
 
 interface TaskFormViewProps {
   task: Task | null;
@@ -64,6 +65,12 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
     if (!user) return;
     if (!formData.title.trim()) {
       toast.error("Please enter a task title");
+      return;
+    }
+    // The database refuses a new task whose due date has already passed (today
+    // is fine); say so here rather than as a failed save.
+    if (isNew && formData.dueDate && formData.dueDate < clinicTodayDate()) {
+      toast.error("That due date has already passed");
       return;
     }
 
@@ -205,6 +212,7 @@ export function TaskFormView({ task, patients, onBack, isNew = false }: TaskForm
                 <Label>Due Date</Label>
                 <Input
                   type="date"
+                  min={isNew ? clinicTodayDate() : undefined}
                   disabled={!isNew}
                   value={formData.dueDate}
                   onChange={(e) => setFormData(prev => ({ ...prev, dueDate: e.target.value }))}

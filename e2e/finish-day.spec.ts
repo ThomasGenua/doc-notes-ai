@@ -158,6 +158,14 @@ test.describe('finish my day', () => {
     await expect(page.getByRole('button', { name: 'Attached' })).toBeVisible({ timeout: 30_000 });
 
     // ---- now it is a draft, not an undocumented visit --------------------
+    // Without a reload first: the note was attached a moment ago and the row
+    // has to open it anyway, reading it by id if the list has not caught up.
+    await openFinishMyDay(page);
+    await expect(rowFor(page, seenName)).toHaveAttribute(
+      'aria-label',
+      /Note not signed\. Continue note\./,
+    );
+    // ...and the state is the database's, not the tab's.
     await page.reload();
     await expect(page.getByText('Welcome back')).toBeVisible({ timeout: 20_000 });
     await openFinishMyDay(page);

@@ -1,0 +1,116 @@
+import type { Patient } from '@/types/medical';
+import { toCalendarDate } from './calendarDate';
+
+/**
+ * The chart form, and what saving it writes.
+ *
+ * Two fields used to be written whether or not anyone touched them. The photo
+ * was read from a property the Patient type did not have, so it was always
+ * undefined and every save wrote `photo_url: null` — a photo survived exactly
+ * until the next unrelated edit. The retention date was saved only by the
+ * legal-hold button, so typing it and pressing Save kept nothing.
+ *
+ * Both are now written only when the form's value differs from the chart it
+ * was opened from. An untouched field is left out of the update, so it cannot
+ * be overwritten by a stale or missing copy of itself.
+ */
+export interface PatientFormState {
+  firstName: string;
+  lastName: string;
+  /** 'YYYY-MM-DD' from the date input, or ''. */
+  dateOfBirth: string;
+  gender: string;
+  phone: string;
+  email: string;
+  address: string;
+  allergies: string;
+  medicalHistory: string;
+  currentMedications: string;
+  emergencyContactName: string;
+  emergencyContactPhone: string;
+  /** Storage key, or ''. */
+  photoUrl: string;
+  /** 'YYYY-MM-DD' from the date input, or ''. */
+  retentionUntil: string;
+}
+
+export const EMPTY_PATIENT_FORM: PatientFormState = {
+  firstName: '',
+  lastName: '',
+  dateOfBirth: '',
+  gender: '',
+  phone: '',
+  email: '',
+  address: '',
+  allergies: '',
+  medicalHistory: '',
+  currentMedications: '',
+  emergencyContactName: '',
+  emergencyContactPhone: '',
+  photoUrl: '',
+  retentionUntil: '',
+};
+
+export function formFromPatient(patient: Patient | null): PatientFormState {
+  if (!patient) return { ...EMPTY_PATIENT_FORM };
+  return {
+    firstName: patient.firstName,
+    lastName: patient.lastName,
+    // Local parts: a date-only value has no time zone to be converted through.
+    dateOfBirth: patient.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '',
+    gender: patient.gender || '',
+    phone: patient.phone || '',
+    email: patient.email || '',
+    address: patient.address || '',
+    allergies: patient.allergies.join(', '),
+    medicalHistory: patient.medicalHistory.join('\n'),
+    currentMedications: patient.currentMedications.join('\n'),
+    emergencyContactName: patient.emergencyContactName || '',
+    emergencyContactPhone: patient.emergencyContactPhone || '',
+    photoUrl: patient.photoUrl || '',
+    retentionUntil: patient.retentionUntil ? toCalendarDate(patient.retentionUntil) : '',
+  };
+}
+
+export type PatientWrite = {
+  physician_id: string;
+  first_name: string;
+  last_name: string;
+  date_of_birth: string | null;
+  gender: string | null;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  allergies: string[];
+  medical_history: string[];
+  current_medications: string[];
+  emergency_contact_name: string | null;
+  emergency_contact_phone: string | null;
+  /** Present only when the photo was changed. */
+  photo_url?: string | null;
+  /** Present only when the date was changed. */
+  retention_until?: string | null;
+};
+
+export function buildPatientWrite(form: PatientFormState, original: Patient | null, physicianId: string): PatientWrite {
+  const write: PatientWrite = {
+    physician_id: physicianId,
+    first_name: form.firstName.trim(),
+    last_name: form.lastName.trim(),
+    date_of_birth: form.dateOfBirth || null,
+    gender: form.gender || null,
+    phone: form.phone || null,
+    email: form.email || null,
+    address: form.address || null,
+    allergies: form.allergies.split(',').map((a) => a.trim()).filter(Boolean),
+    medical_history: form.medicalHistory.split('\n').map((h) => h.trim()).filter(Boolean),
+    current_medications: form.currentMedications.split('\n').map((m) => m.trim()).filter(Boolean),
+    emergency_contact_name: form.emergencyContactName || null,
+    emergency_contact_phone: form.emergencyContactPhone || null,
+  };
+
+  const before = original ? formFromPatient(original) : EMPTY_PATIENT_FORM;
+  if (form.photoUrl !== before.photoUrl) write.photo_url = form.photoUrl || null;
+  if (form.retentionUntil !== before.retentionUntil) write.retention_until = form.retentionUntil || null;
+  return write;
+}

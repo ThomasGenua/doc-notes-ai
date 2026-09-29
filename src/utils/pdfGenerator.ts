@@ -1,9 +1,12 @@
 import { Prescription, Patient, PatientNote, LabResult, Immunization, Vitals } from "@/types/medical";
 import { format } from "date-fns";
 import { formatDocumentCalendarDate, formatDocumentDate, formatClinicTime } from "@/lib/clinicTime";
+import { ageFromCalendarDate } from "@/lib/calendarDate";
+import { noteExcerpt } from "@/lib/timelineNotes";
 import { jsPDF } from "jspdf";
 import { addendaBlocks, carriesAddenda, type NoteAddendum } from "@/lib/addenda";
 import { escapeHtml } from "@/lib/htmlEscape";
+import { noteBodyTextForRole, splitNoteBody } from "@/lib/noteBody";
 import { uiMessage } from '@/lib/uiMessages';
 import type { Language } from '@/lib/uiLanguage';
 import { assertDocumentGlyphs, documentFontFor, loadDocumentFont, registerDocumentFont, type DocumentFont } from './documentFonts';
@@ -17,10 +20,13 @@ interface PrescriptionPdfData {
 
 interface PatientSummaryPdfData {
   patient: Patient;
+  /** Signed notes only. The caller filters; drafts are counted in `omittedDraftCount`. */
   notes: PatientNote[];
   labResults: LabResult[];
   prescriptions: Prescription[];
   physicianName: string;
+  /** Unsigned or rejected drafts left out of `notes`; the summary says so. */
+  omittedDraftCount?: number;
 }
 
 interface VisitSummaryPdfData {
@@ -147,7 +153,9 @@ export function isClinicalNotePdfFormat(value: unknown): value is ClinicalNotePd
 export function buildAfterVisitSummaryText(note: PatientNote, options: { medications?: string[]; clinicName?: string } = {}): string {
   const medications = options.medications?.filter(Boolean) || [];
   const followUp = note.followUpDate ? formatDocumentCalendarDate(note.followUpDate) : "As directed by your care team";
-
+  // The assessment and plan the clinician left in the note, not the diagnosis /
+  // treatment_plan columns, which keep the AI's first draft whatever was edited.
+  const body = splitNoteBody(note.notes, note.sections);
   return [
     "VISIT SUMMARY",
     `You were seen for: ${note.chiefComplaint || "your visit"}.`,
@@ -156,10 +164,10 @@ export function buildAfterVisitSummaryText(note: PatientNote, options: { medicat
     note.notes || "Your clinician reviewed your symptoms, exam findings, and care plan.",
     "",
     "DIAGNOSIS / ASSESSMENT",
-    note.diagnosis || "Please refer to your clinician's assessment.",
+    noteBodyTextForRole(body, "assessment") || "Please refer to your clinician's assessment.",
     "",
     "YOUR CARE PLAN",
-    note.treatmentPlan || "Follow the care plan discussed with your clinician.",
+    noteBodyTextForRole(body, "plan") || "Follow the care plan discussed with your clinician.",
     "",
     "MEDICATIONS",
     medications.length ? medications.map((med) => `• ${med}`).join("\n") : "Continue medications as directed. Contact the office before stopping prescribed medication.",
@@ -187,11 +195,10 @@ export function buildNoteDocumentSections(input: {
   note: PatientNote;
   format: ClinicalNotePdfFormat;
   avsText: string;
-  soapSections: ReturnType<typeof parseSoapSections>;
   addenda: readonly NoteAddendum[];
   documentLanguage?: Language;
 }): NoteDocumentSection[] {
-  const { note, format: pdfFormat, avsText, soapSections, addenda } = input;
+  const { note, format: pdfFormat, avsText, addenda } = input;
   const ui = (source: string) => uiMessage(input.documentLanguage ?? 'en', source);
   const sections: NoteDocumentSection[] = [];
   const add = (heading: string, body?: string, patientTone?: boolean) => {
@@ -199,23 +206,37 @@ export function buildNoteDocumentSections(input: {
     sections.push({ heading, body, ...(patientTone ? { patientTone: true } : {}) });
   };
 
+  // Where a document restates the assessment or the plan it comes from the note
+  // body as the clinician left it. `note.diagnosis` and `note.treatmentPlan` are
+  // the AI draft as attached: never updated by an edit, so printing them put
+  // text the clinician had corrected — or removed — back into the record. Only
+  // headings the app itself gave a role to count (see noteBody.ts).
+  const body = splitNoteBody(note.notes, note.sections);
+  const assessment = noteBodyTextForRole(body, "assessment");
+  const plan = noteBodyTextForRole(body, "plan");
+
   if (pdfFormat === "soap-note") {
-    if (soapSections) {
-      add("Subjective", soapSections.subjective);
-      add("Objective", soapSections.objective);
-      add("Assessment", soapSections.assessment || note.diagnosis);
-      add("Plan", soapSections.plan || note.treatmentPlan);
+    if (body.sections.some((section) => section.role)) {
+      if (body.preamble) add("Clinical Note", body.preamble);
+      add("Subjective", noteBodyTextForRole(body, "subjective"));
+      add("Objective", noteBodyTextForRole(body, "objective"));
+      add("Assessment", assessment);
+      add("Plan", plan);
+      // A heading with no SOAP role ("History", "Impression") is still the
+      // clinician's text: kept, after the four, under its own heading.
+      for (const section of body.sections) if (!section.role) add(section.heading, section.text);
     } else {
-      add("Subjective", note.chiefComplaint);
-      add("Objective", "See clinical note.");
-      add("Assessment", note.diagnosis || note.notes);
-      add("Plan", note.treatmentPlan || "Plan not specified.");
+      // No SOAP structure to reproduce; inventing one would file the text under
+      // headings the clinician never wrote. (The chief complaint is already in
+      // the header block.)
+      if (body.preamble) add("Clinical Note", body.preamble);
+      for (const section of body.sections) add(section.heading, section.text);
     }
   } else if (pdfFormat === "patient-summary") {
     add("Your Visit", `You were seen for ${note.chiefComplaint || "a clinical visit"}.`, true);
     add("What Your Clinician Noted", note.notes, true);
-    add("Assessment", note.diagnosis || "Your clinician reviewed your symptoms and findings.", true);
-    add("Next Steps", note.treatmentPlan || "Follow the instructions provided by your care team.", true);
+    add("Assessment", assessment || "Your clinician reviewed your symptoms and findings.", true);
+    add("Next Steps", plan || "Follow the instructions provided by your care team.", true);
   } else if (pdfFormat === "after-visit-summary") {
     avsText.split(/\n\n+/).forEach((block) => {
       const [firstLine, ...rest] = block.split("\n");
@@ -224,23 +245,26 @@ export function buildNoteDocumentSections(input: {
   } else if (pdfFormat === "referral-letter") {
     add("Referral Request", `Please evaluate ${note.patientName} for ${note.chiefComplaint || "the concern described below"}.`);
     add("Clinical Background", note.notes);
-    add("Assessment", note.diagnosis || "Assessment not specified.");
-    add("Current Plan", note.treatmentPlan || "Please advise regarding next steps.");
+    add("Assessment", assessment || "Assessment not specified.");
+    add("Current Plan", plan || "Please advise regarding next steps.");
     add("Requested Follow-Up", "Please send consultation findings and recommendations back to the referring provider.");
   } else if (pdfFormat === "work-school-note") {
-    add("Administrative Note", `${note.patientName} was seen by this practice on ${formatDocumentDate(note.updatedAt || new Date())}.`);
-    add("Recommendation", note.treatmentPlan || "Please excuse the patient as medically appropriate. Restrictions or return date should be determined by provider instructions.");
+    // Generic on purpose: this goes to an employer or a school. The plan in the
+    // note is clinical detail (and, in the frozen column, the AI's guess at it).
+    add("Administrative Note", `${note.patientName} was seen by this practice on ${formatDocumentDate(note.createdAt || new Date())}.`);
+    add("Recommendation", "Please excuse the patient as medically appropriate. Restrictions or return date should be determined by provider instructions.");
     add("Verification", "This note verifies attendance for a medical visit and does not disclose unnecessary protected clinical details.");
   } else if (pdfFormat === "medication-plan") {
     add("Reason for Plan", note.chiefComplaint);
-    add("Medication / Treatment Plan", note.treatmentPlan || note.notes);
-    add("Diagnosis / Assessment", note.diagnosis || "See provider assessment.");
+    add("Medication / Treatment Plan", plan || note.notes);
+    add("Diagnosis / Assessment", assessment || "See provider assessment.");
     add("Follow-Up", note.followUpDate ? formatDocumentCalendarDate(note.followUpDate) : "As directed by the provider.");
   } else {
+    // The note as written. The assessment and plan are IN it; printing the
+    // diagnosis and treatment_plan columns beside it repeated the AI's first
+    // attempt as though it were separate, reviewed sections.
     add("Chief Complaint", note.chiefComplaint);
     add("Clinical Note", note.notes);
-    add("Diagnosis", note.diagnosis || ui("Not specified"));
-    add("Treatment Plan", note.treatmentPlan || ui("Not specified"));
   }
 
   // After the body, never inside it. The signed text has to stay readable as
@@ -360,21 +384,21 @@ export async function createClinicalNotePdf(data: ClinicalNotePdfData, fontLoade
   y = addWrappedText(note.patientName || ui('Unnamed Patient'), margin, y, { fontSize: 16, lineGap: 21 }) + 12;
 
   addMetaRow("Chief Complaint", note.chiefComplaint || ui("Not specified"));
-  addMetaRow("Visit date", formatClinicTime(note.updatedAt || new Date(), 'yyyy-MM-dd'));
+  // The visit, not the export: updatedAt is when the note was last touched
+  // (and, built from the screen, was the moment of export).
+  addMetaRow("Visit date", formatClinicTime(note.createdAt || new Date(), 'yyyy-MM-dd'));
   addMetaRow("Provider", physicianName);
 
   doc.setDrawColor(220, 225, 230);
   doc.line(margin, y, pageWidth - margin, y);
   y += 26;
 
-  const soapSections = parseSoapSections(note.notes || "");
   const avsText = avsContent || buildAfterVisitSummaryText(note, { clinicName });
 
   const sections = buildNoteDocumentSections({
     note,
     format: pdfFormat,
     avsText,
-    soapSections,
     addenda: data.addenda ?? [],
     documentLanguage: language,
   });
@@ -430,29 +454,6 @@ export async function generateClinicalNotePdf(data: ClinicalNotePdfData): Promis
   const { doc, record } = await createClinicalNotePdf(data);
   await doc.save(record.fileName, { returnPromise: true });
   return record;
-}
-
-function parseSoapSections(notes: string): { subjective: string; objective: string; assessment: string; plan: string } | null {
-  const labels = ["SUBJECTIVE", "OBJECTIVE", "ASSESSMENT", "PLAN"];
-  const hasSoapLabels = labels.every((label) => new RegExp(`${label}:`, "i").test(notes));
-
-  if (!hasSoapLabels) {
-    return null;
-  }
-
-  const extract = (label: string, nextLabel?: string) => {
-    const pattern = nextLabel
-      ? new RegExp(`${label}:\\s*([\\s\\S]*?)(?=${nextLabel}:)`, "i")
-      : new RegExp(`${label}:\\s*([\\s\\S]*)`, "i");
-    return notes.match(pattern)?.[1]?.trim() || "—";
-  };
-
-  return {
-    subjective: extract("SUBJECTIVE", "OBJECTIVE"),
-    objective: extract("OBJECTIVE", "ASSESSMENT"),
-    assessment: extract("ASSESSMENT", "PLAN"),
-    plan: extract("PLAN"),
-  };
 }
 
 export function generatePrescriptionPdf(data: PrescriptionPdfData): void {
@@ -712,18 +713,20 @@ export function generatePrescriptionPdf(data: PrescriptionPdfData): void {
   printWindow.document.close();
 }
 
-export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
-  const { patient, notes, labResults, prescriptions, physicianName } = data;
+/**
+ * `target` is a window the caller opened inside the user's click. Opening one
+ * here, after the caller has awaited its queries, gets it blocked as a popup.
+ */
+export function generatePatientSummaryPdf(data: PatientSummaryPdfData, target?: Window | null): void {
+  const { patient, notes, labResults, prescriptions, physicianName, omittedDraftCount = 0 } = data;
 
-  const printWindow = window.open('', '_blank');
+  const printWindow = target ?? window.open('', '_blank');
   if (!printWindow) {
     alert('Please allow popups to print patient summary');
     return;
   }
 
-  const patientAge = patient.dateOfBirth 
-    ? Math.floor((new Date().getTime() - patient.dateOfBirth.getTime()) / (365.25 * 24 * 60 * 60 * 1000))
-    : null;
+  const patientAge = ageFromCalendarDate(patient.dateOfBirth);
 
   const html = `
 <!DOCTYPE html>
@@ -778,7 +781,7 @@ export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
       </div>
       <div class="demo-item">
         <label>Date of Birth</label>
-        <span>${patient.dateOfBirth ? formatDocumentCalendarDate(patient.dateOfBirth) : 'N/A'}${patientAge ? ` (${patientAge} years)` : ''}</span>
+        <span>${patient.dateOfBirth ? formatDocumentCalendarDate(patient.dateOfBirth) : 'N/A'}${patientAge !== null ? ` (${patientAge} years)` : ''}</span>
       </div>
       <div class="demo-item">
         <label>Gender</label>
@@ -863,9 +866,10 @@ export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
   </div>
   ` : ''}
 
-  ${notes.length > 0 ? `
+  ${notes.length > 0 || omittedDraftCount > 0 ? `
   <div class="section">
-    <h2 class="section-title">Recent Clinical Notes</h2>
+    <h2 class="section-title">Recent Clinical Notes (signed)</h2>
+    ${omittedDraftCount > 0 ? `<p style="color: #666; font-size: 12px; margin-bottom: 10px;">${omittedDraftCount} unsigned or rejected draft note${omittedDraftCount === 1 ? ' was' : 's were'} not included.</p>` : ''}
     ${notes.slice(0, 5).map(note => `
       <div class="note-card">
         <div class="note-header">
@@ -873,8 +877,7 @@ export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
         </div>
         <div class="note-content">
           ${note.chiefComplaint ? `<p><strong>Chief Complaint:</strong> ${escapeHtml(note.chiefComplaint)}</p>` : ''}
-          ${note.diagnosis ? `<p><strong>Diagnosis:</strong> ${escapeHtml(note.diagnosis)}</p>` : ''}
-          ${note.treatmentPlan ? `<p><strong>Treatment Plan:</strong> ${escapeHtml(note.treatmentPlan)}</p>` : ''}
+          ${noteExcerpt(note.notes, 700) ? `<p><strong>Note:</strong> ${escapeHtml(noteExcerpt(note.notes, 700)!)}</p>` : ''}
         </div>
       </div>
     `).join('')}

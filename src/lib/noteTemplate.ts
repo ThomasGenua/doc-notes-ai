@@ -217,13 +217,51 @@ export function sectionsToJson(sections: TemplateSection[]): Json {
  */
 
 const HEADING_DECORATION_BEFORE = String.raw`(?:#{1,6}[ \t]*)?(?:\*\*|__)?[ \t]*`;
-// The colon is allowed on either side of the closing bold markers: the same
-// model emits `**Plan:**` and `**Plan**:` on different runs, and accepting only
-// one leaves the other's marker at the head of the section text.
-const HEADING_DECORATION_AFTER = String.raw`[ \t]*:?[ \t]*(?:\*\*|__)?[ \t]*:?`;
+// What may follow the heading words: a colon (allowed on either side of the
+// closing bold markers — the same model emits `**Plan:**` and `**Plan**:` on
+// different runs, and accepting only one leaves the other's marker at the head
+// of the section text), or nothing more on the line. Requiring one of the two is
+// what keeps "Plantar fasciitis" and "Plan to review" from opening a Plan
+// section by sharing its first letters.
+const HEADING_DECORATION_AFTER = String.raw`[ \t]*(?:(?:\*\*|__)[ \t]*)?(?::[ \t]*(?:\*\*|__)?|(?=$))[ \t]*`;
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** One heading found in a note: which heading, and where its line starts and its text begins. */
+export interface HeadingHit {
+  heading: string;
+  start: number;
+  end: number;
+}
+
+/**
+ * Finds the headings of `headings` in `note`, in the order they occur.
+ *
+ * A heading is only a heading at the START of a line and only when it is
+ * followed by a colon or stands alone on its line. Shared with
+ * src/lib/noteBody.ts so a note is read the same way wherever it is split.
+ */
+export function locateHeadings(note: string, headings: readonly string[]): HeadingHit[] {
+  const wanted = headings.map((h) => h.trim()).filter(Boolean);
+  if (!note.trim() || wanted.length === 0) return [];
+
+  // Longest first, so "Plan of care" wins over "Plan" where both are defined.
+  const byLength = [...wanted].sort((a, b) => b.length - a.length);
+  const alternation = byLength.map(escapeRegExp).join('|');
+  const pattern = new RegExp(
+    `^[ \\t]*${HEADING_DECORATION_BEFORE}(${alternation})${HEADING_DECORATION_AFTER}`,
+    'gim',
+  );
+
+  const hits: HeadingHit[] = [];
+  for (const match of note.matchAll(pattern)) {
+    const canonical = wanted.find((h) => h.toLowerCase() === match[1].trim().toLowerCase());
+    if (!canonical) continue;
+    hits.push({ heading: canonical, start: match.index!, end: match.index! + match[0].length });
+  }
+  return hits;
 }
 
 export interface SplitNote {
@@ -249,28 +287,12 @@ export interface SplitNote {
  * parser that only accepted one spelling would drop whole sections on the
  * floor. It is deliberately strict about position: a heading is only a heading
  * at the start of a line, so "the plan is to review in a week" inside prose does
- * not start a new section.
+ * not start a new section, and about what follows it: a colon, or nothing, so a
+ * line that merely begins with the same letters ("Plantar fasciitis") does not.
  */
 export function splitByHeadings(note: string, headings: readonly string[]): SplitNote {
   const wanted = headings.map((h) => h.trim()).filter(Boolean);
-  if (!note.trim() || wanted.length === 0) {
-    return { sections: {}, preamble: note.trim(), missing: [...wanted] };
-  }
-
-  // Longest first, so "Plan of care" wins over "Plan" where both are defined.
-  const byLength = [...wanted].sort((a, b) => b.length - a.length);
-  const alternation = byLength.map(escapeRegExp).join('|');
-  const pattern = new RegExp(
-    `^[ \\t]*${HEADING_DECORATION_BEFORE}(${alternation})${HEADING_DECORATION_AFTER}[ \\t]*`,
-    'gim',
-  );
-
-  const hits: Array<{ heading: string; start: number; end: number }> = [];
-  for (const match of note.matchAll(pattern)) {
-    const canonical = wanted.find((h) => h.toLowerCase() === match[1].trim().toLowerCase());
-    if (!canonical) continue;
-    hits.push({ heading: canonical, start: match.index!, end: match.index! + match[0].length });
-  }
+  const hits = locateHeadings(note, wanted);
 
   if (hits.length === 0) {
     return { sections: {}, preamble: note.trim(), missing: [...wanted] };

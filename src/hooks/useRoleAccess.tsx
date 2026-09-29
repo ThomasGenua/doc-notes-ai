@@ -8,6 +8,12 @@ interface RoleAccess {
   loading: boolean;
   /** Non-null when the roles could not be loaded — not the same as having none. */
   error: string | null;
+  /**
+   * Non-null when a background refresh failed after roles had loaded. The last
+   * good permissions stay in force and `error` stays null: the screen in front
+   * of the clinician must not be replaced because a token refresh hiccupped.
+   */
+  revalidationError: string | null;
   /** Retries the fetch, so a blip at boot does not need a full page reload. */
   retry: () => void;
   hasRole: (role: string) => boolean;
@@ -249,6 +255,7 @@ export function useRoleAccess(): RoleAccess {
    * on its spinner indefinitely.
    */
   const [error, setError] = useState<string | null>(null);
+  const [revalidationError, setRevalidationError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const loadedUserId = useRef<string | null>(null);
 
@@ -258,6 +265,7 @@ export function useRoleAccess(): RoleAccess {
       setRoles([]);
       setPermissions([]);
       setError(null);
+      setRevalidationError(null);
       setLoading(false);
       return;
     }
@@ -309,16 +317,10 @@ export function useRoleAccess(): RoleAccess {
         // from this attempt beside permissions from the last one.
         setRoles(userRoleNames);
         setPermissions(nextPermissions);
+        setRevalidationError(null);
         loadedUserId.current = user.id;
       } catch (e) {
         if (cancelled) return;
-        loadedUserId.current = null;
-        // Cleared rather than left stale: showing the previous user's or the
-        // previous attempt's permissions would be a worse failure than showing
-        // none, and `error` is what the UI reads to say which of the two
-        // situations this is.
-        setRoles([]);
-        setPermissions([]);
         // Errors arrive in two shapes here and only one of them is an Error:
         // a thrown client fault is an Error, while a query that resolves with
         // `{ error }` carries a plain object. Reading only Error.message threw
@@ -329,6 +331,22 @@ export function useRoleAccess(): RoleAccess {
             : typeof e === "object" && e !== null && typeof (e as { message?: unknown }).message === "string"
               ? (e as { message: string }).message
               : "Could not load your permissions.";
+        // A refresh for the same clinician who already loaded successfully keeps
+        // what it had. Clearing it made the shell swap the whole view tree for
+        // an error page, unmounting a live recording and cancelling its upload
+        // queue — up to thirty seconds of the consultation, gone, over a
+        // background request. The server enforces access either way.
+        if (loadedUserId.current === user.id) {
+          setRevalidationError(message);
+          return;
+        }
+        loadedUserId.current = null;
+        // Cleared rather than left stale: showing the previous user's or the
+        // previous attempt's permissions would be a worse failure than showing
+        // none, and `error` is what the UI reads to say which of the two
+        // situations this is.
+        setRoles([]);
+        setPermissions([]);
         setError(message);
       } finally {
         // In a finally because the spinner it clears is the whole application:
@@ -350,6 +368,7 @@ export function useRoleAccess(): RoleAccess {
     loading,
     /** Non-null when the roles could not be loaded — not the same as having none. */
     error,
+    revalidationError,
     /** Retries the fetch, so a blip at boot does not need a full page reload. */
     retry: () => setReloadToken((n) => n + 1),
     hasRole: (role: string) => roles.includes(role),

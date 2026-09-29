@@ -167,15 +167,30 @@ export function PreChartBriefDialog({
   }, [open, status, generate]);
 
   // Prior encounters the clinician may compare against instead. Loaded once
-  // per appointment; the route validates whatever is chosen against the same
-  // patient, so this list is a convenience, not a control.
+  // per appointment, and only THIS patient's: the list used to be the
+  // clinician's last ten completed visits of anyone, and choosing another
+  // patient's produced a brief that said "First visit" about a returning
+  // patient. The route refuses such a choice as well (400); this list is the
+  // convenience that keeps a clinician from making it.
   useEffect(() => {
     if (!open || !brief?.prior) return;
     let cancelled = false;
     void (async () => {
+      const { data: current } = await supabase
+        .from("appointments")
+        .select("patient_id")
+        .eq("id", appointmentId)
+        .limit(1);
+      const patientId = ((current as Array<{ patient_id: string | null }> | null) ?? [])[0]?.patient_id;
+      if (cancelled) return;
+      if (!patientId) {
+        setPriorOptions([]);
+        return;
+      }
       const { data } = await supabase
         .from("appointments")
         .select("id, scheduled_at")
+        .eq("patient_id", patientId)
         .eq("status", "completed")
         .lt("scheduled_at", brief.window.to ?? new Date().toISOString())
         .order("scheduled_at", { ascending: false })
@@ -191,7 +206,7 @@ export function PreChartBriefDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, brief?.prior, brief?.window.to]);
+  }, [open, appointmentId, brief?.prior, brief?.window.to]);
 
   const grouped = brief ? groupChanges(brief.changes, ui) : [];
   const showingOld = status === "failed" && brief !== null;

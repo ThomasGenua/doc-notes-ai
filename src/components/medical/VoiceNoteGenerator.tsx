@@ -46,8 +46,10 @@ import { popUndo, pushUndo } from "@/lib/noteUndo";
 import { emitPilotMetric, newMetricSession, type PilotErrorCode } from "@/lib/pilotMetrics";
 import { formatClinicTime } from "@/lib/clinicTime";
 import { formatChartContext } from "@/lib/chartContext";
+import { fetchLinkableVisits, pickVisitToAutoLink, type LinkableVisit } from "@/lib/visitLink";
 import {
   closeRecording,
+  fetchClaimedWithAudio,
   fetchOpenRecordings,
   flushSegment,
   openRecording,
@@ -62,7 +64,7 @@ import {
   isIdentityRefusal,
   type EncounterConsent,
 } from "@/lib/encounterIdentity";
-import { extractSoapNote, formatDuration, normalizeTurns, turnsToJson, turnsToPrompt } from "@/lib/scribe";
+import { extractSoapNote, formatDuration, gatewayErrorMessage, normalizeTurns, turnsToJson, turnsToPrompt } from "@/lib/scribe";
 import {
   BUILT_IN_SECTIONS, SOAP_SECTIONS, orderedSections, parseSections, sectionsToJson, splitByHeadings,
   textForRole,
@@ -101,6 +103,8 @@ interface VoiceNoteGeneratorProps {
   patientContext?: PatientContext;
   onNoteGenerated?: (note: string) => void;
   onAttached?: (noteId: string) => void;
+  /** Opens a saved note, for a visit that was already attached. */
+  onOpenNote?: (noteId: string) => void;
   /**
    * Releases the encounter this session was started for.
    *
@@ -115,6 +119,15 @@ interface VoiceNoteGeneratorProps {
   onReleaseEncounter?: () => void;
 }
 
+/**
+ * Whether every stored segment of a recording is already in the transcript.
+ * A recording with no recorded count predates the count and meant "all of it".
+ */
+function segmentsAllTranscribed(id: string, segments: number, counts: Record<string, number>): boolean {
+  const transcribed = counts[id];
+  return transcribed === undefined || segments <= transcribed;
+}
+
 /** mm:ss, for the two encounter clocks. */
 function formatClock(seconds: number): string {
   const whole = Math.max(0, Math.floor(seconds));
@@ -123,11 +136,12 @@ function formatClock(seconds: number): string {
 
 export function VoiceNoteGenerator({
   patients = [],
-  appointmentId,
+  appointmentId: scheduledAppointmentId,
   appointmentPatient,
   patientContext,
   onNoteGenerated,
   onAttached,
+  onOpenNote,
   onReleaseEncounter,
 }: VoiceNoteGeneratorProps) {
   const { toast } = useToast();
@@ -139,6 +153,7 @@ export function VoiceNoteGenerator({
   const [lockedSections, setLockedSections] = useState<string[]>([]);
   const [reviewCheckpoint, setReviewCheckpoint] = useState<GroundingCheckpoint | null>(null);
   const [includedRecordingIds, setIncludedRecordingIds] = useState<string[]>([]);
+  const [includedSegments, setIncludedSegments] = useState<Record<string, number>>({});
   const [restoredTemplate, setRestoredTemplate] = useState<{ sections: readonly TemplateSection[]; name: string | null } | null>(null);
   const noteEditorRef = useRef<HTMLTextAreaElement>(null);
   const noteCursorRef = useRef(0);
@@ -151,6 +166,14 @@ export function VoiceNoteGenerator({
   const attachingRef = useRef(false);
   const [attachedId, setAttachedId] = useState<string | null>(null);
   const [selectedPatientId, setSelectedPatientId] = useState("");
+  /**
+   * The browser's own speech service, for live words while recording.
+   *
+   * Off for every visit until the clinician turns it on: in Chrome and Edge it
+   * sends the microphone to the browser vendor, which the AI consent recorded
+   * for this platform does not cover. Reset with the visit, never remembered.
+   */
+  const [livePreview, setLivePreview] = useState(false);
 
   /**
    * The one patient this session belongs to.
@@ -191,6 +214,33 @@ export function VoiceNoteGenerator({
   const appointmentPatientId = appointmentPatient ?? null;
 
   /**
+   * The visit a scribe session is for when it was not started from the schedule.
+   *
+   * A note written through the sidebar scribe used to carry no visit, so Finish
+   * my day flagged it "Encounter link unresolved" beside a visit it said had no
+   * note. When the chosen patient has exactly one visit under way today, that is
+   * the visit — said on screen and undoable before anything is recorded. The
+   * microphone waits for the answer: the visit is part of what a session is
+   * scoped to, and it must not change under a recording.
+   */
+  const [visitLink, setVisitLink] = useState<{ forPatient: string; visit: LinkableVisit | null; declined: boolean } | null>(null);
+  const [visitLinkChecking, setVisitLinkChecking] = useState(false);
+  useEffect(() => {
+    setVisitLink(null);
+    if (scheduledAppointmentId || !user?.id || !encounterPatientId) { setVisitLinkChecking(false); return; }
+    let cancelled = false;
+    setVisitLinkChecking(true);
+    void fetchLinkableVisits({ physicianId: user.id, patientId: encounterPatientId, when: new Date() })
+      .then((visits) => { if (!cancelled) setVisitLink({ forPatient: encounterPatientId, visit: pickVisitToAutoLink(visits), declined: false }); })
+      .catch(() => { if (!cancelled) setVisitLink({ forPatient: encounterPatientId, visit: null, declined: false }); })
+      .finally(() => { if (!cancelled) setVisitLinkChecking(false); });
+    return () => { cancelled = true; };
+  }, [scheduledAppointmentId, user?.id, encounterPatientId]);
+  const autoVisit = visitLink && visitLink.forPatient === encounterPatientId && !visitLink.declined ? visitLink.visit : null;
+  /** The visit every part of the session is scoped to: the scheduled one, else the one linked here. */
+  const appointmentId: string | undefined = scheduledAppointmentId ?? autoVisit?.id;
+
+  /**
    * The durable copy of what is being captured.
    *
    * Audio used to live only in two refs inside the dictation hook until the
@@ -223,6 +273,10 @@ export function VoiceNoteGenerator({
   recoveryIdentityRef.current = recoveryIdentity;
   useEffect(() => {
     recoveryOperationRef.current = null;
+    setLivePreview(false);
+    // Which recordings are in the text belongs to one encounter.
+    setIncludedRecordingIds([]);
+    setIncludedSegments({});
     setRecovering(false);
     setDiscarding(false);
     setRecoverable(null);
@@ -335,16 +389,19 @@ export function VoiceNoteGenerator({
 
   const workspacePayload = useMemo<ScribeWorkspacePayload>(() => ({ transcript, note: generatedNote, aiDraft: originalAiDraft, turns,
     preferences, sections: activeSections, templateName: restoredTemplate?.name ?? activeTemplate?.name ?? null,
-    isDraft, lockedSections, includedRecordingIds, review: reviewCheckpoint }),
-  [transcript, generatedNote, originalAiDraft, turns, preferences, activeSections, restoredTemplate, activeTemplate, isDraft, lockedSections, includedRecordingIds, reviewCheckpoint]);
+    isDraft, lockedSections, includedRecordingIds, includedSegments, review: reviewCheckpoint }),
+  [transcript, generatedNote, originalAiDraft, turns, preferences, activeSections, restoredTemplate, activeTemplate, isDraft, lockedSections, includedRecordingIds, includedSegments, reviewCheckpoint]);
   const workspace = useScribeWorkspace(encounterPatientId, appointmentId, user?.id ?? null, workspacePayload, value => {
     setTranscript(value.transcript); setGeneratedNote(value.note); setOriginalAiDraft(value.aiDraft); setTurns(value.turns);
     updatePreferences(value.preferences); setRestoredTemplate({ sections: value.sections, name: value.templateName });
     setIsDraft(value.isDraft); setLockedSections(value.lockedSections); setIncludedRecordingIds(value.includedRecordingIds);
+    setIncludedSegments(value.includedSegments ?? {});
     setReviewCheckpoint(value.review);
     setNoteHistory([]); setCodes(null); setAttachedId(null); setConsent(null);
     setStructureIgnored(Object.keys(splitByHeadings(value.note, value.sections.map(s => s.heading)).sections).length === 0);
-    value.includedRecordingIds.forEach(id => settledRecordingsRef.current.add(id));
+    // Not marked settled here: only the segments counted in `includedSegments`
+    // are known to be in the text, and the lookup below decides per recording
+    // whether anything after them is still waiting to be transcribed.
     setRecoveryRefresh(previous => previous + 1);
   });
 
@@ -476,6 +533,7 @@ export function VoiceNoteGenerator({
     language: preferences.encounterLanguage,
     aiConsent: aiConsented,
     deviceId: microphoneId,
+    browserPreview: livePreview,
     onLifecycle: (event, reason) => {
       emitPilotMetric(user?.id, event, {
         sessionId: metricSession(),
@@ -556,14 +614,44 @@ export function VoiceNoteGenerator({
       const { data, error } = await fetchOpenRecordings(user.id);
       if (cancelled || error || !data) return;
       for (const source of data) {
-        if (source.patient_id === encounterPatientId && includedRecordingIds.includes(source.id)) recoveredSourcesRef.current.set(source.id, source);
+        // Held for cleanup only when every segment is in the transcript. A
+        // later capture appends to the same recording, so a row taken over from
+        // another device can hold audio that was flushed and never transcribed;
+        // that part stays open and is offered for recovery instead.
+        if (source.patient_id === encounterPatientId && includedRecordingIds.includes(source.id) &&
+          segmentsAllTranscribed(source.id, source.segment_keys.length, includedSegments)) {
+          recoveredSourcesRef.current.set(source.id, source);
+        }
       }
       setHasRecoveredSources(recoveredSourcesRef.current.size > 0);
-      const next = pickRecoverable(data, encounterPatientId);
+      // Not the recording this session is writing to (the recorder already holds
+      // its own retry), and not one whose text is already in the transcript.
+      const next = pickRecoverable(
+        data.filter(row => row.id !== recordingRef.current?.id && !recoveredSourcesRef.current.has(row.id)),
+        encounterPatientId,
+      );
       setRecoverable(next && settledRecordingsRef.current.has(next.id) ? null : next);
     })();
     return () => { cancelled = true; };
-  }, [encounterPatientId, user, recoveryRefresh, includedRecordingIds]);
+  }, [encounterPatientId, user, recoveryRefresh, includedRecordingIds, includedSegments]);
+
+  // Claimed recordings that still hold audio: an attach claims them in the same
+  // transaction as the note, so a lost acknowledgement or a tab closed during
+  // cleanup leaves the objects behind with nothing else looking for them.
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    void (async () => {
+      const { data } = await fetchClaimedWithAudio(user.id);
+      for (const row of data ?? []) {
+        if (cancelled) return;
+        // Never one this session is still working through.
+        if (recoveredSourcesRef.current.has(row.id) || recordingRef.current?.id === row.id) continue;
+        await closeRecording({ recordingId: row.id, status: 'claimed', segmentKeys: row.segment_keys });
+      }
+    })().catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [user]);
 
   const handleRecover = async () => {
     if (!recoverable || recoverable.patient_id !== encounterPatientId || !aiConsented ||
@@ -574,8 +662,11 @@ export function VoiceNoteGenerator({
     recoveryOperationRef.current = operation;
     setRecovering(true);
     try {
-      const { data, error } = await transcribeRecording({
-        segmentKeys: source.segment_keys,
+      // A recording taken over part-way through has its first segments in the
+      // text already; only what came after them is transcribed again.
+      const done = includedRecordingIds.includes(source.id) ? Math.min(includedSegments[source.id] ?? 0, source.segment_keys.length) : 0;
+      const { data, error, skipped } = await transcribeRecording({
+        segmentKeys: source.segment_keys.slice(done),
         patientId: encounterPatientId,
         language: preferences.encounterLanguage,
       });
@@ -592,11 +683,19 @@ export function VoiceNoteGenerator({
       }
       recoveredSourcesRef.current.set(source.id, source);
       setIncludedRecordingIds(previous => [...new Set([...previous, source.id])]);
+      setIncludedSegments(previous => ({ ...previous, [source.id]: source.segment_keys.length }));
       setHasRecoveredSources(true);
       setTranscript((prev) => (prev.trim() ? `${prev.trim()}\n\n${data}` : data));
       settledRecordingsRef.current.add(source.id);
       setRecoverable(null);
-      toast({ title: ui("Recording recovered"), description: ui("The transcript is in the box below.") });
+      // A quiet part is not a failure, but it is named: the transcript has
+      // nothing from it, and nobody should have to assume that was deliberate.
+      toast({
+        title: ui("Recording recovered"),
+        description: skipped.length
+          ? ui("The transcript is in the box below. Part {parts} had no speech and was left out.", { parts: skipped.map(part => part + done).join(", ") })
+          : ui("The transcript is in the box below."),
+      });
     } catch {
       if (recoveryOperationRef.current === operation && recoveryIdentityRef.current === identity) {
         toast({ title: ui("Could not recover the recording"),
@@ -695,13 +794,27 @@ export function VoiceNoteGenerator({
     onReleaseEncounter?.();
   };
 
+  /**
+   * The recordings an attach may close, and so delete the audio of.
+   *
+   * Only those whose every segment is in the transcript. A capture that failed
+   * to transcribe, or a later one flushed to the same recording and never
+   * transcribed, leaves audio nobody has read; closing it would delete the only
+   * copy of part of the consultation. Those stay open and stay recoverable.
+   */
   const attachedRecordingSources = (sourcePatientId: string | null) => {
-    const sources = [...recoveredSourcesRef.current.values()]
-      .filter(source => source.patient_id === sourcePatientId)
-      .map(source => ({ id: source.id, segmentKeys: source.segment_keys }));
     const open = recordingRef.current;
-    if (open && !sources.some(source => source.id === open.id)) sources.push(open);
+    const sources = [...recoveredSourcesRef.current.values()]
+      // The live handle is the fresher description of its own recording.
+      .filter(source => source.patient_id === sourcePatientId && source.id !== open?.id)
+      .map(source => ({ id: source.id, segmentKeys: source.segment_keys }));
+    if (open && open.segmentKeys.length <= (includedSegments[open.id] ?? 0)) sources.push(open);
     return sources;
+  };
+  /** Whether audio is being kept because it was never transcribed. */
+  const untranscribedAudioKept = () => {
+    const open = recordingRef.current;
+    return Boolean(open && open.segmentKeys.length > (includedSegments[open.id] ?? 0));
   };
 
   const cleanupAttachedRecordings = async (sources: { id: string; segmentKeys: string[] }[]) => {
@@ -826,6 +939,7 @@ export function VoiceNoteGenerator({
       // A completed clinical record ends this in-memory retry session. A
       // subsequent recovery retry must not append to a recording we now close.
       // Cleanup is not the save: failure must never invite a second note.
+      const keptUntranscribed = untranscribedAudioKept();
       const cleanupFailed = await cleanupAttachedRecordings(sources);
       emitPilotMetric(user.id, 'note_attached', {
         sessionId: metricSession(),
@@ -836,6 +950,8 @@ export function VoiceNoteGenerator({
         title: ui("Attached to encounter"),
         description: cleanupFailed
           ? ui("The note is saved, but recording cleanup is incomplete. Recovery entries may still be listed. Do not attach again.")
+          : keptUntranscribed
+          ? ui("The note is saved. Some recorded audio was never transcribed, so it has been kept and is still offered for recovery.")
           : audio && !uploaded
           ? "SOAP note and transcript saved. The recording could not be stored."
           : "SOAP note saved with transcript" + (uploaded ? ", recording" : "") + " and codes.",
@@ -871,19 +987,47 @@ export function VoiceNoteGenerator({
   // Append live transcript
   useEffect(() => {
     if (liveTranscript) {
-      if (recordingRef.current) setIncludedRecordingIds(previous => [...new Set([...previous, recordingRef.current!.id])]);
+      const handle = recordingRef.current;
+      if (handle) {
+        setIncludedRecordingIds(previous => [...new Set([...previous, handle.id])]);
+        // What has been flushed so far. The settle effect below raises it to the
+        // final count once the last segment of this capture has landed.
+        setIncludedSegments(previous => ({ ...previous, [handle.id]: Math.max(previous[handle.id] ?? 0, handle.segmentKeys.length) }));
+      }
       setTranscript(prev => prev + (prev && !prev.endsWith(' ') ? ' ' : '') + liveTranscript);
       clearTranscript();
     }
   }, [liveTranscript, clearTranscript]);
+
+  // A capture is fully in the transcript once the encounter is over and nothing
+  // is waiting on the service — including its last segment, which the recorder
+  // flushes while it transcribes. Until then the segments after the counted ones
+  // are audio nobody has read, and attaching must not remove them.
+  useEffect(() => {
+    const handle = recordingRef.current;
+    if (!handle || isActiveEncounter(recordingState) || isTranscribing || canRetryTranscription) return;
+    setIncludedSegments(previous => (previous[handle.id] ?? -1) >= handle.segmentKeys.length ? previous
+      : { ...previous, [handle.id]: handle.segmentKeys.length });
+  }, [recordingState, isTranscribing, canRetryTranscription, includedRecordingIds]);
 
   /**
    * Splits the transcript into speaker turns. Returns them rather than only
    * setting state so the ambient pipeline can feed them straight into
    * generation without waiting for a render.
    */
+  // Why the last attempt found nothing. Read by the button straight after the
+  // call returns; the automatic pass after recording never reads it.
+  const diarizeFailureRef = useRef<string | null>(null);
   const runDiarization = useCallback(async (text: string): Promise<TranscriptTurn[]> => {
-    if (!aiConsented || text.trim().length < 20) return [];
+    diarizeFailureRef.current = null;
+    if (!aiConsented) {
+      diarizeFailureRef.current = ui("Record the patient's consent before sending a transcript to the AI service.");
+      return [];
+    }
+    if (text.trim().length < 20) {
+      diarizeFailureRef.current = ui("The transcript is too short to tell speakers apart.");
+      return [];
+    }
     setIsDiarizing(true);
     try {
       const { data, error } = await supabase.functions.invoke('diarize-transcript', {
@@ -892,17 +1036,21 @@ export function VoiceNoteGenerator({
       if (error) throw error;
       // Named identities are supplied by the clinician, not guessed by the model.
       const parsed = normalizeTurns(data).map(({ speaker, text }) => ({ speaker, text }));
+      if (!parsed.length) diarizeFailureRef.current = ui("The service returned no speaker turns for this transcript.");
       setTurns(parsed);
       return parsed;
     } catch (e) {
       // Diarization is an aid, not a prerequisite — the note is still generated
-      // from the flat transcript if speaker splitting fails.
+      // from the flat transcript if speaker splitting fails. The reason is kept
+      // for the button: a consent refusal is not "the transcript may be too
+      // short", and saying so sends the clinician to fix the wrong thing.
       console.warn('diarization failed', e);
+      diarizeFailureRef.current = gatewayErrorMessage(e, ui("The service is unavailable."));
       return [];
     } finally {
       setIsDiarizing(false);
     }
-  }, [encounterPatientId, aiConsented]);
+  }, [encounterPatientId, aiConsented, ui]);
 
   const handleDiarize = async () => {
     if (generatedNote || isDiarizing || isGenerating || isAttaching || isTranscribing || encounterActive || !aiConsented) return;
@@ -910,7 +1058,7 @@ export function VoiceNoteGenerator({
     if (found.length === 0) {
       toast({
         title: ui("Could not identify speakers"),
-        description: ui("The transcript may be too short or the service is unavailable."),
+        description: diarizeFailureRef.current ?? ui("The service is unavailable."),
         variant: "destructive",
       });
     }
@@ -1133,7 +1281,7 @@ export function VoiceNoteGenerator({
   const handleClear = async () => {
     if (attachingRef.current || recoveryOperationRef.current || isActiveEncounter(recordingState) || isSavingRecovery) return;
     if ((transcript || generatedNote) && !attachedId && !window.confirm(ui('Discard this unfinished visit workspace? Retained recording recovery is kept separately.'))) return;
-    try { if (workspace.status !== 'closed') await workspace.close('discard'); }
+    try { if (workspace.status !== 'closed' && !workspace.localOnly) await workspace.close('discard'); }
     catch (error) { toast({ title: ui('Could not clear saved workspace'), description: error instanceof Error ? error.message : '', variant: 'destructive' }); return; }
     // Clear discards the editor contents, not the server recovery copy. A new
     // capture must get a new recording row instead of appending to this one.
@@ -1143,6 +1291,7 @@ export function VoiceNoteGenerator({
     setHasRecoveredSources(false);
     setRecoveryRefresh(value => value + 1);
     metricSessionRef.current = null;
+    setLivePreview(false);
     setTranscript("");
     setGeneratedNote("");
     setOriginalAiDraft('');
@@ -1154,7 +1303,7 @@ export function VoiceNoteGenerator({
     // Clear means the next encounter. Leaving previous versions behind would
     // let a clinician undo a note from the last patient into this one.
     setNoteHistory([]);
-    setLockedSections([]); setIncludedRecordingIds([]); setRestoredTemplate(null); setReviewCheckpoint(null);
+    setLockedSections([]); setIncludedRecordingIds([]); setIncludedSegments({}); setRestoredTemplate(null); setReviewCheckpoint(null);
     workspace.resetAfterClear();
     clearAudio();
     resetDraft();
@@ -1178,9 +1327,20 @@ export function VoiceNoteGenerator({
   return (
     <div className="space-y-4">
       {encounterPatientId && <div className="space-y-2 rounded border p-3 text-sm">
-        <p role="status">{ui('Visit workspace')}: {({ idle: ui('Ready to autosave'), loading: ui('Loading saved visit…'), resume: ui('An unfinished visit is available'), unsaved: ui('Unsaved changes'), saving: ui('Saving…'), saved: ui('Visit saved on server'), failed: ui('Visit save not confirmed'), conflict: ui('Another device changed this visit'), closed: ui('Visit workspace closed') })[workspace.status]}</p>
-        <p className="text-xs text-muted-foreground">{ui('Saved text and reviewed-section locks can be resumed on another device. Microphone capture and unsent audio do not transfer. Stop recording and wait for saves before switching devices.')}</p>
+        <p role="status">{ui('Visit workspace')}: {({ idle: ui('Ready to autosave'), loading: ui('Loading saved visit…'), resume: ui('An unfinished visit is available'), unsaved: ui('Unsaved changes'), saving: ui('Saving…'), saved: ui('Visit saved on server'), failed: ui('Visit save not confirmed'), conflict: ui('Another device changed this visit'), closed: ui('Visit workspace closed'), unavailable: ui('Saved visits unavailable') })[workspace.status]}</p>
+        {workspace.localOnly ? (
+          <>
+            <p className="text-xs text-muted-foreground">{ui('Saved visits are not available right now, so this visit is not being saved to the server and cannot be resumed on another device. You can keep recording and transcribing; attaching the note is paused until this reconnects.')}</p>
+            <Button size="sm" variant="outline" onClick={() => void workspace.load()}>{ui('Retry saved visits')}</Button>
+          </>
+        ) : (
+          <p className="text-xs text-muted-foreground">{ui('Saved text and reviewed-section locks can be resumed on another device. Microphone capture and unsent audio do not transfer. Stop recording and wait for saves before switching devices.')}</p>
+        )}
         {workspace.error && !identityError && <p role="alert" className="text-destructive">{workspace.error}</p>}
+        {workspace.status === 'closed' && workspace.row?.note_id && onOpenNote && <>
+          <p>{ui('Already attached: this visit was saved as a note.')}</p>
+          <Button size="sm" onClick={() => onOpenNote(workspace.row!.note_id!)}>{ui('Open the note')}</Button>
+        </>}
         {workspace.status === 'conflict' && isActiveEncounter(recordingState) && <Button size="sm" onClick={stopListening}>{ui('Stop recording')}</Button>}
         {workspace.pendingClose && !isAttaching && <Button size="sm" variant="outline" onClick={() => void handleRetryWorkspaceClose()}>{ui('Retry unconfirmed workspace action')}</Button>}
         {(workspace.status === 'resume' || workspace.status === 'conflict') && <Button size="sm" disabled={isActiveEncounter(recordingState) || isTranscribing || isSavingRecovery || flushFailed} onClick={() => {
@@ -1190,7 +1350,9 @@ export function VoiceNoteGenerator({
         {workspace.status === 'failed' && <Button size="sm" variant="outline" onClick={() => void (workspace.writable ? workspace.save() : workspace.load()).catch(() => undefined)}>{ui('Retry workspace save')}</Button>}
         {workspace.status === 'closed' && <Button size="sm" variant="outline" onClick={() => void handleClear()}>{ui('Start another visit')}</Button>}
       </div>}
-      <fieldset disabled={!!encounterPatientId && (!workspace.writable || !!workspace.pendingClose)} className="space-y-4 min-w-0">
+      {/* Left enabled when the saved-visit service is unreachable: recording is
+          the one thing that cannot be redone, and it does not need the service. */}
+      <fieldset disabled={!!encounterPatientId && !workspace.localOnly && (!workspace.writable || !!workspace.pendingClose)} className="space-y-4 min-w-0">
       {/* Recording Section */}
       <Card>
         <CardHeader className="pb-3">
@@ -1203,7 +1365,7 @@ export function VoiceNoteGenerator({
             <div className="p-3 bg-muted rounded-lg text-sm">
               <span className="font-medium">{ui("Encounter:")}</span> {patientContext.name}
               {patientContext.age && ` (${ui('{age} years old', { age: patientContext.age })})`}
-              {appointmentId && <> · {ui('Started from the daily schedule')}</>}
+              {scheduledAppointmentId && <> · {ui('Started from the daily schedule')}</>}
             </div>
           )}
 
@@ -1324,6 +1486,16 @@ export function VoiceNoteGenerator({
             </div>
           )}
 
+          {autoVisit && (
+            <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
+              <span>{ui("Linked to today's visit at {time}.", { time: formatClinicTime(autoVisit.scheduledAt, 'HH:mm') })}</span>
+              {!sessionStarted && (
+                <Button type="button" size="sm" variant="outline" onClick={() => setVisitLink(current => current && { ...current, declined: true })}>{ui("Do not link")}</Button>
+              )}
+            </div>
+          )}
+          {visitLinkChecking && <p role="status" className="text-xs text-muted-foreground">{ui("Checking today's visits…")}</p>}
+
           {/* Chosen before the encounter, and locked once one is under way: a
               microphone that changed mid-consultation would record the rest of
               it from somewhere nobody selected. Changing it while paused is
@@ -1400,11 +1572,11 @@ export function VoiceNoteGenerator({
             <div className="flex items-start gap-3">
               <Radio className={`w-5 h-5 mt-0.5 ${ambientMode ? "text-primary" : "text-muted-foreground"}`} />
               <div>
-                <Label className="text-sm font-medium cursor-pointer">{ui("Ambient scribe mode")}</Label>
+                <Label htmlFor="scribe-ambient-mode" className="text-sm font-medium cursor-pointer">{ui("Ambient scribe mode")}</Label>
                 <p className="text-xs text-muted-foreground">{ui("Drafts the note as you talk, then identifies speakers and finalises it with ICD/CPT codes when you stop.")}</p>
               </div>
             </div>
-            <Switch checked={ambientMode} onCheckedChange={setAmbientMode} />
+            <Switch id="scribe-ambient-mode" checked={ambientMode} onCheckedChange={setAmbientMode} />
           </div>
 
           {/* Recording Controls. Full-width on a phone so the stop control
@@ -1432,7 +1604,7 @@ export function VoiceNoteGenerator({
                 toggleListening();
               }}
               disabled={
-                (!encounterActive && (!aiConsented || !encounterPatientId)) ||
+                (!encounterActive && (!aiConsented || !encounterPatientId || visitLinkChecking)) ||
                 recordingState === 'starting' ||
                 recordingState === 'finishing' || recovering || discarding || isAttaching ||
                 (!encounterActive && (isTranscribing || isSavingRecovery || flushFailed))
@@ -1525,9 +1697,22 @@ export function VoiceNoteGenerator({
             <p className="text-xs text-muted-foreground">{ui("Live words are not shown when a specific microphone is chosen: the browser's preview can only listen to the system default, so it would be showing a different microphone than the one being recorded. The recording and the transcript are unaffected.")}</p>
           )}
 
+          {mode === 'server' && browserSupported && (
+            <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
+              <div className="space-y-1">
+                <Label htmlFor="scribe-live-preview" className="text-sm font-medium">{ui("Show live words while recording")}</Label>
+                <p className="text-xs text-muted-foreground">{ui("When on, your browser's own speech service also receives the audio so words can appear as you speak (Chrome sends it to Google, Edge to Microsoft). That is separate from this app's AI service and is not covered by the AI consent recorded for this patient. It turns off again for each new visit.")}</p>
+              </div>
+              {/* Turning it off is always allowed and stops the audio at once;
+                  turning it on waits for a moment when nothing is being captured. */}
+              <Switch id="scribe-live-preview" checked={livePreview} onCheckedChange={setLivePreview}
+                disabled={!livePreview && !canChangeDevice(recordingState)} />
+            </div>
+          )}
+
           {mode === 'server' && !encounterActive && (
             <p className="text-xs text-muted-foreground">
-              {browserSupported
+              {browserSupported && livePreview
                 ? ui("Words appear as you speak, then the recording is transcribed for the note when you stop.")
                 : ui("Audio is recorded and transcribed when you stop.")}
             </p>
@@ -1643,7 +1828,7 @@ export function VoiceNoteGenerator({
                   <TranscriptTurns turns={turns} onSpeakerChange={!generatedNote && !busy && !encounterActive
                     ? (index, speaker) => setTurns(previous => previous.map((turn, i) => i === index ? { ...turn, speaker } : turn))
                     : undefined} onParticipantChange={!generatedNote && !busy && !encounterActive
-                      ? (index, participant) => setTurns(previous => previous.map((turn, i) => i === index ? { ...turn, participant: participant || undefined } : turn)) : undefined} />
+                      ? (index, participant) => setTurns(previous => previous.map((turn, i) => i === index ? { ...turn, participant: participant.trim() || undefined } : turn)) : undefined} />
                 </div>
               ) : (
                 <div className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
@@ -1694,7 +1879,8 @@ export function VoiceNoteGenerator({
                   variant="medical"
                   size="sm"
                   onClick={handleAttach}
-                  disabled={busy || encounterActive || !!attachedId || !user || isDraft || !encounterPatientId}
+                  disabled={busy || encounterActive || !!attachedId || !user || isDraft || !encounterPatientId || workspace.localOnly}
+                  title={workspace.localOnly ? ui('Attaching is paused until saved visits reconnect') : undefined}
                   className="gap-1"
                 >
                   {isAttaching ? (
@@ -1710,9 +1896,9 @@ export function VoiceNoteGenerator({
                   variant="outline"
                   size="sm"
                   onClick={() => setRefineOpen(true)}
-                  disabled={isDraft || busy}
+                  disabled={isDraft || busy || !aiConsented}
                   className="gap-1"
-                  title={isDraft ? ui("Finalise the note before revising it") : undefined}
+                  title={isDraft ? ui("Finalise the note before revising it") : !aiConsented ? ui("Record the patient's consent before sending a transcript to the AI service.") : undefined}
                 >
                   <Sparkles className="w-4 h-4" />{ui("Revise")}</Button>
                 {noteHistory.length > 0 && (
@@ -1791,6 +1977,7 @@ export function VoiceNoteGenerator({
               noteLanguage={preferences.noteLanguage}
               {...noteStyleRequestFields(noteStyle)}
               patientId={encounterPatientId}
+              aiConsented={aiConsented}
               onApply={applyRevisedNote}
               lockedSections={lockedSections}
             />
@@ -1807,6 +1994,7 @@ export function VoiceNoteGenerator({
           note={generatedNote}
           chartContext={formatChartContext(patientContext)}
           patientId={encounterPatientId}
+          aiConsented={aiConsented}
           /* The encounter, not the note: nothing is stored yet at this point in
              the scribe, and the appointment is what distinguishes two visits by
              the same patient on the same day. */

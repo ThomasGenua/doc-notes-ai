@@ -29,6 +29,26 @@ import { BookAppointmentDialog } from "./BookAppointmentDialog";
 import { useToast } from "@/hooks/use-toast";
 import { clinicDayRange, clinicToday, CLINIC_TIME_ZONE, formatClinicTime } from "@/lib/clinicTime";
 import { canStartEncounter } from "@/lib/appointmentStatus";
+import {
+  canMarkNoShow,
+  classifyScheduleRefusal,
+  isNotCheckedIn,
+  refusalNeedsRefresh,
+  scheduleCounts,
+  scheduleRefusalMessage,
+  type ScheduleAction,
+  type ScheduleWriteFailure,
+} from "@/lib/scheduleDay";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 interface DailyScheduleViewProps {
   patients: Patient[];
@@ -46,6 +66,14 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
   const [bookDialogOpen, setBookDialogOpen] = useState(false);
   const [selectedAppointmentForCheckIn, setSelectedAppointmentForCheckIn] = useState<Appointment | null>(null);
   const [selectedAppointmentForManage, setSelectedAppointmentForManage] = useState<Appointment | null>(null);
+  const [noShowTarget, setNoShowTarget] = useState<Appointment | null>(null);
+  // "Upcoming" and "Not checked in" depend on the time of day, so the counts
+  // are recomputed every minute rather than only when the data changes.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // Generate time slots from 7 AM to 7 PM
   const timeSlots = Array.from({ length: 24 }, (_, i) => {
@@ -133,6 +161,18 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
     };
   }, [fetchAppointments, user]);
 
+  /** Says why a write was refused and, when the screen was out of date, brings it up to date. */
+  const reportRefusal = async (error: unknown, action: ScheduleAction) => {
+    const refusal = classifyScheduleRefusal(error as ScheduleWriteFailure);
+    if (refusal === "other") console.error(`Schedule ${action} error:`, error);
+    toast({
+      title: ui("Error"),
+      description: scheduleRefusalMessage(refusal, action, ui),
+      variant: "destructive",
+    });
+    if (refusalNeedsRefresh(refusal)) await fetchAppointments();
+  };
+
   const handleCheckIn = (appointment: Appointment) => {
     setSelectedAppointmentForCheckIn(appointment);
     setCheckInDialogOpen(true);
@@ -141,32 +181,28 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
   const confirmCheckIn = async (notes?: string) => {
     if (!selectedAppointmentForCheckIn) return;
 
-    try {
-      const { error } = await supabase
-        .from('appointments')
-        .update({ 
-          check_in_status: 'checked-in',
-          status: 'checked-in',
-          last_event_reason: notes ? `Checked in: ${notes}` : 'Checked in',
-          notes: notes ? `${selectedAppointmentForCheckIn.notes || ''}\nCheck-in: ${notes}`.trim() : selectedAppointmentForCheckIn.notes
-        })
-        .eq('id', selectedAppointmentForCheckIn.id);
+    // `notes` is written only when the front desk typed one: sending the copy
+    // this screen loaded would overwrite an edit made since.
+    const { error } = await supabase
+      .from('appointments')
+      .update({
+        check_in_status: 'checked-in',
+        status: 'checked-in',
+        last_event_reason: notes ? `Checked in: ${notes}` : 'Checked in',
+        ...(notes ? { notes: `${selectedAppointmentForCheckIn.notes || ''}\nCheck-in: ${notes}`.trim() } : {}),
+      })
+      .eq('id', selectedAppointmentForCheckIn.id);
 
-      if (error) throw error;
-
-      toast({
-        title: ui("Patient Checked In"),
-        description: ui('{name} has been checked in.', { name: selectedAppointmentForCheckIn.patientName }),
-      });
-      await fetchAppointments();
-    } catch (error) {
-      console.error('Check-in error:', error);
-      toast({
-        title: ui("Error"),
-        description: ui("Failed to check in patient."),
-        variant: "destructive",
-      });
+    if (error) {
+      await reportRefusal(error, 'check-in');
+      return;
     }
+
+    toast({
+      title: ui("Patient Checked In"),
+      description: ui('{name} has been checked in.', { name: selectedAppointmentForCheckIn.patientName }),
+    });
+    await fetchAppointments();
   };
 
   const startEncounter = async (appointment: Appointment) => {
@@ -174,6 +210,17 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
       toast({
         title: ui("Patient record required"),
         description: ui("This visit is not linked to a patient chart."),
+        variant: "destructive",
+      });
+      return;
+    }
+    // The encounter opens only for a chart in the loaded list (an archived
+    // patient is not in it). Writing "with provider" first would mark the
+    // patient as being seen while nothing opened.
+    if (!patients.some((p) => p.id === appointment.patientId)) {
+      toast({
+        title: ui("Patient record required"),
+        description: ui("This patient’s chart is not in your active patient list, so the encounter cannot open. The visit has not been changed."),
         variant: "destructive",
       });
       return;
@@ -188,11 +235,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
         })
         .eq('id', appointment.id);
       if (error) {
-        toast({
-          title: ui("Error"),
-          description: ui("Could not start the encounter."),
-          variant: "destructive",
-        });
+        await reportRefusal(error, 'start');
         return;
       }
     }
@@ -200,26 +243,42 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
   };
 
   const updateStatus = async (appointmentId: string, newStatus: string) => {
-    try {
-      const { error } = await supabase
-        .from('appointments')
-        .update({ 
-          status: newStatus,
-          check_in_status: newStatus,
-          last_event_reason: `Status changed to ${newStatus}`,
-        })
-        .eq('id', appointmentId);
+    const { error } = await supabase
+      .from('appointments')
+      .update({
+        status: newStatus,
+        check_in_status: newStatus,
+        last_event_reason: `Status changed to ${newStatus}`,
+      })
+      .eq('id', appointmentId);
 
-      if (error) throw error;
-
-      toast({
-        title: ui("Status Updated"),
-        description: ui('Appointment status changed to {status}.', { status: getStatusLabel(newStatus) }),
-      });
-      await fetchAppointments();
-    } catch (error) {
-      console.error('Status update error:', error);
+    if (error) {
+      await reportRefusal(error, 'status');
+      return;
     }
+
+    toast({
+      title: ui("Status Updated"),
+      description: ui('Appointment status changed to {status}.', { status: getStatusLabel(newStatus) }),
+    });
+    await fetchAppointments();
+  };
+
+  const recordNoShow = async (appointment: Appointment) => {
+    setNoShowTarget(null);
+    const { error } = await supabase
+      .from('appointments')
+      .update({ status: 'no-show', check_in_status: 'no-show', last_event_reason: 'No show' })
+      .eq('id', appointment.id);
+    if (error) {
+      await reportRefusal(error, 'no-show');
+      return;
+    }
+    toast({
+      title: ui("Status Updated"),
+      description: ui('Recorded a no-show for {name}', { name: appointment.patientName }),
+    });
+    await fetchAppointments();
   };
 
   const getAppointmentsForSlot = (slotTime: Date) => {
@@ -293,12 +352,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
     }
   };
 
-  const todayStats = {
-    total: appointments.length,
-    completed: appointments.filter(a => a.status === 'completed').length,
-    upcoming: appointments.filter(a => a.status === 'scheduled' || a.status === 'confirmed').length,
-    checkedIn: appointments.filter(a => (a.status as string) === 'checked-in').length,
-  };
+  const todayStats = scheduleCounts(appointments, now);
 
   return (
     <div className="flex-1 min-h-0 p-4 md:p-6 space-y-4 md:space-y-6 overflow-auto">
@@ -349,7 +403,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
+      <div className={cn("grid grid-cols-2 gap-3 md:gap-4", todayStats.notCheckedIn > 0 ? "md:grid-cols-5" : "md:grid-cols-4")}>
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
@@ -389,6 +443,21 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
             </div>
           </CardContent>
         </Card>
+        {todayStats.notCheckedIn > 0 && (
+          <Card>
+            <CardContent className="p-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-warning/10 flex items-center justify-center">
+                  <Clock className="w-5 h-5 text-warning" />
+                </div>
+                <div>
+                  <p className="text-2xl font-bold">{todayStats.notCheckedIn}</p>
+                  <p className="text-sm text-muted-foreground">{ui("Not checked in")}</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        )}
         <Card>
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
@@ -460,6 +529,11 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
                               <Badge className={cn("text-xs text-primary-foreground", getStatusColor(appointment.status))}>
                                 {getStatusLabel(appointment.status)}
                               </Badge>
+                              {isNotCheckedIn(appointment, now) && (
+                                <Badge variant="outline" className="text-xs border-warning text-warning-foreground">
+                                  {ui("Not checked in")}
+                                </Badge>
+                              )}
                             </div>
                           </div>
                           <div className="flex items-center justify-between mt-2">
@@ -475,6 +549,13 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
                                   onClick={() => handleCheckIn(appointment)}
                                 >
                                   <UserCheck className="w-3 h-3 mr-1" />{ui("Check In")}</Button>
+                              )}
+                              {canMarkNoShow(appointment, now) && (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => setNoShowTarget(appointment)}
+                                >{ui("No Show")}</Button>
                               )}
                               {canStartEncounter(appointment.status) && (
                                 <Button
@@ -516,6 +597,23 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
           </ScrollArea>
         </CardContent>
       </Card>
+
+      <AlertDialog open={noShowTarget !== null} onOpenChange={(next) => { if (!next) setNoShowTarget(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{ui("Record a no-show?")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {ui('The appointment for {name} will be marked as a no-show. This cannot be undone.', { name: noShowTarget?.patientName ?? '' })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{ui("Keep appointment")}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => noShowTarget && void recordNoShow(noShowTarget)}>
+              {ui("Record no-show")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Check-In Dialog */}
       {selectedAppointmentForCheckIn && (

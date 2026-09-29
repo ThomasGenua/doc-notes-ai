@@ -116,7 +116,7 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "findcare.doctors.acceptingOnly": "Accepting new patients only",
     "findcare.doctors.submit": "Search",
     "findcare.doctors.searching": "Searching…",
-    "findcare.doctors.needsFilter": "Enter a city, province, or specialty to search.",
+    "findcare.doctors.needsFilter": "Enter at least 3 letters of a city or specialty, or choose a province, to search.",
     "findcare.doctors.noResults":
       "No listed doctors matched that search yet — this directory is new and only includes physicians who opted in.",
     "findcare.doctors.acceptingBadge": "Accepting new patients",
@@ -236,7 +236,7 @@ const translations: Partial<Record<Language, Dict>> & { en: Dict; fr: Dict } = {
     "findcare.doctors.acceptingOnly": "Accepte de nouveaux patients seulement",
     "findcare.doctors.submit": "Rechercher",
     "findcare.doctors.searching": "Recherche…",
-    "findcare.doctors.needsFilter": "Entrez une ville, une province ou une spécialité pour rechercher.",
+    "findcare.doctors.needsFilter": "Entrez au moins 3 lettres d’une ville ou d’une spécialité, ou choisissez une province, pour rechercher.",
     "findcare.doctors.noResults":
       "Aucun médecin inscrit ne correspond à cette recherche — cet annuaire est nouveau et n'inclut que les médecins qui ont choisi d'y figurer.",
     "findcare.doctors.acceptingBadge": "Accepte de nouveaux patients",

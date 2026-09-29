@@ -24,31 +24,49 @@ open, closed on the way out. `pilot_metric_events.duration_ms` on
 by merging a note's session rows at sign time, not read off a single
 in-memory clock.
 
-**The dedup algorithm has two levels, because they are safe for different
-reasons** (`mergeReviewSessions()`, `src/lib/reviewBurden.ts`):
+**The sessions' own intervals are merged first; then two levels inside each
+merge** (`mergeReviewSessions()`, `src/lib/reviewBurden.ts`):
 
-- **Same device — summed outright.** `ActiveReviewClock.activity()` only
-  accrues while `document.hasFocus()` is true, and only one tab or window of
-  one browser can hold OS focus at an instant. Two sessions sharing a
-  `device_id` (a random token minted once per browser, `src/lib/
-  reviewDeviceId.ts`, kept in `localStorage` so every tab of it shares one)
-  cannot have overlapping REAL active windows, however their wall-clock
-  spans overlap — summing them cannot double count.
-- **Across devices — conservatively bounded, never summed.** Two different
-  physical machines carry no such guarantee. Overlapping device spans merge
-  into one interval and contribute the larger device's own claim, clamped to
-  the merged span — an upper bound, not a sum.
+- **Sessions are joined into clusters by their own wall-clock intervals.**
+  Two sessions belong to one cluster only if their opened-to-last-heartbeat
+  intervals overlap or touch (chained). A visit on Monday, a visit on Tuesday
+  and an afternoon on a laptop between them are three clusters and simply add.
+  An earlier version wrapped each *device's* sessions in one first-to-last span
+  before merging, so 8 minutes on a workstation on Monday plus 8 on Tuesday
+  became one two-day interval that swallowed the 15 minutes on a laptop in
+  between, and the total was 16 instead of 31. `reviewBurden.test.ts` pins that
+  exact case.
+- **Inside a cluster, the same device is summed outright.**
+  `ActiveReviewClock.activity()` only accrues while `document.hasFocus()` is
+  true, and only one tab or window of one browser can hold OS focus at an
+  instant. Two sessions sharing a `device_id` (a random token minted once per
+  browser, `src/lib/reviewDeviceId.ts`, kept in `localStorage` so every tab of
+  it shares one) cannot have overlapping REAL active windows, however their
+  wall-clock spans overlap — summing them cannot double count.
+- **Inside a cluster, different devices are conservatively bounded, never
+  summed.** Two different physical machines carry no such guarantee. Their
+  totals contribute the larger device's own claim, clamped to the cluster's
+  wall-clock span — an upper bound, not a sum. This is where an overlap is
+  counted once.
 
-This two-level shape exists because a single-level version does not work.
-An earlier draft of this function used `max()` at the same-device level too,
-on the theory that the larger session's claim was a safe upper bound. It was
-not: a low-activity session that merely spans the gap between two genuinely
-disjoint high-activity sessions on the same device — a tab left open on a
-second monitor, unfocused the whole visit — silently erased the smaller
-session's real minutes from the total, by up to `(N-1)/N` of the true active
-time as more sessions joined one group. `reviewBurden.test.ts` pins both the
-overlapping-but-disjoint case and this "bridging" case directly, each
-falsified against the `max()`-only version before being trusted.
+Each session's own `active_ms` is first clamped to that session's own span, so
+one bad row cannot claim time it did not occupy.
+
+This shape exists because simpler versions do not work. A `max()` at the
+same-device level lets a low-activity session that merely spans the gap between
+two genuinely disjoint high-activity sessions — a tab left open on a second
+monitor, unfocused the whole visit — silently erase the smaller session's real
+minutes. A per-device hull (above) swallows other devices' sessions. The tests
+pin the overlapping-but-disjoint case, the "bridging" case and the
+multi-day/multi-device case directly, each falsified against the earlier
+version before being trusted.
+
+**A failed read is "not available", never zero.** `fetchAndMergeReviewSessions`
+(`src/lib/reviewSession.ts`) returns `null` when the read fails. The sign
+dialog then says "Review time is not available for this note" (it says the same
+when the note has no recorded session at all), and approval records this
+visit's own clock instead of `0`. A total under a minute is shown as "Reviewed
+for under a minute", not rounded up to one.
 
 **Idle detection is unchanged.** `ActiveReviewClock` still counts only
 visible, focused, active-within-30-seconds time; this feature changes

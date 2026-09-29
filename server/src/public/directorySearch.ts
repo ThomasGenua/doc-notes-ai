@@ -19,6 +19,16 @@ import { escapeIlike } from './ilike.js';
  * The table's own RLS policy makes the same restriction the backstop, not
  * the only gate; see the migration.
  */
+/**
+ * The shortest text a filter may be. One filter is required so this is a
+ * lookup rather than a dump, but a lone "a" in `city` matches (ILIKE, substring)
+ * most of the directory, which is the same list-everyone-who-opted-in leak with
+ * an extra step. City and specialty are names; a region is a two-letter
+ * province code.
+ */
+export const MIN_SEARCH_TEXT = 3;
+export const MIN_REGION_TEXT = 2;
+
 export function directorySearchRoutes(app: Express): void {
   const router = Router();
 
@@ -40,6 +50,15 @@ export function directorySearchRoutes(app: Express): void {
       return void res
         .status(400)
         .json({ error: 'Provide a city, region, or specialty to search.' });
+    }
+    if (
+      (city && city.length < MIN_SEARCH_TEXT) ||
+      (specialty && specialty.length < MIN_SEARCH_TEXT) ||
+      (region && region.length < MIN_REGION_TEXT)
+    ) {
+      return void res.status(400).json({
+        error: `Enter at least ${MIN_SEARCH_TEXT} letters of a city or specialty, or a province.`,
+      });
     }
 
     const { rows } = await withoutActor((tx) =>

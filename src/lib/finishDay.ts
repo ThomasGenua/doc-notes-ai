@@ -1,9 +1,9 @@
 /**
  * What is still unfinished, grouped by the encounter it belongs to.
  *
- * `dayCloseout.ts` answered three questions — was the visit documented, was
- * the note signed, did it reach the EMR — and answered them one artefact at a
- * time. That is not how the work presents itself. A single visit can have a
+ * The module this replaced (`dayCloseout.ts`, since removed) answered three
+ * questions — was the visit documented, was the note signed, did it reach the
+ * EMR — and answered them one artefact at a time. That is not how the work presents itself. A single visit can have a
  * recording that was interrupted, a note with autosaved edits nobody
  * reconciled, and a handoff that was never confirmed, and listing those as
  * three unrelated rows asks the clinician to reassemble the encounter in their
@@ -100,6 +100,13 @@ export interface FinishDayAppointment {
   patient_name: string;
   scheduled_at: string;
   status: string;
+  /**
+   * The newest non-rejected note filed against the visit, kept by the database.
+   * A visit read for context (because a note or recording points at it) is
+   * documented even when that note is not among the rows fetched, and this is
+   * how the classifier knows not to call it "No note yet".
+   */
+  documenting_note_id?: string | null;
 }
 
 export interface FinishDayNote {
@@ -131,6 +138,8 @@ export interface FinishDayRecording {
   status: string;
   started_at: string;
   updated_at: string;
+  /** Set once the clinician has acknowledged that an expired recording is gone. */
+  expiry_acknowledged_at?: string | null;
 }
 
 export interface FinishDayHandoff {
@@ -163,6 +172,8 @@ export interface FinishDayEncounter {
   recoveryExpiresAt: Date | null;
   /** Seconds of audio captured, when a recording is involved. */
   recordedSeconds: number | null;
+  /** Expired recordings the clinician can acknowledge here. Empty unless that is what is outstanding. */
+  expiredRecordingIds: string[];
 }
 
 function parse(value: string): Date {
@@ -219,7 +230,9 @@ export type RecordingStage = Extract<
 
 export function recordingStage(recording: FinishDayRecording, now: Date): RecordingStage | null {
   if (recording.status === 'claimed' || recording.status === 'discarded') return null;
-  if (recording.status === 'expired') return 'recording-expired';
+  // Acknowledged once, it is done: nothing the clinician can do to an expired
+  // recording clears it any other way.
+  if (recording.status === 'expired') return recording.expiry_acknowledged_at ? null : 'recording-expired';
   if (recording.status !== 'recording') return null;
 
   const age = now.getTime() - Date.parse(recording.updated_at);
@@ -270,6 +283,16 @@ export function buildFinishDay(input: FinishDayInput): FinishDayEncounter[] {
   );
   const draftByNote = new Map(drafts.map((d) => [d.note_id, d]));
 
+  // Visits that already have documentation, by either route: the database's
+  // own record of it, or a non-rejected note among the rows.
+  const documentedVisits = new Set<string>();
+  for (const appointment of appointments) {
+    if (appointment.documenting_note_id) documentedVisits.add(appointment.id);
+  }
+  for (const note of notes) {
+    if (note.appointment_id && documentsVisit(note)) documentedVisits.add(note.appointment_id);
+  }
+
   const buckets = new Map<string, Bucket>();
 
   // 1. Every visit that happened is an encounter, documented or not.
@@ -300,7 +323,14 @@ export function buildFinishDay(input: FinishDayInput): FinishDayEncounter[] {
   // 3. Recordings likewise. A recording carries no note reference, so an
   //    unlinked one is its own encounter rather than being guessed onto a note.
   for (const recording of recordings) {
-    if (recordingStage(recording, now) === null) continue;
+    const stage = recordingStage(recording, now);
+    if (stage === null) continue;
+    // An expired recording is a loss worth mentioning only while the visit it
+    // belonged to has no note. Once one exists, the encounter is documented
+    // and the missing audio is no longer something to act on.
+    if (stage === 'recording-expired' && recording.appointment_id && documentedVisits.has(recording.appointment_id)) {
+      continue;
+    }
     const key = recording.appointment_id
       ? `appointment:${recording.appointment_id}`
       : `recording:${recording.id}`;
@@ -317,7 +347,7 @@ export function buildFinishDay(input: FinishDayInput): FinishDayEncounter[] {
   // Which visits still have nothing documenting them — needed both for the
   // not-documented stage and to tell an ambiguity from a walk-in.
   const undocumentedVisits = [...buckets.values()].filter(
-    (b) => b.appointment && !b.notes.some(documentsVisit),
+    (b) => b.appointment && !documentedVisits.has(b.appointment.id) && !b.notes.some(documentsVisit),
   );
 
   const encounters: FinishDayEncounter[] = [];
@@ -327,6 +357,7 @@ export function buildFinishDay(input: FinishDayInput): FinishDayEncounter[] {
     let hadRejectedNote = false;
     let recoveryExpiresAt: Date | null = null;
     let recordedSeconds: number | null = null;
+    let expiredRecordingIds: string[] = [];
 
     // --- recordings ---------------------------------------------------------
     // The most advanced state wins: a bucket with one recoverable recording and
@@ -341,6 +372,9 @@ export function buildFinishDay(input: FinishDayInput): FinishDayEncounter[] {
       outstanding.push(candidate);
       recordedSeconds = hit.r.duration_seconds;
       if (candidate === 'recording-recoverable') recoveryExpiresAt = recoveryExpiry(hit.r);
+      if (candidate === 'recording-expired') {
+        expiredRecordingIds = stages.filter((x) => x.stage === 'recording-expired').map((x) => x.r.id);
+      }
       break;
     }
 
@@ -348,19 +382,25 @@ export function buildFinishDay(input: FinishDayInput): FinishDayEncounter[] {
     const documenting = bucket.notes.filter(documentsVisit);
     hadRejectedNote = bucket.notes.some((n) => n.status === 'rejected');
 
-    if (bucket.appointment && documenting.length === 0) {
+    if (bucket.appointment && documenting.length === 0 && !documentedVisits.has(bucket.appointment.id)) {
       outstanding.push('not-documented');
     }
 
     for (const note of documenting) {
       const draft = draftByNote.get(note.id);
+      const unsigned = UNSIGNED_STATUSES.has(note.status);
       // A draft row exists only while there are autosaved edits the editor has
       // not reconciled — it is deleted on save and on discard. Its presence is
       // the signal; the text is never read here.
-      if (draft && !outstanding.includes('draft-unreconciled')) {
+      //
+      // Only for an unsigned note. A signed note's text cannot change, so a
+      // draft left behind from before it was signed is stale, not unfinished:
+      // reporting it would ask the clinician to review edits to a note that no
+      // longer accepts any.
+      if (draft && unsigned && !outstanding.includes('draft-unreconciled')) {
         outstanding.push('draft-unreconciled');
       }
-      if (UNSIGNED_STATUSES.has(note.status) && !outstanding.includes('not-signed')) {
+      if (unsigned && !outstanding.includes('not-signed')) {
         outstanding.push('not-signed');
       }
       if (note.status === 'approved' && !confirmed.has(note.id) && !outstanding.includes('not-in-emr')) {
@@ -396,7 +436,10 @@ export function buildFinishDay(input: FinishDayInput): FinishDayEncounter[] {
       at,
       lastActivityAt: lastActivity(bucket, at),
       appointmentId: bucket.appointmentId,
-      noteId: pickNote(documenting, bucket.notes),
+      // A visit documented by a note that was not among the rows (it is signed
+      // and confirmed, so nothing about it was outstanding) still opens that
+      // note rather than offering to start a second one.
+      noteId: pickNote(documenting, bucket.notes) ?? bucket.appointment?.documenting_note_id ?? null,
       recordingId: stages[0]?.r.id ?? null,
       outstanding: NEXT_ACTION_PRIORITY.filter((s) => outstanding.includes(s)),
       stage,
@@ -405,6 +448,7 @@ export function buildFinishDay(input: FinishDayInput): FinishDayEncounter[] {
       hadRejectedNote,
       recoveryExpiresAt,
       recordedSeconds,
+      expiredRecordingIds,
     });
   }
 
