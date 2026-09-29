@@ -21,6 +21,7 @@
     "generate:types": "tsx --env-file-if-exists=.env scripts/generate-types.ts",
     "check:types": "tsx --env-file-if-exists=.env scripts/generate-types.ts --check",
     "check:queries": "tsx --env-file-if-exists=.env scripts/check-queries.ts",
+    "billing:check": "tsx --env-file-if-exists=.env scripts/check-billing-config.ts",
     "pilot:report": "tsx --env-file-if-exists=.env scripts/pilot-report.ts"
   },
   "dependencies": {

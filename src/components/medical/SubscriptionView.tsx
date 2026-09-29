@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, CreditCard, Loader2, RefreshCw } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
@@ -9,7 +9,9 @@ import { api, type BillingPlan, type BillingStatus } from "@/lib/api/client";
 import { toast } from "sonner";
 
 export function SubscriptionView() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [billingReturn] = useState(() => searchParams.get("billing"));
+  const successPolls = useRef(0);
   const [billing, setBilling] = useState<BillingStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -29,9 +31,14 @@ export function SubscriptionView() {
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
-    if (searchParams.get("billing") === "success") toast.success("Checkout completed. Your plan will update as soon as Stripe confirms it.");
-    if (searchParams.get("billing") === "cancelled") toast.info("Checkout was cancelled. Your current plan is unchanged.");
-  }, [searchParams]);
+    if (billingReturn === "success") toast.success("Checkout completed. Your plan will update as soon as Stripe confirms it.");
+    if (billingReturn === "cancelled") toast.info("Checkout was cancelled. No subscription was created.");
+    if (billingReturn && searchParams.has("billing")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("billing");
+      setSearchParams(next, { replace: true });
+    }
+  }, [billingReturn, searchParams, setSearchParams]);
 
   const checkout = async (plan: 'pro_monthly' | 'pro_yearly' = 'pro_monthly') => {
     setBusy(plan);
@@ -55,13 +62,24 @@ export function SubscriptionView() {
     window.location.assign(result.data.url);
   };
 
-  const currentKey = billing?.subscription.plan_key ?? null;
+  const subscriptionStatus = billing?.subscription.status ?? "inactive";
+  const hasEstablishedSubscription = ["active", "past_due", "unpaid", "paused"].includes(subscriptionStatus);
+  const currentKey = hasEstablishedSubscription ? billing?.subscription.plan_key ?? null : null;
   const currentPlan = billing?.plans.find((plan) => plan.key === currentKey);
   const notesLimit = currentPlan?.monthlyNoteLimit ?? null;
   const usagePercent = notesLimit ? Math.min(100, (billing?.usage.notesUsed ?? 0) / notesLimit * 100) : 0;
   const audioLimit = currentPlan?.monthlyAudioMinutes ?? null;
   const audioMinutesUsed = Math.ceil((billing?.usage.audioSecondsUsed ?? 0) / 60);
   const audioUsagePercent = audioLimit ? Math.min(100, audioMinutesUsed / audioLimit * 100) : 0;
+
+  useEffect(() => {
+    if (billingReturn !== "success" || hasEstablishedSubscription || loading || successPolls.current >= 6) return;
+    const timer = window.setTimeout(() => {
+      successPolls.current += 1;
+      void load();
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [billingReturn, hasEstablishedSubscription, loading, load]);
 
   return (
     <div className="flex-1 overflow-y-auto p-4 md:p-8">
@@ -81,7 +99,7 @@ export function SubscriptionView() {
             {loading ? (
               <Badge variant="secondary" className="gap-1"><Loader2 className="h-3 w-3 animate-spin" />Loading</Badge>
             ) : (
-              <Badge variant="secondary" className="capitalize">{billing?.subscription.status ?? "inactive"}</Badge>
+              <Badge variant="secondary" className="capitalize">{hasEstablishedSubscription ? subscriptionStatus : "inactive"}</Badge>
             )}
           </CardHeader>
           <CardContent className="space-y-4">

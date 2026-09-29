@@ -3,7 +3,7 @@ import Stripe from 'stripe';
 import { config } from '../config.js';
 import { adminPool } from '../db.js';
 import { authenticate, limiter } from '../middleware.js';
-import { checkoutIsConfigured, planKeyForStripePrice } from './plans.js';
+import { checkoutIsConfigured, isManageableSubscriptionStatus, planKeyForStripePrice } from './plans.js';
 import { notifyAdminsOfVerificationSubmission } from '../platform/notifyAdmins.js';
 
 let stripeInstance: Stripe | null = null;
@@ -23,7 +23,12 @@ function yearlyPriceId(): string | undefined {
 }
 
 export function stripeCheckoutConfigured(): boolean {
-  return checkoutIsConfigured(config.STRIPE_SECRET_KEY, monthlyPriceId(), yearlyPriceId());
+  return checkoutIsConfigured(
+    config.STRIPE_SECRET_KEY,
+    config.STRIPE_WEBHOOK_SECRET,
+    monthlyPriceId(),
+    yearlyPriceId(),
+  );
 }
 
 export function planKeyForPrice(priceId: string | null | undefined) {
@@ -171,7 +176,7 @@ export function billingRoutes(app: Express): void {
       ),
       adminPool.query(
         `SELECT plan_key, status, current_period_start, current_period_end,
-                cancel_at_period_end, stripe_customer_id
+                cancel_at_period_end, stripe_customer_id, stripe_subscription_id
            FROM public.gptdoc_subscriptions WHERE user_id = $1`, [req.actor.userId],
       ),
       adminPool.query<{ notes_used: number; audio_seconds_used: number }>(
@@ -184,6 +189,18 @@ export function billingRoutes(app: Express): void {
         [req.actor.userId],
       ),
     ]);
+    const subscriptionRow = subscriptionResult.rows[0];
+    const subscription = subscriptionRow ? {
+      plan_key: subscriptionRow.plan_key,
+      status: subscriptionRow.status,
+      current_period_start: subscriptionRow.current_period_start,
+      current_period_end: subscriptionRow.current_period_end,
+      cancel_at_period_end: subscriptionRow.cancel_at_period_end,
+      stripe_customer_id: subscriptionRow.stripe_customer_id,
+    } : {
+      plan_key: null, status: 'inactive', current_period_start: null,
+      current_period_end: null, cancel_at_period_end: false, stripe_customer_id: null,
+    };
     res.json({
       plans: plansResult.rows.map((plan) => ({
         key: plan.key, name: plan.name, amount: plan.amount_cents / 100,
@@ -191,16 +208,18 @@ export function billingRoutes(app: Express): void {
         monthlyNoteLimit: plan.monthly_note_limit, monthlyAudioMinutes: plan.monthly_audio_minutes,
         features: plan.features,
       })),
-      subscription: subscriptionResult.rows[0] ?? {
-        plan_key: null, status: 'inactive', current_period_start: null,
-        current_period_end: null, cancel_at_period_end: false, stripe_customer_id: null,
-      },
+      subscription,
       usage: {
         notesUsed: usageResult.rows[0]?.notes_used ?? 0,
         audioSecondsUsed: usageResult.rows[0]?.audio_seconds_used ?? 0,
       },
       checkoutAvailable: stripeCheckoutConfigured(),
-      portalAvailable: Boolean(stripe() && subscriptionResult.rows[0]?.stripe_customer_id),
+      portalAvailable: Boolean(
+        stripe()
+        && subscriptionRow?.stripe_customer_id
+        && subscriptionRow?.stripe_subscription_id
+        && isManageableSubscriptionStatus(subscriptionRow?.status),
+      ),
     });
   });
 

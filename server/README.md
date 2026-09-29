@@ -52,6 +52,7 @@ STRIPE_SECRET_KEY=sk_live_...
 STRIPE_WEBHOOK_SECRET=whsec_...
 STRIPE_PRO_MONTHLY_PRICE_ID=price_...
 STRIPE_PRO_YEARLY_PRICE_ID=price_...
+STRIPE_WEBHOOK_URL=https://api.gptdoc.ai/billing/webhook
 ```
 
 Configure Stripe to send `checkout.session.completed`,
@@ -62,6 +63,14 @@ an event-ID ledger so retries are idempotent. Checkout and the customer portal
 fail closed until the required server-side keys are configured; card details
 never pass through GPTDoc.
 
+Before restarting a live deployment, verify the Stripe account, exact recurring
+prices, webhook endpoint/events, Billing Portal, and PostgreSQL catalogue without
+printing secrets or changing billing state:
+
+```bash
+npm run billing:check -- --require-live
+```
+
 ## Commands
 
 ```bash
@@ -71,6 +80,7 @@ npm start            # run compiled server
 npm run migrate      # apply PostgreSQL migrations
 npm run seed:demo    # create/update the conventional sample login and data
 npm run typecheck
+npm run billing:check # add -- --require-live on production
 npm test
 ```
 

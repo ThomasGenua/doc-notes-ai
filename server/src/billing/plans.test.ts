@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { checkoutIsConfigured, isPaidSubscriptionStatus, planKeyForStripePrice } from './plans.js';
+import {
+  checkoutIsConfigured,
+  isManageableSubscriptionStatus,
+  isPaidSubscriptionStatus,
+  planKeyForStripePrice,
+} from './plans.js';
 
 describe('GPTDoc subscription configuration', () => {
-  it('requires the secret and both paid price IDs before enabling checkout', () => {
-    assert.equal(checkoutIsConfigured('sk_test', 'price_m', 'price_y'), true);
-    assert.equal(checkoutIsConfigured(undefined, 'price_m', 'price_y'), false);
-    assert.equal(checkoutIsConfigured('sk_test', 'price_m', undefined), false);
+  it('requires the API key, webhook secret, and both paid price IDs before enabling checkout', () => {
+    assert.equal(checkoutIsConfigured('sk_test', 'whsec_test', 'price_m', 'price_y'), true);
+    assert.equal(checkoutIsConfigured(undefined, 'whsec_test', 'price_m', 'price_y'), false);
+    assert.equal(checkoutIsConfigured('sk_test', undefined, 'price_m', 'price_y'), false);
+    assert.equal(checkoutIsConfigured('sk_test', 'whsec_test', 'price_m', undefined), false);
   });
 
   it('maps configured Stripe prices to monthly and yearly plans', () => {
@@ -20,5 +26,13 @@ describe('GPTDoc subscription configuration', () => {
     assert.equal(isPaidSubscriptionStatus('active'), true);
     assert.equal(isPaidSubscriptionStatus('trialing'), false);
     assert.equal(isPaidSubscriptionStatus('past_due'), false);
+  });
+
+  it('does not offer plan management for incomplete or cancelled checkouts', () => {
+    assert.equal(isManageableSubscriptionStatus('active'), true);
+    assert.equal(isManageableSubscriptionStatus('past_due'), true);
+    assert.equal(isManageableSubscriptionStatus('incomplete'), false);
+    assert.equal(isManageableSubscriptionStatus('incomplete_expired'), false);
+    assert.equal(isManageableSubscriptionStatus('canceled'), false);
   });
 });
