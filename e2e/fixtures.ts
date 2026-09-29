@@ -39,6 +39,16 @@ export function listName(p: { first: string; last: string }): string {
   return `${p.last}, ${p.first}`;
 }
 
+/**
+ * Accounts the pilot-acceptance specs sign in to for real, in a context of
+ * their own. Not in PHYSICIANS on purpose: auth.setup.ts saves a session for
+ * everyone listed there, and these specs must not share one — see the seed.
+ */
+export const ACCEPTANCE_ACCOUNTS = {
+  acceptance: { email: 'e2e.acceptance@example.test', fullName: 'Noor Haddad' },
+  twoFactor: { email: 'e2e.twofactor@example.test', fullName: 'Tomas Ferreira' },
+} as const;
+
 /** Where auth.setup.ts saves each clinician's session. */
 export function STATE_FILE(who: Who): string {
   return `e2e/.auth/${who}.json`;
@@ -55,17 +65,27 @@ export function STATE_FILE(who: Who): string {
  * is what is being exercised.
  */
 export async function signIn(page: Page, who: Who): Promise<void> {
-  await page.goto('/auth');
-  await page.locator('#email').fill(PHYSICIANS[who].email);
-  await page.locator('#password').fill(E2E_PASSWORD);
-  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+  await signInAs(page, PHYSICIANS[who]);
+}
+
+/** The same interactive sign-in, for an account outside PHYSICIANS. */
+export async function signInAs(page: Page, account: { email: string; fullName: string }): Promise<void> {
+  await submitPassword(page, account.email);
 
   // Waiting for the greeting rather than for a URL: the route can change before
   // the session is usable, and a test that proceeds at that point races the
   // first authenticated query.
-  await expect(page.getByText(`Welcome back, Dr. ${PHYSICIANS[who].fullName}`)).toBeVisible({
+  await expect(page.getByText(`Welcome back, Dr. ${account.fullName}`)).toBeVisible({
     timeout: 20_000,
   });
+}
+
+/** Email and password, submitted. What comes next is the caller's to assert. */
+export async function submitPassword(page: Page, email: string): Promise<void> {
+  await page.goto('/auth');
+  await page.locator('#email').fill(email);
+  await page.locator('#password').fill(E2E_PASSWORD);
+  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
 }
 
 /**
@@ -140,6 +160,32 @@ export async function openTool(page: Page, name: string): Promise<void> {
   const tools = page.getByRole('button', { name: 'Tools', exact: true }).first();
   if ((await tools.getAttribute('aria-expanded')) !== 'true') await tools.click();
   await page.getByRole('button', { name, exact: true }).first().click();
+}
+
+export const API_URL = process.env.VITE_API_URL ?? 'http://localhost:8080';
+
+/**
+ * The page's own session, for reading back what a screen wrote.
+ *
+ * Refreshes through the context's cookie jar, so the rotated refresh token
+ * stays with the context that owns it. Reading the row is how a spec proves
+ * what was stored rather than what was rendered — a value that is written and
+ * displayed through the same mistake looks right on screen.
+ */
+export async function apiSession(page: Page) {
+  const http = page.context().request;
+  const refreshed = await http.post(`${API_URL}/auth/refresh`);
+  expect(refreshed.ok()).toBeTruthy();
+  const session = (await refreshed.json()) as { accessToken: string; user: { id: string } };
+  const headers = { Authorization: `Bearer ${session.accessToken}` };
+  return {
+    userId: session.user.id,
+    async rows<T>(path: string): Promise<T[]> {
+      const res = await http.get(`${API_URL}/data/${path}`, { headers });
+      expect(res.ok(), `GET /data/${path}`).toBeTruthy();
+      return (await res.json()) as T[];
+    },
+  };
 }
 
 export { expect };

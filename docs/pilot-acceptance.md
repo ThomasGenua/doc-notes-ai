@@ -59,6 +59,13 @@ Include:
 - a second clinician account proving cross-clinician isolation;
 - a 2FA recovery-code exercise.
 
+Automated coverage, which the human run does not replace: `e2e/time-zone.spec.ts`
+(a browser in Pacific/Honolulu against a Toronto clinic), `e2e/api-restart.spec.ts`
+(a real API process stopped and cold-started mid-visit, which is also the failed
+and retried request), `e2e/two-factor.spec.ts` (authenticator and backup-code
+sign-in, a spent code refused) and the isolation assertions in
+`e2e/patients.spec.ts` and `e2e/sign-in.spec.ts`.
+
 ## Operational acceptance
 
 Must run on a **real Canadian host**, not this repository's CI VM.

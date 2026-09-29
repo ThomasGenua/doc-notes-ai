@@ -192,9 +192,13 @@ function refinedNote(userMessage) {
   const instruction = userMessage.slice(instructionStart);
   const scope = instruction.match(/Change only the (.+?) section\./)?.[1];
   if (!scope) return `${note}\nCorrected on review.`;
+  return appendToSection(note, scope, 'Corrected on review.');
+}
 
+/** `line` added at the end of the named section; every other character kept. */
+function appendToSection(note, scope, line) {
   const lines = note.split('\n');
-  const isHeading = (line) => line.trim().replace(/^[#*_\s]+/, '').replace(/[:*_\s]+$/, '').trim();
+  const isHeading = (l) => l.trim().replace(/^[#*_\s]+/, '').replace(/[:*_\s]+$/, '').trim();
   const at = lines.findIndex((l) => isHeading(l).toLowerCase() === scope.toLowerCase());
   if (at < 0) return note;
 
@@ -207,7 +211,31 @@ function refinedNote(userMessage) {
   }
   while (end > at + 1 && !lines[end - 1].trim()) end--;
 
-  return [...lines.slice(0, end), 'Corrected on review.', ...lines.slice(end)].join('\n');
+  return [...lines.slice(0, end), line, ...lines.slice(end)].join('\n');
+}
+
+/**
+ * Post-visit dictation added to a note (apply-supplement).
+ *
+ * The dictated words go, verbatim, at the end of the section the request names,
+ * or of Objective when it names none. Every other character comes back as it
+ * was sent, which is what the prompt demands and what the review step checks.
+ *
+ * A dictation containing STRAY also gets a line added to Plan, as a model that
+ * overran its section would: the one way to show end to end that the review
+ * step names a section the clinician did not aim at. Deterministic, no state.
+ */
+function supplementedNote(userMessage) {
+  const noteStart = userMessage.indexOf('Current note:\n');
+  const noteEnd = userMessage.indexOf('\n\nThe clinician has dictated');
+  const saidStart = userMessage.indexOf('What the clinician said:\n');
+  if (noteStart < 0 || noteEnd < 0 || saidStart < 0) return '';
+
+  const note = userMessage.slice(noteStart + 'Current note:\n'.length, noteEnd);
+  const said = userMessage.slice(saidStart + 'What the clinician said:\n'.length).split('\n\n')[0].trim();
+  const scope = userMessage.match(/Put it in the section titled "(.+?)"\./)?.[1] ?? 'Objective';
+  const added = appendToSection(note, scope, said);
+  return said.includes('STRAY') ? appendToSection(added, 'Plan', 'Plan reviewed after dictation.') : added;
 }
 
 /** The headings the stub's own notes use, so a section boundary is findable. */
@@ -334,6 +362,10 @@ const server = createServer((req, res) => {
             // supplement function.
             userMessage.includes('\n\nInstruction:\n')
             ? refinedNote(userMessage)
+            : // apply-supplement carries what the clinician said after the
+              // current note, and no Instruction block.
+              userMessage.includes('\nWhat the clinician said:\n')
+              ? supplementedNote(userMessage)
             : userMessage.includes('NO-HEADINGS')
               ? unstructuredNote(userMessage)
               : soapNote(userMessage);

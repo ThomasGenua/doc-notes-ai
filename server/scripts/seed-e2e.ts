@@ -44,6 +44,12 @@ export const PATIENTS = {
   bob: [{ first: 'Priya', last: 'Ramanathan', dob: '1985-01-23', allergies: [] }],
 } as const;
 
+/** Kept in step with ACCEPTANCE_ACCOUNTS in e2e/fixtures.ts. */
+export const ACCEPTANCE_ACCOUNTS = {
+  acceptance: { email: 'e2e.acceptance@example.test', fullName: 'Noor Haddad' },
+  twoFactor: { email: 'e2e.twofactor@example.test', fullName: 'Tomas Ferreira' },
+} as const;
+
 async function ensurePhysician(email: string, fullName: string): Promise<string> {
   await register(email, E2E_PASSWORD, { full_name: fullName, country: 'CA' }).catch(() => undefined);
 
@@ -126,6 +132,33 @@ export async function seed(): Promise<{ alice: string; bob: string }> {
        VALUES($1,'{"scribe_v1":{"version":1,"status":"skipped"}}')
        ON CONFLICT(user_id) DO NOTHING`, [id]);
   });
+  // Accounts the pilot-acceptance specs sign in to afresh, each in a browser
+  // context of its own. A fresh sign-in rather than a saved session: the
+  // time-zone spec needs a context with a different timezoneId, the restart
+  // spec routes its page to an API it starts itself, and a context restored
+  // from alice's saved session would spend her rotating refresh token under
+  // the rest of the suite. No patients — each spec makes its own.
+  for (const account of Object.values(ACCEPTANCE_ACCOUNTS)) {
+    const id = await ensurePhysician(account.email, account.fullName);
+    await withoutActor(async (tx) => {
+      await tx.query(
+        `INSERT INTO public.onboarding_progress(user_id,completed)
+         VALUES($1,'{"scribe_v1":{"version":1,"status":"skipped"}}')
+         ON CONFLICT(user_id) DO NOTHING`,
+        [id],
+      );
+      // two-factor.spec.ts turns two-factor on. Off again on every seed, so a
+      // second run (and the reseed between the two e2e passes) starts from an
+      // account that signs in with a password alone.
+      await tx.query(
+        `UPDATE public.profiles
+            SET two_factor_enabled = false, two_factor_secret = NULL, backup_codes = NULL
+          WHERE user_id = $1`,
+        [id],
+      );
+    });
+  }
+
   // A dedicated first-login account for onboarding.spec.ts, with NO patients.
   const newcomer = await ensurePhysician('e2e.onboarding@example.test', 'Onboarding Clinician');
   await withoutActor(async tx => {
