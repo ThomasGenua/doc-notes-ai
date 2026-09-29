@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { config } from '../config.js';
 import {
   compareMedications, compareProblems, compareResults, compareTasks,
   type ChartChange, type ComparisonWindow, type CoverageNote,
@@ -152,7 +153,7 @@ export async function buildVisitBrief(
     ...compareProblems(p.rows, window),
     ...compareMedications(rx.rows, window),
     ...compareResults(lab.rows, window),
-    ...compareTasks(t.rows, now),
+    ...compareTasks(t.rows, now, config.CLINIC_TIME_ZONE),
   ];
 
   // What was read, with its version, so the brief can later be checked against

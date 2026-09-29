@@ -3,6 +3,7 @@ import { Helmet } from "react-helmet-async";
 import { Link, Navigate } from "react-router-dom";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization, TranscriptTurn, Vitals } from "@/types/medical";
 import { normalizeTurns } from "@/lib/scribe";
+import { fetchPatients as fetchActivePatients, type PatientsClient } from '@/lib/patientRows';
 import { isViewEnabled } from "@/lib/viewReadiness";
 import { hasViewPermission, useRoleAccess } from "@/hooks/useRoleAccess";
 import { ViewNotPermitted } from "@/components/medical/ViewNotPermitted";
@@ -283,36 +284,15 @@ export default function Index() {
 
   const fetchPatients = async () => {
     if (!effectiveUser) return;
-    const { data } = await supabase
-      .from('patients')
-      .select('*')
-      .eq('physician_id', effectiveUser.id)
-      .is('archived_at', null)
-      .order('last_name');
-    
-    if (data) {
-      setPatients(data.map(p => ({
-        id: p.id,
-        firstName: p.first_name,
-        lastName: p.last_name,
-        dateOfBirth: p.date_of_birth ? new Date(p.date_of_birth) : undefined,
-        gender: p.gender || undefined,
-        phone: p.phone || undefined,
-        email: p.email || undefined,
-        address: p.address || undefined,
-        allergies: p.allergies || [],
-        medicalHistory: p.medical_history || [],
-        currentMedications: p.current_medications || [],
-        emergencyContactName: p.emergency_contact_name || undefined,
-        emergencyContactPhone: p.emergency_contact_phone || undefined,
-        createdAt: new Date(p.created_at),
-        updatedAt: new Date(p.updated_at),
-        archivedAt: p.archived_at ? new Date(p.archived_at) : undefined,
-        archiveReason: p.archive_reason || undefined,
-        legalHold: Boolean(p.legal_hold),
-        retentionUntil: p.retention_until ? new Date(p.retention_until) : undefined,
-      })));
+    // All pages (the server caps one read at 1,000 rows), with dates of birth
+    // read as calendar days and the photo carried, so opening a chart from
+    // anywhere gives the form the whole chart.
+    const { data, error } = await fetchActivePatients(supabase as unknown as PatientsClient, effectiveUser.id);
+    if (error || !data) {
+      console.error('Error fetching patients:', error);
+      return;
     }
+    setPatients(data);
   };
 
   const handleNewChat = useCallback(() => {

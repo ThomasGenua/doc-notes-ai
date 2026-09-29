@@ -15,6 +15,8 @@ import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { Patient, Vitals } from "@/types/medical";
 import { toast } from "sonner";
 import { validateVitals, type VitalValues } from "@/lib/vitalsValidation";
+import type { VitalConcern } from "@/lib/vitalThresholds";
+import { format } from "date-fns";
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface VitalsFormViewProps {
@@ -201,6 +203,27 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
 
   const bmi = calculateBMI();
 
+  // Names the value, in the current language: a clinician acknowledging a
+  // critical range should see the number they are acknowledging.
+  const criticalLine = (concern: VitalConcern) => {
+    switch (concern.key) {
+      case 'systolic': return ui('Systolic blood pressure {value} mmHg is in a critical range.', { value: concern.value });
+      case 'diastolic': return ui('Diastolic blood pressure {value} mmHg is in a critical range.', { value: concern.value });
+      case 'heartRate': return ui('Heart rate {value} bpm is in a critical range.', { value: concern.value });
+      case 'temperature': return ui('Temperature {value} °C is in a critical range.', { value: concern.value });
+      case 'oxygenSaturation': return ui('Oxygen saturation {value}% is in a critical range.', { value: concern.value });
+      case 'respiratoryRate': return ui('Respiratory rate {value}/min is in a critical range.', { value: concern.value });
+    }
+  };
+
+  // Two patients can share a name; a date of birth tells them apart.
+  const patientOption = (patient: Patient) => {
+    const name = `${patient.firstName} ${patient.lastName}`;
+    return patient.dateOfBirth
+      ? ui('{name} (DOB {date})', { name, date: format(patient.dateOfBirth, 'MMM d, yyyy') })
+      : ui('{name} (no date of birth)', { name });
+  };
+
   return (
     <div className="flex-1 flex flex-col p-4 md:p-6 overflow-y-auto">
       {/* Header */}
@@ -239,7 +262,7 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
             <AlertTitle>{ui("Critical-range measurement")}</AlertTitle>
             <AlertDescription className="space-y-3">
               <ul className="list-disc pl-5">
-                {validation.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+                {validation.critical.map((concern) => <li key={concern.key}>{criticalLine(concern)}</li>)}
               </ul>
               <div className="flex items-start gap-2">
                 <Checkbox
@@ -270,7 +293,7 @@ export function VitalsFormView({ patients, onBack, correcting = null }: VitalsFo
                 <SelectContent>
                   {patients.map((patient) => (
                     <SelectItem key={patient.id} value={patient.id}>
-                      {patient.firstName} {patient.lastName}
+                      {patientOption(patient)}
                     </SelectItem>
                   ))}
                 </SelectContent>

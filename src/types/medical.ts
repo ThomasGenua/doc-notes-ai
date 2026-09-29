@@ -102,7 +102,10 @@ export interface Patient {
   archivedAt?: Date;
   archiveReason?: string;
   legalHold?: boolean;
+  /** Calendar date (local midnight) the chart must be kept until. */
   retentionUntil?: Date;
+  /** Storage key of the chart photo (patients.photo_url), not a URL. */
+  photoUrl?: string;
 }
 
 export interface Prescription {

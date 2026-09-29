@@ -791,7 +791,7 @@ export function SecuritySettingsView() {
             <div className="p-4 bg-destructive/5 border border-destructive/20 rounded-lg">
               <h4 className="font-medium text-foreground mb-2">{ui("Delete Account")}</h4>
               <p className="text-sm text-muted-foreground mb-4">
-                {ui("Permanently delete your account and all associated data. This action cannot be undone. All patient records, notes, appointments, and other data will be permanently removed.")}
+                {ui("Permanently delete your account, every patient chart in it and the files you uploaded. This action cannot be undone. The confirmation lists what is deleted and what is kept.")}
               </p>
               
               <AlertDialog>
@@ -810,16 +810,19 @@ export function SecuritySettingsView() {
                     <AlertDialogDescription className="space-y-4">
                       <p>
                         <strong>{ui("This action cannot be undone.")}</strong>{" "}
-                      {ui("This will permanently delete your account and remove all of your data from our servers, including:")}
+                        {ui("This permanently deletes your account and the following from our servers:")}
                       </p>
                       <ul className="list-disc list-inside space-y-1 text-sm">
-                        <li>{ui("All patient records and medical history")}</li>
-                        <li>{ui("Clinical notes and documentation")}</li>
-                        <li>{ui("Appointments and scheduling data")}</li>
-                        <li>{ui("Prescriptions and lab orders")}</li>
-                        <li>{ui("Messages and communications")}</li>
-                        <li>{ui("Profile and account settings")}</li>
+                        <li>{ui("Your profile and sign-in")}</li>
+                        <li>{ui("Every patient chart: history, notes (including signed notes), vitals, prescriptions, lab orders and results, immunizations, appointments and documents")}</li>
+                        <li>{ui("Tasks and reminders, messages, scribe workspaces and phrases, templates and favourites")}</li>
+                        <li>{ui("OHIP claims and batches, EMR hand-off records, fax records, lab interface messages, superbills and patient payments")}</li>
+                        <li>{ui("The files you uploaded: documents, photos and recordings")}</li>
                       </ul>
+                      <p className="text-sm">
+                        <strong>{ui("Kept:")}</strong>{" "}
+                        {ui("The audit log (who opened or changed records) is kept, as are sign-in records and consent and merge history. So are some related records that are not removed automatically, such as referrals, care plans, flowsheets, medication reconciliations, other billing claims and remittances, and AI request logs. Contact support to have those removed.")}
+                      </p>
                       <div className="pt-2">
                         <Label htmlFor="delete-confirm" className="text-foreground">
                           {/* The word itself is what the check compares against, so it is
@@ -920,7 +923,15 @@ export function SecuritySettingsView() {
                             throw new Error(response.error.message || 'Failed to delete account');
                           }
 
-                          toast.success(ui("Account deleted successfully"));
+                          // The server says whether the uploaded files could be
+                          // removed too. If not, the account is gone but the
+                          // files are not, and the clinician is told so.
+                          const storageCleared = (response.data as { storageCleared?: boolean | null } | null)?.storageCleared;
+                          if (storageCleared === false) {
+                            toast.warning(ui("Your account was deleted, but some stored files could not be removed. Contact support to have them removed."));
+                          } else {
+                            toast.success(ui("Account deleted successfully"));
+                          }
                           await signOut();
                           navigate('/');
                         } catch (error) {

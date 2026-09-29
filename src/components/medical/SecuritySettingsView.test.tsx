@@ -25,7 +25,7 @@ const h = vi.hoisted(() => ({
     isLoading: false,
     failed: false,
   },
-  toast: { success: vi.fn(), error: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }));
 
 vi.mock('@/hooks/useAuth', () => ({
@@ -165,5 +165,51 @@ describe('sign-in history', () => {
   it('no longer claims the history is the only record of who signed in', () => {
     show();
     expect(document.body.textContent).not.toMatch(/only record of who has signed in/);
+  });
+});
+
+describe('deleting the account', () => {
+  const openDialog = () => fireEvent.click(screen.getByRole('button', { name: 'Delete My Account' }));
+
+  it('says what is deleted and what is kept, matching what the server does', () => {
+    show();
+    openDialog();
+    const dialog = screen.getByRole('alertdialog');
+    for (const line of [
+      'Your profile and sign-in',
+      'Every patient chart: history, notes (including signed notes), vitals, prescriptions, lab orders and results, immunizations, appointments and documents',
+      'Tasks and reminders, messages, scribe workspaces and phrases, templates and favourites',
+      'OHIP claims and batches, EMR hand-off records, fax records, lab interface messages, superbills and patient payments',
+      'The files you uploaded: documents, photos and recordings',
+    ]) {
+      expect(dialog.textContent, line).toContain(line);
+    }
+    expect(dialog.textContent).toContain('The audit log (who opened or changed records) is kept, as are sign-in records');
+    expect(dialog.textContent).toContain('Contact support to have those removed.');
+    // It used to promise "all associated data", which was not true.
+    expect(dialog.textContent).not.toMatch(/all of your data/);
+  });
+
+  async function confirmDeletion(response: { data: unknown; error: unknown }) {
+    const { supabase } = await import('@/integrations/supabase/client');
+    (supabase.auth.getSession as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ data: { session: { access_token: 'tok' } } });
+    (supabase.functions.invoke as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(response);
+    show();
+    openDialog();
+    fireEvent.change(screen.getByLabelText(/Type DELETE to confirm/), { target: { value: 'DELETE' } });
+    fireEvent.change(screen.getByLabelText(/Confirm your password/), { target: { value: 'Pass-word-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Account Permanently' }));
+  }
+
+  it('says so when the account is gone but stored files could not be removed', async () => {
+    await confirmDeletion({ data: { success: true, storageCleared: false }, error: null });
+    await waitFor(() => expect(h.toast.warning).toHaveBeenCalledWith(expect.stringMatching(/some stored files could not be removed/)));
+    expect(h.toast.success).not.toHaveBeenCalled();
+  });
+
+  it('reports plain success when everything, files included, was removed', async () => {
+    await confirmDeletion({ data: { success: true, storageCleared: true }, error: null });
+    await waitFor(() => expect(h.toast.success).toHaveBeenCalledWith('Account deleted successfully'));
+    expect(h.toast.warning).not.toHaveBeenCalled();
   });
 });
