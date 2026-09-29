@@ -62,6 +62,7 @@ export const REFERRAL_LETTER_MESSAGES = {
   'Refer to specialty': ['Spécialité visée', 'Especialidad a la que derivar', 'Especialidade de destino', '转诊专科', '紹介先の診療科', 'Specialità di destinazione'],
   'Specific doctor (optional)': ['Médecin précis (facultatif)', 'Médico concreto (opcional)', 'Médico específico (opcional)', '指定医生（可选）', '担当医の指定（任意）', 'Medico specifico (facoltativo)'],
   'Dr. Smith': ['Dr Tremblay', 'Dr. Gómez', 'Dr. Silva', '王医生', '山田先生', 'Dott. Rossi'],
+  'Choose...': ['Choisir...', 'Elegir...', 'Escolher...', '请选择...', '選択...', 'Scegli...'],
   'Which specialty?': ['Quelle spécialité?', '¿Qué especialidad?', 'Qual especialidade?', '哪个专科？', 'どの診療科ですか？', 'Quale specialità?'],
   'Letter language': ['Langue de la lettre', 'Idioma de la carta', 'Idioma da carta', '信件语言', '紹介状の言語', 'Lingua della lettera'],
   'Describe the primary reason for this referral...': ['Décrivez le motif principal de cette demande...', 'Describa el motivo principal de esta derivación...', 'Descreva o motivo principal deste encaminhamento...', '请描述本次转诊的主要原因...', 'この紹介の主な理由を記入してください...', 'Descriva il motivo principale di questa richiesta...'],

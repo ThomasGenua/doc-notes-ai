@@ -276,7 +276,7 @@ export function WorkNoteView() {
 
               {form.excuse && (
                 <>
-                  <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="grid items-end gap-4 sm:grid-cols-3">
                     <div className="space-y-2">
                       <Label htmlFor="worknote-from">{ui("First day of absence")}</Label>
                       <Input id="worknote-from" type="date" value={form.excusedFrom} onChange={(e) => update("excusedFrom", e.target.value)} />
@@ -351,6 +351,7 @@ export function WorkNoteView() {
           faxSubject={note ? `Medical note: ${note.patientName}` : ""}
           faxRecipient={note?.addressee ?? ""}
           faxKind="letter"
+          writtenKey={note?.writtenAt.getTime()}
           emptyTitle={ui("No note written yet")}
           emptyHint={ui("Choose a patient, fill in the details and select Write the note.")}
         />

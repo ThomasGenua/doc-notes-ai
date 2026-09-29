@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Copy, Download, FileSignature, Loader2, Printer, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,6 +8,7 @@ import { useAuditLog } from "@/hooks/useAuditLog";
 import { useToast } from "@/hooks/use-toast";
 import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { escapeHtml } from "@/lib/htmlEscape";
+import { fitRows } from "@/lib/letterRows";
 import type { FaxJob } from "@/lib/fax";
 import { FaxSendDialog } from "./FaxSendDialog";
 
@@ -36,6 +37,13 @@ interface LetterReleaseCardProps {
   faxKind: FaxJob["document_kind"];
   emptyTitle: string;
   emptyHint: string;
+  /**
+   * Changes each time a document is written (its timestamp will do). When it
+   * does, the letter is brought into view and focused: on a phone the form is
+   * a screen and a half tall and the letter starts below it, so writing it
+   * otherwise looked like nothing had happened.
+   */
+  writtenKey?: number | string;
 }
 
 /**
@@ -62,12 +70,41 @@ export function LetterReleaseCard({
   faxKind,
   emptyTitle,
   emptyHint,
+  writtenKey,
 }: LetterReleaseCardProps) {
   const ui = useUiTranslation();
   const { toast } = useToast();
   const { logAction } = useAuditLog();
   const [faxOpen, setFaxOpen] = useState(false);
   const [working, setWorking] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const firstKey = useRef(writtenKey);
+
+  // The box is as tall as its text, whatever the width: on a phone the same
+  // letter wraps to half as many characters a line again, which no count of
+  // rows can know. `rows` below is the starting size; this is the fit.
+  const text = written?.text;
+  useLayoutEffect(() => {
+    const box = textRef.current;
+    if (!box) return;
+    const fit = () => {
+      box.style.height = "auto";
+      if (box.scrollHeight > 0) box.style.height = `${box.scrollHeight}px`;
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [text]);
+
+  useEffect(() => {
+    // Not on the first render, and not until there is something to show.
+    if (writtenKey === undefined || writtenKey === firstKey.current || !written) return;
+    cardRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    textRef.current?.focus({ preventScroll: true });
+    // Only when a new document is written, never as it is edited.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [writtenKey]);
 
   const recordDisclosure = async (method: "copy" | "download" | "print"): Promise<boolean> => {
     if (!written) return false;
@@ -148,7 +185,7 @@ export function LetterReleaseCard({
 
   return (
     <>
-      <Card className="flex flex-col">
+      <Card className="flex flex-col" ref={cardRef}>
         <CardHeader className="pb-3">
           <CardTitle className="text-lg flex items-center gap-2">
             <FileSignature className="w-5 h-5 text-primary" />
@@ -166,7 +203,10 @@ export function LetterReleaseCard({
               <Label htmlFor="referral-letter-text" className="sr-only">{ui("Letter text")}</Label>
               <Textarea
                 id="referral-letter-text"
-                className="min-h-[24rem] font-sans text-sm"
+                ref={textRef}
+                className="font-sans text-sm"
+                // Tall enough to read the whole letter without scrolling inside the box.
+                rows={fitRows(written.text)}
                 value={written.text}
                 onChange={(e) => onTextChange(e.target.value)}
               />
