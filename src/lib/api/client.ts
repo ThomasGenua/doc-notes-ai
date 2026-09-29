@@ -438,6 +438,8 @@ export type AiBoundary = {
   consentKind: 'in-canada' | 'cross-border';
   consentNotice: string;
   consentNoticeVersion: string;
+  /** False in the pilot: the server refuses the clinical-decision AI functions. */
+  clinicalFunctionsEnabled: boolean;
 };
 
 /** Where inference actually goes — the scribe uses this to name the transfer. */

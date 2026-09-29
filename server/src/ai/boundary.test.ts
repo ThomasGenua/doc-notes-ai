@@ -69,3 +69,19 @@ describe('encounter-consent request flag', () => {
     assert.equal(requestConsentRefusal({}, false), null);
   });
 });
+
+describe('clinical functions flag in the public boundary state', () => {
+  it('reports whether the clinical-decision functions can run, so the client can hide what would only 403', async () => {
+    const { config } = await import('../config.js');
+    const { boundaryPublicState } = await import('./boundary.js');
+    const prior = config.AI_CLINICAL_FUNCTIONS_ENABLED;
+    try {
+      config.AI_CLINICAL_FUNCTIONS_ENABLED = false;
+      assert.equal(boundaryPublicState().clinicalFunctionsEnabled, false);
+      config.AI_CLINICAL_FUNCTIONS_ENABLED = true;
+      assert.equal(boundaryPublicState().clinicalFunctionsEnabled, true);
+    } finally {
+      config.AI_CLINICAL_FUNCTIONS_ENABLED = prior;
+    }
+  });
+});

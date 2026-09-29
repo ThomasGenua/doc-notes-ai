@@ -200,6 +200,7 @@ vi.mock('@/lib/api/client', () => ({
       consentNotice:
         "I have obtained the patient's consent to record this encounter and send the recording — the patient's voice and what was said — to an AI service that processes data outside Canada, for transcription and note drafting.",
       consentNoticeVersion: '2026-08-24',
+      clinicalFunctionsEnabled: false,
     },
     error: null,
   }),
