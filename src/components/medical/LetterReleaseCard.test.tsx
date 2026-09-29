@@ -14,7 +14,8 @@ vi.mock('@/hooks/useAuditLog', () => ({ useAuditLog: () => ({ logAction: async (
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('./FaxSendDialog', () => ({ FaxSendDialog: () => null }));
 
-const { LetterReleaseCard, fitRows } = await import('./LetterReleaseCard');
+const { LetterReleaseCard } = await import('./LetterReleaseCard');
+const { fitRows } = await import('@/lib/letterRows');
 
 const scrollIntoView = vi.fn();
 beforeEach(() => {

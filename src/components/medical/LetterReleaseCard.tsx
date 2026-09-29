@@ -8,6 +8,7 @@ import { useAuditLog } from "@/hooks/useAuditLog";
 import { useToast } from "@/hooks/use-toast";
 import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { escapeHtml } from "@/lib/htmlEscape";
+import { fitRows } from "@/lib/letterRows";
 import type { FaxJob } from "@/lib/fax";
 import { FaxSendDialog } from "./FaxSendDialog";
 
@@ -249,10 +250,4 @@ export function LetterReleaseCard({
       )}
     </>
   );
-}
-
-/** Rows for a letter's text: its lines, wrapped at about 62 characters, within reason. */
-export function fitRows(text: string): number {
-  const lines = text.split("\n").reduce((total, line) => total + Math.max(1, Math.ceil(line.length / 62)), 0);
-  return Math.min(70, Math.max(14, lines + 1));
 }
