@@ -5,6 +5,7 @@ import {
   type LabRow, type PrescriptionRow, type ProblemRow, type TaskRow,
 } from './chart-changes.js';
 import type { SourceFingerprintEntry } from './brief-freshness.js';
+import { reviewedAssessmentAndPlan } from './note-body.js';
 
 type Executor = Pick<pg.PoolClient, 'query'>;
 
@@ -73,10 +74,13 @@ export async function findPriorEncounter(
   const appt = rows[0];
   if (!appt) return null;
 
+  // The note BODY, not the diagnosis / treatment_plan columns: those are the AI
+  // draft as it was attached and never follow the clinician's edits, so a plan
+  // the clinician changed would reach the brief (and the model) as the old one.
   const { rows: noteRows } = await tx.query<{
-    id: string; diagnosis: string | null; treatment_plan: string | null; version: number | null;
+    id: string; notes: string | null; sections: unknown; version: number | null;
   }>(
-    `SELECT id, diagnosis, treatment_plan, version FROM public.patient_notes
+    `SELECT id, notes, sections, version FROM public.patient_notes
       WHERE appointment_id = $1 ORDER BY created_at DESC, id LIMIT 1`,
     [appt.id],
   );
@@ -86,7 +90,7 @@ export async function findPriorEncounter(
     id: appt.id,
     scheduledAt: appt.scheduled_at.toISOString(),
     note: note
-      ? { id: note.id, assessment: note.diagnosis, plan: note.treatment_plan, version: note.version }
+      ? { id: note.id, ...reviewedAssessmentAndPlan(note.notes, note.sections), version: note.version }
       : null,
   };
 }

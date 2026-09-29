@@ -9,6 +9,9 @@
  * handoff itself stays on the emr_handoffs ledger: attempt, then confirm.
  */
 
+import type { NoteAddendum } from '@/lib/addenda';
+import { addendaPlainText } from '@/lib/noteAddendaText';
+
 export interface EmrExportNote {
   patientName: string;
   chiefComplaint: string;
@@ -16,6 +19,12 @@ export interface EmrExportNote {
   /** ISO date of the encounter. */
   encounterDate: string;
   physicianName?: string;
+  /**
+   * Corrections written after signing. They go after the signed text, dated and
+   * with their reasons: a copy filed without them is a copy of a note that was
+   * later corrected, and nothing in it says so.
+   */
+  addenda?: readonly NoteAddendum[];
 }
 
 export interface EmrExportProfile {
@@ -34,10 +43,12 @@ function safeName(name: string): string {
 }
 
 function header(note: EmrExportNote, lines: string[]): string {
+  const addenda = addendaPlainText(note.addenda);
   return [
     ...lines,
     '',
     note.noteText.trim(),
+    ...(addenda ? ['', addenda] : []),
     '',
     '--',
     'Documented with ambient scribing; reviewed and approved by the clinician.',

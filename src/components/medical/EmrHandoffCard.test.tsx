@@ -164,4 +164,129 @@ describe('EmrHandoffCard', () => {
 
     await waitFor(() => expect(screen.getByText(/predates 2 addenda/i)).toBeTruthy());
   });
+
+  // ---- a correction written after the last export attempt -----------------
+
+  const attempted = {
+    ...approved,
+    status: 'export_attempted' as const,
+    method: 'clipboard' as const,
+    attempted_at: '2026-08-26T10:00:00Z',
+  };
+  const exportNote = {
+    patientName: 'Jane Doe',
+    chiefComplaint: 'Cough',
+    noteText: 'Plan:\nFluids.',
+    encounterDate: '2026-08-25',
+  };
+
+  it('will not confirm while a correction postdates the last export attempt, and says why', async () => {
+    // The defect: an addendum written after the copy was exported, then Confirm
+    // clicked — the ledger said Filed and the EMR held the uncorrected note.
+    fetchEmrHandoff.mockResolvedValue({ data: attempted, error: null });
+    render(
+      <EmrHandoffCard
+        noteId="note-1"
+        documentHash="abc123"
+        addenda={[correction({ id: 'late', createdAt: new Date('2026-08-26T10:30:00Z') })]}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByText('Export attempted')).toBeTruthy());
+    const confirm = screen.getByRole('button', { name: 'Confirm received in EMR' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    expect(screen.getByText(/written after your last export attempt/i)).toBeTruthy();
+    expect(screen.getByText(/Transcription error/)).toBeTruthy();
+    fireEvent.click(confirm);
+    expect(confirmEmrExport).not.toHaveBeenCalled();
+  });
+
+  it('treats a correction written at the very instant of the attempt as not yet exported', async () => {
+    fetchEmrHandoff.mockResolvedValue({ data: attempted, error: null });
+    render(
+      <EmrHandoffCard noteId="note-1" documentHash="abc123" addenda={[correction({ id: 'tie', createdAt: new Date(attempted.attempted_at) })]} />,
+    );
+    await waitFor(() => expect(screen.getByText('Export attempted')).toBeTruthy());
+    expect((screen.getByRole('button', { name: 'Confirm received in EMR' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('confirms normally when every correction was written before the last attempt', async () => {
+    fetchEmrHandoff.mockResolvedValue({ data: attempted, error: null });
+    render(
+      <EmrHandoffCard
+        noteId="note-1"
+        documentHash="abc123"
+        addenda={[correction({ id: 'early', createdAt: new Date('2026-08-26T09:00:00Z') })]}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText('Export attempted')).toBeTruthy());
+    expect((screen.getByRole('button', { name: 'Confirm received in EMR' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByText(/written after your last export attempt/i)).toBeNull();
+  });
+
+  it('is unblocked by exporting again, which records a later attempt', async () => {
+    fetchEmrHandoff.mockResolvedValue({ data: attempted, error: null });
+    recordEmrExportAttempt.mockResolvedValue({
+      data: { ...attempted, attempted_at: '2026-08-26T11:00:00Z', retry_count: 1 },
+      error: null,
+    });
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    render(
+      <EmrHandoffCard
+        noteId="note-1"
+        documentHash="abc123"
+        exportNote={exportNote}
+        addenda={[correction({ id: 'late', createdAt: new Date('2026-08-26T10:30:00Z') })]}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText(/written after your last export attempt/i)).toBeTruthy());
+
+    fireEvent.click(screen.getByRole('button', { name: /Copy for/ }));
+    await waitFor(() => expect(recordEmrExportAttempt).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByText(/written after your last export attempt/i)).toBeNull());
+    expect((screen.getByRole('button', { name: 'Confirm received in EMR' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  // ---- the copy carries the corrections -----------------------------------
+
+  it('copies the note with its corrections after the signed text, even when the caller passed only the note', async () => {
+    fetchEmrHandoff.mockResolvedValue({ data: approved, error: null });
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    render(
+      <EmrHandoffCard noteId="note-1" documentHash="abc123" exportNote={exportNote} addenda={[correction({ id: 'a1' })]} />,
+    );
+    await waitFor(() => expect(screen.getByText('Awaiting EMR handoff')).toBeTruthy());
+
+    fireEvent.click(screen.getByRole('button', { name: /Copy for/ }));
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+    const copied = String((writeText.mock.calls[0] as unknown[])[0]);
+    expect(copied).toContain('Fluids.');
+    expect(copied).toContain('Dose corrected to 2.5 mg.');
+    expect(copied).toContain('Reason for correction: Transcription error');
+    expect(copied.indexOf('Fluids.')).toBeLessThan(copied.indexOf('Dose corrected'));
+  });
+
+  it('downloads the note with its corrections', async () => {
+    fetchEmrHandoff.mockResolvedValue({ data: approved, error: null });
+    const blobs: Blob[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    Object.defineProperty(URL, 'createObjectURL', { value: (b: Blob) => { blobs.push(b); return 'blob:x'; }, configurable: true });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: () => undefined, configurable: true });
+    render(
+      <EmrHandoffCard noteId="note-1" documentHash="abc123" exportNote={exportNote} addenda={[correction({ id: 'a1' })]} />,
+    );
+    await waitFor(() => expect(screen.getByText('Awaiting EMR handoff')).toBeTruthy());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Download .txt' }));
+    await waitFor(() => expect(blobs).toHaveLength(1));
+    const text = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(blobs[0]!);
+    });
+    expect(text).toContain('Dose corrected to 2.5 mg.');
+    expect(text).toContain('Reason for correction: Transcription error');
+  });
 });

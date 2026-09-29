@@ -84,13 +84,18 @@ export async function closeStaleReviewSessions(): Promise<void> {
  * caller's own rows) and merges them into one deduplicated total, for
  * `note_approved`'s `duration_ms` and the "reviewed for Xm across N visits"
  * summary shown before signing.
+ *
+ * NULL means the read failed, not that no time was spent. It used to return a
+ * total of 0 for a failed read, which the sign dialog showed as a real minute
+ * of review and approval recorded as 0 ms. Callers say "not available" and
+ * fall back to this visit's own clock.
  */
-export async function fetchAndMergeReviewSessions(noteId: string): Promise<{ totalActiveMs: number; sessionCount: number }> {
+export async function fetchAndMergeReviewSessions(noteId: string): Promise<{ totalActiveMs: number; sessionCount: number } | null> {
   const { data, error } = await supabase
     .from('note_review_sessions')
     .select('id, opened_at, last_heartbeat_at, closed_at, active_ms, device_id')
     .eq('note_id', noteId);
-  if (error || !data) return { totalActiveMs: 0, sessionCount: 0 };
+  if (error || !data) return null;
 
   const spans: ReviewSessionSpan[] = (data as unknown as ReviewSessionRow[]).map((row) => ({
     deviceId: row.device_id,

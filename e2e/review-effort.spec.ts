@@ -46,7 +46,9 @@ test.describe('review-effort summary before signing', () => {
     await page.getByRole('button', { name: 'Sign and lock' }).first().click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByTestId('review-effort-summary')).toBeVisible({ timeout: 15_000 });
-    await expect(dialog.getByTestId('review-effort-summary')).toContainText(/Reviewed for \d+ min across \d+ visit\(s\) before signing/);
+    // A few seconds of typing is "under a minute", which is what the dialog now
+    // says rather than rounding up to one.
+    await expect(dialog.getByTestId('review-effort-summary')).toContainText(/Reviewed for (\d+ min|under a minute) across \d+ visit\(s\) before signing/);
 
     // Completing the sign is the rest of the same journey, and is the
     // clearest proof the dialog's own data did not block the real action.

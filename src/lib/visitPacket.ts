@@ -11,9 +11,11 @@
  */
 
 export interface PacketSources {
-  note: { id: string; patientId: string | null; patientName: string; signed: boolean; signedAt: string | null; updatedAt: string };
+  /** `visitDate` is when the visit happened (the note's created_at), not when the note was last touched. */
+  note: { id: string; patientId: string | null; patientName: string; signed: boolean; signedAt: string | null; visitDate: string };
   addenda: Array<{ id: string; reason: string; createdAt: string; preview: string }>;
-  instructions: Array<{ id: string; title: string; reviewed: boolean }>;
+  /** This note's own instructions. Every one is titled the same, so the date and language tell them apart. */
+  instructions: Array<{ id: string; title: string; reviewed: boolean; language: string; createdAt: string }>;
   attachments: Array<{ id: string; fileName: string; fileType: string; fileSize: number; category: string | null }>;
 }
 
@@ -63,6 +65,17 @@ export interface VisitPacket {
 /** An empty selection with nothing chosen yet, for the dialog's initial state. */
 export function emptySelection(): PacketSelection {
   return { includeNote: false, addendumIds: [], instructionIds: [], attachmentIds: [] };
+}
+
+/**
+ * What the dialog starts from: the note and every correction written after it.
+ *
+ * Corrections start ticked. A corrected note that ships without its correction
+ * reads as the final word, and unticking one is a deliberate act the manifest
+ * then names (see buildPacket in server/src/clinical/visit-packet.ts).
+ */
+export function defaultSelection(sources: Pick<PacketSources, 'addenda'>): PacketSelection {
+  return { includeNote: true, addendumIds: sources.addenda.map((a) => a.id), instructionIds: [], attachmentIds: [] };
 }
 
 export function selectionCount(selection: PacketSelection): number {
