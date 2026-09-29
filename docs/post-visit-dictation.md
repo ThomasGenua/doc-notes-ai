@@ -95,6 +95,15 @@ it thinks belongs there.
 The prompt also requires that every section other than the target come back
 character for character.
 
+That requirement is checked, not assumed. The review step compares the note
+section by section (`changedSections` in `src/lib/noteRefineScope.ts`, on
+whitespace-normalised text so a re-wrapped paragraph does not count) and names
+what moved above the diff. Aimed at one section, any other section that changed
+is a warning: "Requested section: Objective. Other changed sections: Plan." Aimed
+at nowhere in particular, the sections it touched are listed. Neither blocks
+Apply; the diff is still the clinician's to approve, and the names say where to
+read it.
+
 ## Grounding
 
 Accepted findings are composed into the sources the grounding check reads, each
@@ -131,16 +140,16 @@ losing a pertinent negative from another section, and resolving a contradiction
 silently. It needs `AI_GATEWAY_API_KEY` and exits 2 saying so rather than
 scoring against a fake gateway.
 
+## End-to-end coverage
+
+`e2e/post-visit-dictation.spec.ts` drafts a note in the scribe, attaches it,
+and dictates two additions from the note screen against the stub gateway
+(`supplementedNote` in `e2e/stub-gateway.mjs`, which puts the dictated words
+verbatim into the named section). One also changes Plan and must be named
+above the diff, then discarded without touching the note; the other is
+applied, saved, and read back after a reload.
+
 ## Known limitations
 
-- **Stray sections are not named.** The prompt requires every other section to
-  come back unchanged, and the diff shows any change — but the changed sections
-  are not listed above it. `src/lib/noteRefineScope.ts` on the note-style branch
-  (#82) does exactly this for scoped refinement; layering it here is the natural
-  follow-up once that merges, and duplicating it into this branch would leave two
-  copies to drift. The eval measures the property in the meantime.
-- **No end-to-end walkthrough yet.** The dialog is covered by component tests
-  against a mocked route; the stub gateway does not yet answer the
-  `apply-supplement` prompt.
 - **`src/lib/dictationFixture.ts` is a fixture, not a screen.** The synthetic
   encounter it holds is used by the docs and by hand; nothing renders it.

@@ -4500,6 +4500,8 @@ export type Database = {
           length_change: string | null
           note_id: string | null
           physician_id: string
+          problem_kind: string | null
+          problem_screen: string | null
           retained_ratio: number | null
           session_id: string | null
         }
@@ -4516,6 +4518,8 @@ export type Database = {
           length_change?: string | null
           note_id?: string | null
           physician_id: string
+          problem_kind?: string | null
+          problem_screen?: string | null
           retained_ratio?: number | null
           session_id?: string | null
         }
@@ -4532,6 +4536,8 @@ export type Database = {
           length_change?: string | null
           note_id?: string | null
           physician_id?: string
+          problem_kind?: string | null
+          problem_screen?: string | null
           retained_ratio?: number | null
           session_id?: string | null
         }

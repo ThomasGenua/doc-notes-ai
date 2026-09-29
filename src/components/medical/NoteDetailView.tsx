@@ -5,6 +5,7 @@ import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, P
 import { SoapDiffDialog } from "./SoapDiffDialog";
 import { NoteRefineDialog } from "./NoteRefineDialog";
 import { DictationSupplementDialog } from "./DictationSupplementDialog";
+import { ReportProblemButton } from "./ReportProblemButton";
 import { type NoteSupplement } from "@/lib/noteSupplement";
 import type { NoteAddendum } from "@/lib/addenda";
 import { TranscriptTurns } from "./TranscriptTurns";
@@ -1475,6 +1476,7 @@ export function NoteDetailView({
               {note?.id && !isNew && (
                 <NotePresenceIndicator noteId={note.id} isEditing={!isLocked} />
               )}
+              {note?.id && !isNew && <ReportProblemButton screen="note" noteId={note.id} />}
             </div>
           </div>
         </div>

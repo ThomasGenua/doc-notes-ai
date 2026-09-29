@@ -72,6 +72,7 @@ import {
 import { languageLabel } from "@/lib/languages";
 import { cn } from "@/lib/utils";
 import { toDbStatus } from "@/lib/noteStatus";
+import { ReportProblemButton } from "./ReportProblemButton";
 import type { NoteTemplate, Patient, TemplateSection, TranscriptTurn } from "@/types/medical";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
@@ -1326,6 +1327,9 @@ export function VoiceNoteGenerator({
 
   return (
     <div className="space-y-4">
+      <div className="flex justify-end">
+        <ReportProblemButton screen="scribe" sessionId={metricSessionRef.current} noteId={workspace.row?.note_id ?? null} />
+      </div>
       {encounterPatientId && <div className="space-y-2 rounded border p-3 text-sm">
         <p role="status">{ui('Visit workspace')}: {({ idle: ui('Ready to autosave'), loading: ui('Loading saved visit…'), resume: ui('An unfinished visit is available'), unsaved: ui('Unsaved changes'), saving: ui('Saving…'), saved: ui('Visit saved on server'), failed: ui('Visit save not confirmed'), conflict: ui('Another device changed this visit'), closed: ui('Visit workspace closed'), unavailable: ui('Saved visits unavailable') })[workspace.status]}</p>
         {workspace.localOnly ? (
