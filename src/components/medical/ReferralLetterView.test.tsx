@@ -1,0 +1,374 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+
+/**
+ * The referral letter screen.
+ *
+ * The properties under test are the ones the old screen got wrong:
+ *
+ *   a letter belongs to the patient it was written for — choosing another
+ *   patient clears it, and Fax sends the letter's patient and text, never the
+ *   form's (it used to send patient A's letter under patient B's chart);
+ *   nothing leaves the screen until the disclosure is recorded;
+ *   only active charts are offered;
+ *   a letter with no signer, patient, specialty or reason is not written;
+ *   allergies and medications come from the chart and reach the letter;
+ *   a failed load says so and can be retried.
+ */
+
+const disclosures: Array<Record<string, unknown>> = [];
+let auditResult = true;
+const toast = vi.fn();
+const faxProps: Array<Record<string, unknown>> = [];
+
+let patientRows: Array<Record<string, unknown>> = [];
+let patientsError: { message: string } | null = null;
+let profileRow: Record<string, unknown> | null = null;
+let profileError: { message: string } | null = null;
+let noteRows: Array<Record<string, unknown>> = [];
+const patientFilters: string[] = [];
+
+vi.mock('@/integrations/supabase/client', () => ({
+  supabase: {
+    from: (table: string) => {
+      const chain: Record<string, unknown> = {};
+      for (const method of ['select', 'eq', 'order', 'limit', 'range']) chain[method] = () => chain;
+      chain.is = (column: string, value: unknown) => {
+        if (table === 'patients') patientFilters.push(`${column} is ${String(value)}`);
+        return chain;
+      };
+      chain.not = () => chain;
+      chain.maybeSingle = async () => ({ data: profileRow, error: profileError });
+      chain.then = (resolve: (v: unknown) => void) => {
+        if (table === 'patients') resolve({ data: patientsError ? null : patientRows, error: patientsError });
+        else if (table === 'patient_notes') resolve({ data: noteRows, error: null });
+        else resolve({ data: [], error: null });
+      };
+      return chain;
+    },
+  },
+}));
+// One object, as the real provider hands out: a fresh one per render would look like a new sign-in.
+const USER = { id: 'phys-1' };
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: USER }) }));
+vi.mock('@/hooks/useAuditLog', () => ({
+  useAuditLog: () => ({
+    logAction: async (entry: Record<string, unknown>) => {
+      disclosures.push(entry);
+      return auditResult;
+    },
+  }),
+}));
+vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
+// The dialog has its own tests; here it is a probe for what the screen hands it.
+vi.mock('./FaxSendDialog', () => ({
+  FaxSendDialog: (props: Record<string, unknown>) => {
+    faxProps.push(props);
+    return props.open ? <div role="dialog">fax dialog</div> : null;
+  },
+}));
+
+const { ReferralLetterView } = await import('./ReferralLetterView');
+
+const MARGARET = {
+  id: 'p-1', first_name: 'Margaret', last_name: 'Adeyemi', date_of_birth: '1962-04-11', gender: null, phone: null, email: null,
+  address: null, allergies: ['Penicillin'], medical_history: ['Hypertension'], current_medications: ['Ramipril 5 mg daily'],
+  emergency_contact_name: null, emergency_contact_phone: null, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
+  archived_at: null, archive_reason: null, legal_hold: false, retention_until: null, photo_url: null,
+};
+const DESMOND = { ...MARGARET, id: 'p-2', first_name: 'Desmond', last_name: 'Fairweather', date_of_birth: '1978-09-02', allergies: [], medical_history: [], current_medications: [] };
+
+const SIGNED_NOTE = {
+  id: 'n-1', patient_id: 'p-1', appointment_id: null, patient_name: 'Margaret Adeyemi', chief_complaint: 'Chest tightness on exertion',
+  notes: 'Subjective:\nThree weeks of exertional tightness.\n\nAssessment:\nProbable stable angina.\n\nPlan:\nRefer to cardiology.',
+  diagnosis: null, treatment_plan: null, follow_up_date: null, created_at: '2026-09-20T15:00:00Z', updated_at: '2026-09-20T15:00:00Z',
+  status: 'approved', transcript: null, transcript_turns: null, audio_path: null, audio_duration_seconds: null, rejection_reason: null,
+  regenerated_at: null, ai_draft: null, sections: null, template_name: null, encounter_language: null, note_language: null,
+  signed_at: '2026-09-20T15:30:00Z', signed_by: 'phys-1', content_hash: 'abc', version: 1,
+};
+
+beforeEach(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+  Element.prototype.hasPointerCapture = vi.fn(() => false);
+  Element.prototype.releasePointerCapture = vi.fn();
+  disclosures.length = 0;
+  faxProps.length = 0;
+  patientFilters.length = 0;
+  toast.mockReset();
+  auditResult = true;
+  patientRows = [MARGARET, DESMOND];
+  patientsError = null;
+  profileRow = { full_name: 'Alice Okonkwo', specialty: 'Family Medicine', license_number: '12345' };
+  profileError = null;
+  noteRows = [SIGNED_NOTE];
+  vi.stubGlobal('confirm', vi.fn(() => true));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+async function choose(label: string, option: string) {
+  fireEvent.click(screen.getByLabelText(label));
+  fireEvent.click(await screen.findByRole('option', { name: option }));
+}
+
+async function ready() {
+  render(<ReferralLetterView />);
+  await waitFor(() => expect((screen.getByLabelText('Select Patient') as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect((screen.getByRole('button', { name: 'Write the letter' }) as HTMLButtonElement).disabled).toBe(false));
+}
+
+/** Patient chosen, specialty chosen, reason typed: ready to write. */
+async function fillFor(patient: string, specialty = 'Cardiology') {
+  await choose('Select Patient', patient);
+  await choose('Refer to specialty *', specialty);
+  fireEvent.change(screen.getByLabelText('Reason for referral *'), { target: { value: 'Exertional chest tightness.' } });
+}
+
+const letterBox = () => screen.getByLabelText('Letter text') as HTMLTextAreaElement;
+const write = () => fireEvent.click(screen.getByRole('button', { name: /Write the letter/ }));
+
+describe('ReferralLetterView — what it offers and requires', () => {
+  it('offers only active charts, read through the shared paged fetch', async () => {
+    await ready();
+    expect(patientFilters).toContain('archived_at is null');
+    fireEvent.click(screen.getByLabelText('Select Patient'));
+    expect(await screen.findByRole('option', { name: 'Adeyemi, Margaret' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Fairweather, Desmond' })).toBeTruthy();
+  });
+
+  it('will not write a letter with nothing filled in, and says what is missing', async () => {
+    await ready();
+    write();
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Choose the patient.');
+    expect(alert.textContent).toContain('Choose the specialty to refer to.');
+    expect(alert.textContent).toContain('Say why the patient is being referred.');
+    expect(screen.queryByLabelText('Letter text')).toBeNull();
+  });
+
+  it('will not sign a letter "Physician": with no name on the profile there is no letter', async () => {
+    profileRow = { full_name: '', specialty: null, license_number: null };
+    await ready();
+    await fillFor('Adeyemi, Margaret');
+    write();
+    expect((await screen.findByRole('alert')).textContent).toContain('Add your name in Settings first');
+    expect(screen.queryByLabelText('Letter text')).toBeNull();
+  });
+
+  it('says when patients could not be loaded, and loads them again on Retry', async () => {
+    patientsError = { message: 'network down' };
+    render(<ReferralLetterView />);
+    expect((await screen.findByRole('alert')).textContent).toContain('Patients could not be loaded: network down');
+    patientsError = null;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect((screen.getByLabelText('Select Patient') as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByText(/could not be loaded/)).toBeNull();
+  });
+
+  it('says when the profile could not be loaded rather than writing an unsigned letter', async () => {
+    profileError = { message: 'permission denied' };
+    render(<ReferralLetterView />);
+    expect((await screen.findByText(/cannot be signed: permission denied/)).textContent).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Write the letter' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('ReferralLetterView — the letter', () => {
+  it('brings allergies, medications and history from the chart into the form and the letter', async () => {
+    await ready();
+    await choose('Select Patient', 'Adeyemi, Margaret');
+    expect((screen.getByLabelText('Allergies') as HTMLTextAreaElement).value).toBe('Penicillin');
+    expect((screen.getByLabelText('Current medications') as HTMLTextAreaElement).value).toBe('Ramipril 5 mg daily');
+    expect((screen.getByLabelText('Relevant history') as HTMLTextAreaElement).value).toBe('Hypertension');
+
+    await choose('Refer to specialty *', 'Cardiology');
+    fireEvent.change(screen.getByLabelText('Reason for referral *'), { target: { value: 'Exertional chest tightness.' } });
+    write();
+
+    const text = letterBox().value;
+    expect(text).toContain('Re: Margaret Adeyemi');
+    expect(text).toContain('Date of birth: 1962-04-11');
+    expect(text).toContain('Allergies\nPenicillin');
+    expect(text).toContain('Current medications\nRamipril 5 mg daily');
+    expect(text).toContain('From:\nDr. Alice Okonkwo\nFamily Medicine\nLicence no. 12345');
+    expect(text).not.toMatch(/attach/i);
+  });
+
+  it('starts the reason and history from a signed note, and offers only signed notes', async () => {
+    await ready();
+    await choose('Select Patient', 'Adeyemi, Margaret');
+    await waitFor(() => expect((screen.getByLabelText(/Fill the reason and history/) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByLabelText(/Fill the reason and history/));
+    fireEvent.click(await screen.findByRole('option', { name: /Chest tightness on exertion/ }));
+    expect((screen.getByLabelText('Reason for referral *') as HTMLTextAreaElement).value).toBe('Chest tightness on exertion');
+    const history = (screen.getByLabelText('Relevant history') as HTMLTextAreaElement).value;
+    expect(history).toContain('Probable stable angina.');
+    expect(history).toContain('Hypertension');
+    // The plan is the clinician's, not the referral's history.
+    expect(history).not.toContain('Refer to cardiology');
+  });
+
+  it('is editable, and the edited text is what is copied', async () => {
+    const clipboard = vi.fn(async () => undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: clipboard } });
+    await ready();
+    await fillFor('Adeyemi, Margaret');
+    write();
+    fireEvent.change(letterBox(), { target: { value: 'My own wording.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    await waitFor(() => expect(clipboard).toHaveBeenCalledWith('My own wording.'));
+  });
+
+  it('asks before writing the letter again over the clinician\'s edits', async () => {
+    await ready();
+    await fillFor('Adeyemi, Margaret');
+    write();
+    fireEvent.change(letterBox(), { target: { value: 'Edited.' } });
+    (window.confirm as ReturnType<typeof vi.fn>).mockReturnValueOnce(false);
+    write();
+    expect(letterBox().value).toBe('Edited.');
+    write();
+    expect(letterBox().value).toContain('REFERRAL LETTER');
+  });
+});
+
+describe('ReferralLetterView — a letter belongs to its patient', () => {
+  it('clears the letter and the patient\'s fields when another patient is chosen', async () => {
+    await ready();
+    await fillFor('Adeyemi, Margaret');
+    write();
+    expect(letterBox().value).toContain('Margaret Adeyemi');
+
+    await choose('Select Patient', 'Fairweather, Desmond');
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Margaret Adeyemi'));
+    expect(screen.queryByLabelText('Letter text')).toBeNull();
+    // Margaret's reason, allergies and medications do not follow Desmond.
+    expect((screen.getByLabelText('Reason for referral *') as HTMLTextAreaElement).value).toBe('');
+    expect((screen.getByLabelText('Allergies') as HTMLTextAreaElement).value).toBe('');
+    expect((screen.getByLabelText('Current medications') as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('keeps the letter when the clinician declines to switch patient', async () => {
+    await ready();
+    await fillFor('Adeyemi, Margaret');
+    write();
+    (window.confirm as ReturnType<typeof vi.fn>).mockReturnValueOnce(false);
+    await choose('Select Patient', 'Fairweather, Desmond');
+    expect(letterBox().value).toContain('Margaret Adeyemi');
+    expect(screen.getByTestId('letter-subject').textContent).toContain('Margaret Adeyemi');
+  });
+
+  it('faxes the letter\'s patient and the letter\'s text, and suggests its recipient', async () => {
+    await ready();
+    await choose('Select Patient', 'Adeyemi, Margaret');
+    await choose('Refer to specialty *', 'Cardiology');
+    fireEvent.change(screen.getByLabelText('Specific doctor (optional)'), { target: { value: 'Dr. Smith' } });
+    fireEvent.change(screen.getByLabelText('Reason for referral *'), { target: { value: 'Exertional chest tightness.' } });
+    write();
+    fireEvent.change(letterBox(), { target: { value: 'Edited letter for Margaret.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Fax' }));
+
+    const props = faxProps.at(-1)!;
+    expect(props).toMatchObject({
+      open: true,
+      patientId: 'p-1',
+      contentText: 'Edited letter for Margaret.',
+      subject: 'Referral: Margaret Adeyemi → Cardiology',
+      documentKind: 'referral',
+      defaultRecipientName: 'Dr. Smith',
+    });
+  });
+
+  it('shows who the letter is for, in the letter\'s own header', async () => {
+    await ready();
+    await fillFor('Adeyemi, Margaret');
+    write();
+    expect(screen.getByTestId('letter-subject').textContent).toBe('Letter for Margaret Adeyemi to Cardiology');
+  });
+});
+
+describe('ReferralLetterView — nothing leaves unrecorded', () => {
+  it('records a disclosure for the letter\'s patient before copying, downloading or printing', async () => {
+    const clipboard = vi.fn(async () => undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: clipboard } });
+    const created = vi.fn(() => 'blob:x');
+    vi.stubGlobal('URL', { createObjectURL: created, revokeObjectURL: vi.fn() });
+    const printWindow = { document: { write: vi.fn(), close: vi.fn() }, focus: vi.fn(), print: vi.fn(), close: vi.fn() };
+    vi.stubGlobal('open', vi.fn(() => printWindow));
+
+    await ready();
+    await fillFor('Adeyemi, Margaret');
+    write();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    await waitFor(() => expect(clipboard).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+    await waitFor(() => expect(created).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'Print' }));
+    await waitFor(() => expect(printWindow.print).toHaveBeenCalled());
+
+    expect(disclosures.map((d) => (d.newValues as { method: string }).method)).toEqual(['copy', 'download', 'print']);
+    for (const entry of disclosures) {
+      expect(entry).toMatchObject({ action: 'export', patientId: 'p-1', patientName: 'Margaret Adeyemi' });
+      // The letter's words are not in the audit trail.
+      expect(JSON.stringify(entry)).not.toContain('Exertional');
+    }
+    // The print window holds escaped text, not markup.
+    const html = printWindow.document.write.mock.calls[0]![0] as string;
+    expect(html).toContain('Margaret Adeyemi');
+    expect(html).not.toContain('<script');
+  });
+
+  it('releases nothing when the disclosure cannot be recorded', async () => {
+    const clipboard = vi.fn(async () => undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: clipboard } });
+    const created = vi.fn(() => 'blob:x');
+    vi.stubGlobal('URL', { createObjectURL: created, revokeObjectURL: vi.fn() });
+    const printWindow = { document: { write: vi.fn(), close: vi.fn() }, focus: vi.fn(), print: vi.fn(), close: vi.fn() };
+    vi.stubGlobal('open', vi.fn(() => printWindow));
+
+    await ready();
+    await fillFor('Adeyemi, Margaret');
+    write();
+    auditResult = false;
+
+    for (const name of ['Copy', 'Download', 'Print']) {
+      toast.mockClear();
+      fireEvent.click(screen.getByRole('button', { name }));
+      await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Letter not released', variant: 'destructive' })));
+    }
+    expect(clipboard).not.toHaveBeenCalled();
+    expect(created).not.toHaveBeenCalled();
+    expect(printWindow.print).not.toHaveBeenCalled();
+    // The window opened for printing is closed again rather than left blank.
+    expect(printWindow.close).toHaveBeenCalled();
+  });
+
+  it('says so when the browser blocks the print window', async () => {
+    vi.stubGlobal('open', vi.fn(() => null));
+    await ready();
+    await fillFor('Adeyemi, Margaret');
+    write();
+    fireEvent.click(screen.getByRole('button', { name: 'Print' }));
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Print window blocked' }));
+    expect(disclosures).toHaveLength(0);
+  });
+});
+
+describe('ReferralLetterView — the letter language', () => {
+  it('can write the letter in French', async () => {
+    await ready();
+    await fillFor('Adeyemi, Margaret');
+    await choose('Letter language', 'Français');
+    write();
+    const text = letterBox().value;
+    expect(text).toContain('DEMANDE DE CONSULTATION');
+    expect(text).toContain('Cardiologie');
+    expect(text).toContain('Allergies\nPenicillin');
+    const dialogless = within(document.body).queryAllByRole('dialog');
+    expect(dialogless).toHaveLength(0);
+  });
+});

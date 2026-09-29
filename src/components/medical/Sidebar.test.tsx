@@ -80,8 +80,12 @@ const NOT_TOP_LEVEL_NAV = new Set(["note-detail", "patient-detail", "vitals-form
 // Already their own footer buttons ("Settings"/"Security"), not list items.
 const OWN_FOOTER_BUTTON = new Set(["settings", "security-settings"]);
 
+// Pilot screens reached from the Tools drawer rather than the always-visible
+// list: what follows the note, not part of the day's core loop.
+const IN_TOOLS_DRAWER = new Set(["referral-letter"]);
+
 const expectedMainNav = PILOT_VIEWS.filter(
-  (id) => !NOT_TOP_LEVEL_NAV.has(id) && !OWN_FOOTER_BUTTON.has(id),
+  (id) => !NOT_TOP_LEVEL_NAV.has(id) && !OWN_FOOTER_BUTTON.has(id) && !IN_TOOLS_DRAWER.has(id),
 ).sort();
 
 function renderSidebar(currentView = "dashboard") {
@@ -119,6 +123,16 @@ describe("Sidebar main navigation", () => {
     expect(expectedMainNav).toEqual(
       ["dashboard", "daily-schedule", "day-closeout", "notes", "patients", "vitals", "voice-notes"].sort(),
     );
+  });
+
+  it("offers the pilot screens that live in Tools, in the build a clinic receives", () => {
+    // No VITE_ENABLE_ALL_VIEWS: the pilot gate is on. Opened through the app's
+    // own path (the current view being one of the tools).
+    renderSidebar("referral-letter");
+    expect(screen.getByRole("button", { name: "Referral Letters" })).toBeTruthy();
+    // ...and it did not add to the always-visible list.
+    expect(within(mainNavList()).queryByRole("button", { name: "Referral Letters" })).toBeNull();
+    expect(within(mainNavList()).getAllByRole("button")).toHaveLength(7);
   });
 
   it("does not put a non-pilot view in the main list", () => {

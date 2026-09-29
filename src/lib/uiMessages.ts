@@ -21,6 +21,7 @@ import { SCRIBE_PRODUCTIVITY_MESSAGES } from './scribeProductivityMessages';
 import { SCRIBE_SHELL_MESSAGES } from './scribeShellMessages';
 import { DAY_FIXES_MESSAGES } from './dayFixesMessages';
 import { PROBLEM_REPORT_MESSAGES } from './problemReportMessages';
+import { REFERRAL_LETTER_MESSAGES } from './referralLetterMessages';
 
 // Static interface copy only. Never translate patient records, transcript turns,
 // model output, or form values here. Order: French, Spanish, Brazilian Portuguese,
@@ -49,6 +50,7 @@ export const UI_MESSAGES = {
   ...SCRIBE_SHELL_MESSAGES,
   ...DAY_FIXES_MESSAGES,
   ...PROBLEM_REPORT_MESSAGES,
+  ...REFERRAL_LETTER_MESSAGES,
   'Interface language': ['Langue de l’interface', 'Idioma de la interfaz', 'Idioma da interface', '界面语言', '表示言語', 'Lingua dell’interfaccia'],
   'Dashboard': ['Tableau de bord', 'Panel', 'Painel', '概览', 'ダッシュボード', 'Panoramica'],
   'Appointments': ['Rendez-vous', 'Citas', 'Agendamentos', '预约', '予約', 'Appuntamenti'],
@@ -196,4 +198,6 @@ export function uiMessage(language: Language, source: string, params: UiParams =
 
 /** A translator, as `useUiTranslation()` returns it. Lib helpers take one and default to `inEnglish`. */
 export type Translate = (source: string, params?: UiParams) => string;
-export const inEnglish: Translate = (source, params) => uiMessage('en', source, params);
+/** A translator for one language, for documents written in a language other than the screen's. */
+export const translatorFor = (language: Language): Translate => (source, params) => uiMessage(language, source, params);
+export const inEnglish: Translate = translatorFor('en');
