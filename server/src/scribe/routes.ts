@@ -2,7 +2,8 @@ import type { Express } from 'express';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor } from '../db.js';
 import { InstructionError, uuid } from '../instructions/shared.js';
-import { workspaceAction, workspaceFailure } from './workspaces.js';
+import { workspaceAction } from './workspaces.js';
+import { workspaceFailure } from './failure.js';
 import { phraseInput } from './validation.js';
 
 export function scribeRoutes(app: Express): void {
