@@ -20,6 +20,32 @@ updates:
         update-types: [minor, patch]
     # Majors are left ungrouped: this tree pins React, Vite and Tailwind, and a
     # major on any of them is a piece of work rather than a merge.
+    #
+    # That was a comment, not a rule, and four majors were merged in one day
+    # with no test run: react-dom 19 beside react 18 (the app cannot mount),
+    # Tailwind 4 beside a v3 config (the build fails), @types/node 26 (drops
+    # the Array.prototype.at typing the tests use) and date-fns 4 beside
+    # react-day-picker 8 (peer range ^2 || ^3). These are now ignored for
+    # majors; upgrade each deliberately, with the frontend suite run.
+    ignore:
+      - dependency-name: react
+        update-types: ['version-update:semver-major']
+      - dependency-name: react-dom
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@types/react'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@types/react-dom'
+        update-types: ['version-update:semver-major']
+      - dependency-name: tailwindcss
+        update-types: ['version-update:semver-major']
+      - dependency-name: vite
+        update-types: ['version-update:semver-major']
+      - dependency-name: date-fns
+        update-types: ['version-update:semver-major']
+      - dependency-name: react-day-picker
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
     labels: [dependencies]
 
   - package-ecosystem: npm
