@@ -194,13 +194,13 @@ async function readStructuredChart(
   patientId: string,
 ): Promise<ResolvedSource | null> {
   const { rows } = await tx.query<{
-    date_of_birth: Date | null;
+    date_of_birth: string | null;
     allergies: string[] | null;
     current_medications: string[] | null;
     medical_history: string[] | null;
     updated_at: Date;
   }>(
-    `SELECT date_of_birth, allergies, current_medications, medical_history, updated_at
+    `SELECT date_of_birth::text AS date_of_birth, allergies, current_medications, medical_history, updated_at
        FROM public.patients WHERE id = $1`,
     [patientId],
   );
@@ -209,7 +209,7 @@ async function readStructuredChart(
 
   const lines: string[] = [];
   if (patient.date_of_birth) {
-    lines.push(`Date of birth: ${patient.date_of_birth.toISOString().slice(0, 10)}`);
+    lines.push(`Date of birth: ${patient.date_of_birth}`);
   }
   const list = (values: string[] | null) => (values ?? []).filter(Boolean).join(', ');
   if (list(patient.allergies)) lines.push(`Recorded allergies: ${list(patient.allergies)}`);

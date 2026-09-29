@@ -50,9 +50,13 @@ export function AIInsightsPanel({ patient }: AIInsightsPanelProps) {
       setHasLoaded(true);
     } catch (error) {
       console.error('Error fetching suggestions:', error);
+      // The server says why it refused — the function is off for this clinic,
+      // consent is missing, the gateway is down — and that is what the
+      // clinician can act on, so it is shown rather than a generic failure.
+      const reason = (error as { message?: unknown } | null)?.message;
       toast({
         title: ui("Failed to load insights"),
-        description: ui("Could not generate AI recommendations."),
+        description: typeof reason === 'string' && reason.trim() ? reason : ui("Could not generate AI recommendations."),
         variant: "destructive",
       });
     } finally {

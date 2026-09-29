@@ -150,6 +150,19 @@ describe('results are dated by when the test happened', () => {
   });
 });
 
+describe('problem resolution dates', () => {
+  it('prints a resolution date given as a calendar-day string', () => {
+    const [change] = compareProblems(
+      [{
+        id: 'p-1', problem_name: 'Otitis media', status: 'resolved', onset_date: '2026-01-01',
+        resolution_date: '2026-04-10', created_at: d('2026-01-02'), updated_at: null,
+      }],
+      { from: '2026-04-01T00:00:00.000Z', to: '2026-06-01T00:00:00.000Z', fromEncounterId: null },
+    );
+    assert.match(change!.summary, /recorded as resolved on 2026-04-10$/);
+  });
+});
+
 describe('outstanding actions', () => {
   const task = (over: Partial<TaskRow> = {}): TaskRow => ({
     id: 't-1', title: 'Chase dietitian referral', status: 'pending',
@@ -179,6 +192,22 @@ describe('outstanding actions', () => {
 
   it('omits a completed task', () => {
     assert.deepEqual(compareTasks([task({ status: 'completed' })], now), []);
+  });
+
+  // DATE columns reach here as 'YYYY-MM-DD' strings (db.ts), not Dates.
+  it('reads a due date that arrives as a calendar-day string', () => {
+    const [change] = compareTasks([task({ due_date: '2026-05-01' })], now);
+    assert.match(change!.summary, /due 2026-05-01, overdue/);
+  });
+
+  it('does not call a task overdue on the day it is due, at the clinic', () => {
+    // 2026-06-02 02:00Z is still the evening of June 1st in Toronto.
+    const evening = new Date('2026-06-02T02:00:00Z');
+    assert.doesNotMatch(compareTasks([task({ due_date: '2026-06-01' })], evening, 'America/Toronto')[0]!.summary, /overdue/);
+    assert.match(compareTasks([task({ due_date: '2026-06-01' })], evening, 'UTC')[0]!.summary, /overdue/);
+    // The next morning it is late.
+    const nextMorning = new Date('2026-06-02T14:00:00Z');
+    assert.match(compareTasks([task({ due_date: '2026-06-01' })], nextMorning, 'America/Toronto')[0]!.summary, /overdue/);
   });
 });
 

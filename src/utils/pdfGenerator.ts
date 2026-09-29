@@ -1,6 +1,8 @@
 import { Prescription, Patient, PatientNote, LabResult, Immunization, Vitals } from "@/types/medical";
 import { format } from "date-fns";
 import { formatDocumentCalendarDate, formatDocumentDate, formatClinicTime } from "@/lib/clinicTime";
+import { ageFromCalendarDate } from "@/lib/calendarDate";
+import { noteExcerpt } from "@/lib/timelineNotes";
 import { jsPDF } from "jspdf";
 import { addendaBlocks, carriesAddenda, type NoteAddendum } from "@/lib/addenda";
 import { escapeHtml } from "@/lib/htmlEscape";
@@ -18,10 +20,13 @@ interface PrescriptionPdfData {
 
 interface PatientSummaryPdfData {
   patient: Patient;
+  /** Signed notes only. The caller filters; drafts are counted in `omittedDraftCount`. */
   notes: PatientNote[];
   labResults: LabResult[];
   prescriptions: Prescription[];
   physicianName: string;
+  /** Unsigned or rejected drafts left out of `notes`; the summary says so. */
+  omittedDraftCount?: number;
 }
 
 interface VisitSummaryPdfData {
@@ -708,18 +713,20 @@ export function generatePrescriptionPdf(data: PrescriptionPdfData): void {
   printWindow.document.close();
 }
 
-export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
-  const { patient, notes, labResults, prescriptions, physicianName } = data;
+/**
+ * `target` is a window the caller opened inside the user's click. Opening one
+ * here, after the caller has awaited its queries, gets it blocked as a popup.
+ */
+export function generatePatientSummaryPdf(data: PatientSummaryPdfData, target?: Window | null): void {
+  const { patient, notes, labResults, prescriptions, physicianName, omittedDraftCount = 0 } = data;
 
-  const printWindow = window.open('', '_blank');
+  const printWindow = target ?? window.open('', '_blank');
   if (!printWindow) {
     alert('Please allow popups to print patient summary');
     return;
   }
 
-  const patientAge = patient.dateOfBirth 
-    ? Math.floor((new Date().getTime() - patient.dateOfBirth.getTime()) / (365.25 * 24 * 60 * 60 * 1000))
-    : null;
+  const patientAge = ageFromCalendarDate(patient.dateOfBirth);
 
   const html = `
 <!DOCTYPE html>
@@ -774,7 +781,7 @@ export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
       </div>
       <div class="demo-item">
         <label>Date of Birth</label>
-        <span>${patient.dateOfBirth ? formatDocumentCalendarDate(patient.dateOfBirth) : 'N/A'}${patientAge ? ` (${patientAge} years)` : ''}</span>
+        <span>${patient.dateOfBirth ? formatDocumentCalendarDate(patient.dateOfBirth) : 'N/A'}${patientAge !== null ? ` (${patientAge} years)` : ''}</span>
       </div>
       <div class="demo-item">
         <label>Gender</label>
@@ -859,9 +866,10 @@ export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
   </div>
   ` : ''}
 
-  ${notes.length > 0 ? `
+  ${notes.length > 0 || omittedDraftCount > 0 ? `
   <div class="section">
-    <h2 class="section-title">Recent Clinical Notes</h2>
+    <h2 class="section-title">Recent Clinical Notes (signed)</h2>
+    ${omittedDraftCount > 0 ? `<p style="color: #666; font-size: 12px; margin-bottom: 10px;">${omittedDraftCount} unsigned or rejected draft note${omittedDraftCount === 1 ? ' was' : 's were'} not included.</p>` : ''}
     ${notes.slice(0, 5).map(note => `
       <div class="note-card">
         <div class="note-header">
@@ -869,8 +877,7 @@ export function generatePatientSummaryPdf(data: PatientSummaryPdfData): void {
         </div>
         <div class="note-content">
           ${note.chiefComplaint ? `<p><strong>Chief Complaint:</strong> ${escapeHtml(note.chiefComplaint)}</p>` : ''}
-          ${note.diagnosis ? `<p><strong>Diagnosis:</strong> ${escapeHtml(note.diagnosis)}</p>` : ''}
-          ${note.treatmentPlan ? `<p><strong>Treatment Plan:</strong> ${escapeHtml(note.treatmentPlan)}</p>` : ''}
+          ${noteExcerpt(note.notes, 700) ? `<p><strong>Note:</strong> ${escapeHtml(noteExcerpt(note.notes, 700)!)}</p>` : ''}
         </div>
       </div>
     `).join('')}

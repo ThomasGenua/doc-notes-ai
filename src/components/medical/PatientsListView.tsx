@@ -26,6 +26,8 @@ import { PatientImportDialog } from './PatientImportDialog';
 import { PatientMergeDialog } from './PatientMergeDialog';
 import { TableSkeleton } from '@/components/TableSkeleton';
 import { EmptyState } from '@/components/EmptyState';
+import { fetchPatients as loadPatients, type PatientsClient } from '@/lib/patientRows';
+import { ageFromCalendarDate } from '@/lib/calendarDate';
 
 interface PatientsListViewProps {
   onSelectPatient: (patient: Patient) => void;
@@ -38,7 +40,7 @@ const DEMO_PATIENTS: Patient[] = [
     id: 'demo-patient-1',
     firstName: 'Emily',
     lastName: 'Johnson',
-    dateOfBirth: new Date('1985-03-15'),
+    dateOfBirth: new Date(1985, 2, 15),
     gender: 'female',
     phone: '(555) 123-4567',
     email: 'emily.johnson@example.com',
@@ -52,7 +54,7 @@ const DEMO_PATIENTS: Patient[] = [
     id: 'demo-patient-2',
     firstName: 'Michael',
     lastName: 'Chen',
-    dateOfBirth: new Date('1972-08-22'),
+    dateOfBirth: new Date(1972, 7, 22),
     gender: 'male',
     phone: '(555) 234-5678',
     email: 'michael.chen@example.com',
@@ -66,7 +68,7 @@ const DEMO_PATIENTS: Patient[] = [
     id: 'demo-patient-3',
     firstName: 'Sarah',
     lastName: 'Williams',
-    dateOfBirth: new Date('1990-11-08'),
+    dateOfBirth: new Date(1990, 10, 8),
     gender: 'female',
     phone: '(555) 345-6789',
     email: 'sarah.williams@example.com',
@@ -85,6 +87,8 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
   const [searchQuery, setSearchQuery] = useState('');
   const [patients, setPatients] = useState<Patient[]>([]);
   const [loading, setLoading] = useState(true);
+  // The list could not be loaded. An empty panel would read as "no patients".
+  const [loadFailed, setLoadFailed] = useState(false);
   const [genderFilter, setGenderFilter] = useState<string>('all');
   const [allergyFilter, setAllergyFilter] = useState<string>('');
   const [showFilters, setShowFilters] = useState(false);
@@ -228,40 +232,17 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
 
   const fetchPatients = async () => {
     if (!user) return;
-    
-    let q = supabase
-      .from('patients')
-      .select('*')
-      .eq('physician_id', user.id)
-      .order('last_name', { ascending: true });
-    if (!showArchived) q = q.is('archived_at', null);
 
-    const { data, error } = await q;
+    // Every page of the list: the server caps one read at 1,000 rows, and a
+    // clinic with more saw its first thousand charts and no sign of the rest.
+    const { data, error } = await loadPatients(supabase as unknown as PatientsClient, user.id, { includeArchived: showArchived });
 
-    if (error) {
+    if (error || !data) {
       console.error('Error fetching patients:', error);
+      setLoadFailed(true);
     } else {
-      setPatients(data?.map(p => ({
-        id: p.id,
-        firstName: p.first_name,
-        lastName: p.last_name,
-        dateOfBirth: p.date_of_birth ? new Date(p.date_of_birth) : undefined,
-        gender: p.gender || undefined,
-        phone: p.phone || undefined,
-        email: p.email || undefined,
-        address: p.address || undefined,
-        allergies: p.allergies || [],
-        medicalHistory: p.medical_history || [],
-        currentMedications: p.current_medications || [],
-        emergencyContactName: p.emergency_contact_name || undefined,
-        emergencyContactPhone: p.emergency_contact_phone || undefined,
-        createdAt: new Date(p.created_at),
-        updatedAt: new Date(p.updated_at),
-        archivedAt: p.archived_at ? new Date(p.archived_at) : undefined,
-        archiveReason: p.archive_reason || undefined,
-        legalHold: Boolean(p.legal_hold),
-        retentionUntil: p.retention_until ? new Date(p.retention_until) : undefined,
-      })) || []);
+      setLoadFailed(false);
+      setPatients(data);
     }
     setLoading(false);
   };
@@ -297,17 +278,7 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
       return 0;
     });
 
-  const calculateAge = (dob?: Date) => {
-    if (!dob) return null;
-    const today = new Date();
-    const birthDate = new Date(dob);
-    let age = today.getFullYear() - birthDate.getFullYear();
-    const monthDiff = today.getMonth() - birthDate.getMonth();
-    if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
-      age--;
-    }
-    return age;
-  };
+  const calculateAge = (dob?: Date) => ageFromCalendarDate(dob ?? null);
 
   return (
     <div className="flex flex-col h-full animate-fade-in">
@@ -412,6 +383,23 @@ export function PatientsListView({ onSelectPatient, onNewPatient }: PatientsList
       <div className="flex-1 overflow-y-auto p-4 md:p-6 scrollbar-thin">
         {loading ? (
           <TableSkeleton rows={6} />
+        ) : loadFailed ? (
+          <EmptyState
+            icon={User}
+            title={ui("Patients could not be loaded")}
+            description={ui("Your patient list did not load, so nothing is shown. Check your connection and try again.")}
+            action={
+              <Button
+                variant="medical"
+                onClick={() => {
+                  setLoading(true);
+                  void fetchPatients();
+                }}
+              >
+                {ui("Try again")}
+              </Button>
+            }
+          />
         ) : filteredPatients.length === 0 ? (
           <EmptyState
             icon={User}

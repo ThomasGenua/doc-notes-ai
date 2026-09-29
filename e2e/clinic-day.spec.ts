@@ -331,7 +331,7 @@ test.describe('vitals', () => {
 
     await page.getByLabel('Oxygen Saturation').fill('88');
     await expect(
-      page.getByRole('main').getByText('Oxygen saturation is in a critical range.'),
+      page.getByRole('main').getByText('Oxygen saturation 88% is in a critical range.'),
     ).toBeVisible();
     await page.getByRole('checkbox', { name: /I verified these values/ }).check();
     await page.getByRole('button', { name: 'Save Vitals' }).click();

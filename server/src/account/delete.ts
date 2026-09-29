@@ -1,21 +1,21 @@
 import { Router, type Express } from 'express';
+import type { PoolClient } from 'pg';
 import { authenticate, limiter } from '../middleware.js';
 import { adminPool, withoutActor } from '../db.js';
 import { config } from '../config.js';
 import { verifyPassword } from '../auth/password.js';
 import { decryptSecret } from '../auth/secretBox.js';
 import { normalizeBackupCode, verify as verifyTotp } from '../auth/totp.js';
+import { objectStoreConfigured, purgeObjectsOwnedBy } from '../storage/purgePrefix.js';
 
 /**
  * Ported from delete-account/index.ts, including its ordering (children
- * before patients before the profile) to satisfy foreign-key constraints, and
- * its "continue on error" behaviour per table so one failure doesn't abort
- * the rest of an irreversible deletion halfway through.
+ * before patients before the profile) to satisfy foreign-key constraints.
  *
- * audit_logs is deliberately excluded from tablesToClean, exactly as in the
- * original — the audit trail is retained after account closure rather than
- * deleted with the account. It has no foreign key to public.users (see
- * audit_phi_change() in the audit migration), so it survives this regardless.
+ * audit_logs is deliberately excluded, exactly as in the original — the audit
+ * trail is retained after account closure rather than deleted with the
+ * account. It has no foreign key to public.users (see audit_phi_change() in
+ * the audit migration), so it survives this regardless.
  *
  * This still runs on adminPool (no RLS scoping applied), because a physician
  * deleting their account must be able to remove every row across every one
@@ -23,30 +23,154 @@ import { normalizeBackupCode, verify as verifyTotp } from '../auth/totp.js';
  * ownership — the elevation here is about bypassing the per-request actor
  * plumbing, not about granting access beyond their own data, since every
  * DELETE below is still filtered to their own user id.
+ *
+ * WHAT MAKES THE ORDER MATTER. Deleting a patient sets patient_id NULL in
+ * appointments, notes, vitals, tasks and others (ON DELETE SET NULL), and
+ * deleting the user fails while anything still names it with NO ACTION. The
+ * database's own protections refuse to let that happen quietly: vitals are
+ * immutable and require a patient, a signed note cannot be edited, a visit
+ * that has started cannot lose its patient, OHIP claims and EMR hand-offs
+ * hold NO ACTION references to the user. Loosening those triggers would
+ * weaken protections that exist for good reason, so instead the rows that
+ * would block are deleted first, in dependency order. The route sets
+ * app.allow_destructive_purge for the transaction, which is what lets a signed
+ * note be deleted here and nowhere else.
+ *
+ * FAIL FAST. A failed step used to be logged and skipped, on the theory that
+ * one table should not stop the rest of an irreversible deletion. But the
+ * final DELETE of the user row rolls the whole transaction back if anything
+ * still references it, so a skipped step either produced a 500 with the cause
+ * buried in a warning, or (for a step that only failed for its own reasons)
+ * quietly left data behind under a "permanently deleted" message. Now the first
+ * failure aborts and rolls back everything, names the step in the log, and
+ * leaves the account exactly as it was.
  */
-const TABLES_TO_CLEAN = [
-  'scribe_workspaces',
-  'scribe_phrases',
-  'portal_messages',
-  'patient_documents',
-  'patient_notes',
-  'patient_problems',
-  'prescriptions',
-  'lab_results',
-  'lab_orders',
-  'immunizations',
-  'appointments',
-  'appointment_waitlist',
-  'care_gaps',
-  'clinical_alerts',
-  'pinned_patients',
-  'patients',
+interface DeletionStep {
+  table: string;
+  /** DELETE ... $1 = the physician's user id. */
+  sql: string;
+}
+
+const byPhysician = (table: string): DeletionStep => ({
+  table,
+  sql: `DELETE FROM public."${table}" WHERE physician_id = $1`,
+});
+
+/** For a table with a patient_id but no physician_id of its own. */
+const byPatient = (table: string): DeletionStep => ({
+  table,
+  sql: `DELETE FROM public."${table}" WHERE patient_id IN (SELECT id FROM public.patients WHERE physician_id = $1)`,
+});
+
+/**
+ * In dependency order. Each entry's reason, where it is not obvious:
+ *   task_events -> tasks              tasks.patient_id / physician have no cascade
+ *   scribe_workspaces                 note_id is NO ACTION against patient_notes
+ *   encounter_recordings              SET NULL on patient runs the identity trigger
+ *   fax_jobs, emr_handoff_events,
+ *   emr_handoffs, ohip_claims,
+ *   ohip_claim_batches                physician_id is NO ACTION against users
+ *   interop_messages                  lab_order_id is NO ACTION against lab_orders
+ *   patient_payments, superbills      patient_id / appointment_id are NO ACTION
+ *   vitals                            see deleteVitals()
+ *   lab_orders before lab_results     lab_orders.result_id is NO ACTION
+ *   patient_notes before appointments a signed note cannot lose its visit
+ */
+const ACCOUNT_DELETION_STEPS: readonly (DeletionStep | 'vitals')[] = [
+  byPhysician('task_events'),
+  byPhysician('tasks'),
+  byPhysician('scribe_workspaces'),
+  byPhysician('scribe_phrases'),
+  byPhysician('encounter_recordings'),
+  byPhysician('fax_jobs'),
+  byPhysician('interop_messages'),
+  byPhysician('emr_handoff_events'),
+  byPhysician('emr_handoffs'),
+  byPhysician('ohip_claims'),
+  byPhysician('ohip_claim_batches'),
+  byPatient('patient_payments'),
+  byPhysician('superbills'),
+  'vitals',
+  byPhysician('portal_messages'),
+  byPhysician('patient_documents'),
+  byPhysician('patient_notes'),
+  byPhysician('patient_problems'),
+  byPhysician('prescriptions'),
+  byPhysician('lab_orders'),
+  byPhysician('lab_results'),
+  byPhysician('immunizations'),
+  byPhysician('appointments'),
+  byPhysician('appointment_waitlist'),
+  byPhysician('care_gaps'),
+  byPhysician('clinical_alerts'),
+  byPhysician('pinned_patients'),
+  byPhysician('patients'),
+  // chat_messages has no physician_id and cascades from its conversation, so
+  // deleting the conversations removes them. (Listing it here always failed.)
+  byPhysician('chat_conversations'),
+  byPhysician('medication_favorites'),
+  byPhysician('message_templates'),
+  byPhysician('note_templates'),
+];
+
+/** Every table an account deletion empties of the physician's rows, for tests and for the dialog's wording. */
+export const ACCOUNT_DELETION_TABLES: readonly string[] = [
+  ...ACCOUNT_DELETION_STEPS.map((step) => (step === 'vitals' ? 'vitals' : step.table)),
   'chat_messages',
-  'chat_conversations',
-  'medication_favorites',
-  'message_templates',
-  'note_templates',
-] as const;
+  'profiles',
+];
+
+/**
+ * Tables that hold a physician's rows and are NOT removed by an account
+ * deletion — either on purpose or because nobody has decided. Each has a
+ * physician_id (or user_id) with no cascading link to public.users and is not
+ * reached by cascade from anything deleted above.
+ *
+ * Kept on purpose: the audit trail (audit_logs, break_glass_access, login
+ * records) and the append-only AI-consent history and merge log.
+ *
+ * Not yet decided: everything else. These hold clinician data — referrals,
+ * care plans, billing claims and remittances, AI request logs, order sets and
+ * the like — that the deletion has never reached. Extending it is a per-table
+ * decision about clinical-record retention (Ontario physicians keep records for
+ * ten years) versus the promise of a complete deletion; it is a one-line change
+ * here plus a step above. delete-coverage.test.ts fails when a table appears
+ * that is in neither list, so a new table cannot be forgotten by default.
+ */
+export const RETAINED_AFTER_DELETION: readonly string[] = [
+  // Audit and security records.
+  'audit_logs', 'break_glass_access', 'login_history', 'login_attempts', 'patient_ai_consent_events',
+  'patient_merge_events', 'command_idempotency',
+  // Billing and remittance.
+  'claims', 'claim_payments', 'claim_scrub_results', 'era_batches', 'payment_plans', 'fee_schedules', 'payers',
+  'prior_authorizations', 'provider_credentials', 'provider_productivity',
+  // Chart-linked records not yet reached.
+  'appointment_briefs', 'care_plans', 'cds_rule_fires', 'custom_form_submissions', 'disease_flowsheets',
+  'medication_reconciliations', 'order_set_fires', 'patient_risk_scores', 'recall_list', 'referrals',
+  // Clinician-level configuration and logs.
+  'ai_outputs', 'evidence_queries', 'custom_forms', 'incident_reports', 'inventory_items', 'inventory_transactions',
+  'order_sets', 'practice_members', 'user_roles',
+];
+
+/**
+ * Vitals are append-only and a correction points at the reading it replaces
+ * with ON DELETE RESTRICT, so a chart's readings cannot go in one statement:
+ * an original may not be deleted while its correction exists. Delete the
+ * newest layer of corrections each pass — rows nothing else supersedes — until
+ * none remain. They also cannot be left behind for the patient delete to
+ * orphan: vitals require a patient and refuse any change to patient_id.
+ */
+async function deleteVitals(client: Pick<PoolClient, 'query'>, userId: string): Promise<void> {
+  for (;;) {
+    const { rowCount } = await client.query(
+      `DELETE FROM public.vitals v
+        WHERE v.physician_id = $1
+          AND NOT EXISTS (SELECT 1 FROM public.vitals c WHERE c.supersedes_id = v.id)`,
+      [userId],
+    );
+    if (!rowCount) return;
+  }
+}
 
 export function accountRoutes(app: Express): void {
   const router = Router();
@@ -79,33 +203,18 @@ export function accountRoutes(app: Express): void {
         await client.query('BEGIN');
         await client.query(`SELECT set_config('app.allow_destructive_purge', 'on', true)`);
 
-        // A single failed statement aborts the rest of a Postgres transaction —
-        // every later statement errors with "current transaction is aborted"
-        // until ROLLBACK. The original's catch-and-continue per table only
-        // makes sense here (rather than nuking every later table, or worse,
-        // silently corrupting the COMMIT at the end) because each iteration is
-        // wrapped in its own SAVEPOINT: a failure rolls back to that savepoint
-        // alone, leaving the rest of the transaction — and every table already
-        // cleaned — intact.
-        for (const table of TABLES_TO_CLEAN) {
+        for (const step of ACCOUNT_DELETION_STEPS) {
+          const table = step === 'vitals' ? 'vitals' : step.table;
           try {
-            await client.query('SAVEPOINT delete_table');
-            await client.query(`DELETE FROM public."${table}" WHERE physician_id = $1`, [userId]);
-            await client.query('RELEASE SAVEPOINT delete_table');
+            if (step === 'vitals') await deleteVitals(client, userId);
+            else await client.query(step.sql, [userId]);
           } catch (err) {
-            request.log.warn({ err, table }, `delete-account: could not clean ${table}`);
-            await client.query('ROLLBACK TO SAVEPOINT delete_table');
+            request.log.error({ err, table }, `delete-account: could not clean ${table}`);
+            throw err;
           }
         }
 
-        try {
-          await client.query('SAVEPOINT delete_profile');
-          await client.query(`DELETE FROM public.profiles WHERE user_id = $1`, [userId]);
-          await client.query('RELEASE SAVEPOINT delete_profile');
-        } catch (err) {
-          request.log.warn({ err }, 'delete-account: could not clean profiles');
-          await client.query('ROLLBACK TO SAVEPOINT delete_profile');
-        }
+        await client.query(`DELETE FROM public.profiles WHERE user_id = $1`, [userId]);
 
         // Cascades via ON DELETE CASCADE to refresh_tokens, one_time_tokens,
         // login_attempts (user_id SET NULL), and every other FK repointed at
@@ -131,10 +240,34 @@ export function accountRoutes(app: Express): void {
         client.release();
       }
 
+      // After the commit, not before: if the database deletion had failed the
+      // files would be all the account had left. The objects sit under the
+      // physician's own `<userId>/` prefix, so nothing else is touched. A
+      // deployment with no object store (a developer machine) has none to clear.
+      let storageCleared: boolean | null = null;
+      if (objectStoreConfigured()) {
+        try {
+          const { deleted } = await purgeObjectsOwnedBy(userId);
+          storageCleared = true;
+          request.log.info({ userId, deleted }, 'delete-account: stored files removed');
+        } catch (err) {
+          storageCleared = false;
+          // The account is gone and this cannot be retried by its owner; the
+          // log line carries what operations needs to finish the job.
+          request.log.error({ err, userId, prefix: `${userId}/` }, 'delete-account: stored files could not be removed');
+        }
+      }
+
       return void response.json({
         success: true,
-          message: 'Account and all associated data have been permanently deleted.',
-        });
+        storageCleared,
+        message:
+          storageCleared === false
+            ? 'Your account and its patient records were permanently deleted, but some stored files could not be removed. Contact support and quote your account email to have them removed.'
+            : storageCleared
+              ? 'Your account, its patient records and its stored files were permanently deleted. The audit log is kept.'
+              : 'Your account and its patient records were permanently deleted. The audit log is kept.',
+      });
     },
   );
 
