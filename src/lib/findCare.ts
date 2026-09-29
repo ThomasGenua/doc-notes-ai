@@ -82,6 +82,24 @@ export interface DoctorSearchParams {
   acceptingOnly?: boolean;
 }
 
+/**
+ * The shortest text the public directory accepts (server/src/public/
+ * directorySearch.ts). A one-letter city matches most of the directory, so the
+ * server refuses it; the screen holds Search back for the same reason rather
+ * than sending a request it knows will be refused.
+ */
+export const MIN_DOCTOR_SEARCH_TEXT = 3;
+
+export function canSearchDoctors(params: Pick<DoctorSearchParams, 'city' | 'region' | 'specialty'>): boolean {
+  const city = params.city?.trim() ?? '';
+  const specialty = params.specialty?.trim() ?? '';
+  const region = params.region?.trim() ?? '';
+  // Every filter that was filled in has to be long enough, not just one of them.
+  if (city && city.length < MIN_DOCTOR_SEARCH_TEXT) return false;
+  if (specialty && specialty.length < MIN_DOCTOR_SEARCH_TEXT) return false;
+  return Boolean(city || region || specialty);
+}
+
 export async function searchDoctors(params: DoctorSearchParams): Promise<DoctorListing[]> {
   const query = new URLSearchParams();
   if (params.city) query.set('city', params.city);
