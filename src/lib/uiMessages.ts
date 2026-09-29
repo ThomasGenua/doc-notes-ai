@@ -22,6 +22,7 @@ import { SCRIBE_SHELL_MESSAGES } from './scribeShellMessages';
 import { DAY_FIXES_MESSAGES } from './dayFixesMessages';
 import { PROBLEM_REPORT_MESSAGES } from './problemReportMessages';
 import { REFERRAL_LETTER_MESSAGES } from './referralLetterMessages';
+import { WORK_NOTE_MESSAGES } from './workNoteMessages';
 
 // Static interface copy only. Never translate patient records, transcript turns,
 // model output, or form values here. Order: French, Spanish, Brazilian Portuguese,
@@ -51,6 +52,7 @@ export const UI_MESSAGES = {
   ...DAY_FIXES_MESSAGES,
   ...PROBLEM_REPORT_MESSAGES,
   ...REFERRAL_LETTER_MESSAGES,
+  ...WORK_NOTE_MESSAGES,
   'Interface language': ['Langue de l’interface', 'Idioma de la interfaz', 'Idioma da interface', '界面语言', '表示言語', 'Lingua dell’interfaccia'],
   'Dashboard': ['Tableau de bord', 'Panel', 'Painel', '概览', 'ダッシュボード', 'Panoramica'],
   'Appointments': ['Rendez-vous', 'Citas', 'Agendamentos', '预约', '予約', 'Appuntamenti'],

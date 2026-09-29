@@ -1,21 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Copy, Download, FileSignature, Loader2, Printer, Send, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { useAuditLog } from "@/hooks/useAuditLog";
-import { useToast } from "@/hooks/use-toast";
+import { useActivePatients } from "@/hooks/useActivePatients";
+import { useSenderProfile } from "@/hooks/useSenderProfile";
 import { useUiTranslation } from "@/hooks/useUiTranslation";
-import type { Patient, PatientNote } from "@/types/medical";
-import { fetchPatients, type PatientsClient } from "@/lib/patientRows";
+import type { PatientNote } from "@/types/medical";
 import { toCalendarDate } from "@/lib/calendarDate";
 import { formatDocumentDate } from "@/lib/clinicTime";
-import { escapeHtml } from "@/lib/htmlEscape";
 import { noteFromRow, type PatientNoteRow } from "@/lib/noteRow";
 import { noteBodyTextForRole, splitNoteBody } from "@/lib/noteBody";
 import {
@@ -31,7 +29,7 @@ import {
   type LetterLanguage,
   type ReferralUrgency,
 } from "@/lib/referralLetter";
-import { FaxSendDialog } from "./FaxSendDialog";
+import { LetterReleaseCard } from "./LetterReleaseCard";
 
 const OTHER = "__other__";
 
@@ -90,58 +88,15 @@ export function ReferralLetterView() {
   // The id, not the object: effects keyed on the object re-run whenever the auth
   // provider hands back a new one.
   const userId = user?.id ?? null;
-  const { toast } = useToast();
-  const { logAction } = useAuditLog();
 
-  const [patients, setPatients] = useState<Patient[] | null>(null);
-  const [patientsError, setPatientsError] = useState<string | null>(null);
-  const [profile, setProfile] = useState<{ fullName: string; specialty: string; licenceNumber: string } | null>(null);
-  const [profileError, setProfileError] = useState<string | null>(null);
+  const { patients, error: patientsError, reload: loadPatients } = useActivePatients();
+  const { profile, error: profileError, reload: loadProfile } = useSenderProfile();
   const [signedNotes, setSignedNotes] = useState<PatientNote[]>([]);
   const [notesError, setNotesError] = useState<string | null>(null);
 
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [letter, setLetter] = useState<WrittenLetter | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
-  const [faxOpen, setFaxOpen] = useState(false);
-  const [working, setWorking] = useState(false);
-
-  const loadPatients = useCallback(async () => {
-    if (!userId) return;
-    setPatientsError(null);
-    // Active charts only, every page of them: an archived chart is not somebody
-    // to write to a specialist about, and the list stopped at 1,000.
-    const { data, error } = await fetchPatients(supabase as unknown as PatientsClient, userId);
-    if (error || !data) {
-      setPatientsError(error?.message ?? "Patients could not be loaded");
-      return;
-    }
-    setPatients(data);
-  }, [userId]);
-
-  const loadProfile = useCallback(async () => {
-    if (!userId) return;
-    setProfileError(null);
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("full_name, specialty, license_number")
-      .eq("user_id", userId)
-      .maybeSingle();
-    if (error) {
-      setProfileError(error.message);
-      return;
-    }
-    setProfile({
-      fullName: data?.full_name ?? "",
-      specialty: data?.specialty ?? "",
-      licenceNumber: data?.license_number ?? "",
-    });
-  }, [userId]);
-
-  useEffect(() => {
-    void loadPatients();
-    void loadProfile();
-  }, [loadPatients, loadProfile]);
 
   const patient = useMemo(() => patients?.find((p) => p.id === form.patientId) ?? null, [patients, form.patientId]);
 
@@ -252,87 +207,6 @@ export function ReferralLetterView() {
       language: form.language,
       edited: false,
     });
-  };
-
-  /**
-   * Every way the letter leaves the screen is a disclosure, recorded before it
-   * is made: a letter that cannot be recorded does not go out (useAuditLog).
-   * The patient is the one the letter was written for, never the form's.
-   */
-  const recordDisclosure = async (method: "copy" | "download" | "print"): Promise<boolean> => {
-    if (!letter) return false;
-    return logAction({
-      action: "export",
-      tableName: "patients",
-      recordId: letter.patientId,
-      patientId: letter.patientId,
-      patientName: letter.patientName,
-      newValues: { document: "referral_letter", method, specialty: letter.specialty },
-    });
-  };
-  const notRecorded = () =>
-    toast({
-      title: ui("Letter not released"),
-      description: ui("The disclosure could not be recorded, so the letter was not released."),
-      variant: "destructive",
-    });
-
-  const copy = async () => {
-    if (!letter || working) return;
-    setWorking(true);
-    try {
-      if (!(await recordDisclosure("copy"))) return void notRecorded();
-      await navigator.clipboard.writeText(letter.text);
-      toast({ title: ui("Letter copied") });
-    } catch {
-      toast({ title: ui("Could not copy"), description: ui("Select the letter and copy it by hand."), variant: "destructive" });
-    } finally {
-      setWorking(false);
-    }
-  };
-
-  const download = async () => {
-    if (!letter || working) return;
-    setWorking(true);
-    try {
-      if (!(await recordDisclosure("download"))) return void notRecorded();
-      const url = URL.createObjectURL(new Blob([letter.text], { type: "text/plain;charset=utf-8" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = referralFileName(letter.patientName, letter.writtenAt);
-      link.click();
-      URL.revokeObjectURL(url);
-    } finally {
-      setWorking(false);
-    }
-  };
-
-  const print = async () => {
-    if (!letter || working) return;
-    // Opened inside the click, before anything is awaited: a popup blocker only
-    // allows a window a user gesture opened, and the audit write is asynchronous.
-    const printWindow = window.open("", "_blank");
-    if (!printWindow) {
-      toast({ title: ui("Print window blocked"), description: ui("Allow pop-ups for this site, then try again."), variant: "destructive" });
-      return;
-    }
-    setWorking(true);
-    try {
-      if (!(await recordDisclosure("print"))) {
-        printWindow.close();
-        return void notRecorded();
-      }
-      printWindow.document.write(
-        `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(ui("Referral letter"))}</title>` +
-          `<style>body{font-family:Georgia,serif;font-size:13pt;line-height:1.5;margin:2cm;white-space:pre-wrap}</style>` +
-          `</head><body>${escapeHtml(letter.text)}</body></html>`,
-      );
-      printWindow.document.close();
-      printWindow.focus();
-      printWindow.print();
-    } finally {
-      setWorking(false);
-    }
   };
 
   const specialtyItems = [...REFERRAL_SPECIALTIES, OTHER];
@@ -509,67 +383,22 @@ export function ReferralLetterView() {
           </Card>
         </div>
 
-        <Card className="flex flex-col">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-lg flex items-center gap-2">
-              <FileSignature className="w-5 h-5 text-primary" />
-              {ui("Letter Preview")}
-            </CardTitle>
-            {letter && (
-              <p className="text-sm text-muted-foreground" data-testid="letter-subject">
-                {ui("Letter for {patient} to {specialty}", { patient: letter.patientName, specialty: specialtyLabel(letter.specialty, ui) })}
-              </p>
-            )}
-          </CardHeader>
-          <CardContent className="flex-1 space-y-3">
-            {letter ? (
-              <>
-                <Label htmlFor="referral-letter-text" className="sr-only">{ui("Letter text")}</Label>
-                <Textarea
-                  id="referral-letter-text"
-                  className="min-h-[24rem] font-sans text-sm"
-                  value={letter.text}
-                  onChange={(e) => setLetter((prev) => (prev ? { ...prev, text: e.target.value, edited: true } : prev))}
-                />
-                <p className="text-xs text-muted-foreground">{ui("This is a draft. Read it and change anything before it leaves; nothing is attached to it.")}</p>
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" size="sm" onClick={() => void copy()} disabled={working}>
-                    <Copy className="w-4 h-4 mr-2" />{ui("Copy")}
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={() => void download()} disabled={working}>
-                    <Download className="w-4 h-4 mr-2" />{ui("Download")}
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={() => void print()} disabled={working}>
-                    {working ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Printer className="w-4 h-4 mr-2" />}{ui("Print")}
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={() => setFaxOpen(true)} disabled={working}>
-                    <Send className="w-4 h-4 mr-2" />{ui("Fax")}
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <div className="h-full min-h-[16rem] flex flex-col items-center justify-center text-muted-foreground text-center">
-                <FileSignature className="w-16 h-16 mb-4 opacity-30" />
-                <p className="text-lg font-medium">{ui("No letter yet")}</p>
-                <p className="text-sm">{ui("Choose a patient, fill in the details and select Write the letter.")}</p>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        <LetterReleaseCard
+          document={letter}
+          onTextChange={(text) => setLetter((prev) => (prev ? { ...prev, text, edited: true } : prev))}
+          auditKind="referral_letter"
+          auditDetail={letter ? { specialty: letter.specialty } : undefined}
+          subjectLine={letter ? ui("Letter for {patient} to {specialty}", { patient: letter.patientName, specialty: specialtyLabel(letter.specialty, ui) }) : ""}
+          fileName={letter ? referralFileName(letter.patientName, letter.writtenAt) : ""}
+          printTitle={ui("Referral letter")}
+          faxSubject={letter ? `Referral: ${letter.patientName} → ${letter.specialty}` : ""}
+          faxRecipient={letter ? letter.doctor || specialtyLabel(letter.specialty, ui) : ""}
+          faxKind="referral"
+          emptyTitle={ui("No letter yet")}
+          emptyHint={ui("Choose a patient, fill in the details and select Write the letter.")}
+        />
       </div>
 
-      {letter && (
-        <FaxSendDialog
-          open={faxOpen}
-          onOpenChange={setFaxOpen}
-          // The patient and text the letter was written for, not whatever the form shows now.
-          subject={`Referral: ${letter.patientName} → ${letter.specialty}`}
-          contentText={letter.text}
-          patientId={letter.patientId}
-          documentKind="referral"
-          defaultRecipientName={letter.doctor || specialtyLabel(letter.specialty, ui)}
-        />
-      )}
     </div>
   );
 }

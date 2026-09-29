@@ -55,6 +55,7 @@ const VitalsFormView = lazy(() => import("@/components/medical/VitalsFormView").
 const CodeLookupView = lazy(() => import("@/components/medical/CodeLookupView").then(m => ({ default: m.CodeLookupView })));
 const DrugInteractionView = lazy(() => import("@/components/medical/DrugInteractionView").then(m => ({ default: m.DrugInteractionView })));
 const ReferralLetterView = lazy(() => import("@/components/medical/ReferralLetterView").then(m => ({ default: m.ReferralLetterView })));
+const WorkNoteView = lazy(() => import("@/components/medical/WorkNoteView").then(m => ({ default: m.WorkNoteView })));
 const ProfileSettingsView = lazy(() => import("@/components/medical/ProfileSettingsView").then(m => ({ default: m.ProfileSettingsView })));
 const TasksView = lazy(() => import("@/components/medical/TasksView").then(m => ({ default: m.TasksView })));
 const TaskFormView = lazy(() => import("@/components/medical/TaskFormView").then(m => ({ default: m.TaskFormView })));
@@ -801,6 +802,7 @@ export default function Index() {
           {currentView === "code-lookup" && <CodeLookupView />}
           {currentView === "drug-interactions" && <DrugInteractionView />}
           {currentView === "referral-letter" && <ReferralLetterView />}
+          {currentView === "work-note" && <WorkNoteView />}
           {currentView === "settings" && <ProfileSettingsView />}
           {currentView === "tasks" && <TasksView onNewTask={handleNewTask} onSelectTask={handleSelectTask} />}
           {currentView === "task-form" && <TaskFormView task={selectedTask} patients={patients} onBack={handleBackFromTask} isNew={isNewTask} />}

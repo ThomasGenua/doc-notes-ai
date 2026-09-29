@@ -1,0 +1,360 @@
+import { useEffect, useMemo, useState } from "react";
+import { Sparkles } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
+import { useActivePatients } from "@/hooks/useActivePatients";
+import { useSenderProfile } from "@/hooks/useSenderProfile";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
+import { buildWorkNote, isCalendarDay, workNoteFileName, workNoteProblems, NOTE_PURPOSES, type NotePurpose, type WorkNoteProblem } from "@/lib/workNote";
+import { LETTER_LANGUAGES, LETTER_LANGUAGE_NAMES, type LetterLanguage } from "@/lib/referralLetter";
+import { clinicDayRange, clinicToday } from "@/lib/clinicTime";
+import { parseCalendarDate, toCalendarDate } from "@/lib/calendarDate";
+import { LetterReleaseCard } from "./LetterReleaseCard";
+
+/** The note as written, with the patient it was written for. Never read the patient from the form afterwards. */
+interface WrittenNote {
+  text: string;
+  patientId: string;
+  patientName: string;
+  writtenAt: Date;
+  addressee: string;
+  edited: boolean;
+}
+
+interface FormState {
+  patientId: string;
+  addressee: string;
+  purpose: NotePurpose;
+  language: LetterLanguage;
+  seenOn: string;
+  includeDob: boolean;
+  excuse: boolean;
+  excusedFrom: string;
+  excusedTo: string;
+  returnOn: string;
+  restrictions: string;
+  details: string;
+}
+
+const today = () => toCalendarDate(clinicToday());
+
+function emptyForm(language: LetterLanguage = "en"): FormState {
+  return {
+    patientId: "",
+    addressee: "",
+    purpose: "work",
+    language,
+    seenOn: today(),
+    includeDob: false,
+    excuse: true,
+    excusedFrom: today(),
+    excusedTo: "",
+    returnOn: "",
+    restrictions: "",
+    details: "",
+  };
+}
+
+/** Whether the record shows a visit for the patient on that clinic day. `unknown` when it could not be read. */
+type VisitCheck = "checking" | "found" | "none" | "unknown";
+
+export function WorkNoteView() {
+  const ui = useUiTranslation();
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
+  const { patients, error: patientsError, reload: loadPatients } = useActivePatients();
+  const { profile, error: profileError, reload: loadProfile } = useSenderProfile();
+
+  const [form, setForm] = useState<FormState>(() => emptyForm());
+  const [note, setNote] = useState<WrittenNote | null>(null);
+  const [problems, setProblems] = useState<string[]>([]);
+  const [visit, setVisit] = useState<VisitCheck>("unknown");
+
+  const patient = useMemo(() => patients?.find((p) => p.id === form.patientId) ?? null, [patients, form.patientId]);
+  const update = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((prev) => ({ ...prev, [key]: value }));
+
+  // Is there a visit or a note for this patient on that day? A note that says
+  // "was seen" is a statement of fact; the record is the way to notice a slip
+  // of the wrong date or the wrong patient before it is handed to an employer.
+  // Advisory only: a phone call is a visit too, and the clinician is the authority.
+  useEffect(() => {
+    if (!form.patientId || !userId || !isCalendarDay(form.seenOn)) {
+      setVisit("unknown");
+      return;
+    }
+    let cancelled = false;
+    setVisit("checking");
+    void (async () => {
+      const day = parseCalendarDate(form.seenOn);
+      if (!day) return setVisit("unknown");
+      const { start, end } = clinicDayRange(day);
+      const [appointments, notes] = await Promise.all([
+        supabase
+          .from("appointments")
+          .select("status")
+          .eq("patient_id", form.patientId)
+          .gte("scheduled_at", start.toISOString())
+          .lt("scheduled_at", end.toISOString()),
+        supabase
+          .from("patient_notes")
+          .select("id")
+          .eq("patient_id", form.patientId)
+          .gte("created_at", start.toISOString())
+          .lt("created_at", end.toISOString())
+          .limit(1),
+      ]);
+      if (cancelled) return;
+      if (appointments.error || notes.error) return setVisit("unknown");
+      // A visit that was cancelled or missed is not a visit.
+      const held = ((appointments.data ?? []) as Array<{ status: string }>).some(
+        (row) => row.status !== "cancelled" && row.status !== "no_show",
+      );
+      setVisit(held || (notes.data ?? []).length > 0 ? "found" : "none");
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [form.patientId, form.seenOn, userId]);
+
+  const choosePatient = (patientId: string) => {
+    if (patientId === form.patientId) return;
+    if (note && !window.confirm(ui("Choosing another patient clears the note for {name}. Continue?", { name: note.patientName }))) return;
+    setNote(null);
+    setProblems([]);
+    // Everything about the last patient goes with them; only the language stays.
+    setForm({ ...emptyForm(form.language), patientId });
+  };
+
+  const message: Record<WorkNoteProblem, string> = {
+    patient: ui("Choose the patient."),
+    seenOn: ui("Say the day the patient was seen."),
+    seenInFuture: ui("The patient cannot have been seen on a day that has not come yet."),
+    absenceIncomplete: ui("Give both the first and the last day of the absence, or turn the absence off."),
+    absenceOrder: ui("The first day of the absence is after the last."),
+    returnWithoutAbsence: ui("A return date needs an absence."),
+    returnBeforeEnd: ui("The return date must be after the last day of the absence."),
+    sender: ui("Add your name in Settings first, so the letter can be signed."),
+  };
+
+  const write = () => {
+    if (note?.edited && !window.confirm(ui("Writing the note again replaces your changes to it. Continue?"))) return;
+    const excused = form.excuse ? { excusedFrom: form.excusedFrom, excusedTo: form.excusedTo, returnOn: form.returnOn } : {};
+    const found = workNoteProblems({
+      sender: { name: profile?.fullName ?? "" },
+      patient: { name: patient ? `${patient.firstName} ${patient.lastName}` : "" },
+      seenOn: form.seenOn,
+      today: today(),
+      ...excused,
+    });
+    setProblems(found.map((problem) => message[problem]));
+    if (found.length > 0 || !patient || !profile) return;
+
+    const now = new Date();
+    const name = `${patient.firstName} ${patient.lastName}`;
+    setNote({
+      text: buildWorkNote({
+        language: form.language,
+        now,
+        sender: { name: profile.fullName, specialty: profile.specialty, licence: profile.licenceNumber },
+        patient: { name, dateOfBirth: form.includeDob && patient.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : undefined },
+        addressee: form.addressee,
+        purpose: form.purpose,
+        seenOn: form.seenOn,
+        ...excused,
+        restrictions: form.excuse ? form.restrictions : "",
+        details: form.details,
+      }),
+      patientId: patient.id,
+      patientName: name,
+      writtenAt: now,
+      addressee: form.addressee.trim(),
+      edited: false,
+    });
+  };
+
+  const loading = patients === null && !patientsError;
+  const noPatients = patients !== null && patients.length === 0;
+  const patientName = patient ? `${patient.firstName} ${patient.lastName}` : "";
+  const beforeVisit = form.excuse && isCalendarDay(form.excusedFrom) && isCalendarDay(form.seenOn) && form.excusedFrom < form.seenOn;
+
+  return (
+    <div className="flex-1 flex flex-col p-4 md:p-6 overflow-y-auto">
+      <div className="mb-6">
+        <h1 className="text-2xl font-bold text-foreground">{ui("Work & School Notes")}</h1>
+        <p className="text-muted-foreground">{ui("Write a note for a patient to give to an employer or a school.")}</p>
+      </div>
+
+      {patientsError && (
+        <div className="mb-4 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm" role="alert">
+          <p>{ui("Patients could not be loaded: {reason}", { reason: patientsError })}</p>
+          <Button variant="outline" size="sm" className="mt-2" onClick={() => void loadPatients()}>{ui("Retry")}</Button>
+        </div>
+      )}
+      {profileError && (
+        <div className="mb-4 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm" role="alert">
+          <p>{ui("Your profile could not be loaded, so the letter cannot be signed: {reason}", { reason: profileError })}</p>
+          <Button variant="outline" size="sm" className="mt-2" onClick={() => void loadProfile()}>{ui("Retry")}</Button>
+        </div>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="space-y-4">
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-lg">{ui("Patient")}</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="worknote-patient">{ui("Select Patient")}</Label>
+                <Select value={form.patientId} onValueChange={choosePatient} disabled={loading || noPatients}>
+                  <SelectTrigger id="worknote-patient">
+                    <SelectValue placeholder={loading ? ui("Loading patients…") : ui("Choose patient...")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(patients ?? []).map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.lastName}, {p.firstName}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {noPatients && <p className="text-sm text-muted-foreground">{ui("There are no active patients yet. Add a patient first.")}</p>}
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="worknote-seen">{ui("Seen on")} *</Label>
+                <Input id="worknote-seen" type="date" value={form.seenOn} onChange={(e) => update("seenOn", e.target.value)} />
+                {patient && visit === "none" && (
+                  <p className="text-sm text-warning" role="status">
+                    {ui("There is no visit or note for {patient} on {date} in the record. Confirm only a visit that took place.", { patient: patientName, date: form.seenOn })}
+                  </p>
+                )}
+                {patient && visit === "unknown" && isCalendarDay(form.seenOn) && (
+                  <p className="text-xs text-muted-foreground">{ui("The record could not be checked for a visit on that day.")}</p>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-lg">{ui("The note")}</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="worknote-addressee">{ui("Addressed to (optional)")}</Label>
+                  <Input id="worknote-addressee" placeholder={ui("Employer or school")} value={form.addressee} onChange={(e) => update("addressee", e.target.value)} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="worknote-purpose">{ui("Note for")}</Label>
+                  <Select value={form.purpose} onValueChange={(value) => update("purpose", value as NotePurpose)}>
+                    <SelectTrigger id="worknote-purpose">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {NOTE_PURPOSES.map((value) => (
+                        <SelectItem key={value} value={value}>
+                          {value === "work" ? ui("Work") : value === "school" ? ui("School") : ui("Other activities")}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Checkbox id="worknote-excuse" checked={form.excuse} onCheckedChange={(value) => update("excuse", value === true)} />
+                <Label htmlFor="worknote-excuse" className="font-normal cursor-pointer">{ui("Excuse the patient for a period")}</Label>
+              </div>
+
+              {form.excuse && (
+                <>
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <div className="space-y-2">
+                      <Label htmlFor="worknote-from">{ui("First day of absence")}</Label>
+                      <Input id="worknote-from" type="date" value={form.excusedFrom} onChange={(e) => update("excusedFrom", e.target.value)} />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="worknote-to">{ui("Last day of absence")}</Label>
+                      <Input id="worknote-to" type="date" value={form.excusedTo} onChange={(e) => update("excusedTo", e.target.value)} />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="worknote-return">{ui("Return date (optional)")}</Label>
+                      <Input id="worknote-return" type="date" value={form.returnOn} onChange={(e) => update("returnOn", e.target.value)} />
+                    </div>
+                  </div>
+                  {beforeVisit && (
+                    <p className="text-sm text-warning" role="status">{ui("This excuses days before the visit. State only what you can attest to.")}</p>
+                  )}
+                  <div className="space-y-2">
+                    <Label htmlFor="worknote-restrictions">{ui("Restrictions or accommodations (optional)")}</Label>
+                    <Textarea id="worknote-restrictions" value={form.restrictions} onChange={(e) => update("restrictions", e.target.value)} rows={2} />
+                  </div>
+                </>
+              )}
+
+              <div className="space-y-2">
+                <Label htmlFor="worknote-details">{ui("Anything else to include (optional)")}</Label>
+                <Textarea id="worknote-details" value={form.details} onChange={(e) => update("details", e.target.value)} rows={2} />
+                <p className="text-xs text-muted-foreground">
+                  {ui("The reason for the visit is not stated unless you write it here. It is the patient's to share.")}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Checkbox id="worknote-dob" checked={form.includeDob} onCheckedChange={(value) => update("includeDob", value === true)} disabled={!patient?.dateOfBirth} />
+                <Label htmlFor="worknote-dob" className="font-normal cursor-pointer">{ui("Include the date of birth")}</Label>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="worknote-language">{ui("Letter language")}</Label>
+                <Select value={form.language} onValueChange={(value) => update("language", value as LetterLanguage)}>
+                  <SelectTrigger id="worknote-language">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {LETTER_LANGUAGES.map((value) => (
+                      <SelectItem key={value} value={value}>{LETTER_LANGUAGE_NAMES[value]}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {problems.length > 0 && (
+                <ul className="list-disc pl-5 text-sm text-destructive" role="alert">
+                  {problems.map((text) => <li key={text}>{text}</li>)}
+                </ul>
+              )}
+
+              <Button variant="medical" onClick={write} className="w-full" disabled={profile === null && !profileError}>
+                <Sparkles className="w-4 h-4 mr-2" />
+                {note ? ui("Write the note again") : ui("Write the note")}
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+
+        <LetterReleaseCard
+          document={note}
+          onTextChange={(text) => setNote((prev) => (prev ? { ...prev, text, edited: true } : prev))}
+          auditKind="work_note"
+          subjectLine={note ? ui("Note for {patient}", { patient: note.patientName }) : ""}
+          fileName={note ? workNoteFileName(note.patientName, note.writtenAt) : ""}
+          printTitle={ui("Medical note")}
+          faxSubject={note ? `Medical note: ${note.patientName}` : ""}
+          faxRecipient={note?.addressee ?? ""}
+          faxKind="letter"
+          emptyTitle={ui("No note written yet")}
+          emptyHint={ui("Choose a patient, fill in the details and select Write the note.")}
+        />
+      </div>
+    </div>
+  );
+}

@@ -380,6 +380,7 @@ export type ViewType =
   | 'code-lookup'
   | 'drug-interactions'
   | 'referral-letter'
+  | 'work-note'
   | 'settings'
   | 'security-settings'
   | 'tasks'

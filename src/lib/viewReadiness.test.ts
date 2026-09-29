@@ -71,6 +71,8 @@ describe('the view readiness inventory', () => {
       'vitals',
       'vitals-form',
       'voice-notes',
+      // What a patient takes to an employer or a school (docs/work-notes.md).
+      'work-note',
     ]);
   });
 
