@@ -288,7 +288,7 @@ export function ReferralLetterView() {
                   <Label htmlFor="referral-specialty">{ui("Refer to specialty")} *</Label>
                   <Select value={form.specialty} onValueChange={(value) => update("specialty", value)}>
                     <SelectTrigger id="referral-specialty">
-                      <SelectValue placeholder={ui("Select specialty")} />
+                      <SelectValue placeholder={ui("Choose...")} />
                     </SelectTrigger>
                     <SelectContent>
                       {specialtyItems.map((name) => (
@@ -394,6 +394,7 @@ export function ReferralLetterView() {
           faxSubject={letter ? `Referral: ${letter.patientName} → ${letter.specialty}` : ""}
           faxRecipient={letter ? letter.doctor || specialtyLabel(letter.specialty, ui) : ""}
           faxKind="referral"
+          writtenKey={letter?.writtenAt.getTime()}
           emptyTitle={ui("No letter yet")}
           emptyHint={ui("Choose a patient, fill in the details and select Write the letter.")}
         />

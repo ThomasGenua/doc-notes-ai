@@ -328,7 +328,9 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
       </div>
 
       {/* Main Navigation */}
-      <ScrollArea className="flex-1 p-3 md:p-4">
+      {/* The viewport's inner box sizes to its content by default, so a long translated label
+          widened the list instead of truncating. */}
+      <ScrollArea className="flex-1 p-3 md:p-4 [&>[data-radix-scroll-area-viewport]>div]:!block">
         <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2 px-4">{ui("Main")}</p>
         <ul className="space-y-1 mb-4">
           {filteredMainNavItems.map((item) => (
@@ -369,7 +371,10 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
               <p className="px-4 py-2 text-sm text-muted-foreground">{ui("No tools match your search.")}</p>
             )}
             <ul className="space-y-1">
-              {filteredToolsNavItems.map((item) => (
+              {filteredToolsNavItems.map((item) => {
+                // Once per item: it is also the tooltip for a label too long for the list.
+                const label = ui(item.label);
+                return (
                 <li key={item.id}>
                   <button
                     onClick={() => handleNavClick(item.id)}
@@ -381,10 +386,11 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
                     )}
                   >
                     <item.icon className="w-4 h-4 flex-shrink-0" />
-                    <span className="truncate">{ui(item.label)}</span>
+                    <span className="truncate" title={label}>{label}</span>
                   </button>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           </CollapsibleContent>
         </Collapsible>

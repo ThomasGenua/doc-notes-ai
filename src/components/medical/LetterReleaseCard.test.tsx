@@ -1,0 +1,115 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+
+/**
+ * The half of a letter screen that is the same for every letter.
+ *
+ * What the screens' own tests do not pin: the letter is shown whole rather
+ * than in a box that scrolls, and writing a letter brings it into view. On a
+ * phone the form is a screen and a half tall and the letter starts below it;
+ * before this, writing one looked like nothing had happened.
+ */
+vi.mock('@/hooks/useAuditLog', () => ({ useAuditLog: () => ({ logAction: async () => true }) }));
+vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
+vi.mock('./FaxSendDialog', () => ({ FaxSendDialog: () => null }));
+
+const { LetterReleaseCard, fitRows } = await import('./LetterReleaseCard');
+
+const scrollIntoView = vi.fn();
+beforeEach(() => {
+  scrollIntoView.mockReset();
+  Element.prototype.scrollIntoView = scrollIntoView;
+});
+afterEach(() => cleanup());
+
+function card(props: Partial<React.ComponentProps<typeof LetterReleaseCard>> = {}) {
+  return (
+    <LetterReleaseCard
+      document={{ text: 'Dear colleague,', patientId: 'p-1', patientName: 'Margaret Adeyemi' }}
+      onTextChange={() => undefined}
+      auditKind="referral_letter"
+      subjectLine="Letter for Margaret Adeyemi"
+      fileName="x.txt"
+      printTitle="Letter"
+      faxSubject="s"
+      faxRecipient="r"
+      faxKind="referral"
+      emptyTitle="No letter yet"
+      emptyHint="Write one."
+      {...props}
+    />
+  );
+}
+
+describe('fitRows', () => {
+  it('counts wrapped lines, and stays within reason', () => {
+    expect(fitRows('')).toBe(14);
+    expect(fitRows('short')).toBe(14);
+    // 40 short lines: 40 rows and one to spare.
+    expect(fitRows(Array.from({ length: 40 }, () => 'x').join('\n'))).toBe(41);
+    // A 620-character line wraps to ten.
+    // Five lines of 620 characters wrap to ten each; the trailing empty line is one more.
+    expect(fitRows(`${'x'.repeat(620)}\n`.repeat(5))).toBe(5 * 10 + 1 + 1);
+    expect(fitRows('x\n'.repeat(500))).toBe(70);
+  });
+});
+
+describe('LetterReleaseCard', () => {
+  it('shows the empty state when nothing has been written, with no way to release anything', () => {
+    render(card({ document: null }));
+    expect(screen.getByText('No letter yet')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
+    expect(screen.queryByLabelText('Letter text')).toBeNull();
+  });
+
+  it('shows the whole letter rather than a small scrolling box', () => {
+    const long = Array.from({ length: 45 }, (_, i) => `Line ${i}`).join('\n');
+    render(card({ document: { text: long, patientId: 'p-1', patientName: 'M' } }));
+    expect((screen.getByLabelText('Letter text') as HTMLTextAreaElement).rows).toBe(46);
+  });
+
+  it('sizes the box to its content, so no line is cut off at any width', () => {
+    const heights = new Map<string, number>();
+    Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', {
+      configurable: true,
+      get() { return (this as HTMLTextAreaElement).value.length > 20 ? 900 : 300; },
+    });
+    try {
+      const { rerender } = render(card({ document: { text: 'Short', patientId: 'p-1', patientName: 'M' } }));
+      const box = screen.getByLabelText('Letter text') as HTMLTextAreaElement;
+      heights.set('short', parseInt(box.style.height, 10));
+      rerender(card({ document: { text: 'A much longer letter than before it was', patientId: 'p-1', patientName: 'M' } }));
+      heights.set('long', parseInt(box.style.height, 10));
+      expect([heights.get('short'), heights.get('long')]).toEqual([300, 900]);
+    } finally {
+      delete (HTMLTextAreaElement.prototype as unknown as Record<string, unknown>).scrollHeight;
+    }
+  });
+
+  it('brings a newly written letter into view and focuses it, but not on the first render or on an edit', () => {
+    const { rerender } = render(card({ writtenKey: 1 }));
+    expect(scrollIntoView).not.toHaveBeenCalled();
+
+    // Editing the text is not writing a letter.
+    rerender(card({ writtenKey: 1, document: { text: 'Edited', patientId: 'p-1', patientName: 'M' } }));
+    expect(scrollIntoView).not.toHaveBeenCalled();
+
+    rerender(card({ writtenKey: 2 }));
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(screen.getByLabelText('Letter text'));
+  });
+
+  it('does not scroll when the key changes but there is nothing to show', () => {
+    const { rerender } = render(card({ document: null, writtenKey: 1 }));
+    rerender(card({ document: null, writtenKey: 2 }));
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('passes edits up', () => {
+    const onTextChange = vi.fn();
+    render(card({ onTextChange }));
+    fireEvent.change(screen.getByLabelText('Letter text'), { target: { value: 'New text' } });
+    expect(onTextChange).toHaveBeenCalledWith('New text');
+  });
+});
