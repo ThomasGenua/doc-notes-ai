@@ -43,6 +43,8 @@ import { useAuditLog } from "@/hooks/useAuditLog";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { printContent } from "@/utils/printUtils";
 import { escapeHtml } from "@/lib/htmlEscape";
+import { buildNotePrintHtml } from "@/lib/notePrint";
+import { reviewedTextForRole } from "@/lib/noteBody";
 import { CLINICAL_PDF_TEMPLATES, ClinicalNotePdfFormat, PdfExportRecord, generateClinicalNotePdf } from "@/utils/pdfGenerator";
 import { usePdfTemplatePreferences } from "@/hooks/usePdfTemplatePreferences";
 import { NoteToTaskDialog } from "./NoteToTaskDialog";
@@ -107,15 +109,13 @@ interface NoteDetailViewProps {
  * recorded against a note version, so extracting from unsaved edits would
  * verify quotes against text the stored version does not contain — every
  * citation would look sound on screen and none of it would be in the record.
+ *
+ * And the note BODY alone. `treatmentPlan` and the stored `sections` text are the
+ * AI draft as it was attached and never follow an edit, so appending them
+ * offered follow-up actions the clinician had since removed from the plan.
  */
 function followUpSourceText(note: PatientNote): string {
-  const sections = (note.sections ?? [])
-    .map((section) => `${section.heading}:\n${section.text}`)
-    .join('\n\n');
-  return [note.notes ?? '', sections, note.treatmentPlan ?? '']
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .join('\n\n');
+  return (note.notes ?? '').trim();
 }
 
 interface NoteAddendumRow {
@@ -314,7 +314,6 @@ export function NoteDetailView({
   const [cosignatures, setCosignatures] = useState<NoteCosignRow[]>([]);
   const [addendumBody, setAddendumBody] = useState("");
   const [addendumReason, setAddendumReason] = useState("");
-  const [cosignerId, setCosignerId] = useState("");
   const [recordBusy, setRecordBusy] = useState(false);
   const [handoffRefreshKey, setHandoffRefreshKey] = useState(0);
   const [showSignDialog, setShowSignDialog] = useState(false);
@@ -322,8 +321,10 @@ export function NoteDetailView({
   const [signing, setSigning] = useState(false);
   // Fetched fresh each time the sign dialog opens, not kept live: this is
   // read once, at the moment that matters, not polled while the clinician is
-  // still reading. null while loading or for a note with no id yet.
-  const [reviewSummary, setReviewSummary] = useState<{ totalActiveMs: number; sessionCount: number } | null>(null);
+  // still reading. null while loading or for a note with no id yet;
+  // 'unavailable' when the read failed or no session was ever recorded — which
+  // is not the same thing as a review that took no time.
+  const [reviewSummary, setReviewSummary] = useState<{ totalActiveMs: number; sessionCount: number } | 'unavailable' | null>(null);
 
   const isLocked = Boolean(note?.signedAt) || (!isNew && note?.status === "approved");
 
@@ -375,14 +376,17 @@ export function NoteDetailView({
   };
 
   const handlePrint = () => {
-    // Escaped: the note text can come from a transcript or an import, and the
-    // print popup is same-origin with the app (see src/lib/htmlEscape.ts).
-    const noteContent = `
-      <h2 style="margin-bottom: 8px;">Patient: ${escapeHtml(formData.patientName)}</h2>
-      <p style="margin-bottom: 16px;"><strong>Chief Complaint:</strong> ${escapeHtml(formData.chiefComplaint)}</p>
-      <div style="white-space: pre-wrap; line-height: 1.6;">${escapeHtml(formData.notes)}</div>
-      ${note?.createdAt ? `<p style="margin-top: 24px; font-size: 12px; color: #666;">Created: ${note.createdAt.toLocaleString()}</p>` : ''}
-    `;
+    // Escaped inside buildNotePrintHtml: the note text can come from a
+    // transcript or an import, and the print popup is same-origin with the app.
+    // The corrections follow the signed text — printing is a handoff attempt for
+    // a signed note, and a copy without them is a copy of the uncorrected note.
+    const noteContent = buildNotePrintHtml({
+      patientName: formData.patientName,
+      chiefComplaint: formData.chiefComplaint,
+      notes: formData.notes,
+      createdAt: note?.createdAt,
+      addenda: noteAddenda,
+    });
     printContent('Clinical Note', noteContent);
     // Print always produces the clinical note itself, so this really is a
     // handoff attempt — unlike the PDF path, which can produce a handout.
@@ -431,7 +435,14 @@ export function NoteDetailView({
       treatmentPlan: note?.treatmentPlan,
       followUpDate: note?.followUpDate,
       createdAt: note?.createdAt || now,
-      updatedAt: now,
+      updatedAt: note?.updatedAt || now,
+      // A signed note exports as signed. Without signedAt the document says
+      // "Unsigned draft" under a note the clinician signed, and the headings the
+      // note was generated under are lost, so the export cannot find its plan.
+      sections: note?.sections,
+      signedAt: note?.signedAt,
+      signedBy: note?.signedBy,
+      contentHash: note?.contentHash,
     };
   };
 
@@ -743,7 +754,6 @@ export function NoteDetailView({
     setCosignatures([]);
     setAddendumBody("");
     setAddendumReason("");
-    setCosignerId("");
     setSaveState('clean');
     setPendingDraft(null);
   }, [note]);
@@ -999,7 +1009,11 @@ export function NoteDetailView({
     setAttested(false);
     setShowSignDialog(true);
     setReviewSummary(null);
-    if (note?.id) void fetchAndMergeReviewSessions(note.id).then(setReviewSummary);
+    if (note?.id) {
+      void fetchAndMergeReviewSessions(note.id).then((merged) =>
+        setReviewSummary(merged && merged.sessionCount > 0 ? merged : 'unavailable'),
+      );
+    }
   };
 
   const handleApprove = async () => {
@@ -1012,7 +1026,10 @@ export function NoteDetailView({
     // Falls back to this visit's own clock only if there is no saved note id
     // yet to key the session rows on, which should not happen from this
     // dialog but is the same number this screen showed before this feature.
-    const merged = note?.id ? await fetchAndMergeReviewSessions(note.id) : null;
+    // A failed read (null) or a note with no recorded session must not sign as
+    // "0 ms of review": this visit's own clock is the honest number then.
+    const fetched = note?.id ? await fetchAndMergeReviewSessions(note.id) : null;
+    const merged = fetched && fetched.sessionCount > 0 ? fetched : null;
     const activeReviewMs = merged?.totalActiveMs ?? reviewClock.read();
     const activeReviewSessions = merged?.sessionCount ?? null;
     setSigning(true);
@@ -1220,6 +1237,21 @@ export function NoteDetailView({
     [addenda],
   );
 
+  /** Who signed and who recorded it, from what the row holds; names of other clinicians are not readable from here. */
+  const cosignatureLine = (c: NoteCosignRow): string => {
+    const date = new Date(c.signed_at).toLocaleString();
+    if (c.physician_id === c.attested_by) {
+      return c.physician_id === user?.id
+        ? ui("Co-signed by you on {date}", { date })
+        : ui("Co-signed by another clinician on {date}", { date });
+    }
+    // A row of the shape migration 0029 no longer lets anyone create: recorded
+    // by one person in another's name. Old rows are kept as they were recorded.
+    const signer = c.physician_id === user?.id ? ui("you") : ui("another clinician");
+    const recorder = c.attested_by === user?.id ? ui("you") : ui("another clinician");
+    return ui("Co-signature recorded by {recorder} in the name of {signer} on {date}", { recorder, signer, date });
+  };
+
   const handleAddAddendum = async () => {
     if (!note?.id) return;
     if (addendumBody.trim().length < 1 || addendumReason.trim().length < 3) {
@@ -1244,23 +1276,6 @@ export function NoteDetailView({
     setAddendumBody("");
     setAddendumReason("");
     toast({ title: ui("Addendum recorded"), description: ui("The signed note itself was not changed.") });
-    await loadRecordHistory(note.id);
-  };
-
-  const handleCosign = async () => {
-    if (!note?.id) return;
-    setRecordBusy(true);
-    const args: { p_note_id: string; p_cosigner_id?: string } = { p_note_id: note.id };
-    const other = cosignerId.trim();
-    if (other) args.p_cosigner_id = other;
-    const { error } = await supabase.rpc("cosign_note", args);
-    setRecordBusy(false);
-    if (error) {
-      toast({ title: ui("Could not co-sign"), description: error.message, variant: "destructive" });
-      return;
-    }
-    setCosignerId("");
-    toast({ title: ui("Co-signature recorded") });
     await loadRecordHistory(note.id);
   };
 
@@ -1340,7 +1355,9 @@ export function NoteDetailView({
                   noteId={note.id}
                   patientId={note.patientId}
                   patientName={note.patientName}
-                  defaultText={note.treatmentPlan || note.chiefComplaint}
+                  // The plan as reviewed, out of the note body; treatmentPlan is
+                  // the AI draft and never follows an edit.
+                  defaultText={reviewedTextForRole(note.notes, note.sections, 'plan') || note.chiefComplaint}
                 />
               )}
             </>
@@ -1377,7 +1394,12 @@ export function NoteDetailView({
           until signing — a clinician preparing a referral often wants exactly
           that, clearly marked. */}
       {!isNew && note?.id && (
-        <VisitPacketPanel noteId={note.id} />
+        <VisitPacketPanel
+          noteId={note.id}
+          // Signing and correcting both change what a packet holds; the panel
+          // reads its sources again and sets aside a packet built before.
+          refreshKey={`${note.signedAt ? new Date(note.signedAt).getTime() : 'draft'}:${noteAddenda.length}`}
+        />
       )}
 
       {isLocked && note?.id && (
@@ -1389,9 +1411,12 @@ export function NoteDetailView({
             patientName: formData.patientName || note.patientName,
             chiefComplaint: formData.chiefComplaint || note.chiefComplaint,
             noteText: formData.notes || note.notes,
-            encounterDate: (note.createdAt instanceof Date ? note.createdAt : new Date(note.createdAt))
-              .toISOString()
-              .slice(0, 10),
+            // The clinic's calendar day, like every other date on this screen: the
+            // UTC date of an evening visit is tomorrow's.
+            encounterDate: formatClinicTime(
+              note.createdAt instanceof Date ? note.createdAt : new Date(note.createdAt),
+              'yyyy-MM-dd',
+            ),
           }}
           addenda={noteAddenda}
         />
@@ -1486,10 +1511,14 @@ export function NoteDetailView({
             return (
               <div className="text-sm text-muted-foreground space-y-1" data-testid="review-effort-summary">
                 <p>
-                  {ui("Reviewed for {minutes} min across {visits} visit(s) before signing", {
-                    minutes: Math.max(1, Math.round(reviewSummary.totalActiveMs / 60_000)),
-                    visits: reviewSummary.sessionCount,
-                  })}
+                  {reviewSummary === 'unavailable'
+                    ? ui("Review time is not available for this note")
+                    : reviewSummary.totalActiveMs < 60_000
+                      ? ui("Reviewed for under a minute across {visits} visit(s) before signing", { visits: reviewSummary.sessionCount })
+                      : ui("Reviewed for {minutes} min across {visits} visit(s) before signing", {
+                          minutes: Math.round(reviewSummary.totalActiveMs / 60_000),
+                          visits: reviewSummary.sessionCount,
+                        })}
                 </p>
                 {editedNames && (
                   editedNames.length > 0 ? (
@@ -2041,21 +2070,21 @@ export function NoteDetailView({
                   </ul>
                 </div>
               )}
-              <div className="space-y-2 border-t border-border pt-4">
-                <h3 className="text-sm font-medium">{ui("Co-signature")}</h3>
-                {cosignatures.map((c) => (
-                  <p key={c.id} className="text-xs text-muted-foreground">{ui("Co-signed")} {new Date(c.signed_at).toLocaleString()}
-                  </p>
-                ))}
-                <Label htmlFor="cosigner-id">{ui("Co-signer user id (leave blank to co-sign as yourself)")}</Label>
-                <Input
-                  id="cosigner-id"
-                  value={cosignerId}
-                  onChange={(e) => setCosignerId(e.target.value)}
-                  placeholder={ui("UUID of another clinician, if attesting for them")}
-                />
-                <Button variant="outline" onClick={handleCosign} disabled={recordBusy}>{ui("Record co-signature")}</Button>
-              </div>
+              {/* Co-signatures already on the record are shown, with who signed and
+                  who recorded it. There is no form to add one: during the pilot a
+                  note is readable only by its author, who cannot co-sign their own
+                  note, so the form could only ever fail — and before migration 0029
+                  it could record a co-signature in another physician's name. */}
+              {cosignatures.length > 0 && (
+                <div className="space-y-2 border-t border-border pt-4">
+                  <h3 className="text-sm font-medium">{ui("Co-signature")}</h3>
+                  {cosignatures.map((c) => (
+                    <p key={c.id} className="text-xs text-muted-foreground">
+                      {cosignatureLine(c)}
+                    </p>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -2093,7 +2122,9 @@ export function NoteDetailView({
               aiConsented={aiConsentActive === true}
               noteText={formData.notes}
               chiefComplaint={formData.chiefComplaint}
-              diagnosis={note.diagnosis}
+              // The assessment as it stands in the note being coded, not the
+              // stored diagnosis, which is the AI draft as it was attached.
+              diagnosis={reviewedTextForRole(formData.notes, note.sections, 'assessment') || undefined}
             />
           )}
 

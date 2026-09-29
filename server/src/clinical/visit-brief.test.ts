@@ -78,7 +78,8 @@ describe('buildVisitBrief', { skip: !HAS_DB }, () => {
       );
       await tx.query(
         `INSERT INTO public.patient_notes (id, physician_id, patient_id, patient_name, appointment_id, notes, diagnosis, treatment_plan)
-         VALUES ($1, $2, $3, 'Ada Okoye', $4, 'Visit note.', 'Well-controlled hypertension.', 'Continue ramipril.')`,
+         VALUES ($1, $2, $3, 'Ada Okoye', $4, 'Subjective:\nRoutine review.\n\nAssessment:\nWell-controlled hypertension.\n\nPlan:\nContinue ramipril.',
+                 'AI draft: uncontrolled hypertension.', 'AI draft: start amlodipine.')`,
         [adaNote, physician, ada, adaRecent],
       );
       // Prescribed after the recent visit — inside the default window.
@@ -115,6 +116,29 @@ describe('buildVisitBrief', { skip: !HAS_DB }, () => {
     assert.equal(built.prior?.note?.id, adaNote);
     assert.equal(built.prior?.note?.assessment, 'Well-controlled hypertension.');
     assert.equal(built.prior?.note?.plan, 'Continue ramipril.');
+  });
+
+  it('reads the assessment and plan from the edited note, not from the frozen AI-draft columns', async () => {
+    // diagnosis / treatment_plan are set once when the scribe attaches and never
+    // follow the clinician's edits. The fixture's still say "start amlodipine";
+    // an edit to the note's plan must be what the brief (and the model) sees.
+    const edit = (notes: string) =>
+      db.withoutActor((tx) => tx.query(`UPDATE public.patient_notes SET notes = $2 WHERE id = $1`, [adaNote, notes]));
+    try {
+      await edit('Subjective:\nRoutine review.\n\nAssessment:\nWell-controlled hypertension. Suspects plantar fasciitis.\n\nPlan:\nStop ramipril; start lisinopril.');
+      const built = await build(null);
+      assert.equal(built.prior?.note?.assessment, 'Well-controlled hypertension. Suspects plantar fasciitis.');
+      assert.equal(built.prior?.note?.plan, 'Stop ramipril; start lisinopril.');
+      assert.ok(!JSON.stringify(built.prior).includes('amlodipine'), 'the AI draft never reaches the brief');
+
+      // A note with no recognisable heading reports nothing rather than the AI draft.
+      await edit('Seen for routine review. Plan to continue current medication.');
+      const flat = await build(null);
+      assert.equal(flat.prior?.note?.assessment, null);
+      assert.equal(flat.prior?.note?.plan, null);
+    } finally {
+      await edit('Subjective:\nRoutine review.\n\nAssessment:\nWell-controlled hypertension.\n\nPlan:\nContinue ramipril.');
+    }
   });
 
   it('reports the prescription written after that visit, as prescribed and undated', async () => {

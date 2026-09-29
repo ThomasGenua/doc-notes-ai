@@ -17,9 +17,9 @@ import { randomUUID } from 'node:crypto';
 const HAS_DB = Boolean(process.env.DATABASE_URL && process.env.JWT_SIGNING_KEY);
 
 interface PacketSourcesResponse {
-  note: { id: string; patientId: string | null; patientName: string; signed: boolean; signedAt: string | null; updatedAt: string };
+  note: { id: string; patientId: string | null; patientName: string; signed: boolean; signedAt: string | null; visitDate: string };
   addenda: Array<{ id: string; reason: string; createdAt: string; preview: string }>;
-  instructions: Array<{ id: string; title: string; reviewed: boolean }>;
+  instructions: Array<{ id: string; title: string; reviewed: boolean; language: string; createdAt: string }>;
   attachments: Array<{ id: string; fileName: string; fileType: string; fileSize: number; category: string | null }>;
 }
 
@@ -67,6 +67,7 @@ describe('visit packets', { skip: !HAS_DB }, () => {
   let db: typeof import('../db.js');
   let issueAccessToken: typeof import('../auth/tokens.js').issueAccessToken;
   let runVisitPacketPurge: typeof import('../cron/purge-expired-visit-packets.js').runVisitPacketPurge;
+  let buildPacket: typeof import('./visit-packet.js').buildPacket;
 
   const physicianId = randomUUID();
   const otherPhysicianId = randomUUID();
@@ -123,6 +124,7 @@ describe('visit packets', { skip: !HAS_DB }, () => {
     db = await import('../db.js');
     ({ issueAccessToken } = await import('../auth/tokens.js'));
     ({ runVisitPacketPurge } = await import('../cron/purge-expired-visit-packets.js'));
+    ({ buildPacket } = await import('./visit-packet.js'));
 
     await db.withoutActor(async (tx) => {
       for (const [id, tag] of [[physicianId, 'pkt'], [otherPhysicianId, 'pkt-other']] as const) {
@@ -172,15 +174,15 @@ describe('visit packets', { skip: !HAS_DB }, () => {
       headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json', ...(init.headers ?? {}) },
     });
 
-  async function newNote(opts: { signed?: boolean; patient?: string | null } = {}) {
+  async function newNote(opts: { signed?: boolean; patient?: string | null; createdAt?: string } = {}) {
     const signed = opts.signed ?? true;
     const { rows } = await db.withoutActor((tx) =>
       tx.query<{ id: string }>(
         `INSERT INTO public.patient_notes
            (physician_id, patient_id, patient_name, chief_complaint, diagnosis, treatment_plan, notes,
-            status, signed_at, signed_by)
+            status, signed_at, signed_by, created_at)
          VALUES ($1, $2, 'Visit Packet Patient', 'Cough', 'Bronchitis', 'Rest and fluids',
-                 $3, 'soap_pending', $4, $5)
+                 $3, 'soap_pending', $4, $5, COALESCE($6::timestamptz, now()))
          RETURNING id`,
         [
           physicianId,
@@ -188,6 +190,7 @@ describe('visit packets', { skip: !HAS_DB }, () => {
           'Subjective:\nThree days of cough.\n\nObjective:\nLungs clear.\n\nAssessment:\nBronchitis.\n\nPlan:\nRest and fluids.',
           signed ? new Date().toISOString() : null,
           signed ? physicianId : null,
+          opts.createdAt ?? null,
         ],
       ),
     );
@@ -204,13 +207,25 @@ describe('visit packets', { skip: !HAS_DB }, () => {
     return rows[0]!.id;
   }
 
-  async function addInstruction(reviewed: boolean) {
+  // Straight through buildPacket: POST /visit-packets is limited to 20 a minute
+  // per clinician and the route tests above already spend most of that.
+  const buildDirect = (noteId: string, selection: { includeNote: boolean; addendumIds?: string[]; instructionIds?: string[]; attachmentIds?: string[] }) =>
+    buildPacket({ userId: physicianId, email: `pkt-${physicianId}@test.local` }, 'Dr. Test Physician', noteId, {
+      addendumIds: [], instructionIds: [], attachmentIds: [], ...selection,
+    });
+
+  async function previewAddendumIds(noteId: string) {
+    const { rows } = await db.withoutActor((tx) => tx.query<{ id: string }>(`SELECT id FROM public.note_addenda WHERE note_id = $1`, [noteId]));
+    return rows.map((r) => r.id);
+  }
+
+  async function addInstruction(reviewed: boolean, noteId: string | null = null, language = 'en') {
     const { rows } = await db.withoutActor((tx) =>
       tx.query<{ id: string }>(
-        `INSERT INTO public.patient_instructions (patient_id, physician_id, title, source_text, language, translated_text, status)
-         VALUES ($1, $2, 'Take fluids', 'Drink plenty of water and rest.', 'en', 'Drink plenty of water and rest.', 'translated')
+        `INSERT INTO public.patient_instructions (patient_id, note_id, physician_id, title, source_text, language, translated_text, status)
+         VALUES ($1, $2, $3, 'Patient instructions', 'Drink plenty of water and rest.', $4, 'Drink plenty of water and rest.', 'translated')
          RETURNING id`,
-        [patientId, physicianId],
+        [patientId, noteId, physicianId, language],
       ),
     );
     const id = rows[0]!.id;
@@ -268,8 +283,8 @@ describe('visit packets', { skip: !HAS_DB }, () => {
   it('previews what could go in, including exclusion-relevant flags', async () => {
     const noteId = await newNote({ signed: true });
     await addAddendum(noteId);
-    await addInstruction(true);
-    await addInstruction(false);
+    await addInstruction(true, noteId);
+    await addInstruction(false, noteId);
     await addAttachment();
 
     const res = await call(`/visit-packets/sources?noteId=${noteId}`);
@@ -280,6 +295,61 @@ describe('visit packets', { skip: !HAS_DB }, () => {
     assert.equal(body.instructions.length, 2);
     assert.equal(body.instructions.filter((i) => i.reviewed).length, 1);
     assert.equal(body.attachments.length, 1);
+  });
+
+  it('dates the visit from created_at, not from the last update', async () => {
+    // updated_at moves on signing and on the audio purge, so a packet built a
+    // month later used to say the visit was last month's.
+    const noteId = await newNote({ signed: true, createdAt: '2026-03-02T15:00:00Z' });
+    const { rows } = await db.withoutActor((tx) =>
+      tx.query<{ created_at: Date; updated_at: Date }>(`SELECT created_at, updated_at FROM public.patient_notes WHERE id = $1`, [noteId]),
+    );
+    assert.ok(rows[0]!.updated_at.getTime() > rows[0]!.created_at.getTime(), 'the fixture must have moved updated_at away from created_at');
+
+    const sources = (await (await call(`/visit-packets/sources?noteId=${noteId}`)).json()) as PacketSourcesResponse;
+    assert.equal(new Date(sources.note.visitDate).toISOString(), '2026-03-02T15:00:00.000Z');
+
+    const built = await buildDirect(noteId, { includeNote: true });
+    assert.equal(new Date(built.manifest.visitDate).toISOString(), '2026-03-02T15:00:00.000Z');
+  });
+
+  it('names every addendum a packet with the note leaves out, and only those', async () => {
+    const noteId = await newNote({ signed: true });
+    const first = await addAddendum(noteId);
+    await addAddendum(noteId);
+    const build = async (addendumIds: string[]) => (await buildDirect(noteId, { includeNote: true, addendumIds })).manifest;
+    const left = (m: PacketManifest) => m.excluded.filter((e) => /^Addendum of /.test(e.item) && /not selected/.test(e.reason));
+
+    // A corrected note must not ship without its correction and say nothing.
+    const none = await build([]);
+    assert.equal(left(none).length, 2);
+    assert.match(left(none)[0]!.item, /Transcription error/);
+
+    const one = await build([first]);
+    assert.equal(left(one).length, 1);
+    assert.ok(one.included.some((s) => /1 addendum/.test(s)));
+
+    // Nothing to name when they all go in.
+    assert.equal(left(await build(await previewAddendumIds(noteId))).length, 0);
+  });
+
+  it('offers and packs only this note\'s own instructions, with their language and date', async () => {
+    const noteA = await newNote({ signed: true });
+    const noteB = await newNote({ signed: true });
+    const mine = await addInstruction(true, noteA, 'fr');
+    const otherVisit = await addInstruction(true, noteB);
+    const chartLevel = await addInstruction(true, null);
+
+    const sources = (await (await call(`/visit-packets/sources?noteId=${noteA}`)).json()) as PacketSourcesResponse;
+    assert.deepEqual(sources.instructions.map((i) => i.id), [mine]);
+    assert.equal(sources.instructions[0]!.language, 'fr');
+    assert.ok(!Number.isNaN(new Date(sources.instructions[0]!.createdAt).getTime()));
+
+    const { manifest } = await buildDirect(noteA, { includeNote: true, instructionIds: [mine, otherVisit, chartLevel] });
+    assert.ok(manifest.included.some((s) => /1 reviewed instruction/.test(s)));
+    for (const id of [otherVisit, chartLevel]) {
+      assert.ok(manifest.excluded.some((e) => e.item.includes(id) && /not on this note/.test(e.reason)), `${id} must be refused`);
+    }
   });
 
   it('404s a note that does not exist, rather than a validation error', async () => {
@@ -318,8 +388,8 @@ describe('visit packets', { skip: !HAS_DB }, () => {
   it('builds a small selection inline, in the request, with an honest manifest', async () => {
     const noteId = await newNote({ signed: true });
     const addendumId = await addAddendum(noteId);
-    const reviewedId = await addInstruction(true);
-    const unreviewedId = await addInstruction(false);
+    const reviewedId = await addInstruction(true, noteId);
+    const unreviewedId = await addInstruction(false, noteId);
     const before = await exportAuditCount();
 
     const res = await call(`/visit-packets`, {
@@ -378,7 +448,7 @@ describe('visit packets', { skip: !HAS_DB }, () => {
   it('excludes addenda when the signed note itself is not selected', async () => {
     const noteId = await newNote({ signed: true });
     const addendumId = await addAddendum(noteId);
-    const reviewedId = await addInstruction(true);
+    const reviewedId = await addInstruction(true, noteId);
 
     const res = await call(`/visit-packets`, {
       method: 'POST',
@@ -392,7 +462,7 @@ describe('visit packets', { skip: !HAS_DB }, () => {
 
   it('excludes an id that no longer resolves, and names it, rather than failing the whole packet', async () => {
     const noteId = await newNote({ signed: true });
-    const reviewedId = await addInstruction(true);
+    const reviewedId = await addInstruction(true, noteId);
     const ghostId = randomUUID();
 
     const res = await call(`/visit-packets`, {

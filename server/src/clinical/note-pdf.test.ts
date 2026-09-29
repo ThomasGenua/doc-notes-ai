@@ -27,8 +27,6 @@ describe('planNotePacket', () => {
   const base = {
     patientName: 'Margaret Adeyemi',
     chiefComplaint: 'Chest pain',
-    diagnosis: 'Atypical chest pain, likely musculoskeletal',
-    treatmentPlan: 'Refer to cardiology.',
     notes: 'Subjective:\nThree days of chest pain.\n\nObjective:\nVitals stable.\n\nAssessment:\nAtypical chest pain.\n\nPlan:\nRefer to cardiology.',
     visitDate: new Date('2026-09-20T14:00:00Z'),
     physicianName: 'Dr. Alice Okonkwo',
@@ -46,13 +44,105 @@ describe('planNotePacket', () => {
     assert.equal(plan.sections[3]?.body, 'Refer to cardiology.');
   });
 
-  it('falls back to the flat fields when the note has no SOAP headings', () => {
-    const plan = planNotePacket({ ...base, notes: 'Just a note, no headings.', signedAt: new Date('2026-09-20T15:00:00Z') });
+  it('prints a note with no recognisable heading whole, under the chief complaint', () => {
+    const plan = planNotePacket({ ...base, notes: 'Just a note, no headings.\nPlan to stretch daily.', signedAt: new Date('2026-09-20T15:00:00Z') });
     assert.deepEqual(
       plan.sections.map((s) => s.heading),
-      ['Chief complaint', 'Clinical note', 'Diagnosis', 'Treatment plan'],
+      ['Chief complaint', 'Clinical note'],
     );
-    assert.equal(plan.sections[1]?.body, 'Just a note, no headings.');
+    assert.equal(plan.sections[0]?.body, 'Chest pain');
+    assert.equal(plan.sections[1]?.body, 'Just a note, no headings.\nPlan to stretch daily.');
+  });
+
+  it('does not let "suspects plantar fasciitis" start a Plan and swallow the real one', () => {
+    // The old parser matched "Plan" anywhere with an optional colon: "plantar"
+    // opened a Plan section ("tar fasciitis ...") and the real plan was lost.
+    const notes = 'Subjective:\nHeel pain. Suspects plantar fasciitis.\n\nObjective:\nTender heel.\n\nAssessment:\nPlantar fasciitis, right.\n\nPlan:\nStretching, NSAIDs.';
+    const plan = planNotePacket({ ...base, notes, signedAt: new Date('2026-09-20T15:00:00Z') });
+    assert.deepEqual(plan.sections.map((s) => s.heading), ['Subjective', 'Objective', 'Assessment', 'Plan']);
+    assert.equal(plan.sections[0]?.body, 'Heel pain. Suspects plantar fasciitis.');
+    assert.equal(plan.sections[2]?.body, 'Plantar fasciitis, right.');
+    assert.equal(plan.sections[3]?.body, 'Stretching, NSAIDs.');
+  });
+
+  it('does not read a line that merely starts with a heading word as a heading', () => {
+    const notes = 'Assessment:\nPlantar fasciitis, right.\nPlan to review in six weeks.\nObjective findings are stable.\n\nPlan:\nStretching.';
+    const plan = planNotePacket({ ...base, notes, signedAt: null });
+    assert.deepEqual(plan.sections.map((s) => s.heading), ['Assessment', 'Plan']);
+    assert.equal(plan.sections[0]?.body, 'Plantar fasciitis, right.\nPlan to review in six weeks.\nObjective findings are stable.');
+    assert.equal(plan.sections[1]?.body, 'Stretching.');
+  });
+
+  it('keeps a problem-oriented note whole, splitting at the note\'s own stored headings', () => {
+    const notes = [
+      'Reason for Visit:', 'Diabetes review and a sore heel.', '',
+      'Findings:', 'HbA1c 7.1. Heel tender.', '',
+      'Problems and Plans:', 'Plantar fasciitis', 'Stretching and a heel cup.', 'Plan: review in six weeks.', '',
+      'Follow-up and Safety-netting:', 'Return if the pain spreads.',
+    ].join('\n');
+    const storedSections = ['Reason for Visit', 'Findings', 'Problems and Plans', 'Follow-up and Safety-netting'].map((heading) => ({ heading, text: 'ai draft' }));
+    const plan = planNotePacket({ ...base, notes, storedSections, signedAt: new Date('2026-09-20T15:00:00Z') });
+    assert.deepEqual(plan.sections.map((s) => s.heading), ['Reason for Visit', 'Findings', 'Problems and Plans', 'Follow-up and Safety-netting']);
+    // "Plan:" inside a problem stays with the problem: the stored headings decide what a heading is.
+    assert.match(plan.sections[2]!.body, /Plan: review in six weeks\./);
+    assert.equal(plan.sections[3]?.body, 'Return if the pain spreads.');
+  });
+
+  it('keeps a History / Examination / Impression / Plan note whole', () => {
+    const notes = 'History:\nTwo weeks of shoulder pain.\n\nExamination:\nPainful arc.\n\nImpression:\nRotator cuff tendinopathy.\n\nPlan:\nEccentric loading.';
+    // At the note's own stored headings, all four are sections.
+    const storedSections = ['History', 'Examination', 'Impression', 'Plan'].map((heading) => ({ heading, text: '' }));
+    const stored = planNotePacket({ ...base, notes, storedSections, signedAt: new Date('2026-09-20T15:00:00Z') });
+    assert.deepEqual(stored.sections.map((s) => s.heading), ['History', 'Examination', 'Impression', 'Plan']);
+    assert.equal(stored.sections[2]?.body, 'Rotator cuff tendinopathy.');
+
+    // Without them only "Plan" is a built-in heading: the rest prints ahead of it, whole.
+    const bare = planNotePacket({ ...base, notes, storedSections: null, signedAt: new Date('2026-09-20T15:00:00Z') });
+    assert.deepEqual(bare.sections.map((s) => s.heading), ['Clinical note', 'Plan']);
+    assert.match(bare.sections[0]!.body, /Two weeks of shoulder pain\.[\s\S]*Painful arc\.[\s\S]*Rotator cuff tendinopathy\./);
+    assert.equal(bare.sections[1]?.body, 'Eccentric loading.');
+  });
+
+  it('keeps "Impression:" and "Examination:" lines inside the SOAP section that holds them', () => {
+    const notes = 'Subjective:\nCough.\n\nObjective:\nExamination: chest clear.\n\nAssessment:\nImpression: viral URTI.\n\nPlan:\nFluids.';
+    const plan = planNotePacket({ ...base, notes, signedAt: null });
+    assert.deepEqual(plan.sections.map((s) => s.heading), ['Subjective', 'Objective', 'Assessment', 'Plan']);
+    assert.equal(plan.sections[1]?.body, 'Examination: chest clear.');
+    assert.equal(plan.sections[2]?.body, 'Impression: viral URTI.');
+  });
+
+  it('keeps text before the first heading', () => {
+    const plan = planNotePacket({ ...base, notes: 'Seen with her daughter.\n\nSubjective:\nCough.', signedAt: null });
+    assert.deepEqual(plan.sections.map((s) => s.heading), ['Clinical note', 'Subjective']);
+    assert.equal(plan.sections[0]?.body, 'Seen with her daughter.');
+  });
+
+  it('reads Windows line endings', () => {
+    const notes = 'Subjective:\r\nCough.\r\n\r\nPlan:\r\nFluids.';
+    const plan = planNotePacket({ ...base, notes, signedAt: null });
+    assert.deepEqual(plan.sections.map((s) => [s.heading, s.body]), [['Subjective', 'Cough.'], ['Plan', 'Fluids.']]);
+  });
+
+  it('never loses a word of the note, whatever its structure', () => {
+    const fixtures = [
+      base.notes,
+      'Subjective:\nSuspects plantar fasciitis.\nPlan:\nStretching. Plan to review.\nAssessment:\nPlantar fasciitis.',
+      'Reason for Visit:\nSore heel.\nProblems and Plans:\nPlantar fasciitis\nPlan: stretch.\nFollow-up and Safety-netting:\nReturn if worse.',
+      'History:\nPain.\nExamination:\nTender.\nImpression:\nTendinopathy.\nPlan:\nLoading.',
+      'Free text. Plan: to be decided.\nAssessment of the plan follows.',
+      'Seen early.\nSubjective:\nCough.',
+      'Subjective:\r\nCough.\r\nPlan\r\nFluids.',
+    ];
+    for (const notes of fixtures) {
+      const plan = planNotePacket({ ...base, notes, signedAt: null });
+      const printed = plan.sections.map((s) => `${s.heading}\n${s.body}`).join('\n');
+      for (const word of notes.split(/\s+/).filter(Boolean)) {
+        // A heading token ("Plan:" at the start of a line) is printed as the section heading, without its colon.
+        const bare = word.replace(/:$/, '');
+        if (printed.includes(word) || (word !== bare && printed.includes(bare))) continue;
+        assert.fail(`"${word}" from ${JSON.stringify(notes.slice(0, 50))} is missing from the printed sections`);
+      }
+    }
   });
 
   it('appends every addendum after the signed text, never folded into a section', () => {
@@ -110,8 +200,6 @@ describe('composeNotePdf', () => {
   const base = {
     patientName: 'Margaret Adeyemi',
     chiefComplaint: 'Chest pain',
-    diagnosis: 'Atypical chest pain, likely musculoskeletal',
-    treatmentPlan: 'Refer to cardiology.',
     notes: 'Subjective:\nThree days of chest pain.\n\nObjective:\nVitals stable.\n\nAssessment:\nAtypical chest pain.\n\nPlan:\nRefer to cardiology.',
     visitDate: new Date('2026-09-20T14:00:00Z'),
     physicianName: 'Dr. Alice Okonkwo',
@@ -207,7 +295,7 @@ describe('mergePdfs', () => {
   it('concatenates pages from every input, in order', async () => {
     const a = await composeCoverPdf({ patientName: 'A', visitDate: new Date(), builtAt: new Date(), builtBy: 'Dr. X', included: [], excluded: [], draftIncluded: false });
     const b = await composeNotePdf({
-      patientName: 'A', chiefComplaint: null, diagnosis: null, treatmentPlan: null,
+      patientName: 'A', chiefComplaint: null,
       notes: 'x'.repeat(3000), visitDate: new Date(), physicianName: 'Dr. X', signedAt: new Date(), addenda: [], language: 'en',
     });
     const aPages = await pageCount(a);

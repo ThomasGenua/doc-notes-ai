@@ -8,6 +8,7 @@ import { runReviewMetricsPurge } from './purge-review-metrics.js';
 import { schedulerStatus } from './scheduler.js';
 import { dataBoundaryRefusal, gatewayUrl } from '../ai/boundary.js';
 import { consentKindForCurrentGateway } from '../ai/consent.js';
+import { reviewedAssessmentAndPlan } from '../clinical/note-body.js';
 
 const GATEWAY = gatewayUrl();
 
@@ -101,7 +102,9 @@ export function cronRoutes(app: Express): void {
               [appt.patient_id],
             ),
             client.query(
-              `SELECT chief_complaint, diagnosis, treatment_plan, created_at FROM public.patient_notes
+              // The note body, not the diagnosis / treatment_plan columns: those
+              // are the AI draft as attached and never follow the clinician's edits.
+              `SELECT chief_complaint, notes, sections, created_at FROM public.patient_notes
                 WHERE patient_id = $1 ORDER BY created_at DESC LIMIT 2`,
               [appt.patient_id],
             ),
@@ -115,7 +118,11 @@ export function cronRoutes(app: Express): void {
             medications: meds.rows,
             recent_labs: labs.rows,
             recent_vitals: vitals.rows,
-            recent_notes: notes.rows,
+            recent_notes: notes.rows.map((n) => ({
+              chief_complaint: n.chief_complaint,
+              ...reviewedAssessmentAndPlan(n.notes, n.sections),
+              created_at: n.created_at,
+            })),
           };
 
           // Record the disclosure before making it. There is no session here,

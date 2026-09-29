@@ -92,31 +92,40 @@ export interface ReviewSessionSpan {
  * Merges cross-visit, cross-device review sessions into one deduplicated
  * active-time total, for `note_approved`'s `duration_ms`.
  *
- * TWO LEVELS, not one, because they are safe for different reasons:
+ * THE SESSIONS' OWN INTERVALS, not a per-device hull. Sessions are first joined
+ * into clusters wherever their own wall-clock intervals overlap or touch; each
+ * cluster is then counted once and the clusters are added up. Sessions that
+ * never overlap anything — a Monday visit, a Tuesday visit, an hour on the
+ * laptop between them — are separate clusters and simply add. (An earlier
+ * version wrapped each DEVICE's sessions in one first-to-last span before
+ * merging, so 8 + 8 minutes on one workstation across two days swallowed the 15
+ * minutes on a laptop in between: it reported 16, not 31.)
+ *
+ * Inside a cluster there are two levels, because they are safe for different
+ * reasons:
  *
  *   SAME DEVICE — summed outright. `ActiveReviewClock.activity()` only
- *   accrues while `document.hasFocus()` is true, and only one tab or window
- *   of one browser can hold OS focus at an instant. Two sessions sharing a
+ *   accrues while `document.hasFocus()` is true, and only one tab or window of
+ *   one browser can hold OS focus at an instant. Two sessions sharing a
  *   `deviceId` therefore cannot have overlapping REAL active windows, no
  *   matter how their wall-clock spans overlap — summing them cannot double
- *   count. (An earlier version of this function used `max()` at this level
- *   instead of `sum()`, on the theory that the larger session's claim was a
- *   safe upper bound. It was not: a low-activity session that merely spans
- *   the gap between two genuinely disjoint high-activity sessions — a second
- *   monitor's tab, left open and unfocused the whole visit — silently erases
- *   the smaller session's real minutes from the total. See the "bridging"
- *   test below.)
+ *   count. (An earlier version used `max()` at this level instead of `sum()`,
+ *   on the theory that the larger session's claim was a safe upper bound. It
+ *   was not: a low-activity session that merely spans the gap between two
+ *   genuinely disjoint high-activity sessions — a second monitor's tab, left
+ *   open and unfocused the whole visit — silently erased the smaller session's
+ *   real minutes. See the "bridging" test.)
  *
  *   ACROSS DEVICES — conservatively bounded, never summed. Two different
  *   physical machines carry no such single-focus guarantee; a clinician
  *   could, in principle, have both genuinely active at once. So devices'
- *   per-device totals are merged the same way overlapping intervals always
- *   were here: touching wall-clock spans join into one group, and the group
- *   contributes `min(max(the devices' own totals), the group's wall span)` —
- *   an upper bound on any one device's claim, not a sum across them.
+ *   totals within one cluster contribute `min(max(the devices' own totals),
+ *   the cluster's wall span)` — an upper bound on any one device's claim, not a
+ *   sum across them. Overlaps are counted once; the price is that a cluster of
+ *   genuinely simultaneous work on two machines is not added together.
  *
- * Each device's own total is itself clamped to that device's own wall-clock
- * span (`min(summed activeMs, deviceWallMs)`), a data-quality guard against a
+ * Each session's own total is first clamped to that session's own wall-clock
+ * span (`min(activeMs, end - open)`), a data-quality guard against a
  * clock-drift bug reporting more active time than a session could physically
  * have spanned — not an anti-tamper measure. `active_ms` is self-reported by
  * the client and this function does not try to make it tamper-proof; see
@@ -127,47 +136,34 @@ export function mergeReviewSessions(
 ): { totalActiveMs: number; sessionCount: number } {
   if (sessions.length === 0) return { totalActiveMs: 0, sessionCount: 0 };
 
-  // Level 1: group by device; sum within a group, clamp to that group's own
-  // wall-clock hull. A null deviceId never groups with anything else.
-  const byDevice = new Map<string, ReviewSessionSpan[]>();
+  // A session with no readable device id is its own device and never groups
+  // with anything else.
   let solo = 0;
-  for (const s of sessions) {
-    const key = s.deviceId ?? `__solo_${solo++}`;
-    const group = byDevice.get(key);
-    if (group) group.push(s);
-    else byDevice.set(key, [s]);
-  }
-  const deviceSpans = [...byDevice.values()].map((group) => {
-    const openedAt = Math.min(...group.map((s) => s.openedAt));
-    const effectiveEnd = Math.max(...group.map((s) => s.effectiveEnd));
-    const summed = group.reduce((sum, s) => sum + s.activeMs, 0);
-    const wallMs = Math.max(0, effectiveEnd - openedAt);
-    return { openedAt, effectiveEnd, activeMs: Math.min(summed, wallMs) };
-  });
+  const own = sessions
+    .map((s) => ({
+      device: s.deviceId ?? `__solo_${solo++}`,
+      openedAt: s.openedAt,
+      effectiveEnd: Math.max(s.openedAt, s.effectiveEnd),
+      activeMs: Math.min(Math.max(0, s.activeMs), Math.max(0, s.effectiveEnd - s.openedAt)),
+    }))
+    .sort((a, b) => a.openedAt - b.openedAt || a.effectiveEnd - b.effectiveEnd);
 
-  // Level 2: merge overlapping/touching device spans; each merged group
-  // contributes the largest device's own claim, clamped to the group's span.
-  const sorted = [...deviceSpans].sort((a, b) => a.openedAt - b.openedAt);
-  let total = 0;
-  let group = [sorted[0]!];
-  let groupEnd = sorted[0]!.effectiveEnd;
-  const flush = () => {
-    const wallMs = Math.max(0, groupEnd - group[0]!.openedAt);
-    const maxActive = Math.max(...group.map((s) => s.activeMs));
-    total += Math.min(maxActive, wallMs);
-  };
-  for (let i = 1; i < sorted.length; i++) {
-    const s = sorted[i]!;
-    if (s.openedAt <= groupEnd) {
-      group.push(s);
-      groupEnd = Math.max(groupEnd, s.effectiveEnd);
+  // Clusters of sessions whose OWN intervals overlap or touch, chained.
+  const clusters: Array<{ start: number; end: number; byDevice: Map<string, number> }> = [];
+  for (const s of own) {
+    const last = clusters.at(-1);
+    if (last && s.openedAt <= last.end) {
+      last.end = Math.max(last.end, s.effectiveEnd);
+      last.byDevice.set(s.device, (last.byDevice.get(s.device) ?? 0) + s.activeMs);
     } else {
-      flush();
-      group = [s];
-      groupEnd = s.effectiveEnd;
+      clusters.push({ start: s.openedAt, end: s.effectiveEnd, byDevice: new Map([[s.device, s.activeMs]]) });
     }
   }
-  flush();
+
+  let total = 0;
+  for (const cluster of clusters) {
+    total += Math.min(Math.max(...cluster.byDevice.values()), cluster.end - cluster.start);
+  }
 
   return { totalActiveMs: Math.min(2_147_483_647, Math.round(total)), sessionCount: sessions.length };
 }

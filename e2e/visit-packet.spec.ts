@@ -65,8 +65,8 @@ test.describe('visit packet', () => {
     await page.getByRole('button').filter({ hasText: complaint }).first().click();
     await page.getByRole('button', { name: 'Visit packet' }).click();
 
-    // No instructions exist on this chart, so the panel says so rather than
+    // No instructions exist for this visit, so the panel says so rather than
     // showing an empty, ambiguous list.
-    await expect(page.getByText('No patient instructions on this chart.')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('No patient instructions for this visit.')).toBeVisible({ timeout: 15_000 });
   });
 });
