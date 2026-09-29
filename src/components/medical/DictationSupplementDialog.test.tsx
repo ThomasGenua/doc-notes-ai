@@ -44,15 +44,23 @@ vi.mock('@/integrations/supabase/client', () => ({
 }));
 
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'phys-1' } }) }));
+/** What the dialog last asked the dictation hook for, and what the hook reports back. */
+let dictationOptions: { patientId?: string | null; aiConsent?: boolean; browserPreview?: boolean } = {};
+let dictationError: string | null = null;
 vi.mock('@/hooks/useVoiceDictation', () => ({
-  useVoiceDictation: () => ({
-    isListening: false,
-    transcript: '',
-    interimTranscript: '',
-    isSupported: true,
-    toggleListening: vi.fn(),
-    clearTranscript: vi.fn(),
-  }),
+  useVoiceDictation: (options: typeof dictationOptions) => {
+    dictationOptions = options;
+    return {
+      isListening: false,
+      isTranscribing: false,
+      error: dictationError,
+      transcript: '',
+      interimTranscript: '',
+      isSupported: true,
+      toggleListening: vi.fn(),
+      clearTranscript: vi.fn(),
+    };
+  },
 }));
 
 beforeEach(() => {
@@ -89,6 +97,7 @@ function renderDialog(props: Partial<React.ComponentProps<typeof DictationSupple
       note={NOTE}
       transcript={TRANSCRIPT}
       headings={HEADINGS}
+      aiConsented
       onApply={onApply}
       {...props}
     />,
@@ -116,9 +125,39 @@ beforeEach(() => {
   updated.length = 0;
   insertError = null;
   updateError = null;
+  dictationError = null;
+  dictationOptions = {};
   invoke.mockResolvedValue({ data: { content: `${NOTE}\n\nAdded line.` }, error: null });
 });
 afterEach(() => cleanup());
+
+describe('DictationSupplementDialog — consent and dictation errors', () => {
+  it('passes the patient\'s recorded consent to the microphone and keeps the browser preview off', () => {
+    renderDialog();
+    expect(dictationOptions.aiConsent).toBe(true);
+    expect(dictationOptions.patientId).toBe('pat-1');
+    // Not asked for: the browser vendor's speech service is never started here.
+    expect(dictationOptions.browserPreview ?? false).toBe(false);
+  });
+
+  it('turns the microphone and the edit off, with the reason, when no consent is on file', () => {
+    renderDialog({ aiConsented: false });
+    expect(dictationOptions.aiConsent).toBe(false);
+    expect((screen.getByRole('button', { name: 'Dictate' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/needs this patient's consent on file/i)).toBeTruthy();
+    type('The chest was clear');
+    expect((screen.getByRole('button', { name: 'Add to the note' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Add to the note' }));
+    expect(invoke).not.toHaveBeenCalled();
+    expect(inserted).toEqual([]);
+  });
+
+  it('shows the dictation error instead of failing silently', () => {
+    dictationError = 'Record the patient\'s consent first (aiConsent).';
+    renderDialog();
+    expect(screen.getByRole('alert').textContent).toContain('Record the patient');
+  });
+});
 
 describe('DictationSupplementDialog', () => {
   it('guesses the kind from the wording, and sends the guess when it is left alone', async () => {

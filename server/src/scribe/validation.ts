@@ -1,6 +1,18 @@
 import { z } from 'zod';
 import { SUPPORTED_LANGUAGE_CODES } from '../ai/language.js';
 
+/**
+ * The serialised workspace ceiling, in bytes.
+ *
+ * A long visit holds its transcript up to three times — the text, the speaker
+ * turns cut from it and the review checkpoint's source key — and 350,000
+ * characters refused a ~120,000-character transcript once a review existed, so
+ * every save then failed. Bytes rather than characters, because the table's
+ * own CHECK (1,500,000) counts octets and CJK text is three per character;
+ * the margin below it covers jsonb's extra separator spaces.
+ */
+export const MAX_WORKSPACE_BYTES = 1_350_000;
+
 const language = z.string().refine(value => SUPPORTED_LANGUAGE_CODES.has(value)).nullable();
 const reviewCheckpoint = z.object({
   sourceKey: z.string().max(250000), checkedNote: z.string().max(100000),
@@ -25,8 +37,12 @@ export const workspacePayload = z.object({
   isDraft: z.boolean(),
   lockedSections: z.array(z.string().min(1).max(100)).max(20),
   includedRecordingIds: z.array(z.string().uuid()).max(30),
+  // How many leading segments of each included recording are in the transcript.
+  // Absent on workspaces saved before it existed, which meant "all of them".
+  includedSegments: z.record(z.string().uuid(), z.number().int().min(0).max(2000))
+    .refine(value => Object.keys(value).length <= 30, 'Too many recordings').optional(),
   review: reviewCheckpoint.nullable(),
-}).strict().refine(value => JSON.stringify(value).length <= 350000, 'Workspace is too large');
+}).strict().refine(value => Buffer.byteLength(JSON.stringify(value)) <= MAX_WORKSPACE_BYTES, 'Workspace is too large');
 
 export const phraseInput = z.object({
   shortcut: z.string().regex(/^\.[a-z][a-z0-9_-]{0,39}$/),

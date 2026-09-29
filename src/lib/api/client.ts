@@ -948,6 +948,15 @@ class RealtimeChannel {
 
 // --- public client -----------------------------------------------------------
 
+/**
+ * How long one object PUT may take: a 30 s floor plus the time the body needs at
+ * 32 KB/s (a very poor uplink), never more than ten minutes. A 30-second scribe
+ * segment (~1 MB) gets about a minute; an 8-minute piece (~15 MB) about eight.
+ */
+export function uploadTimeoutMs(bytes: number): number {
+  return Math.min(10 * 60_000, 30_000 + Math.ceil(bytes / 32_768) * 1000);
+}
+
 export const api = {
   /**
    * Typed against the generated Database types for tables the schema knows
@@ -1084,13 +1093,35 @@ export const api = {
           // has always signed, was never sent and every clinical upload was
           // refused. No test had ever put an object through this route, so the
           // note simply saved without its audio and said nothing.
-          const put = await fetch(signed.data.url, {
-            method: 'PUT',
-            body: file,
-            headers: signed.data.headers ?? { 'Content-Type': contentType },
-          });
-          if (!put.ok) {
-            return { data: null, error: { message: 'Upload failed', status: put.status } };
+          // A PUT with no deadline can stall forever on a dropped connection,
+          // and Finish waits on the last segment's upload — so the clinician
+          // sits behind a spinner with the consultation's audio in memory.
+          // Bounded by size (a slow clinic uplink still gets to finish), then
+          // reported like any other failed upload so the retry path takes it.
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), uploadTimeoutMs(file.size));
+          try {
+            const put = await fetch(signed.data.url, {
+              method: 'PUT',
+              body: file,
+              headers: signed.data.headers ?? { 'Content-Type': contentType },
+              signal: controller.signal,
+            });
+            if (!put.ok) {
+              return { data: null, error: { message: 'Upload failed', status: put.status } };
+            }
+          } catch {
+            return {
+              data: null,
+              error: {
+                message: controller.signal.aborted
+                  ? 'The upload timed out. Check the connection and try again.'
+                  : 'The upload could not be completed. Check the connection and try again.',
+                status: controller.signal.aborted ? 408 : undefined,
+              },
+            };
+          } finally {
+            clearTimeout(timer);
           }
           return { data: { path: signed.data.key }, error: null };
         },

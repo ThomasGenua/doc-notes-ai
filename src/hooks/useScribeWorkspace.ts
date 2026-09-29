@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiPost } from '@/lib/api/client';
 import { workspaceSignature, type ScribeWorkspace, type ScribeWorkspacePayload } from '@/lib/scribeWorkspace';
 
-type Status = 'idle' | 'loading' | 'resume' | 'unsaved' | 'saving' | 'saved' | 'failed' | 'conflict' | 'closed';
+type Status = 'idle' | 'loading' | 'resume' | 'unsaved' | 'saving' | 'saved' | 'failed' | 'conflict' | 'closed' | 'unavailable';
 interface Session {
   identity: string; sessionId: string; ready: boolean; current: ScribeWorkspace | null;
   saved: string; desired: ScribeWorkspacePayload; dirty: boolean; blocked: boolean;
+  /** The saved-visit service could not be reached. Recording carries on, unsaved. */
+  localOnly: boolean;
   pending: Record<string, unknown> | null; saving: Promise<ScribeWorkspace | null> | null;
   closing?: { action: string; body: Record<string, unknown> };
 }
@@ -19,6 +21,9 @@ export function useScribeWorkspace(patientId: string | null, appointmentId: stri
   const [row, setRow] = useState<ScribeWorkspace | null>(null);
   const [dirty, setDirty] = useState(false);
   const [pendingClose, setPendingClose] = useState<'attach' | 'discard' | null>(null);
+  // Bumped when a retried load succeeds with text already on screen, so the
+  // autosave effect runs again and writes it as the visit's first save.
+  const [reconnected, setReconnected] = useState(0);
   const session = useRef<Session | null>(null);
   const restore = useRef(onRestore); restore.current = onRestore;
   const latestPayload = useRef(payload); latestPayload.current = payload;
@@ -28,15 +33,34 @@ export function useScribeWorkspace(patientId: string | null, appointmentId: stri
 
   const load = useCallback(async () => {
     if (!patientId || !physicianId) return;
-    const s: Session = { identity, sessionId: crypto.randomUUID(), ready: false, current: null, saved: '', desired: latestPayload.current, dirty: false, blocked: false, pending: null, saving: null };
-    session.current = s; setStatus('loading'); setError(null); setRow(null); setDirty(false); setPendingClose(null);
+    // A retry after a failed first load: whatever was recorded or typed in the
+    // meantime is not the empty editor the server would assume.
+    const carried = session.current?.localOnly === true && session.current.identity === identity;
+    // Still local-only while the retry is in flight: the controls must not flip
+    // to disabled under a recording that is running.
+    const s: Session = { identity, sessionId: crypto.randomUUID(), ready: false, current: null, saved: '', desired: latestPayload.current, dirty: false, blocked: false, localOnly: carried, pending: null, saving: null };
+    session.current = s; setError(null); setRow(null); setDirty(false); setPendingClose(null);
+    if (!carried) setStatus('loading');
     const result = await apiPost<ScribeWorkspace | null>('/scribe/workspace/load', scope());
     if (!publish(s)) return;
-    if (result.error) { s.blocked = true; setStatus('failed'); setError(result.error.message); return; }
+    if (result.error) {
+      // Not a reason to lock the scribe: the recording is the one thing that
+      // cannot be redone, and saved visits are a convenience around it. Local
+      // only, with the reason on screen and a retry.
+      s.localOnly = true; setStatus('unavailable'); setError(result.error.message); return;
+    }
+    s.localOnly = false;
+    if (result.data && result.data.state !== 'active') {
+      // The visit was already attached (or discarded) — typically an attach
+      // whose acknowledgement was lost. Show it closed; never an empty editor.
+      s.current = result.data; s.saved = workspaceSignature(latestPayload.current);
+      setRow(result.data); setStatus('closed'); return;
+    }
     s.current = result.data; s.ready = !result.data;
     // Empty editors need no durable row. The first edit creates one atomically.
-    s.saved = workspaceSignature(latestPayload.current);
+    s.saved = carried && !result.data ? '' : workspaceSignature(latestPayload.current);
     setRow(result.data); setStatus(result.data ? 'resume' : 'idle');
+    if (carried && !result.data) setReconnected(value => value + 1);
   }, [identity, patientId, physicianId, scope]);
 
   const save = useCallback(async (): Promise<ScribeWorkspace | null> => {
@@ -94,13 +118,15 @@ export function useScribeWorkspace(patientId: string | null, appointmentId: stri
     setStatus('unsaved');
     const timer = setTimeout(() => { void save().catch(() => undefined); }, 1000);
     return () => clearTimeout(timer);
-  }, [identity, payload, save]);
+  }, [identity, payload, save, reconnected]);
+  // With no server copy, closing the tab loses whatever is on screen.
+  const unsavedLocally = status === 'unavailable' && Boolean(payload.transcript.trim() || payload.note.trim());
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && !unsavedLocally) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  }, [dirty, unsavedLocally]);
   useEffect(() => {
     const timer = setInterval(async () => {
       const s = session.current;
@@ -162,8 +188,13 @@ export function useScribeWorkspace(patientId: string | null, appointmentId: stri
   const resetAfterClear = () => {
     const s = session.current;
     if (!s || s.blocked || s.saving) return;
+    // Without a server copy there is nothing to become writable; it stays local
+    // until a retry reaches the service.
+    if (s.localOnly) { setDirty(false); return; }
     s.current = null; s.pending = null; s.closing = undefined; s.saved = ''; s.ready = true; s.dirty = false;
     setRow(null); setDirty(false); setPendingClose(null); setError(null); setStatus('idle');
   };
-  return { status, error, row, dirty, writable, save, load, takeover, close, resetAfterClear, pendingClose };
+  /** Loading the saved visit failed, so this session is recording without a server copy. */
+  const localOnly = status === 'unavailable' && session.current?.localOnly === true && session.current.identity === identity;
+  return { status, error, row, dirty, writable, localOnly, save, load, takeover, close, resetAfterClear, pendingClose };
 }

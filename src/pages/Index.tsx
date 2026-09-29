@@ -1,15 +1,17 @@
-import { useState, useCallback, useEffect, lazy, Suspense } from "react";
+import { useState, useCallback, useEffect, useRef, lazy, Suspense } from "react";
 import { Helmet } from "react-helmet-async";
 import { Link, Navigate } from "react-router-dom";
-import { PatientNote, Patient, ViewType, Appointment, Task, Immunization, TranscriptTurn, Vitals } from "@/types/medical";
-import { normalizeTurns } from "@/lib/scribe";
+import { PatientNote, Patient, ViewType, Appointment, Task, Immunization, Vitals } from "@/types/medical";
+import { noteFromRow, type PatientNoteRow } from "@/lib/noteRow";
 import { fetchPatients as fetchActivePatients, type PatientsClient } from '@/lib/patientRows';
+import { useUiTranslation } from "@/hooks/useUiTranslation";
+import { PermissionsRefreshBanner } from "@/components/medical/PermissionsRefreshBanner";
 import { isViewEnabled } from "@/lib/viewReadiness";
 import { hasViewPermission, useRoleAccess } from "@/hooks/useRoleAccess";
 import { ViewNotPermitted } from "@/components/medical/ViewNotPermitted";
 import { PermissionsUnavailable } from "@/components/medical/PermissionsUnavailable";
 import { ViewNotInPilot } from "@/components/medical/ViewNotInPilot";
-import { toDbStatus, fromDbStatus } from "@/lib/noteStatus";
+import { toDbStatus } from "@/lib/noteStatus";
 import { ageInYears } from "@/lib/appointmentStatus";
 import { DEFAULT_FINISH_DAY_FILTERS, type FinishDayFilters } from "@/lib/finishDay";
 import { useAuth } from "@/hooks/useAuth";
@@ -175,15 +177,11 @@ function ViewLoader() {
   );
 }
 
-function turnsOrUndefined(raw: unknown): TranscriptTurn[] | undefined {
-  const parsed = normalizeTurns(raw);
-  return parsed.length ? parsed : undefined;
-}
-
 export default function Index() {
   const { user, loading: authLoading } = useAuth();
   const { isDemoMode, exitDemoMode } = useDemoMode();
-  const { permissions, loading: rolesLoading, error: rolesError, retry: retryRoles } = useRoleAccess();
+  const ui = useUiTranslation();
+  const { permissions, loading: rolesLoading, error: rolesError, revalidationError: rolesRevalidationError, retry: retryRoles } = useRoleAccess();
   const { logAction } = useAuditLog();
   const { toast } = useToast();
   const { messages, isLoading, error, sendMessage, clearMessages } = useMedicalChat();
@@ -249,35 +247,7 @@ export default function Index() {
       .order('updated_at', { ascending: false });
 
     if (!data) return [];
-    const mapped = data.map(n => ({
-      id: n.id,
-      patientId: n.patient_id || undefined,
-      appointmentId: n.appointment_id || undefined,
-      patientName: n.patient_name,
-      chiefComplaint: n.chief_complaint || '',
-      notes: n.notes || '',
-      diagnosis: n.diagnosis || undefined,
-      treatmentPlan: n.treatment_plan || undefined,
-      followUpDate: n.follow_up_date ? new Date(n.follow_up_date) : undefined,
-      createdAt: new Date(n.created_at),
-      updatedAt: new Date(n.updated_at),
-      // These were read through `as any` because the generated types
-      // predated the transcript/approval migration. They are declared now,
-      // so the casts are gone and a column rename would fail the build
-      // instead of silently reading undefined.
-      status: fromDbStatus(n.status),
-      transcript: n.transcript || undefined,
-      transcriptTurns: turnsOrUndefined(n.transcript_turns),
-      audioPath: n.audio_path || undefined,
-      audioDurationSeconds: n.audio_duration_seconds ?? undefined,
-      rejectionReason: n.rejection_reason || undefined,
-      regeneratedAt: n.regenerated_at ? new Date(n.regenerated_at) : undefined,
-      aiDraft: n.ai_draft || undefined,
-      signedAt: n.signed_at ? new Date(n.signed_at) : undefined,
-      signedBy: n.signed_by || undefined,
-      contentHash: n.content_hash || undefined,
-      version: n.version ?? undefined,
-    }));
+    const mapped = data.map(noteFromRow);
     setNotes(mapped);
     return mapped;
   };
@@ -295,7 +265,31 @@ export default function Index() {
     setPatients(data);
   };
 
+  // The patient list is shared by the vitals form, the scribe and the schedule,
+  // and it was read at sign-in and on coming back from a chart only — so a
+  // patient imported, merged or archived from the list was still offered (or
+  // missing) until a reload. Read again on entering each screen that picks one.
+  const fetchPatientsRef = useRef(fetchPatients);
+  fetchPatientsRef.current = fetchPatients;
+  const effectiveUserId = effectiveUser?.id;
+  useEffect(() => {
+    if (!effectiveUserId) return;
+    if (currentView === "vitals-form" || currentView === "voice-notes" || currentView === "daily-schedule") {
+      void fetchPatientsRef.current();
+    }
+  }, [currentView, effectiveUserId]);
+
+  /**
+   * The most prominent button in the shell. Chat is not part of the pilot, so
+   * where it is not enabled a new consultation is the one the pilot ships: the
+   * scribe, with nobody bound to it yet.
+   */
   const handleNewChat = useCallback(() => {
+    if (!isViewEnabled("chat")) {
+      setActiveEncounter(null);
+      setCurrentView("voice-notes");
+      return;
+    }
     clearMessages();
     setCurrentView("chat");
   }, [clearMessages]);
@@ -421,7 +415,15 @@ export default function Index() {
     }
     const { error } = await supabase.from('patient_notes').delete().eq('id', noteId);
     if (error) {
-      toast({ title: 'Could not delete note', description: error.message, variant: 'destructive' });
+      // A foreign-key refusal is reported by the API as "references a record
+      // that does not exist", which describes the opposite of what happened:
+      // something still points at this note.
+      const stillLinked = /references a record/i.test(error.message);
+      toast({
+        title: ui('Could not delete note'),
+        description: stillLinked ? ui('This note is still linked to other records, so it cannot be deleted right now.') : error.message,
+        variant: 'destructive',
+      });
       return false;
     }
 
@@ -445,7 +447,7 @@ export default function Index() {
     }
     await fetchNotes();
     return true;
-  }, [notes, logAction, toast]);
+  }, [notes, logAction, toast, ui]);
 
   const handleBackFromNote = useCallback(() => {
     setSelectedNote(null);
@@ -560,11 +562,38 @@ export default function Index() {
     setCurrentView("voice-notes");
   }, [patients]);
 
-  const handleOpenNoteById = useCallback((noteId: string) => {
-    const note = notes.find((n) => n.id === noteId);
-    if (!note) return;
-    handleSelectNote(note);
-  }, [notes, handleSelectNote]);
+  /**
+   * Opening a note by id — from Finish my day, a chart's note links, a task's
+   * source note, or a visit the scribe has just attached.
+   *
+   * The list is read at sign-in and after saves, so a note written since is not
+   * in it. Returning quietly then left the clinician on the same screen with
+   * nothing said; the row is read directly instead, and a note that genuinely
+   * cannot be opened says so.
+   */
+  const handleOpenNoteById = useCallback(async (noteId: string) => {
+    const known = notes.find((n) => n.id === noteId);
+    if (known) {
+      handleSelectNote(known);
+      return;
+    }
+    const { data, error: readError } = effectiveUserId
+      ? await supabase.from('patient_notes').select('*').eq('id', noteId).eq('physician_id', effectiveUserId).maybeSingle()
+      : { data: null, error: null };
+    if (readError || !data) {
+      toast({
+        title: ui('That note could not be opened'),
+        description: readError
+          ? ui('It could not be loaded. Check your connection and try again.')
+          : ui('It may have been deleted. Check the notes list.'),
+        variant: 'destructive',
+      });
+      return;
+    }
+    const opened = noteFromRow(data as PatientNoteRow);
+    setNotes((current) => (current.some((n) => n.id === opened.id) ? current : [opened, ...current]));
+    handleSelectNote(opened);
+  }, [notes, handleSelectNote, effectiveUserId, toast, ui]);
 
   const handleNewTask = useCallback(() => {
     setSelectedTask(null);
@@ -670,6 +699,10 @@ export default function Index() {
         />
       </Suspense>
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        {/* Not a page of its own: a refresh that failed after roles had loaded
+            keeps the last good permissions, so nothing on screen — least of all
+            a recording — is replaced because of it. */}
+        {rolesRevalidationError && <PermissionsRefreshBanner error={rolesRevalidationError} onRetry={retryRoles} />}
         <Suspense fallback={null}>
           <TwoFactorNudge currentView={currentView} onNavigate={setCurrentView} />
         </Suspense>
@@ -819,6 +852,11 @@ export default function Index() {
               appointmentId={activeEncounter?.appointmentId}
               appointmentPatient={activeEncounter?.patient.id ?? null}
               onReleaseEncounter={() => setActiveEncounter(null)}
+              // Refreshed here as well as on back-from-chart: a visit that was
+              // attached is not in the list until it is read again, and one
+              // opened by id reads its own row if it has to.
+              onAttached={() => { void fetchNotes(); }}
+              onOpenNote={handleOpenNoteById}
               patientContext={activeEncounter ? {
                 id: activeEncounter.patient.id,
                 name: `${activeEncounter.patient.firstName} ${activeEncounter.patient.lastName}`,

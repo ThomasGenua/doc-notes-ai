@@ -8,6 +8,10 @@ interface VoiceNotesViewProps {
   appointmentId?: string;
   appointmentPatient?: string | null;
   onReleaseEncounter?: () => void;
+  /** A note was attached from the scribe; the shell refreshes its list. */
+  onAttached?: (noteId: string) => void;
+  /** Open a saved note by id, for a visit that was already attached. */
+  onOpenNote?: (noteId: string) => void;
   patientContext?: {
     id?: string;
     name?: string;
@@ -18,7 +22,7 @@ interface VoiceNotesViewProps {
   };
 }
 
-export function VoiceNotesView({ patients = [], appointmentId, appointmentPatient, patientContext, onReleaseEncounter }: VoiceNotesViewProps) {
+export function VoiceNotesView({ patients = [], appointmentId, appointmentPatient, patientContext, onReleaseEncounter, onAttached, onOpenNote }: VoiceNotesViewProps) {
   const ui = useUiTranslation();
   return (
     <div className="flex flex-col h-full animate-fade-in">
@@ -37,6 +41,8 @@ export function VoiceNotesView({ patients = [], appointmentId, appointmentPatien
             appointmentPatient={appointmentPatient}
             patientContext={patientContext}
             onReleaseEncounter={onReleaseEncounter}
+            onAttached={onAttached}
+            onOpenNote={onOpenNote}
           />
         </div>
       </div>

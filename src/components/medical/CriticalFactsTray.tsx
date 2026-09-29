@@ -53,6 +53,8 @@ interface CriticalFactsTrayProps {
   transcript: string;
   note: string;
   patientId?: string | null;
+  /** The patient's consent for AI processing is on file; the review is not sent without it. */
+  aiConsented: boolean;
   /** The template's headings, so a proposal targets a real section. */
   headings: readonly string[];
   /** Signed notes are immutable; the tray reviews but cannot propose. */
@@ -67,6 +69,7 @@ export function CriticalFactsTray({
   transcript,
   note,
   patientId,
+  aiConsented,
   headings,
   locked = false,
   onApplyEdit,
@@ -91,6 +94,7 @@ export function CriticalFactsTray({
   }, [transcript, note]);
 
   const run = async () => {
+    if (!aiConsented) return;
     if (!transcript.trim() || !note.trim()) {
       toast({
         title: ui("Nothing to review"),
@@ -111,7 +115,7 @@ export function CriticalFactsTray({
           // never returned a fact. The control is the server's lookup against
           // patient_ai_consent_events for the patientId above; this only
           // asserts the caller knows a transcript is being sent.
-          aiConsent: true,
+          aiConsent: aiConsented,
         },
       });
       if (error) throw error;
@@ -245,7 +249,10 @@ export function CriticalFactsTray({
           </ul>
         )}
 
-        <Button variant="outline" size="sm" onClick={run} disabled={loading}>
+        {!aiConsented && (
+          <p className="text-xs text-muted-foreground" role="status">{ui("Record the patient's consent before sending a transcript to the AI service.")}</p>
+        )}
+        <Button variant="outline" size="sm" onClick={run} disabled={loading || !aiConsented}>
           {loading ? (
             <><Loader2 className="w-4 h-4 mr-2 animate-spin" />{ui("Reviewing")}</>
           ) : (

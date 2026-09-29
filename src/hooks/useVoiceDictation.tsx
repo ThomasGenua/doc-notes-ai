@@ -125,7 +125,15 @@ export interface CapturedAudio {
 }
 
 export interface VoiceDictationOptions {
-  /** Disable optional browser-service preview for clinician command capture. */
+  /**
+   * Show words as they are spoken, using the browser's own speech service.
+   *
+   * OFF by default. SpeechRecognition is not local: Chrome streams the
+   * microphone to Google's servers and Edge to Microsoft's, and the consent
+   * the clinician records for this platform's AI processor does not cover that
+   * disclosure. A caller turns it on only after telling the clinician plainly
+   * where the audio goes, and only for the session they chose it for.
+   */
   browserPreview?: boolean;
   /**
    * Keep the recording after dictation ends so it can be saved with the note.
@@ -238,7 +246,7 @@ export interface VoiceDictationOptions {
 }
 
 export function useVoiceDictation({
-  browserPreview = true,
+  browserPreview = false,
   retainAudio = false,
   onFlushSegment,
   patientId = null,
@@ -294,6 +302,8 @@ export function useVoiceDictation({
    * failure when the recording is still running fine.
    */
   const previewOnlyRef = useRef(false);
+  /** The latest `livePreview`, for the recognition handlers installed once on mount. */
+  const livePreviewRef = useRef(false);
   /** Lets the preview restart itself without re-reading stale state. */
   const listeningRef = useRef(false);
 
@@ -421,7 +431,7 @@ export function useVoiceDictation({
         // In preview mode that must not stop the recording — and without a
         // restart the words would simply stop appearing mid-consultation,
         // which reads exactly like the recording having failed.
-        if (listeningRef.current) {
+        if (listeningRef.current && livePreviewRef.current) {
           try {
             recognitionRef.current?.start();
           } catch {
@@ -465,6 +475,16 @@ export function useVoiceDictation({
   // until the clinician stops talking — so it is suppressed only when it would
   // be transcribing the wrong microphone.
   const livePreview = browserPreview && browserSupported && mode === 'server' && !previewWouldMismatch;
+  livePreviewRef.current = livePreview;
+
+  // Switched off while the recording runs: the speech service must stop
+  // receiving audio now, not at the next pause.
+  useEffect(() => {
+    if (livePreview || !previewOnlyRef.current) return;
+    recognitionRef.current?.abort();
+    setInterimTranscript('');
+    setPreview('');
+  }, [livePreview]);
 
   const cleanupRecorder = useCallback(() => {
     disposeCaptureRef.current?.();
@@ -1179,7 +1199,7 @@ export function useVoiceDictation({
      * chosen and SpeechRecognition cannot be pointed at it. Callers show this
      * so the absence of live words is not read as a failed recording.
      */
-    previewUnavailableForDevice: previewWouldMismatch && browserSupported,
+    previewUnavailableForDevice: browserPreview && previewWouldMismatch && browserSupported,
     pauseListening,
     resumeListening,
     /** Authoritative text only. Empty until server transcription returns. */

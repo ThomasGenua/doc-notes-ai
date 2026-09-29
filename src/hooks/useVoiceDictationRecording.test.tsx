@@ -181,7 +181,7 @@ describe('choosing the microphone', () => {
     // microphone look exactly like proof the recording is working.
     installSpeechRecognition();
     installAudio();
-    const { result } = scribe({ deviceId: 'headset-1' });
+    const { result } = scribe({ deviceId: 'headset-1', browserPreview: true });
 
     await act(async () => { await result.current.startListening(); });
 
@@ -193,7 +193,7 @@ describe('choosing the microphone', () => {
   it('still previews on the default device, where the two agree', async () => {
     installSpeechRecognition();
     installAudio();
-    const { result } = scribe({ deviceId: null });
+    const { result } = scribe({ deviceId: null, browserPreview: true });
 
     await act(async () => { await result.current.startListening(); });
 

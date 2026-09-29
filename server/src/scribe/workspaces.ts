@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { withActor, type Actor } from '../db.js';
 import { InstructionError, requireInstructionChart, uuid } from '../instructions/shared.js';
+import type { ZodIssue } from 'zod';
 import { workspacePayload, workspaceNote } from './validation.js';
 
 interface WorkspaceRow {
@@ -10,6 +11,49 @@ interface WorkspaceRow {
 }
 const fail = (status: number, message: string): never => { throw new InstructionError(status, message); };
 
+/**
+ * A closed visit is still offered back (with its note) for this long, so a lost
+ * attach acknowledgement followed by a reload shows "already attached" rather
+ * than an empty editor. Matches the recording recovery window in the client.
+ */
+const ATTACHED_OFFER_HOURS = 36;
+
+/**
+ * Which field was refused and why, without echoing what it contained: workspace
+ * contents are patient data. Issue codes and paths are structure, not content.
+ */
+export function describeIssues(issues: readonly ZodIssue[], subject = 'workspace'): string {
+  const reason = (issue: ZodIssue) => {
+    if (issue.code === 'too_small') return 'is empty or too short';
+    if (issue.code === 'too_big') return 'is too long';
+    if (issue.code === 'unrecognized_keys') return 'has fields that are not allowed';
+    if (issue.code === 'custom') return issue.message;
+    return 'is not valid';
+  };
+  const first = issues[0];
+  if (!first) return `Invalid ${subject} contents`;
+  const where = first.path.length ? first.path.join('.') : subject;
+  return `Invalid ${subject} contents: ${where} ${reason(first)}`;
+}
+
+/**
+ * Database failures that are the request's fault, or another device's, told
+ * apart from a genuinely unconfirmed operation. A 500 makes the client hold the
+ * same request for retry with no reason; a 4xx tells it the write did not
+ * commit and why.
+ */
+export function workspaceFailure(error: unknown): InstructionError | null {
+  if (error instanceof InstructionError) return error;
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === '23505') return new InstructionError(409, 'This visit was just opened on another device. Reload to continue.');
+  if (code === '23503') return new InstructionError(409, 'The chart, visit or note for this workspace no longer exists. Reload to continue.');
+  if (code === '40001') return new InstructionError(409, 'This visit changed on another device. Reload to continue.');
+  if (code === '42501') return new InstructionError(403, 'This chart can no longer be edited here.');
+  if (code === '23514') return new InstructionError(400, 'Invalid workspace contents: the saved visit is too large');
+  if (code === '22P02' || code === '22023') return new InstructionError(400, 'Invalid workspace reference');
+  return null;
+}
+
 export async function workspaceAction(actor: Actor, action: string, body: Record<string, unknown>) {
   if (!['load','save','takeover','discard','attach'].includes(action)) fail(400, 'Unknown workspace action');
   const { patientId, appointmentId = null } = body;
@@ -17,10 +61,10 @@ export async function workspaceAction(actor: Actor, action: string, body: Record
   const writing = action !== 'load';
   if (writing && (!uuid(body.sessionId) || !uuid(body.mutationId) || !Number.isSafeInteger(body.expectedVersion) || Number(body.expectedVersion) < 0)) fail(400, 'A session, version and mutation key are required');
   const parsed = action === 'save' ? workspacePayload.safeParse(body.payload) : null;
-  if (parsed && !parsed.success) fail(400, 'Invalid workspace contents');
+  if (parsed && !parsed.success) fail(400, describeIssues(parsed.error.issues));
   const payload = parsed?.success ? parsed.data : null;
   const note = action === 'attach' ? workspaceNote.safeParse(body.note) : null;
-  if (note && !note.success) fail(400, 'Invalid note contents');
+  if (note && !note.success) fail(400, describeIssues(note.error.issues, 'note'));
   const hash = createHash('sha256').update(JSON.stringify([action, body.sessionId, payload, note?.success ? note.data : null])).digest('hex');
   return withActor(actor, async tx => {
     await requireInstructionChart(tx, actor, patientId);
@@ -36,7 +80,20 @@ export async function workspaceAction(actor: Actor, action: string, body: Record
       WHERE physician_id=$1 AND patient_id=$2 AND appointment_id IS NOT DISTINCT FROM $3::uuid
       AND (($4::uuid IS NOT NULL AND id=$4) OR ($4::uuid IS NULL AND state='active')) FOR UPDATE`,
     [actor.userId, patientId, appointmentId, body.id ?? null])).rows[0];
-    if (action === 'load') return prior ?? null;
+    if (action === 'load') {
+      if (prior || body.id) return prior ?? null;
+      // No open visit. If the last one for this scope was attached and its note
+      // still exists, say so: the acknowledgement of an attach can be lost, and
+      // an empty editor would invite writing the visit a second time.
+      const closed = (await tx.query<WorkspaceRow & { updated_at: Date }>(`SELECT * FROM public.scribe_workspaces
+        WHERE physician_id=$1 AND patient_id=$2 AND appointment_id IS NOT DISTINCT FROM $3::uuid AND state<>'active'
+        ORDER BY updated_at DESC LIMIT 1`, [actor.userId, patientId, appointmentId])).rows[0];
+      if (closed?.state !== 'attached' || !closed.note_id) return null;
+      // A visit tied to an appointment is one note for good; a walk-in scope is
+      // reused for the next patient visit, so it is only offered while recent.
+      const recent = Date.now() - new Date(closed.updated_at).getTime() <= ATTACHED_OFFER_HOURS * 3600_000;
+      return appointmentId || recent ? closed : null;
+    }
     if (body.id && !prior) fail(404, 'Workspace not found');
     if (prior && prior.mutation_id === body.mutationId) {
       if (prior.payload_hash !== hash) fail(409, 'Mutation key reused with different contents');
@@ -70,6 +127,18 @@ export async function workspaceAction(actor: Actor, action: string, body: Record
         saved.note, note.data.diagnosis, note.data.treatment_plan, saved.transcript, JSON.stringify(saved.turns),
         note.data.audio_path, note.data.audio_duration_seconds, note.data.sections ? JSON.stringify(note.data.sections) : null, saved.templateName,
         saved.preferences.encounterLanguage, saved.preferences.noteLanguage, saved.aiDraft]);
+      // The transcript has reached a note, so the recordings behind it stop
+      // being offered for recovery in the same transaction — a lost response
+      // followed by a reload must not put them back. Only recordings whose every
+      // segment is in the transcript: audio that was captured but never
+      // transcribed stays open, and stays recoverable.
+      const included = saved.includedRecordingIds;
+      if (included.length) {
+        await tx.query(`UPDATE public.encounter_recordings SET status='claimed', updated_at=now()
+          WHERE physician_id=$1 AND patient_id=$2 AND status='recording' AND id=ANY($3::uuid[])
+          AND cardinality(segment_keys) <= COALESCE(($4::jsonb ->> id::text)::int, cardinality(segment_keys))`,
+        [actor.userId, patientId, included, JSON.stringify(saved.includedSegments ?? {})]);
+      }
     }
     const state = action === 'discard' ? 'discarded' : action === 'attach' ? 'attached' : 'active';
     return (await tx.query(`UPDATE public.scribe_workspaces SET owner_session=$3,version=version+1,

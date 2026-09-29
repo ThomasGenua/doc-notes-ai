@@ -100,6 +100,9 @@ vi.mock('./FollowUpReviewDialog', () => ({
 vi.mock('@/components/medical/TranslatedInstructionsButton', () => ({
   TranslatedInstructionsButton: (props: NonNullable<typeof seen.instructions>) => { seen.instructions = props; return null; },
 }));
+// The coding widget is offered only where the deployment runs clinical-decision
+// AI functions (the pilot's refuse them), so this suite says they are on.
+vi.mock('@/hooks/useAiClinicalFunctions', () => ({ useAiClinicalFunctions: () => true }));
 vi.mock('./AICodingSuggestionsWidget', () => ({
   AICodingSuggestionsWidget: (props: NonNullable<typeof seen.coding>) => { seen.coding = props; return null; },
 }));
