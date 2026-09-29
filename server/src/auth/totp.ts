@@ -11,14 +11,38 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
+/**
+ * A fresh shared secret: 160 random bits, base32-encoded to 32 characters.
+ *
+ * 160 bits is the RFC 4226 recommendation (section 4 requires at least 128).
+ * This used to draw 20 random bytes and keep one base32 character per byte —
+ * `byte % 32` — which throws away three bits of each: a 20-character secret
+ * holding 100 bits, below the RFC's floor, while the comment beside it said
+ * 160. Secrets already enrolled that way still decode and verify exactly as
+ * before; only new enrolments get the full length.
+ */
 export function generateSecret(): string {
-  const bytes = randomBytes(20); // 160 bits, the RFC 4226 recommendation
-  let secret = '';
-  for (const byte of bytes) secret += BASE32_ALPHABET[byte % 32];
-  return secret;
+  return base32Encode(randomBytes(20));
 }
 
-function base32Decode(base32: string): Buffer {
+/** RFC 4648 base32, unpadded (authenticator apps expect no '='). */
+export function base32Encode(bytes: Uint8Array): string {
+  let out = '';
+  let buffer = 0;
+  let bits = 0;
+  for (const byte of bytes) {
+    buffer = ((buffer << 8) | byte) & 0xffff;
+    bits += 8;
+    while (bits >= 5) {
+      bits -= 5;
+      out += BASE32_ALPHABET[(buffer >> bits) & 31];
+    }
+  }
+  if (bits > 0) out += BASE32_ALPHABET[(buffer << (5 - bits)) & 31];
+  return out;
+}
+
+export function base32Decode(base32: string): Buffer {
   const cleaned = base32.toUpperCase().replace(/=+$/, '');
   const bytes: number[] = [];
   let buffer = 0;
@@ -38,7 +62,7 @@ function base32Decode(base32: string): Buffer {
   return Buffer.from(bytes);
 }
 
-function hotp(secret: string, counter: bigint): string {
+export function hotp(secret: string, counter: bigint): string {
   const key = base32Decode(secret);
   const counterBuffer = Buffer.alloc(8);
   counterBuffer.writeBigUInt64BE(counter);
