@@ -327,3 +327,69 @@ describe('DictationSupplementDialog', () => {
     expect((screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+describe('DictationSupplementDialog — sections the addition touched', () => {
+  const withObjective = NOTE.replace('Objective:\nNot documented.', 'Objective:\nSwelling over the lateral malleolus.');
+
+  async function aimAt(heading: string) {
+    fireEvent.click(screen.getByLabelText('Where should it go?'));
+    fireEvent.click(await screen.findByRole('option', { name: heading }));
+  }
+
+  it('names a section the model changed that the clinician did not aim at, and still lets them decide', async () => {
+    invoke.mockResolvedValue({
+      data: { content: withObjective.replace('Ibuprofen 400 mg three times daily.', 'Ibuprofen 600 mg three times daily.') },
+      error: null,
+    });
+    const { onApply } = renderDialog();
+    type('Swelling over the lateral malleolus');
+    await aimAt('Objective');
+    await generate();
+
+    const warning = await screen.findByRole('alert');
+    expect(warning.textContent).toContain('Requested section: Objective');
+    expect(warning.textContent).toContain('Other changed sections: Plan');
+    // A warning, not a block: the clinician may want the change, and the diff is theirs to approve.
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(onApply).toHaveBeenCalled());
+  });
+
+  it('says nothing extra when only the aimed-at section changed', async () => {
+    invoke.mockResolvedValue({ data: { content: withObjective }, error: null });
+    renderDialog();
+    type('Swelling over the lateral malleolus');
+    await aimAt('Objective');
+    await generate();
+
+    await screen.findByRole('button', { name: 'Apply' });
+    expect(screen.queryByText(/Other changed sections/)).toBeNull();
+    expect(screen.queryByText(/Sections this changes/)).toBeNull();
+  });
+
+  it('does not count a re-wrapped paragraph as a change', async () => {
+    invoke.mockResolvedValue({
+      data: { content: withObjective.replace('Right ankle injury on Saturday.', 'Right ankle injury\non Saturday.') },
+      error: null,
+    });
+    renderDialog();
+    type('Swelling over the lateral malleolus');
+    await aimAt('Objective');
+    await generate();
+
+    await screen.findByRole('button', { name: 'Apply' });
+    expect(screen.queryByText(/Other changed sections/)).toBeNull();
+  });
+
+  it('lists where an addition aimed at no particular section landed', async () => {
+    invoke.mockResolvedValue({
+      data: { content: withObjective.replace('Likely sprain.', 'Likely lateral ankle sprain.') },
+      error: null,
+    });
+    renderDialog();
+    type('Swelling over the lateral malleolus');
+    await generate();
+
+    expect((await screen.findByRole('status')).textContent).toBe('Sections this changes: Objective, Assessment.');
+    expect(screen.queryByText(/Other changed sections/)).toBeNull();
+  });
+});

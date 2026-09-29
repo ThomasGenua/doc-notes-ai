@@ -13,6 +13,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { diffLines, diffStat } from "@/lib/diff";
 import { extractSoapNote } from "@/lib/scribe";
+import { changedSections } from "@/lib/noteRefineScope";
 import {
   SUPPLEMENT_KINDS, SUPPLEMENT_KIND_LABELS, guessKind, proposalIsStale, splitContradictions,
   type SupplementKind,
@@ -111,6 +112,8 @@ export function DictationSupplementDialog({
   const [contradictions, setContradictions] = useState<string[]>([]);
   /** The note as it was when the request left, so a moved note is detectable. */
   const [noteWhenRequested, setNoteWhenRequested] = useState<string>("");
+  /** The section the request was aimed at, as sent. */
+  const [sectionWhenRequested, setSectionWhenRequested] = useState<string | null>(null);
   /** The row written at record time; stamped applied_at on accept. */
   const [supplementId, setSupplementId] = useState<string | null>(null);
 
@@ -147,6 +150,7 @@ export function DictationSupplementDialog({
     setBusy(false);
     setSupplementId(null);
     setNoteWhenRequested("");
+    setSectionWhenRequested(null);
     if (isListening) toggleListening();
   };
 
@@ -207,6 +211,7 @@ export function DictationSupplementDialog({
       setProposed(split.note);
       setContradictions(split.contradictions);
       setNoteWhenRequested(snapshot);
+      setSectionWhenRequested(targetSection);
       setStage("review");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not add the dictation.");
@@ -225,6 +230,18 @@ export function DictationSupplementDialog({
   // whatever was typed in between, and it would not show in the diff that was
   // approved — because that diff was computed against a note that is gone.
   const stale = proposed !== null && proposalIsStale(noteWhenRequested, note);
+  // Which sections the addition actually touched. The request asks the model to
+  // leave every other section as it was; that is an instruction, not a guarantee,
+  // and a dictated examination finding that also rewords the plan should not
+  // reach the chart as a green line in a long diff. Named above the diff, the
+  // way the Revise dialog names them (src/lib/noteRefineScope.ts).
+  const touched = useMemo(
+    () => (proposed !== null ? changedSections(noteWhenRequested, proposed, headings) : []),
+    [proposed, noteWhenRequested, headings],
+  );
+  const strayed = sectionWhenRequested
+    ? touched.filter((heading) => heading.toLowerCase() !== sectionWhenRequested.toLowerCase())
+    : [];
 
   const accept = async () => {
     if (proposed === null || stale) return;
@@ -377,6 +394,22 @@ export function DictationSupplementDialog({
                 <p>{ui("The note changed while this was being prepared, so this addition describes a version that no longer exists. Go back and add it again.")}</p>
               </div>
             )}
+
+            {strayed.length > 0 ? (
+              <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm" role="alert">
+                <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-warning" />
+                <p>
+                  {ui('Requested section: {section}. Other changed sections: {others}. Review them before applying.', { section: sectionWhenRequested ?? '', others: strayed.join(', ') })}
+                </p>
+              </div>
+            ) : !sectionWhenRequested && touched.length > 0 ? (
+              // Aimed at nowhere in particular, any section may legitimately
+              // take it. Naming them still tells the clinician where to look,
+              // and makes a second or third section stand out as a question.
+              <p className="text-xs text-muted-foreground" role="status">
+                {ui('Sections this changes: {sections}.', { sections: touched.join(', ') })}
+              </p>
+            ) : null}
 
             {unchanged ? (
               <p className="text-sm text-muted-foreground">{ui("The note came back unchanged. Nothing to apply.")}</p>
