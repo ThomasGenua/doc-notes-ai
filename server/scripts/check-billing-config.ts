@@ -11,6 +11,7 @@ import Stripe from 'stripe';
 import { databaseTls } from '../src/databaseTls.js';
 
 const requireLive = process.argv.includes('--require-live');
+const expectedCurrency = 'cad';
 const failures: string[] = [];
 const successes: string[] = [];
 
@@ -91,13 +92,13 @@ if (stripe) {
       const problems: string[] = [];
       if (!price.active) problems.push('inactive');
       if (price.livemode !== liveMode) problems.push('belongs to the wrong Stripe mode');
-      if (price.currency.toLowerCase() !== 'usd') problems.push(`currency is ${price.currency.toUpperCase()}, expected USD`);
+      if (price.currency.toLowerCase() !== expectedCurrency) problems.push(`currency is ${price.currency.toUpperCase()}, expected ${expectedCurrency.toUpperCase()}`);
       if (price.unit_amount !== expected.amount) problems.push(`amount is ${price.unit_amount ?? 'unset'} cents, expected ${expected.amount}`);
       if (price.type !== 'recurring' || price.recurring?.interval !== expected.interval || price.recurring.interval_count !== 1) {
         problems.push(`billing interval is not every ${expected.interval}`);
       }
       if (problems.length) fail(`Stripe ${expected.label} price is invalid: ${problems.join('; ')}.`);
-      else pass(`Stripe ${expected.label} price is active at USD ${(expected.amount / 100).toFixed(2)} per ${expected.interval}.`);
+      else pass(`Stripe ${expected.label} price is active at ${expectedCurrency.toUpperCase()} $${(expected.amount / 100).toFixed(2)} per ${expected.interval}.`);
     } catch (error) {
       fail(`Stripe ${expected.label} price could not be retrieved: ${errorMessage(error)}`);
     }
@@ -166,8 +167,8 @@ if (!databaseUrl) {
     for (const [key, plan] of expected) {
       const row = result.rows.find((candidate) => candidate.key === key);
       if (!row) fail(`PostgreSQL plan ${key} is missing.`);
-      else if (!row.is_active || row.amount_cents !== plan.amount || row.currency.toLowerCase() !== 'usd' || row.billing_interval !== plan.interval) {
-        fail(`PostgreSQL plan ${key} does not match the approved active USD price and interval.`);
+      else if (!row.is_active || row.amount_cents !== plan.amount || row.currency.toLowerCase() !== expectedCurrency || row.billing_interval !== plan.interval) {
+        fail(`PostgreSQL plan ${key} does not match the approved active ${expectedCurrency.toUpperCase()} price and interval.`);
       } else {
         pass(`PostgreSQL plan ${key} matches the approved catalogue.`);
       }

@@ -13,7 +13,7 @@ Generated: 2026-09-18 16:17 UTC
 |------|--------|----------|
 | Live connection | PASS | current_database=gptdoc |
 | V1 migration applied | PASS | applied on /gptdoc |
-| Pricing rows | SUPERSEDED | Corrected by `20260922010000_correct_annual_pricing.sql`: pro_monthly=5000 USD active; pro_yearly=55000 USD active; free inactive |
+| Pricing rows | SUPERSEDED | Current catalogue is defined by `20260929100000_subscription_currency_cad.sql`: pro_monthly=5000 CAD active; pro_yearly=50000 CAD active; free inactive |
 | Verification statuses | PASS | pending, verified, rejected, needs_more_information, suspended |
 | Admin notification ledger | PASS | gptdoc_admin_notification_ledger exists |
 

@@ -100,7 +100,7 @@ const Terms = () => {
             <p>GPTDoc drafts documentation from the encounter. Clinical AI functions that diagnose or suggest treatment are off by default. Nothing here replaces the professional judgment of the physician. All treatment decisions remain the prescriber's responsibility.</p>
 
             <h2>5. Billing and refunds</h2>
-            <p>GPTDoc offers Professional Monthly at $50 per month and Professional Annual at $500 per year. There is no free plan or free trial. The terms shown when you subscribe, including the billed currency and any trial or refund terms, apply to your purchase.</p>
+            <p>GPTDoc offers Professional Monthly at CAD $50 per month and Professional Annual at CAD $500 per year. All subscription prices are billed in Canadian dollars. There is no free plan or free trial. The terms shown when you subscribe, including any applicable taxes and refund terms, apply to your purchase.</p>
 
             <h2>6. Acceptable use</h2>
             <ul>

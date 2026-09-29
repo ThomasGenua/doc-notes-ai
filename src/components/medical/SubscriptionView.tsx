@@ -87,7 +87,7 @@ export function SubscriptionView() {
         <div>
           <p className="text-sm font-medium uppercase tracking-[0.18em] text-primary">Account</p>
           <h1 className="mt-1 text-2xl font-semibold text-foreground">Subscription</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Manage GPTDoc software access. This is separate from patient or medical billing.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Manage GPTDoc software access. All subscription prices are billed in Canadian dollars (CAD). This is separate from patient or medical billing.</p>
         </div>
 
         <Card className="border-primary/20">
@@ -143,7 +143,7 @@ function PlanCard({ plan, current, checkoutAvailable, busy, onCheckout, onManage
           <CardTitle>{plan.name}</CardTitle>
           {current && <Badge>Current</Badge>}
         </div>
-        <div className="pt-2"><span className="text-3xl font-semibold">${plan.amount}</span>{interval && <span className="text-sm text-muted-foreground"> / {interval}</span>}</div>
+        <div className="pt-2"><span className="mr-1 text-sm font-semibold uppercase text-muted-foreground">{plan.currency}</span><span className="text-3xl font-semibold">${plan.amount}</span>{interval && <span className="text-sm text-muted-foreground"> / {interval}</span>}</div>
       </CardHeader>
       <CardContent className="space-y-4">
         <ul className="space-y-2 text-sm">
