@@ -8,7 +8,7 @@ export const CLINIC_DAY_MESSAGES = {
   // --- Shell ----------------------------------------------------------------
   'Clinic': ['Clinique', 'Consulta', 'Clínica', '诊所', '診療所', 'Studio'],
   'Schedule': ['Agenda', 'Agenda', 'Agenda', '日程', '予定', 'Agenda'],
-  'Clinical AI': ['IA clinique', 'IA clínica', 'IA clínica', '临床 AI', '臨床 AI', 'IA clinica'],
+  'Ambient scribe': ['Scribe ambiant', 'Asistente ambiental', 'Assistente ambiente', '环境病历助手', '診察音声記録', 'Assistente ambientale'],
   'Search tools': ['Rechercher un outil', 'Buscar herramientas', 'Buscar ferramentas', '搜索工具', 'ツールを検索', 'Cerca strumenti'],
   'Search tools...': ['Rechercher un outil…', 'Buscar herramientas…', 'Buscar ferramentas…', '搜索工具…', 'ツールを検索…', 'Cerca strumenti…'],
   'No tools match your search.': ['Aucun outil ne correspond à votre recherche.', 'Ninguna herramienta coincide con tu búsqueda.', 'Nenhuma ferramenta corresponde à sua busca.', '没有与搜索匹配的工具。', '検索に一致するツールはありません。', 'Nessuno strumento corrisponde alla ricerca.'],

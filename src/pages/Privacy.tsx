@@ -1,5 +1,6 @@
+import { useEffect } from "react";
 import { Helmet } from "react-helmet-async";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
 import { useLanguage } from "@/hooks/useLanguage";
@@ -34,6 +35,14 @@ const PRIVACY_CONTACT =
 const Privacy = () => {
   const { language } = useLanguage();
   const isFr = language === "fr";
+  const { hash } = useLocation();
+
+  // A link from another page to /privacy#contact: the router does not scroll
+  // to a fragment on a client-side navigation, and this page is lazy-loaded, so
+  // the heading exists by the time this runs.
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView();
+  }, [hash]);
 
   return (
     <>
@@ -111,7 +120,7 @@ const Privacy = () => {
             <h2>10. Avis en cas d'atteinte</h2>
             <p>En cas d'atteinte aux mesures de sécurité touchant des renseignements personnels et présentant un risque réel de préjudice grave, nous aviserons les personnes touchées ainsi que le Commissariat à la protection de la vie privée du Canada (et tout autre organisme de réglementation requis), conformément à la LPRPDE et aux lois provinciales applicables, et conserverons un registre de ces atteintes pendant la période exigée par la loi.</p>
 
-            <h2>11. Contact</h2>
+            <h2 id="contact">11. Contact</h2>
             <p>Pour toute question : <strong>{PRIVACY_CONTACT}</strong></p>
           </>
         ) : (
@@ -165,7 +174,7 @@ const Privacy = () => {
             <h2>10. Breach notification</h2>
             <p>In the event of a breach of security safeguards involving personal information that creates a real risk of significant harm, we will notify affected individuals and the Office of the Privacy Commissioner of Canada (and any other required regulator) as required by PIPEDA and applicable provincial law, and will maintain records of all such breaches for the legally required period.</p>
 
-            <h2>11. Contact</h2>
+            <h2 id="contact">11. Contact</h2>
             <p>Questions? Email <strong>{PRIVACY_CONTACT}</strong>.</p>
           </>
         )}

@@ -2,8 +2,8 @@
 // Presentation only. Server errors and policy/consent documents retain their source text.
 type Row = readonly [string, string, string, string, string, string];
 export const AUTH_MESSAGES = {
-  'Physician Login': ['Connexion médecin', 'Acceso para médicos', 'Acesso médico', '医生登录', '医師ログイン', 'Accesso medico'],
-  'Create your physician account': ['Créez votre compte médecin', 'Crea tu cuenta de médico', 'Crie sua conta médica', '创建医生账户', '医師アカウントを作成', 'Crea il tuo account medico'],
+  'Clinician Login': ['Connexion clinicien', 'Acceso para profesionales clínicos', 'Acesso para profissionais de saúde', '医护人员登录', '臨床医ログイン', 'Accesso per clinici'],
+  'Create your clinician account': ['Créez votre compte clinicien', 'Crea tu cuenta de profesional clínico', 'Crie sua conta de profissional de saúde', '创建医护人员账户', '臨床医アカウントを作成', 'Crea il tuo account da clinico'],
   'Sign in to your account': ['Connectez-vous à votre compte', 'Inicia sesión en tu cuenta', 'Entre na sua conta', '登录您的账户', 'アカウントにログイン', 'Accedi al tuo account'],
   'Continue with Google': ['Continuer avec Google', 'Continuar con Google', 'Continuar com o Google', '使用 Google 继续', 'Google で続行', 'Continua con Google'],
   'Or continue with email': ['Ou continuer par courriel', 'O continuar con correo electrónico', 'Ou continuar com e-mail', '或使用电子邮件继续', 'またはメールで続行', 'Oppure continua con email'],

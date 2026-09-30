@@ -35,8 +35,7 @@ export function DemoBanner() {
     <div className="relative z-50 shrink-0 bg-primary/10 backdrop-blur border-b border-primary/20 px-3 pb-2 pt-safe flex flex-wrap items-center gap-x-3 gap-y-2">
       <PlayCircle className="w-4 h-4 text-primary shrink-0" />
       <p className="text-xs sm:text-sm text-foreground flex-1 min-w-[12rem]">
-        <span className="font-medium">Demo mode</span> — sample patients and data. Nothing you change is saved;
-        prescriptions, claims and messages are simulated.
+        <span className="font-medium">Demo mode</span> — sample patients and data. Nothing you change is saved.
       </p>
       <Dialog>
         <DialogTrigger asChild>
@@ -54,12 +53,12 @@ export function DemoBanner() {
           <DemoExplainer />
           <DemoLimitsNotice />
           <Button asChild className="w-full">
-            <Link to="/auth?mode=signup">Create free account</Link>
+            <Link to="/auth?mode=signup">Create account</Link>
           </Button>
         </DialogContent>
       </Dialog>
       <Button asChild size="sm" className="h-7 text-xs">
-        <Link to="/auth?mode=signup">Create free account</Link>
+        <Link to="/auth?mode=signup">Create account</Link>
       </Button>
       <Button
         size="sm"

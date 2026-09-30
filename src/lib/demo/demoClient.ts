@@ -6,7 +6,7 @@
 // point, so none of the ~90 views need demo-specific branches.
 import { demoRows, DEMO_SOAP_NOTE, DEMO_TRANSCRIPT_TURNS } from './fixtures';
 
-export const DEMO_WRITE_MESSAGE = "Demo mode — changes aren't saved. Create a free account to save your work.";
+export const DEMO_WRITE_MESSAGE = "Demo mode — changes aren't saved. Create an account to save your work.";
 
 function notifyBlockedWrite() {
   if (typeof window !== 'undefined') {
