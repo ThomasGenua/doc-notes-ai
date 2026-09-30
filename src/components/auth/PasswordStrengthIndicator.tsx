@@ -10,20 +10,24 @@ interface PasswordStrengthIndicatorProps {
   password: string;
 }
 
-type RequirementId = 'length' | 'uppercase' | 'lowercase' | 'number' | 'special';
+type RequirementId = 'length' | 'uppercase' | 'lowercase' | 'number';
 
 interface Requirement {
   id: RequirementId;
   test: (password: string) => boolean;
 }
 
+// The checklist is the rules a password must meet (src/lib/passwordPolicy.ts,
+// and the server's copy of them), and nothing else. It also listed "Contains
+// special character" with a cross beside it, which read as a fifth rule that
+// no password is held to. A symbol still makes the meter stronger.
 const requirements: Requirement[] = [
   { id: 'length', test: (p) => p.length >= 8 },
   { id: 'uppercase', test: (p) => /[A-Z]/.test(p) },
   { id: 'lowercase', test: (p) => /[a-z]/.test(p) },
   { id: 'number', test: (p) => /[0-9]/.test(p) },
-  { id: 'special', test: (p) => /[!@#$%^&*(),.?":{}|<>]/.test(p) },
 ];
+const hasSymbol = (p: string) => /[^A-Za-z0-9]/.test(p);
 
 // Each label is a literal so the catalog check can see it.
 function requirementLabel(id: RequirementId, ui: Ui): string {
@@ -32,7 +36,6 @@ function requirementLabel(id: RequirementId, ui: Ui): string {
     case 'uppercase': return ui('Contains uppercase letter');
     case 'lowercase': return ui('Contains lowercase letter');
     case 'number': return ui('Contains number');
-    case 'special': return ui('Contains special character');
   }
 }
 
@@ -50,8 +53,8 @@ export function PasswordStrengthIndicator({ password }: PasswordStrengthIndicato
     const met = requirements.map((req) => req.test(password));
     const count = met.filter(Boolean).length;
     
-    // Bonus for length
-    let bonus = 0;
+    // Bonus for a symbol and for length
+    let bonus = hasSymbol(password) ? 1 : 0;
     if (password.length >= 12) bonus += 1;
     if (password.length >= 16) bonus += 1;
     

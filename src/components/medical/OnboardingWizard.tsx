@@ -110,12 +110,12 @@ export function OnboardingWizard({ completed = false, onComplete }: Props) {
                 <div className="space-y-1"><Label htmlFor="setup-license">{ui("License / registration (optional)")}</Label>
                   <Input id="setup-license" maxLength={100} value={profile.license} onChange={e => setProfile({ ...profile, license: e.target.value })} /></div>
               </div>
-              <p className="text-sm">{ui('Account region: {region}. Clinic timezone: {timezone}.', { region: profile.country, timezone: CLINIC_TIME_ZONE })}
+              <p className="text-sm">{ui('Account region: {region}. Clinic timezone: {timezone}.', { region: profile.country === 'US' ? ui('United States') : ui('Canada'), timezone: CLINIC_TIME_ZONE })}
                 <span className="block text-muted-foreground">{ui("The clinic timezone is deployment-wide. Ask your administrator to change it if it is incorrect.")}</span></p>
               {hasPractice ? <p className="text-sm">{ui("Your existing practice membership will be kept.")}</p> : <>
                 <div className="space-y-1"><Label htmlFor="setup-practice">{ui("New practice name (optional)")}</Label>
                   <Input id="setup-practice" maxLength={150} value={practiceName} onChange={e => setPracticeName(e.target.value)} />
-                  <p className="text-xs text-muted-foreground">{ui("Leave blank if your clinic will invite you to an existing practice.")}</p></div>
+                  <p className="text-xs text-muted-foreground">{ui("Your clinic's name, for your own records. Nothing in the pilot depends on it, so you can leave it blank.")}</p></div>
                 {profile.country === 'US' && practiceName.trim() && <div className="space-y-1"><Label htmlFor="setup-npi">{ui("Practice NPI (optional)")}</Label>
                   <Input id="setup-npi" inputMode="numeric" pattern="[0-9]{10}" maxLength={10} value={npi} onChange={e => setNpi(e.target.value)} /></div>}
               </>}

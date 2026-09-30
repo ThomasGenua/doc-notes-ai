@@ -58,7 +58,9 @@ vi.mock('@/integrations/supabase/client', () => ({
   },
 }));
 
-vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'phys-1' } }) }));
+/** The signed-in clinician. Set per test; the sign dialog reads who is signing from here. */
+const signer = vi.hoisted(() => ({ user: { id: 'phys-1' } as Record<string, unknown> }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: signer.user }) }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/hooks/useAuditLog', () => ({ useAuditLog: () => ({ logAction: async () => true }) }));
 vi.mock('@/hooks/useVoiceDictation', () => ({
@@ -109,6 +111,7 @@ const openSignDialog = async (onSave: () => Promise<boolean> = async () => true)
 };
 
 beforeEach(() => {
+  signer.user = { id: 'phys-1' };
   seen.sessions = [];
   seen.sessionsFail = false;
   seen.metrics.length = 0;
@@ -185,5 +188,23 @@ describe('NoteDetailView — the review time approval records', () => {
     const fields = await approve(async () => true);
     expect(fields.durationMs).toBe(5 * MIN);
     expect(fields.durationSessions).toBeNull();
+  });
+});
+
+describe('who the sign dialog says is signing', () => {
+  // It read back the account's email: a clinician attesting to a record was
+  // shown an address rather than the name the note is signed under.
+  it('names the clinician, with the account beside it', async () => {
+    signer.user = { id: 'phys-1', email: 'alice@clinic.ca', user_metadata: { full_name: 'Alice Okonkwo' } };
+    const { dialog } = await openSignDialog();
+    const row = within(dialog).getByText('Clinician').nextElementSibling!;
+    expect(row.textContent).toBe('Alice Okonkwoalice@clinic.ca');
+    expect(within(row as HTMLElement).getByText('Alice Okonkwo', { exact: false })).toBeTruthy();
+  });
+
+  it('falls back to the email when the account has no name', async () => {
+    signer.user = { id: 'phys-1', email: 'alice@clinic.ca', user_metadata: { full_name: '  ' } };
+    const { dialog } = await openSignDialog();
+    expect(within(dialog).getByText('Clinician').nextElementSibling!.textContent).toBe('alice@clinic.ca');
   });
 });

@@ -151,9 +151,12 @@ const DEMO_FUNCTION_RESPONSES: Record<string, unknown> = {
   // blocked write in demo mode instead of showing a sample note.
   'note-style-preview': { soapNote: DEMO_SOAP_NOTE },
   'regenerate-soap-from-transcript': { soapNote: DEMO_SOAP_NOTE },
+  // The names the function returns (server/src/ai/registry.ts), which the
+  // coding widget reads. The scribe read `icd10`/`cpt`, which only this
+  // fixture ever supplied, so demo mode showed codes the pilot never could.
   'ai-coding-suggestions': {
-    icd10: [{ code: 'E11.9', description: 'Type 2 diabetes mellitus without complications' }],
-    cpt: [{ code: '99214', description: 'Office visit, established patient, moderate complexity' }],
+    icd10_codes: [{ code: 'E11.9', description: 'Type 2 diabetes mellitus without complications' }],
+    cpt_codes: [{ code: '99214', description: 'Office visit, established patient, moderate complexity' }],
   },
   'diarize-transcript': { turns: DEMO_TRANSCRIPT_TURNS },
   // Deliberately returns no verdicts rather than fabricated ones. Demo answers

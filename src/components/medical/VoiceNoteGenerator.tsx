@@ -33,6 +33,7 @@ import { NoteGroundingPanel } from "./NoteGroundingPanel";
 import { ScribeSettings } from "./ScribeSettings";
 import { MIXED_LANGUAGE } from '@/lib/languages';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { useAiClinicalFunctions } from "@/hooks/useAiClinicalFunctions";
 import { PersonalDictionary } from './PersonalDictionary';
 import { ScribeTemplateEditor } from "./ScribeTemplateEditor";
 import { ScribeConsent } from "./ScribeConsent";
@@ -161,6 +162,16 @@ export function VoiceNoteGenerator({
   const [isGenerating, setIsGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
   const [ambientMode, setAmbientMode] = useState(false);
+  /**
+   * Billing codes are a clinical-decision function: the note screen shows its
+   * coding widget only when this deployment turns those on, and so does this.
+   * Ambient mode used to ask for codes on every stop regardless — sending the
+   * finished note to the AI service, with a disclosure recorded against the
+   * patient — and then read the answer under the wrong names (`icd10`/`cpt`
+   * rather than the `icd10_codes`/`cpt_codes` the function returns), so in the
+   * pilot nothing was ever shown for a disclosure made every time.
+   */
+  const aiClinicalFunctions = useAiClinicalFunctions();
   const [codes, setCodes] = useState<{ icd10: any[]; cpt: any[] } | null>(null);
   const [isCoding, setIsCoding] = useState(false);
   const [isAttaching, setIsAttaching] = useState(false);
@@ -1144,8 +1155,8 @@ export function VoiceNoteGenerator({
             : `Structured as ${activeTemplate?.name ?? "SOAP"}${preferences.noteLanguage ? ` in ${languageLabel(preferences.noteLanguage)}` : ""}.`,
           variant: ignored ? "destructive" : undefined,
         });
-        // Auto-fetch coding suggestions in ambient mode
-        if (ambientMode) {
+        // Coding suggestions in ambient mode, where the deployment allows them.
+        if (ambientMode && aiClinicalFunctions === true) {
           setIsCoding(true);
           try {
             const { data: cd } = await supabase.functions.invoke('ai-coding-suggestions', {
@@ -1155,7 +1166,7 @@ export function VoiceNoteGenerator({
               // fact rather than asserting a new one.
               body: { noteText: soapNote, patientId: encounterPatientId, aiConsent: true },
             });
-            if (cd?.icd10 || cd?.cpt) setCodes({ icd10: cd.icd10 ?? [], cpt: cd.cpt ?? [] });
+            if (cd?.icd10_codes || cd?.cpt_codes) setCodes({ icd10: cd.icd10_codes ?? [], cpt: cd.cpt_codes ?? [] });
           } catch (e) {
             console.error('coding error', e);
           } finally {
@@ -1178,7 +1189,7 @@ export function VoiceNoteGenerator({
     // was selected when the screen opened, including the SOAP default that is
     // in place before the templates have loaded.
   }, [
-    aiConsented, ambientMode, onNoteGenerated, patientContext, toast, transcript, turns,
+    aiConsented, ambientMode, aiClinicalFunctions, onNoteGenerated, patientContext, toast, transcript, turns,
     activeSections, activeTemplate, preferences.noteLanguage, noteStyleLength, noteStyleFormat, mixedNeedsNoteLanguage, ui,
     // The patient and the clinician: the coding call is made for one and the
     // pilot metric is attributed to the other. Frozen from the first render,
@@ -1456,7 +1467,7 @@ export function VoiceNoteGenerator({
               <p className="text-sm font-medium text-foreground">{encounterPatientName}</p>
               {onReleaseEncounter && !sessionStarted ? (
                 <>
-                  <p className="text-xs text-muted-foreground">{ui("Fixed for this encounter. Nothing has been recorded yet, so this is still the wrong-visit escape hatch.")}</p>
+                  <p className="text-xs text-muted-foreground">{ui("Fixed for this encounter. Nothing has been recorded yet, so you can still change it if this is the wrong visit.")}</p>
                   <Button variant="outline" size="sm" onClick={() => void handleReleaseEncounter()}>{ui("This is a different patient")}</Button>
                 </>
               ) : (
@@ -1577,7 +1588,9 @@ export function VoiceNoteGenerator({
               <Radio className={`w-5 h-5 mt-0.5 ${ambientMode ? "text-primary" : "text-muted-foreground"}`} />
               <div>
                 <Label htmlFor="scribe-ambient-mode" className="text-sm font-medium cursor-pointer">{ui("Ambient scribe mode")}</Label>
-                <p className="text-xs text-muted-foreground">{ui("Drafts the note as you talk, then identifies speakers and finalises it with ICD/CPT codes when you stop.")}</p>
+                <p className="text-xs text-muted-foreground">{aiClinicalFunctions === true
+                    ? ui("Drafts the note as you talk, then identifies speakers and suggests ICD/CPT codes when you stop.")
+                    : ui("Drafts the note as you talk, then identifies speakers when you stop.")}</p>
               </div>
             </div>
             <Switch id="scribe-ambient-mode" checked={ambientMode} onCheckedChange={setAmbientMode} />

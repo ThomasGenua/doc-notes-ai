@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import { LanguageProvider } from '@/hooks/useLanguage';
+import { UI_LANGUAGE_KEY } from '@/lib/uiLanguage';
 import { HelmetProvider } from 'react-helmet-async';
 
 /**
@@ -48,6 +50,26 @@ const show = (path = '/auth') =>
     </HelmetProvider>,
   );
 
+/** The address as the router has it, so a test can see what the page left in the bar. */
+function Address() {
+  const { pathname, search } = useLocation();
+  return <output data-testid="address">{pathname + search}</output>;
+}
+
+const showIn = (language: 'en' | 'fr', path = '/auth') => {
+  window.localStorage.setItem(UI_LANGUAGE_KEY, language);
+  return render(
+    <HelmetProvider>
+      <LanguageProvider>
+        <MemoryRouter initialEntries={[path]}>
+          <Auth />
+          <Address />
+        </MemoryRouter>
+      </LanguageProvider>
+    </HelmetProvider>,
+  );
+};
+
 // Radix measures its popovers; jsdom has nothing to measure with.
 globalThis.ResizeObserver ??= class {
   observe() {}
@@ -57,6 +79,7 @@ globalThis.ResizeObserver ??= class {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.localStorage.clear();
   h.providers.mockResolvedValue({ data: { google: false }, error: null });
 });
 afterEach(cleanup);
@@ -106,5 +129,91 @@ describe('the sign-in page', () => {
     show('/auth?mode=signup');
     expect(await screen.findByText('Canada')).toBeTruthy();
     expect(screen.queryByText('United States')).toBeNull();
+  });
+});
+
+describe('sign-up, for a clinician who reads French', () => {
+  // The form was French and everything it said back was English: "Terms
+  // Required", "Account Created", the verification screen, the terms sentence.
+  it('names the form for what it does and answers a missing agreement in French', async () => {
+    showIn('fr', '/auth?mode=signup');
+    expect((await screen.findByRole('heading', { level: 1 })).textContent).toBe('GPTDoc — Inscription clinicien');
+    fireEvent.change(screen.getByLabelText('Nom complet'), { target: { value: 'Alice Okonkwo' } });
+    fireEvent.submit(screen.getByRole('button', { name: 'Créer un compte' }).closest('form')!);
+    await waitFor(() =>
+      expect(h.toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Acceptation requise',
+          description: 'Veuillez accepter les conditions d’utilisation et la politique de confidentialité.',
+        }),
+      ),
+    );
+  });
+
+  it('links the two documents inside a sentence written in French', async () => {
+    showIn('fr', '/auth?mode=signup');
+    const terms = await screen.findByRole('link', { name: 'conditions d’utilisation' });
+    const policy = screen.getByRole('link', { name: 'politique de confidentialité' });
+    expect(terms.getAttribute('href')).toBe('/terms');
+    expect(policy.getAttribute('href')).toBe('/privacy');
+    expect(terms.closest('label')!.textContent).toBe('J’accepte les conditions d’utilisation et la politique de confidentialité');
+  });
+
+  it('says which password rule is broken, in French', async () => {
+    showIn('fr', '/auth?mode=signup');
+    fireEvent.change(await screen.findByLabelText('Nom complet'), { target: { value: 'Alice Okonkwo' } });
+    fireEvent.change(screen.getByLabelText('Mot de passe'), { target: { value: 'lowercase1' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.submit(screen.getByRole('button', { name: 'Créer un compte' }).closest('form')!);
+    await waitFor(() =>
+      expect(h.toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Mot de passe trop faible',
+          description: 'Le mot de passe doit contenir une lettre majuscule.',
+        }),
+      ),
+    );
+  });
+});
+
+describe('the password checklist', () => {
+  it('lists only the rules a password is held to', async () => {
+    show('/auth?mode=signup');
+    fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'Abcdefg1' } });
+    expect(screen.getByText('At least 8 characters')).toBeTruthy();
+    expect(screen.getByText('Contains number')).toBeTruthy();
+    // A symbol is not required, so it is not a line with a cross beside it.
+    expect(screen.queryByText(/special character/i)).toBeNull();
+  });
+});
+
+describe('the verification link', () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('spends the token once and takes it out of the address bar', async () => {
+    fetchMock.mockResolvedValue(new Response('{}', { status: 200 }));
+    showIn('en', '/auth?mode=verify&token=one-time-token');
+    await waitFor(() =>
+      expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Email Verified', description: 'You can now sign in.' })),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ token: 'one-time-token' });
+    // Left in the address, a reload spent it again and reported that
+    // verification had failed, to someone whose address had just been verified.
+    expect(screen.getByTestId('address').textContent).toBe('/auth');
+  });
+
+  it('reports a spent or expired link in French', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: 'Token expired' }), { status: 400 }));
+    showIn('fr', '/auth?mode=verify&token=old');
+    await waitFor(() =>
+      expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Échec de la vérification', variant: 'destructive' })),
+    );
+    expect(screen.getByTestId('address').textContent).toBe('/auth');
   });
 });

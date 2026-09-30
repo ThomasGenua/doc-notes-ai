@@ -18,6 +18,8 @@ interface Recorded {
 
 const recorded: Recorded[] = [];
 const rows: Record<string, Row[]> = {};
+// Tables whose read fails: no rows, no count, an error.
+const failing = new Set<string>();
 
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
@@ -32,6 +34,7 @@ vi.mock('@/integrations/supabase/client', () => ({
         limit: () => chain,
         then: (resolve: (value: unknown) => unknown) => {
           recorded.push(query);
+          if (failing.has(table)) return resolve({ data: null, count: null, error: { message: 'read failed' } });
           return resolve({ data: rows[table] ?? [], count: (rows[table] ?? []).length, error: null });
         },
       };
@@ -83,6 +86,7 @@ const originalTz = process.env.TZ;
 beforeEach(() => {
   recorded.length = 0;
   for (const key of Object.keys(rows)) delete rows[key];
+  failing.clear();
   alertProps.current = null;
 });
 afterEach(() => {
@@ -171,5 +175,41 @@ describe('widgets', () => {
     renderDashboard();
     await waitFor(() => expect(alertProps.current).not.toBeNull());
     expect(alertProps.current).not.toHaveProperty('onSelectPatient');
+  });
+});
+
+describe('the first-visit guide', () => {
+  // A new account landed on a dashboard of zeros whose first quick action,
+  // New Appointment, cannot be booked until a patient exists.
+  it('shows an empty practice what to do first, and where', async () => {
+    const onNavigate = vi.fn();
+    renderDashboard({ onNavigate });
+    const guide = await screen.findByTestId('first-visit-guide');
+    expect(guide.textContent).toMatch(/Your first visit/);
+    expect(guide.textContent).toMatch(/Add the patient\./);
+    expect(guide.textContent).toMatch(/Press Start Encounter/);
+    expect(guide.textContent).toMatch(/record the handoff to your EMR/);
+    screen.getByRole('button', { name: 'Add a patient' }).click();
+    expect(onNavigate).toHaveBeenCalledWith('patients');
+    screen.getByRole('button', { name: "Open today's schedule" }).click();
+    expect(onNavigate).toHaveBeenCalledWith('daily-schedule');
+  });
+
+  it('is gone once there is a patient', async () => {
+    rows.patients = [{ id: 'p1' }];
+    renderDashboard();
+    await waitFor(() => {
+      const tile = screen.getByText('Total Patients').parentElement!.querySelector('p.text-3xl');
+      expect(tile!.textContent).toBe('1');
+    });
+    expect(screen.queryByTestId('first-visit-guide')).toBeNull();
+  });
+
+  it('does not call a practice empty because its patients could not be counted', async () => {
+    failing.add('patients');
+    renderDashboard();
+    await waitFor(() => expect(appointmentQueries()).toHaveLength(2));
+    await waitFor(() => expect(recorded.some((q) => q.table === 'patient_notes')).toBe(true));
+    expect(screen.queryByTestId('first-visit-guide')).toBeNull();
   });
 });
