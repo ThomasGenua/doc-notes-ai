@@ -1,4 +1,9 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&display=swap');
+/* DM Sans, served from this site. It came from fonts.googleapis.com, which gave
+   Google the address of every visitor to a health-care application — including
+   every clinician, on every page load — for a typeface. The same axes as before:
+   optical size and weight, upright and italic. */
+@import '@fontsource-variable/dm-sans/opsz.css';
+@import '@fontsource-variable/dm-sans/opsz-italic.css';
 
 @tailwind base;
 @tailwind components;
@@ -122,7 +127,7 @@
 
   body {
     @apply bg-background text-foreground font-sans antialiased;
-    font-family: 'DM Sans', system-ui, sans-serif;
+    font-family: 'DM Sans Variable', 'DM Sans', system-ui, sans-serif;
   }
 }
 
