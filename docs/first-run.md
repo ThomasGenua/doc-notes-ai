@@ -24,12 +24,24 @@ What a clinician meets between the landing page and their first signed note, and
 | **An empty practice is shown its first visit**, in the words the screens use, with buttons to Patients and today's schedule. It goes away with the first patient, and is not shown while the count is loading or if it could not be read. | The first dashboard was a row of zeros whose first action, New Appointment, cannot be booked until a patient exists. | `DashboardView.test.tsx` (mutation-checked), e2e |
 | **The sign dialog names who is signing**, with the account's email beneath. | It read back the email alone, for an attestation. | `NoteDetailView.review.test.tsx` |
 | **Ambient scribe mode does not ask for billing codes unless this deployment runs clinical-decision AI functions** (`AI_CLINICAL_FUNCTIONS_ENABLED`), the same condition the note screen's coding widget already has, and its description says so. | It asked on every stop — sending the finished note to the AI service, with a disclosure recorded against the patient — and read the answer under names the function does not return (`icd10`/`cpt`, not `icd10_codes`/`cpt_codes`), so in the pilot nothing was ever shown for a disclosure made every time. Its switch promised "ICD/CPT codes". | `VoiceNoteGenerator.test.tsx` (both halves mutation-checked) |
+| **The account emails (verification, password reset, sign-in link) are written in English, then French**, each half with the link. | They were English only. The server cannot know the reader's language when they are sent, before anyone is signed in, so it sends both rather than guess. | `server/src/email/templates.test.ts` |
 | **The demo banner and the demo-versus-account table are in the interface language.** | They were English on the French sign-in page and in the French app. | Translation catalog gate |
+
+## On a phone
+
+The landing page says the scribe is meant to run on a phone in the room, so the whole visit was walked at 390px: schedule, booking, check-in, Start Encounter, recording, draft, attach, sign, handoff. It works end to end. What it showed, and `e2e/mobile-shell.spec.ts` now keeps (each check fails against the old layout):
+
+| Rule | Why |
+|---|---|
+| **The day's grid is never wider than the phone.** Visit cards wrap their badges and buttons. | Each row of the day was as wide as its widest card, inside a scroller that hides sideways overflow: the status badge and the Start Encounter button sat past the right edge, out of a thumb's reach. |
+| **On the scribe, the page heading scrolls away with the page** (below the `md` breakpoint). | The heading, a three-line description and the EMR check stayed pinned above the scribe and, with the two-factor reminder, left about half the screen for the recording controls. |
+| **The two-factor reminder is not shown on the scribe**, and fits the screen elsewhere. | It is on every other screen, including the dashboard between visits. On the scribe it sat over the recording controls, and it ran 12px past a phone's edge. |
+| **The note's actions wrap** (Attach, Revise, Copy). | Copy ran past the card's edge. |
+| **A completed visit's status is readable.** | "Completed" was white text on a light grey badge. |
 
 ## What is still true and not fixed here
 
 - **The server does not refuse coding suggestions in the pilot.** `ai-coding-suggestions` is not marked `clinical` in `server/src/ai/registry.ts`, so it is callable with a session token even where the interface no longer offers it. `docs/regulatory/health-canada-samd-assessment.md` records this as a scope decision with regulatory weight for whoever owns the submission, so it is left as it is.
-- **The verification and reset emails are English only** (`server/src/email/`). The server does not know the clinician's interface language when it sends them.
 - **The dashboard says "Welcome back, Dr. …"** on a clinician's first visit, and assumes a physician. Changing it touches every end-to-end sign-in.
 - **The scribe is called three things**: "New Consultation" and "Voice Notes" in the sidebar, "Voice-to-Note Generator" on the screen.
 - **French wording is an implementation draft**, not reviewed by a native speaker (`docs/multilingual-interface.md`).

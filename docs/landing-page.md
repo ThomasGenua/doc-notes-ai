@@ -26,6 +26,7 @@
 
 - The full navigation bar shows at `xl` (1280px) in English and `2xl` (1536px) in French, whose labels run about a third longer. At 1366px it fitted in English with 105px to spare and had none in French. Below that, the menu.
 - The language notice ("Some screens remain in English…") sits inside the hero, so it no longer leaves a gap above it.
+- The typeface, DM Sans, is served from this site (`@fontsource-variable/dm-sans`, OFL-1.1, imported in `src/index.css`). It came from Google Fonts, which sent every visitor's address to Google. `src/lib/firstPartyAssets.test.ts` fails if the page shell or a stylesheet fetches from another origin, and `e2e/landing.spec.ts` checks that the page asks only this site and the API. There is no content-security policy yet (`deploy/Caddyfile` sets none); one would now need only this site, the API and the storage bucket.
 - Images: the illustration is a 1000px WebP (62 KB, was a 1 MB PNG), the logo a 192px PNG (was 816px, 432 KB). `doctor-consult.png` was unused and is deleted. `public/favicon.png` is still 816px because the web-app manifest declares that size.
 
 ## Where it lives
@@ -42,6 +43,5 @@
 - **French wording is an implementation draft**, not reviewed by a native-speaker clinician (see `docs/multilingual-interface.md`). Other interface languages see English on this page.
 - **The preview is illustrative mock-ups**, not screenshots of the app, so it cannot go stale in a way the tests miss, but it is not the real screens. "Try the demo" opens the real app.
 - **Link previews use the square logo.** A designed 1200×630 share image would be better.
-- **DM Sans is loaded from Google Fonts** (`src/index.css`). That sends a visitor's address to a third party from a health-care site. Self-hosting needs the font files added to the repo and the content-security policy checked.
 - **The Contact link shows `VITE_PRIVACY_CONTACT`.** If the production build does not set it, the policy shows "[privacy contact not yet configured]".
 - **The FAQ does not answer** whether a clinician can export their data on leaving, because that screen is not in the pilot.

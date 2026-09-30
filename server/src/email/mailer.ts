@@ -148,31 +148,76 @@ async function failureDetail(response: Response): Promise<string> {
 
 const APP_URL = config.APP_URL ?? 'http://localhost:5173';
 
-export const templates = {
-  verifyEmail: (token: string): Omit<Mail, 'to'> => ({
-    subject: 'Verify your GPTDoc account',
-    text: `Confirm your email address to finish setting up your account:
+/**
+ * Each message in English, then in French, as Canadian services commonly write
+ * them.
+ *
+ * The server does not know which language a clinician reads when it sends
+ * these — a verification or reset is asked for before anyone is signed in — so
+ * it sends both rather than guess. They were English only, the first thing a
+ * clinician who had signed up in French received. The link is in each half so
+ * neither reader has to look for it in the other language. The French is an
+ * implementation draft, like the interface's (docs/multilingual-interface.md).
+ */
+function bilingual(english: string, french: string): string {
+  return `(Le français suit.)\n\n${english}\n\n—\n\n${french}`;
+}
 
-${APP_URL}/auth?mode=verify&token=${token}
+export const templates = {
+  verifyEmail: (token: string): Omit<Mail, 'to'> => {
+    const link = `${APP_URL}/auth?mode=verify&token=${token}`;
+    return {
+      subject: 'Verify your GPTDoc account / Vérifiez votre compte GPTDoc',
+      text: bilingual(
+        `Confirm your email address to finish setting up your account:
+
+${link}
 
 This link expires in 24 hours. If you did not create an account, ignore this message.`,
-  }),
+        `Confirmez votre adresse courriel pour terminer la création de votre compte :
 
-  passwordReset: (token: string): Omit<Mail, 'to'> => ({
-    subject: 'Reset your GPTDoc password',
-    text: `Use this link to choose a new password:
+${link}
 
-${APP_URL}/auth?mode=reset&token=${token}
+Ce lien expire dans 24 heures. Si vous n’avez pas créé de compte, ignorez ce message.`,
+      ),
+    };
+  },
+
+  passwordReset: (token: string): Omit<Mail, 'to'> => {
+    const link = `${APP_URL}/auth?mode=reset&token=${token}`;
+    return {
+      subject: 'Reset your GPTDoc password / Réinitialisez votre mot de passe GPTDoc',
+      text: bilingual(
+        `Use this link to choose a new password:
+
+${link}
 
 This link expires in 60 minutes and can be used once. If you did not request a reset, you can ignore this message — your password has not changed.`,
-  }),
+        `Utilisez ce lien pour choisir un nouveau mot de passe :
 
-  magicLink: (token: string): Omit<Mail, 'to'> => ({
-    subject: 'Your GPTDoc sign-in link',
-    text: `Sign in with this link:
+${link}
 
-${APP_URL}/auth?mode=magic&token=${token}
+Ce lien expire dans 60 minutes et ne peut servir qu’une fois. Si vous n’avez pas demandé de réinitialisation, vous pouvez ignorer ce message : votre mot de passe n’a pas changé.`,
+      ),
+    };
+  },
+
+  magicLink: (token: string): Omit<Mail, 'to'> => {
+    const link = `${APP_URL}/auth?mode=magic&token=${token}`;
+    return {
+      subject: 'Your GPTDoc sign-in link / Votre lien de connexion GPTDoc',
+      text: bilingual(
+        `Sign in with this link:
+
+${link}
 
 It expires in 15 minutes and can be used once.`,
-  }),
+        `Connectez-vous avec ce lien :
+
+${link}
+
+Il expire dans 15 minutes et ne peut servir qu’une fois.`,
+      ),
+    };
+  },
 };

@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, API_URL } from './fixtures';
 
 /**
  * The public landing page, in the build a visitor receives.
@@ -80,6 +80,29 @@ test.describe('landing page', () => {
     const heading = page.getByRole('heading', { name: '11. Contact' });
     await expect(heading).toBeVisible();
     await expect(heading).toBeInViewport();
+  });
+
+  test('asks no other server for anything, and renders in its own typeface', async ({ page, baseURL }) => {
+    // The typeface came from fonts.googleapis.com, which gave Google the address
+    // of every visitor. Only this site and the application's own API may be asked.
+    const allowed = new Set([new URL(baseURL!).host, new URL(API_URL).host]);
+    const elsewhere: string[] = [];
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (/^https?:$/.test(url.protocol) && !allowed.has(url.host)) elsewhere.push(request.url());
+    });
+    await page.goto('/');
+    // Not 'networkidle': the app keeps a connection to its API open, so the
+    // page may never go quiet. Everything the shell and stylesheets fetch is
+    // asked for by the time the load event and the fonts have settled.
+    await page.waitForLoadState('load');
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(500);
+    expect(elsewhere).toEqual([]);
+    expect(await page.evaluate(async () => {
+      await document.fonts.ready;
+      return document.fonts.check('16px "DM Sans Variable"');
+    })).toBe(true);
   });
 
   test('the FAQ says where the recording goes', async ({ page }) => {

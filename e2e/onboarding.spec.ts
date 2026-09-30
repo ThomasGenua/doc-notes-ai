@@ -22,6 +22,12 @@ test('first login, isolated rehearsal, lost-save retry and workspace return', as
   page.on('request', request => { if (request.url().startsWith(apiUrl)) requests.push(request.url()); });
   page.on('websocket', socket => sockets.push(socket.url()));
   await page.reload(); // includes boot, not only tutorial button handlers
+  // The page has drawn itself before its checkboxes are collected. `.all()`
+  // takes whatever exists at that instant; straight after a reload that could
+  // be nothing, so none were checked and Load stayed disabled until timeout.
+  // An absence check proves nothing on a page that has not rendered yet.
+  await expect(page.getByRole('heading', { name: 'Confirm the fictional patient' })).toBeVisible();
+  await expect(page.getByRole('checkbox')).toHaveCount(2);
   await expect(page.getByText('PRIVATE PATIENT SENTINEL')).toHaveCount(0);
   for (const checkbox of await page.getByRole('checkbox').all()) await checkbox.check();
   await page.getByRole('button', { name: 'Load sample transcript and draft' }).click();

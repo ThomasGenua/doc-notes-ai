@@ -39,7 +39,11 @@ export function TwoFactorNudge({ currentView, onNavigate }: TwoFactorNudgeProps)
   });
 
   // Unknown is not "off": no nagging on the strength of a failed request.
-  if (!user || isDemoMode || isLoading || isEnabled || isStatusUnknown || dismissedBy === user.id || currentView === "security-settings") {
+  // Not on the scribe: that is the screen open in the room with a patient,
+  // often on a phone, where the reminder took a sixth of the screen above the
+  // recording controls. It is on every other screen, and on the dashboard the
+  // clinician returns to between visits.
+  if (!user || isDemoMode || isLoading || isEnabled || isStatusUnknown || dismissedBy === user.id || currentView === "security-settings" || currentView === "voice-notes") {
     return null;
   }
 
@@ -53,7 +57,9 @@ export function TwoFactorNudge({ currentView, onNavigate }: TwoFactorNudgeProps)
   };
 
   return (
-    <Alert className="m-3 mb-0 flex items-start gap-3 border-warning/50 bg-warning/10">
+    // w-auto: the alert is full width by default, and full width plus a margin
+    // ran 12px past the right edge of a phone.
+    <Alert className="m-3 mb-0 w-auto flex items-start gap-3 border-warning/50 bg-warning/10">
       <ShieldAlert className="!static w-5 h-5 text-warning shrink-0 mt-0.5" />
       <AlertDescription className="flex-1 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
         <span>

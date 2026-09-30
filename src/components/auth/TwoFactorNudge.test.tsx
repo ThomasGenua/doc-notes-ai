@@ -56,4 +56,22 @@ describe('TwoFactorNudge', () => {
     show();
     expect(screen.queryByText(REMINDER)).toBeNull();
   });
+
+  it('waits while a visit is being recorded, and is back on the next screen', () => {
+    // The scribe is the screen open in the room, often on a phone, where the
+    // reminder took a sixth of the screen above the recording controls.
+    render(<TwoFactorNudge currentView="voice-notes" onNavigate={() => {}} />);
+    expect(screen.queryByText(REMINDER)).toBeNull();
+    cleanup();
+    render(<TwoFactorNudge currentView="daily-schedule" onNavigate={() => {}} />);
+    expect(screen.getByText(REMINDER)).toBeTruthy();
+  });
+
+  it('fits the screen: full width plus its margin ran past a phone’s edge', () => {
+    show();
+    const alert = screen.getByRole('alert');
+    expect(alert.className).toMatch(/\bw-auto\b/);
+    expect(alert.className).not.toMatch(/\bw-full\b/);
+  });
 });
+
