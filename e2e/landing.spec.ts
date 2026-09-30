@@ -93,7 +93,7 @@ test.describe('landing page', () => {
     const page = await context.newPage();
     await page.goto('/');
     const logo = await page.locator('nav a[href="/"]').boundingBox();
-    const language = await page.locator('nav select').boundingBox();
+    const language = await page.locator('nav select:visible').boundingBox();
     expect(logo && language).toBeTruthy();
     expect(logo!.x + logo!.width).toBeLessThanOrEqual(language!.x);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -117,7 +117,7 @@ test.describe('landing page', () => {
       } else {
         // The menu is showing instead, and it works.
         await page.getByRole('button', { name: 'Menu principal' }).click();
-        await expect(page.getByRole('link', { name: 'Fonctionnalités' })).toBeVisible();
+        await expect(page.locator('#mobile-menu').getByRole('link', { name: 'Fonctionnalités' })).toBeVisible();
       }
       await context.close();
     });
