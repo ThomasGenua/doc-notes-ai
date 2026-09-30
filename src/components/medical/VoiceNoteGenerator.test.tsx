@@ -124,6 +124,9 @@ vi.mock('@/integrations/supabase/client', () => ({
 /** One object, not a fresh one per render: an unstable user re-runs effects. */
 const SESSION = { user: { id: 'phys-1' } };
 vi.mock('@/hooks/useDemoMode', () => ({ useDemoMode: () => ({ isDemoMode: false }) }));
+/** Whether this deployment runs the clinical-decision AI functions. Off, as in the pilot, unless a test says otherwise. */
+const clinicalAi = vi.hoisted(() => ({ enabled: false as boolean | null }));
+vi.mock('@/hooks/useAiClinicalFunctions', () => ({ useAiClinicalFunctions: () => clinicalAi.enabled }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => SESSION }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: toastMock }) }));
 
@@ -278,6 +281,7 @@ function resetDictation() {
 }
 
 beforeEach(() => {
+  clinicalAi.enabled = false;
   appointmentRows = [];
   appointmentReads = 0;
   appointmentGate = null;
@@ -339,6 +343,43 @@ async function applyDictation(patch: Partial<typeof dictation>, rerender: () => 
 }
 
 describe('VoiceNoteGenerator — ambient pipeline', () => {
+  // Ambient mode asked for billing codes on every stop — sending the finished
+  // note to the AI service, with a disclosure recorded against the patient —
+  // and read the answer under names the function does not return, so in the
+  // pilot nothing was ever shown. The note screen treats coding as a
+  // clinical-decision function and shows it only where those are on; so does this.
+  async function ambientVisit() {
+    const utils = render(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await acceptConsent();
+    const update = () => utils.rerender(<VoiceNoteGenerator {...ENCOUNTER} />);
+    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: /ambient scribe mode/i })); });
+    await applyDictation({ isListening: true }, update);
+    await applyDictation({ isListening: false, transcript: 'Sore throat for two days, no fever.' }, update);
+    await waitFor(() => expect(invoke.mock.calls.some((c) => c[0] === 'voice-to-note')).toBe(true));
+    return utils;
+  }
+
+  it('does not send the note for billing codes where clinical AI is off, and does not promise them', async () => {
+    await ambientVisit();
+    await screen.findByText(/SUBJECTIVE: chest tightness/);
+    expect(invoke.mock.calls.map((c) => c[0])).not.toContain('ai-coding-suggestions');
+    expect(screen.getByText('Drafts the note as you talk, then identifies speakers when you stop.')).toBeTruthy();
+    expect(screen.queryByText(/ICD|CPT/)).toBeNull();
+  });
+
+  it('shows the codes the function returns where clinical AI is on', async () => {
+    clinicalAi.enabled = true;
+    const base = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (name: string, ...rest: unknown[]) =>
+      name === 'ai-coding-suggestions'
+        ? { data: { icd10_codes: [{ code: 'J02.9', description: 'Acute pharyngitis' }], cpt_codes: [] }, error: null }
+        : base(name, ...rest),
+    );
+    await ambientVisit();
+    expect(await screen.findByText('J02.9 — Acute pharyngitis')).toBeTruthy();
+    expect(screen.getByText(/suggests ICD\/CPT codes when you stop/)).toBeTruthy();
+  });
+
   it('refuses a mixed-language draft until an output language is chosen', async () => {
     localStorage.setItem('scribe_preferences_v1', JSON.stringify({ encounterLanguage: 'mul', noteLanguage: null }));
     const { container } = render(<VoiceNoteGenerator {...ENCOUNTER} />);

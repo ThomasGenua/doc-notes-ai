@@ -31,6 +31,7 @@ import { PrescriptionRenewalQueue } from "./PrescriptionRenewalQueue";
 import { AbnormalLabsWidget } from "./AbnormalLabsWidget";
 import { PinnedPatientsWidget } from "./PinnedPatientsWidget";
 import { OnboardingChecklist } from "./OnboardingChecklist";
+import { FirstVisitGuide } from "./FirstVisitGuide";
 import { DueTaskReminders } from './DueTaskReminders';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 
@@ -73,6 +74,10 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
     pendingNotes: 0,
     recentPrescriptions: 0,
   });
+  // Until the patient count arrives, zero is not a fact: without this, every
+  // clinician's dashboard would open on the empty-practice guide for a moment,
+  // and a count that failed to load would read as an empty practice.
+  const [patientsCounted, setPatientsCounted] = useState(false);
   const [recentActivity, setRecentActivity] = useState<RecentActivity[]>([]);
   const [upcomingAppointments, setUpcomingAppointments] = useState<any[]>([]);
   const [pendingTasks, setPendingTasks] = useState<Task[]>([]);
@@ -147,6 +152,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
       pendingNotes: notesCount || 0,
       recentPrescriptions: rxCount || 0,
     });
+    setPatientsCounted(typeof patientCount === 'number');
 
     setUpcomingAppointments(upcoming || []);
 
@@ -313,6 +319,9 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
 
       {/* Onboarding checklist (first-run) */}
       <OnboardingChecklist />
+      {!isDemoMode && patientsCounted && stats.totalPatients === 0 && (
+        <FirstVisitGuide onAddPatient={() => onNavigate('patients')} onOpenSchedule={() => onNavigate('daily-schedule')} />
+      )}
       {!isDemoMode && onOpenNote && <DueTaskReminders onOpenNote={onOpenNote} />}
 
       {/* Clinical Alerts Widget. Spread so the row handler is passed only when

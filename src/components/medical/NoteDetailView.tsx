@@ -1661,7 +1661,15 @@ export function NoteDetailView({
             </dd>
 
             <dt className="text-muted-foreground">{ui("Clinician")}</dt>
-            <dd className="font-medium">{user?.email ?? ui('Signed in clinician')}</dd>
+            {/* The name the note is signed under, with the account beside it. It
+                showed the email alone, so a clinician attesting to a record read
+                back an address rather than who is signing. */}
+            <dd className="font-medium">
+              {user?.user_metadata?.full_name?.trim() || user?.email || ui('Signed in clinician')}
+              {user?.user_metadata?.full_name?.trim() && user?.email && (
+                <span className="block text-xs font-normal text-muted-foreground" translate="no">{user.email}</span>
+              )}
+            </dd>
 
             <dt className="text-muted-foreground">{ui("Note type")}</dt>
             <dd className="font-medium">{note?.templateName || ui('Clinical note')}</dd>

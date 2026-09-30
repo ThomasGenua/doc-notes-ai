@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { DemoExplainer, DemoLimitsNotice } from '@/components/DemoExplainer';
 import { useDemoMode } from '@/hooks/useDemoMode';
 import { useToast } from '@/hooks/use-toast';
-import { DEMO_WRITE_MESSAGE } from '@/lib/demo/demoClient';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 /**
  * Persistent demo banner plus the listener that turns a blocked demo write
@@ -15,6 +15,7 @@ import { DEMO_WRITE_MESSAGE } from '@/lib/demo/demoClient';
 export function DemoBanner() {
   const { isDemoMode, exitDemoMode } = useDemoMode();
   const { toast } = useToast();
+  const ui = useUiTranslation();
 
   useEffect(() => {
     if (!isDemoMode) return;
@@ -23,11 +24,11 @@ export function DemoBanner() {
       // Views often fire several writes at once; one toast is enough.
       if (Date.now() - last < 3000) return;
       last = Date.now();
-      toast({ title: 'Demo mode', description: DEMO_WRITE_MESSAGE });
+      toast({ title: ui('Demo mode'), description: ui("Demo mode — changes aren't saved. Create an account to save your work.") });
     };
     window.addEventListener('gptdoc:demo-write-blocked', onBlocked);
     return () => window.removeEventListener('gptdoc:demo-write-blocked', onBlocked);
-  }, [isDemoMode, toast]);
+  }, [isDemoMode, toast, ui]);
 
   if (!isDemoMode) return null;
 
@@ -35,30 +36,30 @@ export function DemoBanner() {
     <div className="relative z-50 shrink-0 bg-primary/10 backdrop-blur border-b border-primary/20 px-3 pb-2 pt-safe flex flex-wrap items-center gap-x-3 gap-y-2">
       <PlayCircle className="w-4 h-4 text-primary shrink-0" />
       <p className="text-xs sm:text-sm text-foreground flex-1 min-w-[12rem]">
-        <span className="font-medium">Demo mode</span> — sample patients and data. Nothing you change is saved.
+        <span className="font-medium">{ui('Demo mode')}</span> — {ui('sample patients and data. Nothing you change is saved.')}
       </p>
       <Dialog>
         <DialogTrigger asChild>
           <Button size="sm" variant="ghost" className="h-7 text-xs">
-            <Info className="w-3 h-3 mr-1" /> What&apos;s this?
+            <Info className="w-3 h-3 mr-1" /> {ui("What's this?")}
           </Button>
         </DialogTrigger>
         <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Demo mode vs. a real account</DialogTitle>
+            <DialogTitle>{ui('Demo mode vs. a real account')}</DialogTitle>
             <DialogDescription>
-              You&apos;re browsing a fictional sample practice. No real patient data is involved and nothing is stored.
+              {ui("You're browsing a fictional sample practice. No real patient data is involved and nothing is stored.")}
             </DialogDescription>
           </DialogHeader>
           <DemoExplainer />
           <DemoLimitsNotice />
           <Button asChild className="w-full">
-            <Link to="/auth?mode=signup">Create account</Link>
+            <Link to="/auth?mode=signup">{ui('Create account')}</Link>
           </Button>
         </DialogContent>
       </Dialog>
       <Button asChild size="sm" className="h-7 text-xs">
-        <Link to="/auth?mode=signup">Create account</Link>
+        <Link to="/auth?mode=signup">{ui('Create account')}</Link>
       </Button>
       <Button
         size="sm"
@@ -69,7 +70,7 @@ export function DemoBanner() {
           window.location.href = '/auth';
         }}
       >
-        <X className="w-3 h-3 mr-1" /> Exit demo
+        <X className="w-3 h-3 mr-1" /> {ui('Exit demo')}
       </Button>
     </div>
   );

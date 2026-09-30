@@ -17,7 +17,7 @@ import { EmailVerificationPending } from '@/components/auth/EmailVerificationPen
 import { PasswordStrengthIndicator } from '@/components/auth/PasswordStrengthIndicator';
 import { MagicLinkButton } from '@/components/auth/MagicLinkButton';
 import { TwoFactorVerify } from '@/components/auth/TwoFactorVerify';
-import { validatePassword, PASSWORD_MIN_LENGTH } from '@/lib/passwordPolicy';
+import { validatePassword, passwordProblemText, PASSWORD_MIN_LENGTH } from '@/lib/passwordPolicy';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { publicSiteUrl } from '@/lib/publicSite';
@@ -168,6 +168,10 @@ function AuthForm() {
     const modeParam = searchParams.get('mode');
     const token = searchParams.get('token');
     if (!token) return;
+    // Out of the address bar once read. Each is single-use: left there, a
+    // reload spent it again and told a clinician whose address had just been
+    // verified that verification failed — and it stayed in the history.
+    setSearchParams(new URLSearchParams(), { replace: true });
 
     if (modeParam === 'verify') {
       fetch(`${API_URL}/auth/verify-email`, {
@@ -177,11 +181,11 @@ function AuthForm() {
       })
         .then(async (res) => {
           if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'Verification failed');
-          toast({ title: 'Email Verified', description: 'You can now sign in.' });
+          toast({ title: ui('Email Verified'), description: ui('You can now sign in.') });
           setMode('signin');
         })
         .catch((err) => {
-          toast({ title: 'Verification Failed', description: err.message, variant: 'destructive' });
+          toast({ title: ui('Verification Failed'), description: err.message, variant: 'destructive' });
           setMode('signin');
         });
     } else if (modeParam === 'reset') {
@@ -219,7 +223,7 @@ function AuthForm() {
           navigate('/app');
         })
         .catch((err) => {
-          toast({ title: 'Sign-In Failed', description: err.message, variant: 'destructive' });
+          toast({ title: ui('Sign In Failed'), description: err.message, variant: 'destructive' });
           setMode('signin');
         });
     }
@@ -232,8 +236,8 @@ function AuthForm() {
     
     if (formData.password !== formData.confirmPassword) {
       toast({
-        title: 'Passwords do not match',
-        description: 'Please make sure your passwords match.',
+        title: ui('Passwords do not match'),
+        description: ui('Please make sure your passwords match.'),
         variant: 'destructive',
       });
       return;
@@ -242,8 +246,8 @@ function AuthForm() {
     const passwordError = validatePassword(formData.password);
     if (passwordError) {
       toast({
-        title: 'Password too weak',
-        description: passwordError,
+        title: ui('Password too weak'),
+        description: passwordProblemText(passwordError, ui),
         variant: 'destructive',
       });
       return;
@@ -266,15 +270,15 @@ function AuthForm() {
         const body = await res.json().catch(() => null);
         if (!res.ok) {
           toast({
-            title: 'Error',
-            description: body?.error ?? 'This link is invalid or has expired.',
+            title: ui('Error'),
+            description: body?.error ?? ui('This link is invalid or has expired.'),
             variant: 'destructive',
           });
         } else {
           setMode('password-updated');
           toast({
-            title: 'Password Updated',
-            description: 'Your password has been successfully updated.',
+            title: ui('Password Updated'),
+            description: ui('Your password has been successfully updated.'),
           });
         }
         return;
@@ -284,15 +288,15 @@ function AuthForm() {
 
       if (error) {
         toast({
-          title: 'Error',
+          title: ui('Error'),
           description: error.message,
           variant: 'destructive',
         });
       } else {
         setMode('password-updated');
         toast({
-          title: 'Password Updated',
-          description: 'Your password has been successfully updated.',
+          title: ui('Password Updated'),
+          description: ui('Your password has been successfully updated.'),
         });
       }
     } finally {
@@ -344,8 +348,8 @@ function AuthForm() {
     e.preventDefault();
     if (!formData.email.trim()) {
       toast({
-        title: 'Email Required',
-        description: 'Please enter your email address.',
+        title: ui('Email Required'),
+        description: ui('Please enter your email address.'),
         variant: 'destructive',
       });
       return;
@@ -359,15 +363,15 @@ function AuthForm() {
       
       if (error) {
         toast({
-          title: 'Error',
+          title: ui('Error'),
           description: error.message,
           variant: 'destructive',
         });
       } else {
         setMode('reset-sent');
         toast({
-          title: 'Email Sent',
-          description: 'Check your inbox for the password reset link.',
+          title: ui('Email Sent'),
+          description: ui('Check your inbox for the password reset link.'),
         });
       }
     } finally {
@@ -383,8 +387,8 @@ function AuthForm() {
       if (mode === 'signup') {
         if (!formData.fullName.trim()) {
           toast({
-            title: 'Name Required',
-            description: 'Please enter your full name.',
+            title: ui('Name Required'),
+            description: ui('Please enter your full name.'),
             variant: 'destructive',
           });
           setIsSubmitting(false);
@@ -393,8 +397,8 @@ function AuthForm() {
         
         if (!formData.acceptedTerms) {
           toast({
-            title: 'Terms Required',
-            description: 'Please accept the Terms of Service and Privacy Policy.',
+            title: ui('Terms Required'),
+            description: ui('Please accept the Terms of Service and Privacy Policy.'),
             variant: 'destructive',
           });
           setIsSubmitting(false);
@@ -404,8 +408,8 @@ function AuthForm() {
         const passwordError = validatePassword(formData.password);
         if (passwordError) {
           toast({
-            title: 'Password too weak',
-            description: passwordError,
+            title: ui('Password too weak'),
+            description: passwordProblemText(passwordError, ui),
             variant: 'destructive',
           });
           setIsSubmitting(false);
@@ -415,7 +419,7 @@ function AuthForm() {
         const { error } = await signUp(formData.email, formData.password, formData.fullName, formData.country);
         if (error) {
           toast({
-            title: 'Sign Up Failed',
+            title: ui('Sign Up Failed'),
             description: error.message,
             variant: 'destructive',
           });
@@ -423,8 +427,8 @@ function AuthForm() {
           // Show email verification pending screen
           setMode('verify-email');
           toast({
-            title: 'Account Created',
-            description: 'Please check your email to verify your account.',
+            title: ui('Account Created'),
+            description: ui('Please check your email to verify your account.'),
           });
         }
       } else {
@@ -442,7 +446,7 @@ function AuthForm() {
             });
           } else {
             toast({
-              title: 'Sign In Failed',
+              title: ui('Sign In Failed'),
               description: error.message,
               variant: 'destructive',
             });
@@ -624,7 +628,7 @@ function AuthForm() {
           <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
             <Stethoscope className="w-8 h-8 text-primary-foreground" />
           </div>
-          <h1 className="text-2xl font-bold text-foreground">GPTDoc — {ui('Clinician Login')}</h1>
+          <h1 className="text-2xl font-bold text-foreground">GPTDoc — {ui(mode === 'signup' ? 'Clinician Sign-Up' : 'Clinician Login')}</h1>
           <p className="text-muted-foreground mt-2">
             {ui(mode === 'signup' ? 'Create your clinician account' : 'Sign in to your account')}
           </p>
@@ -657,7 +661,7 @@ function AuthForm() {
                   type="text"
                   value={formData.fullName}
                   onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                  placeholder="Your full name"
+                  placeholder={ui('Your full name')}
                   required={mode === 'signup'}
                 />
               </div>
@@ -686,7 +690,7 @@ function AuthForm() {
                     </SelectItem>
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-muted-foreground">{ui("This determines units, drug databases, and billing codes")}</p>
+                <p className="text-xs text-muted-foreground">{ui("The country your account and practice are created in. The pilot is built for Canada.")}</p>
               </div>
             </>
           )}

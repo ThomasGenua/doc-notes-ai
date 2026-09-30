@@ -1,0 +1,46 @@
+# A new clinician's first time
+
+What a clinician meets between the landing page and their first signed note, and the rules it follows. Found by walking the path as a new account in the shipped build — desktop, a phone, and French — and kept by `e2e/first-run.spec.ts`.
+
+## The path
+
+1. **Landing page → "Create your account"** opens the sign-up form (`/auth?mode=signup`), headed "Clinician Sign-Up". See `docs/landing-page.md`.
+2. **Sign up**: name, country (Canada by default), email, password, agreement to the terms and privacy policy.
+3. **Verify the email**: the link in the message opens `/auth`, verifies the address, and says so.
+4. **Sign in → scribe setup** ("Make the scribe yours"): name, specialty, licence, note style, an acknowledgement, an optional microphone check and an optional practice visit with a fictional patient.
+5. **The dashboard**, which for an empty practice shows **Your first visit**: add the patient, book them today and check them in, Start Encounter, then review, sign and record the handoff.
+6. **The visit**: Start Encounter opens the scribe bound to that patient; after Attach, *Open the note* leads to Sign and lock and the EMR handoff.
+
+## Rules
+
+| Rule | Why | Kept by |
+|---|---|---|
+| **Everything the sign-up and verification screens say is in the interface language**: the verification screen, the terms sentence, and every message the form sends back (missing name, missing agreement, which password rule is broken, account created, verified, failed). | The form was French and everything it answered with was English. | `Auth.test.tsx`, `EmailVerificationPending.test.tsx`, `e2e/first-run.spec.ts` |
+| **The terms sentence is translated whole**, with the two linked phrases in brackets (`I agree to the [Terms of Service] and [Privacy Policy]`). | The words around a link move between languages; three fragments translated apart do not make a sentence. | `Auth.test.tsx` |
+| **The password checklist is the rules a password is held to**, and nothing else. A symbol still strengthens the meter. | It listed "Contains special character" with a cross, as if it were a fifth rule. Neither the browser nor the server requires one. | `Auth.test.tsx`, e2e |
+| **A one-time link leaves the address bar once read** (verify, reset, sign-in link). | Left there, a reload spent the verification token again and told the clinician verification had failed; the token also stayed in the history. | `Auth.test.tsx` (mutation-checked), e2e |
+| **The country hint says what the country does**: where the account and practice are created. | It promised "units, drug databases, and billing codes"; the pilot has no drug database or billing. | — |
+| **Setup names the region in words** ("Canada", not "CA"), and **says what the practice name is for**: nothing in the pilot depends on it. | It told a clinician to leave it blank "if your clinic will invite you". There are no invitations. | `OnboardingWizard.test.tsx`, e2e |
+| **An empty practice is shown its first visit**, in the words the screens use, with buttons to Patients and today's schedule. It goes away with the first patient, and is not shown while the count is loading or if it could not be read. | The first dashboard was a row of zeros whose first action, New Appointment, cannot be booked until a patient exists. | `DashboardView.test.tsx` (mutation-checked), e2e |
+| **The sign dialog names who is signing**, with the account's email beneath. | It read back the email alone, for an attestation. | `NoteDetailView.review.test.tsx` |
+| **Ambient scribe mode does not ask for billing codes unless this deployment runs clinical-decision AI functions** (`AI_CLINICAL_FUNCTIONS_ENABLED`), the same condition the note screen's coding widget already has, and its description says so. | It asked on every stop — sending the finished note to the AI service, with a disclosure recorded against the patient — and read the answer under names the function does not return (`icd10`/`cpt`, not `icd10_codes`/`cpt_codes`), so in the pilot nothing was ever shown for a disclosure made every time. Its switch promised "ICD/CPT codes". | `VoiceNoteGenerator.test.tsx` (both halves mutation-checked) |
+| **The demo banner and the demo-versus-account table are in the interface language.** | They were English on the French sign-in page and in the French app. | Translation catalog gate |
+
+## What is still true and not fixed here
+
+- **The server does not refuse coding suggestions in the pilot.** `ai-coding-suggestions` is not marked `clinical` in `server/src/ai/registry.ts`, so it is callable with a session token even where the interface no longer offers it. `docs/regulatory/health-canada-samd-assessment.md` records this as a scope decision with regulatory weight for whoever owns the submission, so it is left as it is.
+- **The verification and reset emails are English only** (`server/src/email/`). The server does not know the clinician's interface language when it sends them.
+- **The dashboard says "Welcome back, Dr. …"** on a clinician's first visit, and assumes a physician. Changing it touches every end-to-end sign-in.
+- **The scribe is called three things**: "New Consultation" and "Voice Notes" in the sidebar, "Voice-to-Note Generator" on the screen.
+- **French wording is an implementation draft**, not reviewed by a native speaker (`docs/multilingual-interface.md`).
+
+## Where it lives
+
+| | |
+|---|---|
+| Sign-up, verification link handling | `src/pages/Auth.tsx`, `src/components/auth/` |
+| Password rules and their messages | `src/lib/passwordPolicy.ts` |
+| Setup | `src/components/medical/OnboardingWizard.tsx` |
+| First-visit guide | `src/components/medical/FirstVisitGuide.tsx`, shown from `DashboardView.tsx` |
+| Demo banner and table | `src/components/DemoBanner.tsx`, `src/components/DemoExplainer.tsx` |
+| Catalog | `src/lib/firstRunMessages.ts` |

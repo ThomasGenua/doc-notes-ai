@@ -93,3 +93,19 @@ it('changes interface language without reloading settings, losing input, or savi
   expect(from).toHaveBeenCalledTimes(readsBefore);
   expect(rpc).not.toHaveBeenCalled();
 });
+
+it('names the account region in words and says what the practice name is for', async () => {
+  render(<OnboardingWizard onComplete={vi.fn()} />);
+  await screen.findByLabelText('Clinician name');
+  // It printed the code: "Account region: CA."
+  expect(screen.getByText(/Account region: Canada\./)).toBeTruthy();
+  expect(screen.queryByText(/Account region: CA\b/)).toBeNull();
+  // There is no invitation to wait for: nothing in the pilot invites a clinician to a practice.
+  expect(screen.queryByText(/invite/i)).toBeNull();
+  expect(screen.getByText(/Nothing in the pilot depends on it, so you can leave it blank\./)).toBeTruthy();
+
+  cleanup();
+  profile.mockResolvedValue({ data: { full_name: 'Existing Clinician', country: 'US' }, error: null });
+  render(<OnboardingWizard onComplete={vi.fn()} />);
+  expect(await screen.findByText(/Account region: United States\./)).toBeTruthy();
+});
