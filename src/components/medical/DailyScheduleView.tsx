@@ -292,13 +292,15 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
     switch (status) {
       case 'confirmed': return 'bg-success';
       case 'scheduled': return 'bg-info';
-      case 'completed': return 'bg-muted';
+      // White text on the muted background was unreadable: "Completed" all but
+      // vanished. The muted badges carry their own text colour.
+      case 'completed': return 'bg-muted text-muted-foreground border border-border';
       case 'checked-in': return 'bg-info';
       case 'in-room': return 'bg-warning';
       case 'with-provider': return 'bg-primary';
       case 'checkout': return 'bg-success';
       case 'no-show': return 'bg-destructive';
-      default: return 'bg-muted';
+      default: return 'bg-muted text-muted-foreground border border-border';
     }
   };
 
@@ -476,7 +478,12 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
       {/* Schedule Grid */}
       <Card>
         <CardContent className="p-0">
-          <ScrollArea className="h-[min(28rem,calc(100dvh-14rem))] md:h-[calc(100vh-380px)]">
+          {/* The viewport's inner box sizes to its content by default, so a visit
+              card with its badges and buttons made each row wider than a phone
+              and the viewport hides horizontal overflow: the status and the
+              Start Encounter button were past the edge, out of reach. !block
+              holds the rows to the viewport's width; the card wraps instead. */}
+          <ScrollArea className="h-[min(28rem,calc(100dvh-14rem))] md:h-[calc(100vh-380px)] [&>[data-radix-scroll-area-viewport]>div]:!block">
             <div className="divide-y divide-border">
               {timeSlots.map((slot, index) => {
                 const slotAppointments = getAppointmentsForSlot(slot);
@@ -495,7 +502,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
                     </div>
                     
                     {/* Content Column */}
-                    <div className="flex-1 p-2 space-y-2">
+                    <div className="flex-1 min-w-0 p-2 space-y-2">
                       {slotAppointments.length > 0 ? slotAppointments.map((appointment) => {
                         const Icon = getTypeIcon(appointment.appointmentType);
                         return (
@@ -510,7 +517,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
                             'bg-info/10'
                           )}
                         >
-                          <div className="flex items-start justify-between">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
                             <button
                               type="button"
                               className="flex items-center gap-2 hover:underline"
@@ -522,7 +529,7 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
                               {Icon && <Icon className="w-4 h-4" />}
                               <span className="font-medium">{appointment.patientName}</span>
                             </button>
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <Badge variant="outline" className="text-xs">
                                 {getTypeLabel(appointment.appointmentType)}
                               </Badge>
@@ -536,12 +543,12 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
                               )}
                             </div>
                           </div>
-                          <div className="flex items-center justify-between mt-2">
-                            <div className="text-sm text-muted-foreground flex items-center gap-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2 mt-2">
+                            <div className="text-sm text-muted-foreground flex min-w-0 items-center gap-4">
                               <span>{ui('{count} min', { count: appointment.durationMinutes })}</span>
                               {appointment.notes && <span className="truncate max-w-[200px]">{appointment.notes}</span>}
                             </div>
-                            <div className="flex items-center gap-1">
+                            <div className="flex flex-wrap items-center gap-1">
                               {(appointment.status === 'scheduled' || appointment.status === 'confirmed') && (
                                 <Button 
                                   size="sm" 

@@ -25,7 +25,11 @@ interface VoiceNotesViewProps {
 export function VoiceNotesView({ patients = [], appointmentId, appointmentPatient, patientContext, onReleaseEncounter, onAttached, onOpenNote }: VoiceNotesViewProps) {
   const ui = useUiTranslation();
   return (
-    <div className="flex flex-col h-full animate-fade-in">
+    // On a phone the heading, its description and the EMR check scroll away
+    // with the page. Pinned above the scribe they took about half the screen,
+    // with the recording controls in what was left — during a visit, which is
+    // when a phone is used for this. From md up there is room, and they stay.
+    <div className="flex flex-col h-full animate-fade-in overflow-y-auto md:overflow-hidden">
       <div className="p-4 md:p-6 border-b border-border">
         <h1 className="text-xl font-semibold">{ui("Voice-to-Note Generator")}</h1>
         <p className="text-sm text-muted-foreground">
@@ -33,7 +37,7 @@ export function VoiceNotesView({ patients = [], appointmentId, appointmentPatien
         </p>
         <EmrIntegrationReadiness />
       </div>
-      <div className="flex-1 overflow-y-auto p-4 md:p-6">
+      <div className="p-4 md:p-6 md:flex-1 md:overflow-y-auto">
         <div className="max-w-3xl mx-auto">
           <VoiceNoteGenerator
             patients={patients}

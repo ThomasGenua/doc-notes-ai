@@ -27,6 +27,18 @@ What a clinician meets between the landing page and their first signed note, and
 | **The account emails (verification, password reset, sign-in link) are written in English, then French**, each half with the link. | They were English only. The server cannot know the reader's language when they are sent, before anyone is signed in, so it sends both rather than guess. | `server/src/email/templates.test.ts` |
 | **The demo banner and the demo-versus-account table are in the interface language.** | They were English on the French sign-in page and in the French app. | Translation catalog gate |
 
+## On a phone
+
+The landing page says the scribe is meant to run on a phone in the room, so the whole visit was walked at 390px: schedule, booking, check-in, Start Encounter, recording, draft, attach, sign, handoff. It works end to end. What it showed, and `e2e/mobile-shell.spec.ts` now keeps (each check fails against the old layout):
+
+| Rule | Why |
+|---|---|
+| **The day's grid is never wider than the phone.** Visit cards wrap their badges and buttons. | Each row of the day was as wide as its widest card, inside a scroller that hides sideways overflow: the status badge and the Start Encounter button sat past the right edge, out of a thumb's reach. |
+| **On the scribe, the page heading scrolls away with the page** (below the `md` breakpoint). | The heading, a three-line description and the EMR check stayed pinned above the scribe and, with the two-factor reminder, left about half the screen for the recording controls. |
+| **The two-factor reminder is not shown on the scribe**, and fits the screen elsewhere. | It is on every other screen, including the dashboard between visits. On the scribe it sat over the recording controls, and it ran 12px past a phone's edge. |
+| **The note's actions wrap** (Attach, Revise, Copy). | Copy ran past the card's edge. |
+| **A completed visit's status is readable.** | "Completed" was white text on a light grey badge. |
+
 ## What is still true and not fixed here
 
 - **The server does not refuse coding suggestions in the pilot.** `ai-coding-suggestions` is not marked `clinical` in `server/src/ai/registry.ts`, so it is callable with a session token even where the interface no longer offers it. `docs/regulatory/health-canada-samd-assessment.md` records this as a scope decision with regulatory weight for whoever owns the submission, so it is left as it is.

@@ -92,7 +92,12 @@ test.describe('landing page', () => {
       if (/^https?:$/.test(url.protocol) && !allowed.has(url.host)) elsewhere.push(request.url());
     });
     await page.goto('/');
-    await page.waitForLoadState('networkidle');
+    // Not 'networkidle': the app keeps a connection to its API open, so the
+    // page may never go quiet. Everything the shell and stylesheets fetch is
+    // asked for by the time the load event and the fonts have settled.
+    await page.waitForLoadState('load');
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(500);
     expect(elsewhere).toEqual([]);
     expect(await page.evaluate(async () => {
       await document.fonts.ready;
