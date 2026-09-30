@@ -577,7 +577,7 @@ function AuthForm() {
                 type="email"
                 value={formData.email}
                 onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                placeholder="doctor@hospital.com"
+                placeholder="you@clinic.ca"
                 required
               />
             </div>
@@ -608,7 +608,7 @@ function AuthForm() {
     <>
       <Helmet>
         <title>{ui(mode === 'signup' ? 'Create Account' : 'Sign In')} — GPTDoc</title>
-        <meta name="description" content="Sign in or create your GPTDoc physician account. Try demo mode without credentials." />
+        <meta name="description" content="Sign in or create your GPTDoc clinician account. Try demo mode without credentials." />
         <link rel="canonical" href={publicSiteUrl('/auth')} />
         <meta property="og:title" content="Sign in — GPTDoc" />
         <meta property="og:url" content={publicSiteUrl('/auth')} />
@@ -624,9 +624,9 @@ function AuthForm() {
           <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center mx-auto mb-4 shadow-lg">
             <Stethoscope className="w-8 h-8 text-primary-foreground" />
           </div>
-          <h1 className="text-2xl font-bold text-foreground">GPTDoc — {ui('Physician Login')}</h1>
+          <h1 className="text-2xl font-bold text-foreground">GPTDoc — {ui('Clinician Login')}</h1>
           <p className="text-muted-foreground mt-2">
-            {ui(mode === 'signup' ? 'Create your physician account' : 'Sign in to your account')}
+            {ui(mode === 'signup' ? 'Create your clinician account' : 'Sign in to your account')}
           </p>
         </div>
 
@@ -657,7 +657,7 @@ function AuthForm() {
                   type="text"
                   value={formData.fullName}
                   onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                  placeholder="Dr. John Smith"
+                  placeholder="Your full name"
                   required={mode === 'signup'}
                 />
               </div>
@@ -698,7 +698,7 @@ function AuthForm() {
               type="email"
               value={formData.email}
               onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-              placeholder="doctor@hospital.com"
+              placeholder="you@clinic.ca"
               required
             />
           </div>

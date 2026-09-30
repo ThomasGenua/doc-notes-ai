@@ -7,7 +7,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { useLanguage } from "@/hooks/useLanguage";
 import { useDemoMode } from "@/hooks/useDemoMode";
 import logoUrl from "@/assets/gptdoc-logo.png";
-import doctorTabletUrl from "@/assets/doctor-patient-tablet.png";
+import doctorTabletUrl from "@/assets/doctor-patient-tablet.webp";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -36,10 +36,12 @@ import {
 } from "lucide-react";
 import { publicSiteUrl } from "@/lib/publicSite";
 
+// Decorative: it always sits next to the visible word "GPTDoc", so a screen
+// reader reading "GPTDoc logo GPTDoc" twice helps nobody.
 const Logo = ({ size = 40 }: { size?: number }) => (
   <img
     src={logoUrl}
-    alt="GPTDoc logo"
+    alt=""
     width={size}
     height={size}
     className="rounded-xl"
@@ -52,6 +54,13 @@ const Landing = () => {
   const { enterDemoMode } = useDemoMode();
   const navigate = useNavigate();
   const { t, language } = useLanguage();
+
+  // The full navigation bar needs more room in French, whose labels run about a
+  // third longer: at 1366px it fit in English with 105px to spare and had none
+  // in French, where the logo touched the first link. Below the width, the menu.
+  const nav = language === "fr"
+    ? { bar: "hidden 2xl:flex items-center gap-5 2xl:gap-8", tools: "hidden 2xl:flex items-center gap-2", menu: "flex min-w-0 items-center gap-1 pl-2 2xl:hidden", panel: "2xl:hidden" }
+    : { bar: "hidden xl:flex items-center gap-5 2xl:gap-8", tools: "hidden xl:flex items-center gap-2", menu: "flex min-w-0 items-center gap-1 pl-2 xl:hidden", panel: "xl:hidden" };
 
   const handleTryDemo = () => {
     enterDemoMode();
@@ -67,7 +76,7 @@ const Landing = () => {
 
 
   const howItWorks = [
-    { icon: UserPlus, step: "01", title: language === "fr" ? "Compte clinicien" : "Clinician account", description: language === "fr" ? "Créez un compte solo. Pas d'essai payant, pas de carte." : "Create a solo-clinician account. No paid trial, no credit card." },
+    { icon: UserPlus, step: "01", title: language === "fr" ? "Compte clinicien" : "Clinician account", description: language === "fr" ? "Créez un compte et vérifiez votre courriel. Pas de carte, pas de forfait payant." : "Create an account and verify your email. No card, no paid plan." },
     { icon: ClipboardCheck, step: "02", title: language === "fr" ? "La visite du jour" : "Today's visit", description: language === "fr" ? "Réservez, enregistrez l'arrivée, ouvrez le scripteur déjà lié au patient." : "Book, check in, and open the scribe already attached to the named patient." },
     { icon: FileText, step: "03", title: language === "fr" ? "Rédiger et approuver" : "Draft and approve", description: language === "fr" ? "Révisez le brouillon contre la transcription. L'approbation verrouille la note." : "Review the draft against the transcript. Approval locks the note." },
     { icon: Rocket, step: "04", title: language === "fr" ? "Remise au DME" : "Hand off to the EMR", description: language === "fr" ? "Le DME certifié du cabinet reste le dossier officiel. GPTDoc suit la remise." : "The clinic's certified EMR remains the chart of record. GPTDoc tracks the handoff." },
@@ -82,13 +91,14 @@ const Landing = () => {
   const trustBadges = [
     { icon: ShieldCheck, label: language === "fr" ? "Ontario d'abord" : "Ontario-first", description: language === "fr" ? "Compagnon de documentation pour cliniciennes et cliniciens indépendants" : "Documentation companion for independent clinicians" },
     { icon: Shield, label: language === "fr" ? "Pas une certification" : "Not a certification", description: language === "fr" ? "PHIPA, PIPEDA et HIPAA ne sont pas revendiqués ici" : "PHIPA, PIPEDA and HIPAA are not claimed here" },
-    { icon: Lock, label: language === "fr" ? "Dossier sous RLS" : "RLS-backed chart", description: language === "fr" ? "Contrôle d'accès en Postgres et journal d'audit chaîné" : "Postgres row-level access control and a hash-chained audit log" },
+    { icon: Lock, label: language === "fr" ? "Dossiers cloisonnés" : "Access-controlled charts", description: language === "fr" ? "Chaque clinicien ne voit que ses dossiers, appliqué dans la base de données, et chaque accès est consigné dans un journal d'audit chaîné" : "Each clinician sees only their own charts, enforced in the database, and every access goes into a hash-chained audit log" },
   ];
 
   const faqsEn = [
-    { question: "What is GPTDoc, actually?", answer: "An Ontario-first ambient documentation companion for independent clinicians. It records a visit, drafts a note, lets you edit and approve it, and tracks whether that signed note was handed off to the clinic's existing EMR. It is not a replacement EMR, not a diagnostic device, and not operationally certified." },
+    { question: "What is GPTDoc?", answer: "An Ontario-first ambient documentation companion for independent clinicians. It records a visit, drafts a note, lets you edit and approve it, and tracks whether that signed note was handed off to the clinic's existing EMR. It is not a replacement EMR, not a diagnostic device, and not operationally certified." },
     { question: "Is GPTDoc HIPAA or GDPR compliant?", answer: "No such claim is made. The privacy policy states that HIPAA compliance is not claimed. PHIPA/PIPEDA obligations depend on contracts, hosting and operational controls that are not finished by shipping this repository." },
     { question: "Does it diagnose or suggest treatment?", answer: "Not in the pilot. Clinical AI functions default off. The scribe formats what was said; the clinician remains the author of the note." },
+    { question: "Where does the recording go, and does the patient have to consent?", answer: "To transcribe and draft, the visit audio is sent to an AI service. The app will not transcribe or draft until you confirm that the patient consented, and the wording you confirm says whether that service is hosted in Canada or processes data outside Canada. By default it processes outside Canada; a Canadian-resident or self-hosted service can be configured instead. Every such disclosure is written to the audit log before the data is sent. The privacy policy has the detail." },
     { question: "Can I migrate off my current EMR?", answer: "No. The certified EMR stays the system of record. Patient demographics can be imported from CSV. Clinical history is not migrated, and there is no live interface to Epic, TELUS, Oscar or any other vendor." },
     { question: "What does it cost? Is there 24/7 support?", answer: "There are no paid plans and no 24/7 support line. The current offer is a design-partner pilot for independent Ontario clinicians." },
     { question: "Can I use it with several providers in one clinic?", answer: "Not in this pilot. Charts are owned by one clinician. Shared-practice tenancy is not implemented." },
@@ -96,9 +106,10 @@ const Landing = () => {
   ];
 
   const faqsFr = [
-    { question: "Qu'est-ce que GPTDoc, concrètement ?", answer: "Un compagnon de documentation ambiante, d'abord pour l'Ontario, destiné aux cliniciennes et cliniciens indépendants. Il enregistre une visite, rédige une note, permet de la réviser et de l'approuver, et suit sa remise au DME existant. Ce n'est pas un DME de remplacement, ni un dispositif de diagnostic, ni une solution certifiée." },
+    { question: "Qu'est-ce que GPTDoc ?", answer: "Un compagnon de documentation ambiante, d'abord pour l'Ontario, destiné aux cliniciennes et cliniciens indépendants. Il enregistre une visite, rédige une note, permet de la réviser et de l'approuver, et suit sa remise au DME existant. Ce n'est pas un DME de remplacement, ni un dispositif de diagnostic, ni une solution certifiée." },
     { question: "GPTDoc est-il conforme HIPAA ou RGPD ?", answer: "Non. La politique de confidentialité indique que la conformité HIPAA n'est pas revendiquée. Les obligations PHIPA/PIPEDA dépendent de contrats, d'hébergement et de contrôles opérationnels que ce dépôt ne termine pas." },
     { question: "Est-ce qu'il diagnostique ou propose un traitement ?", answer: "Pas dans le pilote. Les fonctions d'IA clinique sont éteintes par défaut. Le scripteur met en forme ce qui a été dit ; le clinicien reste l'auteur de la note." },
+    { question: "Où va l'enregistrement, et le patient doit-il y consentir ?", answer: "Pour transcrire et rédiger, l'audio de la visite est envoyé à un service d'IA. L'application ne transcrit ni ne rédige tant que vous n'avez pas confirmé le consentement du patient, et le texte que vous confirmez indique si ce service est hébergé au Canada ou traite les données hors du Canada. Par défaut, le traitement se fait hors du Canada; un service résidant au Canada ou auto-hébergé peut être configuré à la place. Chaque divulgation de ce type est consignée dans le journal d'audit avant l'envoi des données. La politique de confidentialité donne le détail." },
     { question: "Puis-je quitter mon DME actuel ?", answer: "Non. Le DME certifié reste le dossier officiel. Les données démographiques peuvent être importées en CSV. L'historique clinique n'est pas migré, et il n'y a pas d'interface vers Epic, TELUS, Oscar ou un autre fournisseur." },
     { question: "Quel est le tarif ? Y a-t-il un support 24/7 ?", answer: "Il n'y a pas de forfaits payants ni de ligne 24/7. L'offre actuelle est un pilote auprès de cliniciennes et cliniciens indépendants en Ontario." },
     { question: "Puis-je l'utiliser à plusieurs dans un même cabinet ?", answer: "Pas dans ce pilote. Le dossier appartient à un clinicien. Le multi-praticien n'est pas implémenté." },
@@ -131,47 +142,56 @@ const Landing = () => {
         <meta property="og:description" content="Ambient documentation for independent Ontario clinicians. The clinic EMR remains the system of record." />
         <meta property="og:url" content={publicSiteUrl('/')} />
         <meta property="og:type" content="website" />
-        <meta name="twitter:card" content="summary_large_image" />
+        <meta property="og:image" content={publicSiteUrl('/favicon.png')} />
+        <meta name="twitter:card" content="summary" />
+        <meta name="twitter:image" content={publicSiteUrl('/favicon.png')} />
         <meta name="twitter:title" content="GPTDoc — Ontario-first ambient documentation companion" />
         <meta name="twitter:description" content="Ambient documentation for independent Ontario clinicians. Not a replacement EMR." />
       </Helmet>
     <div lang={language === 'fr' ? 'fr' : 'en'} className="min-h-dvh bg-background">
-      <LanguageCoverageNotice className="mx-auto max-w-5xl px-4 pt-24" />
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[60] focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-foreground focus:shadow-lg"
+      >
+        {language === "fr" ? "Passer au contenu" : "Skip to content"}
+      </a>
       {/* Navigation */}
       <nav className="fixed top-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-lg border-b border-border pt-safe">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16">
-            <Link to="/" className="flex items-center gap-2">
+            <Link to="/" className="flex shrink-0 items-center gap-2">
               <Logo size={36} />
               <span className="text-xl font-bold text-foreground">GPTDoc</span>
             </Link>
-            <div className="hidden md:flex items-center gap-8">
-              <a href="#features" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.features")}</a>
-              <a href="#how-it-works" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.how")}</a>
-              <a href="#pilot" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.pilot")}</a>
-              <a href="#faq" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.faq")}</a>
-              <Link to="/find-care" className="text-muted-foreground hover:text-foreground transition-colors">{t("nav.findcare")}</Link>
+            <div className={nav.bar}>
+              <a href="#features" className="whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors">{t("nav.features")}</a>
+              <a href="#how-it-works" className="whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors">{t("nav.how")}</a>
+              <a href="#pilot" className="whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors">{t("nav.pilot")}</a>
+              <a href="#faq" className="whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors">{t("nav.faq")}</a>
+              <Link to="/find-care" className="whitespace-nowrap text-muted-foreground hover:text-foreground transition-colors">{t("nav.findcare")}</Link>
             </div>
-            <div className="hidden md:flex items-center gap-2">
+            <div className={nav.tools}>
               <ThemeToggle />
               <LanguageToggle />
               <Button variant="ghost" asChild>
                 <Link to="/auth">{t("nav.signin")}</Link>
               </Button>
-              <Button className="bg-primary hover:bg-primary/90" asChild>
-                <Link to="/auth">
+              <Button className="bg-primary hover:bg-primary/90 whitespace-nowrap" asChild>
+                <Link to="/auth?mode=signup">
                   {t("nav.getstarted")}
                   <ArrowRight className="w-4 h-4 ml-2" />
                 </Link>
               </Button>
             </div>
-            <div className="flex items-center gap-1 md:hidden">
+            <div className={nav.menu}>
               <ThemeToggle />
               <LanguageToggle />
               <button
                 className="touch-target p-2 rounded-lg hover:bg-muted transition-colors"
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                aria-label="Menu"
+                aria-label={language === "fr" ? "Menu principal" : "Main menu"}
+                aria-expanded={mobileMenuOpen}
+                aria-controls="mobile-menu"
               >
                 {mobileMenuOpen ? <X className="w-6 h-6 text-foreground" /> : <Menu className="w-6 h-6 text-foreground" />}
               </button>
@@ -180,7 +200,7 @@ const Landing = () => {
         </div>
 
         {mobileMenuOpen && (
-          <div className="md:hidden bg-background border-b border-border">
+          <div id="mobile-menu" className={`${nav.panel} bg-background border-b border-border`}>
             <div className="px-4 py-4 space-y-3">
               {[
                 { href: "#features", label: t("nav.features") },
@@ -213,7 +233,7 @@ const Landing = () => {
                   <Link to="/auth" onClick={() => setMobileMenuOpen(false)}>{t("nav.signin")}</Link>
                 </Button>
                 <Button className="w-full bg-primary hover:bg-primary/90" asChild>
-                  <Link to="/auth" onClick={() => setMobileMenuOpen(false)}>
+                  <Link to="/auth?mode=signup" onClick={() => setMobileMenuOpen(false)}>
                     {t("nav.getstarted")}
                     <ArrowRight className="w-4 h-4 ml-2" />
                   </Link>
@@ -224,6 +244,7 @@ const Landing = () => {
         )}
       </nav>
 
+      <main id="main" tabIndex={-1} className="outline-none">
       {/* Hero Section — two columns */}
       <section className="pt-[calc(7rem+env(safe-area-inset-top,0px))] pb-16 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
         <div className="absolute inset-0 -z-10">
@@ -231,6 +252,7 @@ const Landing = () => {
           <div className="absolute bottom-0 left-0 w-[400px] h-[400px] bg-primary/10 rounded-full blur-3xl" />
         </div>
 
+        <LanguageCoverageNotice className="relative mx-auto mb-8 max-w-5xl text-center" />
         <div className="max-w-[1600px] mx-auto grid lg:grid-cols-2 gap-12 items-center">
           {/* Left — text */}
           <div className="text-center lg:text-left">
@@ -249,7 +271,7 @@ const Landing = () => {
             </p>
             <div className="flex flex-col sm:flex-row items-center lg:items-start justify-center lg:justify-start gap-4">
               <Button size="lg" className="text-lg px-8 py-6 bg-primary hover:bg-primary/90 w-full sm:w-auto" asChild>
-                <Link to="/auth">
+                <Link to="/auth?mode=signup">
                   {t("hero.cta.trial")}
                   <ArrowRight className="w-5 h-5 ml-2" />
                 </Link>
@@ -406,7 +428,7 @@ const Landing = () => {
                   ))}
                 </ul>
                 <Button className="w-full bg-primary hover:bg-primary/90" asChild>
-                  <Link to="/auth">{t("pricing.pilot.cta")}</Link>
+                  <Link to="/auth?mode=signup">{t("pricing.pilot.cta")}</Link>
                 </Button>
               </CardContent>
             </Card>
@@ -443,7 +465,7 @@ const Landing = () => {
           <p className="text-xl text-primary-foreground/80 mb-8">{t("cta.subtitle")}</p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
             <Button size="lg" variant="secondary" className="text-lg px-8 py-6" asChild>
-              <Link to="/auth">
+              <Link to="/auth?mode=signup">
                 {t("cta.trial")}
                 <ArrowRight className="w-5 h-5 ml-2" />
               </Link>
@@ -454,6 +476,8 @@ const Landing = () => {
           </div>
         </div>
       </section>
+
+      </main>
 
       {/* Footer */}
       <footer className="py-12 px-4 sm:px-6 lg:px-8 bg-card border-t border-border">
@@ -470,14 +494,17 @@ const Landing = () => {
               <h4 className="font-semibold text-foreground mb-4">{t("footer.product")}</h4>
               <ul className="space-y-2 text-muted-foreground">
                 <li><a href="#features" className="hover:text-foreground transition-colors">{t("nav.features")}</a></li>
+                <li><a href="#how-it-works" className="hover:text-foreground transition-colors">{t("nav.how")}</a></li>
                 <li><a href="#pilot" className="hover:text-foreground transition-colors">{t("nav.pilot")}</a></li>
+                <li><a href="#faq" className="hover:text-foreground transition-colors">{t("nav.faq")}</a></li>
+                <li><Link to="/find-care" className="hover:text-foreground transition-colors">{t("nav.findcare")}</Link></li>
               </ul>
             </div>
             <div>
               <h4 className="font-semibold text-foreground mb-4">{t("footer.company")}</h4>
               <ul className="space-y-2 text-muted-foreground">
-                <li><a href="#" className="hover:text-foreground transition-colors">About</a></li>
-                <li><a href="#" className="hover:text-foreground transition-colors">Contact</a></li>
+                {/* The contact the privacy policy publishes: no second address to keep in step with it. */}
+                <li><Link to="/privacy#contact" className="hover:text-foreground transition-colors">{t("footer.contact")}</Link></li>
               </ul>
             </div>
             <div>

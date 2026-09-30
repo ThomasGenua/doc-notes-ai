@@ -4,16 +4,14 @@ import { Check, X, Play, LogIn, AlertTriangle } from 'lucide-react';
 const ROWS: { label: string; demo: string; real: string; demoOk: boolean }[] = [
   { label: 'Data you see', demo: 'Fictional sample patients & notes', real: 'Your own patient records', demoOk: false },
   { label: 'Saving changes', demo: 'Nothing is saved — resets on exit', real: 'Everything saved securely to your account', demoOk: false },
-  { label: 'Exploring every screen', demo: 'Full access, read-only', real: 'Full access', demoOk: true },
-  { label: 'AI features', demo: 'Canned sample output', real: 'Live AI on your own data', demoOk: false },
+  { label: 'Screens', demo: 'The pilot screens, read-only', real: 'The pilot screens', demoOk: true },
+  { label: 'The scribe', demo: 'Sample notes, not from your recording', real: 'Drafts from your own recordings', demoOk: false },
   { label: 'Account needed', demo: 'No sign-up, no email', real: 'Email or Google sign-in', demoOk: true },
 ];
 
 export const DEMO_LIMITS = [
-  'Prescriptions are simulated — nothing is sent to a pharmacy',
-  'Claims, eligibility and billing results are sample data only',
-  'Lab orders, referrals and patient messages are not delivered',
-  'AI answers are canned examples, not live clinical output',
+  'Nothing is faxed, emailed or sent to anyone',
+  'Drafted notes are canned samples, not generated from a recording',
   'Uploads, exports and PDFs use fictional records',
 ];
 

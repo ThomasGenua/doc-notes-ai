@@ -90,7 +90,7 @@ export function MagicLinkButton({ email: initialEmail = '', onEmailSent }: Magic
           <Input
             id="magic-link-email"
             type="email"
-            placeholder="doctor@hospital.com"
+            placeholder="you@clinic.ca"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && handleSendMagicLink()}

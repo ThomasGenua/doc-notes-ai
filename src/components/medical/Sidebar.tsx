@@ -314,7 +314,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
           </div>
           <div>
             <h1 className="font-semibold text-foreground">GPTDoc</h1>
-            <p className="text-xs text-muted-foreground">{ui("Clinical AI")}</p>
+            <p className="text-xs text-muted-foreground">{ui("Ambient scribe")}</p>
           </div>
         </div>
       </div>
