@@ -5,6 +5,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { apiPost } from '@/lib/api/client';
+import { supabase } from '@/integrations/supabase/client';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import type { LetterDraftNotice } from '@/hooks/useLetterDraft';
 import { formatChartLetterForEmr, loadPreferredProfileId, profileById } from '@/lib/emrExportProfiles';
@@ -184,7 +185,7 @@ export function SignatureChoice({ applied, onChange }: { applied: boolean; onCha
   </label>;
 }
 
-export interface ChartDocument { id: string; file_name: string; file_type: string | null; file_size: number | null; uploaded_at: string; }
+export interface ChartDocument { id: string; file_name: string; file_type: string | null; file_size: number | null; uploaded_at: string; file_path?: string; }
 
 export function AttachmentChooser({ documents, selected, onChange }: {
   documents: ChartDocument[];
@@ -192,6 +193,15 @@ export function AttachmentChooser({ documents, selected, onChange }: {
   onChange: (ids: string[]) => void;
 }) {
   const ui = useUiTranslation();
+  const [previewNote, setPreviewNote] = useState<string | null>(null);
+  const preview = async (doc: ChartDocument) => {
+    const previewable = doc.file_type === 'application/pdf' || doc.file_type?.startsWith('image/');
+    if (!previewable || !doc.file_path) { setPreviewNote(ui('This file cannot be previewed here.')); return; }
+    const { data } = await supabase.storage.from('patient-documents').createSignedUrl(doc.file_path, 300);
+    if (!data?.signedUrl) { setPreviewNote(ui('This file cannot be previewed here.')); return; }
+    setPreviewNote(null);
+    window.open(data.signedUrl, '_blank', 'noopener');
+  };
   const move = (id: string, direction: -1 | 1) => {
     const index = selected.indexOf(id);
     const next = index + direction;
@@ -208,7 +218,9 @@ export function AttachmentChooser({ documents, selected, onChange }: {
       <input type="checkbox" checked={selected.includes(doc.id)} onChange={event => onChange(event.target.checked ? [...selected, doc.id] : selected.filter(id => id !== doc.id))} />
       <span>{doc.file_name}</span>
       <span className="text-muted-foreground">{doc.file_type ?? ''} · {doc.uploaded_at.slice(0, 10)}</span>
+      <Button type="button" size="sm" variant="ghost" onClick={() => void preview(doc)}>{ui('Preview document')}</Button>
     </label>)}
+    {previewNote && <p className="text-sm">{previewNote}</p>}
     {selected.length > 0 && <ol className="text-sm space-y-1">
       <li className="font-medium">{ui('Included documents')}</li>
       {selected.map(id => {

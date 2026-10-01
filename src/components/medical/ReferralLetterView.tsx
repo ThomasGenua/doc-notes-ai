@@ -152,7 +152,7 @@ export function ReferralLetterView() {
     setAttachmentIds([]);
     if (!form.patientId) return;
     let cancelled = false;
-    void supabase.from('patient_documents').select('id, file_name, file_type, file_size, uploaded_at').eq('patient_id', form.patientId).order('uploaded_at', { ascending: false }).then(({ data }) => {
+    void supabase.from('patient_documents').select('id, file_name, file_type, file_size, uploaded_at, file_path').eq('patient_id', form.patientId).order('uploaded_at', { ascending: false }).then(({ data }) => {
       if (!cancelled) setDocuments((data ?? []) as ChartDocument[]);
     });
     return () => { cancelled = true; };
