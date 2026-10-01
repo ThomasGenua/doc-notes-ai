@@ -47,7 +47,7 @@ Patient-access export includes saved letters, letter drafts, the frozen attachme
 - **Referral tracking stays unreviewed** and out of the pilot build. The chart-linked path is on the referral letter screen, which is in the pilot.
 - **Form drafting stays unreviewed.** Its browser test is `@full-surface`.
 - **Scanned documents are not read.** A filename is not treated as the document's contents.
-- `e2e/letter-workflow.spec.ts` was run against the shipped build, the API, and Postgres: write a letter for the synthetic patient Margaret Adeyemi, see the draft save, reload, resume it, download the PDF, and start a referral whose row has her patient id, status `pending`, and no `sent_at`. The MinIO startup script was not executed here because this environment has no Docker.
+- `e2e/letter-workflow.spec.ts` was run against the shipped build, the API, and Postgres: write a letter for the synthetic patient Margaret Adeyemi, see the draft save, reload, resume it, download the PDF, and start a referral whose row has her patient id and no `sent_at`. On the saved letter, the same run records that the recipient confirmed receipt, records that a report arrived, and reviews the report. The row then has a receipt time, a report time, and a review time, and still has no `sent_at`. The MinIO startup script was not executed here because this environment has no Docker.
 
 ## Manual walkthrough (synthetic)
 
@@ -57,4 +57,5 @@ Patient-access export includes saved letters, letter drafts, the frozen attachme
 4. Write the letter. Leave the page. Open the patient, **Saved letters**, **Resume draft**. The text is still there.
 5. **Save to chart**, then **Download PDF**. Reopen the saved copy and download it again; the text matches.
 6. **Start referral from this letter**. Finish my day can show it later if it becomes overdue. It is not marked sent.
-7. For a form, **Tools → Draft form answers**, add the sample clinic templates, and complete one. Approve it, download the PDF, and save it to the chart.
+7. Open the patient, **Saved letters**, and the saved referral. **Record that the recipient confirmed receipt** is a manual note, not a fax confirmation. **Record report received**, then **Review the report**. The letter still says it has not been sent.
+8. For a form, **Tools → Draft form answers**, add the sample clinic templates, and complete one. Approve it, download the PDF, and save it to the chart.
