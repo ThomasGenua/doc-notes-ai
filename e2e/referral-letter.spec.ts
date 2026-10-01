@@ -99,7 +99,7 @@ test('a referral letter is written from the chart, released with a record, and b
   const edited = `${text}\n\nP.S. Please see her before the end of the month.`;
   await letter.fill(edited);
   const downloading = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download' }).click();
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
   const download = await downloading;
   expect(download.suggestedFilename()).toMatch(/^referral-Margaret-Adeyemi-\d{4}-\d{2}-\d{2}\.txt$/);
   const path = await download.path();
