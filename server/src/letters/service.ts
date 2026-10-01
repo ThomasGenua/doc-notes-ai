@@ -8,13 +8,13 @@ import { letterDraftAction } from './drafts.js';
 import { contactAction } from './contacts.js';
 import { checkedImage, readPresentation } from './letterhead.js';
 import { composeLetterPdf, type LetterPresentation } from '../clinical/letter-pdf.js';
-import { referralForLetter, startReferral } from './referral-link.js';
+import { recordReferralReport, referralForLetter, reviewReferralReport, startReferral } from './referral-link.js';
 
 const WORKFLOW = new Set([
   'draft-load', 'draft-save', 'draft-discard', 'draft-list',
   'contact-list', 'contact-save', 'contact-archive', 'contact-restore',
   'letterhead-load', 'letterhead-save', 'signature-save',
-  'start-referral', 'referral-for-letter', 'pdf', 'preview-pdf',
+  'start-referral', 'referral-for-letter', 'record-report', 'review-report', 'pdf', 'preview-pdf',
 ]);
 
 /** A client-generated ID retries the same immutable snapshot, never replaces it. */
@@ -158,6 +158,8 @@ async function workflow(actor: Actor, action: string, body: Record<string, unkno
   if (action.startsWith('contact-')) return contactAction(actor, action, body);
   if (action === 'start-referral') return startReferral(actor, body);
   if (action === 'referral-for-letter') return referralForLetter(actor, body);
+  if (action === 'record-report') return recordReferralReport(actor, body);
+  if (action === 'review-report') return reviewReferralReport(actor, body);
   if (action === 'letterhead-load' || action === 'letterhead-save' || action === 'signature-save') return letterheadAction(actor, action, body);
   if (action === 'pdf' || action === 'preview-pdf') return pdfAction(actor, action, body);
   throw new InstructionError(400, 'Unknown letter action');

@@ -94,6 +94,40 @@ describe('document workflow under real RLS', { skip: !process.env.DATABASE_ADMIN
     assert.equal(count.rows[0].n, 1);
   });
 
+  it('records a returned report separately from reviewing it', async () => {
+    const letterId = randomUUID();
+    await action(actor, 'save', {
+      id: letterId, patientId, kind: 'referral_letter', title: 'Report source', text: 'Letter before the report', fileName: 'report-source.txt', recipient: 'Dr. Synthetic',
+      fields: { reason: 'Pain', specialty: 'Cardiology', urgency: 'routine' },
+    });
+    const referral = await action(actor, 'start-referral', { patientId, letterId, idempotencyKey: randomUUID() });
+    await assert.rejects(action(actor, 'review-report', { referralId: referral.id, patientId, idempotencyKey: randomUUID() }), { status: 409 });
+    await assert.rejects(action(actor, 'record-report', {
+      referralId: referral.id, patientId, idempotencyKey: randomUUID(), receivedOn: '2026-03-02', documentId: foreignDocumentId,
+    }), { status: 400 });
+    const key = randomUUID();
+    const recorded = await action(actor, 'record-report', {
+      referralId: referral.id, patientId, idempotencyKey: key, receivedOn: '2026-03-02', summary: 'Synthetic consult note', documentId,
+    });
+    assert.equal(recorded.already, false);
+    assert.ok(recorded.referral.report_received_at);
+    assert.equal(recorded.referral.acknowledged_at, null);
+    const linked = await action(actor, 'referral-for-letter', { patientId, letterId });
+    assert.equal(linked.referral.report_summary, 'Synthetic consult note');
+    assert.equal(linked.events.some((event: { kind: string; manual: boolean }) => event.kind === 'report_received' && event.manual), true);
+    assert.equal((await action(actor, 'record-report', {
+      referralId: referral.id, patientId, idempotencyKey: key, receivedOn: '2026-03-02',
+    })).already, true);
+    await assert.rejects(action(actor, 'record-report', {
+      referralId: referral.id, patientId, idempotencyKey: randomUUID(), receivedOn: '2026-03-03',
+    }), { status: 409 });
+    const reviewed = await action(actor, 'review-report', { referralId: referral.id, patientId, idempotencyKey: randomUUID() });
+    assert.ok(reviewed.referral.acknowledged_at);
+    const audit = JSON.stringify(await db.withActor(actor, tx => tx.query(
+      `SELECT detail FROM public.referral_events WHERE referral_id=$1`, [referral.id])));
+    assert.equal(audit.includes('Synthetic consult note'), false);
+  });
+
   it('discards a draft without deleting the saved letter', async () => {
     await action(actor, 'draft-discard', { id: draftId, patientId, expectedVersion: 1, mutationId: randomUUID() });
     const listed = await action(actor, 'draft-list', { patientId });
