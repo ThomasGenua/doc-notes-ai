@@ -88,11 +88,11 @@ describe('saved visits under real RLS', { skip: !process.env.DATABASE_ADMIN_URL 
       { heading: 'P1 — Cough — Follow-up', role: 'plan', text: 'Reviewed timing.' },
     ];
     const text = sections.map(section => `${section.heading}:\n${section.text}`).join('\n\n');
-    const savedPayload = { ...payload, note: text, sections, problemVisit: ['Cough'], templateName: 'Per-problem visit', lockedSections: [sections[1].heading] };
+    const savedPayload = { ...payload, note: text, sections, problemVisit: ['Cough'], templateName: 'Per-problem visit', lockedSections: [sections[1]!.heading] };
     const saved = await action(actor, 'save', { patientId, sessionId, expectedVersion: 0, mutationId: randomUUID(), payload: savedPayload });
     const loaded = await action(actor, 'load', { patientId });
     assert.deepEqual(loaded.payload.problemVisit, ['Cough']);
-    assert.deepEqual(loaded.payload.lockedSections, [sections[1].heading]);
+    assert.deepEqual(loaded.payload.lockedSections, [sections[1]!.heading]);
     const attached = await action(actor, 'attach', { patientId, id: saved.id, sessionId, expectedVersion: saved.version, mutationId: randomUUID(),
       note: { chief_complaint: 'Cough', notes: text, diagnosis: 'Clinician impression.', treatment_plan: 'Reviewed action. Reviewed timing.',
         sections, audio_path: null, audio_duration_seconds: null } });
