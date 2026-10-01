@@ -47,7 +47,7 @@ English or French, chosen on the screen and independent of the screen's own lang
 
 ## Known limitations
 
-- **The letter is not saved to the chart.** Downloading, printing and copying are recorded in the audit trail and a fax is in the fax ledger, but there is no copy of the letter on the patient's record. A clinician who wants one keeps the downloaded file.
+- **Saving is not signing or delivery.** Use **Save to chart** to keep the exact edited text. Copy, Download, Print and opening Fax first save that exact snapshot and refuse to proceed if saving fails. In **Patients → patient → Saved letters**, reopen the read-only copy to copy, download, print or fax again. Edits create another immutable snapshot; prior copies are never overwritten. The server derives the patient name from the chart, isolates physicians, retains history on archived charts, and includes the text in the patient-access export. `server/migrations/0032_chart_letters.sql` is required. No unsaved browser draft is restored, and saving alone never proves a recipient received the letter.
 - **No eReferral.** Ontario's Ocean eReferral is not integrated. Fax, print or download are the routes.
 - **No fax provider is configured in this repository.** Faxing needs a contracted provider that holds PHI in Canada (`FAX_PROVIDER` and its credentials on the server); until then the dialog says nothing was sent.
 - **The note prefill takes the assessment only.** It does not summarise the note; the clinician reads and edits.

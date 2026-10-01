@@ -61,6 +61,7 @@ vi.mock('@/hooks/useAuditLog', () => ({
   }),
 }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
+vi.mock('@/lib/api/client', () => ({ apiPost: async (_url: string, body: Record<string, unknown>) => ({ data: { ...body }, error: null }) }));
 // The dialog has its own tests; here it is a probe for what the screen hands it.
 vi.mock('./FaxSendDialog', () => ({
   FaxSendDialog: (props: Record<string, unknown>) => {
@@ -270,7 +271,7 @@ describe('ReferralLetterView — a letter belongs to its patient', () => {
     write();
     fireEvent.change(letterBox(), { target: { value: 'Edited letter for Margaret.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Fax' }));
-
+    await waitFor(() => expect(faxProps.at(-1)?.open).toBe(true));
     const props = faxProps.at(-1)!;
     expect(props).toMatchObject({
       open: true,

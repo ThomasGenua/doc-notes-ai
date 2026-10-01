@@ -137,6 +137,7 @@ interface ScribeSettingsProps {
     noteLanguage?: string | null;
   }) => void;
   disabled?: boolean;
+  problemVisit?: boolean;
 }
 
 export function ScribeSettings({
@@ -146,6 +147,7 @@ export function ScribeSettings({
   noteLanguage,
   onChange,
   disabled = false,
+  problemVisit = false,
 }: ScribeSettingsProps) {
   const ui = useUiTranslation();
   // Only templates that define sections can shape generation. The rest are
@@ -160,7 +162,7 @@ export function ScribeSettings({
           <LayoutTemplate className="w-3.5 h-3.5" />
           {ui('Note template')}
         </Label>
-        <Select
+        {problemVisit ? <Button id="scribe-template" variant="outline" disabled className="w-full justify-start">{ui('Per-problem visit sections')}</Button> : <Select
           value={templateId ?? SOAP_TEMPLATE}
           onValueChange={(value) => onChange({ templateId: value === SOAP_TEMPLATE ? null : value })}
           disabled={disabled}
@@ -172,8 +174,8 @@ export function ScribeSettings({
               <SelectItem key={template.id} value={template.id}>{template.name}</SelectItem>
             ))}
           </SelectContent>
-        </Select>
-        {generating.length === 0 && (
+        </Select>}
+        {!problemVisit && generating.length === 0 && (
           <p className="text-[11px] text-muted-foreground">
             {ui('Add sections to a template in Templates to use it here.')}
           </p>

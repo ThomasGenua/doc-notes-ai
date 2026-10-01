@@ -29,6 +29,10 @@ it('validates phrase shortcut and body without inventing defaults', () => {
   assert.ok(phraseInput.safeParse({ shortcut: '.followup', body: 'Review {{interval}}' }).success);
   for (const shortcut of ['followup', '.UPPER', '.a b', '']) assert.equal(phraseInput.safeParse({ shortcut, body: 'text' }).success, false);
 });
+it('accepts clinician topic agendas, including an empty setup, but rejects duplicates and heading-breaking labels', () => {
+  for (const problemVisit of [null, [], ['Cough', 'Blood pressure review']]) assert.equal(workspacePayload.safeParse({ ...emptyWorkspace, problemVisit }).success, true);
+  for (const problemVisit of [['A', 'a'], ['A:B'], ['A\nB'], ['x'.repeat(49)], ['1','2','3','4','5','6']]) assert.equal(workspacePayload.safeParse({ ...emptyWorkspace, problemVisit }).success, false);
+});
 it('never confuses an export profile with an approved live EMR adapter', () => {
   assert.equal(emrReadiness().live, false);
   assert.deepEqual(emrReadiness().configuredVendors, []);

@@ -61,7 +61,7 @@ export interface NoteBodySection {
   /** The heading as the note (or its template) spells it. */
   heading: string;
   text: string;
-  /** Set only for headings with a built-in role. */
+  /** Explicit stored role, or the legacy role of a built-in heading. Never guessed from wording. */
   role: SectionRole | null;
 }
 
@@ -99,7 +99,7 @@ export function splitNoteBody(notes: string | null | undefined, storedSections?:
     sections: hits.map((hit, i) => ({
       heading: hit.heading,
       text: text.slice(hit.end, hits[i + 1]?.start).trim(),
-      role: BUILT_IN_ROLE_BY_HEADING.get(hit.heading.toLowerCase()) ?? null,
+      role: stored.find(s => s.heading.toLowerCase() === hit.heading.toLowerCase())?.role ?? BUILT_IN_ROLE_BY_HEADING.get(hit.heading.toLowerCase()) ?? null,
     })),
     structured: true,
   };
@@ -107,9 +107,9 @@ export function splitNoteBody(notes: string | null | undefined, storedSections?:
 
 /** The reviewed text of every section that carries `role`, or '' when none does. */
 export function noteBodyTextForRole(body: NoteBody, role: SectionRole): string {
-  return body.sections
-    .filter((section) => section.role === role && section.text)
-    .map((section) => section.text)
+  const matches = body.sections.filter((section) => section.role === role && section.text);
+  return matches
+    .map((section) => `${matches.length > 1 ? section.heading + ':\n' : ''}${section.text}`)
     .join('\n\n');
 }
 

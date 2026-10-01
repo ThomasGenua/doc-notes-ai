@@ -9,6 +9,8 @@ export interface ScribeWorkspacePayload {
   turns: TranscriptTurn[];
   preferences: ScribePreferences;
   sections: readonly TemplateSection[];
+  /** Optional on older workspaces. null means the selected template/built-in shape. */
+  problemVisit?: string[] | null;
   templateName: string | null;
   isDraft: boolean;
   lockedSections: string[];
