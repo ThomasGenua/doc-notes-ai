@@ -109,8 +109,10 @@ function parseSelection(body: unknown): PacketSelection | null {
   const addendumIds = ids(b.addendumIds);
   const instructionIds = ids(b.instructionIds);
   const attachmentIds = ids(b.attachmentIds);
-  if (!addendumIds || !instructionIds || !attachmentIds) return null;
-  return { includeNote: b.includeNote, addendumIds, instructionIds, attachmentIds };
+  const letterIds = ids(b.letterIds);
+  const completedFormIds = ids(b.completedFormIds);
+  if (!addendumIds || !instructionIds || !attachmentIds || !letterIds || !completedFormIds) return null;
+  return { includeNote: b.includeNote, addendumIds, instructionIds, attachmentIds, letterIds, completedFormIds };
 }
 
 /**

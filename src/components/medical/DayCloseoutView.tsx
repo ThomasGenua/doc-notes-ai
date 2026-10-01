@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { ClinicalCommitmentsPanel } from './ClinicalCommitmentsPanel';
+import { ReferralAttention } from './ReferralAttention';
 import { DueTaskReminders } from './DueTaskReminders';
 import { clinicToday, formatClinicTime } from "@/lib/clinicTime";
 import { useFinishDay, sourceLabel, type FinishDaySourceState } from "@/hooks/useFinishDay";
@@ -207,6 +208,8 @@ export function DayCloseoutView({
                 </CardContent>
               </Card>
             )}
+
+            <ReferralAttention onOpenPatient={onOpenPatient} />
 
             {acknowledgeFailed && (
               <p role="alert" className="text-sm text-destructive">

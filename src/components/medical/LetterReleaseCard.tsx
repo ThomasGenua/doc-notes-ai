@@ -47,6 +47,8 @@ interface LetterReleaseCardProps {
   writtenKey?: number | string;
   /** A chart snapshot is read-only and is never saved again on reprinting. */
   savedDocumentId?: string;
+  defaultFax?: string;
+  referralId?: string | null;
 }
 
 /**
@@ -75,6 +77,8 @@ export function LetterReleaseCard({
   emptyHint,
   writtenKey,
   savedDocumentId,
+  defaultFax = '',
+  referralId = null,
 }: LetterReleaseCardProps) {
   const ui = useUiTranslation();
   const { toast } = useToast();
@@ -301,6 +305,8 @@ export function LetterReleaseCard({
           patientId={written.patientId}
           documentKind={faxKind}
           defaultRecipientName={faxRecipient}
+          defaultRecipientFax={defaultFax}
+          referralId={referralId}
         />
       )}
     </>

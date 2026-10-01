@@ -1,35 +1,51 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { apiPost } from '@/lib/api/client';
 import type { ChartLetter, LetterSummary } from '@/lib/chartLetters';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { formatClinicTime } from '@/lib/clinicTime';
+import { setLetterHandoff } from '@/lib/letterHandoff';
 import { LetterReleaseCard } from './LetterReleaseCard';
 
-export function ChartLetterHistory({ patientId }: { patientId: string }) {
+interface DraftItem { id: string; kind: 'referral_letter' | 'work_note'; title: string; updated_at: string; created_at: string; }
+
+export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: string; onOpenLetter?: (kind: 'referral_letter' | 'work_note') => void }) {
   const ui = useUiTranslation();
   const [items, setItems] = useState<LetterSummary[]>([]);
+  const [drafts, setDrafts] = useState<DraftItem[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [selected, setSelected] = useState<ChartLetter | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState('');
+  const [kind, setKind] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const generation = useRef({ value: 0 });
   const patient = useRef(patientId); patient.current = patientId;
   const load = async (before: string | null = null) => {
     const request = ++generation.current.value;
     setLoading(true); setError(null);
-    const result = await apiPost<{ items: LetterSummary[]; next: string | null }>('/clinical/letters/list', { patientId, before });
+    const [letters, openDrafts] = await Promise.all([
+      apiPost<{ items: LetterSummary[]; next: string | null }>('/clinical/letters/list', { patientId, before, q: query, kind: kind || null, from: from || null, to: to || null }),
+      before ? Promise.resolve({ data: { items: drafts }, error: null }) : apiPost<{ items: DraftItem[] }>('/clinical/letters/draft-list', { patientId }),
+    ]);
     if (request !== generation.current.value || patient.current !== patientId) return;
-    if (result.error || !result.data) setError(result.error?.message ?? ui('Could not load saved letters'));
-    else { setItems(previous => before ? [...previous, ...result.data!.items] : result.data!.items); setNext(result.data.next); }
+    if (letters.error || !letters.data) setError(letters.error?.message ?? ui('Could not load saved letters'));
+    else {
+      setItems(previous => before ? [...previous, ...letters.data!.items] : letters.data!.items);
+      setNext(letters.data.next);
+      if (!before && openDrafts.data) setDrafts(openDrafts.data.items);
+    }
     setLoading(false);
   };
   useEffect(() => {
     const counter = generation.current;
-    setItems([]); setSelected(null); setNext(null);
+    setItems([]); setSelected(null); setNext(null); setDrafts([]);
     void load();
     return () => { counter.value++; };
-    // Each request is scoped to this chart; an old response cannot enter a new one.
+    // Filters are applied by the Search button so a keystroke does not race a chart change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [patientId]);
   const open = async (id: string) => {
@@ -41,22 +57,65 @@ export function ChartLetterHistory({ patientId }: { patientId: string }) {
     else setSelected(result.data);
     setLoading(false);
   };
+  const openDraft = (item: DraftItem) => {
+    setLetterHandoff({ patientId, kind: item.kind, draftId: item.id });
+    onOpenLetter?.(item.kind);
+  };
+  const newDraft = (letter: ChartLetter) => {
+    if (letter.kind === 'completed_form') return;
+    setLetterHandoff({ patientId, kind: letter.kind, letterId: letter.id });
+    onOpenLetter?.(letter.kind);
+  };
   return <section className="space-y-3" aria-label={ui('Saved letters')}>
     <p className="text-sm text-muted-foreground">{ui('Exact saved copies of referral letters and work or school notes. Saving is not proof of delivery.')}</p>
-    <Button variant="outline" size="sm" disabled={loading} onClick={() => void load()}>{ui('Refresh')}</Button>
+    <div className="flex flex-wrap gap-2">
+      <Input aria-label={ui('Search letters')} value={query} onChange={event => setQuery(event.target.value)} className="max-w-xs" />
+      <select aria-label={ui('Document type')} value={kind} onChange={event => setKind(event.target.value)} className="rounded border bg-background px-2 text-sm">
+        <option value="">{ui('All types')}</option>
+        <option value="referral_letter">{ui('Referral')}</option>
+        <option value="work_note">{ui('Work or school note')}</option>
+        <option value="completed_form">{ui('Completed form')}</option>
+      </select>
+      <Input aria-label={ui('From date')} type="date" value={from} onChange={event => setFrom(event.target.value)} className="max-w-[11rem]" />
+      <Input aria-label={ui('To date')} type="date" value={to} onChange={event => setTo(event.target.value)} className="max-w-[11rem]" />
+      <Button variant="outline" size="sm" disabled={loading} onClick={() => void load()}>{ui('Search letters')}</Button>
+    </div>
     {error && <div role="alert" className="text-destructive">{error}</div>}
     {loading && <p role="status">{ui('Loading…')}</p>}
-    {!loading && !error && !items.length && <p>{ui('No saved letters yet')}</p>}
-    <ul className="space-y-2">{items.map(item => <li key={item.id}>
-      <Button variant="outline" className="h-auto whitespace-normal text-left justify-start w-full" disabled={loading} onClick={() => void open(item.id)}>
-        {item.title} · {formatClinicTime(new Date(item.created_at), 'PP p')}
-      </Button>
-    </li>)}</ul>
+    <div>
+      <h2 className="text-sm font-medium">{ui('Drafts')}</h2>
+      {!drafts.length && <p className="text-sm text-muted-foreground">{ui('No saved letters yet')}</p>}
+      <ul className="space-y-2">{drafts.map(item => <li key={item.id}>
+        <Button variant="outline" className="h-auto whitespace-normal text-left justify-start" onClick={() => openDraft(item)}>
+          {ui('Resume draft')} · {item.title || item.kind} · {formatClinicTime(new Date(item.updated_at), 'PP p')}
+        </Button>
+      </li>)}</ul>
+    </div>
+    <div>
+      <h2 className="text-sm font-medium">{ui('Saved copies')}</h2>
+      {!loading && !error && !items.length && <p>{ui('No saved letters yet')}</p>}
+      <ul className="space-y-2">{items.map(item => <li key={item.id}>
+        <Button variant="outline" className="h-auto whitespace-normal text-left justify-start w-full" disabled={loading} onClick={() => void open(item.id)}>
+          {item.title} · {formatClinicTime(new Date(item.created_at), 'PP p')}
+        </Button>
+      </li>)}</ul>
+    </div>
     {next && <Button variant="outline" disabled={loading} onClick={() => void load(next)}>{ui('Load more')}</Button>}
-    {selected && <LetterReleaseCard key={selected.id} document={{ text: selected.text, patientId: selected.patient_id, patientName: selected.patient_name }}
-      savedDocumentId={selected.id} onTextChange={() => undefined} auditKind={selected.kind}
-      subjectLine={selected.title} fileName={selected.file_name} printTitle={selected.title}
-      faxSubject={selected.title} faxRecipient={selected.recipient} faxKind={selected.kind === 'referral_letter' ? 'referral' : 'letter'}
-      emptyTitle="" emptyHint="" />}
+    {selected && selected.kind !== 'completed_form' && <>
+      <LetterReleaseCard key={selected.id} document={{ text: selected.text, patientId: selected.patient_id, patientName: selected.patient_name }}
+        savedDocumentId={selected.id} onTextChange={() => undefined} auditKind={selected.kind}
+        subjectLine={selected.title} fileName={selected.file_name} printTitle={selected.title}
+        faxSubject={selected.title} faxRecipient={selected.recipient} faxKind={selected.kind === 'referral_letter' ? 'referral' : 'letter'}
+        emptyTitle="" emptyHint="" />
+      <Button type="button" variant="outline" size="sm" onClick={() => newDraft(selected)}>{ui('Create a new draft from this copy')}</Button>
+    </>}
+    {selected && selected.kind === 'completed_form' && <pre className="whitespace-pre-wrap rounded border p-3 text-sm">{selected.text}</pre>}
+    {selected && <Button type="button" variant="outline" size="sm" onClick={() => void (async () => {
+        const result = await apiPost<{ pdfBase64: string; fileName: string }>('/clinical/letters/pdf', { patientId, id: selected.id });
+        if (!result.data) return;
+        const bytes = Uint8Array.from(atob(result.data.pdfBase64), char => char.charCodeAt(0));
+        const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+        const link = document.createElement('a'); link.href = url; link.download = result.data.fileName; link.click(); URL.revokeObjectURL(url);
+      })()}>{ui('Download PDF')}</Button>}
   </section>;
 }

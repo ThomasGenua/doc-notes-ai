@@ -22,8 +22,10 @@ import {
   type FieldAnswer,
 } from "@/lib/formAnswer";
 import { DEMO_FORM_TEMPLATE, DEMO_TEMPLATE_CAPTION } from "@/lib/formDemoTemplate";
-import { templateSections, type FormTemplateField } from "@/lib/formTemplate";
+import { CLINIC_SAMPLE_FORMS } from "@/lib/clinicFormTemplates";
+import { templateSections, type FormTemplate, type FormTemplateField } from "@/lib/formTemplate";
 import { renderFormDocument } from "@/lib/formDocument";
+import { apiPost } from "@/lib/api/client";
 
 /**
  * Drafting a form's answers from a patient's chart.
@@ -63,6 +65,9 @@ export function FormDraftingView() {
   const [documents, setDocuments] = useState<DocumentRow[]>([]);
   const [chosen, setChosen] = useState<Record<string, SelectedSource>>({});
   const [draftId, setDraftId] = useState<string | null>(null);
+  const [choice, setChoice] = useState<{ name: string; version: number; fields: FormTemplate['fields']; formId: string | null }>({
+    name: DEMO_FORM_TEMPLATE.name, version: DEMO_FORM_TEMPLATE.version, fields: DEMO_FORM_TEMPLATE.fields, formId: null,
+  });
   const [generating, setGenerating] = useState(false);
   const [generationError, setGenerationError] = useState<string | null>(null);
   const [unreadable, setUnreadable] = useState<Array<{ id: string; label: string; reason: string | null }>>([]);
@@ -169,11 +174,12 @@ export function FormDraftingView() {
       .insert({
         patient_id: patientId,
         physician_id: user.id,
-        template_name: DEMO_FORM_TEMPLATE.name,
-        template_version: DEMO_FORM_TEMPLATE.version,
-        template_snapshot: DEMO_FORM_TEMPLATE.fields,
+        form_id: choice.formId,
+        template_name: choice.name,
+        template_version: choice.version,
+        template_snapshot: choice.fields,
         selected_sources: Object.values(chosen),
-        answers: Object.fromEntries(DEMO_FORM_TEMPLATE.fields.map((f) => [f.id, emptyAnswer(f)])),
+        answers: Object.fromEntries(choice.fields.map((f) => [f.id, emptyAnswer(f)])),
       })
       .select("id")
       .maybeSingle();
@@ -357,7 +363,7 @@ export function FormDraftingView() {
           )}
 
           {step === "template" && patient && (
-            <StepTemplate patient={patient} onBack={() => setStep("patient")} onNext={() => setStep("sources")} />
+            <StepTemplate patient={patient} choice={choice} onChoice={setChoice} onBack={() => setStep("patient")} onNext={() => setStep("sources")} />
           )}
 
           {step === "sources" && patient && (
@@ -510,26 +516,56 @@ function StepPatient({
   );
 }
 
-function StepTemplate({ patient, onBack, onNext }: { patient: PatientRow; onBack: () => void; onNext: () => void }) {
+function StepTemplate({ patient, choice, onChoice, onBack, onNext }: {
+  patient: PatientRow;
+  choice: { name: string; version: number; fields: FormTemplate['fields']; formId: string | null };
+  onChoice: (choice: { name: string; version: number; fields: FormTemplate['fields']; formId: string | null }) => void;
+  onBack: () => void;
+  onNext: () => void;
+}) {
+  const { user } = useAuth();
+  const [clinicForms, setClinicForms] = useState<Array<{ id: string; form_name: string; description: string | null; version: number; fields: FormTemplate['fields'] }>>([]);
+  useEffect(() => {
+    if (!user) return;
+    void supabase.from('custom_forms').select('id, form_name, description, version, fields').eq('physician_id', user.id).eq('is_active', true).then(({ data }) => {
+      setClinicForms((data ?? []) as unknown as Array<{ id: string; form_name: string; description: string | null; version: number; fields: FormTemplate['fields'] }>);
+    });
+  }, [user]);
+  const installSamples = async () => {
+    if (!user) return;
+    for (const sample of CLINIC_SAMPLE_FORMS) {
+      const { error } = await supabase.from('custom_forms').insert({ physician_id: user.id, form_name: sample.name, description: sample.description, category: 'clinic', fields: sample.fields });
+      if (error) return;
+    }
+    const { data } = await supabase.from('custom_forms').select('id, form_name, description, version, fields').eq('physician_id', user.id).eq('is_active', true);
+    setClinicForms((data ?? []) as unknown as Array<{ id: string; form_name: string; description: string | null; version: number; fields: FormTemplate['fields'] }>);
+  };
+  const shown = choice.formId ? choice : { name: DEMO_FORM_TEMPLATE.name, version: DEMO_FORM_TEMPLATE.version, fields: DEMO_FORM_TEMPLATE.fields, formId: null };
   return (
     <div className="space-y-3">
       <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
-        <p className="font-medium">{DEMO_FORM_TEMPLATE.name}</p>
-        <p className="text-muted-foreground">Version {DEMO_FORM_TEMPLATE.version}</p>
-        <p className="mt-2">{DEMO_FORM_TEMPLATE.description}</p>
+        <p className="font-medium">{shown.name}</p>
+        <p className="text-muted-foreground">Version {shown.version}</p>
+        <p className="mt-2">{choice.formId ? choice.name : DEMO_FORM_TEMPLATE.description}</p>
       </div>
       <div className="space-y-1 text-sm">
         <p className="font-medium">What this form asks for</p>
         <ul className="list-disc pl-5 text-muted-foreground">
           <li>
-            {DEMO_FORM_TEMPLATE.fields.filter((f) => f.answerKind === "factual").length} documented facts, drafted
+            {shown.fields.filter((f) => f.answerKind === "factual").length} documented facts, drafted
             from the records you choose next.
           </li>
           <li>
-            {DEMO_FORM_TEMPLATE.fields.filter((f) => f.answerKind === "judgment").length} judgements, which are
+            {shown.fields.filter((f) => f.answerKind === "judgment").length} judgements, which are
             yours to write. Nothing is suggested for those.
           </li>
         </ul>
+      </div>
+      <div className="space-y-2 text-sm">
+        <Button type="button" variant="outline" size="sm" onClick={() => onChoice({ name: DEMO_FORM_TEMPLATE.name, version: DEMO_FORM_TEMPLATE.version, fields: DEMO_FORM_TEMPLATE.fields, formId: null })}>Use the fictional demonstration form</Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => void installSamples()}>Add sample clinic templates</Button>
+        <p className="text-muted-foreground">Sample clinic form, not an official government or insurer form</p>
+        {clinicForms.map(form => <Button key={form.id} type="button" variant={choice.formId === form.id ? 'medical' : 'outline'} size="sm" onClick={() => onChoice({ name: form.form_name, version: form.version ?? 1, fields: form.fields, formId: form.id })}>{form.form_name}</Button>)}
       </div>
       <div className="flex gap-2">
         <Button variant="outline" onClick={onBack} className="gap-1"><ArrowLeft className="w-4 h-4" /> Back</Button>
@@ -799,6 +835,16 @@ function FieldRow({
         <div className="space-y-2">
           {field.type === "textarea" ? (
             <Textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} autoFocus />
+          ) : field.type === "checkbox" ? (
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={text === "yes"} onChange={event => setText(event.target.checked ? "yes" : "no")} /> {text === "yes" ? "Yes" : "No"}</label>
+          ) : field.type === "multichoice" ? (
+            <div className="space-y-1">{(field.options ?? []).map(option => <label key={option} className="flex gap-2 text-sm"><input type="checkbox" checked={text.split("\n").includes(option)} onChange={event => {
+              const current = new Set(text.split("\n").filter(Boolean));
+              if (event.target.checked) current.add(option); else current.delete(option);
+              setText([...current].join("\n"));
+            }} />{option}</label>)}</div>
+          ) : field.type === "number" ? (
+            <div className="flex gap-2"><Input type="number" value={text} onChange={event => setText(event.target.value)} autoFocus />{field.unit && <span className="text-sm text-muted-foreground">{field.unit}</span>}</div>
           ) : field.type === "choice" ? (
             <Select value={text} onValueChange={setText}>
               <SelectTrigger><SelectValue placeholder="Choose" /></SelectTrigger>
@@ -977,6 +1023,14 @@ function StepApprove({
             >
               <Download className="w-4 h-4" /> Download the approved document
             </Button>
+            <Button variant="outline" className="gap-1" onClick={() => void (async () => {
+              const result = await apiPost<{ pdfBase64?: string; fileName?: string; error?: string }>('/forms/document', { draftId: draft.id, format: 'pdf' });
+              if (!result.data?.pdfBase64 || !result.data.fileName) return;
+              const bytes = Uint8Array.from(atob(result.data.pdfBase64), char => char.charCodeAt(0));
+              const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+              const link = window.document.createElement('a'); link.href = url; link.download = result.data.fileName; link.click(); URL.revokeObjectURL(url);
+            })()}>Download form PDF</Button>
+            <Button variant="outline" onClick={() => void apiPost('/forms/document', { draftId: draft.id, format: 'text', saveToChart: true, snapshotId: crypto.randomUUID() })}>Save completed form to chart</Button>
             <Button
               variant="outline"
               className="gap-1"

@@ -1560,7 +1560,7 @@ export function VoiceNoteGenerator({
             onChange={patch => { setRestoredTemplate(null); updatePreferences(patch); }}
             disabled={encounterActive || busy || lockedSections.length > 0 || (visitProblems !== null && !!generatedNote)}
           />
-          <ProblemVisitSetup problems={visitProblems} onChange={names => { setVisitProblems(names); setRestoredTemplate(null); }}
+          <ProblemVisitSetup problems={visitProblems} patientId={encounterPatientId} onChange={names => { setVisitProblems(names); setRestoredTemplate(null); }}
             disabled={encounterActive || busy || !!generatedNote || !!attachedId} />
 
           {/* Authorship beside selection. A clinician could already pick a

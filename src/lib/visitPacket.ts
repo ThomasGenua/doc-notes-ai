@@ -17,6 +17,8 @@ export interface PacketSources {
   /** This note's own instructions. Every one is titled the same, so the date and language tell them apart. */
   instructions: Array<{ id: string; title: string; reviewed: boolean; language: string; createdAt: string }>;
   attachments: Array<{ id: string; fileName: string; fileType: string; fileSize: number; category: string | null }>;
+  letters?: Array<{ id: string; kind: string; title: string; recipient: string; createdAt: string }>;
+  forms?: Array<{ id: string; title: string; createdAt: string }>;
 }
 
 export interface PacketSelection {
@@ -24,6 +26,8 @@ export interface PacketSelection {
   addendumIds: string[];
   instructionIds: string[];
   attachmentIds: string[];
+  letterIds?: string[];
+  completedFormIds?: string[];
 }
 
 export interface PacketManifestExclusion {
@@ -64,7 +68,7 @@ export interface VisitPacket {
 
 /** An empty selection with nothing chosen yet, for the dialog's initial state. */
 export function emptySelection(): PacketSelection {
-  return { includeNote: false, addendumIds: [], instructionIds: [], attachmentIds: [] };
+  return { includeNote: false, addendumIds: [], instructionIds: [], attachmentIds: [], letterIds: [], completedFormIds: [] };
 }
 
 /**
@@ -79,7 +83,8 @@ export function defaultSelection(sources: Pick<PacketSources, 'addenda'>): Packe
 }
 
 export function selectionCount(selection: PacketSelection): number {
-  return (selection.includeNote ? 1 : 0) + selection.addendumIds.length + selection.instructionIds.length + selection.attachmentIds.length;
+  return (selection.includeNote ? 1 : 0) + selection.addendumIds.length + selection.instructionIds.length + selection.attachmentIds.length
+    + (selection.letterIds?.length ?? 0) + (selection.completedFormIds?.length ?? 0);
 }
 
 /** 1288 -> "1.3 KB"; used for both an attachment's own size and the packet's total. */

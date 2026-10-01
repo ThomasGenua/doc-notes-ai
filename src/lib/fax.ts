@@ -36,6 +36,7 @@ export interface SendFaxInput {
   contentText: string;
   patientId?: string | null;
   documentKind: FaxJob['document_kind'];
+  referralId?: string | null;
 }
 
 export interface SendFaxOutcome {

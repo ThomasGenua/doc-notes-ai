@@ -1,0 +1,104 @@
+import { before, after, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+
+describe('document workflow under real RLS', { skip: !process.env.DATABASE_ADMIN_URL }, () => {
+  let db: typeof import('../db.js');
+  let action: typeof import('./service.js').letterAction;
+  const physicianId = randomUUID();
+  const otherId = randomUUID();
+  const patientId = randomUUID();
+  const otherPatientId = randomUUID();
+  const actor = { userId: physicianId, email: `flow-${physicianId}@test.local` };
+  const other = { userId: otherId, email: `flow-${otherId}@test.local` };
+  const draftId = randomUUID();
+  const mutationId = randomUUID();
+  const contactId = randomUUID();
+  const documentId = randomUUID();
+  const foreignDocumentId = randomUUID();
+
+  before(async () => {
+    db = await import('../db.js');
+    action = (await import('./service.js')).letterAction;
+    await db.withoutActor(async tx => {
+      await tx.query('INSERT INTO public.users(id,email,email_confirmed_at) VALUES($1,$2,now()),($3,$4,now())', [physicianId, actor.email, otherId, other.email]);
+      await tx.query("INSERT INTO public.patients(id,physician_id,first_name,last_name,allergies) VALUES($1,$2,'Synthetic','Draft','{Penicillin}'),($3,$4,'Other','Chart','{}')", [patientId, physicianId, otherPatientId, physicianId]);
+      await tx.query(`INSERT INTO public.patient_documents(id,physician_id,patient_id,patient_name,file_name,file_path,file_type,file_size)
+        VALUES($1,$2,$3,'Synthetic Draft','lab.pdf',$4,'application/pdf',1200),($5,$2,$6,'Other Chart','other.pdf',$7,'application/pdf',800)`,
+      [documentId, physicianId, patientId, `${physicianId}/lab.pdf`, foreignDocumentId, otherPatientId, `${physicianId}/other.pdf`]);
+    });
+  });
+
+  after(async () => {
+    await db.withoutActor(async tx => {
+      await tx.query("SELECT set_config('app.allow_destructive_purge','on',true)");
+      await tx.query('DELETE FROM public.chart_letter_attachments WHERE physician_id=$1', [physicianId]);
+      await tx.query('DELETE FROM public.chart_letter_drafts WHERE physician_id=$1', [physicianId]);
+      await tx.query('DELETE FROM public.referral_events WHERE physician_id=$1', [physicianId]);
+      await tx.query('DELETE FROM public.referrals WHERE physician_id=$1', [physicianId]);
+      await tx.query('DELETE FROM public.chart_letters WHERE physician_id=$1', [physicianId]);
+      await tx.query('DELETE FROM public.referral_contacts WHERE physician_id=$1', [physicianId]);
+      await tx.query('DELETE FROM public.patient_documents WHERE physician_id=$1', [physicianId]);
+      await tx.query('DELETE FROM public.patients WHERE physician_id=$1', [physicianId]);
+      await tx.query('DELETE FROM public.users WHERE id=ANY($1::uuid[])', [[physicianId, otherId]]);
+    });
+    await db.pool.end();
+    if (db.adminPool !== db.pool) await db.adminPool.end();
+  });
+
+  const draftBody = (patch: Record<string, unknown> = {}) => ({
+    id: draftId, patientId, expectedVersion: 0, mutationId, kind: 'referral_letter', title: 'Draft', text: 'Exact draft',
+    fileName: 'letter.txt', documentLanguage: 'en', recipient: 'Dr. Synthetic', fields: { reason: 'Pain', specialty: 'Cardiology', urgency: 'routine' },
+    attachmentIds: [], ...patch,
+  });
+
+  it('saves a draft, retries the same mutation, and rejects a second tab', async () => {
+    const first = await action(actor, 'draft-save', draftBody());
+    assert.equal(first.draft.text, 'Exact draft');
+    assert.equal(first.draft.version, 1);
+    const retry = await action(actor, 'draft-save', draftBody());
+    assert.equal(retry.draft.version, 1);
+    await assert.rejects(action(actor, 'draft-save', draftBody({ text: 'Other tab', mutationId: randomUUID() })), { status: 409 });
+    const listed = await action(actor, 'draft-list', { patientId, kind: 'referral_letter' });
+    assert.equal(listed.items.length, 1);
+    assert.ok(!('text' in listed.items[0]));
+    await assert.rejects(action(other, 'draft-load', { patientId, id: draftId }), { status: 404 });
+  });
+
+  it('refuses another chart’s document and keeps a saved copy immutable when the contact changes', async () => {
+    await assert.rejects(action(actor, 'save', {
+      id: randomUUID(), patientId, kind: 'referral_letter', title: 'Bad', text: 'Body', fileName: 'bad.txt', recipient: 'X', attachmentIds: [foreignDocumentId],
+    }), { status: 400 });
+    const contact = await action(actor, 'contact-save', {
+      id: contactId, expectedVersion: 0, mutationId: randomUUID(), name: 'Dr. Synthetic', specialty: 'Cardiology', fax: '4165550199', confirmDuplicate: true,
+    });
+    const letterId = randomUUID();
+    const saved = await action(actor, 'save', {
+      id: letterId, patientId, kind: 'referral_letter', title: 'Referral', text: 'Exact letter body', fileName: 'referral.txt', recipient: 'Dr. Synthetic',
+      contactId, attachmentIds: [documentId], fields: { reason: 'Pain', specialty: 'Cardiology', urgency: 'routine' },
+    });
+    assert.equal(saved.attachment_manifest[0].fileName, 'lab.pdf');
+    await action(actor, 'contact-save', {
+      id: contactId, expectedVersion: contact.version, mutationId: randomUUID(), name: 'Dr. Renamed', specialty: 'Cardiology', fax: '4165550199', confirmDuplicate: true,
+    });
+    const reread = await action(actor, 'get', { patientId, id: letterId });
+    assert.equal(reread.text, 'Exact letter body');
+    assert.equal(reread.contact_snapshot.name, 'Dr. Synthetic');
+    const referral = await action(actor, 'start-referral', { patientId, letterId, idempotencyKey: randomUUID() });
+    assert.equal(referral.patient_id, patientId);
+    assert.equal(referral.status, 'pending');
+    assert.equal(referral.sent_at, null);
+    const again = await action(actor, 'start-referral', { patientId, letterId, idempotencyKey: referral.idempotency_key });
+    assert.equal(again.id, referral.id);
+    const count = await db.withActor(actor, tx => tx.query('SELECT count(*)::int AS n FROM public.referrals WHERE physician_id=$1', [physicianId]));
+    assert.equal(count.rows[0].n, 1);
+  });
+
+  it('discards a draft without deleting the saved letter', async () => {
+    await action(actor, 'draft-discard', { id: draftId, patientId, expectedVersion: 1, mutationId: randomUUID() });
+    const listed = await action(actor, 'draft-list', { patientId });
+    assert.equal(listed.items.length, 0);
+    const letters = await action(actor, 'list', { patientId });
+    assert.ok(letters.items.some((item: { title: string }) => item.title === 'Referral'));
+  });
+});

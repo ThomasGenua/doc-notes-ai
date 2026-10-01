@@ -18,6 +18,9 @@ export const EXPORT_TABLES = [
   ['note_cosignatures', 'note_cosignatures'],
   ['unfinished_visits', 'scribe_workspaces'],
   ['saved_letters', 'chart_letters'],
+  ['letter_drafts', 'chart_letter_drafts'],
+  ['letter_attachments', 'chart_letter_attachments'],
+  ['referral_events', 'referral_events'],
 ] as const;
 
 const PAGE_SIZE = 250;

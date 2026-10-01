@@ -13,10 +13,9 @@ import { translatorFor } from './uiMessages';
  *
  * WHAT THE LETTER WILL NOT DO
  *
- *   - Claim anything is attached. This application attaches nothing to a
- *     letter, and "Results attached" / "Please see attached records" told a
- *     specialist to look for pages that did not exist. A section with nothing
- *     in it is left out, not filled with reassurance.
+ *   - Claim anything is attached unless the clinician selected those documents.
+ *     A section with nothing in it is left out. "Documents included" is added
+ *     only for the file names they chose.
  *   - Say "no known allergies". The chart holds a list; an empty list is "none
  *     recorded in the chart", which is what is known.
  *   - Take the sender from anywhere but the clinician's profile. Without a name
@@ -93,6 +92,8 @@ export interface ReferralLetterInput {
   allergies?: readonly string[];
   medications?: readonly string[];
   investigations?: string;
+  /** File names the clinician chose to include. Omitted entirely when empty. */
+  includedDocuments?: string[];
 }
 
 /** What is still missing, in the order the screen asks for it. Empty means the letter can be written. */
@@ -178,6 +179,8 @@ export function buildReferralLetter(input: ReferralLetterInput): string {
     block(ui('Current medications'), medications.length ? medications.join('\n') : ui('None recorded in the chart')),
   );
   if (input.investigations?.trim()) parts.push(block(ui('Investigations and results'), input.investigations));
+  const included = (input.includedDocuments ?? []).map(name => name.trim()).filter(Boolean);
+  if (included.length) parts.push(block(ui('Documents included'), included.join('\n')));
 
   parts.push(
     ui('Please send your findings and recommendations to me, and contact me if you need more information.'),
