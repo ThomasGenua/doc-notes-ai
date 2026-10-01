@@ -82,4 +82,5 @@ test('a referral draft resumes, its PDF is the saved copy, and the referral is n
   expect(followed[0]?.report_received_at).toBeTruthy();
   expect(followed[0]?.acknowledged_at).toBeTruthy();
   expect(followed[0]?.status).toBe('completed');
+  if (process.env.E2E_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/linked-referral-reviewed.png`, fullPage: true });
 });
