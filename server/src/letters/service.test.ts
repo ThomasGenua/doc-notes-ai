@@ -1,7 +1,7 @@
 import { before, after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID, createHash } from 'node:crypto';
-import { letterInput } from './service.js';
+import { letterInput } from './validation.js';
 
 describe('letter input bounds', () => {
   const value = { id: randomUUID(), patientId: randomUUID(), kind: 'work_note', title: 'Synthetic note', text: 'Exact text', fileName: 'note.txt', recipient: '' };

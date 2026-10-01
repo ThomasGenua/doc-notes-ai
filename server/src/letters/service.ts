@@ -1,15 +1,6 @@
-import { z } from 'zod';
 import { withActor, type Actor } from '../db.js';
 import { InstructionError, uuid } from '../instructions/shared.js';
-
-export const letterInput = z.object({
-  id: z.string().uuid(), patientId: z.string().uuid(),
-  kind: z.enum(['referral_letter', 'work_note']),
-  title: z.string().trim().min(1).max(300),
-  text: z.string().min(1).max(100000).refine(value => value.trim().length > 0),
-  fileName: z.string().min(1).max(200).regex(/^[^/\\\r\n]+\.txt$/),
-  recipient: z.string().max(300),
-}).strict();
+import { letterInput } from './validation.js';
 
 /** A client-generated ID retries the same immutable snapshot, never replaces it. */
 export async function letterAction(actor: Actor, action: string, body: Record<string, unknown>) {
