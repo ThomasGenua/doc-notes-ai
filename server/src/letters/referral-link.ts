@@ -76,6 +76,33 @@ export async function recordReferralReport(actor: Actor, body: Record<string, un
   });
 }
 
+export async function confirmRecipient(actor: Actor, body: Record<string, unknown>) {
+  if (!uuid(body.referralId) || !uuid(body.patientId) || !uuid(body.idempotencyKey)) throw new InstructionError(400, 'Invalid referral');
+  return withActor(actor, async tx => {
+    await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`referral-receipt:${body.referralId}`]);
+    const replay = (await tx.query(
+      `SELECT referral_id FROM public.referral_events WHERE referral_id=$1 AND idempotency_key=$2`,
+      [body.referralId, body.idempotencyKey])).rows[0];
+    const referral = (await tx.query(
+      `SELECT * FROM public.referrals WHERE id=$1 AND physician_id=$2 AND patient_id=$3 FOR UPDATE`,
+      [body.referralId, actor.userId, body.patientId])).rows[0];
+    if (!referral) throw new InstructionError(404, 'Referral not found');
+    if (replay || referral.recipient_confirmed_at) return { referral, already: true };
+    await tx.query(`SELECT set_config('app.skip_referral_event', 'on', true)`);
+    const updated = (await tx.query(
+      `UPDATE public.referrals SET recipient_confirmed_at=now()
+        WHERE id=$1 AND physician_id=$2 AND patient_id=$3 AND recipient_confirmed_at IS NULL
+        RETURNING *`,
+      [body.referralId, actor.userId, body.patientId])).rows[0];
+    if (!updated) throw new InstructionError(404, 'Referral not found');
+    await tx.query(
+      `INSERT INTO public.referral_events (referral_id, physician_id, patient_id, kind, manual, detail, idempotency_key)
+       VALUES ($1,$2,$3,'recipient_confirmed',true,'{}'::jsonb,$4)`,
+      [body.referralId, actor.userId, body.patientId, body.idempotencyKey]);
+    return { referral: updated, already: false };
+  });
+}
+
 export async function reviewReferralReport(actor: Actor, body: Record<string, unknown>) {
   if (!uuid(body.referralId) || !uuid(body.patientId) || !uuid(body.idempotencyKey)) throw new InstructionError(400, 'Invalid referral');
   return withActor(actor, async tx => {

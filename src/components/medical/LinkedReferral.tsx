@@ -17,6 +17,7 @@ interface ReferralRow {
   report_summary: string | null;
   acknowledged_at: string | null;
   provider_confirmed_at: string | null;
+  recipient_confirmed_at: string | null;
   specialist_name: string;
 }
 interface EventRow { id: string; kind: string; manual: boolean; occurred_at: string; }
@@ -34,6 +35,7 @@ export function LinkedReferral({ patientId, letterId }: { patientId: string; let
   const [error, setError] = useState<string | null>(null);
   const [reportKey] = useState(() => crypto.randomUUID());
   const [reviewKey] = useState(() => crypto.randomUUID());
+  const [receiptKey] = useState(() => crypto.randomUUID());
 
   const load = async () => {
     const result = await apiPost<{ referral: ReferralRow | null; events: EventRow[] }>('/clinical/letters/referral-for-letter', { patientId, letterId });
@@ -64,9 +66,21 @@ export function LinkedReferral({ patientId, letterId }: { patientId: string; let
     if (result.error) { setError(result.error.message); return; }
     await load();
   };
+  const confirmReceipt = async () => {
+    setError(null);
+    const result = await apiPost('/clinical/letters/confirm-recipient', { referralId: referral.id, patientId, idempotencyKey: receiptKey });
+    if (result.error) { setError(result.error.message); return; }
+    await load();
+  };
   return <section className="space-y-2 rounded border p-3" aria-label={ui('Linked referral')}>
     <h3 className="text-sm font-medium">{ui('Linked referral')}</h3>
     <p className="text-sm">{referral.specialist_name} · {referral.provider_confirmed_at ? ui('Provider accepted the transmission') : referral.sent_at ? ui('Recorded manually as sent. This does not confirm the recipient received it.') : ui('Not sent')}</p>
+    {referral.recipient_confirmed_at
+      ? <p className="text-sm">{ui('Recipient confirmed receipt')} · {ui('Manual')}</p>
+      : <div className="space-y-2">
+          <p className="text-xs">{ui('This is a manual record. It is not a provider confirmation.')}</p>
+          <Button type="button" size="sm" onClick={() => void confirmReceipt()}>{ui('Record that the recipient confirmed receipt')}</Button>
+        </div>}
     <ul className="text-xs text-muted-foreground space-y-1">
       {events.map(event => <li key={event.id}>{eventLabel(event.kind, ui)}{event.manual ? ` · ${ui('Manual')}` : ''}</li>)}
     </ul>
@@ -74,12 +88,12 @@ export function LinkedReferral({ patientId, letterId }: { patientId: string; let
     {referral.report_summary && <p className="text-sm whitespace-pre-wrap"><span className="font-medium">{ui('Report summary')}. </span>{referral.report_summary}</p>}
     {!referral.report_received_at && <div className="space-y-2">
       <p className="text-xs">{ui('This records that a report arrived. It does not mean you have reviewed it.')}</p>
-      <Label>{ui('Received on')}</Label>
-      <Input type="date" value={receivedOn} onChange={event => setReceivedOn(event.target.value)} />
-      <Label>{ui('Report summary')}</Label>
-      <Textarea value={summary} onChange={event => setSummary(event.target.value)} />
-      <Label>{ui('Report document on this chart')}</Label>
-      <select className="w-full rounded border bg-background p-2 text-sm" value={documentId} onChange={event => setDocumentId(event.target.value)} aria-label={ui('Report document on this chart')}>
+      <Label htmlFor="report-received-on">{ui('Received on')}</Label>
+      <Input id="report-received-on" type="date" value={receivedOn} onChange={event => setReceivedOn(event.target.value)} />
+      <Label htmlFor="report-summary">{ui('Report summary')}</Label>
+      <Textarea id="report-summary" value={summary} onChange={event => setSummary(event.target.value)} />
+      <Label htmlFor="report-document">{ui('Report document on this chart')}</Label>
+      <select id="report-document" className="w-full rounded border bg-background p-2 text-sm" value={documentId} onChange={event => setDocumentId(event.target.value)}>
         <option value="">{documents.length ? ui('No report document') : ui('No documents on this chart')}</option>
         {documents.map(doc => <option key={doc.id} value={doc.id}>{doc.file_name}</option>)}
       </select>
