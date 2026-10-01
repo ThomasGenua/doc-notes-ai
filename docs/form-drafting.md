@@ -153,9 +153,8 @@ PDF format is declared in the schema but not implemented in this change.
   Extracting text from a scanned PDF is a different problem, and pretending to
   have done it would produce answers attributed to a file nobody read.
 - **At most 20 source records** per draft.
-- **One template.** The demonstration template is fictional and hard-coded;
-  drafting from a clinic's own `custom_forms` row is not wired up here.
-- **No PDF export.** The format column accepts `pdf`; nothing produces one.
+- **Clinic templates and the fictional demonstration form.** A clinician can draft from their own `custom_forms` row, or from two clinic-authored samples that are labeled as samples and are not government or insurer forms. The Northmoor demonstration form remains fictional. A draft keeps the template snapshot it started with; a later template edit does not change it.
+- **PDF export** of an approved form is produced on the server from that snapshot. Downloading it records generation, not delivery. The form can also be saved to the chart as an immutable completed-form copy.
 - **The export ledger records production, not delivery.** It says a document
   was generated from a draft version. It says nothing about whether anything
   was sent, and deliberately so.

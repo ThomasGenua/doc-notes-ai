@@ -48,6 +48,7 @@ export function faxRoutes(app: Express): void {
         contentText?: string;
         patientId?: string | null;
         documentKind?: string;
+        referralId?: string | null;
       };
 
       const recipientName = (body.recipientName ?? '').trim();
@@ -71,6 +72,10 @@ export function faxRoutes(app: Express): void {
 
       const bodySha256 = createHash('sha256').update(contentText, 'utf8').digest('hex');
       const pageEstimate = Math.max(1, Math.ceil(contentText.length / 3000));
+      const referralId = typeof body.referralId === 'string' && /^[0-9a-f-]{36}$/i.test(body.referralId) ? body.referralId : null;
+      if (body.referralId != null && body.referralId !== '' && !referralId) {
+        return void res.status(400).json({ error: 'Invalid referral reference' });
+      }
 
       // Step 1: the job exists before anything leaves.
       const jobId = await withActor(req.actor, async (tx) => {
@@ -85,11 +90,18 @@ export function faxRoutes(app: Express): void {
           );
           if (!owned.rowCount) return null;
         }
+        if (referralId) {
+          const linked = await tx.query(
+            `SELECT id FROM public.referrals WHERE id=$1 AND physician_id=$2 AND ($3::uuid IS NULL OR patient_id=$3)`,
+            [referralId, req.actor.userId, body.patientId ?? null],
+          );
+          if (!linked.rowCount) return null;
+        }
         const { rows } = await tx.query<{ id: string }>(
           `INSERT INTO public.fax_jobs
              (physician_id, patient_id, recipient_name, recipient_fax, document_kind,
-              subject, body_sha256, page_estimate, status)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'queued')
+              subject, body_sha256, page_estimate, status, referral_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'queued', $9)
            RETURNING id`,
           [
             req.actor.userId,
@@ -100,8 +112,16 @@ export function faxRoutes(app: Express): void {
             subject,
             bodySha256,
             pageEstimate,
+            referralId,
           ],
         );
+        if (referralId) {
+          await tx.query(
+            `INSERT INTO public.referral_events (referral_id, physician_id, patient_id, kind, manual, detail, idempotency_key)
+             VALUES ($1,$2,$3,'transmission_attempted',false,$4::jsonb,$5)`,
+            [referralId, req.actor.userId, body.patientId ?? null, JSON.stringify({ fax_job_id: rows[0]!.id, outcome: 'queued' }), `${rows[0]!.id}:queued`],
+          );
+        }
         return rows[0]!.id;
       });
       if (!jobId) {
@@ -167,14 +187,23 @@ export function faxRoutes(app: Express): void {
         return void res.status(502).json({ error: result.error ?? 'Fax failed', jobId, status: 'failed' });
       }
 
-      await withActor(req.actor, (tx) =>
-        tx.query(
+      await withActor(req.actor, async (tx) => {
+        await tx.query(
           `UPDATE public.fax_jobs
               SET status = 'sent', provider_job_id = $2
             WHERE id = $1`,
           [jobId, result.providerJobId ?? null],
-        ),
-      );
+        );
+        if (referralId) {
+          await tx.query(`UPDATE public.referrals SET provider_confirmed_at=COALESCE(provider_confirmed_at, now()) WHERE id=$1 AND physician_id=$2`, [referralId, req.actor.userId]);
+          await tx.query(
+            `INSERT INTO public.referral_events (referral_id, physician_id, patient_id, kind, manual, detail, idempotency_key)
+             VALUES ($1,$2,$3,'provider_confirmed',false,$4::jsonb,$5)
+             ON CONFLICT (referral_id, idempotency_key) DO NOTHING`,
+            [referralId, req.actor.userId, body.patientId ?? null, JSON.stringify({ fax_job_id: jobId }), `${jobId}:confirmed`],
+          );
+        }
+      });
       res.json({ ok: true, jobId, status: 'sent', providerJobId: result.providerJobId ?? null });
     } catch (err) {
       next(err);

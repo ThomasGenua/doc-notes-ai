@@ -774,6 +774,7 @@ export default function Index() {
                 setCurrentView("evidence");
               }}
               onOpenNote={handleOpenNoteById}
+              onOpenLetter={(kind) => setCurrentView(kind === 'referral_letter' ? 'referral-letter' : 'work-note')}
             />
           )}
           {currentView === "prescriptions" && (

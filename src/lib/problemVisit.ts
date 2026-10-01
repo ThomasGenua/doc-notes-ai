@@ -9,6 +9,18 @@ export function validVisitProblems(names: readonly string[]): boolean {
     new Set(names.map(name => name.trim().toLowerCase())).size === names.length;
 }
 
+/** Labels already used as per-problem headings. Bodies are not returned. */
+export function topicLabelsFromNote(note: string): string[] {
+  const labels: string[] = [];
+  const seen = new Set<string>();
+  for (const match of note.matchAll(/^P\d+ — (.+?) — (?:History|Assessment|Plan|Follow-up)\s*$/gm)) {
+    const label = match[1].trim();
+    const key = label.toLowerCase();
+    if (label && !seen.has(key)) { seen.add(key); labels.push(label); }
+  }
+  return labels;
+}
+
 /** Topics are clinician-entered agenda labels, NOT diagnostic assertions or clinical source evidence. */
 export function problemVisitSections(names: readonly string[]): TemplateSection[] {
   if (!validVisitProblems(names)) throw new Error('Enter one to five distinct, single-line problem labels (48 characters each).');

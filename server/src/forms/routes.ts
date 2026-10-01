@@ -6,6 +6,7 @@ import { consentKindForCurrentGateway } from '../ai/consent.js';
 import { resolveSources, type SourceKind, SOURCE_KINDS } from './sources.js';
 import { buildFormDraftingMessage, FORM_DRAFTING_SYSTEM_PROMPT, type PromptField } from './prompt.js';
 import { checkProposal, type CheckedProposal } from './evidence.js';
+import { renderApprovedForm } from './render-document.js';
 
 const GATEWAY = gatewayUrl();
 const MODEL = 'google/gemini-2.5-flash';
@@ -261,6 +262,62 @@ export function formDraftingRoutes(app: Express): void {
     );
 
     return res.json({ draftVersion, proposals, unreadable, sources: sources.map(publicSource) });
+  });
+
+  app.post('/forms/document', authenticate, async (req, res) => {
+    const body = (req.body ?? {}) as { draftId?: string; format?: string; saveToChart?: boolean; snapshotId?: string };
+    if (!body.draftId) return res.status(400).json({ error: 'draftId is required' });
+    if (body.format !== 'pdf' && body.format !== 'text') return res.status(400).json({ error: 'format must be pdf or text' });
+    try {
+      const result = await withActor(req.actor, async tx => {
+        const draft = (await tx.query<{
+          id: string; patient_id: string; physician_id: string; template_name: string; template_version: number;
+          template_snapshot: unknown; answers: Record<string, { state?: string; value?: string; limitation?: string | null }>;
+          status: string; approved_at: Date | null; version: number;
+        }>(`SELECT d.*, p.first_name, p.last_name FROM public.form_drafts d
+            JOIN public.patients p ON p.id=d.patient_id AND p.physician_id=d.physician_id
+            WHERE d.id=$1 AND d.physician_id=$2`, [body.draftId, req.actor.userId])).rows[0] as (Record<string, unknown> & {
+          id: string; patient_id: string; template_name: string; template_version: number; template_snapshot: unknown;
+          answers: Record<string, { state?: string; value?: string; limitation?: string | null }>; status: string;
+          approved_at: Date | null; version: number; first_name: string; last_name: string;
+        }) | undefined;
+        if (!draft) return { status: 404, body: { error: 'Draft not found' } };
+        const fields = Array.isArray(draft.template_snapshot) ? draft.template_snapshot as Array<{ id: string; label: string; required?: boolean; section?: string; unit?: string }> : [];
+        const approvedAt = draft.status === 'approved' && draft.approved_at ? new Date(draft.approved_at).toISOString() : null;
+        const text = renderApprovedForm(draft.template_name, draft.template_version, fields, draft.answers ?? {}, `${draft.first_name} ${draft.last_name}`, approvedAt);
+        if (body.saveToChart) {
+          if (!approvedAt) return { status: 409, body: { error: 'Approve the form before saving it to the chart' } };
+          if (!body.snapshotId || !/^[0-9a-f-]{36}$/i.test(body.snapshotId)) return { status: 400, body: { error: 'Invalid chart copy' } };
+          const { letterAction } = await import('../letters/service.js');
+          const saved = await letterAction(req.actor, 'save', {
+            id: body.snapshotId, patientId: draft.patient_id, kind: 'completed_form', title: draft.template_name,
+            text, fileName: 'completed-form.txt', recipient: '', documentLanguage: 'en',
+            fields: { formDraftId: draft.id, templateVersion: draft.template_version },
+          });
+          return { status: 200, body: { saved } };
+        }
+        await tx.query(`INSERT INTO public.form_draft_exports (draft_id, physician_id, draft_version, format, answers_snapshot)
+          VALUES ($1,$2,$3,$4,$5::jsonb)`, [draft.id, req.actor.userId, draft.version, body.format, JSON.stringify(draft.answers ?? {})]);
+        if (body.format === 'text') return { status: 200, body: { text, draft: !approvedAt } };
+        const { readPresentation } = await import('../letters/letterhead.js');
+        const { composeLetterPdf } = await import('../clinical/letter-pdf.js');
+        const presentation = await readPresentation(tx, req.actor.userId);
+        const bytes = await composeLetterPdf({
+          kind: 'completed_form', title: draft.template_name, text, patientName: `${draft.first_name} ${draft.last_name}`,
+          recipient: '', documentLanguage: 'en', createdAt: approvedAt ? new Date(approvedAt) : new Date(), draft: !approvedAt,
+          presentation, attachments: [], signatureApplied: false,
+        });
+        await tx.query(`INSERT INTO public.audit_logs (physician_id,actor_id,action,table_name,record_id,patient_id,new_values)
+          VALUES ($1,$1,'export','patients',$2,$2,$3::jsonb)`,
+        [req.actor.userId, draft.patient_id, JSON.stringify({ document: 'completed_form', method: 'pdf', draft_id: draft.id })]);
+        return { status: 200, body: { pdfBase64: bytes.toString('base64'), fileName: 'completed-form.pdf', draft: !approvedAt } };
+      });
+      return res.status(result.status).json(result.body);
+    } catch (error) {
+      const status = typeof error === 'object' && error && 'status' in error ? Number((error as { status: number }).status) : 500;
+      const message = status === 500 ? 'The document could not be produced' : (error instanceof Error ? error.message : 'The document could not be produced');
+      return res.status(status).json({ error: message });
+    }
   });
 }
 

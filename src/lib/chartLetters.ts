@@ -2,12 +2,23 @@ import { apiPost } from '@/lib/api/client';
 
 export interface ChartLetter {
   id: string; patient_id: string; patient_name: string;
-  kind: 'referral_letter' | 'work_note'; title: string; text: string;
+  kind: 'referral_letter' | 'work_note' | 'completed_form'; title: string; text: string;
   file_name: string; recipient: string; content_hash: string; created_at: string;
 }
 export type LetterSummary = Pick<ChartLetter, 'id' | 'kind' | 'title' | 'created_at' | 'content_hash'>;
 export interface LetterSnapshot {
   patientId: string; kind: ChartLetter['kind']; title: string; text: string; fileName: string; recipient: string;
+  documentLanguage?: 'en' | 'fr';
+  contactId?: string | null;
+  attachmentIds?: string[];
+  fields?: Record<string, unknown>;
+  sourceNoteId?: string | null;
+  derivedFromId?: string | null;
+  templateId?: string | null;
+  templateVersion?: number | null;
+  templateName?: string;
+  applySignature?: boolean;
+  draftId?: string | null;
 }
 
 /** Keep the same request ID after an ambiguous response; never reuse it for an edit. */

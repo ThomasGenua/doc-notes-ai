@@ -80,7 +80,8 @@ export function renderFormDocument(
         // a person has accepted them.
         lines.push(`  [ NOT ANSWERED — ${describeUnanswered(answer)} ]`);
       } else {
-        for (const line of wrap(answer.value, 72)) lines.push(`  ${line}`);
+        const unit = field.unit && answer.value && !answer.value.includes(field.unit) ? ` ${field.unit}` : '';
+        for (const line of wrap(`${answer.value}${unit}`, 72)) lines.push(`  ${line}`);
         if (isClinicianAuthored(answer)) {
           lines.push('  (written by the clinician)');
         }

@@ -149,6 +149,7 @@ export const RETAINED_AFTER_DELETION: readonly string[] = [
   // Chart-linked records not yet reached.
   'appointment_briefs', 'care_plans', 'cds_rule_fires', 'custom_form_submissions', 'disease_flowsheets',
   'medication_reconciliations', 'order_set_fires', 'patient_risk_scores', 'recall_list', 'referrals',
+  'referral_events', 'custom_form_versions',
   // Clinician-level configuration and logs.
   'ai_outputs', 'evidence_queries', 'custom_forms', 'incident_reports', 'inventory_items', 'inventory_transactions',
   'order_sets', 'practice_members', 'user_roles',

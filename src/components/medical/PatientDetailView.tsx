@@ -47,9 +47,10 @@ interface PatientDetailViewProps {
   onOpenEvidence?: (patientId: string, patientLabel: string, question: string) => void;
   /** Opens a clinical note the pre-visit brief points at. */
   onOpenNote?: (noteId: string) => void;
+  onOpenLetter?: (kind: 'referral_letter' | 'work_note') => void;
 }
 
-export function PatientDetailView({ patient, onBack, isNew = false, onOpenEvidence, onOpenNote }: PatientDetailViewProps) {
+export function PatientDetailView({ patient, onBack, isNew = false, onOpenEvidence, onOpenNote, onOpenLetter }: PatientDetailViewProps) {
   const ui = useUiTranslation();
   const { user } = useAuth();
   const { toast } = useToast();
@@ -607,7 +608,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
                     patientName={`${patient.firstName} ${patient.lastName}`} 
                   />
                 </TabsContent>
-                <TabsContent value="letters"><ChartLetterHistory key={patient.id} patientId={patient.id} /></TabsContent>
+                <TabsContent value="letters"><ChartLetterHistory key={patient.id} patientId={patient.id} onOpenLetter={onOpenLetter} /></TabsContent>
                 <TabsContent value="communications">
                   <PatientCommunicationLog 
                     patientId={patient.id}

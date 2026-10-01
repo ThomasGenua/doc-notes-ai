@@ -144,8 +144,11 @@ export function VisitPacketPanel({ noteId, refreshKey = 0 }: VisitPacketPanelPro
   };
 
   const toggleNote = (checked: boolean) => setSelection((s) => ({ ...s, includeNote: checked }));
-  const toggleId = (list: 'addendumIds' | 'instructionIds' | 'attachmentIds', id: string, checked: boolean) =>
-    setSelection((s) => ({ ...s, [list]: checked ? [...s[list], id] : s[list].filter((x) => x !== id) }));
+  const toggleId = (list: 'addendumIds' | 'instructionIds' | 'attachmentIds' | 'letterIds' | 'completedFormIds', id: string, checked: boolean) =>
+    setSelection((s) => {
+      const current = s[list] ?? [];
+      return { ...s, [list]: checked ? [...current, id] : current.filter((x) => x !== id) };
+    });
 
   const build = async () => {
     if (busy || selectionCount(selection) === 0) return;
@@ -320,6 +323,19 @@ export function VisitPacketPanel({ noteId, refreshKey = 0 }: VisitPacketPanelPro
                     </span>
                   </label>
                 ))}
+              </div>
+
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">{ui('Saved letters and forms')}</p>
+                <p className="text-xs text-muted-foreground">{ui('Choose which to include. The whole chart is not added.')}</p>
+                {(sources.letters ?? []).map(letter => <label key={letter.id} className="flex items-start gap-2 text-sm pl-1">
+                  <Checkbox checked={(selection.letterIds ?? []).includes(letter.id)} onCheckedChange={checked => toggleId('letterIds', letter.id, checked === true)} />
+                  <span>{letter.title}</span>
+                </label>)}
+                {(sources.forms ?? []).map(form => <label key={form.id} className="flex items-start gap-2 text-sm pl-1">
+                  <Checkbox checked={(selection.completedFormIds ?? []).includes(form.id)} onCheckedChange={checked => toggleId('completedFormIds', form.id, checked === true)} />
+                  <span>{form.title}</span>
+                </label>)}
               </div>
 
               <Button type="button" variant="outline" size="sm" disabled={busy || selectionCount(selection) === 0} onClick={() => void build()}>

@@ -1,0 +1,58 @@
+# Letters, referrals, forms and visit packages
+
+What a clinician can do between the end of a visit and the documents that follow, and what this repository still cannot claim.
+
+## Migrations
+
+Apply with `cd server && npm run migrate`.
+
+| File | What it adds |
+| --- | --- |
+| `server/migrations/0032_chart_letters.sql` | Immutable saved letters (already on main). |
+| `server/migrations/0033_document_workflow.sql` | Drafts, letterhead, signature images, recipient address book, template versions, referral links, referral events. |
+| `server/migrations/0034_referral_event_insert.sql` | Lets the signed-in clinician insert their own referral events. |
+
+`npm run generate:types` rewrites the registered-table block in `src/integrations/supabase/types.ts` after those columns exist. New tables that are reached only through `/clinical/letters` are not in that file.
+
+Patient-access export includes saved letters, letter drafts, the frozen attachment list, and referral events. Account deletion still removes the clinician's drafts, letterhead and address book. Referral rows and their events are retained, as referrals already were.
+
+## What works
+
+- **Drafts.** Referral letters and work/school notes autosave on the server. The same mutation id retries a lost response. A second tab with a stale version is refused. Discard clears the text and keeps the row so a late save cannot recreate it. Refresh or another device loads the draft from the chart. Drafts are not stored in `localStorage`.
+- **Saved copies stay immutable.** A later draft edit or a renamed recipient does not change a saved letter. "Create a new draft from this copy" starts a new draft linked with `derived_from_id`.
+- **PDF.** Download PDF is rendered from the saved row and the letterhead frozen on that row: clinic details, optional logo, clinician name, credentials and licence, recipient, date, patient name, and date of birth only when the clinician included it. Long lines wrap, including long addresses. French and Japanese use the existing clinical fonts and refuse a character the font cannot draw. Page numbers are on every page. A draft preview is watermarked and is not the saved copy. Plain text remains. Copy, download, print and fax still record disclosure before release.
+- **Signature image.** Optional, physician-scoped, and applied only when the clinician asks. The PDF says it is not a verified digital signature. A typed name does not mark a document signed.
+- **Address book.** The clinician maintains their own recipients: name, organization, specialty, address, phone, fax, notes, requirements, favorite, archived, last verified. A similar name or the same fax asks for confirmation. Selecting a contact fills the letter and can be corrected. Archived contacts are not used unless the clinician confirms. There is no scraped directory and no clinic-wide sharing.
+- **Referrals.** A saved referral letter can start a referral without retyping the patient, specialty, reason or urgency. The row stores `patient_id`. The database rejects a new referral with no chart and overwrites a typed name with the chart's name. Copy, print and download do not set sent. A manual status of "sent" is labeled as a manual record. A fax provider acceptance sets `provider_confirmed_at` and a `provider_confirmed` event. Recording a report and reviewing it stay separate. Overdue referrals and unread reports are listed on Finish my day and are not part of that screen's documentation claim.
+- **Attachments.** The clinician picks, orders and reviews documents already on that chart. Another patient's document is refused. The letter says documents are included only when names were selected. The saved manifest is the list that was included.
+- **Forms.** Drafting can use the fictional demonstration form or a `custom_forms` template, including two clinic samples that are labeled as samples. The draft keeps its template snapshot. Approved forms can be downloaded as PDF and saved to the chart. Suggested answers still require a source; judgement fields are not drafted.
+- **Templates.** Letter templates keep versions. Inserting one previews missing placeholders and does not fill them with invented findings.
+- **Chart list.** Search, type and date filters run on the server and do not load letter text. Opening a result is bound to the patient id of the request.
+- **Visit packets** can add saved letters and completed forms the clinician selects. A failure to render one item is listed as excluded. The packet does not include the whole chart.
+- **Visit agendas.** The clinician can bring topic labels from the last signed note or from a small set of agendas. Only labels move. Old findings are not copied, and the problem list is not updated.
+
+## Object storage for browser tests
+
+`minio/minio` no longer exists on Docker Hub. `quay.io/minio/minio` answers anonymous token requests with an empty pull grant. `deploy/object-storage.sh` starts `bitnamilegacy/minio:2025.7.23-debian-12-r5` pinned by digest `sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20`, waits for `/minio/health/live`, creates `patient-documents`, sets browser CORS for `http://localhost:4173` and `http://localhost:5173`, and proves an SSE-S3 put. CI calls the same script and removes the container at the end. This is the test bucket only. Production objects stay in AWS `ca-central-1`.
+
+## What is not done, and why
+
+- **No live EMR.** Canadian profiles remain plain-text paste helpers. No vendor was chosen.
+- **No fax provider.** Without `FAX_PROVIDER` and credentials, faxing still reports that nothing was sent. Provider confirmation is recorded only when a provider accepts the job.
+- **No official government or insurer form.** The samples are clinic-authored. The Northmoor form is fictional.
+- **No qualified clinical translation.** Interface strings exist in English, French, Spanish, Portuguese, Chinese, Japanese and Italian. Letter bodies are English or French drafts the clinician edits. That is not a translation sign-off.
+- **No production deployment** was performed.
+- **Referral tracking stays unreviewed** and out of the pilot build. The chart-linked path is on the referral letter screen, which is in the pilot.
+- **Form drafting stays unreviewed.** Its browser test is `@full-surface`.
+- **Scanned documents are not read.** A filename is not treated as the document's contents.
+- **Browser end-to-end** for the new draft, PDF and referral-from-letter path was not run in this environment (no Docker, so the object-storage script could not be executed here). Server tests against Postgres and the PDF renderer covered those paths. The existing referral-letter and work-note browser specs were not re-run here.
+
+## Manual walkthrough (synthetic)
+
+1. Sign in. Open **Tools → Referral Letters**. Choose a synthetic patient.
+2. Open **Recipients**, add a fictional specialist with a fax number, and use that contact.
+3. Optionally tick documents that are already on that synthetic chart.
+4. Write the letter. Leave the page. Open the patient, **Saved letters**, **Resume draft**. The text is still there.
+5. **Save to chart**, then **Download PDF**. Reopen the saved copy and download it again; the text matches.
+6. **Start referral from this letter**. Finish my day can show it later if it becomes overdue. It is not marked sent.
+7. For a form, **Tools → Draft form answers**, add the sample clinic templates, and complete one. Approve it, download the PDF, and save it to the chart.

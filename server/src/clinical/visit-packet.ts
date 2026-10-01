@@ -7,6 +7,7 @@ import { clinicalEndpoint, clinicalObject } from '../storage/config.js';
 import { ownsKey } from '../storage/ownsKey.js';
 import { buildZip, type ZipEntry } from './zip.js';
 import { composeCoverPdf, composeInstructionPdf, composeNotePdf, mergePdfs, type PacketAddendum } from './note-pdf.js';
+import { composeLetterPdf, type LetterPresentation } from './letter-pdf.js';
 
 /**
  * The downloadable visit packet: what a clinician chose to take out of the
@@ -142,6 +143,18 @@ export async function previewPacketSources(actor: Actor, noteId: string): Promis
       addenda: addenda.map((a) => ({ id: a.id, reason: a.reason, createdAt: a.created_at, preview: a.body.slice(0, 140) })),
       instructions: instructions.map((i) => ({ id: i.id, title: i.title, reviewed: i.reviewed_at !== null, language: i.language, createdAt: i.created_at })),
       attachments: documents.map((d) => ({ id: d.id, fileName: d.file_name, fileType: d.file_type, fileSize: d.file_size, category: d.category })),
+      letters: (await tx.query(
+        `SELECT id, kind, title, recipient, created_at FROM public.chart_letters
+          WHERE physician_id=$1 AND patient_id=$2 AND kind IN ('referral_letter','work_note')
+          ORDER BY created_at DESC LIMIT 50`,
+        [actor.userId, note.patient_id])).rows.map(row => ({
+          id: row.id, kind: row.kind, title: row.title, recipient: row.recipient, createdAt: row.created_at,
+        })),
+      forms: (await tx.query(
+        `SELECT id, title, created_at FROM public.chart_letters
+          WHERE physician_id=$1 AND patient_id=$2 AND kind='completed_form'
+          ORDER BY created_at DESC LIMIT 50`,
+        [actor.userId, note.patient_id])).rows.map(row => ({ id: row.id, title: row.title, createdAt: row.created_at })),
     };
   });
 }
@@ -151,6 +164,8 @@ export interface PacketSelection {
   addendumIds: string[];
   instructionIds: string[];
   attachmentIds: string[];
+  letterIds?: string[];
+  completedFormIds?: string[];
 }
 
 interface ExcludedItem {
@@ -334,6 +349,53 @@ export async function buildPacket(actor: Actor, physicianName: string, noteId: s
         }
       }
       if (attachments.length > 0) included.push(`${attachments.length} attachment${attachments.length === 1 ? '' : 's'}`);
+    }
+
+    const letterIds = selection.letterIds ?? [];
+    const formIds = selection.completedFormIds ?? [];
+    if (letterIds.length || formIds.length) {
+      const wanted = [...letterIds, ...formIds];
+      const { rows } = await tx.query<{ id: string; kind: string; title: string; text: string; patient_name: string; recipient: string; document_language: string; created_at: Date; presentation: LetterPresentation; attachment_manifest: Array<{ fileName?: string }> | null; fields: Record<string, unknown> | null }>(
+        `SELECT id, kind, title, text, patient_name, recipient, document_language, created_at, presentation, attachment_manifest, fields
+           FROM public.chart_letters WHERE physician_id=$1 AND patient_id=$2 AND id = ANY($3::uuid[])`,
+        [actor.userId, note.patient_id, wanted],
+      );
+      const found = new Map(rows.map(row => [row.id, row]));
+      for (const id of wanted) {
+        const row = found.get(id);
+        if (!row) {
+          excluded.push({ item: `Document ${id}`, reason: 'not on this chart' });
+          continue;
+        }
+        if (formIds.includes(id) && row.kind !== 'completed_form') {
+          excluded.push({ item: row.title, reason: 'not a completed form' });
+          continue;
+        }
+        if (letterIds.includes(id) && row.kind === 'completed_form') {
+          excluded.push({ item: row.title, reason: 'not a letter' });
+          continue;
+        }
+        try {
+          const manifest = Array.isArray(row.attachment_manifest) ? row.attachment_manifest : [];
+          pdfs.push(await composeLetterPdf({
+            kind: row.kind as 'referral_letter',
+            title: row.title,
+            text: row.text,
+            patientName: row.patient_name,
+            patientDateOfBirth: row.fields?.includeDob === true && typeof row.fields.dateOfBirth === 'string' ? row.fields.dateOfBirth : null,
+            recipient: row.recipient,
+            documentLanguage: row.document_language,
+            createdAt: new Date(row.created_at),
+            draft: false,
+            presentation: row.presentation ?? { clinicName: '', clinicAddress: '', clinicPhone: '', clinicFax: '', clinicEmail: '', clinicianName: '', credentials: '', specialty: '', licence: '' },
+            attachments: row.kind === 'work_note' ? [] : manifest.map(item => ({ fileName: String(item.fileName ?? 'document') })),
+            signatureApplied: false,
+          }));
+          included.push(row.title);
+        } catch {
+          excluded.push({ item: row.title, reason: 'could not be rendered' });
+        }
+      }
     }
 
     if (included.length === 0) throw new PacketError(400, 'Nothing was selected for this packet');
