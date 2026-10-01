@@ -51,4 +51,35 @@ test('a referral draft resumes, its PDF is the saved copy, and the referral is n
   expect(referrals[0]?.status).toBe('pending');
   expect(referrals[0]?.sent_at).toBeNull();
   expect(referrals[0]?.chart_letter_id).toBeTruthy();
+
+  await page.getByRole('button', { name: 'Patients', exact: true }).first().click();
+  await page.getByText(listName(MARGARET), { exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Saved letters' }).click();
+  const history = page.getByRole('region', { name: 'Saved letters' });
+  await history.getByLabel('Document type').selectOption('referral_letter');
+  const listed = page.waitForResponse(response => response.url().includes('/clinical/letters/list') && response.request().method() === 'POST');
+  await history.getByRole('button', { name: 'Search letters' }).click();
+  await listed;
+  await history.getByRole('heading', { name: 'Saved copies' }).locator('..').getByRole('button').first().click();
+  const linked = history.getByRole('region', { name: 'Linked referral' });
+  await expect(linked.getByText('Not sent')).toBeVisible();
+  await linked.getByRole('button', { name: 'Record that the recipient confirmed receipt' }).click();
+  await expect(linked.getByText('Recipient confirmed receipt').first()).toBeVisible();
+  await linked.getByLabel('Report summary').fill('Synthetic consult arrived.');
+  await linked.getByRole('button', { name: 'Record report received' }).click();
+  await expect(linked.getByText('Synthetic consult arrived.')).toBeVisible();
+  await expect(linked.getByText('Not sent')).toBeVisible();
+  await linked.getByRole('button', { name: 'Review the report' }).click();
+  await expect(linked.getByText('Report reviewed').first()).toBeVisible();
+  await expect(linked.getByText('Not sent')).toBeVisible();
+
+  const followed = await api.rows<{ status: string; sent_at: string | null; report_received_at: string | null; acknowledged_at: string | null; recipient_confirmed_at: string | null; provider_confirmed_at: string | null }>(
+    `referrals?select=status,sent_at,report_received_at,acknowledged_at,recipient_confirmed_at,provider_confirmed_at&patient_id=eq.${patient!.id}&order=created_at.desc&limit=1`,
+  );
+  expect(followed[0]?.sent_at).toBeNull();
+  expect(followed[0]?.provider_confirmed_at).toBeNull();
+  expect(followed[0]?.recipient_confirmed_at).toBeTruthy();
+  expect(followed[0]?.report_received_at).toBeTruthy();
+  expect(followed[0]?.acknowledged_at).toBeTruthy();
+  expect(followed[0]?.status).toBe('completed');
 });

@@ -101,6 +101,19 @@ describe('document workflow under real RLS', { skip: !process.env.DATABASE_ADMIN
       fields: { reason: 'Pain', specialty: 'Cardiology', urgency: 'routine' },
     });
     const referral = await action(actor, 'start-referral', { patientId, letterId, idempotencyKey: randomUUID() });
+    const confirmed = await action(actor, 'confirm-recipient', { referralId: referral.id, patientId, idempotencyKey: randomUUID() });
+    assert.equal(confirmed.already, false);
+    assert.ok(confirmed.referral.recipient_confirmed_at);
+    assert.equal(confirmed.referral.sent_at, null);
+    assert.equal(confirmed.referral.status, 'pending');
+    assert.equal(confirmed.referral.provider_confirmed_at, null);
+    const confirmedAgain = await action(actor, 'confirm-recipient', { referralId: referral.id, patientId, idempotencyKey: randomUUID() });
+    assert.equal(confirmedAgain.already, true);
+    assert.equal(new Date(confirmedAgain.referral.recipient_confirmed_at).toISOString(), new Date(confirmed.referral.recipient_confirmed_at).toISOString());
+    const receiptEvents = await db.withActor(actor, tx => tx.query(
+      `SELECT kind, manual FROM public.referral_events WHERE referral_id=$1 AND kind='recipient_confirmed'`, [referral.id]));
+    assert.equal(receiptEvents.rows.length, 1);
+    assert.equal(receiptEvents.rows[0].manual, true);
     await assert.rejects(action(actor, 'review-report', { referralId: referral.id, patientId, idempotencyKey: randomUUID() }), { status: 409 });
     await assert.rejects(action(actor, 'record-report', {
       referralId: referral.id, patientId, idempotencyKey: randomUUID(), receivedOn: '2026-03-02', documentId: foreignDocumentId,

@@ -70,6 +70,8 @@ export const DOCUMENT_WORKFLOW_MESSAGES = {
   'Work or school note': row('Certificat pour le travail ou l’école', 'Justificante laboral o escolar', 'Atestado para trabalho ou escola', '工作或学校证明', '勤務・学校用文書', 'Certificato per lavoro o scuola'),
   'Completed form': row('Formulaire complété', 'Formulario completado', 'Formulário concluído', '已完成表格', '記入済みフォーム', 'Modulo completato'),
   'Insert template': row('Insérer un modèle', 'Insertar una plantilla', 'Inserir um modelo', '插入模板', 'テンプレートを挿入', 'Inserisci un modello'),
+  'Where this template is offered': row('Où ce modèle est proposé', 'Dónde se ofrece esta plantilla', 'Onde este modelo é oferecido', '此模板的使用位置', 'このテンプレートを出す場所', 'Dove viene offerto questo modello'),
+  'General correspondence': row('Correspondance générale', 'Correspondencia general', 'Correspondência geral', '一般信函', '一般的な文書', 'Corrispondenza generale'),
   'Missing values stay as placeholders. Nothing is invented.': row('Les valeurs manquantes restent des espaces réservés. Rien n’est inventé.', 'Los valores que faltan siguen como marcadores. No se inventa nada.', 'Valores ausentes permanecem como marcadores. Nada é inventado.', '缺失的值会保留为占位符。不会编造内容。', '足りない値はプレースホルダのままです。内容は作られません。', 'I valori mancanti restano segnaposto. Non viene inventato nulla.'),
   'Insert into the letter': row('Insérer dans la lettre', 'Insertar en la carta', 'Inserir na carta', '插入信函', '文書に挿入', 'Inserisci nella lettera'),
   'Use topics from the last note': row('Reprendre les sujets de la dernière note', 'Usar los temas de la última nota', 'Usar os temas da última nota', '使用上次病历的主题', '前回の記録の話題を使う', 'Usa i temi dell’ultima nota'),

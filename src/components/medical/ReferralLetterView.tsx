@@ -30,14 +30,13 @@ import {
   type ReferralUrgency,
 } from "@/lib/referralLetter";
 import { LetterReleaseCard } from "./LetterReleaseCard";
-import { AttachmentChooser, DraftBanner, EmrLetterCopy, LetterheadButton, RecipientDirectory, SignatureChoice, type ChartDocument, type RecipientContact } from "./LetterTools";
+import { AttachmentChooser, DraftBanner, EmrLetterCopy, LetterheadButton, LetterTemplateInsert, RecipientDirectory, SignatureChoice, type ChartDocument, type RecipientContact } from "./LetterTools";
 import { downloadBase64 } from "@/lib/pdfFile";
 import { useLetterDraft, type LetterDraftPayload } from "@/hooks/useLetterDraft";
 import { apiPost } from "@/lib/api/client";
 import { letterSnapshotSaver } from "@/lib/chartLetters";
 import { takeLetterHandoff } from "@/lib/letterHandoff";
-import { loadLetterTemplates, type LetterTemplate } from "@/lib/letterTemplates";
-import { previewTemplateInsertion } from "@/utils/letterMerge";
+import { loadLetterTemplates, templatesForDocument, type LetterTemplate } from "@/lib/letterTemplates";
 
 const OTHER = "__other__";
 
@@ -112,7 +111,6 @@ export function ReferralLetterView() {
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [pdfDraft, setPdfDraft] = useState(false);
   const [templates, setTemplates] = useState<LetterTemplate[]>([]);
-  const [templatePreview, setTemplatePreview] = useState<{ text: string; missing: string[] } | null>(null);
   const [derivedFrom, setDerivedFrom] = useState<string | null>(null);
   const [applySignature, setApplySignature] = useState(false);
   const [templateRef, setTemplateRef] = useState<{ id: string; version: number; name: string } | null>(null);
@@ -164,6 +162,7 @@ export function ReferralLetterView() {
     if (stored && typeof stored === 'object') setForm(stored as FormState);
     setAttachmentIds(payload.attachmentIds);
     setContact(payload.contactSnapshot.name ? { id: payload.contactId ?? '', name: payload.contactSnapshot.name, status: 'active', favorite: false, version: 1, updated_at: '', last_verified_on: null, notes: payload.contactSnapshot.notes ?? '', requirements: payload.contactSnapshot.requirements ?? '', organization: payload.contactSnapshot.organization ?? '', specialty: payload.contactSnapshot.specialty ?? '', address: payload.contactSnapshot.address ?? '', phone: payload.contactSnapshot.phone ?? '', fax: payload.contactSnapshot.fax ?? '' } : null);
+    if (payload.templateId) setTemplateRef({ id: payload.templateId, version: payload.templateVersion ?? 1, name: payload.templateName });
     if (payload.text.trim()) {
       setLetter({ text: payload.text, patientId: form.patientId, patientName: typeof payload.fields.patientName === 'string' ? payload.fields.patientName : '', specialty: typeof payload.fields.specialty === 'string' ? payload.fields.specialty : '', doctor: typeof payload.fields.doctor === 'string' ? payload.fields.doctor : '', writtenAt: new Date(), language: payload.documentLanguage, edited: true });
     }
@@ -457,24 +456,10 @@ export function ReferralLetterView() {
               </div>
               {contact && <p className="text-sm">{contact.name}{contact.fax ? ` · ${contact.fax}` : ` · ${ui('No fax number on file')}`}</p>}
               <AttachmentChooser documents={documents} selected={attachmentIds} onChange={setAttachmentIds} />
-              {templates.length > 0 && <div className="space-y-2">
-                <Label htmlFor="referral-template">{ui('Insert template')}</Label>
-                <select id="referral-template" className="w-full rounded border bg-background p-2 text-sm" onChange={event => {
-                  const template = templates.find(item => item.id === event.target.value);
-                  if (!template || !patient) { setTemplatePreview(null); setTemplateRef(null); return; }
-                  setTemplateRef({ id: template.id, version: template.version, name: template.name });
-                  setTemplatePreview(previewTemplateInsertion(template.body, { id: patient.id, firstName: patient.firstName, lastName: patient.lastName, dateOfBirth: patient.dateOfBirth, phone: patient.phone, email: patient.email, address: patient.address } as never));
-                }}>
-                  <option value="">{ui('Insert template')}</option>
-                  {templates.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}
-                </select>
-                {templatePreview && <div className="space-y-2 rounded border p-2">
-                  <p className="text-xs text-muted-foreground">{ui('Missing values stay as placeholders. Nothing is invented.')}</p>
-                  {templatePreview.missing.length > 0 && <p className="text-xs">{templatePreview.missing.join(', ')}</p>}
-                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-xs">{templatePreview.text}</pre>
-                  <Button type="button" size="sm" variant="outline" onClick={() => setLetter(current => current ? { ...current, text: templatePreview.text, edited: true } : current)}>{ui('Insert into the letter')}</Button>
-                </div>}
-              </div>}
+              <LetterTemplateInsert templates={templatesForDocument(templates, 'referral_letter')} patient={patient} canInsert={Boolean(letter)} onInsert={(text, template) => {
+                setTemplateRef({ id: template.id, version: template.version, name: template.name });
+                setLetter(current => current ? { ...current, text, edited: true } : current);
+              }} />
               <div className="space-y-2">
                 <Label htmlFor="referral-investigations">{ui("Investigations and results")}</Label>
                 <Textarea id="referral-investigations" placeholder={ui("Results to include in the letter. Nothing is attached automatically.")} value={form.investigations} onChange={(e) => update("investigations", e.target.value)} rows={2} />

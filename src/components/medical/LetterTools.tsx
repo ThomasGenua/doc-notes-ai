@@ -9,7 +9,39 @@ import { supabase } from '@/integrations/supabase/client';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import type { LetterDraftNotice } from '@/hooks/useLetterDraft';
 import { formatChartLetterForEmr, loadPreferredProfileId, profileById } from '@/lib/emrExportProfiles';
+import type { LetterTemplate } from '@/lib/letterTemplates';
 import { useToast } from '@/hooks/use-toast';
+import type { Patient } from '@/types/medical';
+import { previewTemplateInsertion } from '@/utils/letterMerge';
+
+export function LetterTemplateInsert({ templates, patient, canInsert, onInsert }: {
+  templates: LetterTemplate[];
+  patient: Patient | null;
+  canInsert: boolean;
+  onInsert: (text: string, template: { id: string; version: number; name: string }) => void;
+}) {
+  const ui = useUiTranslation();
+  const [preview, setPreview] = useState<{ text: string; missing: string[]; template: LetterTemplate } | null>(null);
+  if (!templates.length) return null;
+  return <div className="space-y-2">
+    <Label htmlFor="letter-template">{ui('Insert template')}</Label>
+    <select id="letter-template" className="w-full rounded border bg-background p-2 text-sm" value={preview?.template.id ?? ''} onChange={event => {
+      const template = templates.find(item => item.id === event.target.value);
+      if (!template) { setPreview(null); return; }
+      const next = previewTemplateInsertion(template.body, patient);
+      setPreview({ ...next, template });
+    }}>
+      <option value="">{ui('Insert template')}</option>
+      {templates.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}
+    </select>
+    {preview && <div className="space-y-2 rounded border p-2">
+      <p className="text-xs text-muted-foreground">{ui('Missing values stay as placeholders. Nothing is invented.')}</p>
+      {preview.missing.length > 0 && <p className="text-xs">{preview.missing.join(', ')}</p>}
+      <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-xs">{preview.text}</pre>
+      <Button type="button" size="sm" variant="outline" disabled={!canInsert} onClick={() => onInsert(preview.text, { id: preview.template.id, version: preview.template.version ?? 1, name: preview.template.name })}>{ui('Insert into the letter')}</Button>
+    </div>}
+  </div>;
+}
 
 export function DraftBanner({ status, conflict, notice, available, onResume, onRetry, onDiscard, onReload }: {
   status: 'idle' | 'saving' | 'saved' | 'failed';
