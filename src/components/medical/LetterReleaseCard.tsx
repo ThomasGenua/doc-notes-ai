@@ -89,6 +89,7 @@ export function LetterReleaseCard({
   const [savedText, setSavedText] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const snapshotKey = JSON.stringify([written?.patientId, written?.text, subjectLine, fileName, faxRecipient, auditKind]);
+  const latestSnapshot = useRef(snapshotKey); latestSnapshot.current = snapshotKey;
   useEffect(() => { setFaxOpen(false); setSaveError(null); }, [written?.patientId, writtenKey]);
 
   const persist = async (): Promise<string> => {
@@ -272,7 +273,7 @@ export function LetterReleaseCard({
                 <Button variant="outline" size="sm" onClick={() => void (async () => {
                   if (operation.current) return;
                   operation.current = true; setWorking(true);
-                  try { await persist(); setFaxOpen(true); }
+                  try { await persist(); if (latestSnapshot.current === snapshotKey) setFaxOpen(true); }
                   catch (error) { failedSave(error); }
                   finally { operation.current = false; setWorking(false); }
                 })()} disabled={working}>

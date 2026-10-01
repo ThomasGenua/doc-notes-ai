@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 const api = vi.hoisted(() => vi.fn());
+const fax = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api/client', () => ({ apiPost: api }));
 
 /**
@@ -14,13 +15,14 @@ vi.mock('@/lib/api/client', () => ({ apiPost: api }));
  */
 vi.mock('@/hooks/useAuditLog', () => ({ useAuditLog: () => ({ logAction: async () => true }) }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
-vi.mock('./FaxSendDialog', () => ({ FaxSendDialog: () => null }));
+vi.mock('./FaxSendDialog', () => ({ FaxSendDialog: (props: Record<string, unknown>) => { fax(props); return null; } }));
 
 const { LetterReleaseCard } = await import('./LetterReleaseCard');
 const { fitRows } = await import('@/lib/letterRows');
 
 const scrollIntoView = vi.fn();
 beforeEach(() => {
+  fax.mockReset();
   api.mockReset();
   api.mockImplementation(async (_url: string, body: Record<string, unknown>) => ({ data: body, error: null }));
   scrollIntoView.mockReset();
@@ -61,6 +63,16 @@ describe('fitRows', () => {
 });
 
 describe('LetterReleaseCard', () => {
+  it('does not open another patient\'s fax dialog when an earlier snapshot save finishes late', async () => {
+    let finish!: (value: unknown) => void;
+    api.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const { rerender } = render(card());
+    fireEvent.click(screen.getByRole('button', { name: 'Fax' }));
+    rerender(card({ document: { patientId: 'p-2', patientName: 'Other patient', text: 'Other document' } }));
+    finish({ data: { id: 'saved-p-1' }, error: null });
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Fax' }) as HTMLButtonElement).disabled).toBe(false));
+    expect(fax.mock.calls.at(-1)?.[0]).toMatchObject({ open: false, patientId: 'p-2', contentText: 'Other document' });
+  });
   it('saves edited text explicitly, then saves another immutable copy after an edit', async () => {
     const { rerender } = render(card());
     fireEvent.click(screen.getByRole('button', { name: 'Save to chart' }));
