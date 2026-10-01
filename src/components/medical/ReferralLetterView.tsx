@@ -30,7 +30,7 @@ import {
   type ReferralUrgency,
 } from "@/lib/referralLetter";
 import { LetterReleaseCard } from "./LetterReleaseCard";
-import { AttachmentChooser, DraftBanner, LetterheadButton, RecipientDirectory, type ChartDocument, type RecipientContact } from "./LetterTools";
+import { AttachmentChooser, DraftBanner, EmrLetterCopy, LetterheadButton, RecipientDirectory, SignatureChoice, type ChartDocument, type RecipientContact } from "./LetterTools";
 import { downloadBase64 } from "@/lib/pdfFile";
 import { useLetterDraft, type LetterDraftPayload } from "@/hooks/useLetterDraft";
 import { apiPost } from "@/lib/api/client";
@@ -114,6 +114,8 @@ export function ReferralLetterView() {
   const [templates, setTemplates] = useState<LetterTemplate[]>([]);
   const [templatePreview, setTemplatePreview] = useState<{ text: string; missing: string[] } | null>(null);
   const [derivedFrom, setDerivedFrom] = useState<string | null>(null);
+  const [applySignature, setApplySignature] = useState(false);
+  const [templateRef, setTemplateRef] = useState<{ id: string; version: number; name: string } | null>(null);
   const snapshots = useRef(letterSnapshotSaver());
   const referralKeys = useRef(new Map<string, string>());
 
@@ -175,13 +177,13 @@ export function ReferralLetterView() {
     recipient: contact?.name || letter?.doctor || '',
     contactId: contact?.id || null,
     contactSnapshot: contact ? { name: contact.name, organization: contact.organization, specialty: contact.specialty, address: contact.address, phone: contact.phone, fax: contact.fax, notes: contact.notes, requirements: contact.requirements } : {},
-    templateId: null, templateVersion: null, templateName: '',
+    templateId: templateRef?.id ?? null, templateVersion: templateRef?.version ?? null, templateName: templateRef?.name ?? '',
     sourceNoteId: null,
     fields: { form, patientName: letter?.patientName ?? '', specialty: letter?.specialty ?? '', doctor: letter?.doctor ?? '', includeDob: true, dateOfBirth: patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '' },
     attachmentIds,
     derivedFromLetterId: derivedFrom,
-    applySignature: false,
-  } : null, [form, letter, contact, attachmentIds, patient, derivedFrom]);
+    applySignature,
+  } : null, [form, letter, contact, attachmentIds, patient, derivedFrom, applySignature, templateRef]);
   const draft = useLetterDraft({ patientId: form.patientId, kind: 'referral_letter', payload: draftPayload, onRestore: restoreDraft });
 
   const pendingDraft = useMemo(() => ({ id: null as string | null, letterId: null as string | null }), []);
@@ -459,7 +461,8 @@ export function ReferralLetterView() {
                 <Label htmlFor="referral-template">{ui('Insert template')}</Label>
                 <select id="referral-template" className="w-full rounded border bg-background p-2 text-sm" onChange={event => {
                   const template = templates.find(item => item.id === event.target.value);
-                  if (!template || !patient) { setTemplatePreview(null); return; }
+                  if (!template || !patient) { setTemplatePreview(null); setTemplateRef(null); return; }
+                  setTemplateRef({ id: template.id, version: template.version, name: template.name });
                   setTemplatePreview(previewTemplateInsertion(template.body, { id: patient.id, firstName: patient.firstName, lastName: patient.lastName, dateOfBirth: patient.dateOfBirth, phone: patient.phone, email: patient.email, address: patient.address } as never));
                 }}>
                   <option value="">{ui('Insert template')}</option>
@@ -483,6 +486,7 @@ export function ReferralLetterView() {
                 </ul>
               )}
 
+              <SignatureChoice applied={applySignature} onChange={setApplySignature} />
               <DraftBanner status={draft.status} conflict={draft.conflict} notice={draft.notice} available={draft.available} onResume={id => void draft.resume(id)} onRetry={() => void draft.retry()} onDiscard={() => void draft.discard()} onReload={() => void draft.reload()} />
               <Button variant="medical" onClick={generate} className="w-full" disabled={profile === null && !profileError}>
                 <Sparkles className="w-4 h-4 mr-2" />
@@ -521,17 +525,18 @@ export function ReferralLetterView() {
             setPdfUrl(URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })));
           })()}>{ui('Preview PDF')}</Button>
           <Button type="button" variant="outline" size="sm" onClick={() => void (async () => {
-            const saved = await snapshots.current({ patientId: letter.patientId, kind: 'referral_letter', title: `${letter.patientName} ${letter.specialty}`, text: letter.text, fileName: referralFileName(letter.patientName, letter.writtenAt), recipient: contact?.name || letter.doctor, documentLanguage: letter.language, contactId: contact?.id ?? null, attachmentIds, fields: { specialty: letter.specialty, reason: form.reason, urgency: form.urgency, includeDob: Boolean(patient?.dateOfBirth), dateOfBirth: patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '' } });
+            const saved = await snapshots.current({ patientId: letter.patientId, kind: 'referral_letter', title: `${letter.patientName} ${letter.specialty}`, text: letter.text, fileName: referralFileName(letter.patientName, letter.writtenAt), recipient: contact?.name || letter.doctor, documentLanguage: letter.language, contactId: contact?.id ?? null, attachmentIds, applySignature, templateId: templateRef?.id ?? null, templateVersion: templateRef?.version ?? null, templateName: templateRef?.name ?? '', derivedFromId: derivedFrom, fields: { specialty: letter.specialty, reason: form.reason, urgency: form.urgency, includeDob: Boolean(patient?.dateOfBirth), dateOfBirth: patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '' } });
             const result = await apiPost<{ pdfBase64: string; fileName: string }>('/clinical/letters/pdf', { patientId: letter.patientId, id: saved.id });
             if (result.data) downloadBase64(result.data.fileName, result.data.pdfBase64);
           })()}>{ui('Download PDF')}</Button>
           <Button type="button" variant="outline" size="sm" onClick={() => void (async () => {
-            const saved = await snapshots.current({ patientId: letter.patientId, kind: 'referral_letter', title: `${letter.patientName} ${letter.specialty}`, text: letter.text, fileName: referralFileName(letter.patientName, letter.writtenAt), recipient: contact?.name || letter.doctor, documentLanguage: letter.language, contactId: contact?.id ?? null, attachmentIds, fields: { specialty: letter.specialty, reason: form.reason, urgency: form.urgency } });
+            const saved = await snapshots.current({ patientId: letter.patientId, kind: 'referral_letter', title: `${letter.patientName} ${letter.specialty}`, text: letter.text, fileName: referralFileName(letter.patientName, letter.writtenAt), recipient: contact?.name || letter.doctor, documentLanguage: letter.language, contactId: contact?.id ?? null, attachmentIds, applySignature, fields: { specialty: letter.specialty, reason: form.reason, urgency: form.urgency } });
             const idempotencyKey = referralKeys.current.get(saved.id) ?? crypto.randomUUID();
             referralKeys.current.set(saved.id, idempotencyKey);
             const created = await apiPost<{ id: string }>('/clinical/letters/start-referral', { patientId: letter.patientId, letterId: saved.id, idempotencyKey });
             if (created.data) setReferralId(created.data.id);
           })()}>{ui('Start referral from this letter')}</Button>
+          <EmrLetterCopy patientName={letter.patientName} title={`${letter.patientName} ${letter.specialty}`} text={letter.text} date={letter.writtenAt.toISOString().slice(0, 10)} />
         </div>}
         {referralId && <p role="status" className="text-sm">{ui('Referral recorded on the chart. It has not been sent.')}</p>}
         {pdfUrl && <div className="space-y-2">

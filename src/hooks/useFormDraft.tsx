@@ -39,6 +39,7 @@ export interface FormDraft {
   patientId: string;
   templateName: string;
   templateVersion: number;
+  formId: string | null;
   template: FormTemplate;
   selectedSources: SelectedSource[];
   answers: Record<string, FieldAnswer>;
@@ -55,6 +56,7 @@ interface DraftRow {
   patient_id: string;
   template_name: string;
   template_version: number;
+  form_id: string | null;
   template_snapshot: unknown;
   selected_sources: unknown;
   answers: unknown;
@@ -87,6 +89,7 @@ function toDraft(row: DraftRow): FormDraft {
     patientId: row.patient_id,
     templateName: row.template_name,
     templateVersion: row.template_version,
+    formId: row.form_id,
     template,
     selectedSources: Array.isArray(row.selected_sources)
       ? (row.selected_sources as SelectedSource[])
@@ -121,7 +124,7 @@ export function useFormDraft(draftId: string | null) {
     const { data, error: readError } = await supabase
       .from('form_drafts')
       .select(
-        'id, patient_id, template_name, template_version, template_snapshot, selected_sources, answers, status, approved_at, version',
+        'id, patient_id, form_id, template_name, template_version, template_snapshot, selected_sources, answers, status, approved_at, version',
       )
       .eq('id', draftId)
       .maybeSingle();

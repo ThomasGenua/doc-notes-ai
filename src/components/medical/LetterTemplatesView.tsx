@@ -50,7 +50,7 @@ const STARTER: Omit<LetterTemplate, "id" | "createdAt" | "updatedAt">[] = [
   {
     name: "Referral Cover Letter",
     subject: "Referral — {{patient.fullName}}",
-    body: "Dear Colleague,\n\nI am referring {{patient.fullName}} (DOB {{patient.dob}}) for evaluation. Please find the relevant clinical history attached.\n\nThank you,\n{{practice.name}}",
+    body: "Dear Colleague,\n\nI am referring {{patient.fullName}} (DOB {{patient.dob}}) for evaluation.\n\nThank you,\n{{practice.name}}",
   },
 ];
 

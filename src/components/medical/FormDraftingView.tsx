@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
 import {
   AlertTriangle, ArrowLeft, ArrowRight, Check, Download, FileText, Loader2, Pencil, RotateCcw, Save, Sparkles, Undo2, X,
 } from "lucide-react";
@@ -57,7 +58,9 @@ const READABLE = new Set(["text/plain", "text/markdown", "text/csv"]);
 
 export function FormDraftingView() {
   const { user } = useAuth();
+  const ui = useUiTranslation();
   const { toast } = useToast();
+  const [liveTemplateVersion, setLiveTemplateVersion] = useState<number | null>(null);
   const [step, setStep] = useState<Step>("patient");
   const [patients, setPatients] = useState<PatientRow[]>([]);
   const [patientId, setPatientId] = useState<string | null>(null);
@@ -77,6 +80,16 @@ export function FormDraftingView() {
   const [exports, setExports] = useState<ExportRow[]>([]);
 
   const { draft, loading, error, saveState, unsaved, load, setAnswer, save } = useFormDraft(draftId);
+
+  useEffect(() => {
+    setLiveTemplateVersion(null);
+    if (!draft?.formId) return;
+    let cancelled = false;
+    void supabase.from('custom_forms').select('version').eq('id', draft.formId).maybeSingle().then(({ data }) => {
+      if (!cancelled) setLiveTemplateVersion((data as { version?: number } | null)?.version ?? null);
+    });
+    return () => { cancelled = true; };
+  }, [draft?.formId, draft?.templateVersion]);
 
   const patient = patients.find((p) => p.id === patientId) ?? null;
 
@@ -388,6 +401,9 @@ export function FormDraftingView() {
                   <span className="text-muted-foreground">
                     {" · "}{draft.templateName} · version {draft.templateVersion}
                   </span>
+                  {liveTemplateVersion != null && liveTemplateVersion !== draft.templateVersion && (
+                    <p className="text-muted-foreground">{ui('This draft uses template version {version}. The clinic template is now version {current}. This draft was not changed.', { version: String(draft.templateVersion), current: String(liveTemplateVersion) })}</p>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   {unsaved && <Badge variant="outline">Unsaved changes</Badge>}

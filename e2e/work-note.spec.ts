@@ -92,7 +92,7 @@ test('a work note is written for one patient, released with a record, and says n
   const edited = `${text}\n\nP.S. Happy to discuss by phone.`;
   await box.fill(edited);
   const downloading = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download' }).click();
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
   const download = await downloading;
   expect(download.suggestedFilename()).toMatch(/^medical-note-Note-Employer-[a-z0-9]+-\d{4}-\d{2}-\d{2}\.txt$/i);
   const { readFileSync } = await import('node:fs');

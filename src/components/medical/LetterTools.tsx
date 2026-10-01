@@ -7,6 +7,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { apiPost } from '@/lib/api/client';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import type { LetterDraftNotice } from '@/hooks/useLetterDraft';
+import { formatChartLetterForEmr, loadPreferredProfileId, profileById } from '@/lib/emrExportProfiles';
+import { useToast } from '@/hooks/use-toast';
 
 export function DraftBanner({ status, conflict, notice, available, onResume, onRetry, onDiscard, onReload }: {
   status: 'idle' | 'saving' | 'saved' | 'failed';
@@ -136,6 +138,19 @@ export function LetterheadButton() {
           <Label>{ui(key === 'clinicName' ? 'Clinic name' : key === 'clinicAddress' ? 'Clinic address' : key === 'clinicPhone' ? 'Clinic phone' : key === 'clinicFax' ? 'Clinic fax' : key === 'clinicEmail' ? 'Clinic email' : 'Credentials')}</Label>
           <Input value={form[key]} onChange={event => setForm({ ...form, [key]: event.target.value })} />
         </div>)}
+        <Label>{ui('Apply signature image')}</Label>
+        <Input type="file" accept="image/png,image/jpeg" aria-label={ui('Apply signature image')} onChange={event => {
+          const file = event.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            void apiPost('/clinical/letters/signature-save', { image: String(reader.result ?? '') }).then(result => {
+              setMessage(result.error ? result.error.message : ui('Letterhead saved'));
+            });
+          };
+          reader.readAsDataURL(file);
+        }} />
+        <p className="text-xs text-muted-foreground">{ui('Signature image applied by the clinician. This is not a verified digital signature.')}</p>
         <Label>{ui('Logo')}</Label>
         <Input type="file" accept="image/png,image/jpeg" onChange={event => {
           const file = event.target.files?.[0];
@@ -149,6 +164,24 @@ export function LetterheadButton() {
       </DialogContent>
     </Dialog>
   </>;
+}
+
+export function EmrLetterCopy({ patientName, title, text, date }: { patientName: string; title: string; text: string; date: string }) {
+  const ui = useUiTranslation();
+  const { toast } = useToast();
+  return <Button type="button" variant="outline" size="sm" onClick={() => void (async () => {
+    const profile = profileById(loadPreferredProfileId());
+    await navigator.clipboard.writeText(formatChartLetterForEmr(profile, { patientName, title, text, date }));
+    toast({ title: ui('Copy for the EMR'), description: ui('Plain text for the clinic EMR. This does not send the letter.') });
+  })()}>{ui('Copy for the EMR')}</Button>;
+}
+
+export function SignatureChoice({ applied, onChange }: { applied: boolean; onChange: (value: boolean) => void }) {
+  const ui = useUiTranslation();
+  return <label className="flex items-start gap-2 text-sm">
+    <input type="checkbox" checked={applied} onChange={event => onChange(event.target.checked)} />
+    <span>{ui('Apply signature image')}. {ui('Signature image applied by the clinician. This is not a verified digital signature.')}</span>
+  </label>;
 }
 
 export interface ChartDocument { id: string; file_name: string; file_type: string | null; file_size: number | null; uploaded_at: string; }
