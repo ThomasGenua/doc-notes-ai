@@ -94,6 +94,7 @@ const ACCOUNT_DELETION_STEPS: readonly (DeletionStep | 'vitals')[] = [
   'vitals',
   byPhysician('portal_messages'),
   byPhysician('patient_documents'),
+  byPhysician('chart_letters'),
   byPhysician('patient_notes'),
   byPhysician('patient_problems'),
   byPhysician('prescriptions'),

@@ -28,6 +28,7 @@ export interface PatientAccessBundle {
   note_revisions: unknown[];
   note_addenda: unknown[];
   note_cosignatures: unknown[];
+  saved_letters?: unknown[];
   manifest: { snapshot: string; counts: Record<string, number>; included_tables: string[]; exclusions: string[] };
 }
 
@@ -82,6 +83,7 @@ export function bundleToMarkdown(b: PatientAccessBundle): string {
   };
 
   section("Allergies", b.allergies, ["allergen", "reaction", "severity"]);
+  section('Saved letters', b.saved_letters ?? [], ['kind', 'title', 'text', 'created_at', 'content_hash']);
   section("Problems", b.problems, ["icd_code", "description", "status", "onset_date"]);
   section("Medications", b.medications, ["medication_name", "dosage", "frequency", "status"]);
   section("Vitals", b.vitals, ["recorded_at", "blood_pressure_systolic", "blood_pressure_diastolic", "heart_rate", "temperature"]);

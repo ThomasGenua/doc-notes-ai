@@ -68,7 +68,7 @@ export interface PatientNote {
   rejectionReason?: string;
   regeneratedAt?: Date;
   /** Section text in template order, for a note generated from a non-SOAP template. */
-  sections?: Array<{ heading: string; text: string }>;
+  sections?: Array<{ heading: string; text: string; role?: import('@/lib/noteTemplate').SectionRole }>;
   /** Name of the template used, kept for provenance rather than as a live link. */
   templateName?: string;
   /** Language spoken, when the clinician declared it. Undefined means the model detected it. */

@@ -2,6 +2,7 @@ import type { Database } from '@/integrations/supabase/types';
 import type { PatientNote } from '@/types/medical';
 import { fromDbStatus } from './noteStatus';
 import { normalizeTurns } from './scribe';
+import { SECTION_ROLES, type SectionRole } from './noteTemplate';
 
 export type PatientNoteRow = Database['public']['Tables']['patient_notes']['Row'];
 
@@ -14,8 +15,9 @@ function storedSections(raw: unknown): PatientNote['sections'] {
   if (!Array.isArray(raw)) return undefined;
   const sections = raw.flatMap((item) => {
     if (typeof item !== 'object' || item === null) return [];
-    const { heading, text } = item as { heading?: unknown; text?: unknown };
-    return typeof heading === 'string' && heading.trim() && typeof text === 'string' ? [{ heading, text }] : [];
+    const { heading, text, role } = item as { heading?: unknown; text?: unknown; role?: unknown };
+    return typeof heading === 'string' && heading.trim() && typeof text === 'string' ? [{ heading, text,
+      ...(typeof role === 'string' && (SECTION_ROLES as readonly string[]).includes(role) ? { role: role as SectionRole } : {}) }] : [];
   });
   return sections.length ? sections : undefined;
 }

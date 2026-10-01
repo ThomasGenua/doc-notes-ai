@@ -13,6 +13,7 @@ import { storageRoutes } from './storage/routes.js';
 import { aiRoutes } from './ai/routes.js';
 import { instructionRoutes } from './instructions/routes.js';
 import { scribeRoutes } from './scribe/routes.js';
+import { letterRoutes } from './letters/routes.js';
 import { patientExportRoutes } from './clinical/patient-export.js';
 import { terminologyRoutes } from './terminology/routes.js';
 import { aiConsentRoutes } from './ai/consent-routes.js';
@@ -194,6 +195,7 @@ export function buildApp(): Express {
   aiRoutes(app);
   instructionRoutes(app);
   scribeRoutes(app);
+  letterRoutes(app);
   patientExportRoutes(app);
   terminologyRoutes(app);
   transcribeRoutes(app);

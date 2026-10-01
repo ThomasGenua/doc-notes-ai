@@ -124,7 +124,7 @@ export function splitNoteBody(notes: string | null | undefined, stored?: unknown
     sections: hits.map((hit, i) => ({
       heading: hit.heading,
       text: text.slice(hit.end, hits[i + 1]?.start).trim(),
-      role: ROLE_BY_HEADING.get(hit.heading.toLowerCase()) ?? null,
+      role: storedRole(stored, hit.heading) ?? ROLE_BY_HEADING.get(hit.heading.toLowerCase()) ?? null,
     })),
     structured: true,
   };
@@ -132,10 +132,16 @@ export function splitNoteBody(notes: string | null | undefined, stored?: unknown
 
 /** The reviewed text of every section that carries `role`, or '' when none does. */
 export function noteBodyTextForRole(body: NoteBody, role: NoteRole): string {
-  return body.sections
-    .filter((section) => section.role === role && section.text)
-    .map((section) => section.text)
+  const matches = body.sections.filter((section) => section.role === role && section.text);
+  return matches
+    .map((section) => `${matches.length > 1 ? section.heading + ':\n' : ''}${section.text}`)
     .join('\n\n');
+}
+
+function storedRole(stored: unknown, heading: string): NoteRole | null {
+  if (!Array.isArray(stored)) return null;
+  const role = stored.find(item => typeof item?.heading === 'string' && item.heading.trim().toLowerCase() === heading.toLowerCase())?.role;
+  return ['subjective', 'objective', 'assessment', 'plan'].includes(role) ? role : null;
 }
 
 /**

@@ -402,11 +402,17 @@ the point.
   keeps the text that was signed — the signature covers that text and nothing
   else could be true. Changing the setting does not re-render anything already
   in the chart.
-- **Per-problem sections as real sections.** The problem-oriented shape has four
-  fixed headings, with the per-problem blocks written by the model inside
-  "Problems and Plans". The parser splits on headings it knows before the note
-  exists, so a section list that depends on the encounter cannot be sent with
-  the request.
+- **Automatic discovery of problem sections.** **Per-problem visit sections**
+  now lets the clinician enter up to five agenda topics before generation.
+  Each has four real headings: History (including stated findings), Assessment,
+  Plan and Follow-up. Labels are not diagnoses or source evidence. The section
+  list drives the prompt, parser, individual editors, locks and refinement
+  scopes. The agenda, shape and locks persist in the saved workspace; stored
+  roles preserve every problem's reviewed assessment and plan for downstream
+  readers and exports. Missing or duplicate headings disable section editing
+  and locking rather than guessing. Topic changes are disabled once a note
+  exists or recording starts; no model-generated topic list is auto-accepted.
+  The older four-heading problem-oriented style remains available unchanged.
 - **A guarantee that style preserves content.** The preservation clause is a
   prompt. `npm run eval:style` measures whether it holds on twelve invented
   encounters. Neither is a guarantee.

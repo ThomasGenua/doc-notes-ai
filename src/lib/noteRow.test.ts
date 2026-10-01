@@ -44,4 +44,9 @@ describe('noteFromRow', () => {
     expect(note.signedBy).toBe('phys-1');
     expect(note.contentHash).toBe('abc');
   });
+  it('retains explicit problem roles without guessing roles from headings', () => {
+    expect(noteFromRow(row({ sections: [{ heading: 'P1 — Topic — Plan', text: 'Original AI text', role: 'plan' },
+      { heading: 'Management', text: 'Other', role: 'not-a-role' }] as never })).sections)
+      .toEqual([{ heading: 'P1 — Topic — Plan', text: 'Original AI text', role: 'plan' }, { heading: 'Management', text: 'Other' }]);
+  });
 });

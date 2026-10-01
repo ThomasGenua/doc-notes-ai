@@ -80,6 +80,25 @@ describe('saved visits under real RLS', { skip: !process.env.DATABASE_ADMIN_URL 
     assert.equal((await db.withActor(other, tx => tx.query('UPDATE public.scribe_phrases SET body=$2 WHERE id=$1', [phraseId, 'Changed']))).rowCount, 0);
     await assert.rejects(db.withActor(other, tx => tx.query('INSERT INTO public.scribe_phrases(physician_id,shortcut,body) VALUES($1,$2,$3)', [physicianId, '.forbidden', 'No access'])));
   });
+  it('restores a problem agenda and attaches every explicit role with the reviewed body', async () => {
+    const sections = [
+      { heading: 'P1 — Cough — History', role: 'subjective', text: 'Reported cough.' },
+      { heading: 'P1 — Cough — Assessment', role: 'assessment', text: 'Clinician impression.' },
+      { heading: 'P1 — Cough — Plan', role: 'plan', text: 'Reviewed action.' },
+      { heading: 'P1 — Cough — Follow-up', role: 'plan', text: 'Reviewed timing.' },
+    ];
+    const text = sections.map(section => `${section.heading}:\n${section.text}`).join('\n\n');
+    const savedPayload = { ...payload, note: text, sections, problemVisit: ['Cough'], templateName: 'Per-problem visit', lockedSections: [sections[1].heading] };
+    const saved = await action(actor, 'save', { patientId, sessionId, expectedVersion: 0, mutationId: randomUUID(), payload: savedPayload });
+    const loaded = await action(actor, 'load', { patientId });
+    assert.deepEqual(loaded.payload.problemVisit, ['Cough']);
+    assert.deepEqual(loaded.payload.lockedSections, [sections[1].heading]);
+    const attached = await action(actor, 'attach', { patientId, id: saved.id, sessionId, expectedVersion: saved.version, mutationId: randomUUID(),
+      note: { chief_complaint: 'Cough', notes: text, diagnosis: 'Clinician impression.', treatment_plan: 'Reviewed action. Reviewed timing.',
+        sections, audio_path: null, audio_duration_seconds: null } });
+    const row = (await db.withActor(actor, tx => tx.query('SELECT sections,notes,template_name FROM public.patient_notes WHERE id=$1', [attached.note_id]))).rows[0];
+    assert.deepEqual(row.sections, sections); assert.equal(row.notes, text); assert.equal(row.template_name, 'Per-problem visit');
+  });
 });
 
 describe('closed visits, deletion and recordings under real RLS', { skip: !process.env.DATABASE_ADMIN_URL }, () => {

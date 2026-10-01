@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Copy, Download, FileSignature, Loader2, Printer, Send } from "lucide-react";
+import { Copy, Download, FileSignature, Loader2, Printer, Send, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -11,6 +11,7 @@ import { escapeHtml } from "@/lib/htmlEscape";
 import { fitRows } from "@/lib/letterRows";
 import type { FaxJob } from "@/lib/fax";
 import { FaxSendDialog } from "./FaxSendDialog";
+import { letterSnapshotSaver } from '@/lib/chartLetters';
 
 /** A document as written, with the patient it was written for. Never read the patient from a form afterwards. */
 export interface WrittenDocument {
@@ -44,6 +45,8 @@ interface LetterReleaseCardProps {
    * otherwise looked like nothing had happened.
    */
   writtenKey?: number | string;
+  /** A chart snapshot is read-only and is never saved again on reprinting. */
+  savedDocumentId?: string;
 }
 
 /**
@@ -71,6 +74,7 @@ export function LetterReleaseCard({
   emptyTitle,
   emptyHint,
   writtenKey,
+  savedDocumentId,
 }: LetterReleaseCardProps) {
   const ui = useUiTranslation();
   const { toast } = useToast();
@@ -80,6 +84,33 @@ export function LetterReleaseCard({
   const cardRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const firstKey = useRef(writtenKey);
+  const saveSnapshot = useRef(letterSnapshotSaver());
+  const operation = useRef(false);
+  const [savedText, setSavedText] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const snapshotKey = JSON.stringify([written?.patientId, written?.text, subjectLine, fileName, faxRecipient, auditKind]);
+  useEffect(() => { setFaxOpen(false); setSaveError(null); }, [written?.patientId, writtenKey]);
+
+  const persist = async (): Promise<string> => {
+    if (savedDocumentId) return savedDocumentId;
+    if (!written) throw new Error('No letter to save');
+    const row = await saveSnapshot.current({ patientId: written.patientId, kind: auditKind, title: subjectLine,
+      text: written.text, fileName, recipient: faxRecipient });
+    setSavedText(snapshotKey); setSaveError(null);
+    return row.id;
+  };
+  const failedSave = (error: unknown) => {
+    const message = error instanceof Error ? error.message : ui('Could not save letter');
+    setSaveError(message);
+    toast({ title: ui('Could not save letter'), description: message, variant: 'destructive' });
+  };
+  const save = async () => {
+    if (!written || operation.current) return;
+    operation.current = true; setWorking(true);
+    try { await persist(); }
+    catch (error) { failedSave(error); }
+    finally { operation.current = false; setWorking(false); }
+  };
 
   // The box is as tall as its text, whatever the width: on a phone the same
   // letter wraps to half as many characters a line again, which no count of
@@ -108,6 +139,9 @@ export function LetterReleaseCard({
 
   const recordDisclosure = async (method: "copy" | "download" | "print"): Promise<boolean> => {
     if (!written) return false;
+    let snapshotId: string;
+    try { snapshotId = await persist(); }
+    catch (error) { failedSave(error); return false; }
     return logAction({
       action: "export",
       tableName: "patients",
@@ -115,7 +149,7 @@ export function LetterReleaseCard({
       patientId: written.patientId,
       patientName: written.patientName,
       // The kind of document and how it left: never its words.
-      newValues: { document: auditKind, method, ...auditDetail },
+      newValues: { document: auditKind, method, ...auditDetail, snapshot_id: snapshotId },
     });
   };
   const notRecorded = () =>
@@ -126,7 +160,8 @@ export function LetterReleaseCard({
     });
 
   const copy = async () => {
-    if (!written || working) return;
+    if (!written || operation.current) return;
+    operation.current = true;
     setWorking(true);
     try {
       if (!(await recordDisclosure("copy"))) return void notRecorded();
@@ -135,12 +170,14 @@ export function LetterReleaseCard({
     } catch {
       toast({ title: ui("Could not copy"), description: ui("Select the letter and copy it by hand."), variant: "destructive" });
     } finally {
+      operation.current = false;
       setWorking(false);
     }
   };
 
   const download = async () => {
-    if (!written || working) return;
+    if (!written || operation.current) return;
+    operation.current = true;
     setWorking(true);
     try {
       if (!(await recordDisclosure("download"))) return void notRecorded();
@@ -151,12 +188,13 @@ export function LetterReleaseCard({
       link.click();
       URL.revokeObjectURL(url);
     } finally {
+      operation.current = false;
       setWorking(false);
     }
   };
 
   const print = async () => {
-    if (!written || working) return;
+    if (!written || operation.current) return;
     // Opened inside the click, before anything is awaited: a popup blocker only
     // allows a window a user gesture opened, and the audit write is asynchronous.
     const printWindow = window.open("", "_blank");
@@ -165,6 +203,7 @@ export function LetterReleaseCard({
       return;
     }
     setWorking(true);
+    operation.current = true;
     try {
       if (!(await recordDisclosure("print"))) {
         printWindow.close();
@@ -179,6 +218,7 @@ export function LetterReleaseCard({
       printWindow.focus();
       printWindow.print();
     } finally {
+      operation.current = false;
       setWorking(false);
     }
   };
@@ -208,10 +248,18 @@ export function LetterReleaseCard({
                 // Tall enough to read the whole letter without scrolling inside the box.
                 rows={fitRows(written.text)}
                 value={written.text}
+                readOnly={!!savedDocumentId}
+                disabled={working || faxOpen}
                 onChange={(e) => onTextChange(e.target.value)}
               />
-              <p className="text-xs text-muted-foreground">{ui("This is a draft. Read it and change anything before it leaves; nothing is attached to it.")}</p>
+              <p className="text-xs text-muted-foreground">{savedDocumentId ? ui('Saved snapshot · Read-only') : ui("This is a draft. Read it and change anything before it leaves; nothing is attached to it.")}</p>
+              <p className="text-xs text-muted-foreground">{ui('Saving to the chart does not sign or send this document.')}</p>
+              {!savedDocumentId && <p className="text-xs" role="status">{savedText === snapshotKey ? ui('Exact text saved to chart') : ui('Changes not saved to chart')}</p>}
+              {saveError && <p className="text-sm text-destructive" role="alert">{saveError}</p>}
               <div className="flex flex-wrap gap-2">
+                {!savedDocumentId && <Button variant="medical" size="sm" onClick={() => void save()} disabled={working || savedText === snapshotKey || !written.text.trim()}>
+                  <Save className="w-4 h-4 mr-2" />{ui('Save to chart')}
+                </Button>}
                 <Button variant="outline" size="sm" onClick={() => void copy()} disabled={working}>
                   <Copy className="w-4 h-4 mr-2" />{ui("Copy")}
                 </Button>
@@ -221,7 +269,13 @@ export function LetterReleaseCard({
                 <Button variant="outline" size="sm" onClick={() => void print()} disabled={working}>
                   {working ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Printer className="w-4 h-4 mr-2" />}{ui("Print")}
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => setFaxOpen(true)} disabled={working}>
+                <Button variant="outline" size="sm" onClick={() => void (async () => {
+                  if (operation.current) return;
+                  operation.current = true; setWorking(true);
+                  try { await persist(); setFaxOpen(true); }
+                  catch (error) { failedSave(error); }
+                  finally { operation.current = false; setWorking(false); }
+                })()} disabled={working}>
                   <Send className="w-4 h-4 mr-2" />{ui("Fax")}
                 </Button>
               </div>

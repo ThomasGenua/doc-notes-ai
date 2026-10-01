@@ -65,6 +65,7 @@ vi.mock('@/hooks/useAuditLog', () => ({
   }),
 }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
+vi.mock('@/lib/api/client', () => ({ apiPost: async (_url: string, body: Record<string, unknown>) => ({ data: { ...body }, error: null }) }));
 vi.mock('./FaxSendDialog', () => ({
   FaxSendDialog: (props: Record<string, unknown>) => {
     faxProps.push(props);
@@ -337,6 +338,7 @@ describe('WorkNoteView — a note belongs to its patient', () => {
     write();
     fireEvent.change(noteBox(), { target: { value: 'Edited note for Margaret.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Fax' }));
+    await waitFor(() => expect(faxProps.at(-1)?.open).toBe(true));
     expect(faxProps.at(-1)).toMatchObject({
       open: true,
       patientId: 'p-1',

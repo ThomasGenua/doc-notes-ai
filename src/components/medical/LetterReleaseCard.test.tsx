@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+const api = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/api/client', () => ({ apiPost: api }));
 
 /**
  * The half of a letter screen that is the same for every letter.
@@ -19,6 +21,8 @@ const { fitRows } = await import('@/lib/letterRows');
 
 const scrollIntoView = vi.fn();
 beforeEach(() => {
+  api.mockReset();
+  api.mockImplementation(async (_url: string, body: Record<string, unknown>) => ({ data: body, error: null }));
   scrollIntoView.mockReset();
   Element.prototype.scrollIntoView = scrollIntoView;
 });
@@ -57,6 +61,41 @@ describe('fitRows', () => {
 });
 
 describe('LetterReleaseCard', () => {
+  it('saves edited text explicitly, then saves another immutable copy after an edit', async () => {
+    const { rerender } = render(card());
+    fireEvent.click(screen.getByRole('button', { name: 'Save to chart' }));
+    await waitFor(() => expect(screen.getByText('Exact text saved to chart')).toBeTruthy());
+    expect(api.mock.calls[0][1]).toMatchObject({ patientId: 'p-1', kind: 'referral_letter', text: 'Dear colleague,' });
+    rerender(card({ document: { patientId: 'p-1', patientName: 'Margaret Adeyemi', text: 'Human-edited version.' } }));
+    expect(screen.getByText('Changes not saved to chart')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save to chart' }));
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
+    expect(api.mock.calls[1][1].id).not.toBe(api.mock.calls[0][1].id);
+    expect(api.mock.calls[1][1].text).toBe('Human-edited version.');
+  });
+
+  it('refuses disclosure when the exact snapshot could not be saved, retaining local text for retry', async () => {
+    const clipboard = vi.fn();
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: clipboard } });
+    api.mockResolvedValue({ data: null, error: { message: 'Save unavailable' } });
+    render(card());
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Save unavailable'));
+    expect(clipboard).not.toHaveBeenCalled();
+    expect((screen.getByLabelText('Letter text') as HTMLTextAreaElement).value).toBe('Dear colleague,');
+    expect((screen.getByLabelText('Letter text') as HTMLTextAreaElement).disabled).toBe(false);
+  });
+
+  it('reprints an existing chart snapshot without another save and cannot edit it', async () => {
+    const clipboard = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: clipboard } });
+    render(card({ savedDocumentId: 'existing' }));
+    expect((screen.getByLabelText('Letter text') as HTMLTextAreaElement).readOnly).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Save to chart' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    await waitFor(() => expect(clipboard).toHaveBeenCalledWith('Dear colleague,'));
+    expect(api).not.toHaveBeenCalled();
+  });
   it('shows the empty state when nothing has been written, with no way to release anything', () => {
     render(card({ document: null }));
     expect(screen.getByText('No letter yet')).toBeTruthy();

@@ -322,8 +322,8 @@ export function textForRole(
   split: SplitNote,
   role: SectionRole,
 ): string {
-  const section = sections.find((s) => s.role === role);
-  return section ? (split.sections[section.heading] ?? '') : '';
+  const matches = sections.filter((s) => s.role === role);
+  return matches.map(s => split.sections[s.heading] ? `${matches.length > 1 ? s.heading + ':\n' : ''}${split.sections[s.heading]}` : '').filter(Boolean).join('\n\n');
 }
 
 /**
@@ -336,6 +336,7 @@ export function textForRole(
 export function orderedSections(
   sections: readonly TemplateSection[],
   split: SplitNote,
-): Array<{ heading: string; text: string }> {
-  return sections.map((s) => ({ heading: s.heading, text: split.sections[s.heading] ?? '' }));
+  retainRoles = false,
+): Array<{ heading: string; text: string; role?: SectionRole }> {
+  return sections.map((s) => ({ heading: s.heading, text: split.sections[s.heading] ?? '', ...(retainRoles && s.role ? { role: s.role } : {}) }));
 }

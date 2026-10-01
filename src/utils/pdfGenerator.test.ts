@@ -346,7 +346,8 @@ describe('the signature block', () => {
  * doc.text() API and never touches document.write.
  */
 describe('pdfGenerator — printed HTML (4 document.write call sites)', () => {
-  const src = () => readFileSync(new URL('./pdfGenerator.ts', import.meta.url), 'utf8');
+  // Source assertions must work in Windows checkouts too; line endings do not change escaping.
+  const src = () => readFileSync(new URL('./pdfGenerator.ts', import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
 
   it('imports escapeHtml', () => {
     expect(src()).toMatch(/import\s*\{\s*escapeHtml\s*\}\s*from\s*["']@\/lib\/htmlEscape["']/);
