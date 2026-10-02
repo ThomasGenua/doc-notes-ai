@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildWorkNote, calendarDayLong, isCalendarDay, workNoteFileName, workNoteProblems, type WorkNoteInput } from './workNote';
+import { attestedAbsence, buildWorkNote, calendarDayLong, isCalendarDay, workNoteFileName, workNoteProblems, type WorkNoteInput } from './workNote';
 
 /**
  * What a patient hands an employer or a school, and what it must not say.
@@ -165,6 +165,14 @@ describe('helpers', () => {
     expect(isCalendarDay('2026-2-1')).toBe(false);
     expect(isCalendarDay('')).toBe(false);
     expect(isCalendarDay(undefined)).toBe(false);
+  });
+
+  it('attests an absence only when the clinician excused a real period', () => {
+    expect(attestedAbsence({ excuse: true, excusedFrom: '2026-09-20', excusedTo: '2026-09-22', returnOn: '2026-09-23' })).toEqual({ from: '2026-09-20', to: '2026-09-22', returnOn: '2026-09-23' });
+    expect(attestedAbsence({ excuse: false, excusedFrom: '2026-09-20', excusedTo: '2026-09-22', returnOn: '2026-09-23' })).toBeNull();
+    expect(attestedAbsence({ excuse: true, excusedFrom: '2026-09-22', excusedTo: '2026-09-20' })).toBeNull();
+    expect(attestedAbsence({ excuse: true, excusedFrom: '2026-09-20', excusedTo: '2026-09-22', returnOn: '2026-09-22' })?.returnOn).toBe('');
+    expect(attestedAbsence({ excuse: true, excusedFrom: '2026-02-30', excusedTo: '2026-03-02' })).toBeNull();
   });
 
   it('names the file safely', () => {

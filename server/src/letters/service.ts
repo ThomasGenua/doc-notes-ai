@@ -130,6 +130,23 @@ async function listLetters(tx: { query: PoolClient['query'] }, actor: Actor, bod
   const rows = (await tx.query(`SELECT l.id,l.kind,l.title,l.created_at,l.content_hash,l.recipient,l.document_language,l.derived_from_id,l.source_note_id,l.template_name,
         src.created_at AS source_note_created_at,
         NULLIF(l.fields->>'seenOn', '') AS seen_on,
+        CASE WHEN l.kind = 'work_note'
+          AND l.fields->>'excusedFrom' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+          AND l.fields->>'excusedTo' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+          AND l.fields->>'excusedFrom' <= l.fields->>'excusedTo'
+          THEN l.fields->>'excusedFrom' END AS excused_from,
+        CASE WHEN l.kind = 'work_note'
+          AND l.fields->>'excusedFrom' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+          AND l.fields->>'excusedTo' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+          AND l.fields->>'excusedFrom' <= l.fields->>'excusedTo'
+          THEN l.fields->>'excusedTo' END AS excused_to,
+        CASE WHEN l.kind = 'work_note'
+          AND l.fields->>'excusedFrom' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+          AND l.fields->>'excusedTo' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+          AND l.fields->>'excusedFrom' <= l.fields->>'excusedTo'
+          AND l.fields->>'returnOn' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+          AND l.fields->>'returnOn' > l.fields->>'excusedTo'
+          THEN l.fields->>'returnOn' END AS return_on,
         r.id AS referral_id, r.sent_at AS referral_sent_at, r.report_received_at AS referral_report_received_at,
         r.acknowledged_at AS referral_acknowledged_at, r.provider_confirmed_at AS referral_provider_confirmed_at,
         r.recipient_confirmed_at AS referral_recipient_confirmed_at

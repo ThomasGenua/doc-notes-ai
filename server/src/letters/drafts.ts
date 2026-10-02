@@ -62,7 +62,24 @@ export async function letterDraftAction(actor: Actor, action: string, body: Reco
                 d.source_note_id,
                 src.created_at AS source_note_created_at,
                 CASE WHEN d.kind = 'work_note' AND d.fields->'form'->>'seenOn' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-                     THEN d.fields->'form'->>'seenOn' END AS seen_on
+                     THEN d.fields->'form'->>'seenOn' END AS seen_on,
+                CASE WHEN d.kind = 'work_note' AND d.fields->'form'->>'excuse' = 'true'
+                  AND d.fields->'form'->>'excusedFrom' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                  AND d.fields->'form'->>'excusedTo' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                  AND d.fields->'form'->>'excusedFrom' <= d.fields->'form'->>'excusedTo'
+                  THEN d.fields->'form'->>'excusedFrom' END AS excused_from,
+                CASE WHEN d.kind = 'work_note' AND d.fields->'form'->>'excuse' = 'true'
+                  AND d.fields->'form'->>'excusedFrom' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                  AND d.fields->'form'->>'excusedTo' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                  AND d.fields->'form'->>'excusedFrom' <= d.fields->'form'->>'excusedTo'
+                  THEN d.fields->'form'->>'excusedTo' END AS excused_to,
+                CASE WHEN d.kind = 'work_note' AND d.fields->'form'->>'excuse' = 'true'
+                  AND d.fields->'form'->>'excusedFrom' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                  AND d.fields->'form'->>'excusedTo' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                  AND d.fields->'form'->>'excusedFrom' <= d.fields->'form'->>'excusedTo'
+                  AND d.fields->'form'->>'returnOn' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                  AND d.fields->'form'->>'returnOn' > d.fields->'form'->>'excusedTo'
+                  THEN d.fields->'form'->>'returnOn' END AS return_on
            FROM public.chart_letter_drafts d
            LEFT JOIN public.patient_notes src
              ON src.id = d.source_note_id AND src.patient_id = d.patient_id AND src.physician_id = d.physician_id

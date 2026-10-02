@@ -341,6 +341,31 @@ describe('WorkNoteView — the record and the dates', () => {
     await waitFor(() => expect(draftSaves().at(-1)?.body.sourceNoteId ?? null).toBeNull());
   });
 
+  it('saves the absence days with the chart copy and leaves out the reason', async () => {
+    await ready();
+    await choose('Select Patient', 'Adeyemi, Margaret');
+    type('Seen on *', TODAY);
+    type('First day of absence', TODAY);
+    type('Last day of absence', day(3));
+    type('Return date (optional)', day(6));
+    type('Anything else to include (optional)', 'Patient asked to include this.');
+    type('Restrictions or accommodations (optional)', 'No ladders.');
+    write();
+    fireEvent.click(screen.getByRole('button', { name: 'Save to chart' }));
+    const saved = await waitFor(() => {
+      const call = apiCalls.list.find((entry) => entry.url === '/clinical/letters/save');
+      expect(call).toBeTruthy();
+      return call!;
+    });
+    const fields = saved.body.fields as Record<string, string>;
+    expect(fields.excusedFrom).toBe(TODAY);
+    expect(fields.excusedTo).toBe(day(3));
+    expect(fields.returnOn).toBe(day(6));
+    expect(fields.seenOn).toBe(TODAY);
+    expect(JSON.stringify(fields)).not.toContain('Patient asked to include this');
+    expect(JSON.stringify(fields)).not.toContain('No ladders');
+  });
+
   it('warns when the absence starts before the visit', async () => {
     await ready();
     await choose('Select Patient', 'Adeyemi, Margaret');

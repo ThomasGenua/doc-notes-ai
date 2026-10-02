@@ -13,7 +13,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useActivePatients } from "@/hooks/useActivePatients";
 import { useSenderProfile } from "@/hooks/useSenderProfile";
 import { useUiTranslation } from "@/hooks/useUiTranslation";
-import { buildWorkNote, isCalendarDay, workNoteFileName, workNoteProblems, NOTE_PURPOSES, type NotePurpose, type WorkNoteProblem } from "@/lib/workNote";
+import { attestedAbsence, buildWorkNote, isCalendarDay, workNoteFileName, workNoteProblems, NOTE_PURPOSES, type NotePurpose, type WorkNoteProblem } from "@/lib/workNote";
 import { LETTER_LANGUAGES, LETTER_LANGUAGE_NAMES, type LetterLanguage } from "@/lib/referralLetter";
 import { clinicDayRange, clinicToday, formatDocumentDate } from "@/lib/clinicTime";
 import { noteFromRow, type PatientNoteRow } from "@/lib/noteRow";
@@ -40,6 +40,8 @@ interface WrittenNote {
   seenOn: string;
   /** The signed note whose clinic day was the seen-on date when this text was written. */
   sourceNoteId: string | null;
+  /** Absence days this text was written with. Null when the clinician did not excuse a period. */
+  absence: { from: string; to: string; returnOn: string } | null;
 }
 
 interface FormState {
@@ -106,7 +108,7 @@ export function WorkNoteView() {
     const storedForm = stored && typeof stored === 'object' ? stored as Partial<FormState> : null;
     if (storedForm) setForm(stored as FormState);
     if (payload.templateId) setTemplateRef({ id: payload.templateId, version: payload.templateVersion ?? 1, name: payload.templateName });
-    if (payload.text.trim()) setNote({ text: payload.text, patientId: form.patientId, patientName: typeof payload.fields.patientName === 'string' ? payload.fields.patientName : '', writtenAt: new Date(), addressee: payload.recipient, edited: true, seenOn: typeof storedForm?.seenOn === 'string' ? storedForm.seenOn : '', sourceNoteId: payload.sourceNoteId });
+    if (payload.text.trim()) setNote({ text: payload.text, patientId: form.patientId, patientName: typeof payload.fields.patientName === 'string' ? payload.fields.patientName : '', writtenAt: new Date(), addressee: payload.recipient, edited: true, seenOn: typeof storedForm?.seenOn === 'string' ? storedForm.seenOn : '', sourceNoteId: payload.sourceNoteId, absence: attestedAbsence(storedForm ?? {}) });
     setLinkedNoteId(payload.sourceNoteId);
   }, [form.patientId]);
   const draftPayload = useMemo<LetterDraftPayload | null>(() => form.patientId ? {
@@ -135,6 +137,11 @@ export function WorkNoteView() {
       includeDob: form.includeDob,
       dateOfBirth: form.includeDob && patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '',
       ...(isCalendarDay(note.seenOn) ? { seenOn: note.seenOn } : {}),
+      ...(note.absence ? {
+        excusedFrom: note.absence.from,
+        excusedTo: note.absence.to,
+        ...(note.absence.returnOn ? { returnOn: note.absence.returnOn } : {}),
+      } : {}),
     },
   } : null, [note, form.language, form.includeDob, applySignature, derivedFrom, templateRef, patient, ui, linkedNoteId]);
   const saveChartCopy = () => {
@@ -158,9 +165,25 @@ export function WorkNoteView() {
     if (id) void draft.resume(id);
     if (letterId) {
       setDerivedFrom(letterId);
-      void apiPost<{ text: string; patient_id: string; patient_name: string; recipient: string; fields?: { seenOn?: string } }>('/clinical/letters/get', { patientId: form.patientId, id: letterId }).then(result => {
+      void apiPost<{ text: string; patient_id: string; patient_name: string; recipient: string; fields?: { seenOn?: string; excusedFrom?: string; excusedTo?: string; returnOn?: string } }>('/clinical/letters/get', { patientId: form.patientId, id: letterId }).then(result => {
         if (!result.data || result.data.patient_id !== form.patientId) return;
-        setNote({ text: result.data.text, patientId: result.data.patient_id, patientName: result.data.patient_name, writtenAt: new Date(), addressee: result.data.recipient, edited: true, seenOn: typeof result.data.fields?.seenOn === 'string' ? result.data.fields.seenOn : '', sourceNoteId: null });
+        const fields = result.data.fields ?? {};
+        const seenOn = typeof fields.seenOn === 'string' && isCalendarDay(fields.seenOn) ? fields.seenOn : '';
+        const absence = attestedAbsence({
+          excuse: true,
+          excusedFrom: typeof fields.excusedFrom === 'string' ? fields.excusedFrom : '',
+          excusedTo: typeof fields.excusedTo === 'string' ? fields.excusedTo : '',
+          returnOn: typeof fields.returnOn === 'string' ? fields.returnOn : '',
+        });
+        setForm(prev => ({
+          ...prev,
+          ...(seenOn ? { seenOn } : {}),
+          excuse: Boolean(absence),
+          excusedFrom: absence?.from ?? '',
+          excusedTo: absence?.to ?? '',
+          returnOn: absence?.returnOn ?? '',
+        }));
+        setNote({ text: result.data.text, patientId: result.data.patient_id, patientName: result.data.patient_name, writtenAt: new Date(), addressee: result.data.recipient, edited: true, seenOn, sourceNoteId: null, absence });
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -308,6 +331,7 @@ export function WorkNoteView() {
       edited: false,
       seenOn: form.seenOn,
       sourceNoteId: linkedNoteId,
+      absence: attestedAbsence(form),
     });
   };
 
