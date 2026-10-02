@@ -58,26 +58,30 @@ export async function letterDraftAction(actor: Actor, action: string, body: Reco
     return withActor(actor, async tx => {
       await loadPatient(tx, actor, String(body.patientId));
       const rows = (await tx.query(
-        `SELECT id,kind,title,recipient,document_language,version,updated_at,created_at,saved_letter_id,derived_from_letter_id,
-                CASE WHEN kind = 'work_note' AND fields->'form'->>'seenOn' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-                     THEN fields->'form'->>'seenOn' END AS seen_on
-           FROM public.chart_letter_drafts
-          WHERE physician_id=$1 AND patient_id=$2 AND state='active' AND ($3::text IS NULL OR kind=$3)
+        `SELECT d.id,d.kind,d.title,d.recipient,d.document_language,d.version,d.updated_at,d.created_at,d.saved_letter_id,d.derived_from_letter_id,
+                d.source_note_id,
+                src.created_at AS source_note_created_at,
+                CASE WHEN d.kind = 'work_note' AND d.fields->'form'->>'seenOn' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                     THEN d.fields->'form'->>'seenOn' END AS seen_on
+           FROM public.chart_letter_drafts d
+           LEFT JOIN public.patient_notes src
+             ON src.id = d.source_note_id AND src.patient_id = d.patient_id AND src.physician_id = d.physician_id
+          WHERE d.physician_id=$1 AND d.patient_id=$2 AND d.state='active' AND ($3::text IS NULL OR d.kind=$3)
             AND (
               ($4::date IS NULL AND $5::date IS NULL)
               OR (
-                ($4::date IS NULL OR (updated_at AT TIME ZONE $6)::date >= $4::date)
-                AND ($5::date IS NULL OR (updated_at AT TIME ZONE $6)::date <= $5::date)
+                ($4::date IS NULL OR (d.updated_at AT TIME ZONE $6)::date >= $4::date)
+                AND ($5::date IS NULL OR (d.updated_at AT TIME ZONE $6)::date <= $5::date)
               )
               OR (
-                kind = 'work_note'
-                AND fields->'form'->>'seenOn' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-                AND ($4::date IS NULL OR fields->'form'->>'seenOn' >= to_char($4::date, 'YYYY-MM-DD'))
-                AND ($5::date IS NULL OR fields->'form'->>'seenOn' <= to_char($5::date, 'YYYY-MM-DD'))
+                d.kind = 'work_note'
+                AND d.fields->'form'->>'seenOn' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                AND ($4::date IS NULL OR d.fields->'form'->>'seenOn' >= to_char($4::date, 'YYYY-MM-DD'))
+                AND ($5::date IS NULL OR d.fields->'form'->>'seenOn' <= to_char($5::date, 'YYYY-MM-DD'))
               )
             )
-            AND ($7::text IS NULL OR title ILIKE $7 OR recipient ILIKE $7)
-          ORDER BY updated_at DESC, id DESC LIMIT 50`,
+            AND ($7::text IS NULL OR d.title ILIKE $7 OR d.recipient ILIKE $7)
+          ORDER BY d.updated_at DESC, d.id DESC LIMIT 50`,
         [actor.userId, body.patientId, body.kind ?? null, from, to, config.CLINIC_TIME_ZONE, q])).rows;
       return { items: rows };
     });

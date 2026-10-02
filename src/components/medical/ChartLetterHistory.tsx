@@ -10,7 +10,16 @@ import { setLetterHandoff } from '@/lib/letterHandoff';
 import { LetterReleaseCard } from './LetterReleaseCard';
 import { LinkedReferral } from './LinkedReferral';
 
-interface DraftItem { id: string; kind: 'referral_letter' | 'work_note'; title: string; updated_at: string; created_at: string; seen_on?: string | null; }
+interface DraftItem {
+  id: string;
+  kind: 'referral_letter' | 'work_note';
+  title: string;
+  updated_at: string;
+  created_at: string;
+  seen_on?: string | null;
+  source_note_id?: string | null;
+  source_note_created_at?: string | null;
+}
 
 export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: string; onOpenLetter?: (kind: 'referral_letter' | 'work_note') => void }) {
   const ui = useUiTranslation();
@@ -91,7 +100,7 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
       {!drafts.length && !from && !to && <p className="text-sm text-muted-foreground">{ui('No saved letters yet')}</p>}
       <ul className="space-y-2">{drafts.map(item => <li key={item.id}>
         <Button variant="outline" className="h-auto whitespace-normal text-left justify-start" onClick={() => openDraft(item)}>
-          {ui('Resume draft')} · {item.title || item.kind} · {formatClinicTime(new Date(item.updated_at), 'PP p')}{draftSeenLine(item, ui)}
+          {ui('Resume draft')} · {item.title || item.kind} · {formatClinicTime(new Date(item.updated_at), 'PP p')}{draftSeenLine(item, ui)}{sourceLine(item, ui)}
         </Button>
       </li>)}</ul>
     </div>
@@ -154,7 +163,7 @@ function openSourceLine(item: LetterSummary | undefined, ui: Translate): string 
   return ui('Date from the signed note of {date}. None of that note is copied into this letter.', { date: formatDocumentCalendarDate(day) });
 }
 
-function sourceLine(item: LetterSummary, ui: Translate): string {
+function sourceLine(item: Pick<LetterSummary, 'kind' | 'source_note_id' | 'source_note_created_at'>, ui: Translate): string {
   if (!workNoteSourcePhrase(item).length) return '';
   const day = workNoteSourceDay(item);
   if (!day) return ` · ${ui('Date from a signed note')}`;
