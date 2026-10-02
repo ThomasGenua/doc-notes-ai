@@ -328,6 +328,43 @@ describe('document workflow under real RLS', { skip: !process.env.DATABASE_ADMIN
     });
   });
 
+  it('keeps a work-note draft when the range meets its absence or return day', async () => {
+    const save = (id: string, form: Record<string, unknown>) => action(actor, 'draft-save', {
+      id, patientId, expectedVersion: 0, mutationId: randomUUID(), kind: 'work_note',
+      title: 'Note for Synthetic', text: 'Private range wording.', fileName: 'note.txt', documentLanguage: 'en', recipient: '',
+      fields: { form },
+    });
+    const excused = randomUUID();
+    const off = randomUUID();
+    const reversed = randomUUID();
+    const base = { seenOn: '2026-08-01', excusedFrom: '2026-09-20', excusedTo: '2026-09-22', returnOn: '2026-09-23', details: 'Private range reason.', restrictions: 'No ladders.' };
+    await save(excused, { ...base, excuse: true });
+    await save(off, { ...base, excuse: false });
+    await save(reversed, { ...base, excuse: true, excusedFrom: '2026-09-22', excusedTo: '2026-09-20', returnOn: '2026-09-21' });
+    const ids = async (from: string, to: string) => (await action(actor, 'draft-list', { patientId, from, to })).items.map((item: { id: string }) => item.id);
+    try {
+      const middle = await ids('2026-09-21', '2026-09-21');
+      assert.ok(middle.includes(excused));
+      assert.ok(!middle.includes(off));
+      assert.ok(!middle.includes(reversed));
+      assert.ok(!middle.includes(draftId));
+      const back = await ids('2026-09-23', '2026-09-23');
+      assert.ok(back.includes(excused));
+      assert.ok(!back.includes(off));
+      const gap = await ids('2026-08-15', '2026-08-15');
+      assert.ok(!gap.includes(excused));
+      assert.ok(!gap.includes(off));
+      const listed = await action(actor, 'draft-list', { patientId, from: '2026-09-21', to: '2026-09-21' });
+      const body = JSON.stringify(listed.items);
+      assert.equal(body.includes('Private range'), false);
+      assert.equal(body.includes('No ladders'), false);
+    } finally {
+      for (const id of [excused, off, reversed]) {
+        await action(actor, 'draft-discard', { id, patientId, expectedVersion: 1, mutationId: randomUUID() });
+      }
+    }
+  });
+
   it('discards a draft without deleting the saved letter', async () => {
     await action(actor, 'draft-discard', { id: draftId, patientId, expectedVersion: 1, mutationId: randomUUID() });
     const listed = await action(actor, 'draft-list', { patientId });

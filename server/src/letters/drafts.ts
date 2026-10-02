@@ -96,6 +96,26 @@ export async function letterDraftAction(actor: Actor, action: string, body: Reco
                 AND ($4::date IS NULL OR d.fields->'form'->>'seenOn' >= to_char($4::date, 'YYYY-MM-DD'))
                 AND ($5::date IS NULL OR d.fields->'form'->>'seenOn' <= to_char($5::date, 'YYYY-MM-DD'))
               )
+              OR (
+                d.kind = 'work_note'
+                AND d.fields->'form'->>'excuse' = 'true'
+                AND d.fields->'form'->>'excusedFrom' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                AND d.fields->'form'->>'excusedTo' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                AND d.fields->'form'->>'excusedFrom' <= d.fields->'form'->>'excusedTo'
+                AND ($4::date IS NULL OR d.fields->'form'->>'excusedTo' >= to_char($4::date, 'YYYY-MM-DD'))
+                AND ($5::date IS NULL OR d.fields->'form'->>'excusedFrom' <= to_char($5::date, 'YYYY-MM-DD'))
+              )
+              OR (
+                d.kind = 'work_note'
+                AND d.fields->'form'->>'excuse' = 'true'
+                AND d.fields->'form'->>'excusedFrom' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                AND d.fields->'form'->>'excusedTo' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                AND d.fields->'form'->>'excusedFrom' <= d.fields->'form'->>'excusedTo'
+                AND d.fields->'form'->>'returnOn' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                AND d.fields->'form'->>'returnOn' > d.fields->'form'->>'excusedTo'
+                AND ($4::date IS NULL OR d.fields->'form'->>'returnOn' >= to_char($4::date, 'YYYY-MM-DD'))
+                AND ($5::date IS NULL OR d.fields->'form'->>'returnOn' <= to_char($5::date, 'YYYY-MM-DD'))
+              )
             )
             AND ($7::text IS NULL OR d.title ILIKE $7 OR d.recipient ILIKE $7)
           ORDER BY d.updated_at DESC, d.id DESC LIMIT 50`,
