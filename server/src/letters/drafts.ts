@@ -1,9 +1,16 @@
 import { createHash } from 'node:crypto';
+import { config } from '../config.js';
 import { withActor, type Actor, type Executor } from '../db.js';
 import { InstructionError, uuid } from '../instructions/shared.js';
 import { draftSaveInput } from './validation.js';
 
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
+
+function dateOrNull(value: unknown): string | null {
+  if (value == null || value === '') return null;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new InstructionError(400, 'Invalid date filter');
+  return value;
+}
 
 function draftHash(value: ReturnType<typeof draftSaveInput.parse>): string {
   return sha(JSON.stringify([
@@ -37,6 +44,8 @@ export async function letterDraftAction(actor: Actor, action: string, body: Reco
   if (!uuid(body.patientId)) throw new InstructionError(400, 'Invalid chart reference');
   if (action === 'draft-list') {
     if (body.kind != null && body.kind !== 'referral_letter' && body.kind !== 'work_note') throw new InstructionError(400, 'Invalid draft');
+    const from = dateOrNull(body.from);
+    const to = dateOrNull(body.to);
     return withActor(actor, async tx => {
       await loadPatient(tx, actor, String(body.patientId));
       const rows = (await tx.query(
@@ -45,8 +54,21 @@ export async function letterDraftAction(actor: Actor, action: string, body: Reco
                      THEN fields->'form'->>'seenOn' END AS seen_on
            FROM public.chart_letter_drafts
           WHERE physician_id=$1 AND patient_id=$2 AND state='active' AND ($3::text IS NULL OR kind=$3)
+            AND (
+              ($4::date IS NULL AND $5::date IS NULL)
+              OR (
+                ($4::date IS NULL OR (updated_at AT TIME ZONE $6)::date >= $4::date)
+                AND ($5::date IS NULL OR (updated_at AT TIME ZONE $6)::date <= $5::date)
+              )
+              OR (
+                kind = 'work_note'
+                AND fields->'form'->>'seenOn' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                AND ($4::date IS NULL OR fields->'form'->>'seenOn' >= to_char($4::date, 'YYYY-MM-DD'))
+                AND ($5::date IS NULL OR fields->'form'->>'seenOn' <= to_char($5::date, 'YYYY-MM-DD'))
+              )
+            )
           ORDER BY updated_at DESC, id DESC LIMIT 50`,
-        [actor.userId, body.patientId, body.kind ?? null])).rows;
+        [actor.userId, body.patientId, body.kind ?? null, from, to, config.CLINIC_TIME_ZONE])).rows;
       return { items: rows };
     });
   }

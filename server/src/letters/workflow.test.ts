@@ -187,6 +187,26 @@ describe('document workflow under real RLS', { skip: !process.env.DATABASE_ADMIN
     await action(actor, 'draft-discard', { id, patientId, expectedVersion: 1, mutationId: randomUUID() });
   });
 
+  it('keeps a work-note draft whose seen-on day is in range and drops one outside it', async () => {
+    const inRange = randomUUID();
+    const outRange = randomUUID();
+    const save = (id: string, seenOn: string, wording: string) => action(actor, 'draft-save', {
+      id, patientId, expectedVersion: 0, mutationId: randomUUID(), kind: 'work_note',
+      title: 'Note for Synthetic', text: wording, fileName: 'note.txt', documentLanguage: 'en', recipient: '',
+      fields: { form: { seenOn, details: wording } },
+    });
+    await save(inRange, '2026-09-20', 'Private in-range wording.');
+    await save(outRange, '2026-08-01', 'Private out-of-range wording.');
+    const listed = await action(actor, 'draft-list', { patientId, from: '2026-09-20', to: '2026-09-20' });
+    const ids = listed.items.map((item: { id: string }) => item.id);
+    assert.ok(ids.includes(inRange));
+    assert.ok(!ids.includes(outRange));
+    assert.ok(!ids.includes(draftId));
+    assert.ok(!JSON.stringify(listed.items).includes('Private'));
+    await action(actor, 'draft-discard', { id: inRange, patientId, expectedVersion: 1, mutationId: randomUUID() });
+    await action(actor, 'draft-discard', { id: outRange, patientId, expectedVersion: 1, mutationId: randomUUID() });
+  });
+
   it('discards a draft without deleting the saved letter', async () => {
     await action(actor, 'draft-discard', { id: draftId, patientId, expectedVersion: 1, mutationId: randomUUID() });
     const listed = await action(actor, 'draft-list', { patientId });
