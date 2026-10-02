@@ -110,7 +110,9 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
         faxSubject={selected.title} faxRecipient={selected.recipient} faxKind={selected.kind === 'referral_letter' ? 'referral' : 'letter'}
         emptyTitle="" emptyHint="" />
       <Button type="button" variant="outline" size="sm" onClick={() => newDraft(selected)}>{ui('Create a new draft from this copy')}</Button>
-      {selected.kind === 'referral_letter' && <LinkedReferral patientId={patientId} letterId={selected.id} />}
+      {selected.kind === 'referral_letter' && <LinkedReferral patientId={patientId} letterId={selected.id} onUpdated={(id, followUp) => {
+        setItems(current => current.map(item => item.id === id ? { ...item, ...followUp } : item));
+      }} />}
     </>}
     {selected && selected.kind === 'completed_form' && <pre className="whitespace-pre-wrap rounded border p-3 text-sm">{selected.text}</pre>}
     {selected && <Button type="button" variant="outline" size="sm" onClick={() => void (async () => {
