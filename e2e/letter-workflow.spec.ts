@@ -68,13 +68,19 @@ test('a referral draft resumes, its PDF is the saved copy, and the referral is n
   await expect(linked.getByText('Not sent')).toBeVisible();
   await linked.getByRole('button', { name: 'Record that the recipient confirmed receipt' }).click();
   await expect(linked.getByText('Recipient confirmed receipt').first()).toBeVisible();
+  await expect(savedCopy).toContainText('Recipient confirmed receipt');
+  await expect(savedCopy).toContainText('Not sent');
   await linked.getByLabel('Report summary').fill('Synthetic consult arrived.');
   await linked.getByRole('button', { name: 'Record report received' }).click();
   await expect(linked.getByText('Synthetic consult arrived.')).toBeVisible();
   await expect(linked.getByText('Not sent')).toBeVisible();
+  await expect(savedCopy).toContainText('Report arrived');
+  await expect(savedCopy).not.toContainText('Report reviewed');
   await linked.getByRole('button', { name: 'Review the report' }).click();
   await expect(linked.getByText('Report reviewed').first()).toBeVisible();
   await expect(linked.getByText('Not sent')).toBeVisible();
+  await expect(savedCopy).toContainText('Report reviewed');
+  await expect(savedCopy).toContainText('Not sent');
 
   const followed = await api.rows<{ status: string; sent_at: string | null; report_received_at: string | null; acknowledged_at: string | null; recipient_confirmed_at: string | null; provider_confirmed_at: string | null }>(
     `referrals?select=status,sent_at,report_received_at,acknowledged_at,recipient_confirmed_at,provider_confirmed_at&patient_id=eq.${patient!.id}&order=created_at.desc&limit=1`,

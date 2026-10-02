@@ -23,8 +23,21 @@ interface ReferralRow {
 interface EventRow { id: string; kind: string; manual: boolean; occurred_at: string; }
 interface Doc { id: string; file_name: string; }
 
+export interface ReferralListFollowUp {
+  referral_id: string;
+  referral_sent_at: string | null;
+  referral_report_received_at: string | null;
+  referral_acknowledged_at: string | null;
+  referral_provider_confirmed_at: string | null;
+  referral_recipient_confirmed_at: string | null;
+}
+
 /** Follow-up for the referral created from this saved letter. Recording a report is not reviewing it. */
-export function LinkedReferral({ patientId, letterId }: { patientId: string; letterId: string }) {
+export function LinkedReferral({ patientId, letterId, onUpdated }: {
+  patientId: string;
+  letterId: string;
+  onUpdated?: (letterId: string, followUp: ReferralListFollowUp) => void;
+}) {
   const ui = useUiTranslation();
   const [referral, setReferral] = useState<ReferralRow | null>(null);
   const [events, setEvents] = useState<EventRow[]>([]);
@@ -42,6 +55,7 @@ export function LinkedReferral({ patientId, letterId }: { patientId: string; let
     if (result.data) {
       setReferral(result.data.referral);
       setEvents(result.data.events);
+      if (result.data.referral) onUpdated?.(letterId, followUpFrom(result.data.referral));
     }
   };
   useEffect(() => { void load(); }, [patientId, letterId]);
@@ -106,6 +120,17 @@ export function LinkedReferral({ patientId, letterId }: { patientId: string; let
     {referral.acknowledged_at && <p className="text-sm">{ui('Report reviewed')}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
   </section>;
+}
+
+function followUpFrom(row: ReferralRow): ReferralListFollowUp {
+  return {
+    referral_id: row.id,
+    referral_sent_at: row.sent_at,
+    referral_report_received_at: row.report_received_at,
+    referral_acknowledged_at: row.acknowledged_at,
+    referral_provider_confirmed_at: row.provider_confirmed_at,
+    referral_recipient_confirmed_at: row.recipient_confirmed_at,
+  };
 }
 
 function eventLabel(kind: string, ui: Translate): string {
