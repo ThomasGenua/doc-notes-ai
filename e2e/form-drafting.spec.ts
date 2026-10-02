@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { type Page } from '@playwright/test';
-import { test, expect, listName, openApp, openTool } from './fixtures';
+import { test, expect, listName, openApp, openTool, API_URL } from './fixtures';
 
 /**
  * Drafting a form's answers from a chart — the whole workflow, on a synthetic
@@ -236,6 +236,26 @@ test.describe('drafting form answers from a chart @full-surface', () => {
     await expect(page.getByText('Exports recorded')).toBeVisible();
     await expect(page.getByText(/text · from version \d+ ·/)).toBeVisible();
     await shot(page, '5-export-recorded');
+
+    await page.getByRole('button', { name: 'Save completed form to chart' }).click();
+    await expect(page.getByText('Saved to the chart. Nothing was sent.')).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Save completed form to chart' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Saved to the chart. Nothing was sent.' })).toBeVisible();
+    const http = page.context().request;
+    const refreshed = await http.post(`${API_URL}/auth/refresh`);
+    expect(refreshed.ok()).toBeTruthy();
+    const session = (await refreshed.json()) as { accessToken: string };
+    const headers = { Authorization: `Bearer ${session.accessToken}` };
+    const charts = await http.get(`${API_URL}/data/patients?select=id&last_name=eq.${patient.last}&first_name=eq.${patient.first}`, { headers });
+    expect(charts.ok()).toBeTruthy();
+    const [chart] = (await charts.json()) as Array<{ id: string }>;
+    const listed = await http.post(`${API_URL}/clinical/letters/list`, {
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      data: { patientId: chart!.id, kind: 'completed_form' },
+    });
+    expect(listed.ok(), await listed.text()).toBeTruthy();
+    const copies = ((await listed.json()) as { items: Array<{ kind: string }> }).items;
+    expect(copies).toHaveLength(1);
 
     // ---- 7. The approval and the ledger survive a reload ------------------
     await page.reload();
