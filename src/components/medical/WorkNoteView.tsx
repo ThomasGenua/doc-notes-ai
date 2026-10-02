@@ -36,6 +36,8 @@ interface WrittenNote {
   writtenAt: Date;
   addressee: string;
   edited: boolean;
+  /** The seen-on day this text was written with, YYYY-MM-DD. Empty when unknown. */
+  seenOn: string;
   /** The signed note whose clinic day was the seen-on date when this text was written. */
   sourceNoteId: string | null;
 }
@@ -101,9 +103,10 @@ export function WorkNoteView() {
   const pendingDraft = useMemo(() => ({ id: null as string | null, letterId: null as string | null }), []);
   const restoreDraft = useCallback((payload: LetterDraftPayload) => {
     const stored = payload.fields.form;
-    if (stored && typeof stored === 'object') setForm(stored as FormState);
+    const storedForm = stored && typeof stored === 'object' ? stored as Partial<FormState> : null;
+    if (storedForm) setForm(stored as FormState);
     if (payload.templateId) setTemplateRef({ id: payload.templateId, version: payload.templateVersion ?? 1, name: payload.templateName });
-    if (payload.text.trim()) setNote({ text: payload.text, patientId: form.patientId, patientName: typeof payload.fields.patientName === 'string' ? payload.fields.patientName : '', writtenAt: new Date(), addressee: payload.recipient, edited: true, sourceNoteId: payload.sourceNoteId });
+    if (payload.text.trim()) setNote({ text: payload.text, patientId: form.patientId, patientName: typeof payload.fields.patientName === 'string' ? payload.fields.patientName : '', writtenAt: new Date(), addressee: payload.recipient, edited: true, seenOn: typeof storedForm?.seenOn === 'string' ? storedForm.seenOn : '', sourceNoteId: payload.sourceNoteId });
     setLinkedNoteId(payload.sourceNoteId);
   }, [form.patientId]);
   const draftPayload = useMemo<LetterDraftPayload | null>(() => form.patientId ? {
@@ -128,7 +131,11 @@ export function WorkNoteView() {
     templateId: templateRef?.id ?? null,
     templateVersion: templateRef?.version ?? null,
     templateName: templateRef?.name ?? '',
-    fields: { includeDob: form.includeDob, dateOfBirth: form.includeDob && patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '' },
+    fields: {
+      includeDob: form.includeDob,
+      dateOfBirth: form.includeDob && patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '',
+      ...(isCalendarDay(note.seenOn) ? { seenOn: note.seenOn } : {}),
+    },
   } : null, [note, form.language, form.includeDob, applySignature, derivedFrom, templateRef, patient, ui, linkedNoteId]);
   const saveChartCopy = () => {
     if (!chartCopy) throw new Error('No letter to save');
@@ -151,9 +158,9 @@ export function WorkNoteView() {
     if (id) void draft.resume(id);
     if (letterId) {
       setDerivedFrom(letterId);
-      void apiPost<{ text: string; patient_id: string; patient_name: string; recipient: string }>('/clinical/letters/get', { patientId: form.patientId, id: letterId }).then(result => {
+      void apiPost<{ text: string; patient_id: string; patient_name: string; recipient: string; fields?: { seenOn?: string } }>('/clinical/letters/get', { patientId: form.patientId, id: letterId }).then(result => {
         if (!result.data || result.data.patient_id !== form.patientId) return;
-        setNote({ text: result.data.text, patientId: result.data.patient_id, patientName: result.data.patient_name, writtenAt: new Date(), addressee: result.data.recipient, edited: true, sourceNoteId: null });
+        setNote({ text: result.data.text, patientId: result.data.patient_id, patientName: result.data.patient_name, writtenAt: new Date(), addressee: result.data.recipient, edited: true, seenOn: typeof result.data.fields?.seenOn === 'string' ? result.data.fields.seenOn : '', sourceNoteId: null });
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -299,6 +306,7 @@ export function WorkNoteView() {
       writtenAt: now,
       addressee: form.addressee.trim(),
       edited: false,
+      seenOn: form.seenOn,
       sourceNoteId: linkedNoteId,
     });
   };
