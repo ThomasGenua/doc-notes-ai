@@ -5,7 +5,32 @@ export interface ChartLetter {
   kind: 'referral_letter' | 'work_note' | 'completed_form'; title: string; text: string;
   file_name: string; recipient: string; content_hash: string; created_at: string;
 }
-export type LetterSummary = Pick<ChartLetter, 'id' | 'kind' | 'title' | 'created_at' | 'content_hash'>;
+export interface LetterSummary {
+  id: string;
+  kind: ChartLetter['kind'];
+  title: string;
+  created_at: string;
+  content_hash: string;
+  referral_id?: string | null;
+  referral_sent_at?: string | null;
+  referral_report_received_at?: string | null;
+  referral_acknowledged_at?: string | null;
+  referral_provider_confirmed_at?: string | null;
+  referral_recipient_confirmed_at?: string | null;
+}
+
+/** Labels for the chart list. Times only — never the report summary or the letter text. */
+export function referralFollowUpPhrases(row: LetterSummary): string[] {
+  if (!row.referral_id) return [];
+  const phrases: string[] = [];
+  if (row.referral_provider_confirmed_at) phrases.push('Provider accepted the transmission');
+  else if (row.referral_sent_at) phrases.push('Marked sent by hand');
+  else phrases.push('Not sent');
+  if (row.referral_recipient_confirmed_at) phrases.push('Recipient confirmed receipt');
+  if (row.referral_acknowledged_at) phrases.push('Report reviewed');
+  else if (row.referral_report_received_at) phrases.push('Report arrived');
+  return phrases;
+}
 export interface LetterSnapshot {
   patientId: string; kind: ChartLetter['kind']; title: string; text: string; fileName: string; recipient: string;
   documentLanguage?: 'en' | 'fr';

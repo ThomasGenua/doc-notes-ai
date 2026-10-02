@@ -17,6 +17,7 @@ import {
   type VisitPacket,
 } from '@/lib/visitPacket';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
+import type { Translate } from '@/lib/uiMessages';
 
 /**
  * Choosing and downloading a visit packet.
@@ -379,10 +380,15 @@ export function VisitPacketPanel({ noteId, refreshKey = 0 }: VisitPacketPanelPro
                     {packet.manifest.included.join(', ')}
                   </p>
                   {packet.manifest.excluded.length > 0 && (
-                    <p>
-                      <span className="font-medium">{ui('Not included')}: </span>
-                      {packet.manifest.excluded.map((e) => `${e.item} (${e.reason})`).join('; ')}
-                    </p>
+                    <div>
+                      <p className="font-medium">{ui('Not included')}</p>
+                      <ul className="space-y-1" aria-label={ui('Not included')}>
+                        {packet.manifest.excluded.map((entry, index) => (
+                          <li key={`${entry.item}-${index}`}>{entry.item} — {exclusionReason(entry.reason, ui)}</li>
+                        ))}
+                      </ul>
+                      <p className="text-muted-foreground">{ui('These were left out. The packet has not been downloaded.')}</p>
+                    </div>
                   )}
                 </div>
               )}
@@ -435,4 +441,15 @@ export function VisitPacketPanel({ noteId, refreshKey = 0 }: VisitPacketPanelPro
       )}
     </div>
   );
+}
+
+function exclusionReason(reason: string, ui: Translate): string {
+  switch (reason) {
+    case 'not on this chart': return ui('not on this chart');
+    case 'not a completed form': return ui('not a completed form');
+    case 'not a letter': return ui('not a letter');
+    case 'could not be rendered': return ui('could not be rendered');
+    case 'the saved signature image could not be placed': return ui('the saved signature image could not be placed');
+    default: return reason;
+  }
 }

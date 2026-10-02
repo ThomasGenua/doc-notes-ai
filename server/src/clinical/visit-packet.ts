@@ -6,7 +6,7 @@ import { withActor, type Actor } from '../db.js';
 import { clinicalEndpoint, clinicalObject } from '../storage/config.js';
 import { ownsKey } from '../storage/ownsKey.js';
 import { buildZip, type ZipEntry } from './zip.js';
-import { composeCoverPdf, composeInstructionPdf, composeNotePdf, mergePdfs, type PacketAddendum } from './note-pdf.js';
+import { PacketFontError, composeCoverPdf, composeInstructionPdf, composeNotePdf, mergePdfs, type PacketAddendum } from './note-pdf.js';
 import { composeLetterPdf, type LetterPresentation } from './letter-pdf.js';
 
 /**
@@ -34,6 +34,16 @@ export class PacketError extends Error {
   constructor(public status: number, message: string) {
     super(message);
   }
+}
+
+function signatureBytes(value: string | null): Buffer | null {
+  if (!value) return null;
+  const raw = value.replace(/^data:image\/[a-z+]+;base64,/i, '');
+  const bytes = Buffer.from(raw, 'base64');
+  if (bytes.length < 8) return null;
+  const png = bytes[0] === 0x89 && bytes[1] === 0x50;
+  const jpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
+  return png || jpeg ? bytes : null;
 }
 
 const REGION = process.env.AWS_REGION ?? 'ca-central-1';
@@ -354,26 +364,31 @@ export async function buildPacket(actor: Actor, physicianName: string, noteId: s
     const letterIds = selection.letterIds ?? [];
     const formIds = selection.completedFormIds ?? [];
     if (letterIds.length || formIds.length) {
-      const wanted = [...letterIds, ...formIds];
-      const { rows } = await tx.query<{ id: string; kind: string; title: string; text: string; patient_name: string; recipient: string; document_language: string; created_at: Date; presentation: LetterPresentation; attachment_manifest: Array<{ fileName?: string }> | null; fields: Record<string, unknown> | null }>(
-        `SELECT id, kind, title, text, patient_name, recipient, document_language, created_at, presentation, attachment_manifest, fields
+      const wanted = [...new Set([...letterIds, ...formIds])];
+      const { rows } = await tx.query<{ id: string; kind: string; title: string; text: string; patient_name: string; recipient: string; document_language: string; created_at: Date; presentation: LetterPresentation | null; attachment_manifest: Array<{ fileName?: string }> | null; fields: Record<string, unknown> | null; signature_applied: boolean; signature_image: string | null }>(
+        `SELECT id, kind, title, text, patient_name, recipient, document_language, created_at, presentation, attachment_manifest, fields, signature_applied, signature_image
            FROM public.chart_letters WHERE physician_id=$1 AND patient_id=$2 AND id = ANY($3::uuid[])`,
         [actor.userId, note.patient_id, wanted],
       );
       const found = new Map(rows.map(row => [row.id, row]));
-      for (const id of wanted) {
+      const place = async (id: string, expected: 'letter' | 'form') => {
         const row = found.get(id);
         if (!row) {
-          excluded.push({ item: `Document ${id}`, reason: 'not on this chart' });
-          continue;
+          excluded.push({ item: expected === 'letter' ? `Letter ${id.slice(0, 8)}` : `Completed form ${id.slice(0, 8)}`, reason: 'not on this chart' });
+          return;
         }
-        if (formIds.includes(id) && row.kind !== 'completed_form') {
+        if (expected === 'form' && row.kind !== 'completed_form') {
           excluded.push({ item: row.title, reason: 'not a completed form' });
-          continue;
+          return;
         }
-        if (letterIds.includes(id) && row.kind === 'completed_form') {
+        if (expected === 'letter' && row.kind === 'completed_form') {
           excluded.push({ item: row.title, reason: 'not a letter' });
-          continue;
+          return;
+        }
+        const signature = row.signature_applied ? signatureBytes(row.signature_image) : null;
+        if (row.signature_applied && !signature) {
+          excluded.push({ item: row.title, reason: 'the saved signature image could not be placed' });
+          return;
         }
         try {
           const manifest = Array.isArray(row.attachment_manifest) ? row.attachment_manifest : [];
@@ -389,12 +404,18 @@ export async function buildPacket(actor: Actor, physicianName: string, noteId: s
             draft: false,
             presentation: row.presentation ?? { clinicName: '', clinicAddress: '', clinicPhone: '', clinicFax: '', clinicEmail: '', clinicianName: '', credentials: '', specialty: '', licence: '' },
             attachments: row.kind === 'work_note' ? [] : manifest.map(item => ({ fileName: String(item.fileName ?? 'document') })),
-            signatureApplied: false,
+            signatureApplied: Boolean(signature),
+            signaturePng: signature,
           }));
           included.push(row.title);
-        } catch {
-          excluded.push({ item: row.title, reason: 'could not be rendered' });
+        } catch (error) {
+          excluded.push({ item: row.title, reason: error instanceof PacketFontError ? error.message : 'could not be rendered' });
         }
+      };
+      for (const id of letterIds) await place(id, 'letter');
+      for (const id of formIds) {
+        if (letterIds.includes(id)) continue;
+        await place(id, 'form');
       }
     }
 

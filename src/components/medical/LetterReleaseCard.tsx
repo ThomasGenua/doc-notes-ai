@@ -49,6 +49,15 @@ interface LetterReleaseCardProps {
   savedDocumentId?: string;
   defaultFax?: string;
   referralId?: string | null;
+  /**
+   * Freezes the same chart copy that Download PDF and Start referral use.
+   * Absent, the card saves the text alone.
+   */
+  persistChartCopy?: () => Promise<{ id: string }>;
+  /** Identity of that copy. When it changes, the chart does not yet hold this version. */
+  chartCopyKey?: string;
+  /** Selected chart documents included in the copy. Zero means the letter includes none. */
+  documentsIncluded?: number;
 }
 
 /**
@@ -79,6 +88,9 @@ export function LetterReleaseCard({
   savedDocumentId,
   defaultFax = '',
   referralId = null,
+  persistChartCopy,
+  chartCopyKey,
+  documentsIncluded = 0,
 }: LetterReleaseCardProps) {
   const ui = useUiTranslation();
   const { toast } = useToast();
@@ -92,15 +104,17 @@ export function LetterReleaseCard({
   const operation = useRef(false);
   const [savedText, setSavedText] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const snapshotKey = JSON.stringify([written?.patientId, written?.text, subjectLine, fileName, faxRecipient, auditKind]);
+  const snapshotKey = chartCopyKey ?? JSON.stringify([written?.patientId, written?.text, subjectLine, fileName, faxRecipient, auditKind]);
   const latestSnapshot = useRef(snapshotKey); latestSnapshot.current = snapshotKey;
   useEffect(() => { setFaxOpen(false); setSaveError(null); }, [written?.patientId, writtenKey]);
 
   const persist = async (): Promise<string> => {
     if (savedDocumentId) return savedDocumentId;
     if (!written) throw new Error('No letter to save');
-    const row = await saveSnapshot.current({ patientId: written.patientId, kind: auditKind, title: subjectLine,
-      text: written.text, fileName, recipient: faxRecipient });
+    const row = persistChartCopy
+      ? await persistChartCopy()
+      : await saveSnapshot.current({ patientId: written.patientId, kind: auditKind, title: subjectLine,
+        text: written.text, fileName, recipient: faxRecipient });
     setSavedText(snapshotKey); setSaveError(null);
     return row.id;
   };
@@ -257,7 +271,7 @@ export function LetterReleaseCard({
                 disabled={working || faxOpen}
                 onChange={(e) => onTextChange(e.target.value)}
               />
-              <p className="text-xs text-muted-foreground">{savedDocumentId ? ui('Saved snapshot · Read-only') : ui("This is a draft. Read it and change anything before it leaves; nothing is attached to it.")}</p>
+              <p className="text-xs text-muted-foreground">{savedDocumentId ? ui('Saved snapshot · Read-only') : documentsIncluded > 0 ? ui('This is a draft. Read it and change anything before it leaves. The documents you selected are included in the chart copy.') : ui("This is a draft. Read it and change anything before it leaves; nothing is attached to it.")}</p>
               <p className="text-xs text-muted-foreground">{ui('Saving to the chart does not sign or send this document.')}</p>
               {!savedDocumentId && <p className="text-xs" role="status">{savedText === snapshotKey ? ui('Exact text saved to chart') : ui('Changes not saved to chart')}</p>}
               {saveError && <p className="text-sm text-destructive" role="alert">{saveError}</p>}
