@@ -46,6 +46,17 @@ export async function letterAction(actor: Actor, action: string, body: Record<st
     if (claimsAttachment(value.text) && attachments.length === 0) {
       throw new InstructionError(400, 'The letter says records are attached, but no document was included');
     }
+    const formDraftId = value.kind === 'completed_form' && typeof value.fields?.formDraftId === 'string' && uuid(value.fields.formDraftId)
+      ? value.fields.formDraftId : null;
+    if (formDraftId) {
+      await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`completed-form:${actor.userId}:${formDraftId}`]);
+      const same = (await tx.query(
+        `SELECT * FROM public.chart_letters
+          WHERE physician_id=$1 AND patient_id=$2 AND kind='completed_form' AND text=$3 AND fields->>'formDraftId'=$4
+          ORDER BY created_at DESC LIMIT 1`,
+        [actor.userId, value.patientId, value.text, formDraftId])).rows[0];
+      if (same) return same;
+    }
     await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`chart-letter:${value.id}`]);
     const prior = (await tx.query('SELECT * FROM public.chart_letters WHERE id=$1 AND physician_id=$2', [value.id, actor.userId])).rows[0];
     const attachmentKey = attachments.map(item => item.documentId).join(',');

@@ -150,6 +150,26 @@ describe('document workflow under real RLS', { skip: !process.env.DATABASE_ADMIN
     assert.equal(JSON.stringify(listed).includes('Letter before the report'), false);
   });
 
+  it('keeps one chart copy when the same completed form is saved again', async () => {
+    const fields = { formDraftId: randomUUID() };
+    const text = 'Approved clinic sample. Nothing invented.';
+    const first = await action(actor, 'save', {
+      id: randomUUID(), patientId, kind: 'completed_form', title: 'Clinic sample', text, fileName: 'completed-form.txt', recipient: '', fields,
+    });
+    const second = await action(actor, 'save', {
+      id: randomUUID(), patientId, kind: 'completed_form', title: 'Clinic sample', text, fileName: 'completed-form.txt', recipient: '', fields,
+    });
+    assert.equal(second.id, first.id);
+    const edited = await action(actor, 'save', {
+      id: randomUUID(), patientId, kind: 'completed_form', title: 'Clinic sample', text: `${text}\nA later answer.`, fileName: 'completed-form.txt', recipient: '', fields,
+    });
+    assert.notEqual(edited.id, first.id);
+    const count = await db.withActor(actor, tx => tx.query(
+      `SELECT count(*)::int AS n FROM public.chart_letters WHERE physician_id=$1 AND kind='completed_form' AND fields->>'formDraftId'=$2`,
+      [actor.userId, fields.formDraftId]));
+    assert.equal(count.rows[0].n, 2);
+  });
+
   it('discards a draft without deleting the saved letter', async () => {
     await action(actor, 'draft-discard', { id: draftId, patientId, expectedVersion: 1, mutationId: randomUUID() });
     const listed = await action(actor, 'draft-list', { patientId });

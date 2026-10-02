@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useUiTranslation } from "@/hooks/useUiTranslation";
 import {
   AlertTriangle, ArrowLeft, ArrowRight, Check, Download, FileText, Loader2, Pencil, RotateCcw, Save, Sparkles, Undo2, X,
@@ -963,7 +963,11 @@ function StepApprove({
   onSave: () => void;
   onRecordExport: (format: "text") => Promise<boolean>;
 }) {
+  const ui = useUiTranslation();
   const { toast } = useToast();
+  const [chartNotice, setChartNotice] = useState<string | null>(null);
+  const [chartError, setChartError] = useState<string | null>(null);
+  const formCopies = useRef(new Map<string, string>());
   // Exporting needs the approval to be in the row, not only on screen: the
   // ledger entry names a draft version, and it must be the approved one.
   const exportable = approved && !unsaved;
@@ -1040,13 +1044,30 @@ function StepApprove({
               <Download className="w-4 h-4" /> Download the approved document
             </Button>
             <Button variant="outline" className="gap-1" onClick={() => void (async () => {
-              const result = await apiPost<{ pdfBase64?: string; fileName?: string; error?: string }>('/forms/document', { draftId: draft.id, format: 'pdf' });
-              if (!result.data?.pdfBase64 || !result.data.fileName) return;
+              setChartError(null);
+              const result = await apiPost<{ pdfBase64?: string; fileName?: string }>('/forms/document', { draftId: draft.id, format: 'pdf' });
+              if (result.error || !result.data?.pdfBase64 || !result.data.fileName) {
+                setChartError(result.error?.message ?? ui('The PDF could not be created'));
+                return;
+              }
               const bytes = Uint8Array.from(atob(result.data.pdfBase64), char => char.charCodeAt(0));
               const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
               const link = window.document.createElement('a'); link.href = url; link.download = result.data.fileName; link.click(); URL.revokeObjectURL(url);
-            })()}>Download form PDF</Button>
-            <Button variant="outline" onClick={() => void apiPost('/forms/document', { draftId: draft.id, format: 'text', saveToChart: true, snapshotId: crypto.randomUUID() })}>Save completed form to chart</Button>
+            })()}>{ui('Download form PDF')}</Button>
+            <Button variant="outline" onClick={() => void (async () => {
+              setChartError(null);
+              const key = `${draft.id}:${document}`;
+              const snapshotId = formCopies.current.get(key) ?? crypto.randomUUID();
+              formCopies.current.set(key, snapshotId);
+              const result = await apiPost<{ saved?: { id: string } }>('/forms/document', { draftId: draft.id, format: 'text', saveToChart: true, snapshotId });
+              if (result.error || !result.data?.saved?.id) {
+                setChartError(result.error?.message ?? ui('The completed form could not be saved to the chart'));
+                return;
+              }
+              setChartNotice(ui('Saved to the chart. Nothing was sent.'));
+            })()}>{ui('Save completed form to chart')}</Button>
+            {chartNotice && <p role="status" className="text-sm">{chartNotice}</p>}
+            {chartError && <p role="alert" className="text-sm text-destructive">{chartError}</p>}
             <Button
               variant="outline"
               className="gap-1"
