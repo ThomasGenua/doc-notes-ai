@@ -4,6 +4,7 @@ export interface ChartLetter {
   id: string; patient_id: string; patient_name: string;
   kind: 'referral_letter' | 'work_note' | 'completed_form'; title: string; text: string;
   file_name: string; recipient: string; content_hash: string; created_at: string;
+  source_note_id?: string | null;
 }
 export interface LetterSummary {
   id: string;
@@ -11,6 +12,8 @@ export interface LetterSummary {
   title: string;
   created_at: string;
   content_hash: string;
+  /** Set when a work note's seen-on date was taken from a signed note. Never the note text. */
+  source_note_id?: string | null;
   referral_id?: string | null;
   referral_sent_at?: string | null;
   referral_report_received_at?: string | null;
@@ -30,6 +33,15 @@ export function referralFollowUpPhrases(row: LetterSummary): string[] {
   if (row.referral_acknowledged_at) phrases.push('Report reviewed');
   else if (row.referral_report_received_at) phrases.push('Report arrived');
   return phrases;
+}
+
+/**
+ * The chart list may say that a work note's date came from a signed note.
+ * It never names the note, and it never includes the note's wording.
+ */
+export function workNoteSourcePhrase(row: Pick<LetterSummary, 'kind' | 'source_note_id'>): string[] {
+  if (row.kind !== 'work_note' || !row.source_note_id) return [];
+  return ['Date from a signed note'];
 }
 export interface LetterSnapshot {
   patientId: string; kind: ChartLetter['kind']; title: string; text: string; fileName: string; recipient: string;
