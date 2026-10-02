@@ -43,9 +43,18 @@ async function loadPatient(tx: Executor, actor: Actor, patientId: string): Promi
 export async function letterDraftAction(actor: Actor, action: string, body: Record<string, unknown>) {
   if (!uuid(body.patientId)) throw new InstructionError(400, 'Invalid chart reference');
   if (action === 'draft-list') {
+    if (body.kind === 'completed_form') {
+      return withActor(actor, async tx => {
+        await loadPatient(tx, actor, String(body.patientId));
+        return { items: [] };
+      });
+    }
     if (body.kind != null && body.kind !== 'referral_letter' && body.kind !== 'work_note') throw new InstructionError(400, 'Invalid draft');
     const from = dateOrNull(body.from);
     const to = dateOrNull(body.to);
+    const q = typeof body.q === 'string' && body.q.trim()
+      ? `%${body.q.trim().replace(/[\\%_]/g, (char) => `\\${char}`)}%`
+      : null;
     return withActor(actor, async tx => {
       await loadPatient(tx, actor, String(body.patientId));
       const rows = (await tx.query(
@@ -67,8 +76,9 @@ export async function letterDraftAction(actor: Actor, action: string, body: Reco
                 AND ($5::date IS NULL OR fields->'form'->>'seenOn' <= to_char($5::date, 'YYYY-MM-DD'))
               )
             )
+            AND ($7::text IS NULL OR title ILIKE $7 OR recipient ILIKE $7)
           ORDER BY updated_at DESC, id DESC LIMIT 50`,
-        [actor.userId, body.patientId, body.kind ?? null, from, to, config.CLINIC_TIME_ZONE])).rows;
+        [actor.userId, body.patientId, body.kind ?? null, from, to, config.CLINIC_TIME_ZONE, q])).rows;
       return { items: rows };
     });
   }
