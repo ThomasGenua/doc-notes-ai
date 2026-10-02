@@ -38,6 +38,12 @@ test('the chart list names a work note date from a signed note and not the note'
     },
   });
   expect(saved.ok(), await saved.text()).toBeTruthy();
+  const noted = await http.get(`${API_URL}/data/patient_notes?select=created_at&patient_id=eq.${chart!.id}`, { headers });
+  expect(noted.ok()).toBeTruthy();
+  const [source] = (await noted.json()) as Array<{ created_at: string }>;
+  const clinicDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(source!.created_at));
+  const [year, month, day] = clinicDay.split('-').map(Number);
+  const sourceDay = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(Date.UTC(year!, month! - 1, day!)));
 
   await openTool(page, 'Work & School Notes');
   await page.getByLabel('Select Patient').click();
@@ -57,12 +63,12 @@ test('the chart list names a work note date from a signed note and not the note'
   await page.getByText(listName(patient), { exact: true }).first().click();
   await page.getByRole('tab', { name: 'Saved letters' }).click();
   const history = page.getByRole('region', { name: 'Saved letters' });
-  const copy = history.getByRole('button', { name: /Date from a signed note/ });
+  const copy = history.getByRole('button', { name: new RegExp(`Date from the signed note of ${sourceDay}`) });
   await expect(copy).toBeVisible({ timeout: 15_000 });
   await expect(copy).not.toContainText(complaint);
   await expect(copy).not.toContainText('probable viral cough');
   await copy.click();
-  await expect(history.getByText('Date from a signed note. None of that note is copied into this letter.')).toBeVisible();
+  await expect(history.getByText(`Date from the signed note of ${sourceDay}. None of that note is copied into this letter.`)).toBeVisible();
   await expect(history.getByLabel('Letter text')).not.toHaveValue(new RegExp(complaint));
   await expect(history.getByLabel('Letter text')).not.toHaveValue(/probable viral cough/);
 });
