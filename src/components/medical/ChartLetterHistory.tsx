@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { apiPost } from '@/lib/api/client';
-import { referralFollowUpPhrases, type ChartLetter, type LetterSummary } from '@/lib/chartLetters';
+import { referralFollowUpPhrases, workNoteSeenDay, type ChartLetter, type LetterSummary } from '@/lib/chartLetters';
 import type { Translate } from '@/lib/uiMessages';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
-import { formatClinicTime } from '@/lib/clinicTime';
+import { formatClinicTime, formatDocumentCalendarDate } from '@/lib/clinicTime';
 import { setLetterHandoff } from '@/lib/letterHandoff';
 import { LetterReleaseCard } from './LetterReleaseCard';
 import { LinkedReferral } from './LinkedReferral';
@@ -98,7 +98,7 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
       {!loading && !error && !items.length && <p>{ui('No saved letters yet')}</p>}
       <ul className="space-y-2">{items.map(item => <li key={item.id}>
         <Button variant="outline" className="h-auto whitespace-normal text-left justify-start w-full" disabled={loading} onClick={() => void open(item.id)}>
-          {item.title} · {formatClinicTime(new Date(item.created_at), 'PP p')}{followUpLine(item, ui)}
+          {item.title} · {formatClinicTime(new Date(item.created_at), 'PP p')}{seenLine(item, ui)}{followUpLine(item, ui)}
         </Button>
       </li>)}</ul>
     </div>
@@ -123,6 +123,12 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
         const link = document.createElement('a'); link.href = url; link.download = result.data.fileName; link.click(); URL.revokeObjectURL(url);
       })()}>{ui('Download PDF')}</Button>}
   </section>;
+}
+
+function seenLine(item: LetterSummary, ui: Translate): string {
+  const day = workNoteSeenDay(item);
+  if (!day) return '';
+  return ` · ${ui('Seen {date}', { date: formatDocumentCalendarDate(day) })}`;
 }
 
 function followUpLine(item: LetterSummary, ui: Translate): string {

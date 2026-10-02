@@ -1,4 +1,5 @@
 import { apiPost } from '@/lib/api/client';
+import { isCalendarDay } from '@/lib/workNote';
 
 export interface ChartLetter {
   id: string; patient_id: string; patient_name: string;
@@ -11,6 +12,8 @@ export interface LetterSummary {
   title: string;
   created_at: string;
   content_hash: string;
+  /** The seen-on day stored with a work note, YYYY-MM-DD. Not the letter text. */
+  seen_on?: string | null;
   referral_id?: string | null;
   referral_sent_at?: string | null;
   referral_report_received_at?: string | null;
@@ -31,6 +34,13 @@ export function referralFollowUpPhrases(row: LetterSummary): string[] {
   else if (row.referral_report_received_at) phrases.push('Report arrived');
   return phrases;
 }
+
+/** The seen-on day a work note was written with. Other saved fields stay off the list. */
+export function workNoteSeenDay(row: Pick<LetterSummary, 'kind' | 'seen_on'>): string | null {
+  if (row.kind !== 'work_note' || !isCalendarDay(row.seen_on)) return null;
+  return row.seen_on;
+}
+
 export interface LetterSnapshot {
   patientId: string; kind: ChartLetter['kind']; title: string; text: string; fileName: string; recipient: string;
   documentLanguage?: 'en' | 'fr';

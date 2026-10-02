@@ -128,6 +128,7 @@ async function listLetters(tx: { query: PoolClient['query'] }, actor: Actor, bod
   const from = dateOrNull(body.from);
   const to = dateOrNull(body.to);
   const rows = (await tx.query(`SELECT l.id,l.kind,l.title,l.created_at,l.content_hash,l.recipient,l.document_language,l.derived_from_id,l.source_note_id,l.template_name,
+        NULLIF(l.fields->>'seenOn', '') AS seen_on,
         r.id AS referral_id, r.sent_at AS referral_sent_at, r.report_received_at AS referral_report_received_at,
         r.acknowledged_at AS referral_acknowledged_at, r.provider_confirmed_at AS referral_provider_confirmed_at,
         r.recipient_confirmed_at AS referral_recipient_confirmed_at
