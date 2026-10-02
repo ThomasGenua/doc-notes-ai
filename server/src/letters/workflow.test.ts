@@ -207,6 +207,27 @@ describe('document workflow under real RLS', { skip: !process.env.DATABASE_ADMIN
     await action(actor, 'draft-discard', { id: outRange, patientId, expectedVersion: 1, mutationId: randomUUID() });
   });
 
+  it('filters drafts by type and by title or recipient, not by the letter text', async () => {
+    const work = randomUUID();
+    await action(actor, 'draft-save', {
+      id: work, patientId, expectedVersion: 0, mutationId: randomUUID(), kind: 'work_note',
+      title: 'Note for Synthetic', text: 'Private draft wording.', fileName: 'note.txt', documentLanguage: 'en', recipient: 'School office',
+      fields: { form: { seenOn: '2026-09-20', details: 'Private details.' } },
+    });
+    const byTitle = await action(actor, 'draft-list', { patientId, q: 'Note for Synthetic' });
+    assert.deepEqual(byTitle.items.map((item: { id: string }) => item.id), [work]);
+    const byRecipient = await action(actor, 'draft-list', { patientId, q: 'Dr. Synthetic' });
+    assert.ok(byRecipient.items.some((item: { id: string }) => item.id === draftId));
+    assert.ok(!byRecipient.items.some((item: { id: string }) => item.id === work));
+    const workOnly = await action(actor, 'draft-list', { patientId, kind: 'work_note' });
+    assert.ok(workOnly.items.every((item: { kind: string }) => item.kind === 'work_note'));
+    assert.ok(workOnly.items.some((item: { id: string }) => item.id === work));
+    assert.equal((await action(actor, 'draft-list', { patientId, kind: 'completed_form' })).items.length, 0);
+    assert.equal((await action(actor, 'draft-list', { patientId, q: 'Private draft wording' })).items.length, 0);
+    assert.ok(!JSON.stringify(byTitle.items).includes('Private'));
+    await action(actor, 'draft-discard', { id: work, patientId, expectedVersion: 1, mutationId: randomUUID() });
+  });
+
   it('discards a draft without deleting the saved letter', async () => {
     await action(actor, 'draft-discard', { id: draftId, patientId, expectedVersion: 1, mutationId: randomUUID() });
     const listed = await action(actor, 'draft-list', { patientId });

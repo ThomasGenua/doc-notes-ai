@@ -44,4 +44,20 @@ test('a work note draft shows its seen-on day and not the letter text', async ({
   await history.getByLabel('To date').fill('2026-01-02');
   await history.getByRole('button', { name: 'Search letters' }).click();
   await expect(history.getByRole('heading', { name: 'Drafts' }).locator('..').getByRole('button', { name: /Resume draft/ })).toHaveCount(0);
+
+  await history.getByLabel('From date').fill('');
+  await history.getByLabel('To date').fill('');
+  await history.getByLabel('Document type').selectOption('work_note');
+  await history.getByLabel('Search letters').fill(patient.last);
+  await history.getByRole('button', { name: 'Search letters' }).click();
+  const found = history.getByRole('heading', { name: 'Drafts' }).locator('..').getByRole('button', { name: /Resume draft/ });
+  await expect(found).toBeVisible();
+  await expect(found).not.toContainText('Patient asked to include this');
+  await history.getByLabel('Search letters').fill('zzzz-not-a-title');
+  await history.getByRole('button', { name: 'Search letters' }).click();
+  await expect(history.getByRole('heading', { name: 'Drafts' }).locator('..').getByRole('button', { name: /Resume draft/ })).toHaveCount(0);
+  await history.getByLabel('Search letters').fill('');
+  await history.getByLabel('Document type').selectOption('referral_letter');
+  await history.getByRole('button', { name: 'Search letters' }).click();
+  await expect(history.getByRole('heading', { name: 'Drafts' }).locator('..').getByRole('button', { name: /Resume draft/ })).toHaveCount(0);
 });
