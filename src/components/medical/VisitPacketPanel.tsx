@@ -329,6 +329,9 @@ export function VisitPacketPanel({ noteId, refreshKey = 0 }: VisitPacketPanelPro
               <div className="space-y-1">
                 <p className="text-xs font-medium text-muted-foreground">{ui('Saved letters and forms')}</p>
                 <p className="text-xs text-muted-foreground">{ui('Choose which to include. The whole chart is not added.')}</p>
+                {(sources.letters ?? []).length === 0 && (sources.forms ?? []).length === 0 && (
+                  <p className="text-xs text-muted-foreground pl-1">{ui('No saved letters or completed forms on this chart.')}</p>
+                )}
                 {(sources.letters ?? []).map(letter => <label key={letter.id} className="flex items-start gap-2 text-sm pl-1">
                   <Checkbox checked={(selection.letterIds ?? []).includes(letter.id)} onCheckedChange={checked => toggleId('letterIds', letter.id, checked === true)} />
                   <span>{letter.title}</span>
