@@ -69,7 +69,13 @@ vi.mock('@/hooks/useAuditLog', () => ({
   }),
 }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
-vi.mock('@/lib/api/client', () => ({ apiPost: async (_url: string, body: Record<string, unknown>) => ({ data: { ...body }, error: null }) }));
+const apiCalls = vi.hoisted(() => ({ list: [] as Array<{ url: string; body: Record<string, unknown> }> }));
+vi.mock('@/lib/api/client', () => ({
+  apiPost: async (url: string, body: Record<string, unknown>) => {
+    apiCalls.list.push({ url, body });
+    return { data: { ...body }, error: null };
+  },
+}));
 vi.mock('./FaxSendDialog', () => ({
   FaxSendDialog: (props: Record<string, unknown>) => {
     faxProps.push(props);
@@ -100,6 +106,7 @@ beforeEach(() => {
   disclosures.length = 0;
   faxProps.length = 0;
   visitQueries.length = 0;
+  apiCalls.list.length = 0;
   toast.mockReset();
   auditResult = true;
   patientRows = [MARGARET, DESMOND];
@@ -323,6 +330,15 @@ describe('WorkNoteView — the record and the dates', () => {
     expect(text).not.toContain('Wheeze after dust');
     expect(text).not.toContain('Probable viral cough');
     expect(text).not.toContain('Return if breathing worsens');
+    expect(text).not.toContain('None of that note is copied');
+    expect(screen.getByText(/None of that note is copied into this letter/)).toBeTruthy();
+
+    const draftSaves = () => apiCalls.list.filter((call) => call.url.includes('draft-save'));
+    await waitFor(() => expect(draftSaves().some((call) => call.body.sourceNoteId === 'n-9')).toBe(true));
+
+    type('Seen on *', TODAY);
+    expect(screen.queryByText(/None of that note is copied into this letter/)).toBeNull();
+    await waitFor(() => expect(draftSaves().at(-1)?.body.sourceNoteId ?? null).toBeNull());
   });
 
   it('warns when the absence starts before the visit', async () => {
