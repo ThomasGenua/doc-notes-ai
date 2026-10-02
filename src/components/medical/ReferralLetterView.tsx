@@ -15,7 +15,7 @@ import type { PatientNote } from "@/types/medical";
 import { toCalendarDate } from "@/lib/calendarDate";
 import { formatDocumentDate } from "@/lib/clinicTime";
 import { noteFromRow, type PatientNoteRow } from "@/lib/noteRow";
-import { noteBodyTextForRole, splitNoteBody } from "@/lib/noteBody";
+import { referralFromNote, referralHistoryFromNote } from "@/lib/referralFromNote";
 import {
   REFERRAL_SPECIALTIES,
   REFERRAL_URGENCIES,
@@ -100,6 +100,8 @@ export function ReferralLetterView() {
   const { profile, error: profileError, reload: loadProfile } = useSenderProfile();
   const [signedNotes, setSignedNotes] = useState<PatientNote[]>([]);
   const [notesError, setNotesError] = useState<string | null>(null);
+  const [sourceNoteId, setSourceNoteId] = useState<string | null>(null);
+  const [includeAssessment, setIncludeAssessment] = useState(false);
 
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [letter, setLetter] = useState<WrittenLetter | null>(null);
@@ -130,7 +132,7 @@ export function ReferralLetterView() {
         .from("patient_notes")
         .select("*")
         .eq("patient_id", form.patientId)
-        .not("signed_at", "is", null)
+        .or("signed_at.not.is.null,status.eq.approved")
         .order("created_at", { ascending: false })
         .limit(20);
       if (cancelled) return;
@@ -254,6 +256,8 @@ export function ReferralLetterView() {
     if (!chosen) return;
     setLetter(null);
     setProblems([]);
+    setSourceNoteId(null);
+    setIncludeAssessment(false);
     setForm((prev) => ({
       ...prev,
       ...PATIENT_FIELDS,
@@ -265,15 +269,25 @@ export function ReferralLetterView() {
     }));
   };
 
-  const fillFromNote = (noteId: string) => {
+  const applySignedNote = (noteId: string, include: boolean) => {
     const note = signedNotes.find((n) => n.id === noteId);
     if (!note || !patient) return;
-    const assessment = noteBodyTextForRole(splitNoteBody(note.notes, note.sections), "assessment").trim();
+    const pulled = referralFromNote(note, { includeAssessment: include });
     setForm((prev) => ({
       ...prev,
-      reason: note.chiefComplaint || prev.reason,
-      history: [assessment, patient.medicalHistory.join("; ")].filter(Boolean).join("\n\n"),
+      reason: pulled.reason || prev.reason,
+      history: referralHistoryFromNote({
+        reported: pulled.reported,
+        assessment: pulled.assessment,
+        assessmentHeading: ui("Assessment from that note"),
+        chartHistory: patient.medicalHistory.join("; "),
+      }),
     }));
+  };
+
+  const fillFromNote = (noteId: string) => {
+    setSourceNoteId(noteId);
+    applySignedNote(noteId, includeAssessment);
   };
 
   const specialtyName = form.specialty === OTHER ? form.specialtyOther.trim() : form.specialty;
@@ -377,7 +391,7 @@ export function ReferralLetterView() {
               {patient && (
                 <div className="space-y-2">
                   <Label htmlFor="referral-note">{ui("Fill the reason and history from a signed note (optional)")}</Label>
-                  <Select onValueChange={fillFromNote} disabled={signedNotes.length === 0}>
+                  <Select key={form.patientId} onValueChange={fillFromNote} disabled={signedNotes.length === 0}>
                     <SelectTrigger id="referral-note">
                       <SelectValue placeholder={signedNotes.length === 0 ? ui("No signed notes for this patient") : ui("Choose a signed note...")} />
                     </SelectTrigger>
@@ -390,6 +404,20 @@ export function ReferralLetterView() {
                     </SelectContent>
                   </Select>
                   {notesError && <p className="text-sm text-destructive" role="alert">{ui("Signed notes could not be loaded: {reason}", { reason: notesError })}</p>}
+                  <p className="text-xs text-muted-foreground">{ui("The reason is the chief complaint. Reported history is copied. The assessment is included only when you tick the box. The plan is never copied.")}</p>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={includeAssessment}
+                      disabled={!sourceNoteId}
+                      onChange={(event) => {
+                        const include = event.target.checked;
+                        setIncludeAssessment(include);
+                        if (sourceNoteId) applySignedNote(sourceNoteId, include);
+                      }}
+                    />
+                    <span>{ui("Include the assessment from that note")}</span>
+                  </label>
                 </div>
               )}
             </CardContent>

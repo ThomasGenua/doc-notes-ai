@@ -11,7 +11,7 @@ import { test, expect, PATIENTS, listName, openApp, openTool, apiSession } from 
  *
  *   the chart's allergy reaches the letter, and the date of birth is the day
  *   that is stored (not the day before);
- *   a signed note starts the reason and history;
+ *   a signed note starts the reason and the reported history, and leaves the assessment and plan out;
  *   Download hands over exactly the edited text, and the disclosure is in the
  *   audit trail against that patient;
  *   Fax, with no provider set up, says nothing was sent, and the server's job
@@ -71,11 +71,12 @@ test('a referral letter is written from the chart, released with a record, and b
   await pick(page, 'Select Patient', listName(MARGARET));
   await expect(page.getByLabel('Allergies')).toHaveValue('Penicillin', { timeout: 15_000 });
 
-  // ---- a signed note starts the reason and the history ------------------------
+  // ---- a signed note starts the reason and the reported history ---------------
   await expect(page.getByLabel(/Fill the reason and history/)).toBeEnabled({ timeout: 15_000 });
   await pick(page, /Fill the reason and history/, new RegExp(complaint));
   await expect(page.getByLabel('Reason for referral *')).toHaveValue(complaint);
-  await expect(page.getByLabel('Relevant history')).toHaveValue(/Probable stable angina\./);
+  await expect(page.getByLabel('Relevant history')).toHaveValue(/Three weeks of exertional tightness/);
+  await expect(page.getByLabel('Relevant history')).not.toHaveValue(/Probable stable angina/);
   await expect(page.getByLabel('Relevant history')).not.toHaveValue(/Refer to cardiology/);
 
   await pick(page, 'Refer to specialty *', 'Cardiology');
@@ -92,6 +93,9 @@ test('a referral letter is written from the chart, released with a record, and b
   expect(text).toContain('Allergies\nPenicillin');
   expect(text).toContain('From:\nDr. Alice Okonkwo');
   expect(text).toContain('Urgency: Soon (within 2 weeks)');
+  expect(text).toContain('Three weeks of exertional tightness.');
+  expect(text).not.toContain('Probable stable angina.');
+  expect(text).not.toContain('Refer to cardiology.');
   expect(text).not.toMatch(/attach/i);
   await expect(page.getByTestId('letter-subject')).toHaveText('Letter for Margaret Adeyemi to Cardiology');
 
