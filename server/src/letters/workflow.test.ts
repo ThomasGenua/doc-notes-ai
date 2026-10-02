@@ -170,6 +170,23 @@ describe('document workflow under real RLS', { skip: !process.env.DATABASE_ADMIN
     assert.equal(count.rows[0].n, 2);
   });
 
+  it('lists a work-note draft by its seen-on day and not by the letter text', async () => {
+    const id = randomUUID();
+    await action(actor, 'draft-save', {
+      id, patientId, expectedVersion: 0, mutationId: randomUUID(), kind: 'work_note',
+      title: 'Note for Synthetic', text: 'Private draft wording.', fileName: 'note.txt', documentLanguage: 'en', recipient: '',
+      fields: { form: { seenOn: '2026-09-20', details: 'Patient asked to include this.' } },
+    });
+    const listed = await action(actor, 'draft-list', { patientId, kind: 'work_note' });
+    assert.equal(listed.items.length, 1);
+    assert.equal(listed.items[0].seen_on, '2026-09-20');
+    assert.ok(!('text' in listed.items[0]));
+    assert.ok(!('fields' in listed.items[0]));
+    assert.ok(!JSON.stringify(listed.items[0]).includes('Private draft'));
+    assert.ok(!JSON.stringify(listed.items[0]).includes('Patient asked'));
+    await action(actor, 'draft-discard', { id, patientId, expectedVersion: 1, mutationId: randomUUID() });
+  });
+
   it('discards a draft without deleting the saved letter', async () => {
     await action(actor, 'draft-discard', { id: draftId, patientId, expectedVersion: 1, mutationId: randomUUID() });
     const listed = await action(actor, 'draft-list', { patientId });
