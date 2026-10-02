@@ -142,8 +142,19 @@ async function listLetters(tx: { query: PoolClient['query'] }, actor: Actor, bod
       WHERE l.patient_id=$1 AND l.physician_id=$2
         AND ($3::text IS NULL OR l.kind=$3)
         AND ($4::text IS NULL OR l.title ILIKE $4 OR l.recipient ILIKE $4)
-        AND ($5::date IS NULL OR (l.created_at AT TIME ZONE $8)::date >= $5::date)
-        AND ($6::date IS NULL OR (l.created_at AT TIME ZONE $8)::date <= $6::date)
+        AND (
+          ($5::date IS NULL AND $6::date IS NULL)
+          OR (
+            ($5::date IS NULL OR (l.created_at AT TIME ZONE $8)::date >= $5::date)
+            AND ($6::date IS NULL OR (l.created_at AT TIME ZONE $8)::date <= $6::date)
+          )
+          OR (
+            l.kind = 'work_note'
+            AND l.fields->>'seenOn' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+            AND ($5::date IS NULL OR l.fields->>'seenOn' >= to_char($5::date, 'YYYY-MM-DD'))
+            AND ($6::date IS NULL OR l.fields->>'seenOn' <= to_char($6::date, 'YYYY-MM-DD'))
+          )
+        )
         AND ($7::uuid IS NULL OR (l.created_at,l.id) < (SELECT created_at,id FROM public.chart_letters WHERE id=$7 AND patient_id=$1 AND physician_id=$2))
       ORDER BY l.created_at DESC,l.id DESC LIMIT 51`,
   [body.patientId, actor.userId, kind, q, from, to, body.before ?? null, config.CLINIC_TIME_ZONE])).rows;

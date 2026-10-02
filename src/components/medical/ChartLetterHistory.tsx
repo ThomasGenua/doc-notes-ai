@@ -81,6 +81,7 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
       <Input aria-label={ui('From date')} type="date" value={from} onChange={event => setFrom(event.target.value)} className="max-w-[11rem]" />
       <Input aria-label={ui('To date')} type="date" value={to} onChange={event => setTo(event.target.value)} className="max-w-[11rem]" />
       <Button variant="outline" size="sm" disabled={loading} onClick={() => void load()}>{ui('Search letters')}</Button>
+      <p className="w-full text-xs text-muted-foreground">{ui('From and to include a work or school note saved in that range, or one whose seen-on day is in that range.')}</p>
     </div>
     {error && <div role="alert" className="text-destructive">{error}</div>}
     {loading && <p role="status">{ui('Loading…')}</p>}
