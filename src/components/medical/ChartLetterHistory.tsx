@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { apiPost } from '@/lib/api/client';
-import { referralFollowUpPhrases, workNoteSeenDay, workNoteSourcePhrase, type ChartLetter, type LetterSummary } from '@/lib/chartLetters';
+import { referralFollowUpPhrases, workNoteSeenDay, workNoteSourceDay, workNoteSourcePhrase, type ChartLetter, type LetterSummary } from '@/lib/chartLetters';
 import type { Translate } from '@/lib/uiMessages';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { formatClinicTime, formatDocumentCalendarDate } from '@/lib/clinicTime';
@@ -112,7 +112,7 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
         emptyTitle="" emptyHint="" />
       <Button type="button" variant="outline" size="sm" onClick={() => newDraft(selected)}>{ui('Create a new draft from this copy')}</Button>
       {selected.kind === 'work_note' && selected.source_note_id && (
-        <p className="text-sm text-muted-foreground">{ui('Date from a signed note. None of that note is copied into this letter.')}</p>
+        <p className="text-sm text-muted-foreground">{openSourceLine(items.find(item => item.id === selected.id), ui)}</p>
       )}
       {selected.kind === 'referral_letter' && <LinkedReferral patientId={patientId} letterId={selected.id} onUpdated={(id, followUp) => {
         setItems(current => current.map(item => item.id === id ? { ...item, ...followUp } : item));
@@ -141,9 +141,17 @@ function followUpLine(item: LetterSummary, ui: Translate): string {
   return ` · ${phrases.map(phrase => translateFollowUp(phrase, ui)).join(' · ')}`;
 }
 
+function openSourceLine(item: LetterSummary | undefined, ui: Translate): string {
+  const day = item ? workNoteSourceDay(item) : null;
+  if (!day) return ui('Date from a signed note. None of that note is copied into this letter.');
+  return ui('Date from the signed note of {date}. None of that note is copied into this letter.', { date: formatDocumentCalendarDate(day) });
+}
+
 function sourceLine(item: LetterSummary, ui: Translate): string {
   if (!workNoteSourcePhrase(item).length) return '';
-  return ` · ${ui('Date from a signed note')}`;
+  const day = workNoteSourceDay(item);
+  if (!day) return ` · ${ui('Date from a signed note')}`;
+  return ` · ${ui('Date from the signed note of {date}', { date: formatDocumentCalendarDate(day) })}`;
 }
 
 function translateFollowUp(phrase: string, ui: Translate): string {

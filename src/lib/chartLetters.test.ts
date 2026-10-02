@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 const api = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api/client', () => ({ apiPost: api }));
-import { letterSnapshotSaver, referralFollowUpPhrases, workNoteSeenDay, workNoteSourcePhrase } from './chartLetters';
+import { letterSnapshotSaver, referralFollowUpPhrases, workNoteSeenDay, workNoteSourceDay, workNoteSourcePhrase } from './chartLetters';
 beforeEach(() => api.mockReset());
 describe('referral follow-up on the letter list', () => {
   const base = { id: 'l', kind: 'referral_letter' as const, title: 'Letter', created_at: '', content_hash: 'h' };
@@ -42,6 +42,14 @@ describe('work note source on the letter list', () => {
   });
   it('does not use the work-note label for another kind of letter', () => {
     expect(workNoteSourcePhrase({ ...note, kind: 'referral_letter', source_note_id: '11111111-1111-4111-8111-111111111111' })).toEqual([]);
+  });
+  it('uses the clinic day of the source note and not its text', () => {
+    const linked = { ...note, source_note_id: '11111111-1111-4111-8111-111111111111' };
+    expect(workNoteSourceDay(linked)).toBeNull();
+    // 02:30 UTC on 3 October 2026 is still 22:30 the evening before in Toronto.
+    expect(workNoteSourceDay({ ...linked, source_note_created_at: '2026-10-03T02:30:00.000Z' })).toBe('2026-10-02');
+    expect(workNoteSourceDay({ ...linked, source_note_created_at: 'Wheeze after dust' })).toBeNull();
+    expect(workNoteSourceDay({ ...linked, kind: 'referral_letter', source_note_created_at: '2026-10-03T02:30:00.000Z' })).toBeNull();
   });
 });
 

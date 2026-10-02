@@ -1,5 +1,6 @@
 import { apiPost } from '@/lib/api/client';
 import { isCalendarDay } from '@/lib/workNote';
+import { clinicDayOfNote } from '@/lib/workNoteVisit';
 
 export interface ChartLetter {
   id: string; patient_id: string; patient_name: string;
@@ -17,6 +18,8 @@ export interface LetterSummary {
   seen_on?: string | null;
   /** Set when a work note's seen-on date was taken from a signed note. Never the note text. */
   source_note_id?: string | null;
+  /** Clinic instant of that note. The list uses only its day, never the note text. */
+  source_note_created_at?: string | null;
   referral_id?: string | null;
   referral_sent_at?: string | null;
   referral_report_received_at?: string | null;
@@ -51,6 +54,13 @@ export function workNoteSeenDay(row: Pick<LetterSummary, 'kind' | 'seen_on'>): s
 export function workNoteSourcePhrase(row: Pick<LetterSummary, 'kind' | 'source_note_id'>): string[] {
   if (row.kind !== 'work_note' || !row.source_note_id) return [];
   return ['Date from a signed note'];
+}
+
+/** Clinic day of the signed note, when the list was given that instant and nothing else. */
+export function workNoteSourceDay(row: Pick<LetterSummary, 'kind' | 'source_note_id' | 'source_note_created_at'>): string | null {
+  if (!workNoteSourcePhrase(row).length || !row.source_note_created_at) return null;
+  const day = clinicDayOfNote(row.source_note_created_at);
+  return day || null;
 }
 
 export interface LetterSnapshot {
