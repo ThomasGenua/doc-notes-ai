@@ -82,6 +82,7 @@ describe('VisitPacketPanel', () => {
     await waitFor(() => expect(screen.getByText('Signed note')).toBeTruthy());
     const noteCheckbox = screen.getByRole('checkbox', { name: /Signed note/ }) as HTMLInputElement;
     expect(noteCheckbox.getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByText('No saved letters or completed forms on this chart.')).toBeTruthy();
   });
 
   it('disables an unreviewed instruction and says why, rather than offering a checkbox that does nothing', async () => {
