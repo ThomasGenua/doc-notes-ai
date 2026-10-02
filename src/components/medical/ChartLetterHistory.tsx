@@ -31,7 +31,7 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
     setLoading(true); setError(null);
     const [letters, openDrafts] = await Promise.all([
       apiPost<{ items: LetterSummary[]; next: string | null }>('/clinical/letters/list', { patientId, before, q: query, kind: kind || null, from: from || null, to: to || null }),
-      before ? Promise.resolve({ data: { items: drafts }, error: null }) : apiPost<{ items: DraftItem[] }>('/clinical/letters/draft-list', { patientId }),
+      before ? Promise.resolve({ data: { items: drafts }, error: null }) : apiPost<{ items: DraftItem[] }>('/clinical/letters/draft-list', { patientId, from: from || null, to: to || null }),
     ]);
     if (request !== generation.current.value || patient.current !== patientId) return;
     if (letters.error || !letters.data) setError(letters.error?.message ?? ui('Could not load saved letters'));
@@ -81,13 +81,13 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
       <Input aria-label={ui('From date')} type="date" value={from} onChange={event => setFrom(event.target.value)} className="max-w-[11rem]" />
       <Input aria-label={ui('To date')} type="date" value={to} onChange={event => setTo(event.target.value)} className="max-w-[11rem]" />
       <Button variant="outline" size="sm" disabled={loading} onClick={() => void load()}>{ui('Search letters')}</Button>
-      <p className="w-full text-xs text-muted-foreground">{ui('From and to include a work or school note saved in that range, or one whose seen-on day is in that range.')}</p>
+      <p className="w-full text-xs text-muted-foreground">{ui('From and to include a saved copy or a draft in that range, and a work or school note whose seen-on day is in that range.')}</p>
     </div>
     {error && <div role="alert" className="text-destructive">{error}</div>}
     {loading && <p role="status">{ui('Loading…')}</p>}
     <div>
       <h2 className="text-sm font-medium">{ui('Drafts')}</h2>
-      {!drafts.length && <p className="text-sm text-muted-foreground">{ui('No saved letters yet')}</p>}
+      {!drafts.length && !from && !to && <p className="text-sm text-muted-foreground">{ui('No saved letters yet')}</p>}
       <ul className="space-y-2">{drafts.map(item => <li key={item.id}>
         <Button variant="outline" className="h-auto whitespace-normal text-left justify-start" onClick={() => openDraft(item)}>
           {ui('Resume draft')} · {item.title || item.kind} · {formatClinicTime(new Date(item.updated_at), 'PP p')}{draftSeenLine(item, ui)}

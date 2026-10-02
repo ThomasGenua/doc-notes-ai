@@ -34,4 +34,14 @@ test('a work note draft shows its seen-on day and not the letter text', async ({
   await expect(draft).toBeVisible({ timeout: 15_000 });
   await expect(draft).toContainText('Resume draft');
   await expect(draft).not.toContainText('Patient asked to include this');
+
+  await history.getByLabel('From date').fill('2026-09-20');
+  await history.getByLabel('To date').fill('2026-09-20');
+  await history.getByRole('button', { name: 'Search letters' }).click();
+  await expect(history.getByRole('heading', { name: 'Drafts' }).locator('..').getByRole('button', { name: /Seen September 20, 2026/ })).toBeVisible();
+
+  await history.getByLabel('From date').fill('2026-01-01');
+  await history.getByLabel('To date').fill('2026-01-02');
+  await history.getByRole('button', { name: 'Search letters' }).click();
+  await expect(history.getByRole('heading', { name: 'Drafts' }).locator('..').getByRole('button', { name: /Resume draft/ })).toHaveCount(0);
 });
