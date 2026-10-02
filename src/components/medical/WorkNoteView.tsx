@@ -21,7 +21,7 @@ import { DraftBanner, EmrLetterCopy, LetterheadButton, LetterTemplateInsert, Sig
 import { loadLetterTemplates, templatesForDocument, type LetterTemplate } from "@/lib/letterTemplates";
 import { useLetterDraft, type LetterDraftPayload } from "@/hooks/useLetterDraft";
 import { apiPost } from "@/lib/api/client";
-import { letterSnapshotSaver } from "@/lib/chartLetters";
+import { letterSnapshotSaver, type LetterSnapshot } from "@/lib/chartLetters";
 import { downloadBase64 } from "@/lib/pdfFile";
 import { takeLetterHandoff } from "@/lib/letterHandoff";
 
@@ -104,6 +104,25 @@ export function WorkNoteView() {
     attachmentIds: [], derivedFromLetterId: derivedFrom, applySignature,
   } : null, [form, note, patient, derivedFrom, applySignature, templateRef]);
   const draft = useLetterDraft({ patientId: form.patientId, kind: 'work_note', payload: draftPayload, onRestore: restoreDraft });
+  const chartCopy = useMemo<LetterSnapshot | null>(() => note ? {
+    patientId: note.patientId,
+    kind: 'work_note',
+    title: ui('Note for {patient}', { patient: note.patientName }),
+    text: note.text,
+    fileName: workNoteFileName(note.patientName, note.writtenAt),
+    recipient: note.addressee,
+    documentLanguage: form.language,
+    applySignature,
+    derivedFromId: derivedFrom,
+    templateId: templateRef?.id ?? null,
+    templateVersion: templateRef?.version ?? null,
+    templateName: templateRef?.name ?? '',
+    fields: { includeDob: form.includeDob, dateOfBirth: form.includeDob && patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '' },
+  } : null, [note, form.language, form.includeDob, applySignature, derivedFrom, templateRef, patient, ui]);
+  const saveChartCopy = () => {
+    if (!chartCopy) throw new Error('No letter to save');
+    return snapshots.current(chartCopy);
+  };
   useEffect(() => { void loadLetterTemplates().then(setTemplates); }, []);
   useEffect(() => {
     const handoff = takeLetterHandoff('work_note');
@@ -402,19 +421,21 @@ export function WorkNoteView() {
           document={note}
           onTextChange={(text) => setNote((prev) => (prev ? { ...prev, text, edited: true } : prev))}
           auditKind="work_note"
-          subjectLine={note ? ui("Note for {patient}", { patient: note.patientName }) : ""}
-          fileName={note ? workNoteFileName(note.patientName, note.writtenAt) : ""}
+          subjectLine={chartCopy?.title ?? ''}
+          fileName={chartCopy?.fileName ?? ''}
           printTitle={ui("Medical note")}
           faxSubject={note ? `Medical note: ${note.patientName}` : ""}
-          faxRecipient={note?.addressee ?? ""}
+          faxRecipient={chartCopy?.recipient ?? ''}
           faxKind="letter"
           writtenKey={note?.writtenAt.getTime()}
           emptyTitle={ui("No note written yet")}
           emptyHint={ui("Choose a patient, fill in the details and select Write the note.")}
+          persistChartCopy={chartCopy ? saveChartCopy : undefined}
+          chartCopyKey={chartCopy ? JSON.stringify(chartCopy) : undefined}
         />
         {note && <>
           <Button type="button" variant="outline" size="sm" onClick={() => void (async () => {
-            const saved = await snapshots.current({ patientId: note.patientId, kind: 'work_note', title: `Note for ${note.patientName}`, text: note.text, fileName: workNoteFileName(note.patientName, note.writtenAt), recipient: note.addressee, documentLanguage: form.language, applySignature, derivedFromId: derivedFrom, templateId: templateRef?.id ?? null, templateVersion: templateRef?.version ?? null, templateName: templateRef?.name ?? '', fields: { includeDob: form.includeDob, dateOfBirth: form.includeDob && patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '' } });
+            const saved = await saveChartCopy();
             const result = await apiPost<{ pdfBase64: string; fileName: string }>('/clinical/letters/pdf', { patientId: note.patientId, id: saved.id });
             if (result.data) downloadBase64(result.data.fileName, result.data.pdfBase64);
           })()}>{ui('Download PDF')}</Button>

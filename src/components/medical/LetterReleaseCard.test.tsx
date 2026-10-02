@@ -108,6 +108,20 @@ describe('LetterReleaseCard', () => {
     await waitFor(() => expect(clipboard).toHaveBeenCalledWith('Dear colleague,'));
     expect(api).not.toHaveBeenCalled();
   });
+  it('saves the chart copy the screen handed it, including selected documents', async () => {
+    const persist = vi.fn(async () => ({ id: 'one-copy' }));
+    render(card({
+      persistChartCopy: persist,
+      chartCopyKey: 'same-letter',
+      documentsIncluded: 2,
+    }));
+    expect(screen.getByText('This is a draft. Read it and change anything before it leaves. The documents you selected are included in the chart copy.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save to chart' }));
+    await waitFor(() => expect(screen.getByText('Exact text saved to chart')).toBeTruthy());
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(api).not.toHaveBeenCalled();
+  });
+
   it('shows the empty state when nothing has been written, with no way to release anything', () => {
     render(card({ document: null }));
     expect(screen.getByText('No letter yet')).toBeTruthy();
