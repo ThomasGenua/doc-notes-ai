@@ -87,6 +87,30 @@ describe('immutable chart letters under real RLS', { skip: !process.env.DATABASE
     assert.ok(!ids.includes(value.id));
     assert.ok(!JSON.stringify(listed.items).includes('Private'));
   });
+  it('lists a work note absence without the reason or the restrictions', async () => {
+    const excused = randomUUID();
+    const referral = randomUUID();
+    await db.withActor(actor, tx => tx.query(
+      `INSERT INTO public.chart_letters(id,physician_id,patient_id,patient_name,kind,title,text,file_name,recipient,content_hash,fields)
+       VALUES
+       ($1,$2,$3,'Synthetic Letter','work_note','Absence fixture','Private absence wording.','n.txt','','', $4::jsonb),
+       ($5,$2,$3,'Synthetic Letter','referral_letter','Referral fixture','Private referral wording.','n.txt','','', $4::jsonb)`,
+      [excused, physicianId, patientId, JSON.stringify({
+        seenOn: '2026-09-20', excusedFrom: '2026-09-20', excusedTo: '2026-09-22', returnOn: '2026-09-23', details: 'Private absence reason.', restrictions: 'No ladders.',
+      }), referral],
+    ));
+    const listed = await action(actor, 'list', { patientId, q: 'Absence fixture' });
+    assert.equal(listed.items.length, 1);
+    assert.equal(listed.items[0].excused_from, '2026-09-20');
+    assert.equal(listed.items[0].excused_to, '2026-09-22');
+    assert.equal(listed.items[0].return_on, '2026-09-23');
+    const body = JSON.stringify(listed.items);
+    assert.equal(body.includes('Private absence'), false);
+    assert.equal(body.includes('No ladders'), false);
+    const other = await action(actor, 'list', { patientId, q: 'Referral fixture' });
+    assert.equal(other.items[0].excused_from, null);
+    assert.equal(other.items[0].return_on, null);
+  });
   it('moves only the chart reference during a duplicate merge, preserving exact text/hash', async () => {
     await db.withActor(actor, tx => tx.query('SELECT public.reassign_patient_foreign_keys($1,$2)', [keepId, patientId]));
     const row = await action(actor, 'get', { patientId: keepId, id: value.id });

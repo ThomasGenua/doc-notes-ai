@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 const api = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api/client', () => ({ apiPost: api }));
-import { letterSnapshotSaver, referralFollowUpPhrases, workNoteSeenDay, workNoteSourceDay, workNoteSourcePhrase } from './chartLetters';
+import { letterSnapshotSaver, referralFollowUpPhrases, workNoteAbsence, workNoteSeenDay, workNoteSourceDay, workNoteSourcePhrase } from './chartLetters';
 beforeEach(() => api.mockReset());
 describe('referral follow-up on the letter list', () => {
   const base = { id: 'l', kind: 'referral_letter' as const, title: 'Letter', created_at: '', content_hash: 'h' };
@@ -30,6 +30,20 @@ describe('work note seen-on day on the letter list', () => {
     expect(workNoteSeenDay({ ...note, seen_on: '2026-02-30' })).toBeNull();
     expect(workNoteSeenDay({ ...note, seen_on: 'Patient asked to include this.' })).toBeNull();
     expect(workNoteSeenDay({ ...note, kind: 'referral_letter', seen_on: '2026-09-20' })).toBeNull();
+  });
+});
+
+describe('work note absence on the letter list', () => {
+  const note = { id: 'l', kind: 'work_note' as const, title: 'Note', created_at: '', content_hash: 'h' };
+  it('keeps an ordered absence and a later return, and drops the rest', () => {
+    expect(workNoteAbsence(note)).toBeNull();
+    expect(workNoteAbsence({ ...note, excused_from: '2026-09-20', excused_to: '2026-09-22' })).toEqual({ from: '2026-09-20', to: '2026-09-22', returnOn: null });
+    expect(workNoteAbsence({ ...note, excused_from: '2026-09-20', excused_to: '2026-09-22', return_on: '2026-09-23' })?.returnOn).toBe('2026-09-23');
+    expect(workNoteAbsence({ ...note, excused_from: '2026-09-22', excused_to: '2026-09-20' })).toBeNull();
+    expect(workNoteAbsence({ ...note, excused_from: '2026-09-20', excused_to: '2026-09-22', return_on: '2026-09-22' })?.returnOn).toBeNull();
+    expect(workNoteAbsence({ ...note, excused_from: '2026-02-30', excused_to: '2026-03-02' })).toBeNull();
+    expect(workNoteAbsence({ ...note, excused_from: 'No ladders', excused_to: '2026-09-22' })).toBeNull();
+    expect(workNoteAbsence({ ...note, kind: 'referral_letter', excused_from: '2026-09-20', excused_to: '2026-09-22' })).toBeNull();
   });
 });
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { apiPost } from '@/lib/api/client';
-import { referralFollowUpPhrases, workNoteSeenDay, workNoteSourceDay, workNoteSourcePhrase, type ChartLetter, type LetterSummary } from '@/lib/chartLetters';
+import { referralFollowUpPhrases, workNoteAbsence, workNoteSeenDay, workNoteSourceDay, workNoteSourcePhrase, type ChartLetter, type LetterSummary } from '@/lib/chartLetters';
 import type { Translate } from '@/lib/uiMessages';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { formatClinicTime, formatDocumentCalendarDate } from '@/lib/clinicTime';
@@ -17,6 +17,9 @@ interface DraftItem {
   updated_at: string;
   created_at: string;
   seen_on?: string | null;
+  excused_from?: string | null;
+  excused_to?: string | null;
+  return_on?: string | null;
   source_note_id?: string | null;
   source_note_created_at?: string | null;
 }
@@ -100,7 +103,7 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
       {!drafts.length && !from && !to && <p className="text-sm text-muted-foreground">{ui('No saved letters yet')}</p>}
       <ul className="space-y-2">{drafts.map(item => <li key={item.id}>
         <Button variant="outline" className="h-auto whitespace-normal text-left justify-start" onClick={() => openDraft(item)}>
-          {ui('Resume draft')} · {item.title || item.kind} · {formatClinicTime(new Date(item.updated_at), 'PP p')}{draftSeenLine(item, ui)}{sourceLine(item, ui)}
+          {ui('Resume draft')} · {item.title || item.kind} · {formatClinicTime(new Date(item.updated_at), 'PP p')}{draftSeenLine(item, ui)}{absenceLine(item, ui)}{sourceLine(item, ui)}
         </Button>
       </li>)}</ul>
     </div>
@@ -109,7 +112,7 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
       {!loading && !error && !items.length && <p>{ui('No saved letters yet')}</p>}
       <ul className="space-y-2">{items.map(item => <li key={item.id}>
         <Button variant="outline" className="h-auto whitespace-normal text-left justify-start w-full" disabled={loading} onClick={() => void open(item.id)}>
-          {item.title} · {formatClinicTime(new Date(item.created_at), 'PP p')}{seenLine(item, ui)}{followUpLine(item, ui)}{sourceLine(item, ui)}
+          {item.title} · {formatClinicTime(new Date(item.created_at), 'PP p')}{seenLine(item, ui)}{absenceLine(item, ui)}{followUpLine(item, ui)}{sourceLine(item, ui)}
         </Button>
       </li>)}</ul>
     </div>
@@ -149,6 +152,14 @@ function draftSeenLine(item: DraftItem, ui: Translate): string {
   const day = workNoteSeenDay({ kind: item.kind, seen_on: item.seen_on });
   if (!day) return '';
   return ` · ${ui('Seen {date}', { date: formatDocumentCalendarDate(day) })}`;
+}
+
+function absenceLine(item: Pick<LetterSummary, 'kind' | 'excused_from' | 'excused_to' | 'return_on'>, ui: Translate): string {
+  const absence = workNoteAbsence(item);
+  if (!absence) return '';
+  const range = ui('Excused {from} to {to}', { from: formatDocumentCalendarDate(absence.from), to: formatDocumentCalendarDate(absence.to) });
+  if (!absence.returnOn) return ` · ${range}`;
+  return ` · ${range} · ${ui('Return {date}', { date: formatDocumentCalendarDate(absence.returnOn) })}`;
 }
 
 function followUpLine(item: LetterSummary, ui: Translate): string {

@@ -229,6 +229,49 @@ describe('document workflow under real RLS', { skip: !process.env.DATABASE_ADMIN
     await action(actor, 'draft-discard', { id: work, patientId, expectedVersion: 1, mutationId: randomUUID() });
   });
 
+  it('lists a work-note absence by the days the clinician entered and not by the reason', async () => {
+    const save = (id: string, form: Record<string, unknown>) => action(actor, 'draft-save', {
+      id, patientId, expectedVersion: 0, mutationId: randomUUID(), kind: 'work_note',
+      title: 'Note for Synthetic', text: 'Private absence wording.', fileName: 'note.txt', documentLanguage: 'en', recipient: '',
+      fields: { form },
+    });
+    const excused = randomUUID();
+    const off = randomUUID();
+    const reversed = randomUUID();
+    const referral = randomUUID();
+    await save(excused, { excuse: true, seenOn: '2026-09-20', excusedFrom: '2026-09-20', excusedTo: '2026-09-22', returnOn: '2026-09-23', details: 'Private absence reason.', restrictions: 'No ladders.' });
+    await save(off, { excuse: false, seenOn: '2026-09-20', excusedFrom: '2026-09-20', excusedTo: '2026-09-22', returnOn: '2026-09-23', details: 'Private absence reason.' });
+    await save(reversed, { excuse: true, seenOn: '2026-09-20', excusedFrom: '2026-09-22', excusedTo: '2026-09-20', returnOn: '2026-09-21', details: 'Private absence reason.' });
+    await action(actor, 'draft-save', {
+      id: referral, patientId, expectedVersion: 0, mutationId: randomUUID(), kind: 'referral_letter',
+      title: 'Referral draft', text: 'Private referral wording.', fileName: 'letter.txt', documentLanguage: 'en', recipient: 'Dr. Synthetic',
+      fields: { form: { excuse: true, excusedFrom: '2026-09-20', excusedTo: '2026-09-22' }, reason: 'Pain' },
+    });
+    try {
+      const listed = await action(actor, 'draft-list', { patientId });
+      const row = listed.items.find((item: { id: string }) => item.id === excused);
+      assert.equal(row.excused_from, '2026-09-20');
+      assert.equal(row.excused_to, '2026-09-22');
+      assert.equal(row.return_on, '2026-09-23');
+      const hidden = listed.items.find((item: { id: string }) => item.id === off);
+      assert.equal(hidden.excused_from, null);
+      assert.equal(hidden.return_on, null);
+      const backwards = listed.items.find((item: { id: string }) => item.id === reversed);
+      assert.equal(backwards.excused_from, null);
+      assert.equal(backwards.return_on, null);
+      const other = listed.items.find((item: { id: string }) => item.id === referral);
+      assert.equal(other.excused_from, null);
+      const body = JSON.stringify(listed.items);
+      assert.equal(body.includes('Private absence'), false);
+      assert.equal(body.includes('No ladders'), false);
+      assert.equal(body.includes('Private referral'), false);
+    } finally {
+      for (const id of [excused, off, reversed, referral]) {
+        await action(actor, 'draft-discard', { id, patientId, expectedVersion: 1, mutationId: randomUUID() });
+      }
+    }
+  });
+
   it('names the signed note clinic day on a work-note draft and not the note', async () => {
     const noteId = randomUUID();
     const otherNoteId = randomUUID();

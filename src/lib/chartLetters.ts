@@ -16,6 +16,10 @@ export interface LetterSummary {
   content_hash: string;
   /** The seen-on day stored with a work note, YYYY-MM-DD. Not the letter text. */
   seen_on?: string | null;
+  /** Absence days the clinician entered on a work note. Not the reason. */
+  excused_from?: string | null;
+  excused_to?: string | null;
+  return_on?: string | null;
   /** Set when a work note's seen-on date was taken from a signed note. Never the note text. */
   source_note_id?: string | null;
   /** Clinic instant of that note. The list uses only its day, never the note text. */
@@ -45,6 +49,16 @@ export function referralFollowUpPhrases(row: LetterSummary): string[] {
 export function workNoteSeenDay(row: Pick<LetterSummary, 'kind' | 'seen_on'>): string | null {
   if (row.kind !== 'work_note' || !isCalendarDay(row.seen_on)) return null;
   return row.seen_on;
+}
+
+/**
+ * The absence a work note attests, when both days are real and in order.
+ * The return day is included only when it is after that absence. The reason is not here.
+ */
+export function workNoteAbsence(row: Pick<LetterSummary, 'kind' | 'excused_from' | 'excused_to' | 'return_on'>): { from: string; to: string; returnOn: string | null } | null {
+  if (row.kind !== 'work_note' || !isCalendarDay(row.excused_from) || !isCalendarDay(row.excused_to) || row.excused_from > row.excused_to) return null;
+  const returnOn = isCalendarDay(row.return_on) && row.return_on > row.excused_to ? row.return_on : null;
+  return { from: row.excused_from, to: row.excused_to, returnOn };
 }
 
 /**
