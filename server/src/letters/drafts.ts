@@ -40,7 +40,9 @@ export async function letterDraftAction(actor: Actor, action: string, body: Reco
     return withActor(actor, async tx => {
       await loadPatient(tx, actor, String(body.patientId));
       const rows = (await tx.query(
-        `SELECT id,kind,title,recipient,document_language,version,updated_at,created_at,saved_letter_id,derived_from_letter_id
+        `SELECT id,kind,title,recipient,document_language,version,updated_at,created_at,saved_letter_id,derived_from_letter_id,
+                CASE WHEN kind = 'work_note' AND fields->'form'->>'seenOn' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+                     THEN fields->'form'->>'seenOn' END AS seen_on
            FROM public.chart_letter_drafts
           WHERE physician_id=$1 AND patient_id=$2 AND state='active' AND ($3::text IS NULL OR kind=$3)
           ORDER BY updated_at DESC, id DESC LIMIT 50`,
