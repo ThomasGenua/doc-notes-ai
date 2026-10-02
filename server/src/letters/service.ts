@@ -116,15 +116,24 @@ async function listLetters(tx: { query: PoolClient['query'] }, actor: Actor, bod
   const q = typeof body.q === 'string' && body.q.trim() ? `%${body.q.trim().replace(/[\\%_]/g, char => `\\${char}`)}%` : null;
   const from = dateOrNull(body.from);
   const to = dateOrNull(body.to);
-  const rows = (await tx.query(`SELECT id,kind,title,created_at,content_hash,recipient,document_language,derived_from_id,source_note_id,template_name
-      FROM public.chart_letters
-      WHERE patient_id=$1 AND physician_id=$2
-        AND ($3::text IS NULL OR kind=$3)
-        AND ($4::text IS NULL OR title ILIKE $4 OR recipient ILIKE $4)
-        AND ($5::date IS NULL OR (created_at AT TIME ZONE $8)::date >= $5::date)
-        AND ($6::date IS NULL OR (created_at AT TIME ZONE $8)::date <= $6::date)
-        AND ($7::uuid IS NULL OR (created_at,id) < (SELECT created_at,id FROM public.chart_letters WHERE id=$7 AND patient_id=$1 AND physician_id=$2))
-      ORDER BY created_at DESC,id DESC LIMIT 51`,
+  const rows = (await tx.query(`SELECT l.id,l.kind,l.title,l.created_at,l.content_hash,l.recipient,l.document_language,l.derived_from_id,l.source_note_id,l.template_name,
+        r.id AS referral_id, r.sent_at AS referral_sent_at, r.report_received_at AS referral_report_received_at,
+        r.acknowledged_at AS referral_acknowledged_at, r.provider_confirmed_at AS referral_provider_confirmed_at,
+        r.recipient_confirmed_at AS referral_recipient_confirmed_at
+      FROM public.chart_letters l
+      LEFT JOIN LATERAL (
+        SELECT id, sent_at, report_received_at, acknowledged_at, provider_confirmed_at, recipient_confirmed_at
+          FROM public.referrals
+         WHERE chart_letter_id=l.id AND physician_id=$2 AND patient_id=$1
+         ORDER BY created_at DESC LIMIT 1
+      ) r ON true
+      WHERE l.patient_id=$1 AND l.physician_id=$2
+        AND ($3::text IS NULL OR l.kind=$3)
+        AND ($4::text IS NULL OR l.title ILIKE $4 OR l.recipient ILIKE $4)
+        AND ($5::date IS NULL OR (l.created_at AT TIME ZONE $8)::date >= $5::date)
+        AND ($6::date IS NULL OR (l.created_at AT TIME ZONE $8)::date <= $6::date)
+        AND ($7::uuid IS NULL OR (l.created_at,l.id) < (SELECT created_at,id FROM public.chart_letters WHERE id=$7 AND patient_id=$1 AND physician_id=$2))
+      ORDER BY l.created_at DESC,l.id DESC LIMIT 51`,
   [body.patientId, actor.userId, kind, q, from, to, body.before ?? null, config.CLINIC_TIME_ZONE])).rows;
   return { items: rows.slice(0, 50), next: rows.length > 50 ? rows[49].id : null };
 }

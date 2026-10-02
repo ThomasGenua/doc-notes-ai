@@ -1,8 +1,27 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 const api = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api/client', () => ({ apiPost: api }));
-import { letterSnapshotSaver } from './chartLetters';
+import { letterSnapshotSaver, referralFollowUpPhrases } from './chartLetters';
 beforeEach(() => api.mockReset());
+describe('referral follow-up on the letter list', () => {
+  const base = { id: 'l', kind: 'referral_letter' as const, title: 'Letter', created_at: '', content_hash: 'h' };
+  it('says nothing when the letter has no referral', () => {
+    expect(referralFollowUpPhrases(base)).toEqual([]);
+  });
+  it('keeps not-sent, receipt, arrival, and review as separate facts', () => {
+    expect(referralFollowUpPhrases({ ...base, referral_id: 'r' })).toEqual(['Not sent']);
+    expect(referralFollowUpPhrases({
+      ...base, referral_id: 'r', referral_recipient_confirmed_at: 't', referral_report_received_at: 't',
+    })).toEqual(['Not sent', 'Recipient confirmed receipt', 'Report arrived']);
+    expect(referralFollowUpPhrases({
+      ...base, referral_id: 'r', referral_sent_at: 't', referral_acknowledged_at: 't', referral_report_received_at: 't',
+    })).toEqual(['Marked sent by hand', 'Report reviewed']);
+    expect(referralFollowUpPhrases({
+      ...base, referral_id: 'r', referral_sent_at: 't', referral_provider_confirmed_at: 't',
+    })).toEqual(['Provider accepted the transmission']);
+  });
+});
+
 describe('snapshot saves', () => {
   const snapshot = { patientId: 'patient', kind: 'work_note' as const, title: 'Note', text: 'Exact text', fileName: 'note.txt', recipient: '' };
   it('retries a lost acknowledgement with the same ID and starts a new ID after an edit', async () => {

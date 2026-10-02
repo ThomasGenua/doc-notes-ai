@@ -139,6 +139,15 @@ describe('document workflow under real RLS', { skip: !process.env.DATABASE_ADMIN
     const audit = JSON.stringify(await db.withActor(actor, tx => tx.query(
       `SELECT detail FROM public.referral_events WHERE referral_id=$1`, [referral.id])));
     assert.equal(audit.includes('Synthetic consult note'), false);
+    const listed = await action(actor, 'list', { patientId });
+    const row = listed.items.find((item: { id: string }) => item.id === letterId);
+    assert.equal(row.referral_id, referral.id);
+    assert.equal(row.referral_sent_at, null);
+    assert.ok(row.referral_report_received_at);
+    assert.ok(row.referral_acknowledged_at);
+    assert.ok(row.referral_recipient_confirmed_at);
+    assert.equal(JSON.stringify(listed).includes('Synthetic consult note'), false);
+    assert.equal(JSON.stringify(listed).includes('Letter before the report'), false);
   });
 
   it('discards a draft without deleting the saved letter', async () => {

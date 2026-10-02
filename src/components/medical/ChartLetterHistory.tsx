@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { apiPost } from '@/lib/api/client';
-import type { ChartLetter, LetterSummary } from '@/lib/chartLetters';
+import { referralFollowUpPhrases, type ChartLetter, type LetterSummary } from '@/lib/chartLetters';
+import type { Translate } from '@/lib/uiMessages';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { formatClinicTime } from '@/lib/clinicTime';
 import { setLetterHandoff } from '@/lib/letterHandoff';
@@ -97,7 +98,7 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
       {!loading && !error && !items.length && <p>{ui('No saved letters yet')}</p>}
       <ul className="space-y-2">{items.map(item => <li key={item.id}>
         <Button variant="outline" className="h-auto whitespace-normal text-left justify-start w-full" disabled={loading} onClick={() => void open(item.id)}>
-          {item.title} · {formatClinicTime(new Date(item.created_at), 'PP p')}
+          {item.title} · {formatClinicTime(new Date(item.created_at), 'PP p')}{followUpLine(item, ui)}
         </Button>
       </li>)}</ul>
     </div>
@@ -120,4 +121,22 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
         const link = document.createElement('a'); link.href = url; link.download = result.data.fileName; link.click(); URL.revokeObjectURL(url);
       })()}>{ui('Download PDF')}</Button>}
   </section>;
+}
+
+function followUpLine(item: LetterSummary, ui: Translate): string {
+  const phrases = referralFollowUpPhrases(item);
+  if (!phrases.length) return '';
+  return ` · ${phrases.map(phrase => translateFollowUp(phrase, ui)).join(' · ')}`;
+}
+
+function translateFollowUp(phrase: string, ui: Translate): string {
+  switch (phrase) {
+    case 'Not sent': return ui('Not sent');
+    case 'Marked sent by hand': return ui('Marked sent by hand');
+    case 'Provider accepted the transmission': return ui('Provider accepted the transmission');
+    case 'Recipient confirmed receipt': return ui('Recipient confirmed receipt');
+    case 'Report arrived': return ui('Report arrived');
+    case 'Report reviewed': return ui('Report reviewed');
+    default: return phrase;
+  }
 }

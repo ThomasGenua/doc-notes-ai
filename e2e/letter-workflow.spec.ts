@@ -60,7 +60,10 @@ test('a referral draft resumes, its PDF is the saved copy, and the referral is n
   const listed = page.waitForResponse(response => response.url().includes('/clinical/letters/list') && response.request().method() === 'POST');
   await history.getByRole('button', { name: 'Search letters' }).click();
   await listed;
-  await history.getByRole('heading', { name: 'Saved copies' }).locator('..').getByRole('button').first().click();
+  const savedCopy = history.getByRole('heading', { name: 'Saved copies' }).locator('..').getByRole('button').first();
+  await expect(savedCopy).toContainText('Not sent');
+  await expect(savedCopy).not.toContainText('Report reviewed');
+  await savedCopy.click();
   const linked = history.getByRole('region', { name: 'Linked referral' });
   await expect(linked.getByText('Not sent')).toBeVisible();
   await linked.getByRole('button', { name: 'Record that the recipient confirmed receipt' }).click();
