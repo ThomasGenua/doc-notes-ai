@@ -41,9 +41,9 @@ test('a work note takes the visit day from a signed note and nothing else', asyn
     },
   });
   expect(saved.ok(), await saved.text()).toBeTruthy();
-  const listed = await http.get(`${API_URL}/data/patient_notes?select=created_at&patient_id=eq.${chart!.id}`, { headers });
+  const listed = await http.get(`${API_URL}/data/patient_notes?select=id,created_at&patient_id=eq.${chart!.id}`, { headers });
   expect(listed.ok()).toBeTruthy();
-  const [note] = (await listed.json()) as Array<{ created_at: string }>;
+  const [note] = (await listed.json()) as Array<{ id: string; created_at: string }>;
   const seenOn = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(note!.created_at));
 
   await openTool(page, 'Work & School Notes');
@@ -59,6 +59,7 @@ test('a work note takes the visit day from a signed note and nothing else', asyn
   await page.getByRole('option', { name: new RegExp(complaint) }).click();
 
   await expect(page.locator('#worknote-seen')).toHaveValue(seenOn);
+  await expect(page.getByText(/None of that note is copied into this letter/)).toBeVisible();
   await expect(page.getByLabel('Anything else to include (optional)')).toHaveValue('Patient asked to include this.');
   await expect(page.getByLabel('Restrictions or accommodations (optional)')).toHaveValue('No ladders.');
   await expect(page.getByText(/There is no visit or note/)).toHaveCount(0);
@@ -74,4 +75,21 @@ test('a work note takes the visit day from a signed note and nothing else', asyn
   await expect(letter).not.toHaveValue(new RegExp(complaint));
   await expect(letter).not.toHaveValue(new RegExp(assessment));
   await expect(letter).not.toHaveValue(new RegExp(plan));
+  await expect(letter).not.toHaveValue(/None of that note is copied/);
+
+  await page.getByRole('button', { name: 'Save to chart' }).click();
+  await expect(page.getByText('Exact text saved to chart')).toBeVisible({ timeout: 15_000 });
+
+  await page.locator('#worknote-seen').fill('2020-01-15');
+  await expect(page.getByText(/None of that note is copied into this letter/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save to chart' }).click();
+  await expect(page.getByText('Exact text saved to chart')).toBeVisible({ timeout: 15_000 });
+
+  const copies = await http.post(`${API_URL}/clinical/letters/list`, {
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    data: { patientId: chart!.id, kind: 'work_note' },
+  });
+  expect(copies.ok(), await copies.text()).toBeTruthy();
+  const items = ((await copies.json()) as { items: Array<{ source_note_id: string | null }> }).items;
+  expect(items.map((item) => item.source_note_id).sort()).toEqual([note!.id, null].sort());
 });
