@@ -209,7 +209,7 @@ describe('visit packets', { skip: !HAS_DB }, () => {
 
   // Straight through buildPacket: POST /visit-packets is limited to 20 a minute
   // per clinician and the route tests above already spend most of that.
-  const buildDirect = (noteId: string, selection: { includeNote: boolean; addendumIds?: string[]; instructionIds?: string[]; attachmentIds?: string[] }) =>
+  const buildDirect = (noteId: string, selection: { includeNote: boolean; addendumIds?: string[]; instructionIds?: string[]; attachmentIds?: string[]; letterIds?: string[]; completedFormIds?: string[] }) =>
     buildPacket({ userId: physicianId, email: `pkt-${physicianId}@test.local` }, 'Dr. Test Physician', noteId, {
       addendumIds: [], instructionIds: [], attachmentIds: [], ...selection,
     });
@@ -665,5 +665,36 @@ describe('visit packets', { skip: !HAS_DB }, () => {
     assert.equal((await call(`/visit-packets/${queued.id}`, { method: 'DELETE' })).status, 204);
     assert.ok(!objects.has(key), 'discarding a stored packet removes its object');
     assert.equal((await call(`/visit-packets/${queued.id}`)).status, 404);
+  });
+
+  it('names each letter or form it leaves out, and keeps a readable signature with the letter', async () => {
+    const noteId = await newNote({ signed: true });
+    const missing = randomUUID();
+    const plainId = randomUUID();
+    const markedId = randomUUID();
+    const signedId = randomUUID();
+    const brokenId = randomUUID();
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    await db.withoutActor((tx) => tx.query(
+      `INSERT INTO public.chart_letters (id, physician_id, patient_id, patient_name, kind, title, text, file_name, recipient, content_hash, signature_applied, signature_image)
+       VALUES
+         ($1,$2,$3,'Visit Packet','referral_letter','Cardiology letter','Plain letter body.','plain.txt','Dr. Synthetic','',false,null),
+         ($4,$2,$3,'Visit Packet','referral_letter','Letter with a mark',$5,'mark.txt','Dr. Synthetic','',false,null),
+         ($6,$2,$3,'Visit Packet','referral_letter','Signed letter','Signed body.','signed.txt','Dr. Synthetic','',true,$7),
+         ($8,$2,$3,'Visit Packet','work_note','Broken signature note','Body.','broken.txt','','',true,'not-an-image')`,
+      [plainId, physicianId, patientId, markedId, 'Plain body \u{1F600}', signedId, png, brokenId],
+    ));
+    const built = await buildDirect(noteId, {
+      includeNote: true,
+      letterIds: [missing, markedId, signedId, brokenId],
+      completedFormIds: [plainId],
+    });
+    const names = built.manifest.excluded.map((entry) => `${entry.item} — ${entry.reason}`);
+    assert.ok(names.some((line) => line.startsWith(`Letter ${missing.slice(0, 8)} — not on this chart`)), names.join('\n'));
+    assert.ok(names.some((line) => line.startsWith('Letter with a mark — ') && /cannot render a character/.test(line)), names.join('\n'));
+    assert.ok(names.some((line) => line === 'Cardiology letter — not a completed form'), names.join('\n'));
+    assert.ok(names.some((line) => line === 'Broken signature note — the saved signature image could not be placed'), names.join('\n'));
+    assert.ok(built.manifest.included.includes('Signed letter'));
+    assert.equal(built.manifest.excluded.some((entry) => entry.item === 'Signed letter'), false);
   });
 });

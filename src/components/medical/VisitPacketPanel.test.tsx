@@ -109,6 +109,31 @@ describe('VisitPacketPanel', () => {
     expect(apiPost).not.toHaveBeenCalled();
   });
 
+  it('names each left-out letter before the packet can be downloaded', async () => {
+    apiGet.mockResolvedValue({ data: sources(), error: null });
+    apiPost.mockResolvedValue({
+      data: packet({
+        manifest: {
+          ...packet().manifest!,
+          included: ['Signed note'],
+          excluded: [
+            { item: 'Letter abcd1234', reason: 'not on this chart' },
+            { item: 'Cardiology letter', reason: 'The embedded font cannot render a character in this document (U+1f600).' },
+          ],
+        },
+      }),
+      error: null,
+    });
+    render(<VisitPacketPanel noteId="note-1" />);
+    await open();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Build packet' })));
+    const leftOut = await screen.findByRole('list', { name: 'Not included' });
+    expect(leftOut.textContent).toContain('Letter abcd1234 — not on this chart');
+    expect(leftOut.textContent).toContain('Cardiology letter — The embedded font cannot render a character');
+    expect(screen.getByText('These were left out. The packet has not been downloaded.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Download packet/ })).toBeTruthy();
+  });
+
   it('builds a small selection inline and offers an immediate download', async () => {
     apiGet.mockResolvedValue({ data: sources(), error: null });
     apiPost.mockResolvedValue({ data: { ...packet(), zipBase64: 'UEsDBA==' }, error: null });

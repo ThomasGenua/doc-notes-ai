@@ -28,7 +28,7 @@ export function ProblemVisitSetup({ problems, onChange, disabled, patientId }: {
       <p className="text-xs text-muted-foreground">{ui('Add up to five topics before generating. Each gets its own history, assessment, plan and follow-up. Labels are not diagnoses.')}</p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" variant="outline" disabled={!patientId} onClick={() => void (async () => {
-          const { data } = await supabase.from('patient_notes').select('notes').eq('patient_id', patientId).not('signed_at', 'is', null).order('created_at', { ascending: false }).limit(1).maybeSingle();
+          const { data } = await supabase.from('patient_notes').select('notes').eq('patient_id', patientId).or('signed_at.not.is.null,status.eq.approved').order('created_at', { ascending: false }).limit(1).maybeSingle();
           const labels = topicLabelsFromNote(String((data as { notes?: string } | null)?.notes ?? ''));
           setOffered(labels); setPicked([]);
         })()}>{ui('Use topics from the last note')}</Button>
