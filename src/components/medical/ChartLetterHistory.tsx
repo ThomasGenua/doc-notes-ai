@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { apiPost } from '@/lib/api/client';
-import { referralFollowUpPhrases, workNoteSeenDay, type ChartLetter, type LetterSummary } from '@/lib/chartLetters';
+import { referralFollowUpPhrases, workNoteSeenDay, workNoteSourcePhrase, type ChartLetter, type LetterSummary } from '@/lib/chartLetters';
 import type { Translate } from '@/lib/uiMessages';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { formatClinicTime, formatDocumentCalendarDate } from '@/lib/clinicTime';
@@ -98,7 +98,7 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
       {!loading && !error && !items.length && <p>{ui('No saved letters yet')}</p>}
       <ul className="space-y-2">{items.map(item => <li key={item.id}>
         <Button variant="outline" className="h-auto whitespace-normal text-left justify-start w-full" disabled={loading} onClick={() => void open(item.id)}>
-          {item.title} · {formatClinicTime(new Date(item.created_at), 'PP p')}{seenLine(item, ui)}{followUpLine(item, ui)}
+          {item.title} · {formatClinicTime(new Date(item.created_at), 'PP p')}{seenLine(item, ui)}{followUpLine(item, ui)}{sourceLine(item, ui)}
         </Button>
       </li>)}</ul>
     </div>
@@ -110,6 +110,9 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
         faxSubject={selected.title} faxRecipient={selected.recipient} faxKind={selected.kind === 'referral_letter' ? 'referral' : 'letter'}
         emptyTitle="" emptyHint="" />
       <Button type="button" variant="outline" size="sm" onClick={() => newDraft(selected)}>{ui('Create a new draft from this copy')}</Button>
+      {selected.kind === 'work_note' && selected.source_note_id && (
+        <p className="text-sm text-muted-foreground">{ui('Date from a signed note. None of that note is copied into this letter.')}</p>
+      )}
       {selected.kind === 'referral_letter' && <LinkedReferral patientId={patientId} letterId={selected.id} onUpdated={(id, followUp) => {
         setItems(current => current.map(item => item.id === id ? { ...item, ...followUp } : item));
       }} />}
@@ -135,6 +138,11 @@ function followUpLine(item: LetterSummary, ui: Translate): string {
   const phrases = referralFollowUpPhrases(item);
   if (!phrases.length) return '';
   return ` · ${phrases.map(phrase => translateFollowUp(phrase, ui)).join(' · ')}`;
+}
+
+function sourceLine(item: LetterSummary, ui: Translate): string {
+  if (!workNoteSourcePhrase(item).length) return '';
+  return ` · ${ui('Date from a signed note')}`;
 }
 
 function translateFollowUp(phrase: string, ui: Translate): string {

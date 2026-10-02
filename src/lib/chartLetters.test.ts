@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 const api = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api/client', () => ({ apiPost: api }));
-import { letterSnapshotSaver, referralFollowUpPhrases, workNoteSeenDay } from './chartLetters';
+import { letterSnapshotSaver, referralFollowUpPhrases, workNoteSeenDay, workNoteSourcePhrase } from './chartLetters';
 beforeEach(() => api.mockReset());
 describe('referral follow-up on the letter list', () => {
   const base = { id: 'l', kind: 'referral_letter' as const, title: 'Letter', created_at: '', content_hash: 'h' };
@@ -30,6 +30,18 @@ describe('work note seen-on day on the letter list', () => {
     expect(workNoteSeenDay({ ...note, seen_on: '2026-02-30' })).toBeNull();
     expect(workNoteSeenDay({ ...note, seen_on: 'Patient asked to include this.' })).toBeNull();
     expect(workNoteSeenDay({ ...note, kind: 'referral_letter', seen_on: '2026-09-20' })).toBeNull();
+  });
+});
+
+describe('work note source on the letter list', () => {
+  const note = { id: 'l', kind: 'work_note' as const, title: 'Note', created_at: '', content_hash: 'h' };
+  it('names the link and not the note', () => {
+    expect(workNoteSourcePhrase(note)).toEqual([]);
+    expect(workNoteSourcePhrase({ ...note, source_note_id: '11111111-1111-4111-8111-111111111111' })).toEqual(['Date from a signed note']);
+    expect(workNoteSourcePhrase({ ...note, source_note_id: '11111111-1111-4111-8111-111111111111' }).join(' ')).not.toContain('11111111');
+  });
+  it('does not use the work-note label for another kind of letter', () => {
+    expect(workNoteSourcePhrase({ ...note, kind: 'referral_letter', source_note_id: '11111111-1111-4111-8111-111111111111' })).toEqual([]);
   });
 });
 
