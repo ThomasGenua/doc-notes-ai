@@ -67,6 +67,26 @@ describe('immutable chart letters under real RLS', { skip: !process.env.DATABASE
     assert.equal(second.items.length, 3); assert.equal(second.next, null);
     assert.equal(new Set([...first.items, ...second.items].map(row => row.id)).size, 53);
   });
+  it('includes a work note whose seen-on day is in range when it was saved on another day', async () => {
+    const seenLater = randomUUID();
+    const savedThatDay = randomUUID();
+    const otherDay = randomUUID();
+    await db.withActor(actor, tx => tx.query(
+      `INSERT INTO public.chart_letters(id,physician_id,patient_id,patient_name,kind,title,text,file_name,recipient,content_hash,created_at,fields)
+       VALUES
+       ($1,$2,$3,'Synthetic Letter','work_note','Seen later','Private later','n.txt','','', '2026-10-02T16:00:00Z', '{"seenOn":"2026-09-20"}'),
+       ($4,$2,$3,'Synthetic Letter','work_note','Saved that day','Private then','n.txt','','', '2026-09-20T16:00:00Z', '{}'),
+       ($5,$2,$3,'Synthetic Letter','work_note','Other day','Private other','n.txt','','', '2026-10-02T16:00:00Z', '{"seenOn":"2026-08-01"}')`,
+      [seenLater, physicianId, patientId, savedThatDay, otherDay],
+    ));
+    const listed = await action(actor, 'list', { patientId, from: '2026-09-20', to: '2026-09-20' });
+    const ids = listed.items.map((row: { id: string }) => row.id);
+    assert.ok(ids.includes(seenLater));
+    assert.ok(ids.includes(savedThatDay));
+    assert.ok(!ids.includes(otherDay));
+    assert.ok(!ids.includes(value.id));
+    assert.ok(!JSON.stringify(listed.items).includes('Private'));
+  });
   it('moves only the chart reference during a duplicate merge, preserving exact text/hash', async () => {
     await db.withActor(actor, tx => tx.query('SELECT public.reassign_patient_foreign_keys($1,$2)', [keepId, patientId]));
     const row = await action(actor, 'get', { patientId: keepId, id: value.id });
