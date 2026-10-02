@@ -17,7 +17,8 @@ import { LETTER_LANGUAGES, LETTER_LANGUAGE_NAMES, type LetterLanguage } from "@/
 import { clinicDayRange, clinicToday } from "@/lib/clinicTime";
 import { parseCalendarDate, toCalendarDate } from "@/lib/calendarDate";
 import { LetterReleaseCard } from "./LetterReleaseCard";
-import { DraftBanner, LetterheadButton } from "./LetterTools";
+import { DraftBanner, EmrLetterCopy, LetterheadButton, LetterTemplateInsert, SignatureChoice } from "./LetterTools";
+import { loadLetterTemplates, templatesForDocument, type LetterTemplate } from "@/lib/letterTemplates";
 import { useLetterDraft, type LetterDraftPayload } from "@/hooks/useLetterDraft";
 import { apiPost } from "@/lib/api/client";
 import { letterSnapshotSaver } from "@/lib/chartLetters";
@@ -82,33 +83,49 @@ export function WorkNoteView() {
   const [note, setNote] = useState<WrittenNote | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [visit, setVisit] = useState<VisitCheck>("unknown");
+  const [applySignature, setApplySignature] = useState(false);
+  const [derivedFrom, setDerivedFrom] = useState<string | null>(null);
+  const [templates, setTemplates] = useState<LetterTemplate[]>([]);
+  const [templateRef, setTemplateRef] = useState<{ id: string; version: number; name: string } | null>(null);
 
   const patient = useMemo(() => patients?.find((p) => p.id === form.patientId) ?? null, [patients, form.patientId]);
   const snapshots = useRef(letterSnapshotSaver());
-  const pendingDraft = useMemo(() => ({ id: null as string | null }), []);
+  const pendingDraft = useMemo(() => ({ id: null as string | null, letterId: null as string | null }), []);
   const restoreDraft = useCallback((payload: LetterDraftPayload) => {
     const stored = payload.fields.form;
     if (stored && typeof stored === 'object') setForm(stored as FormState);
+    if (payload.templateId) setTemplateRef({ id: payload.templateId, version: payload.templateVersion ?? 1, name: payload.templateName });
     if (payload.text.trim()) setNote({ text: payload.text, patientId: form.patientId, patientName: typeof payload.fields.patientName === 'string' ? payload.fields.patientName : '', writtenAt: new Date(), addressee: payload.recipient, edited: true });
   }, [form.patientId]);
   const draftPayload = useMemo<LetterDraftPayload | null>(() => form.patientId ? {
     title: note ? `Note for ${note.patientName}` : '', text: note?.text ?? '', fileName: note ? workNoteFileName(note.patientName, note.writtenAt) : '',
-    documentLanguage: form.language, recipient: form.addressee, contactId: null, contactSnapshot: {}, templateId: null, templateVersion: null, templateName: '',
+    documentLanguage: form.language, recipient: form.addressee, contactId: null, contactSnapshot: {}, templateId: templateRef?.id ?? null, templateVersion: templateRef?.version ?? null, templateName: templateRef?.name ?? '',
     sourceNoteId: null, fields: { form, patientName: note?.patientName ?? '', includeDob: form.includeDob, dateOfBirth: form.includeDob && patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '' },
-    attachmentIds: [], derivedFromLetterId: null, applySignature: false,
-  } : null, [form, note, patient]);
+    attachmentIds: [], derivedFromLetterId: derivedFrom, applySignature,
+  } : null, [form, note, patient, derivedFrom, applySignature, templateRef]);
   const draft = useLetterDraft({ patientId: form.patientId, kind: 'work_note', payload: draftPayload, onRestore: restoreDraft });
+  useEffect(() => { void loadLetterTemplates().then(setTemplates); }, []);
   useEffect(() => {
     const handoff = takeLetterHandoff('work_note');
     if (!handoff) return;
     pendingDraft.id = handoff.draftId ?? null;
+    pendingDraft.letterId = handoff.letterId ?? null;
     setForm(current => ({ ...current, patientId: handoff.patientId }));
   }, [pendingDraft]);
   useEffect(() => {
-    if (!pendingDraft.id || !form.patientId) return;
+    if ((!pendingDraft.id && !pendingDraft.letterId) || !form.patientId) return;
     const id = pendingDraft.id;
+    const letterId = pendingDraft.letterId;
     pendingDraft.id = null;
-    void draft.resume(id);
+    pendingDraft.letterId = null;
+    if (id) void draft.resume(id);
+    if (letterId) {
+      setDerivedFrom(letterId);
+      void apiPost<{ text: string; patient_id: string; patient_name: string; recipient: string }>('/clinical/letters/get', { patientId: form.patientId, id: letterId }).then(result => {
+        if (!result.data || result.data.patient_id !== form.patientId) return;
+        setNote({ text: result.data.text, patientId: result.data.patient_id, patientName: result.data.patient_name, writtenAt: new Date(), addressee: result.data.recipient, edited: true });
+      });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.patientId, pendingDraft]);
   const update = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((prev) => ({ ...prev, [key]: value }));
@@ -367,6 +384,7 @@ export function WorkNoteView() {
               )}
 
               <LetterheadButton />
+              <SignatureChoice applied={applySignature} onChange={setApplySignature} />
               <DraftBanner status={draft.status} conflict={draft.conflict} notice={draft.notice} available={draft.available} onResume={id => void draft.resume(id)} onRetry={() => void draft.retry()} onDiscard={() => void draft.discard()} onReload={() => void draft.reload()} />
               <Button variant="medical" onClick={write} className="w-full" disabled={profile === null && !profileError}>
                 <Sparkles className="w-4 h-4 mr-2" />
@@ -376,6 +394,10 @@ export function WorkNoteView() {
           </Card>
         </div>
 
+        <LetterTemplateInsert templates={templatesForDocument(templates, 'work_note')} patient={patient} canInsert={Boolean(note)} onInsert={(text, template) => {
+          setTemplateRef(template);
+          setNote(current => current ? { ...current, text, edited: true } : current);
+        }} />
         <LetterReleaseCard
           document={note}
           onTextChange={(text) => setNote((prev) => (prev ? { ...prev, text, edited: true } : prev))}
@@ -390,11 +412,14 @@ export function WorkNoteView() {
           emptyTitle={ui("No note written yet")}
           emptyHint={ui("Choose a patient, fill in the details and select Write the note.")}
         />
-        {note && <Button type="button" variant="outline" size="sm" onClick={() => void (async () => {
-          const saved = await snapshots.current({ patientId: note.patientId, kind: 'work_note', title: `Note for ${note.patientName}`, text: note.text, fileName: workNoteFileName(note.patientName, note.writtenAt), recipient: note.addressee, documentLanguage: form.language, fields: { includeDob: form.includeDob, dateOfBirth: form.includeDob && patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '' } });
-          const result = await apiPost<{ pdfBase64: string; fileName: string }>('/clinical/letters/pdf', { patientId: note.patientId, id: saved.id });
-          if (result.data) downloadBase64(result.data.fileName, result.data.pdfBase64);
-        })()}>{ui('Download PDF')}</Button>}
+        {note && <>
+          <Button type="button" variant="outline" size="sm" onClick={() => void (async () => {
+            const saved = await snapshots.current({ patientId: note.patientId, kind: 'work_note', title: `Note for ${note.patientName}`, text: note.text, fileName: workNoteFileName(note.patientName, note.writtenAt), recipient: note.addressee, documentLanguage: form.language, applySignature, derivedFromId: derivedFrom, templateId: templateRef?.id ?? null, templateVersion: templateRef?.version ?? null, templateName: templateRef?.name ?? '', fields: { includeDob: form.includeDob, dateOfBirth: form.includeDob && patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '' } });
+            const result = await apiPost<{ pdfBase64: string; fileName: string }>('/clinical/letters/pdf', { patientId: note.patientId, id: saved.id });
+            if (result.data) downloadBase64(result.data.fileName, result.data.pdfBase64);
+          })()}>{ui('Download PDF')}</Button>
+          <EmrLetterCopy patientName={note.patientName} title={`Note for ${note.patientName}`} text={note.text} date={note.writtenAt.toISOString().slice(0, 10)} />
+        </>}
       </div>
     </div>
   );

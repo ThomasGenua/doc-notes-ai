@@ -5,8 +5,43 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { apiPost } from '@/lib/api/client';
+import { supabase } from '@/integrations/supabase/client';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import type { LetterDraftNotice } from '@/hooks/useLetterDraft';
+import { formatChartLetterForEmr, loadPreferredProfileId, profileById } from '@/lib/emrExportProfiles';
+import type { LetterTemplate } from '@/lib/letterTemplates';
+import { useToast } from '@/hooks/use-toast';
+import type { Patient } from '@/types/medical';
+import { previewTemplateInsertion } from '@/utils/letterMerge';
+
+export function LetterTemplateInsert({ templates, patient, canInsert, onInsert }: {
+  templates: LetterTemplate[];
+  patient: Patient | null;
+  canInsert: boolean;
+  onInsert: (text: string, template: { id: string; version: number; name: string }) => void;
+}) {
+  const ui = useUiTranslation();
+  const [preview, setPreview] = useState<{ text: string; missing: string[]; template: LetterTemplate } | null>(null);
+  if (!templates.length) return null;
+  return <div className="space-y-2">
+    <Label htmlFor="letter-template">{ui('Insert template')}</Label>
+    <select id="letter-template" className="w-full rounded border bg-background p-2 text-sm" value={preview?.template.id ?? ''} onChange={event => {
+      const template = templates.find(item => item.id === event.target.value);
+      if (!template) { setPreview(null); return; }
+      const next = previewTemplateInsertion(template.body, patient);
+      setPreview({ ...next, template });
+    }}>
+      <option value="">{ui('Insert template')}</option>
+      {templates.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}
+    </select>
+    {preview && <div className="space-y-2 rounded border p-2">
+      <p className="text-xs text-muted-foreground">{ui('Missing values stay as placeholders. Nothing is invented.')}</p>
+      {preview.missing.length > 0 && <p className="text-xs">{preview.missing.join(', ')}</p>}
+      <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-xs">{preview.text}</pre>
+      <Button type="button" size="sm" variant="outline" disabled={!canInsert} onClick={() => onInsert(preview.text, { id: preview.template.id, version: preview.template.version ?? 1, name: preview.template.name })}>{ui('Insert into the letter')}</Button>
+    </div>}
+  </div>;
+}
 
 export function DraftBanner({ status, conflict, notice, available, onResume, onRetry, onDiscard, onReload }: {
   status: 'idle' | 'saving' | 'saved' | 'failed';
@@ -136,6 +171,19 @@ export function LetterheadButton() {
           <Label>{ui(key === 'clinicName' ? 'Clinic name' : key === 'clinicAddress' ? 'Clinic address' : key === 'clinicPhone' ? 'Clinic phone' : key === 'clinicFax' ? 'Clinic fax' : key === 'clinicEmail' ? 'Clinic email' : 'Credentials')}</Label>
           <Input value={form[key]} onChange={event => setForm({ ...form, [key]: event.target.value })} />
         </div>)}
+        <Label>{ui('Apply signature image')}</Label>
+        <Input type="file" accept="image/png,image/jpeg" aria-label={ui('Apply signature image')} onChange={event => {
+          const file = event.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            void apiPost('/clinical/letters/signature-save', { image: String(reader.result ?? '') }).then(result => {
+              setMessage(result.error ? result.error.message : ui('Letterhead saved'));
+            });
+          };
+          reader.readAsDataURL(file);
+        }} />
+        <p className="text-xs text-muted-foreground">{ui('Signature image applied by the clinician. This is not a verified digital signature.')}</p>
         <Label>{ui('Logo')}</Label>
         <Input type="file" accept="image/png,image/jpeg" onChange={event => {
           const file = event.target.files?.[0];
@@ -151,7 +199,25 @@ export function LetterheadButton() {
   </>;
 }
 
-export interface ChartDocument { id: string; file_name: string; file_type: string | null; file_size: number | null; uploaded_at: string; }
+export function EmrLetterCopy({ patientName, title, text, date }: { patientName: string; title: string; text: string; date: string }) {
+  const ui = useUiTranslation();
+  const { toast } = useToast();
+  return <Button type="button" variant="outline" size="sm" onClick={() => void (async () => {
+    const profile = profileById(loadPreferredProfileId());
+    await navigator.clipboard.writeText(formatChartLetterForEmr(profile, { patientName, title, text, date }));
+    toast({ title: ui('Copy for the EMR'), description: ui('Plain text for the clinic EMR. This does not send the letter.') });
+  })()}>{ui('Copy for the EMR')}</Button>;
+}
+
+export function SignatureChoice({ applied, onChange }: { applied: boolean; onChange: (value: boolean) => void }) {
+  const ui = useUiTranslation();
+  return <label className="flex items-start gap-2 text-sm">
+    <input type="checkbox" checked={applied} onChange={event => onChange(event.target.checked)} />
+    <span>{ui('Apply signature image')}. {ui('Signature image applied by the clinician. This is not a verified digital signature.')}</span>
+  </label>;
+}
+
+export interface ChartDocument { id: string; file_name: string; file_type: string | null; file_size: number | null; uploaded_at: string; file_path?: string; }
 
 export function AttachmentChooser({ documents, selected, onChange }: {
   documents: ChartDocument[];
@@ -159,6 +225,15 @@ export function AttachmentChooser({ documents, selected, onChange }: {
   onChange: (ids: string[]) => void;
 }) {
   const ui = useUiTranslation();
+  const [previewNote, setPreviewNote] = useState<string | null>(null);
+  const preview = async (doc: ChartDocument) => {
+    const previewable = doc.file_type === 'application/pdf' || doc.file_type?.startsWith('image/');
+    if (!previewable || !doc.file_path) { setPreviewNote(ui('This file cannot be previewed here.')); return; }
+    const { data } = await supabase.storage.from('patient-documents').createSignedUrl(doc.file_path, 300);
+    if (!data?.signedUrl) { setPreviewNote(ui('This file cannot be previewed here.')); return; }
+    setPreviewNote(null);
+    window.open(data.signedUrl, '_blank', 'noopener');
+  };
   const move = (id: string, direction: -1 | 1) => {
     const index = selected.indexOf(id);
     const next = index + direction;
@@ -175,7 +250,9 @@ export function AttachmentChooser({ documents, selected, onChange }: {
       <input type="checkbox" checked={selected.includes(doc.id)} onChange={event => onChange(event.target.checked ? [...selected, doc.id] : selected.filter(id => id !== doc.id))} />
       <span>{doc.file_name}</span>
       <span className="text-muted-foreground">{doc.file_type ?? ''} · {doc.uploaded_at.slice(0, 10)}</span>
+      <Button type="button" size="sm" variant="ghost" onClick={() => void preview(doc)}>{ui('Preview document')}</Button>
     </label>)}
+    {previewNote && <p className="text-sm">{previewNote}</p>}
     {selected.length > 0 && <ol className="text-sm space-y-1">
       <li className="font-medium">{ui('Included documents')}</li>
       {selected.map(id => {

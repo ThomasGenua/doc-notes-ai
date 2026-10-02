@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EMR_EXPORT_PROFILES, profileById } from './emrExportProfiles';
+import { EMR_EXPORT_PROFILES, formatChartLetterForEmr, profileById } from './emrExportProfiles';
 import type { NoteAddendum } from './addenda';
 
 const NOTE = {
@@ -70,5 +70,17 @@ describe('EMR export profiles', () => {
         expect(profile.format({ ...NOTE, addenda: [] }), profile.id).toBe(profile.format(NOTE));
       }
     });
+  });
+});
+
+describe('letter paste for an EMR', () => {
+  it('keeps the letter text and says copying did not transmit it', () => {
+    const text = formatChartLetterForEmr(profileById('oscar'), {
+      patientName: 'Synthetic Patient', title: 'Referral', text: 'Exact letter body.', date: '2026-03-02',
+    });
+    expect(text).toContain('OSCAR Pro');
+    expect(text).toContain('Exact letter body.');
+    expect(text).toContain('did not transmit');
+    expect(text).not.toContain('reviewed and approved');
   });
 });

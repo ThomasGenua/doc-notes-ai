@@ -30,14 +30,13 @@ import {
   type ReferralUrgency,
 } from "@/lib/referralLetter";
 import { LetterReleaseCard } from "./LetterReleaseCard";
-import { AttachmentChooser, DraftBanner, LetterheadButton, RecipientDirectory, type ChartDocument, type RecipientContact } from "./LetterTools";
+import { AttachmentChooser, DraftBanner, EmrLetterCopy, LetterheadButton, LetterTemplateInsert, RecipientDirectory, SignatureChoice, type ChartDocument, type RecipientContact } from "./LetterTools";
 import { downloadBase64 } from "@/lib/pdfFile";
 import { useLetterDraft, type LetterDraftPayload } from "@/hooks/useLetterDraft";
 import { apiPost } from "@/lib/api/client";
 import { letterSnapshotSaver } from "@/lib/chartLetters";
 import { takeLetterHandoff } from "@/lib/letterHandoff";
-import { loadLetterTemplates, type LetterTemplate } from "@/lib/letterTemplates";
-import { previewTemplateInsertion } from "@/utils/letterMerge";
+import { loadLetterTemplates, templatesForDocument, type LetterTemplate } from "@/lib/letterTemplates";
 
 const OTHER = "__other__";
 
@@ -112,8 +111,9 @@ export function ReferralLetterView() {
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [pdfDraft, setPdfDraft] = useState(false);
   const [templates, setTemplates] = useState<LetterTemplate[]>([]);
-  const [templatePreview, setTemplatePreview] = useState<{ text: string; missing: string[] } | null>(null);
   const [derivedFrom, setDerivedFrom] = useState<string | null>(null);
+  const [applySignature, setApplySignature] = useState(false);
+  const [templateRef, setTemplateRef] = useState<{ id: string; version: number; name: string } | null>(null);
   const snapshots = useRef(letterSnapshotSaver());
   const referralKeys = useRef(new Map<string, string>());
 
@@ -150,7 +150,7 @@ export function ReferralLetterView() {
     setAttachmentIds([]);
     if (!form.patientId) return;
     let cancelled = false;
-    void supabase.from('patient_documents').select('id, file_name, file_type, file_size, uploaded_at').eq('patient_id', form.patientId).order('uploaded_at', { ascending: false }).then(({ data }) => {
+    void supabase.from('patient_documents').select('id, file_name, file_type, file_size, uploaded_at, file_path').eq('patient_id', form.patientId).order('uploaded_at', { ascending: false }).then(({ data }) => {
       if (!cancelled) setDocuments((data ?? []) as ChartDocument[]);
     });
     return () => { cancelled = true; };
@@ -162,6 +162,7 @@ export function ReferralLetterView() {
     if (stored && typeof stored === 'object') setForm(stored as FormState);
     setAttachmentIds(payload.attachmentIds);
     setContact(payload.contactSnapshot.name ? { id: payload.contactId ?? '', name: payload.contactSnapshot.name, status: 'active', favorite: false, version: 1, updated_at: '', last_verified_on: null, notes: payload.contactSnapshot.notes ?? '', requirements: payload.contactSnapshot.requirements ?? '', organization: payload.contactSnapshot.organization ?? '', specialty: payload.contactSnapshot.specialty ?? '', address: payload.contactSnapshot.address ?? '', phone: payload.contactSnapshot.phone ?? '', fax: payload.contactSnapshot.fax ?? '' } : null);
+    if (payload.templateId) setTemplateRef({ id: payload.templateId, version: payload.templateVersion ?? 1, name: payload.templateName });
     if (payload.text.trim()) {
       setLetter({ text: payload.text, patientId: form.patientId, patientName: typeof payload.fields.patientName === 'string' ? payload.fields.patientName : '', specialty: typeof payload.fields.specialty === 'string' ? payload.fields.specialty : '', doctor: typeof payload.fields.doctor === 'string' ? payload.fields.doctor : '', writtenAt: new Date(), language: payload.documentLanguage, edited: true });
     }
@@ -175,13 +176,13 @@ export function ReferralLetterView() {
     recipient: contact?.name || letter?.doctor || '',
     contactId: contact?.id || null,
     contactSnapshot: contact ? { name: contact.name, organization: contact.organization, specialty: contact.specialty, address: contact.address, phone: contact.phone, fax: contact.fax, notes: contact.notes, requirements: contact.requirements } : {},
-    templateId: null, templateVersion: null, templateName: '',
+    templateId: templateRef?.id ?? null, templateVersion: templateRef?.version ?? null, templateName: templateRef?.name ?? '',
     sourceNoteId: null,
     fields: { form, patientName: letter?.patientName ?? '', specialty: letter?.specialty ?? '', doctor: letter?.doctor ?? '', includeDob: true, dateOfBirth: patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '' },
     attachmentIds,
     derivedFromLetterId: derivedFrom,
-    applySignature: false,
-  } : null, [form, letter, contact, attachmentIds, patient, derivedFrom]);
+    applySignature,
+  } : null, [form, letter, contact, attachmentIds, patient, derivedFrom, applySignature, templateRef]);
   const draft = useLetterDraft({ patientId: form.patientId, kind: 'referral_letter', payload: draftPayload, onRestore: restoreDraft });
 
   const pendingDraft = useMemo(() => ({ id: null as string | null, letterId: null as string | null }), []);
@@ -455,23 +456,10 @@ export function ReferralLetterView() {
               </div>
               {contact && <p className="text-sm">{contact.name}{contact.fax ? ` · ${contact.fax}` : ` · ${ui('No fax number on file')}`}</p>}
               <AttachmentChooser documents={documents} selected={attachmentIds} onChange={setAttachmentIds} />
-              {templates.length > 0 && <div className="space-y-2">
-                <Label htmlFor="referral-template">{ui('Insert template')}</Label>
-                <select id="referral-template" className="w-full rounded border bg-background p-2 text-sm" onChange={event => {
-                  const template = templates.find(item => item.id === event.target.value);
-                  if (!template || !patient) { setTemplatePreview(null); return; }
-                  setTemplatePreview(previewTemplateInsertion(template.body, { id: patient.id, firstName: patient.firstName, lastName: patient.lastName, dateOfBirth: patient.dateOfBirth, phone: patient.phone, email: patient.email, address: patient.address } as never));
-                }}>
-                  <option value="">{ui('Insert template')}</option>
-                  {templates.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}
-                </select>
-                {templatePreview && <div className="space-y-2 rounded border p-2">
-                  <p className="text-xs text-muted-foreground">{ui('Missing values stay as placeholders. Nothing is invented.')}</p>
-                  {templatePreview.missing.length > 0 && <p className="text-xs">{templatePreview.missing.join(', ')}</p>}
-                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-xs">{templatePreview.text}</pre>
-                  <Button type="button" size="sm" variant="outline" onClick={() => setLetter(current => current ? { ...current, text: templatePreview.text, edited: true } : current)}>{ui('Insert into the letter')}</Button>
-                </div>}
-              </div>}
+              <LetterTemplateInsert templates={templatesForDocument(templates, 'referral_letter')} patient={patient} canInsert={Boolean(letter)} onInsert={(text, template) => {
+                setTemplateRef({ id: template.id, version: template.version, name: template.name });
+                setLetter(current => current ? { ...current, text, edited: true } : current);
+              }} />
               <div className="space-y-2">
                 <Label htmlFor="referral-investigations">{ui("Investigations and results")}</Label>
                 <Textarea id="referral-investigations" placeholder={ui("Results to include in the letter. Nothing is attached automatically.")} value={form.investigations} onChange={(e) => update("investigations", e.target.value)} rows={2} />
@@ -483,6 +471,7 @@ export function ReferralLetterView() {
                 </ul>
               )}
 
+              <SignatureChoice applied={applySignature} onChange={setApplySignature} />
               <DraftBanner status={draft.status} conflict={draft.conflict} notice={draft.notice} available={draft.available} onResume={id => void draft.resume(id)} onRetry={() => void draft.retry()} onDiscard={() => void draft.discard()} onReload={() => void draft.reload()} />
               <Button variant="medical" onClick={generate} className="w-full" disabled={profile === null && !profileError}>
                 <Sparkles className="w-4 h-4 mr-2" />
@@ -521,17 +510,18 @@ export function ReferralLetterView() {
             setPdfUrl(URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })));
           })()}>{ui('Preview PDF')}</Button>
           <Button type="button" variant="outline" size="sm" onClick={() => void (async () => {
-            const saved = await snapshots.current({ patientId: letter.patientId, kind: 'referral_letter', title: `${letter.patientName} ${letter.specialty}`, text: letter.text, fileName: referralFileName(letter.patientName, letter.writtenAt), recipient: contact?.name || letter.doctor, documentLanguage: letter.language, contactId: contact?.id ?? null, attachmentIds, fields: { specialty: letter.specialty, reason: form.reason, urgency: form.urgency, includeDob: Boolean(patient?.dateOfBirth), dateOfBirth: patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '' } });
+            const saved = await snapshots.current({ patientId: letter.patientId, kind: 'referral_letter', title: `${letter.patientName} ${letter.specialty}`, text: letter.text, fileName: referralFileName(letter.patientName, letter.writtenAt), recipient: contact?.name || letter.doctor, documentLanguage: letter.language, contactId: contact?.id ?? null, attachmentIds, applySignature, templateId: templateRef?.id ?? null, templateVersion: templateRef?.version ?? null, templateName: templateRef?.name ?? '', derivedFromId: derivedFrom, fields: { specialty: letter.specialty, reason: form.reason, urgency: form.urgency, includeDob: Boolean(patient?.dateOfBirth), dateOfBirth: patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '' } });
             const result = await apiPost<{ pdfBase64: string; fileName: string }>('/clinical/letters/pdf', { patientId: letter.patientId, id: saved.id });
             if (result.data) downloadBase64(result.data.fileName, result.data.pdfBase64);
           })()}>{ui('Download PDF')}</Button>
           <Button type="button" variant="outline" size="sm" onClick={() => void (async () => {
-            const saved = await snapshots.current({ patientId: letter.patientId, kind: 'referral_letter', title: `${letter.patientName} ${letter.specialty}`, text: letter.text, fileName: referralFileName(letter.patientName, letter.writtenAt), recipient: contact?.name || letter.doctor, documentLanguage: letter.language, contactId: contact?.id ?? null, attachmentIds, fields: { specialty: letter.specialty, reason: form.reason, urgency: form.urgency } });
+            const saved = await snapshots.current({ patientId: letter.patientId, kind: 'referral_letter', title: `${letter.patientName} ${letter.specialty}`, text: letter.text, fileName: referralFileName(letter.patientName, letter.writtenAt), recipient: contact?.name || letter.doctor, documentLanguage: letter.language, contactId: contact?.id ?? null, attachmentIds, applySignature, fields: { specialty: letter.specialty, reason: form.reason, urgency: form.urgency } });
             const idempotencyKey = referralKeys.current.get(saved.id) ?? crypto.randomUUID();
             referralKeys.current.set(saved.id, idempotencyKey);
             const created = await apiPost<{ id: string }>('/clinical/letters/start-referral', { patientId: letter.patientId, letterId: saved.id, idempotencyKey });
             if (created.data) setReferralId(created.data.id);
           })()}>{ui('Start referral from this letter')}</Button>
+          <EmrLetterCopy patientName={letter.patientName} title={`${letter.patientName} ${letter.specialty}`} text={letter.text} date={letter.writtenAt.toISOString().slice(0, 10)} />
         </div>}
         {referralId && <p role="status" className="text-sm">{ui('Referral recorded on the chart. It has not been sent.')}</p>}
         {pdfUrl && <div className="space-y-2">
