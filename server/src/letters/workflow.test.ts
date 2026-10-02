@@ -39,6 +39,7 @@ describe('document workflow under real RLS', { skip: !process.env.DATABASE_ADMIN
       await tx.query('DELETE FROM public.chart_letters WHERE physician_id=$1', [physicianId]);
       await tx.query('DELETE FROM public.referral_contacts WHERE physician_id=$1', [physicianId]);
       await tx.query('DELETE FROM public.patient_documents WHERE physician_id=$1', [physicianId]);
+      await tx.query('DELETE FROM public.patient_notes WHERE physician_id=$1', [physicianId]);
       await tx.query('DELETE FROM public.patients WHERE physician_id=$1', [physicianId]);
       await tx.query('DELETE FROM public.users WHERE id=ANY($1::uuid[])', [[physicianId, otherId]]);
     });
@@ -226,6 +227,62 @@ describe('document workflow under real RLS', { skip: !process.env.DATABASE_ADMIN
     assert.equal((await action(actor, 'draft-list', { patientId, q: 'Private draft wording' })).items.length, 0);
     assert.ok(!JSON.stringify(byTitle.items).includes('Private'));
     await action(actor, 'draft-discard', { id: work, patientId, expectedVersion: 1, mutationId: randomUUID() });
+  });
+
+  it('names the signed note clinic day on a work-note draft and not the note', async () => {
+    const noteId = randomUUID();
+    const otherNoteId = randomUUID();
+    const id = randomUUID();
+    const complaint = 'Synthetic source complaint';
+    const assessment = 'Synthetic source assessment';
+    await db.withoutActor(async tx => {
+      await tx.query(
+        `INSERT INTO public.patient_notes (id, physician_id, patient_id, patient_name, chief_complaint, notes, status, created_at)
+         VALUES ($1,$2,$3,'Synthetic Draft',$4,$5,'approved',$6),
+                ($7,$2,$8,'Other Chart','Other chart cough','Other chart assessment.','approved',$9)`,
+        [noteId, physicianId, patientId, complaint, `Assessment:\n${assessment}`, '2026-10-03T02:30:00.000Z', otherNoteId, otherPatientId, '2020-01-01T15:00:00.000Z'],
+      );
+    });
+    await action(actor, 'draft-save', {
+      id, patientId, expectedVersion: 0, mutationId: randomUUID(), kind: 'work_note',
+      title: 'Note for Synthetic', text: 'Private source wording.', fileName: 'note.txt', documentLanguage: 'en', recipient: '',
+      sourceNoteId: noteId,
+      fields: { form: { seenOn: '2026-10-02', details: 'Private source details.' } },
+    });
+    const listed = await action(actor, 'draft-list', { patientId, kind: 'work_note' });
+    const row = listed.items.find((item: { id: string }) => item.id === id);
+    assert.equal(row.source_note_id, noteId);
+    assert.equal(new Date(row.source_note_created_at).toISOString(), '2026-10-03T02:30:00.000Z');
+    assert.equal(row.seen_on, '2026-10-02');
+    const body = JSON.stringify(listed.items);
+    assert.equal(body.includes(complaint), false);
+    assert.equal(body.includes(assessment), false);
+    assert.equal(body.includes('Private source'), false);
+    assert.ok(!('text' in row));
+    assert.ok(!('fields' in row));
+
+    await db.withoutActor(tx => tx.query('UPDATE public.chart_letter_drafts SET source_note_id=$1 WHERE id=$2', [otherNoteId, id]));
+    const foreign = await action(actor, 'draft-list', { patientId, kind: 'work_note' });
+    const hidden = foreign.items.find((item: { id: string }) => item.id === id);
+    assert.equal(hidden.source_note_id, otherNoteId);
+    assert.equal(hidden.source_note_created_at, null);
+    assert.equal(JSON.stringify(foreign.items).includes('Other chart'), false);
+
+    await db.withoutActor(async tx => {
+      await tx.query("SELECT set_config('app.allow_destructive_purge','on',true)");
+      await tx.query('DELETE FROM public.patient_notes WHERE id=$1', [noteId]);
+      await tx.query('UPDATE public.chart_letter_drafts SET source_note_id=$1 WHERE id=$2', [noteId, id]);
+    });
+    const gone = await action(actor, 'draft-list', { patientId, kind: 'work_note' });
+    const missing = gone.items.find((item: { id: string }) => item.id === id);
+    assert.equal(missing.source_note_id, noteId);
+    assert.equal(missing.source_note_created_at, null);
+    assert.equal(JSON.stringify(gone.items).includes(complaint), false);
+    await action(actor, 'draft-discard', { id, patientId, expectedVersion: 1, mutationId: randomUUID() });
+    await db.withoutActor(async tx => {
+      await tx.query("SELECT set_config('app.allow_destructive_purge','on',true)");
+      await tx.query('DELETE FROM public.patient_notes WHERE id=$1', [otherNoteId]);
+    });
   });
 
   it('discards a draft without deleting the saved letter', async () => {
