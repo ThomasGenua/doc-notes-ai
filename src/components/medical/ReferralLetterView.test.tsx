@@ -34,7 +34,7 @@ vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     from: (table: string) => {
       const chain: Record<string, unknown> = {};
-      for (const method of ['select', 'eq', 'order', 'limit', 'range']) chain[method] = () => chain;
+      for (const method of ['select', 'eq', 'or', 'order', 'limit', 'range']) chain[method] = () => chain;
       chain.is = (column: string, value: unknown) => {
         if (table === 'patients') patientFilters.push(`${column} is ${String(value)}`);
         return chain;
@@ -214,10 +214,42 @@ describe('ReferralLetterView — the letter', () => {
     fireEvent.click(await screen.findByRole('option', { name: /Chest tightness on exertion/ }));
     expect((screen.getByLabelText('Reason for referral *') as HTMLTextAreaElement).value).toBe('Chest tightness on exertion');
     const history = (screen.getByLabelText('Relevant history') as HTMLTextAreaElement).value;
-    expect(history).toContain('Probable stable angina.');
+    expect(history).toContain('Three weeks of exertional tightness.');
     expect(history).toContain('Hypertension');
-    // The plan is the clinician's, not the referral's history.
+    // The assessment and the plan stay out until the clinician includes the assessment.
+    expect(history).not.toContain('Probable stable angina.');
     expect(history).not.toContain('Refer to cardiology');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Include the assessment from that note' }));
+    const included = (screen.getByLabelText('Relevant history') as HTMLTextAreaElement).value;
+    expect(included).toContain('Assessment from that note');
+    expect(included).toContain('Probable stable angina.');
+    expect(included).toContain('Three weeks of exertional tightness.');
+    expect(included).not.toContain('Refer to cardiology');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Include the assessment from that note' }));
+    const heldBack = (screen.getByLabelText('Relevant history') as HTMLTextAreaElement).value;
+    expect(heldBack).not.toContain('Probable stable angina.');
+    expect(heldBack).toContain('Three weeks of exertional tightness.');
+  });
+
+  it('writes the reported history, and the assessment only after it is included', async () => {
+    await ready();
+    await choose('Select Patient', 'Adeyemi, Margaret');
+    await choose('Refer to specialty *', 'Cardiology');
+    await waitFor(() => expect((screen.getByLabelText(/Fill the reason and history/) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByLabelText(/Fill the reason and history/));
+    fireEvent.click(await screen.findByRole('option', { name: /Chest tightness on exertion/ }));
+    write();
+    expect(letterBox().value).toContain('Three weeks of exertional tightness.');
+    expect(letterBox().value).not.toContain('Probable stable angina.');
+    expect(letterBox().value).not.toContain('Refer to cardiology');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Include the assessment from that note' }));
+    write();
+    expect(letterBox().value).toContain('Probable stable angina.');
+    expect(letterBox().value).toContain('Assessment from that note');
+    expect(letterBox().value).not.toContain('Refer to cardiology');
   });
 
   it('is editable, and the edited text is what is copied', async () => {
