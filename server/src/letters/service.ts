@@ -129,6 +129,7 @@ async function listLetters(tx: { query: PoolClient['query'] }, actor: Actor, bod
   const to = dateOrNull(body.to);
   const rows = (await tx.query(`SELECT l.id,l.kind,l.title,l.created_at,l.content_hash,l.recipient,l.document_language,l.derived_from_id,l.source_note_id,l.template_name,
         src.created_at AS source_note_created_at,
+        NULLIF(l.fields->>'seenOn', '') AS seen_on,
         r.id AS referral_id, r.sent_at AS referral_sent_at, r.report_received_at AS referral_report_received_at,
         r.acknowledged_at AS referral_acknowledged_at, r.provider_confirmed_at AS referral_provider_confirmed_at,
         r.recipient_confirmed_at AS referral_recipient_confirmed_at
@@ -144,8 +145,19 @@ async function listLetters(tx: { query: PoolClient['query'] }, actor: Actor, bod
       WHERE l.patient_id=$1 AND l.physician_id=$2
         AND ($3::text IS NULL OR l.kind=$3)
         AND ($4::text IS NULL OR l.title ILIKE $4 OR l.recipient ILIKE $4)
-        AND ($5::date IS NULL OR (l.created_at AT TIME ZONE $8)::date >= $5::date)
-        AND ($6::date IS NULL OR (l.created_at AT TIME ZONE $8)::date <= $6::date)
+        AND (
+          ($5::date IS NULL AND $6::date IS NULL)
+          OR (
+            ($5::date IS NULL OR (l.created_at AT TIME ZONE $8)::date >= $5::date)
+            AND ($6::date IS NULL OR (l.created_at AT TIME ZONE $8)::date <= $6::date)
+          )
+          OR (
+            l.kind = 'work_note'
+            AND l.fields->>'seenOn' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+            AND ($5::date IS NULL OR l.fields->>'seenOn' >= to_char($5::date, 'YYYY-MM-DD'))
+            AND ($6::date IS NULL OR l.fields->>'seenOn' <= to_char($6::date, 'YYYY-MM-DD'))
+          )
+        )
         AND ($7::uuid IS NULL OR (l.created_at,l.id) < (SELECT created_at,id FROM public.chart_letters WHERE id=$7 AND patient_id=$1 AND physician_id=$2))
       ORDER BY l.created_at DESC,l.id DESC LIMIT 51`,
   [body.patientId, actor.userId, kind, q, from, to, body.before ?? null, config.CLINIC_TIME_ZONE])).rows;

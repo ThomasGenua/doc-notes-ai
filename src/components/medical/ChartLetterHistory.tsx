@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { apiPost } from '@/lib/api/client';
-import { referralFollowUpPhrases, workNoteSourceDay, workNoteSourcePhrase, type ChartLetter, type LetterSummary } from '@/lib/chartLetters';
+import { referralFollowUpPhrases, workNoteSeenDay, workNoteSourceDay, workNoteSourcePhrase, type ChartLetter, type LetterSummary } from '@/lib/chartLetters';
 import type { Translate } from '@/lib/uiMessages';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { formatClinicTime, formatDocumentCalendarDate } from '@/lib/clinicTime';
@@ -81,6 +81,7 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
       <Input aria-label={ui('From date')} type="date" value={from} onChange={event => setFrom(event.target.value)} className="max-w-[11rem]" />
       <Input aria-label={ui('To date')} type="date" value={to} onChange={event => setTo(event.target.value)} className="max-w-[11rem]" />
       <Button variant="outline" size="sm" disabled={loading} onClick={() => void load()}>{ui('Search letters')}</Button>
+      <p className="w-full text-xs text-muted-foreground">{ui('From and to include a work or school note saved in that range, or one whose seen-on day is in that range.')}</p>
     </div>
     {error && <div role="alert" className="text-destructive">{error}</div>}
     {loading && <p role="status">{ui('Loading…')}</p>}
@@ -98,7 +99,7 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
       {!loading && !error && !items.length && <p>{ui('No saved letters yet')}</p>}
       <ul className="space-y-2">{items.map(item => <li key={item.id}>
         <Button variant="outline" className="h-auto whitespace-normal text-left justify-start w-full" disabled={loading} onClick={() => void open(item.id)}>
-          {item.title} · {formatClinicTime(new Date(item.created_at), 'PP p')}{followUpLine(item, ui)}{sourceLine(item, ui)}
+          {item.title} · {formatClinicTime(new Date(item.created_at), 'PP p')}{seenLine(item, ui)}{followUpLine(item, ui)}{sourceLine(item, ui)}
         </Button>
       </li>)}</ul>
     </div>
@@ -126,6 +127,12 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
         const link = document.createElement('a'); link.href = url; link.download = result.data.fileName; link.click(); URL.revokeObjectURL(url);
       })()}>{ui('Download PDF')}</Button>}
   </section>;
+}
+
+function seenLine(item: LetterSummary, ui: Translate): string {
+  const day = workNoteSeenDay(item);
+  if (!day) return '';
+  return ` · ${ui('Seen {date}', { date: formatDocumentCalendarDate(day) })}`;
 }
 
 function followUpLine(item: LetterSummary, ui: Translate): string {

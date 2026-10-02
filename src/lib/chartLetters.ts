@@ -1,4 +1,5 @@
 import { apiPost } from '@/lib/api/client';
+import { isCalendarDay } from '@/lib/workNote';
 import { clinicDayOfNote } from '@/lib/workNoteVisit';
 
 export interface ChartLetter {
@@ -13,6 +14,8 @@ export interface LetterSummary {
   title: string;
   created_at: string;
   content_hash: string;
+  /** The seen-on day stored with a work note, YYYY-MM-DD. Not the letter text. */
+  seen_on?: string | null;
   /** Set when a work note's seen-on date was taken from a signed note. Never the note text. */
   source_note_id?: string | null;
   /** Clinic instant of that note. The list uses only its day, never the note text. */
@@ -38,6 +41,12 @@ export function referralFollowUpPhrases(row: LetterSummary): string[] {
   return phrases;
 }
 
+/** The seen-on day a work note was written with. Other saved fields stay off the list. */
+export function workNoteSeenDay(row: Pick<LetterSummary, 'kind' | 'seen_on'>): string | null {
+  if (row.kind !== 'work_note' || !isCalendarDay(row.seen_on)) return null;
+  return row.seen_on;
+}
+
 /**
  * The chart list may say that a work note's date came from a signed note.
  * It never names the note, and it never includes the note's wording.
@@ -53,6 +62,7 @@ export function workNoteSourceDay(row: Pick<LetterSummary, 'kind' | 'source_note
   const day = clinicDayOfNote(row.source_note_created_at);
   return day || null;
 }
+
 export interface LetterSnapshot {
   patientId: string; kind: ChartLetter['kind']; title: string; text: string; fileName: string; recipient: string;
   documentLanguage?: 'en' | 'fr';

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 const api = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api/client', () => ({ apiPost: api }));
-import { letterSnapshotSaver, referralFollowUpPhrases, workNoteSourceDay, workNoteSourcePhrase } from './chartLetters';
+import { letterSnapshotSaver, referralFollowUpPhrases, workNoteSeenDay, workNoteSourceDay, workNoteSourcePhrase } from './chartLetters';
 beforeEach(() => api.mockReset());
 describe('referral follow-up on the letter list', () => {
   const base = { id: 'l', kind: 'referral_letter' as const, title: 'Letter', created_at: '', content_hash: 'h' };
@@ -19,6 +19,17 @@ describe('referral follow-up on the letter list', () => {
     expect(referralFollowUpPhrases({
       ...base, referral_id: 'r', referral_sent_at: 't', referral_provider_confirmed_at: 't',
     })).toEqual(['Provider accepted the transmission']);
+  });
+});
+
+describe('work note seen-on day on the letter list', () => {
+  const note = { id: 'l', kind: 'work_note' as const, title: 'Note', created_at: '', content_hash: 'h' };
+  it('keeps a real visit day and drops anything that is not one', () => {
+    expect(workNoteSeenDay(note)).toBeNull();
+    expect(workNoteSeenDay({ ...note, seen_on: '2026-09-20' })).toBe('2026-09-20');
+    expect(workNoteSeenDay({ ...note, seen_on: '2026-02-30' })).toBeNull();
+    expect(workNoteSeenDay({ ...note, seen_on: 'Patient asked to include this.' })).toBeNull();
+    expect(workNoteSeenDay({ ...note, kind: 'referral_letter', seen_on: '2026-09-20' })).toBeNull();
   });
 });
 
