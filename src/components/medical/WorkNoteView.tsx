@@ -8,13 +8,16 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
+import type { PatientNote } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
 import { useActivePatients } from "@/hooks/useActivePatients";
 import { useSenderProfile } from "@/hooks/useSenderProfile";
 import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { buildWorkNote, isCalendarDay, workNoteFileName, workNoteProblems, NOTE_PURPOSES, type NotePurpose, type WorkNoteProblem } from "@/lib/workNote";
 import { LETTER_LANGUAGES, LETTER_LANGUAGE_NAMES, type LetterLanguage } from "@/lib/referralLetter";
-import { clinicDayRange, clinicToday } from "@/lib/clinicTime";
+import { clinicDayRange, clinicToday, formatDocumentDate } from "@/lib/clinicTime";
+import { noteFromRow, type PatientNoteRow } from "@/lib/noteRow";
+import { clinicDayOfNote } from "@/lib/workNoteVisit";
 import { parseCalendarDate, toCalendarDate } from "@/lib/calendarDate";
 import { LetterReleaseCard } from "./LetterReleaseCard";
 import { DraftBanner, EmrLetterCopy, LetterheadButton, LetterTemplateInsert, SignatureChoice } from "./LetterTools";
@@ -83,6 +86,8 @@ export function WorkNoteView() {
   const [note, setNote] = useState<WrittenNote | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [visit, setVisit] = useState<VisitCheck>("unknown");
+  const [signedNotes, setSignedNotes] = useState<PatientNote[]>([]);
+  const [notesError, setNotesError] = useState<string | null>(null);
   const [applySignature, setApplySignature] = useState(false);
   const [derivedFrom, setDerivedFrom] = useState<string | null>(null);
   const [templates, setTemplates] = useState<LetterTemplate[]>([]);
@@ -149,6 +154,13 @@ export function WorkNoteView() {
   }, [form.patientId, pendingDraft]);
   const update = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((prev) => ({ ...prev, [key]: value }));
 
+  const useSignedNoteDay = (noteId: string) => {
+    const found = signedNotes.find((item) => item.id === noteId);
+    const seenOn = clinicDayOfNote(found?.createdAt);
+    if (!seenOn) return;
+    setForm((prev) => ({ ...prev, seenOn }));
+  };
+
   // Is there a visit or a note for this patient on that day? A note that says
   // "was seen" is a statement of fact; the record is the way to notice a slip
   // of the wrong date or the wrong patient before it is handed to an employer.
@@ -191,6 +203,32 @@ export function WorkNoteView() {
       cancelled = true;
     };
   }, [form.patientId, form.seenOn, userId]);
+
+  // Signed notes offer a visit day. They do not offer wording for an employer.
+  useEffect(() => {
+    setSignedNotes([]);
+    setNotesError(null);
+    if (!form.patientId || !userId) return;
+    let cancelled = false;
+    void (async () => {
+      const { data, error } = await supabase
+        .from("patient_notes")
+        .select("*")
+        .eq("patient_id", form.patientId)
+        .or("signed_at.not.is.null,status.eq.approved")
+        .order("created_at", { ascending: false })
+        .limit(20);
+      if (cancelled) return;
+      if (error) {
+        setNotesError(error.message);
+        return;
+      }
+      setSignedNotes(((data ?? []) as PatientNoteRow[]).map(noteFromRow));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [form.patientId, userId]);
 
   const choosePatient = (patientId: string) => {
     if (patientId === form.patientId) return;
@@ -308,6 +346,25 @@ export function WorkNoteView() {
                   <p className="text-xs text-muted-foreground">{ui("The record could not be checked for a visit on that day.")}</p>
                 )}
               </div>
+              {patient && (
+                <div className="space-y-2">
+                  <Label htmlFor="worknote-source">{ui("Set the seen-on date from a signed note (optional)")}</Label>
+                  <Select key={form.patientId} onValueChange={useSignedNoteDay} disabled={signedNotes.length === 0}>
+                    <SelectTrigger id="worknote-source">
+                      <SelectValue placeholder={signedNotes.length === 0 ? ui("No signed notes for this patient") : ui("Choose a signed note...")} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {signedNotes.map((item) => (
+                        <SelectItem key={item.id} value={item.id}>
+                          {formatDocumentDate(item.createdAt)} — {item.chiefComplaint || ui("No chief complaint")}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">{ui("Only the date is used. Findings, assessment, and plan are not copied onto a note for an employer or a school.")}</p>
+                  {notesError && <p className="text-sm text-destructive" role="alert">{ui("Signed notes could not be loaded: {reason}", { reason: notesError })}</p>}
+                </div>
+              )}
             </CardContent>
           </Card>
 
