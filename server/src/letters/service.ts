@@ -174,6 +174,24 @@ async function listLetters(tx: { query: PoolClient['query'] }, actor: Actor, bod
             AND ($5::date IS NULL OR l.fields->>'seenOn' >= to_char($5::date, 'YYYY-MM-DD'))
             AND ($6::date IS NULL OR l.fields->>'seenOn' <= to_char($6::date, 'YYYY-MM-DD'))
           )
+          OR (
+            l.kind = 'work_note'
+            AND l.fields->>'excusedFrom' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+            AND l.fields->>'excusedTo' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+            AND l.fields->>'excusedFrom' <= l.fields->>'excusedTo'
+            AND ($5::date IS NULL OR l.fields->>'excusedTo' >= to_char($5::date, 'YYYY-MM-DD'))
+            AND ($6::date IS NULL OR l.fields->>'excusedFrom' <= to_char($6::date, 'YYYY-MM-DD'))
+          )
+          OR (
+            l.kind = 'work_note'
+            AND l.fields->>'excusedFrom' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+            AND l.fields->>'excusedTo' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+            AND l.fields->>'excusedFrom' <= l.fields->>'excusedTo'
+            AND l.fields->>'returnOn' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+            AND l.fields->>'returnOn' > l.fields->>'excusedTo'
+            AND ($5::date IS NULL OR l.fields->>'returnOn' >= to_char($5::date, 'YYYY-MM-DD'))
+            AND ($6::date IS NULL OR l.fields->>'returnOn' <= to_char($6::date, 'YYYY-MM-DD'))
+          )
         )
         AND ($7::uuid IS NULL OR (l.created_at,l.id) < (SELECT created_at,id FROM public.chart_letters WHERE id=$7 AND patient_id=$1 AND physician_id=$2))
       ORDER BY l.created_at DESC,l.id DESC LIMIT 51`,

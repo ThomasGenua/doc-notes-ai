@@ -111,6 +111,52 @@ describe('immutable chart letters under real RLS', { skip: !process.env.DATABASE
     assert.equal(other.items[0].excused_from, null);
     assert.equal(other.items[0].return_on, null);
   });
+  it('includes a work note when the range meets its absence or return day', async () => {
+    const excused = randomUUID();
+    const outside = randomUUID();
+    const split = randomUUID();
+    const referral = randomUUID();
+    const reversed = randomUUID();
+    const fields = (patch: Record<string, string>) => JSON.stringify({
+      seenOn: '2026-08-01', excusedFrom: '2026-09-20', excusedTo: '2026-09-22', returnOn: '2026-09-23',
+      details: 'Private absence reason.', restrictions: 'No ladders.', ...patch,
+    });
+    await db.withActor(actor, tx => tx.query(
+      `INSERT INTO public.chart_letters(id,physician_id,patient_id,patient_name,kind,title,text,file_name,recipient,content_hash,created_at,fields)
+       VALUES
+       ($1,$2,$3,'Synthetic Letter','work_note','Absence range','Private absence wording.','n.txt','','', '2026-10-02T16:00:00Z', $4::jsonb),
+       ($5,$2,$3,'Synthetic Letter','work_note','Outside absence','Private outside wording.','n.txt','','', '2026-10-02T16:00:00Z', $6::jsonb),
+       ($7,$2,$3,'Synthetic Letter','work_note','Split bounds','Private split wording.','n.txt','','', '2026-09-01T16:00:00Z', $8::jsonb),
+       ($9,$2,$3,'Synthetic Letter','referral_letter','Referral range','Private referral wording.','n.txt','','', '2026-10-02T16:00:00Z', $4::jsonb),
+       ($10,$2,$3,'Synthetic Letter','work_note','Reversed absence','Private reversed wording.','n.txt','','', '2026-10-02T16:00:00Z', $11::jsonb)`,
+      [
+        excused, physicianId, patientId, fields({}),
+        outside, fields({ excusedFrom: '2026-08-01', excusedTo: '2026-08-02', returnOn: '2026-08-03' }),
+        split, fields({ seenOn: '2026-10-15', excusedFrom: '2026-08-01', excusedTo: '2026-08-02', returnOn: '2026-08-03' }),
+        referral,
+        reversed, fields({ excusedFrom: '2026-09-22', excusedTo: '2026-09-20', returnOn: '2026-09-21' }),
+      ],
+    ));
+    const ids = async (from: string, to: string) => (await action(actor, 'list', { patientId, from, to })).items.map((row: { id: string }) => row.id);
+    const middle = await ids('2026-09-21', '2026-09-21');
+    assert.ok(middle.includes(excused));
+    assert.ok(!middle.includes(outside));
+    assert.ok(!middle.includes(split));
+    assert.ok(!middle.includes(referral));
+    assert.ok(!middle.includes(reversed));
+    const back = await ids('2026-09-23', '2026-09-23');
+    assert.ok(back.includes(excused));
+    assert.ok(!back.includes(outside));
+    const gap = await ids('2026-08-15', '2026-08-15');
+    assert.ok(!gap.includes(excused));
+    assert.ok(!gap.includes(outside));
+    const crossed = await ids('2026-09-20', '2026-10-02');
+    assert.ok(!crossed.includes(split));
+    const listed = await action(actor, 'list', { patientId, from: '2026-09-21', to: '2026-09-21' });
+    const body = JSON.stringify(listed.items);
+    assert.equal(body.includes('Private'), false);
+    assert.equal(body.includes('No ladders'), false);
+  });
   it('moves only the chart reference during a duplicate merge, preserving exact text/hash', async () => {
     await db.withActor(actor, tx => tx.query('SELECT public.reassign_patient_foreign_keys($1,$2)', [keepId, patientId]));
     const row = await action(actor, 'get', { patientId: keepId, id: value.id });

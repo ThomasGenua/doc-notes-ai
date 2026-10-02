@@ -2,7 +2,8 @@ import { test, expect, openApp, listName, openTool } from './fixtures';
 
 /**
  * The chart list shows the absence a work note attests, on the draft and on
- * the saved copy. It does not show the reason or the restrictions.
+ * the saved copy. A date range includes that absence and the return day.
+ * It does not show the reason or the restrictions.
  */
 test('a work note list line shows the absence and not the reason', async ({ alicePage: page }) => {
   test.setTimeout(120_000);
@@ -48,4 +49,20 @@ test('a work note list line shows the absence and not the reason', async ({ alic
   await expect(copy).toContainText(back);
   await expect(copy).not.toContainText(reason);
   await expect(copy).not.toContainText('No ladders');
+
+  const search = async (from: string, to: string) => {
+    await history.getByLabel('From date').fill(from);
+    await history.getByLabel('To date').fill(to);
+    await history.getByRole('button', { name: 'Search letters' }).click();
+  };
+  await search('2026-09-21', '2026-09-21');
+  await expect(draft).toBeVisible();
+  await expect(copy).toBeVisible();
+  await expect(draft).not.toContainText(reason);
+  await search('2026-09-23', '2026-09-23');
+  await expect(draft).toBeVisible();
+  await expect(copy).toBeVisible();
+  await search('2026-08-15', '2026-08-15');
+  await expect(history.getByRole('heading', { name: 'Drafts' }).locator('..').getByRole('button', { name: /Resume draft/ })).toHaveCount(0);
+  await expect(history.getByRole('heading', { name: 'Saved copies' }).locator('..').getByRole('button')).toHaveCount(0);
 });

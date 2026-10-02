@@ -93,7 +93,7 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
       <Input aria-label={ui('From date')} type="date" value={from} onChange={event => setFrom(event.target.value)} className="max-w-[11rem]" />
       <Input aria-label={ui('To date')} type="date" value={to} onChange={event => setTo(event.target.value)} className="max-w-[11rem]" />
       <Button variant="outline" size="sm" disabled={loading} onClick={() => void load()}>{ui('Search letters')}</Button>
-      <p className="w-full text-xs text-muted-foreground">{ui('From and to include a saved copy or a draft in that range, and a work or school note whose seen-on day is in that range.')}</p>
+      <p className="w-full text-xs text-muted-foreground">{ui('From and to include a saved copy or a draft in that range, a work or school note whose seen-on day is in that range, and one whose absence or return day meets that range.')}</p>
       <p className="w-full text-xs text-muted-foreground">{ui('Search and document type apply to drafts and saved copies. Search uses the title and recipient, not the letter text.')}</p>
     </div>
     {error && <div role="alert" className="text-destructive">{error}</div>}
