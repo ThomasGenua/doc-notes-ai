@@ -37,6 +37,7 @@ import { faxRoutes } from './fax/routes.js';
 import { citationRoutes } from './citations/routes.js';
 import { formDraftingRoutes } from './forms/routes.js';
 import { documentTextRoutes } from './documents/routes.js';
+import { taskHandoffRoutes } from './clinical/task-handoffs.js';
 import { documentationPreferenceRoutes } from './documentation/preferences.js';
 import { observabilityRoutes } from './observability/routes.js';
 import { globalLimiters } from './middleware.js';
@@ -206,6 +207,7 @@ export function buildApp(): Express {
   preChartBriefRoutes(app);
   formDraftingRoutes(app);
   documentTextRoutes(app);
+  taskHandoffRoutes(app);
   documentationPreferenceRoutes(app);
   telehealthRoutes(app);
   triageMessageRoutes(app);

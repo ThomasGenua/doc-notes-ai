@@ -6,6 +6,11 @@ engineering evidence; the operator exercises below remain **NOT RUN** until a
 named person performs them on the intended clinic devices and records results.
 This document does not approve a clinical release.
 
+The [clinic productivity guide](./clinic-productivity.md) adds the document
+queue, explicit cross-minute speaker links, staff handoffs, and an offline
+recording/device evidence checker. Apply migrations `0040` and `0041` before
+exercising those features. Those additions do not satisfy the operator gates.
+
 Record the build SHA, migrations, environment, device/browser versions, operator,
 observer, date, fixture IDs, expected result, actual result and deviations. Keep
 synthetic fixture contents outside analytics and problem-report telemetry. Do
