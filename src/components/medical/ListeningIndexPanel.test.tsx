@@ -97,6 +97,29 @@ async function clickWhenEnabled(name: RegExp) {
 }
 
 describe('ListeningIndexPanel', () => {
+  it('ignores an old chart estimate that arrives after switching notes', async () => {
+    let finishOld!: (value: unknown) => void;
+    apiGet.mockImplementation((path: string) => path.includes('noteId=note-1')
+      ? new Promise(resolve => { finishOld = resolve; })
+      : Promise.resolve({ data: estimate({ existing: index({ id: 'new-index', noteId: 'note-2', audioPath: 'phys/new.wav' }) }), error: null }));
+    const view = mount();
+    await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(1));
+    view.rerender(<ListeningIndexPanel noteId="note-2" audioPath="phys/new.wav" patientId="pat-2" aiConsented transcript="a different visit transcript" onIndex={onIndex} />);
+    await waitFor(() => expect(onIndex).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'new-index' })));
+    await act(async () => { finishOld({ data: estimate({ existing: index({ id: 'old-index' }) }), error: null }); });
+    expect(onIndex).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'new-index' }));
+  });
+
+  it('stops polling when the note closes while its server build continues', async () => {
+    apiGet.mockResolvedValue({ data: estimate(), error: null });
+    apiPost.mockResolvedValue({ data: index({ status: 'building', completedSegments: 0 }), error: null });
+    const view = mount();
+    await clickWhenEnabled(/Build listening index/);
+    view.unmount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(apiGet).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the estimate, including that an unpriced build is not free, before offering to build', async () => {
     apiGet.mockResolvedValue({ data: estimate(), error: null });
     mount();

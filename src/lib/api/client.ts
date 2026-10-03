@@ -292,6 +292,7 @@ async function request<T>(
   path: string,
   init: RequestInit = {},
   retryOn401 = true,
+  responseFormat: 'json' | 'image' = 'json',
 ): Promise<Result<T>> {
   try {
     const headers = new Headers(init.headers);
@@ -313,7 +314,7 @@ async function request<T>(
     if (response.status === 401 && retryOn401) {
       const rejected = await response.clone().json().catch(() => null);
       if (isAccessTokenRejection(rejected) && (await refreshSession())) {
-        return request<T>(path, init, false);
+        return request<T>(path, init, false, responseFormat);
       }
     }
 
@@ -326,6 +327,18 @@ async function request<T>(
     const count = Number.isFinite(total) ? total : null;
 
     if (response.status === 204) return { data: null, error: null, count };
+
+    if (response.ok && responseFormat === 'image') {
+      const contentType = response.headers.get('Content-Type')?.split(';')[0]?.trim();
+      if (contentType !== 'image/png' && contentType !== 'image/jpeg') {
+        return { data: null, error: { message: 'The original page preview was not an image.', status: 502 } };
+      }
+      const image = await response.blob();
+      if (!image.size || image.size > 10 * 1024 * 1024) {
+        return { data: null, error: { message: 'The original page preview exceeded its limit.', status: 502 } };
+      }
+      return { data: image as T, error: null, count };
+    }
 
     const body = await response.json().catch(() => null);
 
@@ -594,6 +607,11 @@ export function apiDelete<T = null>(path: string): Promise<Result<T>> {
 
 export function apiPost<T>(path: string, body: unknown): Promise<Result<T>> {
   return request<T>(path, { method: 'POST', body: JSON.stringify(body) });
+}
+
+/** Same authentication, refresh and rate-limit handling; only safe raster bytes. */
+export function apiPostImage(path: string, body: unknown, signal?: AbortSignal): Promise<Result<Blob>> {
+  return request<Blob>(path, { method: 'POST', body: JSON.stringify(body), signal }, true, 'image');
 }
 
 /**

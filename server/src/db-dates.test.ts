@@ -69,7 +69,7 @@ describe('DATE columns come back as calendar days', { skip: !HAS_DB }, () => {
 
   it('lets the form-draft chart source print the date of birth instead of crashing on it', async () => {
     const { resolveSources } = await import('./forms/sources.js');
-    const result = await db.withActor(actor, (tx) => resolveSources(tx, patient, [{ id: patient, kind: 'chart' }]));
+    const result = await db.withActor(actor, (tx) => resolveSources(tx, patient, [{ id: patient, kind: 'chart' }], actor.userId));
     assert.equal(result.error, null);
     assert.match(result.sources[0]!.content, /Date of birth: 1962-04-11\b/);
   });

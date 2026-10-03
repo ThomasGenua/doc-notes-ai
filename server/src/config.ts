@@ -126,6 +126,9 @@ const schema = z.object({
   // screen states the number of requests and minutes and says the rate is not
   // configured — never that it is free.
   AI_TRANSCRIBE_USD_PER_MINUTE: z.coerce.number().nonnegative().optional(),
+  // Optional, operator-approved audio review model; live dictation is unchanged.
+  AI_AUDIO_REVIEW_MODEL: z.string().min(1).optional(),
+  AI_AUDIO_REVIEW_USD_PER_MINUTE: z.coerce.number().nonnegative().optional(),
   CORS_ORIGINS: z
     .string()
     .default('')

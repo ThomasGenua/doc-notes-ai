@@ -36,6 +36,8 @@ import { billingRoutes } from './billing/routes.js';
 import { faxRoutes } from './fax/routes.js';
 import { citationRoutes } from './citations/routes.js';
 import { formDraftingRoutes } from './forms/routes.js';
+import { documentTextRoutes } from './documents/routes.js';
+import { documentationPreferenceRoutes } from './documentation/preferences.js';
 import { observabilityRoutes } from './observability/routes.js';
 import { globalLimiters } from './middleware.js';
 import { pool } from './db.js';
@@ -203,6 +205,8 @@ export function buildApp(): Express {
   visitPacketRoutes(app);
   preChartBriefRoutes(app);
   formDraftingRoutes(app);
+  documentTextRoutes(app);
+  documentationPreferenceRoutes(app);
   telehealthRoutes(app);
   triageMessageRoutes(app);
   riskCalculatorRoutes(app);

@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { parseCalendarDate } from "@/lib/calendarDate";
 import { noteExcerpt, noteKind, type NoteKind } from "@/lib/timelineNotes";
+import { DocumentTextReviewDialog } from './DocumentTextReviewDialog';
 
 interface TimelineEvent {
   id: string;
@@ -33,6 +34,7 @@ interface TimelineEvent {
   appointmentType?: string;
   durationMinutes?: number;
   documentCategory?: string | null;
+  documentPath?: string;
   doseNumber?: number;
   date: Date;
   status?: string;
@@ -51,6 +53,8 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
   const ui = useUiTranslation();
   const [events, setEvents] = useState<TimelineEvent[]>([]);
   const [loading, setLoading] = useState(true);
+  const [reviewDocument, setReviewDocument] = useState<TimelineEvent | null>(null);
+  useEffect(() => setReviewDocument(null), [patientId]);
   // Kinds of record that could not be read. An empty timeline that is really a
   // failed read must not look like a patient with no history.
   const [failedSources, setFailedSources] = useState<string[]>([]);
@@ -168,6 +172,7 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
         title: doc.file_name,
         subtitle: null,
         documentCategory: doc.category,
+        documentPath: doc.file_path,
         date: new Date(doc.uploaded_at),
       });
     });
@@ -332,6 +337,8 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
         </CardTitle>
       </CardHeader>
       <CardContent>
+        {reviewDocument?.documentPath && <DocumentTextReviewDialog key={`${patientId}:${reviewDocument.id}`} patientId={patientId}
+          documentId={reviewDocument.id} fileName={reviewDocument.title ?? ''} filePath={reviewDocument.documentPath} onClose={() => setReviewDocument(null)} />}
         {failedSources.length > 0 && (
           <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-md border border-warning bg-warning/10 p-3 text-sm">
             <span>{ui('Some of this history could not be loaded, so the timeline may be incomplete.')}</span>
@@ -372,6 +379,7 @@ export function PatientTimeline({ patientId, patientName }: PatientTimelineProps
                         )}
                       </div>
                       <p className="text-sm text-muted-foreground">{getEventSubtitle(event)}</p>
+                      {event.type === 'document' && event.documentPath && <Button size="sm" variant="outline" onClick={() => setReviewDocument(event)}>{ui('Review document text')}</Button>}
                       <p className="text-xs text-muted-foreground mt-1">
                         {event.type === 'appointment'
                           ? ui('{date} at {time}', { date: format(event.date, 'MMM d, yyyy'), time: format(event.date, 'h:mm a') })

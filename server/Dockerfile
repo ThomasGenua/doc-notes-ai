@@ -31,7 +31,9 @@ FROM node:22-bookworm-slim AS runtime
 # age so BACKUP_AGE_RECIPIENT can actually encrypt.
 # postgresql-client on bookworm is 15; it dumps Postgres 16 fine.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends postgresql-client age ca-certificates \
+ && apt-get install -y --no-install-recommends postgresql-client age ca-certificates poppler-utils tesseract-ocr \
+    tesseract-ocr-eng tesseract-ocr-fra tesseract-ocr-spa tesseract-ocr-por \
+    tesseract-ocr-chi-sim tesseract-ocr-jpn tesseract-ocr-ita \
  && rm -rf /var/lib/apt/lists/*
 
 ENV NODE_ENV=production

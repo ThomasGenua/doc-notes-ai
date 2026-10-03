@@ -1,5 +1,5 @@
 import { Router, type Express } from 'express';
-import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor, type Actor } from '../db.js';
 import { config } from '../config.js';
@@ -10,10 +10,13 @@ import { patientConsentRefusal, requestConsentRefusal } from './consent.js';
 import {
   isRefusal,
   providerTiming,
+  providerDiarization,
   transcribeModel,
   transcribeUpstream,
   type ProviderSegment,
 } from './transcribe.js';
+import { MAX_AUDIO_BYTES, MAX_SEGMENTS, SEGMENT_SECONDS, WavReviewError, wavLayout, wavPiece, pieceWav, type WavLayout } from './wav-review.js';
+export { SAMPLE_RATE, MAX_SEGMENTS, SEGMENT_SECONDS, wavSegments } from './wav-review.js';
 
 /**
  * The recording listening index, built and kept by the server.
@@ -25,19 +28,19 @@ import {
  * again. Nothing recorded that the work had been done.
  *
  * Now a build is a row in note_audio_indexes (server/migrations/0014). The
- * server reads the object, cuts it with the same WAV contract the browser
+ * server reads bounded object ranges with the same WAV contract the browser
  * used, calls the gateway once per segment under the same disclosure the
  * dictation route writes, and appends each segment to the row as it returns.
  * That one change is most of the feature:
  *
  *   RESUMABLE — a cancelled, failed or interrupted build restarts from the
  *   segment after the last one saved, and the screen is told where it resumed.
- *   REUSABLE — a complete row whose recording (key + byte length), transcript
+ *   REUSABLE — a complete row whose recording (key + byte length + ETag), transcript
  *   hash and model all match is handed back without a single request.
  *   CANCELLABLE — the row's status is re-read between segments, and the
  *   upstream request in flight is aborted through its AbortController, so a
  *   cancel stops the transfer rather than only ignoring its answer.
- *   HONEST ABOUT COST — the estimate is computed from the note's recorded
+ *   HONEST ABOUT COST — the estimate is computed from the recording's measured
  *   duration before anything is sent, at an operator-configured rate, and
  *   says when no rate is configured rather than showing nothing.
  *   HONEST ABOUT TIMING — the row's `timing` says whether the provider
@@ -58,12 +61,6 @@ const REGION = process.env.AWS_REGION ?? 'ca-central-1';
 const endpoint = clinicalEndpoint();
 const s3 = new S3Client(endpoint ? { region: REGION, endpoint, forcePathStyle: true } : { region: REGION });
 
-/** The browser's WAV contract (src/lib/audio.ts encodeWav): 16 kHz mono PCM16. */
-export const SAMPLE_RATE = 16_000;
-export const SEGMENT_SECONDS = 60;
-export const MAX_SEGMENTS = 20;
-/** 20 minutes of 16 kHz PCM16 plus the header, the browser's own ceiling. */
-const MAX_AUDIO_BYTES = 40 * 1024 * 1024;
 /** A 'building' row untouched this long was abandoned by a process that died. */
 const STALE_BUILD_MS = 10 * 60_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -85,6 +82,8 @@ interface IndexRow {
   patient_id: string | null;
   audio_path: string;
   audio_bytes: string | number;
+  audio_etag: string;
+  speaker_roles: Record<string, 'clinician' | 'patient' | 'caregiver' | 'interpreter' | 'other'>;
   transcript_hash: string;
   model: string;
   timing: 'segment' | 'provider-segment';
@@ -119,70 +118,26 @@ export function present(row: IndexRow, extra: { reused?: boolean; resumedFrom?: 
     completedAt: row.completed_at,
     reused: extra.reused ?? false,
     resumedFrom: extra.resumedFrom ?? 0,
+    speakerRoles: row.speaker_roles ?? {},
+    speakerSource: row.segments.some((segment) => segment.provider?.some((span) => span.speakerId)) ? 'audio-provider' : 'none',
   };
 }
 
-/**
- * Cuts a recording into one-minute WAVs at measured PCM offsets.
- *
- * Accepts only the browser's own layout — a 44-byte canonical header, PCM16,
- * mono, 16 kHz — exactly as src/lib/audioReviewIndex.ts did. Anything else is
- * refused rather than guessed at: a wrong offset into compressed audio is not
- * an error, it is a link that plays the wrong minute of a patient's visit.
- */
-export function wavSegments(buffer: Buffer): Array<{ index: number; start: number; end: number; wav: Buffer }> {
-  if (buffer.length > MAX_AUDIO_BYTES || buffer.length < 46) {
-    throw new Error('Audio indexing supports recordings up to 20 minutes in the app’s mono WAV format.');
-  }
-  const tag = (offset: number) => buffer.toString('ascii', offset, offset + 4);
-  if (
-    tag(0) !== 'RIFF' || tag(8) !== 'WAVE' || tag(12) !== 'fmt ' || tag(36) !== 'data' ||
-    buffer.readUInt32LE(16) !== 16 || buffer.readUInt16LE(20) !== 1 ||
-    buffer.readUInt16LE(22) !== 1 || buffer.readUInt32LE(24) !== SAMPLE_RATE ||
-    buffer.readUInt16LE(34) !== 16 || buffer.readUInt16LE(32) !== 2 ||
-    buffer.readUInt32LE(40) !== buffer.length - 44 || (buffer.length - 44) % 2 !== 0
-  ) {
-    throw new Error('This audio format cannot be indexed safely. Use the full recording player.');
-  }
-  const samples = (buffer.length - 44) / 2;
-  if (samples > MAX_SEGMENTS * SEGMENT_SECONDS * SAMPLE_RATE) {
-    throw new Error('Audio indexing is limited to 20 minutes. Use the full recording player for this encounter.');
-  }
-  const perSegment = SEGMENT_SECONDS * SAMPLE_RATE;
-  const out: Array<{ index: number; start: number; end: number; wav: Buffer }> = [];
-  for (let offset = 0, index = 0; offset < samples; offset += perSegment, index++) {
-    const length = Math.min(perSegment, samples - offset);
-    const header = Buffer.alloc(44);
-    header.write('RIFF', 0, 'ascii');
-    header.writeUInt32LE(36 + length * 2, 4);
-    header.write('WAVE', 8, 'ascii');
-    header.write('fmt ', 12, 'ascii');
-    header.writeUInt32LE(16, 16);
-    header.writeUInt16LE(1, 20);
-    header.writeUInt16LE(1, 22);
-    header.writeUInt32LE(SAMPLE_RATE, 24);
-    header.writeUInt32LE(SAMPLE_RATE * 2, 28);
-    header.writeUInt16LE(2, 32);
-    header.writeUInt16LE(16, 34);
-    header.write('data', 36, 'ascii');
-    header.writeUInt32LE(length * 2, 40);
-    const pcm = buffer.subarray(44 + offset * 2, 44 + (offset + length) * 2);
-    out.push({ index, start: offset / SAMPLE_RATE, end: (offset + length) / SAMPLE_RATE, wav: Buffer.concat([header, pcm]) });
-  }
-  return out;
-}
+export function reviewModel(): string { return config.AI_AUDIO_REVIEW_MODEL ?? transcribeModel(); }
 
 /** The estimate, from what is already known about the note. Nothing is sent. */
 export function estimateFor(audioDurationSeconds: number) {
   const segments = Math.max(1, Math.min(MAX_SEGMENTS, Math.ceil(audioDurationSeconds / SEGMENT_SECONDS)));
   const audioMinutes = audioDurationSeconds / 60;
-  const rate = config.AI_TRANSCRIBE_USD_PER_MINUTE ?? null;
+  const rate = config.AI_AUDIO_REVIEW_USD_PER_MINUTE ?? (reviewModel() === transcribeModel() ? config.AI_TRANSCRIBE_USD_PER_MINUTE : null) ?? null;
   return {
     audioSeconds: audioDurationSeconds,
     segments,
     requests: segments,
-    model: transcribeModel(),
-    timing: providerTiming() === 'none' ? ('segment' as const) : ('provider-segment' as const),
+    model: reviewModel(),
+    timing: providerTiming(reviewModel()) === 'none' ? ('segment' as const) : ('provider-segment' as const),
+    speakerCapability: providerDiarization(reviewModel()) ? 'audio-provider' : 'none',
+    maxMinutes: MAX_SEGMENTS,
     usdPerMinute: rate,
     // Rounded up to the cent; an estimate that rounds down under-states.
     estimatedUsd: rate === null ? null : Math.ceil(audioMinutes * rate * 100) / 100,
@@ -203,12 +158,41 @@ async function readRow(actor: Actor, id: string): Promise<IndexRow | null> {
   });
 }
 
-async function readAudio(key: string): Promise<Buffer> {
-  const object = await s3.send(new GetObjectCommand(clinicalObject(key)));
-  const body = object.Body;
-  if (!body) throw new Error('empty object');
-  const bytes = await body.transformToByteArray();
-  return Buffer.from(bytes);
+/** Enforce a real partial response before consuming any bytes. Never buffer a full long visit. */
+async function readRange(key: string, etag: string, bytes: number, from: number, to: number, signal?: AbortSignal): Promise<Buffer> {
+  const length = to - from + 1;
+  const object = await s3.send(new GetObjectCommand({ ...clinicalObject(key), Range: `bytes=${from}-${to}`, IfMatch: etag }), signal ? { abortSignal: signal } : {});
+  if (!object.Body) throw new Error('The recording is empty.');
+  if (object.ContentLength !== length || object.ContentRange !== `bytes ${from}-${to}/${bytes}` || object.ETag !== etag) {
+    // Some compatible stores ignore Range. Refuse rather than read an unbounded response.
+    (object.Body as unknown as { destroy?: () => void }).destroy?.();
+    throw new Error('Storage did not return the requested recording range safely.');
+  }
+  const chunks: Buffer[] = [];
+  let received = 0;
+  try {
+    for await (const part of object.Body as AsyncIterable<Uint8Array>) {
+      received += part.length;
+      if (received > length) throw new Error('Storage returned too many recording bytes.');
+      chunks.push(Buffer.from(part));
+    }
+  } catch (err) {
+    (object.Body as unknown as { destroy?: () => void }).destroy?.();
+    throw err;
+  }
+  if (received !== length) throw new Error('Storage returned an incomplete recording range.');
+  return Buffer.concat(chunks, received);
+}
+
+async function readLayout(key: string, signal?: AbortSignal): Promise<WavLayout & { etag: string }> {
+  const object = await s3.send(new HeadObjectCommand(clinicalObject(key)), signal ? { abortSignal: signal } : {});
+  const bytes = object.ContentLength;
+  if (bytes === undefined || bytes < 46 || bytes > MAX_AUDIO_BYTES) {
+    throw new WavReviewError('Audio indexing supports recordings up to 90 minutes in the app’s mono WAV format.');
+  }
+  if (!object.ETag) throw new Error('Storage did not provide a stable recording identity.');
+  const header = await readRange(key, object.ETag, bytes, 0, 43, signal);
+  return { ...wavLayout(header, bytes), etag: object.ETag };
 }
 
 /**
@@ -235,24 +219,23 @@ async function runBuild(actor: Actor, id: string, log: { error: (o: unknown, m?:
     const row = await readRow(actor, id);
     if (!row || row.status !== 'building') return;
 
-    let segments: ReturnType<typeof wavSegments>;
+    let layout: WavLayout & { etag: string };
     try {
-      const audio = await readAudio(row.audio_path);
-      if (audio.length !== Number(row.audio_bytes)) {
+      layout = await readLayout(row.audio_path, controller.signal);
+      if (layout.bytes !== Number(row.audio_bytes) || layout.etag !== row.audio_etag) {
         await fail('The recording changed since this index was started. Start it again.');
         return;
       }
-      segments = wavSegments(audio);
     } catch (err) {
       await fail(err instanceof Error ? err.message : 'Could not read the stored recording');
       return;
     }
-    if (segments.length !== row.total_segments) {
+    if (layout.totalSegments !== row.total_segments) {
       await fail('The recording does not match this index. Start it again.');
       return;
     }
 
-    for (let i = row.segments.length; i < segments.length; i++) {
+    for (let i = row.segments.length; i < layout.totalSegments; i++) {
       await hooks.beforeSegment?.(i);
       // Re-read, not remembered: a cancel, a withdrawal (which deletes the
       // row) or a purge (likewise) since the last segment ends the build here.
@@ -268,16 +251,19 @@ async function runBuild(actor: Actor, id: string, log: { error: (o: unknown, m?:
         return;
       }
 
-      const segment = segments[i]!;
+      const segment = wavPiece(layout, i);
+      const pcm = await readRange(row.audio_path, layout.etag, layout.bytes, segment.from, segment.to, controller.signal);
       const result = await transcribeUpstream({
         actor,
-        file: new Blob([new Uint8Array(segment.wav)], { type: 'audio/wav' }),
+        file: new Blob([new Uint8Array(pieceWav(pcm))], { type: 'audio/wav' }),
         filename: `review-segment-${i + 1}.wav`,
         patientId: current.patient_id,
         language: null,
         mixed: false,
         bias: '',
         purpose: 'ai:audio-index-segment',
+        model: row.model,
+        durationSeconds: segment.end - segment.start,
         signal: controller.signal,
         log,
       }).catch((err: unknown) => {
@@ -298,7 +284,8 @@ async function runBuild(actor: Actor, id: string, log: { error: (o: unknown, m?:
       // shifted onto the recording's clock so a link can seek the player.
       const provider =
         result.timing === 'segment' && result.segments
-          ? result.segments.map((s) => ({ start: segment.start + s.start, end: segment.start + s.end, text: s.text }))
+          ? result.segments.map((s) => ({ start: segment.start + s.start, end: segment.start + s.end, text: s.text,
+              ...(s.speakerId ? { speakerId: `${i}:${s.speakerId}` } : {}) }))
           : null;
       const done: IndexSegment = { index: i, start: segment.start, end: segment.end, text: result.text.trim(), provider };
 
@@ -365,21 +352,26 @@ export function audioIndexRoutes(app: Express): void {
     if (!note) return void response.status(404).json({ error: 'Note not found' });
     if (!note.audio_path) return void response.status(409).json({ error: 'This note has no recording' });
 
+    if (!ownsKey(note.audio_path, request.actor.userId)) return void response.status(403).json({ error: 'The recording is outside your storage' });
+    let layout: WavLayout & { etag: string };
+    try { layout = await readLayout(note.audio_path); }
+    catch (err) { return void response.status(err instanceof WavReviewError ? 422 : 409).json({ error: err instanceof WavReviewError ? err.message : 'Could not inspect the stored recording safely. Use the full player.' }); }
+
     const existing = SHA256.test(transcriptHash)
       ? await withActor(request.actor, async (tx) => {
           const { rows } = await tx.query<IndexRow>(
             `SELECT * FROM public.note_audio_indexes
-              WHERE note_id = $1 AND audio_path = $2 AND transcript_hash = $3 AND model = $4
+              WHERE note_id = $1 AND audio_path = $2 AND transcript_hash = $3 AND model = $4 AND audio_etag = $5
               ORDER BY updated_at DESC LIMIT 1`,
-            [noteId, note.audio_path, transcriptHash, transcribeModel()],
+            [noteId, note.audio_path, transcriptHash, reviewModel(), layout.etag],
           );
           return rows[0] ?? null;
         })
       : null;
 
     return void response.json({
-      ...estimateFor(note.audio_duration_seconds ?? 0),
-      durationKnown: note.audio_duration_seconds !== null,
+      ...estimateFor(layout.seconds),
+      durationKnown: true,
       existing: existing ? present(existing) : null,
     });
   });
@@ -389,7 +381,7 @@ export function audioIndexRoutes(app: Express): void {
    * not have to decide which it is doing, and getting it wrong is what pays
    * for requests twice.
    */
-  // Each start reads the object and may transcribe up to twenty minutes of
+  // Each start reads a header and may transcribe up to ninety minutes of
   // audio, so it is limited harder than a text prompt; a clinician resuming
   // or re-asking a handful of times a minute is well inside this.
   router.post('/audio-index', authenticate, limiter(30, 60_000), async (request, response) => {
@@ -426,28 +418,24 @@ export function audioIndexRoutes(app: Express): void {
     // The object's size is the second half of the recording's identity, and
     // reading it is also the first thing that can fail; better here, with a
     // message, than inside a detached job.
-    let audio: Buffer;
+    let layout: WavLayout & { etag: string };
     try {
-      audio = await readAudio(note.audio_path);
+      layout = await readLayout(note.audio_path);
     } catch (err) {
       request.log.warn({ err }, 'audio-index: could not read the recording');
-      return void response.status(409).json({ error: 'Could not read the stored recording' });
+      return void response.status(err instanceof WavReviewError ? 422 : 409).json({ error: err instanceof WavReviewError ? err.message : 'Could not read the stored recording' });
     }
-    let total: number;
-    try {
-      total = wavSegments(audio).length;
-    } catch (err) {
-      return void response.status(422).json({ error: err instanceof Error ? err.message : 'Unsupported audio' });
-    }
+    const total = layout.totalSegments;
 
-    const timing = providerTiming() === 'none' ? 'segment' : 'provider-segment';
+    const timing = providerTiming(reviewModel()) === 'none' ? 'segment' : 'provider-segment';
     const outcome = await withActor(request.actor, async (tx) => {
+      await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`audio-index:${request.actor.userId}:${noteId}`]);
       const { rows: found } = await tx.query<IndexRow>(
         `SELECT * FROM public.note_audio_indexes
           WHERE physician_id = $1 AND note_id = $2 AND audio_path = $3 AND audio_bytes = $4
-            AND transcript_hash = $5 AND model = $6
+            AND transcript_hash = $5 AND model = $6 AND audio_etag = $7
           FOR UPDATE`,
-        [request.actor.userId, noteId, note.audio_path, audio.length, transcriptHash, transcribeModel()],
+        [request.actor.userId, noteId, note.audio_path, layout.bytes, transcriptHash, reviewModel(), layout.etag],
       );
       const existing = found[0];
       if (existing?.status === 'complete') {
@@ -467,10 +455,10 @@ export function audioIndexRoutes(app: Express): void {
       }
       const { rows } = await tx.query<IndexRow>(
         `INSERT INTO public.note_audio_indexes
-           (physician_id, note_id, patient_id, audio_path, audio_bytes, transcript_hash, model, timing, total_segments)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+           (physician_id, note_id, patient_id, audio_path, audio_bytes, transcript_hash, model, timing, total_segments, audio_etag)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
          RETURNING *`,
-        [request.actor.userId, noteId, note.patient_id, note.audio_path, audio.length, transcriptHash, transcribeModel(), timing, total],
+        [request.actor.userId, noteId, note.patient_id, note.audio_path, layout.bytes, transcriptHash, reviewModel(), timing, total, layout.etag],
       );
       return { row: rows[0]!, reused: false, resumedFrom: 0, start: true };
     });
@@ -487,6 +475,35 @@ export function audioIndexRoutes(app: Express): void {
     const row = await readRow(request.actor, id);
     if (!row) return void response.status(404).json({ error: 'Not found' });
     return void response.json(present(row));
+  });
+
+  /** Audio separates voices; only a clinician assigns their clinical roles. */
+  router.post('/audio-index/:id/speaker-role', authenticate, async (request, response) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { speakerId?: unknown; role?: unknown };
+    const roles = new Set(['clinician', 'patient', 'caregiver', 'interpreter', 'other']);
+    if (!UUID.test(id) || typeof body.speakerId !== 'string' || !/^\d{1,2}:[A-Za-z0-9_-]{1,64}$/.test(body.speakerId) ||
+        (body.role !== null && (typeof body.role !== 'string' || !roles.has(body.role)))) {
+      return void response.status(400).json({ error: 'Invalid speaker assignment' });
+    }
+    const speakerId = body.speakerId;
+    const role = body.role;
+    const updated = await withActor(request.actor, async (tx) => {
+      const row = (await tx.query<IndexRow>('SELECT * FROM public.note_audio_indexes WHERE id=$1 FOR UPDATE', [id])).rows[0];
+      if (!row) return { status: 404, error: 'Index not found' } as const;
+      if (row.status !== 'complete') return { status: 409, error: 'Finish the audio index before assigning speaker roles' } as const;
+      if (!row.segments.some(segment => segment.provider?.some(span => span.speakerId === speakerId))) {
+        return { status: 400, error: 'This speaker is not present in the audio index' } as const;
+      }
+      const next = (await tx.query<IndexRow>(`UPDATE public.note_audio_indexes
+        SET speaker_roles = CASE WHEN $3::text IS NULL THEN speaker_roles - $2::text ELSE jsonb_set(speaker_roles,ARRAY[$2::text],to_jsonb($3::text),true) END
+        WHERE id=$1 RETURNING *`, [id, speakerId, role])).rows[0]!;
+      await tx.query(`INSERT INTO public.audit_logs (physician_id,actor_id,action,table_name,record_id,patient_id,new_values)
+        VALUES($1,$1,'update','note_audio_indexes',$2,$3,$4::jsonb)`, [request.actor.userId, id, row.patient_id, JSON.stringify({ event: 'speaker-role', speakerId, role })]);
+      return { row: next } as const;
+    });
+    if (updated.error !== undefined) return void response.status(updated.status).json({ error: updated.error });
+    return void response.json(present(updated.row));
   });
 
   /**

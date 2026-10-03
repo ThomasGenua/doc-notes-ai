@@ -98,7 +98,7 @@ export function formDraftingRoutes(app: Express): void {
         return { kind: 'no_consent' as const };
       }
 
-      const { sources, error } = await resolveSources(tx, patientId, cleaned);
+      const { sources, error } = await resolveSources(tx, patientId, cleaned, req.actor.userId);
       if (error) return { kind: 'source_error' as const, ...error };
 
       // Only factual fields, and only from the draft's own snapshot. A field id

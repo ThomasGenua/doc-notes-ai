@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -49,16 +49,22 @@ export function LinkedReferral({ patientId, letterId, onUpdated }: {
   const [reportKey] = useState(() => crypto.randomUUID());
   const [reviewKey] = useState(() => crypto.randomUUID());
   const [receiptKey] = useState(() => crypto.randomUUID());
+  const updatedCallback = useRef(onUpdated);
+  updatedCallback.current = onUpdated;
+  const currentIdentity = useRef('');
+  currentIdentity.current = `${patientId}:${letterId}`;
 
-  const load = async () => {
+  const load = useCallback(async () => {
+    const requestedIdentity = `${patientId}:${letterId}`;
     const result = await apiPost<{ referral: ReferralRow | null; events: EventRow[] }>('/clinical/letters/referral-for-letter', { patientId, letterId });
+    if (currentIdentity.current !== requestedIdentity) return;
     if (result.data) {
       setReferral(result.data.referral);
       setEvents(result.data.events);
-      if (result.data.referral) onUpdated?.(letterId, followUpFrom(result.data.referral));
+      if (result.data.referral) updatedCallback.current?.(letterId, followUpFrom(result.data.referral));
     }
-  };
-  useEffect(() => { void load(); }, [patientId, letterId]);
+  }, [patientId, letterId]);
+  useEffect(() => { setReferral(null); setEvents([]); void load(); }, [load]);
   useEffect(() => {
     void supabase.from('patient_documents').select('id, file_name').eq('patient_id', patientId).order('uploaded_at', { ascending: false }).limit(30).then(({ data }) => {
       setDocuments((data ?? []) as Doc[]);
