@@ -171,6 +171,17 @@ test('reviewed document pages retain raw provenance, resume corrections and rema
     expect(approved.review?.pages[1]?.text).toContain('No chest pain.');
     expect(approved.review?.pages.every(part => part.reviewed && part.included)).toBe(true);
     await expect(pageOne).toBeDisabled();
+    // Approval changes the version and clears old preview blobs. Reopen using
+    // the approved review identity, both for the regression and visual QA.
+    const approvedPreview = page.waitForResponse(response =>
+      response.url().endsWith('/clinical/document-text/preview') && response.request().method() === 'POST',
+    { timeout: 60000 });
+    await dialog.getByRole('button', { name: 'Compare with original page', exact: true }).nth(1).click();
+    await expect(preview).toHaveAttribute('data-page', '2');
+    await expect.poll(() => preview.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth > 0)).toBe(true);
+    const approvedImage = await approvedPreview;
+    expect(approvedImage.ok()).toBeTruthy();
+    expect(approvedImage.request().postDataJSON()).toEqual({ patientId, documentId, reviewId: approved.review!.id, version: approved.review!.version, page: 2 });
 
     const wrongChart = await http.post(`${API_URL}/clinical/document-text/get`, { headers, data: { patientId: otherPatientId, documentId } });
     expect(wrongChart.status()).toBe(404);

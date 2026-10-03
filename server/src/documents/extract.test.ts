@@ -4,7 +4,7 @@ import { access, copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { documentFormat, extractDocument, checkedText, DocumentTextError, runTool, nativeEnvironment, type ToolRunner } from './extract.js';
+import { documentFormat, extractDocument, checkedText, DocumentTextError, pdfPageCount, runTool, nativeEnvironment, type ToolRunner } from './extract.js';
 
 const pngHeader = (width: number, height: number) => {
   const bytes = Buffer.alloc(24);
@@ -13,6 +13,19 @@ const pngHeader = (width: number, height: number) => {
   return bytes;
 };
 describe('bounded local document extraction', () => {
+  it('accepts one canonical page count only, with bounded numbers and no newline-spanning records', () => {
+    assert.equal(pdfPageCount('Title: Pages: 99 inline text\nPages:           20\nEncrypted: no'), 20);
+    assert.equal(pdfPageCount('Pages:\t1 \r\nEncrypted: no\r\n'), 1);
+    for (const info of [
+      '', 'Page count: 1', 'Pages:\n1', 'Pages: 01', 'Pages: +1', 'Pages: 1.0', 'Pages: 1 extra',
+      ' Pages: 1', 'pages: 1', 'Pages : 1', 'Pages: 1\nPages: 21', 'Pages: 21\nPages: 1',
+      'Pages: 1\nPages: 1', 'Pages: 1\npages: 21', 'Pages: 1\n Pages: 21',
+    ]) {
+      assert.throws(() => pdfPageCount(info), { status: 422,
+        message: 'PDF page count could not be verified. Ambiguous metadata was not processed.' });
+    }
+    for (const count of ['0', '21', '9007199254740992']) assert.throws(() => pdfPageCount(`Pages: ${count}`), { status: 413 });
+  });
   it('does not pass database, object storage or model secrets to native parsers', () => {
     const env = nativeEnvironment({ PATH: '/usr/bin', DATABASE_URL: 'synthetic-db-secret', AWS_SECRET_ACCESS_KEY: 'synthetic-storage-secret', AI_GATEWAY_API_KEY: 'synthetic-model-secret' });
     assert.equal(env.PATH, '/usr/bin'); assert.equal(env.OMP_THREAD_LIMIT, '1');
@@ -58,6 +71,16 @@ describe('bounded local document extraction', () => {
       await assert.rejects(access(source), { code: 'ENOENT' });
     }
   });
+  it('rejects forged duplicate page records before extracting any page and cleans scratch originals', async () => {
+    for (const info of ['Title: SYNTHETIC PRIVATE METADATA\nPages: 1\nPages: 21', 'Pages: 21\nPages: 1', 'Pages: 1\nPages: 1']) {
+      const tools: string[] = []; let source = '';
+      await assert.rejects(extractDocument(Buffer.from('%PDF-1.7'), 'en', async (tool, args) => {
+        tools.push(tool); source = args[0]!; return info;
+      }), error => error instanceof DocumentTextError && error.status === 422 && !error.message.includes('PRIVATE'));
+      assert.deepEqual(tools, ['pdfinfo']);
+      await assert.rejects(access(source), { code: 'ENOENT' });
+    }
+  });
   it('full-page OCR mode never treats an embedded footer as the scanned clinical contents', async () => {
     const calls: string[] = [];
     const pages = await extractDocument(Buffer.from('%PDF-1.7'), 'en', async (tool, args) => {
@@ -73,6 +96,22 @@ describe('bounded local document extraction', () => {
 });
 
 describe('real Poppler/Tesseract synthetic qualification', { skip: process.env.RUN_NATIVE_OCR_TESTS !== 'true' }, () => {
+  it('refuses an actual 21-page PDF whose title forges a lower page count, without partial extraction', async () => {
+    const pdf = await PDFDocument.create(), font = await pdf.embedFont(StandardFonts.Helvetica);
+    pdf.setTitle('SYNTHETIC PRIVATE METADATA\nPages: 1');
+    for (let page = 1; page <= 21; page++) pdf.addPage([612, 792]).drawText(`SYNTHETIC PAGE ${page} - NOT A PATIENT`, { x: 40, y: 700, size: 14, font });
+    const tools: string[] = []; let source = '';
+    await assert.rejects(extractDocument(Buffer.from(await pdf.save()), 'en', async (tool, args, signal) => {
+      tools.push(tool); source = args[0]!;
+      const info = await runTool(tool, args, signal);
+      if (tool === 'pdfinfo') {
+        assert.match(info, /^Pages: 1$/m); assert.match(info, /^Pages: +21$/m);
+      }
+      return info;
+    }), error => error instanceof DocumentTextError && error.status === 422 && !error.message.includes('PRIVATE'));
+    assert.deepEqual(tools, ['pdfinfo']);
+    await assert.rejects(access(source), { code: 'ENOENT' });
+  });
   it('extracts embedded and raster-only pages with page provenance; retains QA originals when requested', async () => {
     const folder = await mkdtemp(join(tmpdir(), 'gptdoc-ocr-fixture-'));
     try {

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Actor, Executor } from '../db.js';
 import { uuid } from '../instructions/shared.js';
-import { documentFormat, DocumentTextError, MAX_DOCUMENT_BYTES, MAX_DOCUMENT_PAGES, runTool, type ToolRunner } from './extract.js';
+import { documentFormat, DocumentTextError, MAX_DOCUMENT_BYTES, MAX_DOCUMENT_PAGES, pdfPageCount, runTool, type ToolRunner } from './extract.js';
 
 export interface DocumentPageImage { bytes: Buffer; contentType: 'image/png' | 'image/jpeg' }
 interface PreviewScope {
@@ -40,8 +40,7 @@ export async function renderOriginalPage(bytes: Buffer, page: number, runner: To
     await writeFile(input, bytes, { mode: 0o600 });
     const info = await runner('pdfinfo', [input], signal);
     checkDeadline(signal);
-    const count = Number(/^Pages:\s+(\d+)\s*$/m.exec(info)?.[1]);
-    if (!Number.isSafeInteger(count) || count < 1 || count > MAX_DOCUMENT_PAGES) throw new DocumentTextError(413, 'Preview accepts PDFs with 1–20 pages. Split a longer document first.');
+    const count = pdfPageCount(info);
     if (/^Encrypted:\s+yes/m.test(info)) throw new DocumentTextError(422, 'Unlock the PDF before previewing its pages.');
     if (page > count) throw new DocumentTextError(400, 'This original does not contain that page.');
     await runner('pdftoppm', ['-f', String(page), '-l', String(page), '-singlefile', '-scale-to', String(MAX_PREVIEW_EDGE), '-png', input, prefix], signal);

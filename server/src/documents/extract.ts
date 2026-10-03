@@ -18,6 +18,23 @@ export class DocumentTextError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
+/**
+ * pdfinfo prints arbitrary PDF metadata verbatim, including embedded newlines.
+ * A title can therefore forge a Pages record before the real one. Never pick
+ * the first/last match: accept one unambiguous canonical record only.
+ */
+export function pdfPageCount(info: string): number {
+  const records = info.replace(/\r\n?/g, '\n').split('\n')
+    .filter(line => /^[ \t]*Pages[ \t]*:/i.test(line));
+  const match = records.length === 1 ? /^Pages:[ \t]+(0|[1-9][0-9]*)[ \t]*$/.exec(records[0]!) : null;
+  if (!match) throw new DocumentTextError(422, 'PDF page count could not be verified. Ambiguous metadata was not processed.');
+  const count = Number(match[1]);
+  if (!Number.isSafeInteger(count) || count < 1 || count > MAX_DOCUMENT_PAGES) {
+    throw new DocumentTextError(413, 'PDF processing accepts documents with 1–20 pages. Split a longer document first.');
+  }
+  return count;
+}
+
 export type ToolRunner = (tool: string, args: string[], signal: AbortSignal) => Promise<string>;
 export function nativeEnvironment(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   // Native parsers do not need database, storage or model credentials. This
@@ -128,10 +145,7 @@ export async function extractDocument(bytes: Buffer, language: OcrLanguage, runn
       return pages;
     }
     const info = await runner('pdfinfo', [input], signal);
-    const count = Number(/^Pages:\s+(\d+)\s*$/m.exec(info)?.[1]);
-    if (!Number.isSafeInteger(count) || count < 1 || count > MAX_DOCUMENT_PAGES) {
-      throw new DocumentTextError(413, 'Extraction accepts PDFs with 1–20 pages. Split a longer document first.');
-    }
+    const count = pdfPageCount(info);
     if (/^Encrypted:\s+yes/m.test(info)) throw new DocumentTextError(422, 'Unlock the PDF before extraction.');
     for (let page = 1; page <= count; page++) {
       // Each subprocess is bounded, including pages with pathological media boxes.

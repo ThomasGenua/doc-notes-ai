@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createServer, type Server } from 'node:http';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { documentPagePreview, renderOriginalPage } from './preview.js';
-import { DocumentTextError, MAX_DOCUMENT_BYTES, type ToolRunner } from './extract.js';
+import { DocumentTextError, MAX_DOCUMENT_BYTES, runTool, type ToolRunner } from './extract.js';
 
 const png = (width = 1200, height = 1800) => {
   const bytes = Buffer.alloc(24);
@@ -47,6 +47,16 @@ describe('bounded original page raster rendering', () => {
     for (const [info, status] of [['Pages: 21\nEncrypted: no', 413], ['Pages: 2\nEncrypted: yes', 422], ['Pages: 1\nEncrypted: no', 400]] as const) {
       let input = '';
       await assert.rejects(renderOriginalPage(original, 2, async (_tool, args) => { input = args[0]!; return info; }), { status });
+      await assert.rejects(access(input), { code: 'ENOENT' });
+    }
+  });
+  it('rejects forged duplicate page counts before rendering an original page and cleans its scratch files', async () => {
+    for (const info of ['Title: SYNTHETIC PRIVATE METADATA\nPages: 1\nPages: 21', 'Pages: 21\nPages: 1', 'Pages: 1\nPages: 1']) {
+      const tools: string[] = []; let input = '';
+      await assert.rejects(renderOriginalPage(original, 1, async (tool, args) => {
+        tools.push(tool); input = args[0]!; return info;
+      }), error => error instanceof DocumentTextError && error.status === 422 && !error.message.includes('PRIVATE'));
+      assert.deepEqual(tools, ['pdfinfo']);
       await assert.rejects(access(input), { code: 'ENOENT' });
     }
   });
@@ -217,6 +227,22 @@ describe('original page preview chart/review boundaries', { skip: !process.env.D
 });
 
 describe('real native original page preview', { skip: process.env.RUN_NATIVE_OCR_TESTS !== 'true' }, () => {
+  it('refuses an actual 21-page original whose title forges one page, without returning a partial preview', async () => {
+    const pdf = await PDFDocument.create(), font = await pdf.embedFont(StandardFonts.Helvetica);
+    pdf.setTitle('SYNTHETIC PRIVATE METADATA\nPages: 1');
+    for (let page = 1; page <= 21; page++) pdf.addPage([612, 792]).drawText(`SYNTHETIC PAGE ${page} - NOT A PATIENT`, { x: 40, y: 700, size: 14, font });
+    const tools: string[] = []; let input = '';
+    await assert.rejects(renderOriginalPage(Buffer.from(await pdf.save()), 1, async (tool, args, signal) => {
+      tools.push(tool); input = args[0]!;
+      const info = await runTool(tool, args, signal);
+      if (tool === 'pdfinfo') {
+        assert.match(info, /^Pages: 1$/m); assert.match(info, /^Pages: +21$/m);
+      }
+      return info;
+    }), error => error instanceof DocumentTextError && error.status === 422 && !error.message.includes('PRIVATE'));
+    assert.deepEqual(tools, ['pdfinfo']);
+    await assert.rejects(access(input), { code: 'ENOENT' });
+  });
   it('renders distinct actual pages as bounded PNGs without a browser PDF plugin', async () => {
     const pdf = await PDFDocument.create(), font = await pdf.embedFont(StandardFonts.Helvetica);
     for (let i = 1; i <= 2; i++) {

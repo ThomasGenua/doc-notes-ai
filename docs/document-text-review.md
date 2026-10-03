@@ -24,6 +24,8 @@ page with an embedded footer or incomplete text layer can miss clinical content.
 **Force full-page OCR** processes every PDF page as a rendered image instead.
 Compare against the original; tables, handwriting, rotation, poor contrast and
 mixed-language pages still need manual review.
+Ambiguous, duplicated or malformed PDF page-count records are rejected rather
+than choosing a metadata value that could hide pages.
 
 **Compare with original page** displays an authenticated raster of that exact
 page. PDFs are rendered locally to a bounded PNG, not an active browser PDF
