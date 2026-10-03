@@ -57,6 +57,7 @@ export function ListeningIndexPanel({ noteId, audioPath, patientId, aiConsented,
   const [message, setMessage] = useState<string | null>(null);
   /** Bumped whenever the recording or transcript changes; a stale poll sees it and stops. */
   const epoch = useRef(0);
+  const speakerMutation = useRef<{ signature: string; id: string } | null>(null);
 
   const publish = useCallback(
     (next: ListeningIndex | null) => {
@@ -179,13 +180,29 @@ export function ListeningIndexPanel({ noteId, audioPath, patientId, aiConsented,
   };
 
   const assignSpeaker = async (speakerId: string, role: AudioSpeakerRole | null) => {
+    await reviewSpeakers('assign', [speakerId], role);
+  };
+
+  const reviewSpeakers = async (action: 'assign' | 'link' | 'unlink' | 'undo', speakerIds: string[], role?: AudioSpeakerRole | null) => {
     if (!index || !aiConsented) return;
     const mine = epoch.current;
     const id = index.id;
-    const { data, error } = await apiPost<ListeningIndex>(`/audio-index/${id}/speaker-role`, { speakerId, role });
+    const body = { action, speakerIds, ...(role !== undefined ? { role } : {}), version: index.speakerVersion ?? 1 };
+    const signature = JSON.stringify({ id, ...body });
+    if (speakerMutation.current?.signature !== signature) speakerMutation.current = { signature, id: crypto.randomUUID() };
+    const { data, error } = await apiPost<ListeningIndex>(`/audio-index/${id}/speaker-review`, { ...body, mutationId: speakerMutation.current.id });
     if (epoch.current !== mine) return;
-    if (error || !data) { setMessage(error?.message ?? ui('Could not save speaker role.')); return; }
+    if (error || !data) { setMessage(error?.message ?? ui('Could not save speaker role.')); throw new Error('Speaker review was not confirmed'); }
     publish(data);
+  };
+
+  const reloadSpeakers = async () => {
+    if (!index) return;
+    const mine = epoch.current;
+    const result = await apiGet<ListeningIndex>(`/audio-index/${index.id}`);
+    if (mine !== epoch.current) return;
+    if (result.data && !result.error) { publish(result.data); setMessage(null); }
+    else setMessage(ui('Speaker change was not confirmed. Reload or retry before continuing.'));
   };
 
   if (!audioPath) return null;
@@ -255,7 +272,8 @@ export function ListeningIndexPanel({ noteId, audioPath, patientId, aiConsented,
       {estimate && !ready && <p className="text-xs text-muted-foreground">{estimate.speakerCapability === 'audio-provider'
         ? ui('The configured review provider supports audio speaker separation. Roles still require your review.')
         : ui('The configured review provider does not supply audio speaker labels. Transcript-based labels remain inferred from wording.')}</p>}
-      {ready && index && <AudioSpeakerReview key={index.id} index={index} onAssign={assignSpeaker} onSeek={onSeek} disabled={!aiConsented} />}
+      {ready && index && <><AudioSpeakerReview key={index.id} index={index} onAssign={assignSpeaker} onReview={reviewSpeakers} onSeek={onSeek} disabled={!aiConsented} />
+        <Button type="button" size="sm" variant="ghost" onClick={() => void reloadSpeakers()}>{ui('Reload speaker review')}</Button></>}
 
       {message && (
         <p role="status" className="text-xs text-muted-foreground">{message}</p>

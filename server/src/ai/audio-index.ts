@@ -1,4 +1,6 @@
 import { Router, type Express } from 'express';
+import { createHash } from 'node:crypto';
+import { changeSpeakerReview, SpeakerReviewError, type SpeakerState } from './speaker-review.js';
 import { S3Client, GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { authenticate, limiter } from '../middleware.js';
 import { withActor, type Actor } from '../db.js';
@@ -6,7 +8,7 @@ import { config } from '../config.js';
 import { clinicalEndpoint, clinicalObject } from '../storage/config.js';
 import { ownsKey } from '../storage/ownsKey.js';
 import { dataBoundaryRefusal } from './boundary.js';
-import { patientConsentRefusal, requestConsentRefusal } from './consent.js';
+import { consentKindForCurrentGateway, patientConsentRefusal, requestConsentRefusal } from './consent.js';
 import {
   isRefusal,
   providerTiming,
@@ -84,6 +86,11 @@ interface IndexRow {
   audio_bytes: string | number;
   audio_etag: string;
   speaker_roles: Record<string, 'clinician' | 'patient' | 'caregiver' | 'interpreter' | 'other'>;
+  speaker_links: Record<string, string>;
+  speaker_version: number;
+  speaker_previous_state: SpeakerState | null;
+  speaker_mutation_id: string | null;
+  speaker_mutation_hash: string | null;
   transcript_hash: string;
   model: string;
   timing: 'segment' | 'provider-segment';
@@ -119,6 +126,9 @@ export function present(row: IndexRow, extra: { reused?: boolean; resumedFrom?: 
     reused: extra.reused ?? false,
     resumedFrom: extra.resumedFrom ?? 0,
     speakerRoles: row.speaker_roles ?? {},
+    speakerLinks: row.speaker_links ?? {},
+    speakerVersion: row.speaker_version ?? 1,
+    speakerUndoAvailable: Boolean(row.speaker_previous_state),
     speakerSource: row.segments.some((segment) => segment.provider?.some((span) => span.speakerId)) ? 'audio-provider' : 'none',
   };
 }
@@ -153,7 +163,7 @@ export const hooks: { beforeSegment?: ((index: number) => Promise<void> | void) 
 
 async function readRow(actor: Actor, id: string): Promise<IndexRow | null> {
   return withActor(actor, async (tx) => {
-    const { rows } = await tx.query<IndexRow>(`SELECT * FROM public.note_audio_indexes WHERE id = $1`, [id]);
+    const { rows } = await tx.query<IndexRow>(`SELECT * FROM public.note_audio_indexes WHERE id = $1 AND physician_id=$2`, [id, actor.userId]);
     return rows[0] ?? null;
   });
 }
@@ -477,6 +487,57 @@ export function audioIndexRoutes(app: Express): void {
     return void response.json(present(row));
   });
 
+  router.post('/audio-index/:id/speaker-review', authenticate, limiter(60, 60_000), async (request, response) => {
+    const id = String(request.params.id);
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    if (!UUID.test(id) || !Number.isSafeInteger(body.version) || Number(body.version) < 1 || typeof body.mutationId !== 'string' || !UUID.test(body.mutationId)) {
+      return void response.status(400).json({ error: 'Speaker review identity, version and mutation ID are required' });
+    }
+    try {
+      const hash = createHash('sha256').update(JSON.stringify({ action: body.action, speakerIds: body.speakerIds, role: body.role, version: body.version })).digest('hex');
+      const next = await withActor(request.actor, async tx => {
+        const row = (await tx.query<IndexRow>(`SELECT i.* FROM public.note_audio_indexes i
+          JOIN public.patient_notes n ON n.id=i.note_id AND n.physician_id=i.physician_id
+          JOIN public.patients p ON p.id=i.patient_id AND p.physician_id=i.physician_id
+          WHERE i.id=$1 AND i.physician_id=$2 AND n.patient_id=i.patient_id AND n.audio_path=i.audio_path
+            AND p.archived_at IS NULL FOR UPDATE OF i FOR SHARE OF n,p`, [id, request.actor.userId])).rows[0];
+        if (!row) throw new SpeakerReviewError(404, 'Current recording index not found');
+        if (row.status !== 'complete') throw new SpeakerReviewError(409, 'Finish the audio index before reviewing voices');
+        // Local review does not send audio to an AI service, but may not revive
+        // an index withdrawn/deleted by the consent or retention workflow.
+        const consent = (await tx.query<{ action: string; consent_kind: string | null }>(`SELECT action,consent_kind
+          FROM public.patient_ai_consent_events WHERE patient_id=$1 AND physician_id=$2
+          ORDER BY occurred_at DESC,created_at DESC,id DESC LIMIT 1`, [row.patient_id, request.actor.userId])).rows[0];
+        if (consent?.action !== 'granted' || consent.consent_kind !== consentKindForCurrentGateway()) throw new SpeakerReviewError(403, 'Current recording consent is required');
+        if (!ownsKey(row.audio_path, request.actor.userId)) throw new SpeakerReviewError(404, 'Recording not found');
+        const source = await s3.send(new HeadObjectCommand(clinicalObject(row.audio_path)), { abortSignal: AbortSignal.timeout(10_000) });
+        if (source.ETag !== row.audio_etag || source.ContentLength !== Number(row.audio_bytes)) throw new SpeakerReviewError(409, 'The recording changed. Rebuild its listening index.');
+        if (row.speaker_mutation_id === body.mutationId) {
+          if (row.speaker_mutation_hash !== hash) throw new SpeakerReviewError(409, 'Mutation ID was already used for another change');
+          return row;
+        }
+        if (row.speaker_version !== body.version) throw new SpeakerReviewError(409, 'Speaker review changed. Reload before continuing.');
+        const available = [...new Set(row.segments.flatMap(part => part.provider?.flatMap(span => span.speakerId ? [span.speakerId] : []) ?? []))];
+        const state = { roles: row.speaker_roles, links: row.speaker_links };
+        const changed = body.action === 'undo' ? row.speaker_previous_state : changeSpeakerReview(available, state, body);
+        if (!changed) throw new SpeakerReviewError(409, 'No speaker change is available to undo');
+        const updated = (await tx.query<IndexRow>(`UPDATE public.note_audio_indexes SET speaker_roles=$3::jsonb,speaker_links=$4::jsonb,
+          speaker_previous_state=$5::jsonb,speaker_version=speaker_version+1,speaker_mutation_id=$6,speaker_mutation_hash=$7
+          WHERE id=$1 AND physician_id=$2 RETURNING *`, [id, request.actor.userId, JSON.stringify(changed.roles), JSON.stringify(changed.links),
+          body.action === 'undo' ? null : JSON.stringify(state), body.mutationId, hash])).rows[0]!;
+        await tx.query(`INSERT INTO public.audit_logs(physician_id,actor_id,action,table_name,record_id,patient_id,new_values)
+          VALUES($1,$1,'update','note_audio_indexes',$2,$3,$4::jsonb)`, [request.actor.userId, id, row.patient_id,
+          JSON.stringify({ event: 'speaker-review', operation: body.action, version: updated.speaker_version, selected_count: Array.isArray(body.speakerIds) ? body.speakerIds.length : 0 })]);
+        return updated;
+      });
+      response.json(present(next));
+    } catch (error) {
+      if (error instanceof SpeakerReviewError) return void response.status(error.status).json({ error: error.message });
+      request.log.error('speaker review could not be confirmed');
+      response.status(409).json({ error: 'Speaker review could not be confirmed. Reload before continuing.' });
+    }
+  });
+
   /** Audio separates voices; only a clinician assigns their clinical roles. */
   router.post('/audio-index/:id/speaker-role', authenticate, async (request, response) => {
     const { id } = request.params as { id: string };
@@ -489,15 +550,17 @@ export function audioIndexRoutes(app: Express): void {
     const speakerId = body.speakerId;
     const role = body.role;
     const updated = await withActor(request.actor, async (tx) => {
-      const row = (await tx.query<IndexRow>('SELECT * FROM public.note_audio_indexes WHERE id=$1 FOR UPDATE', [id])).rows[0];
+      const row = (await tx.query<IndexRow>('SELECT * FROM public.note_audio_indexes WHERE id=$1 AND physician_id=$2 FOR UPDATE', [id, request.actor.userId])).rows[0];
       if (!row) return { status: 404, error: 'Index not found' } as const;
       if (row.status !== 'complete') return { status: 409, error: 'Finish the audio index before assigning speaker roles' } as const;
       if (!row.segments.some(segment => segment.provider?.some(span => span.speakerId === speakerId))) {
         return { status: 400, error: 'This speaker is not present in the audio index' } as const;
       }
+      const state = changeSpeakerReview(row.segments.flatMap(part => part.provider?.flatMap(span => span.speakerId ? [span.speakerId] : []) ?? []),
+        { roles: row.speaker_roles, links: row.speaker_links }, { action: 'assign', speakerIds: [speakerId], role });
       const next = (await tx.query<IndexRow>(`UPDATE public.note_audio_indexes
-        SET speaker_roles = CASE WHEN $3::text IS NULL THEN speaker_roles - $2::text ELSE jsonb_set(speaker_roles,ARRAY[$2::text],to_jsonb($3::text),true) END
-        WHERE id=$1 RETURNING *`, [id, speakerId, role])).rows[0]!;
+        SET speaker_roles=$2::jsonb,speaker_version=speaker_version+1,speaker_previous_state=NULL,speaker_mutation_id=NULL,speaker_mutation_hash=NULL
+        WHERE id=$1 RETURNING *`, [id, JSON.stringify(state.roles)])).rows[0]!;
       await tx.query(`INSERT INTO public.audit_logs (physician_id,actor_id,action,table_name,record_id,patient_id,new_values)
         VALUES($1,$1,'update','note_audio_indexes',$2,$3,$4::jsonb)`, [request.actor.userId, id, row.patient_id, JSON.stringify({ event: 'speaker-role', speakerId, role })]);
       return { row: next } as const;

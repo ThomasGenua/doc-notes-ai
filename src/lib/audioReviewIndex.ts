@@ -58,6 +58,9 @@ export interface ListeningIndex {
   resumedFrom: number;
   speakerSource?: 'audio-provider' | 'none';
   speakerRoles?: Record<string, AudioSpeakerRole>;
+  speakerLinks?: Record<string, string>;
+  speakerVersion?: number;
+  speakerUndoAvailable?: boolean;
 }
 
 export interface IndexEstimate {

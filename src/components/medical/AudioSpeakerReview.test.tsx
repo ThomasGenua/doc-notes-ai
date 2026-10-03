@@ -32,4 +32,24 @@ describe('reviewing actual audio-provider turns', () => {
     render(<AudioSpeakerReview index={{ ...index, speakerSource: 'none' }} onAssign={vi.fn()} />);
     expect(screen.queryByText('Audio speaker review')).toBeNull();
   });
+  it('requires listening confirmation before cross-minute linking and exposes undo', async () => {
+    const review = vi.fn().mockResolvedValue(undefined);
+    render(<AudioSpeakerReview index={{ ...index, speakerUndoAvailable: true }} onAssign={vi.fn()} onReview={review} />);
+    fireEvent.click(screen.getByText('Audio speaker review'));
+    fireEvent.click(screen.getByText('Link reviewed voices across minutes'));
+    fireEvent.click(screen.getByRole('checkbox', { name: '0:01 · Voice 0:A' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '1:01 · Voice 1:A' }));
+    expect((screen.getByRole('button', { name: 'Link selected voices' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'I listened and confirm these voices are the same participant.' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Link selected voices' }));
+    await waitFor(() => expect(review).toHaveBeenCalledWith('link', ['0:A', '1:A'], undefined));
+    fireEvent.click(screen.getByRole('button', { name: 'Undo last speaker change' }));
+    await waitFor(() => expect(review).toHaveBeenCalledWith('undo', [], undefined));
+  });
+  it('shows a failed role save without hiding the warning in the linking panel', async () => {
+    render(<AudioSpeakerReview index={index} onAssign={vi.fn().mockRejectedValue(new Error('unconfirmed'))} onReview={vi.fn()} />);
+    fireEvent.click(screen.getByText('Audio speaker review'));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Role for voice 0:A' }), { target: { value: 'clinician' } });
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('not confirmed'));
+  });
 });

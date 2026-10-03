@@ -9,6 +9,8 @@ import { cn } from "@/lib/utils";
 import { ClinicalCommitmentsPanel } from './ClinicalCommitmentsPanel';
 import { ReferralAttention } from './ReferralAttention';
 import { DueTaskReminders } from './DueTaskReminders';
+import { DocumentReviewInbox } from './DocumentReviewInbox';
+import { TeamHandoffPanel } from './TeamHandoffPanel';
 import { clinicToday, formatClinicTime } from "@/lib/clinicTime";
 import { useFinishDay, sourceLabel, type FinishDaySourceState } from "@/hooks/useFinishDay";
 import { useUiTranslation } from '@/hooks/useUiTranslation';
@@ -259,6 +261,8 @@ export function DayCloseoutView({
           <p className="text-sm text-muted-foreground">{ui("Sign in to check the day.")}</p>
         )}
         <DueTaskReminders onOpenNote={onOpenNote} />
+        <DocumentReviewInbox />
+        <TeamHandoffPanel />
         <ClinicalCommitmentsPanel onOpenNote={onOpenNote} onOpenPatient={onOpenPatient} />
       </div>
     </div>

@@ -468,7 +468,24 @@ describe('recording listening index', { skip: !HAS_DB }, () => {
       assert.equal((await call(`/audio-index/${started.id}/speaker-role`, { method: 'POST', body: JSON.stringify({ speakerId: '0:A', role: 'patient' }) }, otherToken)).status, 404);
       assert.equal((await call(`/audio-index/${started.id}/speaker-role`, { method: 'POST', body: JSON.stringify({ speakerId: '0:C', role: 'patient' }) })).status, 400);
       const clear = await call(`/audio-index/${started.id}/speaker-role`, { method: 'POST', body: JSON.stringify({ speakerId: '0:A', role: null }) });
-      assert.deepEqual(((await clear.json()) as { speakerRoles: unknown }).speakerRoles, {});
+      const cleared = (await clear.json()) as { speakerRoles: unknown; speakerVersion: number };
+      assert.deepEqual(cleared.speakerRoles, {});
+      const request = { action: 'link', speakerIds: ['0:A','1:A'], role: 'clinician', version: cleared.speakerVersion, mutationId: randomUUID() };
+      const review = (body: Record<string, unknown>, bearer = token) => call(`/audio-index/${started.id}/speaker-review`, { method: 'POST', body: JSON.stringify(body) }, bearer);
+      const linkedResponse = await review(request); assert.equal(linkedResponse.status, 200);
+      const linked = (await linkedResponse.json()) as { speakerVersion: number; speakerLinks: Record<string, string>; speakerRoles: unknown; speakerUndoAvailable: boolean };
+      assert.equal(linked.speakerLinks['0:A'], linked.speakerLinks['1:A']); assert.equal(linked.speakerLinks['0:B'], undefined);
+      assert.deepEqual(linked.speakerRoles, { '0:A': 'clinician', '1:A': 'clinician' }); assert.equal(linked.speakerUndoAvailable, true);
+      const replay = (await (await review(request)).json()) as { speakerVersion: number }; assert.equal(replay.speakerVersion, linked.speakerVersion);
+      assert.equal((await review({ ...request, role: 'patient' })).status, 409);
+      assert.equal((await review({ ...request, mutationId: randomUUID() })).status, 409);
+      assert.equal((await review({ ...request, version: linked.speakerVersion, mutationId: randomUUID() }, otherToken)).status, 404);
+      const undo = await review({ action: 'undo', version: linked.speakerVersion, mutationId: randomUUID() }); assert.equal(undo.status, 200);
+      const undone = (await undo.json()) as { speakerVersion: number; speakerLinks: unknown; speakerRoles: unknown; speakerUndoAvailable: boolean };
+      assert.deepEqual(undone.speakerLinks, {}); assert.deepEqual(undone.speakerRoles, {}); assert.equal(undone.speakerUndoAvailable, false);
+      assert.equal((await review({ action: 'undo', version: undone.speakerVersion, mutationId: randomUUID() })).status, 409);
+      objects.get(note.key)!.writeInt16LE(42, 44);
+      assert.equal((await review({ ...request, version: undone.speakerVersion, mutationId: randomUUID() })).status, 409);
     } finally { delete mutable.AI_AUDIO_REVIEW_MODEL; gateway.segments = null; }
   });
 

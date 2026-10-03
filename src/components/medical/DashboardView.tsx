@@ -33,6 +33,7 @@ import { PinnedPatientsWidget } from "./PinnedPatientsWidget";
 import { OnboardingChecklist } from "./OnboardingChecklist";
 import { FirstVisitGuide } from "./FirstVisitGuide";
 import { DueTaskReminders } from './DueTaskReminders';
+import { TeamHandoffPanel } from './TeamHandoffPanel';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface DashboardViewProps {
@@ -318,6 +319,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
       </div>
 
       {/* Onboarding checklist (first-run) */}
+      {!isDemoMode && <TeamHandoffPanel />}
       <OnboardingChecklist />
       {!isDemoMode && patientsCounted && stats.totalPatients === 0 && (
         <FirstVisitGuide onAddPatient={() => onNavigate('patients')} onOpenSchedule={() => onNavigate('daily-schedule')} />
