@@ -10,6 +10,7 @@ import {
   styleSpec,
   styleToPrompt,
   validateStyleBody,
+  documentationRulesToPrompt,
 } from './style.js';
 
 describe('readStyle', () => {
@@ -42,6 +43,18 @@ describe('readStyle', () => {
   it('is the same check validateStyleBody applies', () => {
     assert.equal(validateStyleBody({ noteLength: 'brief' }), null);
     assert.match(validateStyleBody({ noteLength: 'terse' }) ?? '', /noteLength/);
+  });
+});
+
+describe('approved documentation rules', () => {
+  it('renders only closed presentation rules with the same preservation clause', () => {
+    assert.equal(documentationRulesToPrompt(['Patient Jane Doe', 'Drop medication doses']), '');
+    for (const id of ['bullets', 'prose', 'expand-vitals']) {
+      const prompt = documentationRulesToPrompt([id]);
+      assert.ok(prompt.includes(PRESERVATION_CLAUSE));
+      assert.match(prompt, /section structure and language/);
+    }
+    assert.match(documentationRulesToPrompt(['expand-vitals']), /Do not expand ambiguous abbreviations/);
   });
 });
 

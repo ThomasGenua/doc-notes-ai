@@ -86,11 +86,17 @@ consent-gated AI action: the server reads the retained recording, cuts it into
 one-minute WAVs at measured PCM offsets (the app's own 16 kHz mono layout;
 anything else is refused, never guessed at), and sends each to the transcription
 gateway under the same disclosure the dictation route writes — one
-`ai:audio-index-segment` disclosure per request. Limited to 20 minutes.
+`ai:audio-index-segment` disclosure per request. Up to 90 minutes after migration
+`0038_long_audio_review.sql`. A HEAD request and conditional 44-byte header read
+measure the actual duration. Each subsequent storage read contains at most one
+minute of PCM data; the server does not buffer the full long recording or all
+encoded chunks. Storage must support byte ranges and ETags. A same-size replaced
+object is a different index, and an ETag change during a build stops it.
 
 **Before anything is sent** the screen shows the estimate from the note's
-recorded duration: how many requests, how many minutes, and the cost at the
-operator-configured `AI_TRANSCRIBE_USD_PER_MINUTE`. When no rate is configured
+measured duration: how many requests, how many remaining minutes, and the cost at
+the operator-configured `AI_AUDIO_REVIEW_USD_PER_MINUTE` (or the transcription rate
+only when the same model is used). When no rate is configured
 it says the cost is not shown and that it is not free.
 
 **Resumable.** Each completed segment is appended to the index row before the
@@ -99,7 +105,7 @@ died mid-build is detected by a stale `updated_at`) resumes from the segment
 after the last one saved, and the screen says where it resumed from.
 
 **Reusable, and bound exactly.** One row per (note, recording object key, byte
-length, SHA-256 of the transcript as displayed, model). A finished row is
+length and ETag, SHA-256 of the transcript as displayed, model). A finished row is
 handed back with no requests; any of those inputs changing is a different
 index. The old version's row is kept for the old version, not overwritten.
 
@@ -122,9 +128,11 @@ guess. `segment` means every boundary is a measured minute and a link plays
 that minute. `provider-segment` means the provider returned its own timestamps
 and they were kept, shifted onto the recording's clock; the screen then narrows
 a verified, uniquely matched quote to the provider's span within its minute —
-only when exactly one span contains it, and clamped to the minute. Which models
-supply timing is a table in `ai/transcribe.ts` (`providerTiming`): only
-`whisper-1` does. The default `gpt-4o-mini-transcribe` supplies none, verbose
+only when exactly one valid span contains it. Invalid legacy spans fall back
+to the measured minute. Documented capabilities are in
+`ai/transcribe-capabilities.ts`: `whisper-1` supplies timing, and the optional
+`gpt-4o-transcribe-diarize` adapter supplies timing plus request-local voice IDs.
+The default `gpt-4o-mini-transcribe` supplies none, verbose
 output is not even requested from it, and whatever a gateway volunteers for it
 is not kept. A model that should supply timing and did not is recorded as
 `segment` — the claim follows what arrived.
@@ -139,9 +147,11 @@ estimate, build, disclosures, reuse, version binding, cancel between segments
 and in flight, resume after cancel and after a dead process, provider timing
 kept only from a known model, refusals, ownership, consent withdrawal before
 and during a build, retention purge, discard), `src/lib/audioReviewIndex.test.ts`
-(link rules, provider spans, clamping, hashing, copy) and
+(link rules, provider spans, invalid timing fallback, hashing, resume cost) and
 `src/components/medical/ListeningIndexPanel.test.tsx` (estimate before build,
-reuse, poll, cancel, resume, consent, transcript change).
+reuse, poll, cancel, resume, consent, transcript change, stale chart responses
+and stopping polls when the note closes). See [audio speaker review](audio-speaker-review.md)
+for role assignment and provider configuration limits.
 
 ## Release and verification
 

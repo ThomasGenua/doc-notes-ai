@@ -27,6 +27,7 @@ import { CLINIC_SAMPLE_FORMS } from "@/lib/clinicFormTemplates";
 import { templateSections, type FormTemplate, type FormTemplateField } from "@/lib/formTemplate";
 import { renderFormDocument } from "@/lib/formDocument";
 import { apiPost } from "@/lib/api/client";
+import { DocumentTextReviewDialog } from './DocumentTextReviewDialog';
 
 /**
  * Drafting a form's answers from a patient's chart.
@@ -47,14 +48,12 @@ type Step = "patient" | "template" | "sources" | "review" | "approve";
 
 interface PatientRow { id: string; first_name: string; last_name: string; date_of_birth: string | null; }
 interface NoteRow { id: string; chief_complaint: string | null; created_at: string; signed_at: string | null; status: string | null; version: number | null; }
-interface DocumentRow { id: string; file_name: string; file_type: string | null; uploaded_at: string; }
+interface DocumentRow { id: string; file_name: string; file_path: string; file_type: string | null; uploaded_at: string; }
 interface SavedDraftRow {
   id: string; patient_id: string; template_name: string; status: string; updated_at: string;
   approved_at: string | null; selected_sources: unknown;
 }
 interface ExportRow { id: string; format: string; draft_version: number; generated_at: string; }
-
-const READABLE = new Set(["text/plain", "text/markdown", "text/csv"]);
 
 export function FormDraftingView() {
   const { user } = useAuth();
@@ -158,7 +157,7 @@ export function FormDraftingView() {
         .order("created_at", { ascending: false }),
       supabase
         .from("patient_documents")
-        .select("id, file_name, file_type, uploaded_at")
+        .select("id, file_name, file_path, file_type, uploaded_at")
         .eq("patient_id", forPatient)
         .order("uploaded_at", { ascending: false }),
     ]);
@@ -604,6 +603,10 @@ function StepSources({
   onBack: () => void;
   onNext: () => void;
 }) {
+  const ui = useUiTranslation();
+  const [reviewDocument, setReviewDocument] = useState<DocumentRow | null>(null);
+  const [reviewed, setReviewed] = useState<Record<string, number>>({});
+  useEffect(() => { setReviewDocument(null); setReviewed({}); }, [patientId]);
   const toggle = (source: SelectedSource) => {
     const next = { ...chosen };
     if (next[source.id]) delete next[source.id];
@@ -612,7 +615,7 @@ function StepSources({
   };
 
   const unreadableChosen = documents.filter(
-    (d) => chosen[d.id] && !READABLE.has(d.file_type ?? ""),
+    (d) => chosen[d.id] && !reviewed[d.id],
   );
 
   return (
@@ -659,10 +662,11 @@ function StepSources({
       })}
 
       {documents.map((document) => (
-        <label key={document.id} className="flex items-start gap-3 rounded-lg border border-border p-3">
+        <div key={document.id} className="flex items-start gap-3 rounded-lg border border-border p-3">
           <Checkbox
+            aria-label={document.file_name}
             checked={Boolean(chosen[document.id])}
-            onCheckedChange={() => toggle({ id: document.id, kind: "document", version: null })}
+            onCheckedChange={() => toggle({ id: document.id, kind: "document", version: reviewed[document.id] ?? null })}
           />
           <span className="text-sm">
             <span className="font-medium">{document.file_name}</span>
@@ -671,7 +675,8 @@ function StepSources({
               {document.file_type ?? "unknown type"}
             </span>
           </span>
-        </label>
+          <Button variant="outline" size="sm" onClick={() => setReviewDocument(document)}>{ui('Review document text')}</Button>
+        </div>
       ))}
 
       {unreadableChosen.length > 0 && (
@@ -682,12 +687,17 @@ function StepSources({
           <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-warning" />
           <p>
             {unreadableChosen.map((d) => d.file_name).join(", ")}{" "}
-            {unreadableChosen.length === 1 ? "cannot" : "cannot"} be read by this version — scanned and binary
-            files are not processed. {unreadableChosen.length === 1 ? "It" : "They"} will not contribute to any
-            answer.
+            {ui('Documents contribute only clinician-approved extracted text. Review their text first; the server rechecks the original before drafting.')}
           </p>
         </div>
       )}
+
+      {reviewDocument && <DocumentTextReviewDialog key={`${patientId}:${reviewDocument.id}`} patientId={patientId}
+        documentId={reviewDocument.id} fileName={reviewDocument.file_name} filePath={reviewDocument.file_path}
+        onClose={() => setReviewDocument(null)} onReviewed={version => {
+          setReviewed(previous => { const next = { ...previous }; if (version === null) delete next[reviewDocument.id]; else next[reviewDocument.id] = version; return next; });
+          if (chosen[reviewDocument.id] && chosen[reviewDocument.id].version !== version) setChosen({ ...chosen, [reviewDocument.id]: { id: reviewDocument.id, kind: 'document', version } });
+        }} />}
 
       <div className="flex gap-2">
         <Button variant="outline" onClick={onBack} className="gap-1"><ArrowLeft className="w-4 h-4" /> Back</Button>

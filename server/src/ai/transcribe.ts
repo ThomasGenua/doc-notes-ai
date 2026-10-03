@@ -7,6 +7,9 @@ import { readSpokenLanguage } from './language.js';
 import { terminologyHint } from '../terminology/routes.js';
 import { describeUpstreamFailure } from './upstreamFailure.js';
 import { config } from '../config.js';
+import { timingForModel, transcriptionFields, validatedProviderSegments, type ProviderTiming, type ProviderSegment } from './transcribe-capabilities.js';
+export { providerDiarization } from './transcribe-capabilities.js';
+export type { ProviderTiming, ProviderSegment } from './transcribe-capabilities.js';
 
 /**
  * Speech-to-text for dictation and re-transcription.
@@ -61,15 +64,8 @@ export function transcribeModel(): string {
  * So the request is only made, and the result only kept, for a model known to
  * supply them. The default model supplies none, and the index says so.
  */
-export type ProviderTiming = 'none' | 'segment';
 export function providerTiming(model: string = transcribeModel()): ProviderTiming {
-  return /(^|\/)whisper-1$/.test(model) ? 'segment' : 'none';
-}
-
-export interface ProviderSegment {
-  start: number;
-  end: number;
-  text: string;
+  return timingForModel(model);
 }
 
 export interface UpstreamTranscription {
@@ -104,10 +100,16 @@ export async function transcribeUpstream(options: {
   mixed: boolean;
   bias: string;
   purpose: string;
+  /** Review jobs may opt into a different operator-configured model. */
+  model?: string;
+  /** Actual measured length bounds any timestamps returned by the provider. */
+  durationSeconds?: number;
   signal?: AbortSignal;
   log: { error: (obj: unknown, msg?: string) => void };
 }): Promise<UpstreamTranscription | UpstreamRefusal> {
   const { actor, file, filename, patientId, language, mixed, bias, purpose, signal, log } = options;
+  const MODEL = options.model ?? transcribeModel();
+  const fields = transcriptionFields(MODEL, bias, language);
   const apiKey = process.env.AI_GATEWAY_API_KEY;
   if (!apiKey) {
     log.error('AI_GATEWAY_API_KEY is not configured');
@@ -121,14 +123,14 @@ export async function transcribeUpstream(options: {
         patientId,
         purpose,
         JSON.stringify({
-          provider: `${transcribeModel()} via ${new URL(TRANSCRIBE_URL).host}`,
+          provider: `${MODEL} via ${new URL(TRANSCRIBE_URL).host}`,
           audio_bytes: file.size,
           content_type: file.type || 'audio/wav',
           // The biasing prompt is itself PHI leaving the platform — the
           // patient's medication and problem list, sent as text alongside
           // their voice. It is a smaller disclosure than the audio it rides
           // with, but it is a separate one and the record says so.
-          vocabulary_chars: bias.length,
+          vocabulary_chars: fields.prompt?.length ?? 0,
           language_mode: mixed ? 'mixed' : language ? 'single' : 'auto',
         }),
       ]);
@@ -138,17 +140,11 @@ export async function transcribeUpstream(options: {
     return { status: 500, error: 'Unable to record disclosure; request refused' };
   }
 
-  const MODEL = transcribeModel();
   const timing = providerTiming(MODEL);
   const upstream = new FormData();
   upstream.append('model', MODEL);
   upstream.append('file', file, filename);
-  if (bias) upstream.append('prompt', bias);
-  if (language) upstream.append('language', language);
-  if (timing !== 'none') {
-    upstream.append('response_format', 'verbose_json');
-    upstream.append('timestamp_granularities[]', 'segment');
-  }
+  for (const [key, value] of Object.entries(fields)) upstream.append(key, value);
 
   // Uploads up to 24 MB of audio and waits for the transcript; long, but not
   // unbounded — and cancellable by the caller.
@@ -170,18 +166,7 @@ export async function transcribeUpstream(options: {
   }
 
   const data = (await res.json()) as { text?: string; segments?: unknown };
-  const segments =
-    timing !== 'none' && Array.isArray(data.segments)
-      ? data.segments
-          .filter(
-            (s): s is { start: number; end: number; text: string } =>
-              typeof s === 'object' && s !== null &&
-              typeof (s as { start?: unknown }).start === 'number' &&
-              typeof (s as { end?: unknown }).end === 'number' &&
-              typeof (s as { text?: unknown }).text === 'string',
-          )
-          .map((s) => ({ start: s.start, end: s.end, text: s.text }))
-      : null;
+  const segments = validatedProviderSegments(data.segments, MODEL, options.durationSeconds ?? null);
   return {
     text: data.text ?? '',
     segments: segments && segments.length > 0 ? segments : null,

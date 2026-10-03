@@ -31,6 +31,7 @@
  * turns these into prompt text, so there is one place to get that right.
  */
 import type pg from 'pg';
+import type { ReviewRow } from '../documents/service.js';
 
 /** Just the query surface, matching db.ts's own Executor. */
 type Executor = Pick<pg.PoolClient, 'query'>;
@@ -59,9 +60,6 @@ export interface ResolvedSource {
   unreadableReason: string | null;
 }
 
-/** A document format this version can read. Everything else is declared, not guessed. */
-const READABLE_DOCUMENT_TYPES = new Set(['text/plain', 'text/markdown', 'text/csv']);
-
 export const MAX_SOURCES = 20;
 
 export interface SourceSelectionError {
@@ -81,6 +79,7 @@ export async function resolveSources(
   tx: Executor,
   patientId: string,
   selection: ReadonlyArray<{ id: string; kind: SourceKind }>,
+  physicianId: string,
 ): Promise<{ sources: ResolvedSource[]; error: SourceSelectionError | null }> {
   if (selection.length === 0) {
     return { sources: [], error: { status: 400, error: 'select at least one source record' } };
@@ -102,7 +101,7 @@ export async function resolveSources(
       if (item.id !== patientId) {
         return { sources: [], error: { status: 403, error: 'chart source names a different patient' } };
       }
-      const chart = await readStructuredChart(tx, patientId);
+      const chart = await readStructuredChart(tx, patientId, physicianId);
       if (chart) sources.push(chart);
       continue;
     }
@@ -119,8 +118,8 @@ export async function resolveSources(
         created_at: Date;
       }>(
         `SELECT id, patient_id, chief_complaint, notes, status, signed_at, version, created_at
-           FROM public.patient_notes WHERE id = $1`,
-        [item.id],
+           FROM public.patient_notes WHERE id = $1 AND physician_id = $2`,
+        [item.id, physicianId],
       );
       const note = rows[0];
       // Invisible to this actor under RLS, or simply not there. The two are
@@ -151,11 +150,13 @@ export async function resolveSources(
       file_name: string;
       file_type: string | null;
       description: string | null;
+      physician_id: string;
+      file_path: string;
       uploaded_at: Date;
     }>(
-      `SELECT id, patient_id, file_name, file_type, description, uploaded_at
-         FROM public.patient_documents WHERE id = $1`,
-      [item.id],
+      `SELECT id, patient_id, physician_id, file_path, file_name, file_type, description, uploaded_at
+         FROM public.patient_documents WHERE id = $1 AND physician_id = $2`,
+      [item.id, physicianId],
     );
     const document = rows[0];
     if (!document) return { sources: [], error: { status: 404, error: `no such source: ${item.id}` } };
@@ -166,22 +167,29 @@ export async function resolveSources(
       };
     }
 
-    // Deliberately not fetching the object itself. This version reads what the
-    // chart already holds about a document; extracting text from a scanned PDF
-    // is a different problem and pretending to have done it would produce
-    // answers attributed to a file nobody read.
-    const readable = READABLE_DOCUMENT_TYPES.has(document.file_type ?? '');
+    const review = (await tx.query<ReviewRow>(`SELECT * FROM public.document_text_reviews
+      WHERE document_id=$1 AND patient_id=$2 AND physician_id=$3 AND state='approved'`,
+    [document.id, patientId, document.physician_id])).rows[0];
+    let reason = 'No clinician-approved extracted text is available. Open document text review first; the file description was not used.';
+    let usable = false;
+    if (review && review.source_path === document.file_path) {
+      try {
+        const { sourceIdentity } = await import('../documents/object.js');
+        usable = review.source_etag === await sourceIdentity(document.file_path, document.physician_id);
+        if (!usable) reason = 'The original changed after text review. Extract and review the current original.';
+      } catch { reason = 'The original could not be verified. Its previously reviewed text was not used.'; }
+    }
+    const content = usable && review ? review.pages.filter(page => page.included && page.reviewedText?.trim())
+      .map(page => `[Page ${page.page}; ${page.method === 'ocr' ? 'OCR' : 'embedded text'}; clinician reviewed]\n${page.reviewedText}`).join('\n\n') : '';
     sources.push({
       id: document.id,
       kind: 'document',
       label: document.file_name,
       sourceDate: document.uploaded_at.toISOString(),
-      version: null,
+      version: usable ? review!.version : null,
       signed: false,
-      content: readable ? (document.description?.trim() ?? '') : '',
-      unreadableReason: readable
-        ? null
-        : `${document.file_type ?? 'This file type'} cannot be read by this version. Only its description is on file, and it was not used.`,
+      content,
+      unreadableReason: content ? null : reason,
     });
   }
 
@@ -192,6 +200,7 @@ export async function resolveSources(
 async function readStructuredChart(
   tx: Executor,
   patientId: string,
+  physicianId: string,
 ): Promise<ResolvedSource | null> {
   const { rows } = await tx.query<{
     date_of_birth: string | null;
@@ -201,8 +210,8 @@ async function readStructuredChart(
     updated_at: Date;
   }>(
     `SELECT date_of_birth::text AS date_of_birth, allergies, current_medications, medical_history, updated_at
-       FROM public.patients WHERE id = $1`,
-    [patientId],
+       FROM public.patients WHERE id = $1 AND physician_id = $2`,
+    [patientId, physicianId],
   );
   const patient = rows[0];
   if (!patient) return null;

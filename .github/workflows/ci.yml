@@ -288,11 +288,21 @@ jobs:
             package-lock.json
             server/package-lock.json
 
+      # Playwright starts the API with tsx on the runner, not in the image.
+      # Match the runtime's native extraction tools and seven language packs
+      # explicitly so real document-review tests do not rely on runner extras.
+      - name: Install native document extraction tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr \
+            tesseract-ocr-eng tesseract-ocr-fra tesseract-ocr-spa tesseract-ocr-por \
+            tesseract-ocr-chi-sim tesseract-ocr-jpn tesseract-ocr-ita
+
       # Object storage, so encounter audio can actually make the round trip.
       # Without it every upload signs a PUT to s3.ca-central-1.amazonaws.com
       # and gets a 301 back. deploy/object-storage.sh pins a pullable MinIO
-      # image, waits until it is live, creates the bucket, sets browser CORS,
-      # and proves SSE-S3 before any spec runs.
+      # image, waits until it is live, creates the bucket, sets MinIO server
+      # CORS, and proves SSE-S3/readback/private access before any spec runs.
       - name: Start object storage
         run: bash deploy/object-storage.sh start
 
@@ -403,6 +413,8 @@ jobs:
       # path is still fiction.
       - name: Build the API image
         run: docker build -f server/Dockerfile -t gptdoc-api .
+      - name: Qualify local PDF and OCR tools with synthetic pages
+        run: docker run --rm -e RUN_NATIVE_OCR_TESTS=true gptdoc-api node --test dist/documents/extract.test.js dist/documents/preview.test.js dist/documents/native-runner.test.js
       - name: Build the frontend image
         run: docker build -f Dockerfile.frontend --build-arg VITE_API_URL=http://localhost:8080 -t gptdoc-web .
       - name: Validate compose

@@ -37,7 +37,7 @@ Patient-access export includes saved letters, letter drafts, the frozen attachme
 
 ## Object storage for browser tests
 
-`minio/minio` no longer exists on Docker Hub. `quay.io/minio/minio` answers anonymous token requests with an empty pull grant. `deploy/object-storage.sh` starts `bitnamilegacy/minio:2025.7.23-debian-12-r5` pinned by digest `sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20`, waits for `/minio/health/live`, creates `patient-documents`, sets browser CORS for `http://localhost:4173` and `http://localhost:5173`, and proves an SSE-S3 put. CI calls the same script and removes the container at the end. This is the test bucket only. Production objects stay in AWS `ca-central-1`.
+`deploy/object-storage.sh` starts `bitnamilegacy/minio:2025.7.23-debian-12-r5` pinned by digest `sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20`, waits for `/minio/health/live`, and creates `patient-documents`. MinIO's `PutBucketCors` endpoint is unsupported: browser origins are configured through `MINIO_API_CORS_ALLOW_ORIGIN`, then verified with actual PUT preflights for the content-type and SSE headers. By default these origins are `http://localhost:4173` and `http://localhost:5173`; override `OBJECT_STORAGE_CORS_ORIGINS` for another local preview port. Startup also proves an unapproved origin receives no CORS grant, an SSE-S3 object reads back unchanged, and an unsigned object read returns 403. CI calls the same script and removes the container at the end. This is the test bucket only. Production objects stay in AWS `ca-central-1`, with the bucket CORS configuration described in `docs/deployment.md`.
 
 ## What is not done, and why
 

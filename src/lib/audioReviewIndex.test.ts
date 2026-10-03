@@ -104,13 +104,13 @@ describe('what a quote may link to', () => {
     expect(audioLinkForQuote(doubled, 'phys/rec.wav', 'h1', transcript, quote)).toEqual({ start: 60, end: 120, timing: 'segment' });
   });
 
-  it('clamps a provider span to the minute it was measured within', () => {
+  it('falls back to the measured minute for invalid provider spans from legacy rows', () => {
     const outside: ListeningIndex = {
       ...base,
       timing: 'provider-segment',
       segments: [base.segments[0]!, { ...base.segments[1]!, provider: [{ start: 40, end: 130, text: `${quote} for three weeks.` }] }],
     };
-    expect(audioLinkForQuote(outside, 'phys/rec.wav', 'h1', transcript, quote)).toEqual({ start: 60, end: 120, timing: 'provider-segment' });
+    expect(audioLinkForQuote(outside, 'phys/rec.wav', 'h1', transcript, quote)).toEqual({ start: 60, end: 120, timing: 'segment' });
   });
 });
 
@@ -143,6 +143,9 @@ describe('what is said before and during a build', () => {
   it('counts only what a resume still has to send', () => {
     const { params } = estimateCopy({ ...estimate, existing: { ...base, status: 'cancelled', completedSegments: 2, totalSegments: 3 } });
     expect(params.requests).toBe(1);
+    expect(params.minutes).toBe(0.5);
+    const priced = estimateCopy({ ...estimate, usdPerMinute: 0.01, estimatedUsd: 0.03, existing: { ...base, status: 'cancelled', completedSegments: 2, totalSegments: 3 } });
+    expect(priced.params.cost).toBe('0.01');
   });
 
   it('says no requests are needed when a finished index exists', () => {

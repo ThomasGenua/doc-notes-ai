@@ -136,3 +136,14 @@ export function styleSpec(body: Record<string, unknown>): string {
 export function validateStyleBody(body: Record<string, unknown>): string | null {
   return readStyle(body).error;
 }
+
+/** Approved closed rules, sharing house style's clinical preservation clause. */
+export function documentationRulesToPrompt(rules: readonly string[]): string {
+  const instructions: string[] = [];
+  if (rules.includes('bullets')) instructions.push(FORMAT_INSTRUCTIONS.bullets!);
+  else if (rules.includes('prose')) instructions.push(FORMAT_INSTRUCTIONS.prose!);
+  if (rules.includes('expand-vitals')) instructions.push('In English notes, write blood pressure, heart rate and respiratory rate in full instead of BP, HR and RR, only when those abbreviations unambiguously mean those vital signs. Preserve the measurement and units exactly. Do not expand ambiguous abbreviations.');
+  if (!instructions.length) return '';
+  return '\n\nClinician-approved presentation for this section structure and language (takes precedence over the general presentation format):\n' +
+    instructions.map(line => '- ' + line).join('\n') + '\n\n' + PRESERVATION_CLAUSE;
+}
