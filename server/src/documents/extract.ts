@@ -33,21 +33,32 @@ export const runTool: ToolRunner = (tool, args, signal) => new Promise((resolve,
     if (failed || signal.aborted) reject(failure());
     else resolve(output);
   };
+  if (signal.aborted) { reject(failure()); return; }
   try {
     const child = execFile(tool, args, {
-      encoding: 'utf8', timeout: 45_000, maxBuffer: 1024 * 1024, signal,
+      encoding: 'utf8', timeout: 45_000, maxBuffer: 1024 * 1024,
       killSignal: 'SIGKILL', shell: false, windowsHide: true, env: nativeEnvironment(process.env),
     }, (error, stdout) => {
-      // Abort can report its callback error before the subprocess has exited.
-      // Never release a native job slot or remove its scratch files yet.
+      // A spawn error can report its callback before close. Never release a
+      // native job slot or remove its scratch files until both are complete.
       outcomeReceived = true;
-      failed = Boolean(error);
+      failed ||= Boolean(error);
       if (!error) output = stdout;
       settle();
     });
+    const abort = () => {
+      if (closed) return;
+      failed = true;
+      try { child.kill('SIGKILL'); }
+      catch { /* Retain the job until close; the bounded execFile timer also kills. */ }
+    };
     // Unlike `exit`, `close` also confirms the child's stdio has closed. It
     // follows spawn failures too; wait for both it and the callback outcome.
-    child.once('close', () => { closed = true; settle(); });
+    child.once('close', () => { signal.removeEventListener('abort', abort); closed = true; settle(); });
+    // Node 22 execFile forwards signal to spawn but not its killSignal, so its
+    // built-in AbortSignal path sends SIGTERM. Own cancellation explicitly.
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) abort();
   } catch {
     // Invalid spawn arguments can throw before a ChildProcess exists. Do not
     // expose executable names, arguments, native stderr or document contents.

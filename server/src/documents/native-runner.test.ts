@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -61,22 +61,34 @@ describe('native parser subprocess lifecycle', () => {
     await assert.rejects(runTool('SYNTHETIC PRIVATE\u0000', [], AbortSignal.timeout(15_000)), privateFailure);
   });
 
-  it('settles an already-aborted invocation without an unhandled child error', async () => {
+  it('refuses an already-aborted invocation without spawning a child', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'gptdoc-native-preabort-'));
+    const marker = join(folder, 'synthetic.pid');
     const controller = new AbortController(); controller.abort();
-    await assert.rejects(runTool(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], controller.signal), privateFailure);
+    try {
+      await assert.rejects(runTool(process.execPath, ['-e',
+        "require('node:fs').writeFileSync(process.argv[1], String(process.pid))", marker], controller.signal), privateFailure);
+      await assert.rejects(access(marker), { code: 'ENOENT' });
+    } finally { await rm(folder, { recursive: true, force: true }); }
   });
 
   it('kills a SIGTERM-ignoring child and confirms it is gone before abort rejection', { timeout: 30_000 }, async () => {
     const folder = await mkdtemp(join(tmpdir(), 'gptdoc-native-abort-'));
     const marker = join(folder, 'synthetic.pid');
+    const ignoredMarker = join(folder, 'synthetic-sigterm.pid');
     const controller = new AbortController();
     let pid: number | undefined;
     // Attach a rejection handler immediately while waiting for child readiness.
     const outcome = runTool(process.execPath, ['-e',
-      "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); require('node:fs').writeFileSync(process.argv[1], String(process.pid))",
-      marker], controller.signal).then(output => ({ output, error: undefined }), error => ({ output: undefined, error: error as unknown }));
+      "const fs = require('node:fs'); process.on('SIGTERM', () => fs.writeFileSync(process.argv[2], String(process.pid))); setInterval(() => {}, 1000); fs.writeFileSync(process.argv[1], String(process.pid))",
+      marker, ignoredMarker], controller.signal).then(output => ({ output, error: undefined }), error => ({ output: undefined, error: error as unknown }));
     try {
       pid = await readyPid(marker); assert.equal(alive(pid), true);
+      if (process.platform !== 'win32') {
+        process.kill(pid, 'SIGTERM');
+        assert.equal(await readyPid(ignoredMarker), pid);
+        assert.equal(alive(pid), true, 'The synthetic child must really ignore SIGTERM before abort.');
+      }
       controller.abort();
       const result = await outcome;
       assert.ok(privateFailure(result.error));
