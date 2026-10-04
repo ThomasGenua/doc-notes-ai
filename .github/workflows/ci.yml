@@ -254,6 +254,11 @@ jobs:
       # Raised for the test server only. The default in server/src/config.ts is
       # unchanged; nothing about the product's limit is relaxed here. See #36.
       RATE_LIMIT_MAX_PER_MINUTE: '5000'
+      # The browser suite boots the app repeatedly from one runner IP. It
+      # crosses the ordinary per-IP refresh ceiling even though every session
+      # is valid; keep the production default, raise only the synthetic test
+      # server's request budget.
+      REFRESH_REQUESTS_PER_MINUTE: '5000'
       # Points the API at e2e/stub-gateway.mjs, which Playwright starts
       # alongside the API and the preview server. Only the MODEL is replaced:
       # the /ai route, the PHI disclosure written before transmission, and the
