@@ -53,8 +53,14 @@ note-derived follow-ups, with overdue/today/undated filters. Reads use pages bel
 the data API's 1,000-row cap. Errors and unfinished pagination remain visible.
 This is a read-only queue; opening a source note or chart does not complete a
 task, place an order, send a referral, or contact a patient. It is not a live
-results/referrals/message inbox. Concurrent task changes can affect paging;
-refresh before relying on a queue reviewed earlier in the day.
+results/message inbox. A separate referral follow-up panel reads this
+physician's referral records for overdue referrals and reports awaiting review.
+It shows the referral stage, opens the patient chart, reports read failures
+instead of treating them as an empty list, and pages through large lists with an
+explicit incomplete state. It is not a live specialist/results feed: a report
+must still be recorded as received by a clinician, and reviewing it remains a
+separate clinician action. Concurrent task or referral changes can affect
+paging; refresh before relying on a queue reviewed earlier in the day.
 
 ## Review effort and explicit style suggestions
 
