@@ -3,7 +3,17 @@ import { Button } from '@/components/ui/button';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import type { AudioSpeakerRole, ListeningIndex } from '@/lib/audioReviewIndex';
 
-const ROLES: Record<AudioSpeakerRole, string> = { clinician: 'Clinician', patient: 'Patient', caregiver: 'Caregiver', interpreter: 'Interpreter', other: 'Other' };
+const ROLES: AudioSpeakerRole[] = ['clinician', 'patient', 'caregiver', 'interpreter', 'other'];
+// Each label written out, so the catalog check can see it.
+function roleLabel(role: AudioSpeakerRole, ui: (source: string) => string): string {
+  switch (role) {
+    case 'clinician': return ui('Clinician');
+    case 'patient': return ui('Patient');
+    case 'caregiver': return ui('Caregiver');
+    case 'interpreter': return ui('Interpreter');
+    case 'other': return ui('Other');
+  }
+}
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
 /** Voice identities are local to each provider request; roles require a clinician's explicit selection. */
@@ -51,13 +61,13 @@ export function AudioSpeakerReview({ index, onAssign, onSeek, onReview, disabled
             void onAssign(speakerId, role).catch(() => setReviewError(true)).finally(() => setSaving(false));
           }}>
           <option value="">{ui('Unassigned')}</option>
-          {Object.entries(ROLES).map(([role, label]) => <option key={role} value={role}>{ui(label)}</option>)}
+          {ROLES.map(role => <option key={role} value={role}>{roleLabel(role, ui)}</option>)}
         </select>
       </label>)}
     </div>
     <ol className="max-h-80 overflow-auto space-y-3">
       {segment.provider?.filter(span => span.speakerId).map((span, i) => <li key={i} className="space-y-1">
-        <p className="font-medium">{ui('Voice {voice}', { voice: span.speakerId!.split(':')[1] ?? span.speakerId! })} · {span.speakerId && index.speakerRoles?.[span.speakerId] ? ui(ROLES[index.speakerRoles[span.speakerId]!]) : ui('Unassigned')} · {clock(span.start)}–{clock(span.end)}</p>
+        <p className="font-medium">{ui('Voice {voice}', { voice: span.speakerId!.split(':')[1] ?? span.speakerId! })} · {span.speakerId && index.speakerRoles?.[span.speakerId] ? roleLabel(index.speakerRoles[span.speakerId]!, ui) : ui('Unassigned')} · {clock(span.start)}–{clock(span.end)}</p>
         <p translate="no" className="text-sm whitespace-pre-wrap">{span.text}</p>
         {onSeek && <Button type="button" size="sm" variant="outline" onClick={() => onSeek(span.start, span.end)}>{ui('Listen to this passage')}</Button>}
       </li>)}

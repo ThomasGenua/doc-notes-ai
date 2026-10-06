@@ -30,7 +30,7 @@ const CEILINGS = {
   // Everything else at warn severity — today: react-hooks/exhaustive-deps and
   // react-refresh/only-export-components. Deliberately not per-rule: these are
   // small enough to share one number.
-  other: 114,
+  other: 113,
 };
 
 let raw;

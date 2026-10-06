@@ -21,8 +21,6 @@ export const DOCUMENTATION_PREFERENCE_MESSAGES = {
   'Awaiting approval': ['En attente d’approbation', 'Pendiente de aprobación', 'Aguardando aprovação', '等待批准', '承認待ち', 'In attesa di approvazione'],
   'Could not load documentation preferences.': ['Impossible de charger les préférences de rédaction.', 'No se pudieron cargar las preferencias.', 'Não foi possível carregar as preferências.', '无法加载文书偏好。', '記録の設定を読み込めませんでした。', 'Impossibile caricare le preferenze.'],
   'Could not confirm documentation preferences': ['Impossible de confirmer les préférences de rédaction', 'No se pudieron confirmar las preferencias', 'Não foi possível confirmar as preferências', '无法确认文书偏好', '記録の設定を確認できませんでした', 'Impossibile confermare le preferenze'],
-  'Enabled': ['Activé', 'Activado', 'Ativado', '已启用', '有効', 'Attiva'],
-  'Disabled': ['Désactivé', 'Desactivado', 'Desativado', '已禁用', '無効', 'Disattiva'],
   'Disable': ['Désactiver', 'Desactivar', 'Desativar', '禁用', '無効にする', 'Disattiva'],
   'Enable': ['Activer', 'Activar', 'Ativar', '启用', '有効にする', 'Attiva'],
   'Reload': ['Recharger', 'Recargar', 'Recarregar', '重新加载', '再読み込み', 'Ricarica'],

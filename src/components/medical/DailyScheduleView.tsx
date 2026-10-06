@@ -483,7 +483,12 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
               and the viewport hides horizontal overflow: the status and the
               Start Encounter button were past the edge, out of reach. !block
               holds the rows to the viewport's width; the card wraps instead. */}
-          <ScrollArea className="h-[min(28rem,calc(100dvh-14rem))] md:h-[calc(100vh-380px)] [&>[data-radix-scroll-area-viewport]>div]:!block">
+          <ScrollArea
+            className="h-[min(28rem,calc(100dvh-14rem))] md:h-[calc(100vh-380px)] [&>[data-radix-scroll-area-viewport]>div]:!block"
+            // An empty day has nothing focusable in it, so without this a
+            // keyboard could not scroll the grid at all.
+            viewportProps={{ tabIndex: 0, 'aria-label': ui('Schedule') }}
+          >
             <div className="divide-y divide-border">
               {timeSlots.map((slot, index) => {
                 const slotAppointments = getAppointmentsForSlot(slot);

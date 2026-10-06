@@ -7,6 +7,10 @@ import {
 } from '@/lib/documentationPreferences';
 
 /** Optional, explicit review. Existing spelling preferences and phrases stay in Settings. */
+
+// Set inside the loading effect, translated where it is shown: the effect does not
+// depend on the translator, so it must not call it.
+const LOAD_FAILED = '\u0000load-failed';
 export function DocumentationPreferencesPanel({ noteId, original, edited, language, locked }: {
   noteId: string; original: string; edited: string; language?: string; locked: boolean;
 }) {
@@ -33,7 +37,7 @@ export function DocumentationPreferencesPanel({ noteId, original, edited, langua
     void documentationPreferenceAction('list', { noteId }).then(result => {
       if (epoch.current === generation) setState(result);
     }).catch(() => {
-      if (epoch.current === generation) setError('Could not load documentation preferences.');
+      if (epoch.current === generation) setError(LOAD_FAILED);
     }).finally(() => { if (epoch.current === generation) setBusy(false); });
     return () => { requestEpoch.current++; };
   }, [noteId, language, open]);
@@ -53,9 +57,10 @@ export function DocumentationPreferencesPanel({ noteId, original, edited, langua
       });
       if (epoch.current !== generation) return;
       setState(result); retry.current = null;
-      setMessage(action === 'observe' ? 'Presentation edits checked.' : action === 'list' ? null : action === 'delete' ? 'Preference removed.' : 'Preference saved for future drafts.');
+      setMessage(action === 'observe' ? ui('Presentation edits checked.') : action === 'list' ? null : action === 'delete' ? ui('Preference removed.') : ui('Preference saved for future drafts.'));
     } catch (problem) {
-      if (epoch.current === generation) setError(problem instanceof Error ? problem.message : 'Could not confirm documentation preferences');
+      // The service's own message is shown as it came; only this screen's wording is translated.
+      if (epoch.current === generation) setError(problem instanceof Error ? problem.message : ui('Could not confirm documentation preferences'));
     } finally {
       operation.current = false;
       if (epoch.current === generation) setBusy(false);
@@ -69,8 +74,9 @@ export function DocumentationPreferencesPanel({ noteId, original, edited, langua
       <p className="text-sm text-muted-foreground">{ui('Check repeated presentation edits, then approve a preference for future drafts with this section structure and language. Existing notes stay as written.')}</p>
       <p className="text-xs text-muted-foreground">{ui('Only bullet layout and English vital-sign expansions are checked. Note text and patient facts are never stored as preferences. Spelling and reusable phrases remain in Settings.')}</p>
       {busy && <p role="status">{ui('Loading…')}</p>}
-      {error && <p role="alert" className="text-sm text-destructive">{ui(error)}</p>}
-      {message && <p role="status" className="text-sm">{ui(message)}</p>}
+      {/* Translated where they are set, so the catalog check can see each one. */}
+      {error && <p role="alert" className="text-sm text-destructive">{error === LOAD_FAILED ? ui('Could not load documentation preferences.') : error}</p>}
+      {message && <p role="status" className="text-sm">{message}</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" variant="outline" disabled={busy || locked || !candidates.length} onClick={() => void run('observe')}>{ui('Check presentation edits')}</Button>
         <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void run('list')}>{ui('Reload')}</Button>

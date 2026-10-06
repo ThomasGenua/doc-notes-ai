@@ -421,7 +421,7 @@ export function DemoTour() {
                 <Icon className={cn("w-4 h-4 shrink-0", isActive ? "text-primary" : "")} aria-hidden="true" />
                 <div className="min-w-0">
                   <div className="text-xs font-medium truncate">{s.title}</div>
-                  <div className="text-[10px] text-muted-foreground truncate hidden md:block">{s.subtitle}</div>
+                  <div className={cn("text-[11px] truncate hidden md:block", isActive ? "text-foreground/80" : "text-muted-foreground")}>{s.subtitle}</div>
                 </div>
               </button>
             );

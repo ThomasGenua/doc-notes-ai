@@ -411,6 +411,8 @@ export function SecuritySettingsView() {
                   size="icon"
                   className="absolute right-2 top-1/2 -translate-y-1/2"
                   onClick={() => setShowCurrentPassword(!showCurrentPassword)}
+                  aria-label={ui(showCurrentPassword ? 'Hide current password' : 'Show current password')}
+                  aria-pressed={showCurrentPassword}
                 >
                   {showCurrentPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </Button>
@@ -432,6 +434,8 @@ export function SecuritySettingsView() {
                   size="icon"
                   className="absolute right-2 top-1/2 -translate-y-1/2"
                   onClick={() => setShowNewPassword(!showNewPassword)}
+                  aria-label={ui(showNewPassword ? 'Hide new password' : 'Show new password')}
+                  aria-pressed={showNewPassword}
                 >
                   {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </Button>
@@ -511,6 +515,7 @@ export function SecuritySettingsView() {
                     </div>
                   </div>
                   <Switch 
+                    aria-label={ui("Two-factor authentication")}
                     checked={twoFactorEnabled}
                     onCheckedChange={checked => {
                       if (checked) {
@@ -527,10 +532,11 @@ export function SecuritySettingsView() {
                     <div className="flex items-start gap-3">
                       <AlertTriangle className="w-5 h-5 text-warning flex-shrink-0 mt-0.5" />
                       <div>
-                        <p className="font-medium text-warning">
+                        {/* The warning colour as text on its own tint was 2:1. */}
+                        <p className="font-medium text-amber-800 dark:text-amber-300">
                           {ui("Recommended for accounts holding patient information")}
                         </p>
-                        <p className="text-sm text-muted-foreground mt-1">
+                        <p className="text-sm text-foreground/80 mt-1">
                           {ui("Privacy law in Canada expects reasonable safeguards for patient health information. With two-factor authentication, a stolen or guessed password is not enough to open your account.")}
                         </p>
                       </div>
@@ -585,8 +591,9 @@ export function SecuritySettingsView() {
         </CardHeader>
         <CardContent>
           <div className="flex items-center gap-4">
-            <Label className="flex-shrink-0">{ui("Auto-logout after")}</Label>
+            <Label htmlFor="session-timeout-minutes" className="flex-shrink-0">{ui("Auto-logout after")}</Label>
             <Input 
+              id="session-timeout-minutes"
               type="number" 
               value={sessionTimeoutMinutes}
               onChange={e => setSessionTimeoutMinutes(parseInt(e.target.value) || 30)}
@@ -643,8 +650,9 @@ export function SecuritySettingsView() {
           </div>
 
           <div className="flex items-center gap-4 flex-wrap">
-            <Label className="flex-shrink-0">{ui("Delete recordings after")}</Label>
+            <Label htmlFor="audio-retention-days" className="flex-shrink-0">{ui("Delete recordings after")}</Label>
             <Input
+              id="audio-retention-days"
               type="number"
               value={audioRetentionDays ?? ""}
               placeholder={ui("Never")}
@@ -741,7 +749,8 @@ export function SecuritySettingsView() {
               <p>{ui("No login history available")}</p>
             </div>
           ) : (
-            <ScrollArea className="h-[250px]">
+            // A list of rows with nothing to tab to: focusable itself, or a keyboard cannot scroll it.
+            <ScrollArea className="h-[250px]" viewportProps={{ tabIndex: 0, 'aria-label': ui("Login History") }}>
               <div className="space-y-2">
                 {signInAttempts.map((attempt) => (
                   <div 
