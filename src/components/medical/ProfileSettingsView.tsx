@@ -236,10 +236,10 @@ export function ProfileSettingsView() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2">
-              <Label>{ui("Email")}</Label>
+              <Label htmlFor="profile-email">{ui("Email")}</Label>
               {!showEmailChange ? (
                 <div className="flex gap-2">
-                  <Input value={user?.email || ""} disabled className="bg-muted flex-1" />
+                  <Input id="profile-email" value={user?.email || ""} disabled className="bg-muted flex-1" />
                   <Button variant="outline" onClick={() => setShowEmailChange(true)}>
                     <Mail className="w-4 h-4 mr-2" />
                     {ui("Change")}
@@ -293,12 +293,12 @@ export function ProfileSettingsView() {
             </div>
 
             <div className="space-y-2">
-              <Label>{ui("Specialty")}</Label>
+              <Label htmlFor="profile-specialty">{ui("Specialty")}</Label>
               <Select 
                 value={profile.specialty} 
                 onValueChange={(value) => setProfile(prev => ({ ...prev, specialty: value }))}
               >
-                <SelectTrigger>
+                <SelectTrigger id="profile-specialty">
                   <SelectValue placeholder={ui("Select your specialty")} />
                 </SelectTrigger>
                 <SelectContent>
@@ -392,12 +392,12 @@ export function ProfileSettingsView() {
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label>{ui("Specialty")}</Label>
+                    <Label htmlFor="listing-specialty">{ui("Specialty")}</Label>
                     <Select
                       value={listing.specialty}
                       onValueChange={(value) => setListing((prev) => ({ ...prev, specialty: value }))}
                     >
-                      <SelectTrigger><SelectValue placeholder={ui("Select specialty")} /></SelectTrigger>
+                      <SelectTrigger id="listing-specialty"><SelectValue placeholder={ui("Select specialty")} /></SelectTrigger>
                       <SelectContent>
                         {SPECIALTIES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
                       </SelectContent>

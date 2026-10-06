@@ -68,7 +68,7 @@ export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
                     : "bg-card border-border text-muted-foreground hover:text-foreground"
                 )}
               >
-                {ui(f.label)} <span className="opacity-70">({count})</span>
+                {ui(f.label)} <span>({count})</span>
               </button>
             );
           })}
