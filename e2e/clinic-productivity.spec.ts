@@ -21,6 +21,7 @@ test('explicit team handoff round trip and metadata-only document review inbox',
   expect(practiceResponse.ok()).toBeTruthy(); const practice = (await practiceResponse.json() as { id: string }).id;
   let taskId: string | undefined, documentId: string | undefined;
   const title = `Explicit shared request ${randomUUID()}`, file = `Synthetic inbox ${randomUUID()}.pdf`;
+  let finished = false;
   try {
     const member = await http.post(`${API_URL}/data/practice_members`, { headers: doctor.headers, data: { practice_id: practice, user_id: colleague.id, role: 'staff', is_active: true } });
     expect(member.ok()).toBeTruthy();
@@ -64,18 +65,42 @@ test('explicit team handoff round trip and metadata-only document review inbox',
     await expect(page.getByText('No documents on this page match the selected status.')).toBeVisible();
     await page.getByRole('combobox', { name: 'Document review status', exact: true }).selectOption('not_started');
     await expect(page.getByRole('button', { name: new RegExp(file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) })).toBeVisible();
+    finished = true;
   } finally {
     // Generic clinical-task deletion is deliberately forbidden. Only these
     // exact synthetic fixture IDs are purged through the test admin connection.
     // Never relax the application guard just to make fixture cleanup pass.
-    const cleanup = new Client({ connectionString: process.env.DATABASE_ADMIN_URL }); await cleanup.connect();
-    try {
-      await cleanup.query('BEGIN');
+    //
+    //
+    // A throw from here would replace whatever the test itself threw (eslint
+    // no-unsafe-finally), hiding why it failed. So a failed cleanup fails the
+    // run only when the test had passed; after a failed test it is logged and
+    // the test's own error is the one reported.
+    await purgeFixtures(async (cleanup) => {
       if (taskId) await cleanup.query('DELETE FROM public.tasks WHERE id=$1 AND physician_id=$2', [taskId, doctor.id]);
       if (documentId) await cleanup.query('DELETE FROM public.patient_documents WHERE id=$1 AND physician_id=$2', [documentId, doctor.id]);
       await cleanup.query('DELETE FROM public.practices WHERE id=$1 AND created_by=$2', [practice, doctor.id]);
-      await cleanup.query('COMMIT');
-    } catch (error) { await cleanup.query('ROLLBACK'); throw error; }
-    finally { await cleanup.end(); }
+    }).catch((cleanupError: unknown) => {
+      if (finished) return Promise.reject(cleanupError);
+      console.error('Fixture cleanup also failed after the test failed:', cleanupError);
+    });
   }
 });
+
+type AdminClient = InstanceType<typeof Client>;
+
+/** Runs the purge in one transaction on the admin connection, rolling back if any statement fails. */
+async function purgeFixtures(purge: (cleanup: AdminClient) => Promise<void>): Promise<void> {
+  const cleanup = new Client({ connectionString: process.env.DATABASE_ADMIN_URL! });
+  await cleanup.connect();
+  try {
+    await cleanup.query('BEGIN');
+    await purge(cleanup);
+    await cleanup.query('COMMIT');
+  } catch (error) {
+    await cleanup.query('ROLLBACK');
+    throw error;
+  } finally {
+    await cleanup.end();
+  }
+}

@@ -32,7 +32,8 @@ test('the chart list shows the day a work note says the patient was seen', async
   await page.getByText(listName(patient), { exact: true }).first().click();
   await page.getByRole('tab', { name: 'Saved letters' }).click();
   const history = page.getByRole('region', { name: 'Saved letters' });
-  const copy = history.getByRole('button', { name: /Seen September 20, 2026/ });
+  // The saved copy, not the draft: since #201 the draft line shows the seen-on day too.
+  const copy = history.getByRole('button', { name: /^Note for .*Seen September 20, 2026/ });
   await expect(copy).toBeVisible({ timeout: 15_000 });
   await expect(copy).not.toContainText('Patient asked to include this');
   await copy.click();

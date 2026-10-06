@@ -63,7 +63,8 @@ test('the chart list names a work note date from a signed note and not the note'
   await page.getByText(listName(patient), { exact: true }).first().click();
   await page.getByRole('tab', { name: 'Saved letters' }).click();
   const history = page.getByRole('region', { name: 'Saved letters' });
-  const copy = history.getByRole('button', { name: new RegExp(`Date from the signed note of ${sourceDay}`) });
+  // The saved copy, not the draft: since #204 the draft line names the signed note's day too.
+  const copy = history.getByRole('button', { name: new RegExp(`^Note for .*Date from the signed note of ${sourceDay}`) });
   await expect(copy).toBeVisible({ timeout: 15_000 });
   await expect(copy).not.toContainText(complaint);
   await expect(copy).not.toContainText('probable viral cough');
