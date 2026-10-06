@@ -18,13 +18,19 @@ const STATUS_META: Record<NoteStatus, { label: string; className: string }> = {
   rejected: { label: "Rejected", className: "bg-destructive/15 text-destructive" },
 };
 
-const FILTERS: Array<{ id: "all" | NoteStatus; label: string }> = [
-  { id: "all", label: "All" },
-  { id: "draft", label: "Draft" },
-  { id: "pending_review", label: "Pending" },
-  { id: "approved", label: "Approved" },
-  { id: "rejected", label: "Rejected" },
-];
+const FILTERS: Array<"all" | NoteStatus> = ["all", "draft", "pending_review", "approved", "rejected"];
+
+// Each label written out, so the catalog check can see it.
+function filterLabel(id: "all" | NoteStatus, ui: (source: string) => string): string {
+  switch (id) {
+    case "all": return ui("All");
+    case "draft": return ui("Draft");
+    case "pending_review": return ui("Pending");
+    case "approved": return ui("Approved");
+    case "rejected": return ui("Rejected");
+    default: return id;
+  }
+}
 
 export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
   const ui = useUiTranslation();
@@ -55,7 +61,8 @@ export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
           />
         </div>
         <div className="flex flex-wrap gap-2">
-          {FILTERS.map((f) => {
+          {FILTERS.map((id) => {
+            const f = { id };
             const count = f.id === "all" ? notes.length : notes.filter((n) => (n.status || "approved") === f.id).length;
             return (
               <button
@@ -68,7 +75,7 @@ export function NotesListView({ notes, onSelectNote }: NotesListViewProps) {
                     : "bg-card border-border text-muted-foreground hover:text-foreground"
                 )}
               >
-                {ui(f.label)} <span>({count})</span>
+                {filterLabel(f.id, ui)} <span>({count})</span>
               </button>
             );
           })}
