@@ -49,8 +49,8 @@ English or French, chosen on the screen and independent of the screen's own lang
 
 ## Known limitations
 
-- **Not saved to the chart.** It is in the audit trail and, if faxed, the fax ledger. There is no copy on the patient's record.
+- **Save to chart** keeps the exact edited text as an immutable copy, also saved before Copy, Download, Print or opening Fax. Reopen it under **Patients → patient → Saved letters**. It remains read-only; editing the original creates a new copy. Saving does not sign it, send it or prove delivery. Failed saves stop releases and leave the editor intact for retry. Patient-access exports include these copies; archived charts retain readable history. Requires `server/migrations/0032_chart_letters.sql` and `0033_document_workflow.sql`. Unfinished notes are server-side drafts. PDF download is of the saved snapshot. The note still contains only what the clinician included.
 - **One kind of note.** Not the forms employers, insurers or governments send for a clinician to complete; those have their own fields and rules, and are a separate feature (see `docs/form-drafting.md`, which has only a fictional demonstration form).
 - **Whole days only.** No part-day absences or times.
-- **No signature image or clinic letterhead**; the note ends with your name, specialty and licence number.
+- **Letterhead and an optional signature image** can be placed on the PDF. The image is a picture the clinician chose to apply. It is not a verified digital signature, and a typed name does not mark the note signed.
 - **No fax provider is configured in this repository**; faxing needs one on the server. Print and download work without it.

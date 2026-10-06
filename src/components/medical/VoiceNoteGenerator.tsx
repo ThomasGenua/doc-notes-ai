@@ -17,6 +17,9 @@ import type { GroundingCheckpoint } from '@/lib/groundingCheckpoint';
 import { noteBlocks, preserveLockedSections } from '@/lib/noteRevision';
 import { insertPhrase } from '@/lib/scribePhrases';
 import { ScribePhrases } from './ScribePhrases';
+import { ProblemVisitSetup } from './ProblemVisitSetup';
+import { ProblemNoteEditor } from './ProblemNoteEditor';
+import { problemVisitSections, validVisitProblems } from '@/lib/problemVisit';
 import {
   canChangeDevice,
   canPause,
@@ -153,6 +156,7 @@ export function VoiceNoteGenerator({
   const [generatedNote, setGeneratedNote] = useState("");
   const [originalAiDraft, setOriginalAiDraft] = useState('');
   const [lockedSections, setLockedSections] = useState<string[]>([]);
+  const [visitProblems, setVisitProblems] = useState<string[] | null>(null);
   const [reviewCheckpoint, setReviewCheckpoint] = useState<GroundingCheckpoint | null>(null);
   const [includedRecordingIds, setIncludedRecordingIds] = useState<string[]>([]);
   const [includedSegments, setIncludedSegments] = useState<Record<string, number>>({});
@@ -388,24 +392,26 @@ export function VoiceNoteGenerator({
    */
   const baseSections: readonly TemplateSection[] = useMemo(
     () =>
-      restoredTemplate ? restoredTemplate.sections : activeTemplate?.sections?.length
+      visitProblems?.length && validVisitProblems(visitProblems) ? problemVisitSections(visitProblems) : restoredTemplate ? restoredTemplate.sections : activeTemplate?.sections?.length
         ? activeTemplate.sections
         : (BUILT_IN_SECTIONS[noteStyle.organization] ?? SOAP_SECTIONS),
-    [activeTemplate, noteStyle.organization, restoredTemplate],
+    [activeTemplate, noteStyle.organization, restoredTemplate, visitProblems],
   );
 
   const activeSections: readonly TemplateSection[] = useMemo(
-    () => restoredTemplate ? baseSections : applySectionOrder(baseSections, noteStyle.sectionOrder),
-    [baseSections, noteStyle.sectionOrder, restoredTemplate],
+    () => restoredTemplate || visitProblems !== null ? baseSections : applySectionOrder(baseSections, noteStyle.sectionOrder),
+    [baseSections, noteStyle.sectionOrder, restoredTemplate, visitProblems],
   );
+  const problemAgendaInvalid = visitProblems !== null && !validVisitProblems(visitProblems);
 
   const workspacePayload = useMemo<ScribeWorkspacePayload>(() => ({ transcript, note: generatedNote, aiDraft: originalAiDraft, turns,
-    preferences, sections: activeSections, templateName: restoredTemplate?.name ?? activeTemplate?.name ?? null,
+    preferences, sections: activeSections, problemVisit: visitProblems, templateName: visitProblems !== null ? 'Per-problem visit' : restoredTemplate?.name ?? activeTemplate?.name ?? null,
     isDraft, lockedSections, includedRecordingIds, includedSegments, review: reviewCheckpoint }),
-  [transcript, generatedNote, originalAiDraft, turns, preferences, activeSections, restoredTemplate, activeTemplate, isDraft, lockedSections, includedRecordingIds, includedSegments, reviewCheckpoint]);
+  [transcript, generatedNote, originalAiDraft, turns, preferences, activeSections, restoredTemplate, activeTemplate, isDraft, lockedSections, includedRecordingIds, includedSegments, reviewCheckpoint, visitProblems]);
   const workspace = useScribeWorkspace(encounterPatientId, appointmentId, user?.id ?? null, workspacePayload, value => {
     setTranscript(value.transcript); setGeneratedNote(value.note); setOriginalAiDraft(value.aiDraft); setTurns(value.turns);
     updatePreferences(value.preferences); setRestoredTemplate({ sections: value.sections, name: value.templateName });
+    setVisitProblems(value.problemVisit ?? null);
     setIsDraft(value.isDraft); setLockedSections(value.lockedSections); setIncludedRecordingIds(value.includedRecordingIds);
     setIncludedSegments(value.includedSegments ?? {});
     setReviewCheckpoint(value.review);
@@ -932,8 +938,8 @@ export function VoiceNoteGenerator({
         // text under them would record a set of empty sections as though the
         // note had been written that way. The full text is in `notes` either
         // way, so nothing is lost.
-        sections: structureIgnored ? null : sectionsToJson(orderedSections(activeSections, split)),
-        template_name: activeTemplate?.name ?? null,
+        sections: structureIgnored ? null : sectionsToJson(orderedSections(activeSections, split, true)),
+        template_name: visitProblems !== null ? 'Per-problem visit' : restoredTemplate?.name ?? activeTemplate?.name ?? null,
         // Stored on the note, not only as a preference: a reader who cannot
         // tell which language the encounter was held in cannot judge the note
         // against its transcript.
@@ -1077,6 +1083,9 @@ export function VoiceNoteGenerator({
   };
 
   const handleGenerateNote = useCallback(async (textOverride?: string, turnsOverride?: TranscriptTurn[]) => {
+    // Regeneration is distinct from reviewed AI revisions. It must not replace locks.
+    if (lockedSections.length) return;
+    if (problemAgendaInvalid) { toast({ title: ui('Add a problem before generating a note.'), variant: 'destructive' }); return; }
     if (mixedNeedsNoteLanguage) {
       toast({ title: ui('Choose a note language'), variant: 'destructive' });
       return;
@@ -1195,7 +1204,7 @@ export function VoiceNoteGenerator({
     // pilot metric is attributed to the other. Frozen from the first render,
     // both are whatever they were before the encounter was bound — which is
     // nobody.
-    encounterPatientId, user?.id,
+    encounterPatientId, user?.id, problemAgendaInvalid, lockedSections,
   ]);
 
   /**
@@ -1205,7 +1214,7 @@ export function VoiceNoteGenerator({
    */
   const { isDrafting, reset: resetDraft } = useLiveSoapDraft({
     transcript,
-    active: isRecording && ambientMode && !mixedNeedsNoteLanguage,
+    active: isRecording && ambientMode && !mixedNeedsNoteLanguage && !problemAgendaInvalid && lockedSections.length === 0,
     patientContext,
     patientId: encounterPatientId,
     sections: activeSections.map((s) => ({ heading: s.heading, instruction: s.instruction })),
@@ -1316,6 +1325,7 @@ export function VoiceNoteGenerator({
     // let a clinician undo a note from the last patient into this one.
     setNoteHistory([]);
     setLockedSections([]); setIncludedRecordingIds([]); setIncludedSegments({}); setRestoredTemplate(null); setReviewCheckpoint(null);
+    setVisitProblems(null);
     workspace.resetAfterClear();
     clearAudio();
     resetDraft();
@@ -1546,9 +1556,12 @@ export function VoiceNoteGenerator({
             templateId={preferences.templateId}
             encounterLanguage={preferences.encounterLanguage}
             noteLanguage={preferences.noteLanguage}
+            problemVisit={visitProblems !== null}
             onChange={patch => { setRestoredTemplate(null); updatePreferences(patch); }}
-            disabled={encounterActive || busy || lockedSections.length > 0}
+            disabled={encounterActive || busy || lockedSections.length > 0 || (visitProblems !== null && !!generatedNote)}
           />
+          <ProblemVisitSetup problems={visitProblems} patientId={encounterPatientId} onChange={names => { setVisitProblems(names); setRestoredTemplate(null); }}
+            disabled={encounterActive || busy || !!generatedNote || !!attachedId} />
 
           {/* Authorship beside selection. A clinician could already pick a
               template but had nowhere in the pilot to write one, so the choice
@@ -1574,7 +1587,7 @@ export function VoiceNoteGenerator({
                 templateName={activeTemplate?.name ?? null}
                 noteLanguage={preferences.noteLanguage}
                 onSave={saveNoteStyle}
-                disabled={styleLoading || lockedSections.length > 0}
+                disabled={styleLoading || lockedSections.length > 0 || visitProblems !== null}
               />
               {styleError && (
                 <p className="text-xs text-destructive">{ui("Your saved note style could not be read, so notes are being written in the default style.")}</p>
@@ -1862,7 +1875,7 @@ export function VoiceNoteGenerator({
             <Button
               variant="medical"
               onClick={() => handleGenerateNote()}
-              disabled={!transcript.trim() || busy || !aiConsented || lockedSections.length > 0}
+              disabled={!transcript.trim() || busy || !aiConsented || lockedSections.length > 0 || problemAgendaInvalid}
               className="gap-2"
             >
               {isGenerating ? (
@@ -1974,7 +1987,10 @@ export function VoiceNoteGenerator({
             )}
             <div className="space-y-2">
               <p className="text-xs">{ui('Lock sections after reviewing them. Locked text is preserved during edits and AI revisions; unlock explicitly to change it.')}</p>
-              {noteBlocks(generatedNote, activeSections.map(s => s.heading))?.map(block => <label key={block.heading} className="inline-flex gap-1 mr-3 text-xs">
+              {visitProblems !== null && <ProblemNoteEditor note={generatedNote} headings={activeSections.map(s => s.heading)} locks={lockedSections}
+                disabled={busy || encounterActive || isDraft || !!attachedId} onChange={applyRevisedNote}
+                onLock={(heading, locked) => setLockedSections(previous => locked ? [...previous, heading] : previous.filter(value => value !== heading))} />}
+              {visitProblems === null && noteBlocks(generatedNote, activeSections.map(s => s.heading))?.map(block => <label key={block.heading} className="inline-flex gap-1 mr-3 text-xs">
                 <input type="checkbox" disabled={busy || encounterActive || isDraft} checked={lockedSections.includes(block.heading)} onChange={e => setLockedSections(previous => e.target.checked ? [...previous, block.heading] : previous.filter(h => h !== block.heading))} />{block.heading}
               </label>)}
               <Textarea ref={noteEditorRef} aria-label={ui('Edit generated note')} value={generatedNote} disabled={busy || encounterActive || isDraft || !!attachedId}

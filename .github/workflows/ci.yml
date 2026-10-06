@@ -254,6 +254,11 @@ jobs:
       # Raised for the test server only. The default in server/src/config.ts is
       # unchanged; nothing about the product's limit is relaxed here. See #36.
       RATE_LIMIT_MAX_PER_MINUTE: '5000'
+      # The browser suite boots the app repeatedly from one runner IP. It
+      # crosses the ordinary per-IP refresh ceiling even though every session
+      # is valid; keep the production default, raise only the synthetic test
+      # server's request budget.
+      REFRESH_REQUESTS_PER_MINUTE: '5000'
       # Points the API at e2e/stub-gateway.mjs, which Playwright starts
       # alongside the API and the preview server. Only the MODEL is replaced:
       # the /ai route, the PHI disclosure written before transmission, and the
@@ -288,49 +293,23 @@ jobs:
             package-lock.json
             server/package-lock.json
 
+      # Playwright starts the API with tsx on the runner, not in the image.
+      # Match the runtime's native extraction tools and seven language packs
+      # explicitly so real document-review tests do not rely on runner extras.
+      - name: Install native document extraction tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr \
+            tesseract-ocr-eng tesseract-ocr-fra tesseract-ocr-spa tesseract-ocr-por \
+            tesseract-ocr-chi-sim tesseract-ocr-jpn tesseract-ocr-ita
+
       # Object storage, so encounter audio can actually make the round trip.
       # Without it every upload signs a PUT to s3.ca-central-1.amazonaws.com
-      # and gets a 301 back, and no spec noticed because none of them had ever
-      # uploaded audio: the recording spec stops at the transcript, and the
-      # attach spec types its transcript rather than recording one, so
-      # uploadAudio() returned early on a null recording.
-      #
-      # A step rather than a service container: the official image needs
-      # `server /data` as its command, and services cannot supply one. The
-      # image that runs a server by default is bitnami/minio, whose free tags
-      # are gone — the first attempt at this failed on Initialize containers.
+      # and gets a 301 back. deploy/object-storage.sh pins a pullable MinIO
+      # image, waits until it is live, creates the bucket, sets MinIO server
+      # CORS, and proves SSE-S3/readback/private access before any spec runs.
       - name: Start object storage
-        run: |
-          # The KMS key is what makes SSE-S3 work. Every clinical upload is
-          # signed with ServerSideEncryption: AES256, and MinIO refuses that
-          # outright unless it has a key — which is how the first run with a
-          # working bucket still stored a note with no audio on it.
-          # Test-only, and not a secret: it encrypts nothing that outlives the
-          # job.
-          docker run -d --name minio -p 9000:9000 \
-            -e MINIO_ROOT_USER=minioadmin \
-            -e MINIO_ROOT_PASSWORD=minioadmin \
-            -e MINIO_KMS_SECRET_KEY=gptdoc-e2e:Z3B0ZG9jLWUyZS10ZXN0LWtleS1ub3QtYS1zZWNyZXQ= \
-            minio/minio:latest server /data
-          for _ in $(seq 1 40); do
-            if curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null; then break; fi
-            sleep 2
-          done
-          # Fail here rather than three minutes later inside a spec, where an
-          # unreachable bucket looks like a broken feature.
-          curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null
-          export AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin
-          aws --endpoint-url http://127.0.0.1:9000 s3 mb s3://patient-documents
-          # The same operation the app performs, including the encryption it
-          # asks for. Proven here so a storage problem reads as a storage
-          # problem, rather than as a note that quietly saved without its audio
-          # three minutes into a spec.
-          echo smoke > /tmp/smoke.wav
-          aws --endpoint-url http://127.0.0.1:9000 s3api put-object \
-            --bucket patient-documents --key smoke.wav \
-            --server-side-encryption AES256 --body /tmp/smoke.wav
-          aws --endpoint-url http://127.0.0.1:9000 s3api delete-object \
-            --bucket patient-documents --key smoke.wav
+        run: bash deploy/object-storage.sh start
 
       - name: Create roles and database
         run: |
@@ -424,6 +403,10 @@ jobs:
             test-results/
           retention-days: 7
 
+      - name: Stop object storage
+        if: always()
+        run: bash deploy/object-storage.sh stop
+
   images:
     name: Container images
     runs-on: ubuntu-latest
@@ -435,6 +418,8 @@ jobs:
       # path is still fiction.
       - name: Build the API image
         run: docker build -f server/Dockerfile -t gptdoc-api .
+      - name: Qualify local PDF and OCR tools with synthetic pages
+        run: docker run --rm -e RUN_NATIVE_OCR_TESTS=true gptdoc-api node --test dist/documents/extract.test.js dist/documents/preview.test.js dist/documents/native-runner.test.js
       - name: Build the frontend image
         run: docker build -f Dockerfile.frontend --build-arg VITE_API_URL=http://localhost:8080 -t gptdoc-web .
       - name: Validate compose

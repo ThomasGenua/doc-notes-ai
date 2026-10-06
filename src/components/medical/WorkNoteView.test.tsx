@@ -29,6 +29,7 @@ let patientRows: Array<Record<string, unknown>> = [];
 let profileRow: Record<string, unknown> | null = null;
 let appointmentRows: Array<{ status: string }> = [];
 let noteRows: Array<Record<string, unknown>> = [];
+let signedNoteRows: Array<Record<string, unknown>> = [];
 let visitQueryError: { message: string } | null = null;
 const visitQueries: Array<{ table: string; filters: Record<string, unknown> }> = [];
 
@@ -37,7 +38,9 @@ vi.mock('@/integrations/supabase/client', () => ({
     from: (table: string) => {
       const filters: Record<string, unknown> = {};
       const chain: Record<string, unknown> = {};
+      let signedList = false;
       for (const method of ['select', 'order', 'limit', 'range', 'is', 'not']) chain[method] = () => chain;
+      chain.or = () => { signedList = true; return chain; };
       for (const method of ['eq', 'gte', 'lt']) chain[method] = (column: string, value: unknown) => { filters[`${method}:${column}`] = value; return chain; };
       chain.maybeSingle = async () => ({ data: profileRow, error: null });
       chain.then = (resolve: (v: unknown) => void) => {
@@ -47,7 +50,8 @@ vi.mock('@/integrations/supabase/client', () => ({
           resolve({ data: visitQueryError ? null : appointmentRows, error: visitQueryError });
         } else if (table === 'patient_notes') {
           visitQueries.push({ table, filters });
-          resolve({ data: visitQueryError ? null : noteRows, error: visitQueryError });
+          const rows = signedList ? signedNoteRows : noteRows;
+          resolve({ data: visitQueryError ? null : rows, error: visitQueryError });
         } else resolve({ data: [], error: null });
       };
       return chain;
@@ -65,6 +69,13 @@ vi.mock('@/hooks/useAuditLog', () => ({
   }),
 }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
+const apiCalls = vi.hoisted(() => ({ list: [] as Array<{ url: string; body: Record<string, unknown> }> }));
+vi.mock('@/lib/api/client', () => ({
+  apiPost: async (url: string, body: Record<string, unknown>) => {
+    apiCalls.list.push({ url, body });
+    return { data: { ...body }, error: null };
+  },
+}));
 vi.mock('./FaxSendDialog', () => ({
   FaxSendDialog: (props: Record<string, unknown>) => {
     faxProps.push(props);
@@ -95,12 +106,14 @@ beforeEach(() => {
   disclosures.length = 0;
   faxProps.length = 0;
   visitQueries.length = 0;
+  apiCalls.list.length = 0;
   toast.mockReset();
   auditResult = true;
   patientRows = [MARGARET, DESMOND];
   profileRow = { full_name: 'Alice Okonkwo', specialty: 'Family Medicine', license_number: '12345' };
   appointmentRows = [{ status: 'completed' }];
   noteRows = [];
+  signedNoteRows = [];
   visitQueryError = null;
   vi.stubGlobal('confirm', vi.fn(() => true));
 });
@@ -289,6 +302,70 @@ describe('WorkNoteView — the record and the dates', () => {
     expect(screen.queryByText(/There is no visit or note/)).toBeNull();
   });
 
+  it('sets the seen-on date from a signed note and copies nothing else', async () => {
+    signedNoteRows = [{
+      id: 'n-9', patient_id: 'p-1', patient_name: 'Margaret Adeyemi', chief_complaint: 'Wheeze after dust',
+      notes: 'Subjective:\nCough for two days.\n\nAssessment:\nProbable viral cough.\n\nPlan:\nReturn if breathing worsens.',
+      created_at: '2026-09-20T15:00:00Z', updated_at: '2026-09-20T15:00:00Z', status: 'approved', signed_at: '2026-09-20T16:00:00Z',
+    }];
+    await ready();
+    await choose('Select Patient', 'Adeyemi, Margaret');
+    type('Anything else to include (optional)', 'Patient asked to include this.');
+    type('Restrictions or accommodations (optional)', 'No ladders.');
+    await waitFor(() => expect((screen.getByLabelText(/Set the seen-on date/) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByLabelText(/Set the seen-on date/));
+    fireEvent.click(await screen.findByRole('option', { name: /Wheeze after dust/ }));
+
+    expect((screen.getByLabelText('Seen on *') as HTMLInputElement).value).toBe('2026-09-20');
+    expect((screen.getByLabelText('Anything else to include (optional)') as HTMLTextAreaElement).value).toBe('Patient asked to include this.');
+    expect((screen.getByLabelText('Restrictions or accommodations (optional)') as HTMLTextAreaElement).value).toBe('No ladders.');
+    expect((screen.getByLabelText('First day of absence') as HTMLInputElement).value).toBe(TODAY);
+
+    type('Last day of absence', day(1));
+    write();
+    const text = noteBox().value;
+    expect(text).toContain('September 20, 2026');
+    expect(text).toContain('Patient asked to include this.');
+    expect(text).toContain('No ladders.');
+    expect(text).not.toContain('Wheeze after dust');
+    expect(text).not.toContain('Probable viral cough');
+    expect(text).not.toContain('Return if breathing worsens');
+    expect(text).not.toContain('None of that note is copied');
+    expect(screen.getByText(/None of that note is copied into this letter/)).toBeTruthy();
+
+    const draftSaves = () => apiCalls.list.filter((call) => call.url.includes('draft-save'));
+    await waitFor(() => expect(draftSaves().some((call) => call.body.sourceNoteId === 'n-9')).toBe(true));
+
+    type('Seen on *', TODAY);
+    expect(screen.queryByText(/None of that note is copied into this letter/)).toBeNull();
+    await waitFor(() => expect(draftSaves().at(-1)?.body.sourceNoteId ?? null).toBeNull());
+  });
+
+  it('saves the absence days with the chart copy and leaves out the reason', async () => {
+    await ready();
+    await choose('Select Patient', 'Adeyemi, Margaret');
+    type('Seen on *', TODAY);
+    type('First day of absence', TODAY);
+    type('Last day of absence', day(3));
+    type('Return date (optional)', day(6));
+    type('Anything else to include (optional)', 'Patient asked to include this.');
+    type('Restrictions or accommodations (optional)', 'No ladders.');
+    write();
+    fireEvent.click(screen.getByRole('button', { name: 'Save to chart' }));
+    const saved = await waitFor(() => {
+      const call = apiCalls.list.find((entry) => entry.url === '/clinical/letters/save');
+      expect(call).toBeTruthy();
+      return call!;
+    });
+    const fields = saved.body.fields as Record<string, string>;
+    expect(fields.excusedFrom).toBe(TODAY);
+    expect(fields.excusedTo).toBe(day(3));
+    expect(fields.returnOn).toBe(day(6));
+    expect(fields.seenOn).toBe(TODAY);
+    expect(JSON.stringify(fields)).not.toContain('Patient asked to include this');
+    expect(JSON.stringify(fields)).not.toContain('No ladders');
+  });
+
   it('warns when the absence starts before the visit', async () => {
     await ready();
     await choose('Select Patient', 'Adeyemi, Margaret');
@@ -337,6 +414,7 @@ describe('WorkNoteView — a note belongs to its patient', () => {
     write();
     fireEvent.change(noteBox(), { target: { value: 'Edited note for Margaret.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Fax' }));
+    await waitFor(() => expect(faxProps.at(-1)?.open).toBe(true));
     expect(faxProps.at(-1)).toMatchObject({
       open: true,
       patientId: 'p-1',

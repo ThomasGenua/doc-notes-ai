@@ -20,7 +20,11 @@ export interface ProviderSpan {
   start: number;
   end: number;
   text: string;
+  /** Audio-provider label scoped to its independent minute request. */
+  speakerId?: string;
 }
+
+export type AudioSpeakerRole = 'clinician' | 'patient' | 'caregiver' | 'interpreter' | 'other';
 
 export interface AudioReviewSegment {
   index: number;
@@ -52,6 +56,11 @@ export interface ListeningIndex {
   completedAt: string | null;
   reused: boolean;
   resumedFrom: number;
+  speakerSource?: 'audio-provider' | 'none';
+  speakerRoles?: Record<string, AudioSpeakerRole>;
+  speakerLinks?: Record<string, string>;
+  speakerVersion?: number;
+  speakerUndoAvailable?: boolean;
 }
 
 export interface IndexEstimate {
@@ -65,6 +74,8 @@ export interface IndexEstimate {
   exceedsLimit: boolean;
   durationKnown: boolean;
   existing: ListeningIndex | null;
+  maxMinutes?: number;
+  speakerCapability?: 'audio-provider' | 'none';
 }
 
 /** A link the screen may offer: where to seek, and how precise that is. */
@@ -125,14 +136,11 @@ export function audioLinkForQuote(
     const spans = segment.provider.filter((p) => p.text.includes(text));
     if (spans.length === 1) {
       const span = spans[0]!;
-      // The provider's span, clamped to the minute it was measured within:
-      // a timestamp outside its own segment is a provider error, and the
-      // minute is the claim this server can stand behind.
-      return {
-        start: Math.max(segment.start, Math.min(span.start, segment.end)),
-        end: Math.max(segment.start, Math.min(span.end, segment.end)),
-        timing: 'provider-segment',
-      };
+      // Legacy rows may contain unchecked timing. A bad span gets only the
+      // measured minute, rather than a clamped timestamp labelled precise.
+      if (Number.isFinite(span.start) && Number.isFinite(span.end) && span.start >= segment.start && span.end <= segment.end && span.end > span.start) {
+        return { start: span.start, end: span.end, timing: 'provider-segment' };
+      }
     }
   }
   return { start: segment.start, end: segment.end, timing: 'segment' };
@@ -146,7 +154,9 @@ export function audioLinkForQuote(
  * estimate that shows nothing where the cost should be reads as free.
  */
 export function estimateCopy(estimate: IndexEstimate): { template: string; params: Record<string, string | number> } {
-  const minutes = Math.round((estimate.audioSeconds / 60) * 10) / 10;
+  const alreadySent = estimate.existing?.audioSecondsSent ?? 0;
+  const remainingSeconds = Math.max(0, estimate.audioSeconds - alreadySent);
+  const minutes = Math.round((remainingSeconds / 60) * 10) / 10;
   if (estimate.existing?.status === 'complete') {
     return { template: 'An index for this recording and transcript already exists. No requests are needed.', params: {} };
   }
@@ -154,7 +164,7 @@ export function estimateCopy(estimate: IndexEstimate): { template: string; param
   if (estimate.estimatedUsd !== null && estimate.usdPerMinute !== null) {
     return {
       template: '{requests} request(s) for {minutes} min of audio, about ${cost} at the configured ${rate}/min.',
-      params: { requests: remaining, minutes, cost: estimate.estimatedUsd.toFixed(2), rate: estimate.usdPerMinute.toFixed(3) },
+      params: { requests: remaining, minutes, cost: (Math.ceil(remainingSeconds / 60 * estimate.usdPerMinute * 100) / 100).toFixed(2), rate: estimate.usdPerMinute.toFixed(3) },
     };
   }
   return {

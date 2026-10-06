@@ -35,7 +35,7 @@
  * field as dated reference material, which is a different thing from an answer.
  */
 
-export const FORM_FIELD_TYPES = ['text', 'textarea', 'date', 'choice'] as const;
+export const FORM_FIELD_TYPES = ['text', 'textarea', 'date', 'choice', 'checkbox', 'multichoice', 'number'] as const;
 export type FormFieldType = (typeof FORM_FIELD_TYPES)[number];
 
 export const ANSWER_KINDS = ['factual', 'judgment'] as const;
@@ -52,6 +52,8 @@ export interface FormTemplateField {
   answerKind: AnswerKind;
   /** For `choice`. The only values an answer may take. */
   options?: string[];
+  /** For `number`. Shown beside the value; not invented when the value is blank. */
+  unit?: string;
   /** Grouping heading. Fields are rendered in array order within a section. */
   section?: string;
 }
@@ -109,8 +111,13 @@ export function parseTemplateFields(raw: unknown): FormTemplateField[] {
     // The builder's "section" type is a heading, not a field.
     if (f.type === 'section') continue;
 
+    const rawType = f.type === 'select' || f.type === 'radio' ? 'choice'
+      : f.type === 'checkbox' ? 'checkbox'
+      : f.type === 'number' ? 'number'
+      : f.type === 'multichoice' ? 'multichoice'
+      : f.type;
     const type: FormFieldType =
-      typeof f.type === 'string' && isDraftableType(f.type) ? f.type : 'text';
+      typeof rawType === 'string' && isDraftableType(rawType) ? rawType : 'text';
     const answerKind: AnswerKind =
       f.answerKind === 'factual' ? 'factual' : 'judgment';
 
@@ -125,7 +132,8 @@ export function parseTemplateFields(raw: unknown): FormTemplateField[] {
       field.instruction = f.instruction.trim();
     }
     if (typeof f.section === 'string' && f.section.trim()) field.section = f.section.trim();
-    if (type === 'choice') {
+    if (typeof f.unit === 'string' && f.unit.trim()) field.unit = f.unit.trim();
+    if (type === 'choice' || type === 'multichoice') {
       const options = Array.isArray(f.options)
         ? f.options.filter((o): o is string => typeof o === 'string' && o.trim().length > 0)
         : [];

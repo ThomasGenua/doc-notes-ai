@@ -11,6 +11,11 @@ decisions are in [legal-signoff.md](./legal-signoff.md).
 Numeric gates for recruiting the next clinician live in
 `src/lib/pilotAcceptance.ts` and are printed by `npx tsx server/scripts/pilot-report.ts`.
 
+The [document and scribe review pilot exercise](./scribe-review-pilot.md) adds
+synthetic document extraction, long-recording review, explicit speaker roles
+and approved documentation preferences, plus device, language and EMR gates.
+Those operator exercises remain **NOT RUN** until evidence is recorded.
+
 | Metric | Pass |
 | --- | --- |
 | Documentation time (recording → note attached) | median ≤ 10 min, p90 ≤ 20 min |

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,7 +15,7 @@ import type { PatientNote } from "@/types/medical";
 import { toCalendarDate } from "@/lib/calendarDate";
 import { formatDocumentDate } from "@/lib/clinicTime";
 import { noteFromRow, type PatientNoteRow } from "@/lib/noteRow";
-import { noteBodyTextForRole, splitNoteBody } from "@/lib/noteBody";
+import { referralFromNote, referralHistoryFromNote } from "@/lib/referralFromNote";
 import {
   REFERRAL_SPECIALTIES,
   REFERRAL_URGENCIES,
@@ -30,6 +30,13 @@ import {
   type ReferralUrgency,
 } from "@/lib/referralLetter";
 import { LetterReleaseCard } from "./LetterReleaseCard";
+import { AttachmentChooser, DraftBanner, EmrLetterCopy, LetterheadButton, LetterTemplateInsert, RecipientDirectory, SignatureChoice, type ChartDocument, type RecipientContact } from "./LetterTools";
+import { downloadBase64 } from "@/lib/pdfFile";
+import { useLetterDraft, type LetterDraftPayload } from "@/hooks/useLetterDraft";
+import { apiPost } from "@/lib/api/client";
+import { letterSnapshotSaver, type LetterSnapshot } from "@/lib/chartLetters";
+import { takeLetterHandoff } from "@/lib/letterHandoff";
+import { loadLetterTemplates, templatesForDocument, type LetterTemplate } from "@/lib/letterTemplates";
 
 const OTHER = "__other__";
 
@@ -93,10 +100,24 @@ export function ReferralLetterView() {
   const { profile, error: profileError, reload: loadProfile } = useSenderProfile();
   const [signedNotes, setSignedNotes] = useState<PatientNote[]>([]);
   const [notesError, setNotesError] = useState<string | null>(null);
+  const [sourceNoteId, setSourceNoteId] = useState<string | null>(null);
+  const [includeAssessment, setIncludeAssessment] = useState(false);
 
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [letter, setLetter] = useState<WrittenLetter | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
+  const [contact, setContact] = useState<RecipientContact | null>(null);
+  const [attachmentIds, setAttachmentIds] = useState<string[]>([]);
+  const [documents, setDocuments] = useState<ChartDocument[]>([]);
+  const [referralId, setReferralId] = useState<string | null>(null);
+  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [pdfDraft, setPdfDraft] = useState(false);
+  const [templates, setTemplates] = useState<LetterTemplate[]>([]);
+  const [derivedFrom, setDerivedFrom] = useState<string | null>(null);
+  const [applySignature, setApplySignature] = useState(false);
+  const [templateRef, setTemplateRef] = useState<{ id: string; version: number; name: string } | null>(null);
+  const snapshots = useRef(letterSnapshotSaver());
+  const referralKeys = useRef(new Map<string, string>());
 
   const patient = useMemo(() => patients?.find((p) => p.id === form.patientId) ?? null, [patients, form.patientId]);
 
@@ -111,7 +132,7 @@ export function ReferralLetterView() {
         .from("patient_notes")
         .select("*")
         .eq("patient_id", form.patientId)
-        .not("signed_at", "is", null)
+        .or("signed_at.not.is.null,status.eq.approved")
         .order("created_at", { ascending: false })
         .limit(20);
       if (cancelled) return;
@@ -126,6 +147,103 @@ export function ReferralLetterView() {
     };
   }, [form.patientId, userId]);
 
+  useEffect(() => {
+    setDocuments([]);
+    setAttachmentIds([]);
+    if (!form.patientId) return;
+    let cancelled = false;
+    void supabase.from('patient_documents').select('id, file_name, file_type, file_size, uploaded_at, file_path').eq('patient_id', form.patientId).order('uploaded_at', { ascending: false }).then(({ data }) => {
+      if (!cancelled) setDocuments((data ?? []) as ChartDocument[]);
+    });
+    return () => { cancelled = true; };
+  }, [form.patientId]);
+  useEffect(() => { void loadLetterTemplates().then(setTemplates); }, []);
+
+  const restoreDraft = useCallback((payload: LetterDraftPayload) => {
+    const stored = payload.fields.form;
+    if (stored && typeof stored === 'object') setForm(stored as FormState);
+    setAttachmentIds(payload.attachmentIds);
+    setContact(payload.contactSnapshot.name ? { id: payload.contactId ?? '', name: payload.contactSnapshot.name, status: 'active', favorite: false, version: 1, updated_at: '', last_verified_on: null, notes: payload.contactSnapshot.notes ?? '', requirements: payload.contactSnapshot.requirements ?? '', organization: payload.contactSnapshot.organization ?? '', specialty: payload.contactSnapshot.specialty ?? '', address: payload.contactSnapshot.address ?? '', phone: payload.contactSnapshot.phone ?? '', fax: payload.contactSnapshot.fax ?? '' } : null);
+    if (payload.templateId) setTemplateRef({ id: payload.templateId, version: payload.templateVersion ?? 1, name: payload.templateName });
+    if (payload.text.trim()) {
+      setLetter({ text: payload.text, patientId: form.patientId, patientName: typeof payload.fields.patientName === 'string' ? payload.fields.patientName : '', specialty: typeof payload.fields.specialty === 'string' ? payload.fields.specialty : '', doctor: typeof payload.fields.doctor === 'string' ? payload.fields.doctor : '', writtenAt: new Date(), language: payload.documentLanguage, edited: true });
+    }
+  }, [form.patientId]);
+
+  const draftPayload = useMemo<LetterDraftPayload | null>(() => form.patientId ? {
+    title: letter ? `${letter.patientName} ${letter.specialty}` : '',
+    text: letter?.text ?? '',
+    fileName: letter ? referralFileName(letter.patientName, letter.writtenAt) : '',
+    documentLanguage: form.language,
+    recipient: contact?.name || letter?.doctor || '',
+    contactId: contact?.id || null,
+    contactSnapshot: contact ? { name: contact.name, organization: contact.organization, specialty: contact.specialty, address: contact.address, phone: contact.phone, fax: contact.fax, notes: contact.notes, requirements: contact.requirements } : {},
+    templateId: templateRef?.id ?? null, templateVersion: templateRef?.version ?? null, templateName: templateRef?.name ?? '',
+    sourceNoteId: null,
+    fields: { form, patientName: letter?.patientName ?? '', specialty: letter?.specialty ?? '', doctor: letter?.doctor ?? '', includeDob: true, dateOfBirth: patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '' },
+    attachmentIds,
+    derivedFromLetterId: derivedFrom,
+    applySignature,
+  } : null, [form, letter, contact, attachmentIds, patient, derivedFrom, applySignature, templateRef]);
+  const draft = useLetterDraft({ patientId: form.patientId, kind: 'referral_letter', payload: draftPayload, onRestore: restoreDraft });
+  const chartCopy = useMemo<LetterSnapshot | null>(() => {
+    if (!letter) return null;
+    const recipient = contact?.name || letter.doctor || specialtyLabel(letter.specialty, ui);
+    return {
+      patientId: letter.patientId,
+      kind: 'referral_letter',
+      title: ui('Letter for {patient} to {specialty}', { patient: letter.patientName, specialty: specialtyLabel(letter.specialty, ui) }),
+      text: letter.text,
+      fileName: referralFileName(letter.patientName, letter.writtenAt),
+      recipient,
+      documentLanguage: letter.language,
+      contactId: contact?.id || null,
+      attachmentIds,
+      applySignature,
+      templateId: templateRef?.id ?? null,
+      templateVersion: templateRef?.version ?? null,
+      templateName: templateRef?.name ?? '',
+      derivedFromId: derivedFrom,
+      fields: {
+        specialty: letter.specialty,
+        reason: form.reason,
+        urgency: form.urgency,
+        includeDob: Boolean(patient?.dateOfBirth),
+        dateOfBirth: patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '',
+      },
+    };
+  }, [letter, contact, attachmentIds, applySignature, templateRef, derivedFrom, form.reason, form.urgency, patient, ui]);
+  const saveChartCopy = () => {
+    if (!chartCopy) throw new Error('No letter to save');
+    return snapshots.current(chartCopy);
+  };
+
+  const pendingDraft = useMemo(() => ({ id: null as string | null, letterId: null as string | null }), []);
+  useEffect(() => {
+    const handoff = takeLetterHandoff('referral_letter');
+    if (!handoff) return;
+    pendingDraft.id = handoff.draftId ?? null;
+    pendingDraft.letterId = handoff.letterId ?? null;
+    setForm(current => ({ ...current, patientId: handoff.patientId }));
+  }, [pendingDraft]);
+  useEffect(() => {
+    if ((!pendingDraft.id && !pendingDraft.letterId) || !form.patientId) return;
+    const id = pendingDraft.id;
+    const letterId = pendingDraft.letterId;
+    pendingDraft.id = null;
+    pendingDraft.letterId = null;
+    if (id) void draft.resume(id);
+    if (letterId) {
+      setDerivedFrom(letterId);
+      void apiPost<{ text: string; patient_id: string; patient_name: string; recipient: string; document_language: 'en' | 'fr' }>('/clinical/letters/get', { patientId: form.patientId, id: letterId }).then(result => {
+        if (!result.data || result.data.patient_id !== form.patientId) return;
+        setLetter({ text: result.data.text, patientId: result.data.patient_id, patientName: result.data.patient_name, specialty: '', doctor: result.data.recipient, writtenAt: new Date(), language: result.data.document_language ?? 'en', edited: true });
+      });
+    }
+    // resume is recreated each render; this should run once when the handed-off chart is selected.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.patientId, pendingDraft]);
+
   const update = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
 
@@ -138,6 +256,8 @@ export function ReferralLetterView() {
     if (!chosen) return;
     setLetter(null);
     setProblems([]);
+    setSourceNoteId(null);
+    setIncludeAssessment(false);
     setForm((prev) => ({
       ...prev,
       ...PATIENT_FIELDS,
@@ -149,15 +269,25 @@ export function ReferralLetterView() {
     }));
   };
 
-  const fillFromNote = (noteId: string) => {
+  const applySignedNote = (noteId: string, include: boolean) => {
     const note = signedNotes.find((n) => n.id === noteId);
     if (!note || !patient) return;
-    const assessment = noteBodyTextForRole(splitNoteBody(note.notes, note.sections), "assessment").trim();
+    const pulled = referralFromNote(note, { includeAssessment: include });
     setForm((prev) => ({
       ...prev,
-      reason: note.chiefComplaint || prev.reason,
-      history: [assessment, patient.medicalHistory.join("; ")].filter(Boolean).join("\n\n"),
+      reason: pulled.reason || prev.reason,
+      history: referralHistoryFromNote({
+        reported: pulled.reported,
+        assessment: pulled.assessment,
+        assessmentHeading: ui("Assessment from that note"),
+        chartHistory: patient.medicalHistory.join("; "),
+      }),
     }));
+  };
+
+  const fillFromNote = (noteId: string) => {
+    setSourceNoteId(noteId);
+    applySignedNote(noteId, includeAssessment);
   };
 
   const specialtyName = form.specialty === OTHER ? form.specialtyOther.trim() : form.specialty;
@@ -198,6 +328,7 @@ export function ReferralLetterView() {
         allergies: splitList(form.allergies),
         medications: splitList(form.medications),
         investigations: form.investigations,
+        includedDocuments: attachmentIds.map(id => documents.find(doc => doc.id === id)?.file_name ?? '').filter(Boolean),
       }),
       patientId: patient.id,
       patientName: `${patient.firstName} ${patient.lastName}`,
@@ -260,7 +391,7 @@ export function ReferralLetterView() {
               {patient && (
                 <div className="space-y-2">
                   <Label htmlFor="referral-note">{ui("Fill the reason and history from a signed note (optional)")}</Label>
-                  <Select onValueChange={fillFromNote} disabled={signedNotes.length === 0}>
+                  <Select key={form.patientId} onValueChange={fillFromNote} disabled={signedNotes.length === 0}>
                     <SelectTrigger id="referral-note">
                       <SelectValue placeholder={signedNotes.length === 0 ? ui("No signed notes for this patient") : ui("Choose a signed note...")} />
                     </SelectTrigger>
@@ -273,6 +404,20 @@ export function ReferralLetterView() {
                     </SelectContent>
                   </Select>
                   {notesError && <p className="text-sm text-destructive" role="alert">{ui("Signed notes could not be loaded: {reason}", { reason: notesError })}</p>}
+                  <p className="text-xs text-muted-foreground">{ui("The reason is the chief complaint. Reported history is copied. The assessment is included only when you tick the box. The plan is never copied.")}</p>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={includeAssessment}
+                      disabled={!sourceNoteId}
+                      onChange={(event) => {
+                        const include = event.target.checked;
+                        setIncludeAssessment(include);
+                        if (sourceNoteId) applySignedNote(sourceNoteId, include);
+                      }}
+                    />
+                    <span>{ui("Include the assessment from that note")}</span>
+                  </label>
                 </div>
               )}
             </CardContent>
@@ -364,6 +509,16 @@ export function ReferralLetterView() {
                 </div>
               </div>
               <p className="text-xs text-muted-foreground">{ui("Allergies, medications and history come from the chart. Check them before the letter goes out.")}</p>
+              <div className="flex flex-wrap gap-2">
+                <LetterheadButton />
+                <RecipientDirectory onUse={item => { setContact(item); update('doctor', item.name); }} />
+              </div>
+              {contact && <p className="text-sm">{contact.name}{contact.fax ? ` · ${contact.fax}` : ` · ${ui('No fax number on file')}`}</p>}
+              <AttachmentChooser documents={documents} selected={attachmentIds} onChange={setAttachmentIds} />
+              <LetterTemplateInsert templates={templatesForDocument(templates, 'referral_letter')} patient={patient} canInsert={Boolean(letter)} onInsert={(text, template) => {
+                setTemplateRef({ id: template.id, version: template.version, name: template.name });
+                setLetter(current => current ? { ...current, text, edited: true } : current);
+              }} />
               <div className="space-y-2">
                 <Label htmlFor="referral-investigations">{ui("Investigations and results")}</Label>
                 <Textarea id="referral-investigations" placeholder={ui("Results to include in the letter. Nothing is attached automatically.")} value={form.investigations} onChange={(e) => update("investigations", e.target.value)} rows={2} />
@@ -375,6 +530,8 @@ export function ReferralLetterView() {
                 </ul>
               )}
 
+              <SignatureChoice applied={applySignature} onChange={setApplySignature} />
+              <DraftBanner status={draft.status} conflict={draft.conflict} notice={draft.notice} available={draft.available} onResume={id => void draft.resume(id)} onRetry={() => void draft.retry()} onDiscard={() => void draft.discard()} onReload={() => void draft.reload()} />
               <Button variant="medical" onClick={generate} className="w-full" disabled={profile === null && !profileError}>
                 <Sparkles className="w-4 h-4 mr-2" />
                 {letter ? ui("Write the letter again") : ui("Write the letter")}
@@ -388,16 +545,52 @@ export function ReferralLetterView() {
           onTextChange={(text) => setLetter((prev) => (prev ? { ...prev, text, edited: true } : prev))}
           auditKind="referral_letter"
           auditDetail={letter ? { specialty: letter.specialty } : undefined}
-          subjectLine={letter ? ui("Letter for {patient} to {specialty}", { patient: letter.patientName, specialty: specialtyLabel(letter.specialty, ui) }) : ""}
-          fileName={letter ? referralFileName(letter.patientName, letter.writtenAt) : ""}
+          subjectLine={chartCopy?.title ?? ''}
+          fileName={chartCopy?.fileName ?? ''}
           printTitle={ui("Referral letter")}
           faxSubject={letter ? `Referral: ${letter.patientName} → ${letter.specialty}` : ""}
-          faxRecipient={letter ? letter.doctor || specialtyLabel(letter.specialty, ui) : ""}
+          faxRecipient={chartCopy?.recipient ?? ''}
           faxKind="referral"
+          defaultFax={contact?.fax ?? ''}
+          referralId={referralId}
           writtenKey={letter?.writtenAt.getTime()}
           emptyTitle={ui("No letter yet")}
           emptyHint={ui("Choose a patient, fill in the details and select Write the letter.")}
+          persistChartCopy={chartCopy ? saveChartCopy : undefined}
+          chartCopyKey={chartCopy ? JSON.stringify(chartCopy) : undefined}
+          documentsIncluded={attachmentIds.length}
         />
+        {letter && <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={() => void (async () => {
+            if (!draft.draftId) await draft.retry();
+            const id = draft.draftId;
+            if (!id) return;
+            const result = await apiPost<{ pdfBase64: string; fileName: string; draft: boolean }>('/clinical/letters/preview-pdf', { patientId: letter.patientId, id });
+            if (!result.data) return;
+            const bytes = Uint8Array.from(atob(result.data.pdfBase64), char => char.charCodeAt(0));
+            setPdfDraft(true);
+            setPdfUrl(URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })));
+          })()}>{ui('Preview PDF')}</Button>
+          <Button type="button" variant="outline" size="sm" onClick={() => void (async () => {
+            const saved = await saveChartCopy();
+            const result = await apiPost<{ pdfBase64: string; fileName: string }>('/clinical/letters/pdf', { patientId: letter.patientId, id: saved.id });
+            if (result.data) downloadBase64(result.data.fileName, result.data.pdfBase64);
+          })()}>{ui('Download PDF')}</Button>
+          <Button type="button" variant="outline" size="sm" onClick={() => void (async () => {
+            const saved = await saveChartCopy();
+            const idempotencyKey = referralKeys.current.get(saved.id) ?? crypto.randomUUID();
+            referralKeys.current.set(saved.id, idempotencyKey);
+            const created = await apiPost<{ id: string }>('/clinical/letters/start-referral', { patientId: letter.patientId, letterId: saved.id, idempotencyKey });
+            if (created.data) setReferralId(created.data.id);
+          })()}>{ui('Start referral from this letter')}</Button>
+          <EmrLetterCopy patientName={letter.patientName} title={`${letter.patientName} ${letter.specialty}`} text={letter.text} date={letter.writtenAt.toISOString().slice(0, 10)} />
+        </div>}
+        {referralId && <p role="status" className="text-sm">{ui('Referral recorded on the chart. It has not been sent.')}</p>}
+        {pdfUrl && <div className="space-y-2">
+          {pdfDraft && <p className="text-sm">{ui('This preview is a draft, not a saved chart copy.')}</p>}
+          <iframe title={ui('PDF preview')} src={pdfUrl} className="h-[70vh] w-full rounded border" />
+          <Button type="button" variant="outline" size="sm" onClick={() => { URL.revokeObjectURL(pdfUrl); setPdfUrl(null); }}>{ui('Close preview')}</Button>
+        </div>}
       </div>
 
     </div>

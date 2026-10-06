@@ -47,9 +47,9 @@ English or French, chosen on the screen and independent of the screen's own lang
 
 ## Known limitations
 
-- **The letter is not saved to the chart.** Downloading, printing and copying are recorded in the audit trail and a fax is in the fax ledger, but there is no copy of the letter on the patient's record. A clinician who wants one keeps the downloaded file.
+- **Saving is not signing or delivery.** Use **Save to chart** to keep the exact edited text. Copy, Download, Print and opening Fax first save that exact snapshot and refuse to proceed if saving fails. In **Patients → patient → Saved letters**, reopen the read-only copy to copy, download, print or fax again. Edits create another immutable snapshot; prior copies are never overwritten. The server derives the patient name from the chart, isolates physicians, retains history on archived charts, and includes the text in the patient-access export. `server/migrations/0032_chart_letters.sql` and `0033_document_workflow.sql` are required. An unfinished letter is a server-side draft (not browser storage) and can be resumed from the chart. Download PDF uses the saved snapshot and the letterhead frozen at that moment. Saving, copying, printing or downloading does not mark a referral sent.
 - **No eReferral.** Ontario's Ocean eReferral is not integrated. Fax, print or download are the routes.
 - **No fax provider is configured in this repository.** Faxing needs a contracted provider that holds PHI in Canada (`FAX_PROVIDER` and its credentials on the server); until then the dialog says nothing was sent.
 - **The note prefill takes the assessment only.** It does not summarise the note; the clinician reads and edits.
-- **Specialties are a fixed list** plus a typed "Other". No directory of specialists, and no address book of fax numbers.
+- **Specialties are a fixed list** plus a typed "Other". Recipients the clinician has entered live in a personal address book (not a scraped directory). Changing a contact does not rewrite letters already saved.
 - **The list of signed notes is the 20 most recent.**

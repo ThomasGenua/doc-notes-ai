@@ -34,6 +34,8 @@ export const workspacePayload = z.object({
   sections: z.array(z.object({ heading: z.string().min(1).max(100), instruction: z.string().max(2000).optional(),
     role: z.enum(['subjective','objective','assessment','plan']).optional(), text: z.string().max(100000).optional() }).strict()).max(20),
   templateName: z.string().max(200).nullable(),
+  problemVisit: z.array(z.string().trim().min(1).max(48).regex(/^[^\r\n:]+$/)).max(5)
+    .refine(names => new Set(names.map(name => name.toLowerCase())).size === names.length, 'Problem labels must be distinct').nullable().optional(),
   isDraft: z.boolean(),
   lockedSections: z.array(z.string().min(1).max(100)).max(20),
   includedRecordingIds: z.array(z.string().uuid()).max(30),
@@ -53,5 +55,5 @@ export const workspaceNote = z.object({
   chief_complaint: z.string().max(200).nullable(), notes: z.string().min(1).max(100000),
   diagnosis: z.string().max(100000).nullable(), treatment_plan: z.string().max(100000).nullable(),
   audio_path: z.string().max(1024).nullable(), audio_duration_seconds: z.number().nonnegative().max(14400).nullable(),
-  sections: z.array(z.object({ heading: z.string().max(100), text: z.string().max(100000) })).max(20).nullable(),
+  sections: z.array(z.object({ heading: z.string().max(100), text: z.string().max(100000), role: z.enum(['subjective','objective','assessment','plan']).optional() })).max(20).nullable(),
 });

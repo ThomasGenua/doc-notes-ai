@@ -1,7 +1,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 
 /**
  * The listening index as a job the server owns.
@@ -25,13 +25,16 @@ describe('recording listening index', { skip: !HAS_DB }, () => {
   // --- stand-ins ------------------------------------------------------------
   const objects = new Map<string, Buffer>();
   const deletedKeys: string[] = [];
+  const ranges: Array<{ from: number; to: number }> = [];
   let store: Server;
   const gateway = {
     hits: 0,
     abandoned: 0,
     delayMs: 0,
-    segments: null as null | Array<{ start: number; end: number; text: string }>,
+    segments: null as null | Array<{ start: number; end: number; text: string; speaker?: string }>,
     verboseRequested: 0,
+    diarizedRequested: 0,
+    diarizedInvalidFields: 0,
     server: null as Server | null,
   };
 
@@ -67,9 +70,15 @@ describe('recording listening index', { skip: !HAS_DB }, () => {
     if (req.method === 'DELETE') { deletedKeys.push(key); res.writeHead(204); return void res.end(); }
     const body = objects.get(key);
     if (!body) { res.writeHead(404, { 'Content-Type': 'application/xml' }); return void res.end('<Error><Code>NoSuchKey</Code></Error>'); }
-    res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': String(body.length), ETag: '"x"' });
-    if (req.method === 'HEAD') return void res.end();
-    res.end(body);
+    const etag = `"${createHash('sha256').update(body).digest('hex')}"`;
+    if (req.headers['if-match'] && req.headers['if-match'] !== etag) { res.writeHead(412); return void res.end(); }
+    if (req.method === 'HEAD') { res.writeHead(200, { 'Content-Length': String(body.length), ETag: etag }); return void res.end(); }
+    const range = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? '');
+    const from = range ? Number(range[1]) : 0, to = range ? Number(range[2]) : body.length - 1;
+    if (range) ranges.push({ from, to });
+    res.writeHead(range ? 206 : 200, { 'Content-Type': 'audio/wav', 'Content-Length': String(to - from + 1), ETag: etag,
+      ...(range ? { 'Content-Range': `bytes ${from}-${to}/${body.length}` } : {}) });
+    res.end(body.subarray(from, to + 1));
   }
 
   function serveGateway(req: IncomingMessage, res: ServerResponse) {
@@ -80,6 +89,10 @@ describe('recording listening index', { skip: !HAS_DB }, () => {
       if (!req.url?.includes('/audio/transcriptions')) { res.writeHead(404); return void res.end(); }
       gateway.hits++;
       if (body.includes('verbose_json')) gateway.verboseRequested++;
+      if (body.includes('diarized_json')) {
+        gateway.diarizedRequested++;
+        if (!body.includes('auto') || /name="(?:prompt|language|timestamp_granularities\[\])"/.test(body)) gateway.diarizedInvalidFields++;
+      }
       let answered = false;
       req.on('close', () => { if (!answered) gateway.abandoned++; });
       const answer = () => {
@@ -383,11 +396,11 @@ describe('recording listening index', { skip: !HAS_DB }, () => {
     const { rows } = await db.withoutActor((tx) =>
       tx.query<{ id: string }>(
         `INSERT INTO public.note_audio_indexes
-           (physician_id, note_id, patient_id, audio_path, audio_bytes, transcript_hash, model, timing, total_segments, status, segments, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'segment', 2, 'building',
+           (physician_id, note_id, patient_id, audio_path, audio_bytes, transcript_hash, model, audio_etag, timing, total_segments, status, segments, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'segment', 2, 'building',
                  '[{"index":0,"start":0,"end":60,"text":"earlier","provider":null}]'::jsonb, now() - interval '11 minutes')
          RETURNING id`,
-        [physicianId, note.id, patientId, key, objects.get(key)!.length, HASH, config.AI_TRANSCRIBE_MODEL],
+        [physicianId, note.id, patientId, key, objects.get(key)!.length, HASH, config.AI_TRANSCRIBE_MODEL, `"${createHash('sha256').update(objects.get(key)!).digest('hex')}"`],
       ),
     );
     const staleId = rows[0]!.id;
@@ -403,6 +416,91 @@ describe('recording listening index', { skip: !HAS_DB }, () => {
   });
 
   // --- what the index may claim about timing --------------------------------
+  it('indexes and resumes a visit beyond twenty minutes using bounded storage ranges', async () => {
+    const note = await newNote(21 * 60 + 7);
+    let reached = 0;
+    hooks.beforeSegment = async index => {
+      if (index !== 20) return;
+      reached++;
+      const row = (await db.withoutActor(tx => tx.query<{ id: string }>('SELECT id FROM public.note_audio_indexes WHERE note_id=$1 AND status=\'building\'', [note.id]))).rows[0]!;
+      await call(`/audio-index/${row.id}/cancel`, { method: 'POST', body: '{}' });
+    };
+    const hits = gateway.hits;
+    const rangeStart = ranges.length;
+    const start = (await (await call('/audio-index', { method: 'POST', body: JSON.stringify({ noteId: note.id, transcriptHash: HASH, aiConsent: true }) })).json()) as { id: string; totalSegments: number };
+    try {
+      assert.equal(start.totalSegments, 22);
+      const stopped = await untilNotBuilding(start.id);
+      assert.equal(stopped.body.status, 'cancelled');
+      assert.equal(stopped.body.completedSegments, 20);
+      assert.equal(reached, 1);
+      hooks.beforeSegment = undefined;
+      const resumed = (await (await call('/audio-index', { method: 'POST', body: JSON.stringify({ noteId: note.id, transcriptHash: HASH, aiConsent: true }) })).json()) as { id: string; resumedFrom: number };
+      assert.equal(resumed.id, start.id); assert.equal(resumed.resumedFrom, 20);
+      const complete = await untilNotBuilding(start.id);
+      assert.equal(complete.body.status, 'complete'); assert.equal(gateway.hits - hits, 22);
+      assert.ok(ranges.slice(rangeStart).every(range => range.to - range.from + 1 <= 60 * 16000 * 2));
+    } finally { hooks.beforeSegment = undefined; }
+  });
+
+  it('keeps audio-derived voices request-local and persists only clinician-assigned roles', async () => {
+    const mutable = config as { AI_AUDIO_REVIEW_MODEL?: string };
+    mutable.AI_AUDIO_REVIEW_MODEL = 'openai/gpt-4o-transcribe-diarize';
+    gateway.segments = [{ start: 1, end: 4, text: 'Good morning.', speaker: 'A' }, { start: 4, end: 10, text: 'My cough is better.', speaker: 'B' }];
+    const before = gateway.diarizedRequested;
+    const invalidBefore = gateway.diarizedInvalidFields;
+    try {
+      const note = await newNote(90);
+      const started = (await (await call('/audio-index', { method: 'POST', body: JSON.stringify({ noteId: note.id, transcriptHash: HASH, aiConsent: true }) })).json()) as { id: string };
+      const completed = await untilNotBuilding(started.id);
+      assert.equal(completed.body.speakerSource, 'audio-provider');
+      assert.deepEqual(completed.body.speakerRoles, {});
+      const segments = completed.body.segments as Array<{ provider: Array<{ speakerId: string; start: number }> }>;
+      assert.equal(segments[0]!.provider[0]!.speakerId, '0:A');
+      assert.equal(segments[1]!.provider[0]!.speakerId, '1:A');
+      assert.equal(segments[1]!.provider[0]!.start, 61);
+      assert.equal(gateway.diarizedRequested - before, 2);
+      assert.equal(gateway.diarizedInvalidFields, invalidBefore, 'actual provider form omits unsupported diarization fields');
+      const assigned = await call(`/audio-index/${started.id}/speaker-role`, { method: 'POST', body: JSON.stringify({ speakerId: '0:A', role: 'clinician' }) });
+      assert.equal(assigned.status, 200);
+      assert.deepEqual(((await assigned.json()) as { speakerRoles: unknown }).speakerRoles, { '0:A': 'clinician' });
+      assert.deepEqual(((await (await call(`/audio-index/${started.id}`)).json()) as { speakerRoles: unknown }).speakerRoles, { '0:A': 'clinician' });
+      assert.equal((await call(`/audio-index/${started.id}/speaker-role`, { method: 'POST', body: JSON.stringify({ speakerId: '0:A', role: 'patient' }) }, otherToken)).status, 404);
+      assert.equal((await call(`/audio-index/${started.id}/speaker-role`, { method: 'POST', body: JSON.stringify({ speakerId: '0:C', role: 'patient' }) })).status, 400);
+      const clear = await call(`/audio-index/${started.id}/speaker-role`, { method: 'POST', body: JSON.stringify({ speakerId: '0:A', role: null }) });
+      const cleared = (await clear.json()) as { speakerRoles: unknown; speakerVersion: number };
+      assert.deepEqual(cleared.speakerRoles, {});
+      const request = { action: 'link', speakerIds: ['0:A','1:A'], role: 'clinician', version: cleared.speakerVersion, mutationId: randomUUID() };
+      const review = (body: Record<string, unknown>, bearer = token) => call(`/audio-index/${started.id}/speaker-review`, { method: 'POST', body: JSON.stringify(body) }, bearer);
+      const linkedResponse = await review(request); assert.equal(linkedResponse.status, 200);
+      const linked = (await linkedResponse.json()) as { speakerVersion: number; speakerLinks: Record<string, string>; speakerRoles: unknown; speakerUndoAvailable: boolean };
+      assert.equal(linked.speakerLinks['0:A'], linked.speakerLinks['1:A']); assert.equal(linked.speakerLinks['0:B'], undefined);
+      assert.deepEqual(linked.speakerRoles, { '0:A': 'clinician', '1:A': 'clinician' }); assert.equal(linked.speakerUndoAvailable, true);
+      const replay = (await (await review(request)).json()) as { speakerVersion: number }; assert.equal(replay.speakerVersion, linked.speakerVersion);
+      assert.equal((await review({ ...request, role: 'patient' })).status, 409);
+      assert.equal((await review({ ...request, mutationId: randomUUID() })).status, 409);
+      assert.equal((await review({ ...request, version: linked.speakerVersion, mutationId: randomUUID() }, otherToken)).status, 404);
+      const undo = await review({ action: 'undo', version: linked.speakerVersion, mutationId: randomUUID() }); assert.equal(undo.status, 200);
+      const undone = (await undo.json()) as { speakerVersion: number; speakerLinks: unknown; speakerRoles: unknown; speakerUndoAvailable: boolean };
+      assert.deepEqual(undone.speakerLinks, {}); assert.deepEqual(undone.speakerRoles, {}); assert.equal(undone.speakerUndoAvailable, false);
+      assert.equal((await review({ action: 'undo', version: undone.speakerVersion, mutationId: randomUUID() })).status, 409);
+      objects.get(note.key)!.writeInt16LE(42, 44);
+      assert.equal((await review({ ...request, version: undone.speakerVersion, mutationId: randomUUID() })).status, 409);
+    } finally { delete mutable.AI_AUDIO_REVIEW_MODEL; gateway.segments = null; }
+  });
+
+  it('does not reuse or present an index after a same-size recording replacement', async () => {
+    const note = await newNote(2);
+    const start = (await (await call('/audio-index', { method: 'POST', body: JSON.stringify({ noteId: note.id, transcriptHash: HASH, aiConsent: true }) })).json()) as { id: string };
+    await untilNotBuilding(start.id);
+    objects.get(note.key)!.writeInt16LE(42, 44);
+    const estimate = (await (await call(`/audio-index/estimate?noteId=${note.id}&transcriptHash=${HASH}`)).json()) as { existing: unknown };
+    assert.equal(estimate.existing, null);
+    const next = (await (await call('/audio-index', { method: 'POST', body: JSON.stringify({ noteId: note.id, transcriptHash: HASH, aiConsent: true }) })).json()) as { id: string; reused: boolean };
+    assert.notEqual(next.id, start.id); assert.equal(next.reused, false);
+    await untilNotBuilding(next.id);
+  });
+
   it('keeps provider timing only from a model known to supply it', async () => {
     gateway.segments = [{ start: 1.5, end: 4, text: 'segment' }];
     try {

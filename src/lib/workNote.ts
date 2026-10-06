@@ -59,6 +59,25 @@ export type WorkNoteProblem =
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
+/**
+ * The absence the clinician chose to attest, or nothing.
+ * A turned-off absence, a half-filled one, or a return that is not after it
+ * does not become dates on the chart. The reason and the restrictions stay out.
+ */
+export function attestedAbsence(input: {
+  excuse?: boolean;
+  excusedFrom?: string;
+  excusedTo?: string;
+  returnOn?: string;
+}): { from: string; to: string; returnOn: string } | null {
+  if (!input.excuse) return null;
+  const from = input.excusedFrom ?? '';
+  const to = input.excusedTo ?? '';
+  if (!isCalendarDay(from) || !isCalendarDay(to) || from > to) return null;
+  const returnOn = input.returnOn ?? '';
+  return { from, to, returnOn: isCalendarDay(returnOn) && returnOn > to ? returnOn : '' };
+}
+
 /** True for a real calendar day in YYYY-MM-DD form (2026-02-30 is not one). */
 export function isCalendarDay(value: string | undefined): value is string {
   if (!value || !DAY.test(value)) return false;

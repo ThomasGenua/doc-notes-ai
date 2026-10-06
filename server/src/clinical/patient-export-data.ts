@@ -11,12 +11,19 @@ export const EXPORT_TABLES = [
   ['vitals', 'vitals'], ['lab_orders', 'lab_orders'], ['lab_results', 'lab_results'],
   ['immunizations', 'immunizations'], ['notes', 'patient_notes'],
   ['appointments', 'appointments'], ['documents_manifest', 'patient_documents'],
+  ['document_text_reviews', 'document_text_reviews'],
+  ['task_handoffs', 'task_handoffs'], ['task_handoff_events', 'task_handoff_events'],
   ['insurance', 'patient_insurance'], ['care_plans', 'care_plans'],
   ['instructions', 'patient_instructions'], ['instruction_versions', 'patient_instruction_versions'],
   ['instruction_reviews', 'patient_instruction_reviews'], ['instruction_drafts', 'patient_instruction_drafts'],
   ['note_revisions', 'note_revisions'], ['note_addenda', 'note_addenda'],
   ['note_cosignatures', 'note_cosignatures'],
+  ['audio_review_indexes', 'note_audio_indexes'],
   ['unfinished_visits', 'scribe_workspaces'],
+  ['saved_letters', 'chart_letters'],
+  ['letter_drafts', 'chart_letter_drafts'],
+  ['letter_attachments', 'chart_letter_attachments'],
+  ['referral_events', 'referral_events'],
 ] as const;
 
 const PAGE_SIZE = 250;
@@ -42,6 +49,10 @@ export async function collectPatientExport(tx: Pick<PoolClient, 'query'>, physic
       ? 'r.id,r.patient_id,r.note_id,r.physician_id,r.source_text,r.language,r.version,r.state,r.submitted_instruction_id,r.updated_at'
       : table === 'scribe_workspaces'
       ? 'r.id,r.patient_id,r.appointment_id,r.physician_id,r.payload,r.version,r.state,r.note_id,r.updated_at'
+      : table === 'task_handoffs'
+      ? 'r.id,r.task_id,r.patient_id,r.physician_id,r.practice_id,r.assignee_id,r.title,r.instructions,r.due_date,r.state,r.version,r.created_at,r.updated_at'
+      : table === 'note_audio_indexes'
+      ? "r.id,to_jsonb(r)-ARRAY['speaker_mutation_id','speaker_mutation_hash','speaker_previous_state'] AS clinical_row"
       : 'r.*';
     const scope = NOTE_CHILDREN.has(table)
       ? 'EXISTS (SELECT 1 FROM public.patient_notes n WHERE n.id=r.note_id AND n.patient_id=$1 AND n.physician_id=$2)'
@@ -56,7 +67,7 @@ export async function collectPatientExport(tx: Pick<PoolClient, 'query'>, physic
       if (count > MAX_ROWS || bytes > MAX_BYTES) {
         throw new PatientExportError(413, 'Record exceeds the interactive export limit. Contact your administrator for a supervised export; no partial bundle was produced.');
       }
-      rows.push(...page);
+      rows.push(...(table === 'note_audio_indexes' ? page.map(row => row.clinical_row as Record<string, unknown>) : page));
       if (page.length < PAGE_SIZE) break;
       cursor = String(page[page.length - 1]!.id);
     }

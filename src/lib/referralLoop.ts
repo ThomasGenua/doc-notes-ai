@@ -39,8 +39,10 @@ export interface ReferralLoopInput {
   /** Anything other than a recognised urgency is treated as routine — the widest window, not the narrowest. */
   urgency: string;
   createdAt: string | Date;
-  /** Stamped by the referrals_stamp_sent_at trigger; null until first sent. */
+  /** Stamped by the referrals_stamp_sent_at trigger when a person sets status to sent. */
   sentAt: string | Date | null;
+  /** Set only when a fax provider accepts the transmission. Not set by Copy, Print or Download. */
+  providerConfirmedAt?: string | Date | null;
   reportReceivedAt: string | Date | null;
   acknowledgedAt: string | Date | null;
 }
@@ -57,6 +59,12 @@ export interface LoopState {
 
 function toDate(value: string | Date): Date {
   return value instanceof Date ? value : new Date(value);
+}
+
+function earliest(left: string | Date | null | undefined, right: string | Date | null | undefined): Date | null {
+  const values = [left, right].filter((value): value is string | Date => value != null).map(toDate);
+  if (!values.length) return null;
+  return values.reduce((soonest, value) => value < soonest ? value : soonest);
 }
 
 /** Whole and fractional days between two instants, floored at zero for a clock reading that has not started ticking forward yet. */
@@ -88,8 +96,9 @@ export function loopState(referral: ReferralLoopInput, now: Date = new Date()): 
     const days = daysBetween(toDate(referral.reportReceivedAt), now);
     return { stage: 'awaiting-review', daysWaiting: days, overdue: days > REVIEW_SLA_DAYS };
   }
-  if (referral.sentAt) {
-    const days = daysBetween(toDate(referral.sentAt), now);
+  const transmitted = earliest(referral.sentAt, referral.providerConfirmedAt);
+  if (transmitted) {
+    const days = daysBetween(transmitted, now);
     return { stage: 'awaiting-report', daysWaiting: days, overdue: days > reportSla(referral.urgency) };
   }
   const days = daysBetween(toDate(referral.createdAt), now);

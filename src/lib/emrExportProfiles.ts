@@ -167,3 +167,24 @@ export function loadPreferredProfileId(): EmrExportProfile['id'] {
 export function savePreferredProfileId(id: EmrExportProfile['id']): void {
   localStorage.setItem(PROFILE_KEY, id);
 }
+
+/**
+ * Plain text a clinician can paste into the EMR they already use.
+ * The letter body is copied unchanged. Nothing here is transmitted.
+ */
+export function formatChartLetterForEmr(
+  profile: EmrExportProfile,
+  letter: { patientName: string; title: string; text: string; date: string },
+): string {
+  return [
+    profile.label,
+    `Patient: ${letter.patientName}`,
+    `Document: ${letter.title}`,
+    `Date: ${letter.date}`,
+    '',
+    letter.text.trim(),
+    '',
+    '--',
+    `Plain text for pasting into ${profile.destination}. Copying this did not transmit it.`,
+  ].join('\n');
+}

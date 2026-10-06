@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,15 +8,25 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
+import type { PatientNote } from "@/types/medical";
 import { useAuth } from "@/hooks/useAuth";
 import { useActivePatients } from "@/hooks/useActivePatients";
 import { useSenderProfile } from "@/hooks/useSenderProfile";
 import { useUiTranslation } from "@/hooks/useUiTranslation";
-import { buildWorkNote, isCalendarDay, workNoteFileName, workNoteProblems, NOTE_PURPOSES, type NotePurpose, type WorkNoteProblem } from "@/lib/workNote";
+import { attestedAbsence, buildWorkNote, isCalendarDay, workNoteFileName, workNoteProblems, NOTE_PURPOSES, type NotePurpose, type WorkNoteProblem } from "@/lib/workNote";
 import { LETTER_LANGUAGES, LETTER_LANGUAGE_NAMES, type LetterLanguage } from "@/lib/referralLetter";
-import { clinicDayRange, clinicToday } from "@/lib/clinicTime";
+import { clinicDayRange, clinicToday, formatDocumentDate } from "@/lib/clinicTime";
+import { noteFromRow, type PatientNoteRow } from "@/lib/noteRow";
+import { clinicDayOfNote } from "@/lib/workNoteVisit";
 import { parseCalendarDate, toCalendarDate } from "@/lib/calendarDate";
 import { LetterReleaseCard } from "./LetterReleaseCard";
+import { DraftBanner, EmrLetterCopy, LetterheadButton, LetterTemplateInsert, SignatureChoice } from "./LetterTools";
+import { loadLetterTemplates, templatesForDocument, type LetterTemplate } from "@/lib/letterTemplates";
+import { useLetterDraft, type LetterDraftPayload } from "@/hooks/useLetterDraft";
+import { apiPost } from "@/lib/api/client";
+import { letterSnapshotSaver, type LetterSnapshot } from "@/lib/chartLetters";
+import { downloadBase64 } from "@/lib/pdfFile";
+import { takeLetterHandoff } from "@/lib/letterHandoff";
 
 /** The note as written, with the patient it was written for. Never read the patient from the form afterwards. */
 interface WrittenNote {
@@ -26,6 +36,12 @@ interface WrittenNote {
   writtenAt: Date;
   addressee: string;
   edited: boolean;
+  /** The seen-on day this text was written with, YYYY-MM-DD. Empty when unknown. */
+  seenOn: string;
+  /** The signed note whose clinic day was the seen-on date when this text was written. */
+  sourceNoteId: string | null;
+  /** Absence days this text was written with. Null when the clinician did not excuse a period. */
+  absence: { from: string; to: string; returnOn: string } | null;
 }
 
 interface FormState {
@@ -76,9 +92,113 @@ export function WorkNoteView() {
   const [note, setNote] = useState<WrittenNote | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [visit, setVisit] = useState<VisitCheck>("unknown");
+  const [signedNotes, setSignedNotes] = useState<PatientNote[]>([]);
+  const [notesError, setNotesError] = useState<string | null>(null);
+  const [linkedNoteId, setLinkedNoteId] = useState<string | null>(null);
+  const [applySignature, setApplySignature] = useState(false);
+  const [derivedFrom, setDerivedFrom] = useState<string | null>(null);
+  const [templates, setTemplates] = useState<LetterTemplate[]>([]);
+  const [templateRef, setTemplateRef] = useState<{ id: string; version: number; name: string } | null>(null);
 
   const patient = useMemo(() => patients?.find((p) => p.id === form.patientId) ?? null, [patients, form.patientId]);
+  const snapshots = useRef(letterSnapshotSaver());
+  const pendingDraft = useMemo(() => ({ id: null as string | null, letterId: null as string | null }), []);
+  const restoreDraft = useCallback((payload: LetterDraftPayload) => {
+    const stored = payload.fields.form;
+    const storedForm = stored && typeof stored === 'object' ? stored as Partial<FormState> : null;
+    if (storedForm) setForm(stored as FormState);
+    if (payload.templateId) setTemplateRef({ id: payload.templateId, version: payload.templateVersion ?? 1, name: payload.templateName });
+    if (payload.text.trim()) setNote({ text: payload.text, patientId: form.patientId, patientName: typeof payload.fields.patientName === 'string' ? payload.fields.patientName : '', writtenAt: new Date(), addressee: payload.recipient, edited: true, seenOn: typeof storedForm?.seenOn === 'string' ? storedForm.seenOn : '', sourceNoteId: payload.sourceNoteId, absence: attestedAbsence(storedForm ?? {}) });
+    setLinkedNoteId(payload.sourceNoteId);
+  }, [form.patientId]);
+  const draftPayload = useMemo<LetterDraftPayload | null>(() => form.patientId ? {
+    title: note ? `Note for ${note.patientName}` : '', text: note?.text ?? '', fileName: note ? workNoteFileName(note.patientName, note.writtenAt) : '',
+    documentLanguage: form.language, recipient: form.addressee, contactId: null, contactSnapshot: {}, templateId: templateRef?.id ?? null, templateVersion: templateRef?.version ?? null, templateName: templateRef?.name ?? '',
+    sourceNoteId: note?.sourceNoteId && note.sourceNoteId === linkedNoteId ? note.sourceNoteId : null,
+    fields: { form, patientName: note?.patientName ?? '', includeDob: form.includeDob, dateOfBirth: form.includeDob && patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '' },
+    attachmentIds: [], derivedFromLetterId: derivedFrom, applySignature,
+  } : null, [form, note, patient, derivedFrom, applySignature, templateRef, linkedNoteId]);
+  const draft = useLetterDraft({ patientId: form.patientId, kind: 'work_note', payload: draftPayload, onRestore: restoreDraft });
+  const chartCopy = useMemo<LetterSnapshot | null>(() => note ? {
+    patientId: note.patientId,
+    kind: 'work_note',
+    title: ui('Note for {patient}', { patient: note.patientName }),
+    text: note.text,
+    fileName: workNoteFileName(note.patientName, note.writtenAt),
+    recipient: note.addressee,
+    documentLanguage: form.language,
+    applySignature,
+    sourceNoteId: note.sourceNoteId && note.sourceNoteId === linkedNoteId ? note.sourceNoteId : null,
+    derivedFromId: derivedFrom,
+    templateId: templateRef?.id ?? null,
+    templateVersion: templateRef?.version ?? null,
+    templateName: templateRef?.name ?? '',
+    fields: {
+      includeDob: form.includeDob,
+      dateOfBirth: form.includeDob && patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '',
+      ...(isCalendarDay(note.seenOn) ? { seenOn: note.seenOn } : {}),
+      ...(note.absence ? {
+        excusedFrom: note.absence.from,
+        excusedTo: note.absence.to,
+        ...(note.absence.returnOn ? { returnOn: note.absence.returnOn } : {}),
+      } : {}),
+    },
+  } : null, [note, form.language, form.includeDob, applySignature, derivedFrom, templateRef, patient, ui, linkedNoteId]);
+  const saveChartCopy = () => {
+    if (!chartCopy) throw new Error('No letter to save');
+    return snapshots.current(chartCopy);
+  };
+  useEffect(() => { void loadLetterTemplates().then(setTemplates); }, []);
+  useEffect(() => {
+    const handoff = takeLetterHandoff('work_note');
+    if (!handoff) return;
+    pendingDraft.id = handoff.draftId ?? null;
+    pendingDraft.letterId = handoff.letterId ?? null;
+    setForm(current => ({ ...current, patientId: handoff.patientId }));
+  }, [pendingDraft]);
+  useEffect(() => {
+    if ((!pendingDraft.id && !pendingDraft.letterId) || !form.patientId) return;
+    const id = pendingDraft.id;
+    const letterId = pendingDraft.letterId;
+    pendingDraft.id = null;
+    pendingDraft.letterId = null;
+    if (id) void draft.resume(id);
+    if (letterId) {
+      setDerivedFrom(letterId);
+      void apiPost<{ text: string; patient_id: string; patient_name: string; recipient: string; fields?: { seenOn?: string; excusedFrom?: string; excusedTo?: string; returnOn?: string } }>('/clinical/letters/get', { patientId: form.patientId, id: letterId }).then(result => {
+        if (!result.data || result.data.patient_id !== form.patientId) return;
+        const fields = result.data.fields ?? {};
+        const seenOn = typeof fields.seenOn === 'string' && isCalendarDay(fields.seenOn) ? fields.seenOn : '';
+        const absence = attestedAbsence({
+          excuse: true,
+          excusedFrom: typeof fields.excusedFrom === 'string' ? fields.excusedFrom : '',
+          excusedTo: typeof fields.excusedTo === 'string' ? fields.excusedTo : '',
+          returnOn: typeof fields.returnOn === 'string' ? fields.returnOn : '',
+        });
+        setForm(prev => ({
+          ...prev,
+          ...(seenOn ? { seenOn } : {}),
+          excuse: Boolean(absence),
+          excusedFrom: absence?.from ?? '',
+          excusedTo: absence?.to ?? '',
+          returnOn: absence?.returnOn ?? '',
+        }));
+        setNote({ text: result.data.text, patientId: result.data.patient_id, patientName: result.data.patient_name, writtenAt: new Date(), addressee: result.data.recipient, edited: true, seenOn, sourceNoteId: null, absence });
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.patientId, pendingDraft]);
   const update = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((prev) => ({ ...prev, [key]: value }));
+
+  const useSignedNoteDay = (noteId: string) => {
+    const found = signedNotes.find((item) => item.id === noteId);
+    const seenOn = clinicDayOfNote(found?.createdAt);
+    if (!seenOn) return;
+    setLinkedNoteId(noteId);
+    setForm((prev) => ({ ...prev, seenOn }));
+  };
+
+  const linkedNote = signedNotes.find((item) => item.id === linkedNoteId) ?? null;
 
   // Is there a visit or a note for this patient on that day? A note that says
   // "was seen" is a statement of fact; the record is the way to notice a slip
@@ -123,11 +243,44 @@ export function WorkNoteView() {
     };
   }, [form.patientId, form.seenOn, userId]);
 
+  // A hand-edited date, or a restored link whose day no longer matches, is not that note's date.
+  useEffect(() => {
+    if (!linkedNoteId || !linkedNote) return;
+    if (clinicDayOfNote(linkedNote.createdAt) !== form.seenOn) setLinkedNoteId(null);
+  }, [linkedNoteId, linkedNote, form.seenOn]);
+
+  // Signed notes offer a visit day. They do not offer wording for an employer.
+  useEffect(() => {
+    setSignedNotes([]);
+    setNotesError(null);
+    if (!form.patientId || !userId) return;
+    let cancelled = false;
+    void (async () => {
+      const { data, error } = await supabase
+        .from("patient_notes")
+        .select("*")
+        .eq("patient_id", form.patientId)
+        .or("signed_at.not.is.null,status.eq.approved")
+        .order("created_at", { ascending: false })
+        .limit(20);
+      if (cancelled) return;
+      if (error) {
+        setNotesError(error.message);
+        return;
+      }
+      setSignedNotes(((data ?? []) as PatientNoteRow[]).map(noteFromRow));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [form.patientId, userId]);
+
   const choosePatient = (patientId: string) => {
     if (patientId === form.patientId) return;
     if (note && !window.confirm(ui("Choosing another patient clears the note for {name}. Continue?", { name: note.patientName }))) return;
     setNote(null);
     setProblems([]);
+    setLinkedNoteId(null);
     // Everything about the last patient goes with them; only the language stays.
     setForm({ ...emptyForm(form.language), patientId });
   };
@@ -176,6 +329,9 @@ export function WorkNoteView() {
       writtenAt: now,
       addressee: form.addressee.trim(),
       edited: false,
+      seenOn: form.seenOn,
+      sourceNoteId: linkedNoteId,
+      absence: attestedAbsence(form),
     });
   };
 
@@ -229,7 +385,7 @@ export function WorkNoteView() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="worknote-seen">{ui("Seen on")} *</Label>
-                <Input id="worknote-seen" type="date" value={form.seenOn} onChange={(e) => update("seenOn", e.target.value)} />
+                <Input id="worknote-seen" type="date" value={form.seenOn} onChange={(e) => { update("seenOn", e.target.value); setLinkedNoteId(null); }} />
                 {patient && visit === "none" && (
                   <p className="text-sm text-warning" role="status">
                     {ui("There is no visit or note for {patient} on {date} in the record. Confirm only a visit that took place.", { patient: patientName, date: form.seenOn })}
@@ -239,6 +395,32 @@ export function WorkNoteView() {
                   <p className="text-xs text-muted-foreground">{ui("The record could not be checked for a visit on that day.")}</p>
                 )}
               </div>
+              {patient && (
+                <div className="space-y-2">
+                  <Label htmlFor="worknote-source">{ui("Set the seen-on date from a signed note (optional)")}</Label>
+                  <Select key={form.patientId} onValueChange={useSignedNoteDay} disabled={signedNotes.length === 0}>
+                    <SelectTrigger id="worknote-source">
+                      <SelectValue placeholder={signedNotes.length === 0 ? ui("No signed notes for this patient") : ui("Choose a signed note...")} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {signedNotes.map((item) => (
+                        <SelectItem key={item.id} value={item.id}>
+                          {formatDocumentDate(item.createdAt)} — {item.chiefComplaint || ui("No chief complaint")}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">{ui("Only the date is used. Findings, assessment, and plan are not copied onto a note for an employer or a school.")}</p>
+                  {linkedNoteId && (
+                    <p className="text-sm text-muted-foreground">
+                      {linkedNote
+                        ? ui("The seen-on date comes from the signed note of {date}. None of that note is copied into this letter.", { date: formatDocumentDate(linkedNote.createdAt) })
+                        : ui("The seen-on date comes from a signed note. None of that note is copied into this letter.")}
+                    </p>
+                  )}
+                  {notesError && <p className="text-sm text-destructive" role="alert">{ui("Signed notes could not be loaded: {reason}", { reason: notesError })}</p>}
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -333,6 +515,9 @@ export function WorkNoteView() {
                 </ul>
               )}
 
+              <LetterheadButton />
+              <SignatureChoice applied={applySignature} onChange={setApplySignature} />
+              <DraftBanner status={draft.status} conflict={draft.conflict} notice={draft.notice} available={draft.available} onResume={id => void draft.resume(id)} onRetry={() => void draft.retry()} onDiscard={() => void draft.discard()} onReload={() => void draft.reload()} />
               <Button variant="medical" onClick={write} className="w-full" disabled={profile === null && !profileError}>
                 <Sparkles className="w-4 h-4 mr-2" />
                 {note ? ui("Write the note again") : ui("Write the note")}
@@ -341,20 +526,34 @@ export function WorkNoteView() {
           </Card>
         </div>
 
+        <LetterTemplateInsert templates={templatesForDocument(templates, 'work_note')} patient={patient} canInsert={Boolean(note)} onInsert={(text, template) => {
+          setTemplateRef(template);
+          setNote(current => current ? { ...current, text, edited: true } : current);
+        }} />
         <LetterReleaseCard
           document={note}
           onTextChange={(text) => setNote((prev) => (prev ? { ...prev, text, edited: true } : prev))}
           auditKind="work_note"
-          subjectLine={note ? ui("Note for {patient}", { patient: note.patientName }) : ""}
-          fileName={note ? workNoteFileName(note.patientName, note.writtenAt) : ""}
+          subjectLine={chartCopy?.title ?? ''}
+          fileName={chartCopy?.fileName ?? ''}
           printTitle={ui("Medical note")}
           faxSubject={note ? `Medical note: ${note.patientName}` : ""}
-          faxRecipient={note?.addressee ?? ""}
+          faxRecipient={chartCopy?.recipient ?? ''}
           faxKind="letter"
           writtenKey={note?.writtenAt.getTime()}
           emptyTitle={ui("No note written yet")}
           emptyHint={ui("Choose a patient, fill in the details and select Write the note.")}
+          persistChartCopy={chartCopy ? saveChartCopy : undefined}
+          chartCopyKey={chartCopy ? JSON.stringify(chartCopy) : undefined}
         />
+        {note && <>
+          <Button type="button" variant="outline" size="sm" onClick={() => void (async () => {
+            const saved = await saveChartCopy();
+            const result = await apiPost<{ pdfBase64: string; fileName: string }>('/clinical/letters/pdf', { patientId: note.patientId, id: saved.id });
+            if (result.data) downloadBase64(result.data.fileName, result.data.pdfBase64);
+          })()}>{ui('Download PDF')}</Button>
+          <EmrLetterCopy patientName={note.patientName} title={`Note for ${note.patientName}`} text={note.text} date={note.writtenAt.toISOString().slice(0, 10)} />
+        </>}
       </div>
     </div>
   );

@@ -25,6 +25,8 @@ export function FaxSendDialog({
   patientId,
   documentKind,
   defaultRecipientName = '',
+  defaultRecipientFax = '',
+  referralId = null,
   onSent,
 }: {
   open: boolean;
@@ -35,6 +37,8 @@ export function FaxSendDialog({
   documentKind: FaxJob['document_kind'];
   /** Filled in when the dialog opens, and still the clinician's to change. */
   defaultRecipientName?: string;
+  defaultRecipientFax?: string;
+  referralId?: string | null;
   onSent?: (jobId: string) => void;
 }) {
   const ui = useUiTranslation();
@@ -49,9 +53,9 @@ export function FaxSendDialog({
   useEffect(() => {
     if (!open) return;
     setRecipientName(defaultRecipientName);
-    setRecipientFax('');
+    setRecipientFax(defaultRecipientFax);
     setUnconfigured(false);
-  }, [open, defaultRecipientName]);
+  }, [open, defaultRecipientName, defaultRecipientFax]);
 
   const digits = recipientFax.replace(/\D/g, '');
   const numberOk = digits.length === 10 || (digits.length === 11 && digits.startsWith('1'));
@@ -65,6 +69,7 @@ export function FaxSendDialog({
       contentText,
       patientId: patientId ?? null,
       documentKind,
+      ...(referralId ? { referralId } : {}),
     });
     setBusy(false);
 

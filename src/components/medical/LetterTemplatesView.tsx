@@ -26,10 +26,13 @@ import {
   importLegacyLetterTemplates,
   loadLetterTemplates,
   updateLetterTemplate,
+  LETTER_TEMPLATE_KINDS,
   type LetterTemplate,
+  type LetterTemplateKind,
 } from "@/lib/letterTemplates";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
 import type { Patient } from "@/types/medical";
 import { useToast } from "@/hooks/use-toast";
 
@@ -41,7 +44,7 @@ import { useToast } from "@/hooks/use-toast";
  * the next time they opened the screen. Now they arrive only when someone asks
  * for them, and deleting one deletes it.
  */
-const STARTER: Omit<LetterTemplate, "id" | "createdAt" | "updatedAt">[] = [
+const STARTER: Array<Pick<LetterTemplate, "name" | "subject" | "body"> & { kind?: LetterTemplateKind }> = [
   {
     name: "Recall — Annual Physical",
     subject: "Time for your annual physical, {{patient.firstName}}",
@@ -50,12 +53,14 @@ const STARTER: Omit<LetterTemplate, "id" | "createdAt" | "updatedAt">[] = [
   {
     name: "Referral Cover Letter",
     subject: "Referral — {{patient.fullName}}",
-    body: "Dear Colleague,\n\nI am referring {{patient.fullName}} (DOB {{patient.dob}}) for evaluation. Please find the relevant clinical history attached.\n\nThank you,\n{{practice.name}}",
+    body: "Dear Colleague,\n\nI am referring {{patient.fullName}} (DOB {{patient.dob}}) for evaluation.\n\nThank you,\n{{practice.name}}",
+    kind: "referral_letter",
   },
 ];
 
 export function LetterTemplatesView() {
   const { user } = useAuth();
+  const ui = useUiTranslation();
   const { toast } = useToast();
   const [templates, setTemplates] = useState<LetterTemplate[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
@@ -159,10 +164,12 @@ export function LetterTemplatesView() {
 
   const saveDraft = async () => {
     if (!draft) return;
+    const kind = draft.kind === 'referral_letter' || draft.kind === 'work_note' ? draft.kind : 'correspondence';
     const ok = await updateLetterTemplate(draft.id, {
       name: draft.name,
       subject: draft.subject,
       body: draft.body,
+      kind,
     });
     // The old version wrote to localStorage and said "Template saved"
     // unconditionally. Over a network that claim can be false, and a clinician
@@ -333,6 +340,14 @@ export function LetterTemplatesView() {
                           setDraft({ ...draft, name: e.target.value })
                         }
                       />
+                    </div>
+                    <div>
+                      <Label htmlFor="template-kind">{ui('Where this template is offered')}</Label>
+                      <select id="template-kind" className="mt-1 w-full rounded border bg-background p-2 text-sm" value={draft.kind === 'referral_letter' || draft.kind === 'work_note' ? draft.kind : 'correspondence'} onChange={(event) => setDraft({ ...draft, kind: event.target.value as LetterTemplateKind })}>
+                        {LETTER_TEMPLATE_KINDS.map((kind) => (
+                          <option key={kind} value={kind}>{kind === 'referral_letter' ? ui('Referral letter') : kind === 'work_note' ? ui('Work or school note') : ui('General correspondence')}</option>
+                        ))}
+                      </select>
                     </div>
                     <div>
                       <Label>Subject</Label>

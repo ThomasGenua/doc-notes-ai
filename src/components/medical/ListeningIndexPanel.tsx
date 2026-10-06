@@ -8,8 +8,10 @@ import {
   transcriptHash,
   type IndexEstimate,
   type ListeningIndex,
+  type AudioSpeakerRole,
 } from '@/lib/audioReviewIndex';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { AudioSpeakerReview } from './AudioSpeakerReview';
 
 /**
  * Building, resuming, reusing and cancelling the recording listening index.
@@ -40,11 +42,12 @@ interface ListeningIndexPanelProps {
   transcript: string;
   /** Receives the index whenever it changes, null when there is none to link from. */
   onIndex: (index: ListeningIndex | null) => void;
+  onSeek?: (start: number, end: number) => void;
 }
 
 const POLL_MS = 1500;
 
-export function ListeningIndexPanel({ noteId, audioPath, patientId, aiConsented, transcript, onIndex }: ListeningIndexPanelProps) {
+export function ListeningIndexPanel({ noteId, audioPath, patientId, aiConsented, transcript, onIndex, onSeek }: ListeningIndexPanelProps) {
   const ui = useUiTranslation();
   const [hash, setHash] = useState<string | null>(null);
   const [estimate, setEstimate] = useState<IndexEstimate | null>(null);
@@ -54,10 +57,12 @@ export function ListeningIndexPanel({ noteId, audioPath, patientId, aiConsented,
   const [message, setMessage] = useState<string | null>(null);
   /** Bumped whenever the recording or transcript changes; a stale poll sees it and stops. */
   const epoch = useRef(0);
+  const speakerMutation = useRef<{ signature: string; id: string } | null>(null);
 
   const publish = useCallback(
     (next: ListeningIndex | null) => {
       setIndex(next);
+      if (next) setEstimate(previous => previous ? { ...previous, existing: next } : previous);
       onIndex(next && next.status === 'complete' ? next : null);
     },
     [onIndex],
@@ -67,12 +72,14 @@ export function ListeningIndexPanel({ noteId, audioPath, patientId, aiConsented,
   // for something else now, and the estimate is asked again — the server
   // knows whether a matching index already exists.
   useEffect(() => {
-    epoch.current++;
+    const epochCounter = epoch;
+    epochCounter.current++;
     publish(null);
     setEstimate(null);
     setEstimateFailed(null);
     setMessage(null);
     setBusy(false);
+    setHash(null);
     if (!audioPath || !transcript.trim()) {
       setHash(null);
       return;
@@ -83,14 +90,16 @@ export function ListeningIndexPanel({ noteId, audioPath, patientId, aiConsented,
     });
     return () => {
       cancelled = true;
+      epochCounter.current++;
     };
-  }, [audioPath, transcript, publish]);
+  }, [audioPath, transcript, noteId, patientId, publish]);
 
   useEffect(() => {
     if (!hash || !audioPath) return;
     const mine = epoch.current;
+    let cancelled = false;
     void apiGet<IndexEstimate>(`/audio-index/estimate?noteId=${encodeURIComponent(noteId)}&transcriptHash=${hash}`).then(({ data, error }) => {
-      if (epoch.current !== mine) return;
+      if (cancelled || epoch.current !== mine) return;
       if (error || !data) {
         setEstimateFailed(error?.message ?? ui('The estimate could not be read.'));
         return;
@@ -100,6 +109,7 @@ export function ListeningIndexPanel({ noteId, audioPath, patientId, aiConsented,
       // no requests, no button.
       if (data.existing?.status === 'complete') publish({ ...data.existing, reused: true });
     });
+    return () => { cancelled = true; };
   }, [hash, audioPath, noteId, publish, ui]);
 
   const poll = useCallback(
@@ -169,6 +179,32 @@ export function ListeningIndexPanel({ noteId, audioPath, patientId, aiConsented,
     setMessage(ui('Index discarded. Building again starts from the beginning.'));
   };
 
+  const assignSpeaker = async (speakerId: string, role: AudioSpeakerRole | null) => {
+    await reviewSpeakers('assign', [speakerId], role);
+  };
+
+  const reviewSpeakers = async (action: 'assign' | 'link' | 'unlink' | 'undo', speakerIds: string[], role?: AudioSpeakerRole | null) => {
+    if (!index || !aiConsented) return;
+    const mine = epoch.current;
+    const id = index.id;
+    const body = { action, speakerIds, ...(role !== undefined ? { role } : {}), version: index.speakerVersion ?? 1 };
+    const signature = JSON.stringify({ id, ...body });
+    if (speakerMutation.current?.signature !== signature) speakerMutation.current = { signature, id: crypto.randomUUID() };
+    const { data, error } = await apiPost<ListeningIndex>(`/audio-index/${id}/speaker-review`, { ...body, mutationId: speakerMutation.current.id });
+    if (epoch.current !== mine) return;
+    if (error || !data) { setMessage(error?.message ?? ui('Could not save speaker role.')); throw new Error('Speaker review was not confirmed'); }
+    publish(data);
+  };
+
+  const reloadSpeakers = async () => {
+    if (!index) return;
+    const mine = epoch.current;
+    const result = await apiGet<ListeningIndex>(`/audio-index/${index.id}`);
+    if (mine !== epoch.current) return;
+    if (result.data && !result.error) { publish(result.data); setMessage(null); }
+    else setMessage(ui('Speaker change was not confirmed. Reload or retry before continuing.'));
+  };
+
   if (!audioPath) return null;
 
   const ready = index?.status === 'complete';
@@ -188,7 +224,7 @@ export function ListeningIndexPanel({ noteId, audioPath, patientId, aiConsented,
         <p className="text-xs" data-testid="listening-index-estimate">
           {ui(copy.template, copy.params)}
           {estimate && !estimate.durationKnown && ` ${ui('The recording length is not recorded, so the count is a lower bound.')}`}
-          {estimate?.exceedsLimit && ` ${ui('This recording is longer than the 20-minute indexing limit. Use the full player.')}`}
+          {estimate?.exceedsLimit && ` ${ui('This recording is longer than the {minutes}-minute indexing limit. Use the full player.', { minutes: estimate.maxMinutes ?? 90 })}`}
         </p>
       )}
 
@@ -232,6 +268,12 @@ export function ListeningIndexPanel({ noteId, audioPath, patientId, aiConsented,
             : ui('Links identify one-minute recording segments, not sentence timestamps: this model supplies none. Verified, uniquely matched quotes in the source review can link to their minute.')}
         </p>
       )}
+
+      {estimate && !ready && <p className="text-xs text-muted-foreground">{estimate.speakerCapability === 'audio-provider'
+        ? ui('The configured review provider supports audio speaker separation. Roles still require your review.')
+        : ui('The configured review provider does not supply audio speaker labels. Transcript-based labels remain inferred from wording.')}</p>}
+      {ready && index && <><AudioSpeakerReview key={index.id} index={index} onAssign={assignSpeaker} onReview={reviewSpeakers} onSeek={onSeek} disabled={!aiConsented} />
+        <Button type="button" size="sm" variant="ghost" onClick={() => void reloadSpeakers()}>{ui('Reload speaker review')}</Button></>}
 
       {message && (
         <p role="status" className="text-xs text-muted-foreground">{message}</p>

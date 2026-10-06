@@ -31,6 +31,10 @@ function marker(text) {
 }
 
 function soapNote(transcript) {
+  // Encounter-specific headings are part of the real request. Echo only that
+  // shape, with conspicuously synthetic text; this does not measure note quality.
+  const problems = [...transcript.matchAll(/^\d+\. (P\d+ — [^\n]+? — (?:History|Assessment|Plan|Follow-up)) — /gm)];
+  if (problems.length) return problems.map(match => `${match[1]}:\nSynthetic section for ${marker(transcript)}.`).join('\n\n');
   const id = marker(transcript);
   return [
     `Subjective`,

@@ -17,6 +17,7 @@ import {
   type VisitPacket,
 } from '@/lib/visitPacket';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
+import type { Translate } from '@/lib/uiMessages';
 
 /**
  * Choosing and downloading a visit packet.
@@ -144,8 +145,11 @@ export function VisitPacketPanel({ noteId, refreshKey = 0 }: VisitPacketPanelPro
   };
 
   const toggleNote = (checked: boolean) => setSelection((s) => ({ ...s, includeNote: checked }));
-  const toggleId = (list: 'addendumIds' | 'instructionIds' | 'attachmentIds', id: string, checked: boolean) =>
-    setSelection((s) => ({ ...s, [list]: checked ? [...s[list], id] : s[list].filter((x) => x !== id) }));
+  const toggleId = (list: 'addendumIds' | 'instructionIds' | 'attachmentIds' | 'letterIds' | 'completedFormIds', id: string, checked: boolean) =>
+    setSelection((s) => {
+      const current = s[list] ?? [];
+      return { ...s, [list]: checked ? [...current, id] : current.filter((x) => x !== id) };
+    });
 
   const build = async () => {
     if (busy || selectionCount(selection) === 0) return;
@@ -322,6 +326,22 @@ export function VisitPacketPanel({ noteId, refreshKey = 0 }: VisitPacketPanelPro
                 ))}
               </div>
 
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">{ui('Saved letters and forms')}</p>
+                <p className="text-xs text-muted-foreground">{ui('Choose which to include. The whole chart is not added.')}</p>
+                {(sources.letters ?? []).length === 0 && (sources.forms ?? []).length === 0 && (
+                  <p className="text-xs text-muted-foreground pl-1">{ui('No saved letters or completed forms on this chart.')}</p>
+                )}
+                {(sources.letters ?? []).map(letter => <label key={letter.id} className="flex items-start gap-2 text-sm pl-1">
+                  <Checkbox checked={(selection.letterIds ?? []).includes(letter.id)} onCheckedChange={checked => toggleId('letterIds', letter.id, checked === true)} />
+                  <span>{letter.title}</span>
+                </label>)}
+                {(sources.forms ?? []).map(form => <label key={form.id} className="flex items-start gap-2 text-sm pl-1">
+                  <Checkbox checked={(selection.completedFormIds ?? []).includes(form.id)} onCheckedChange={checked => toggleId('completedFormIds', form.id, checked === true)} />
+                  <span>{form.title}</span>
+                </label>)}
+              </div>
+
               <Button type="button" variant="outline" size="sm" disabled={busy || selectionCount(selection) === 0} onClick={() => void build()}>
                 {busy ? <Loader2 className="w-3 h-3 animate-spin mr-2" aria-hidden="true" /> : null}
                 {ui('Build packet')}
@@ -363,10 +383,15 @@ export function VisitPacketPanel({ noteId, refreshKey = 0 }: VisitPacketPanelPro
                     {packet.manifest.included.join(', ')}
                   </p>
                   {packet.manifest.excluded.length > 0 && (
-                    <p>
-                      <span className="font-medium">{ui('Not included')}: </span>
-                      {packet.manifest.excluded.map((e) => `${e.item} (${e.reason})`).join('; ')}
-                    </p>
+                    <div>
+                      <p className="font-medium">{ui('Not included')}</p>
+                      <ul className="space-y-1" aria-label={ui('Not included')}>
+                        {packet.manifest.excluded.map((entry, index) => (
+                          <li key={`${entry.item}-${index}`}>{entry.item} — {exclusionReason(entry.reason, ui)}</li>
+                        ))}
+                      </ul>
+                      <p className="text-muted-foreground">{ui('These were left out. The packet has not been downloaded.')}</p>
+                    </div>
                   )}
                 </div>
               )}
@@ -419,4 +444,15 @@ export function VisitPacketPanel({ noteId, refreshKey = 0 }: VisitPacketPanelPro
       )}
     </div>
   );
+}
+
+function exclusionReason(reason: string, ui: Translate): string {
+  switch (reason) {
+    case 'not on this chart': return ui('not on this chart');
+    case 'not a completed form': return ui('not a completed form');
+    case 'not a letter': return ui('not a letter');
+    case 'could not be rendered': return ui('could not be rendered');
+    case 'the saved signature image could not be placed': return ui('the saved signature image could not be placed');
+    default: return reason;
+  }
 }

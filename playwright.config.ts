@@ -29,6 +29,9 @@ const executablePath =
 const launchOptions = {
   ...(executablePath ? { executablePath } : {}),
   args: [
+    // Local Docker qualification may sign storage URLs for the container host.
+    // Keep this optional and test-only; ordinary CI/deployment needs no mapping.
+    ...(process.env.E2E_HOST_RESOLVER_RULES ? [`--host-resolver-rules=${process.env.E2E_HOST_RESOLVER_RULES}`] : []),
     '--no-sandbox',
     '--disable-dev-shm-usage',
     // A synthetic microphone, so the scribe's recording path can be exercised

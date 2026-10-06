@@ -78,10 +78,14 @@ const byPatient = (table: string): DeletionStep => ({
  *   patient_notes before appointments a signed note cannot lose its visit
  */
 const ACCOUNT_DELETION_STEPS: readonly (DeletionStep | 'vitals')[] = [
+  byPhysician('task_handoff_events'),
+  byPhysician('task_handoffs'),
   byPhysician('task_events'),
   byPhysician('tasks'),
   byPhysician('scribe_workspaces'),
   byPhysician('scribe_phrases'),
+  byPhysician('physician_documentation_observations'),
+  byPhysician('physician_documentation_preferences'),
   byPhysician('encounter_recordings'),
   byPhysician('fax_jobs'),
   byPhysician('interop_messages'),
@@ -93,7 +97,9 @@ const ACCOUNT_DELETION_STEPS: readonly (DeletionStep | 'vitals')[] = [
   byPhysician('superbills'),
   'vitals',
   byPhysician('portal_messages'),
+  byPhysician('document_text_reviews'),
   byPhysician('patient_documents'),
+  byPhysician('chart_letters'),
   byPhysician('patient_notes'),
   byPhysician('patient_problems'),
   byPhysician('prescriptions'),
@@ -148,6 +154,7 @@ export const RETAINED_AFTER_DELETION: readonly string[] = [
   // Chart-linked records not yet reached.
   'appointment_briefs', 'care_plans', 'cds_rule_fires', 'custom_form_submissions', 'disease_flowsheets',
   'medication_reconciliations', 'order_set_fires', 'patient_risk_scores', 'recall_list', 'referrals',
+  'referral_events', 'custom_form_versions',
   // Clinician-level configuration and logs.
   'ai_outputs', 'evidence_queries', 'custom_forms', 'incident_reports', 'inventory_items', 'inventory_transactions',
   'order_sets', 'practice_members', 'user_roles',

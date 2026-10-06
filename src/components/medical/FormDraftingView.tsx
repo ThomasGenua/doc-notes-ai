@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useUiTranslation } from "@/hooks/useUiTranslation";
 import {
   AlertTriangle, ArrowLeft, ArrowRight, Check, Download, FileText, Loader2, Pencil, RotateCcw, Save, Sparkles, Undo2, X,
 } from "lucide-react";
@@ -22,8 +23,11 @@ import {
   type FieldAnswer,
 } from "@/lib/formAnswer";
 import { DEMO_FORM_TEMPLATE, DEMO_TEMPLATE_CAPTION } from "@/lib/formDemoTemplate";
-import { templateSections, type FormTemplateField } from "@/lib/formTemplate";
+import { CLINIC_SAMPLE_FORMS } from "@/lib/clinicFormTemplates";
+import { templateSections, type FormTemplate, type FormTemplateField } from "@/lib/formTemplate";
 import { renderFormDocument } from "@/lib/formDocument";
+import { apiPost } from "@/lib/api/client";
+import { DocumentTextReviewDialog } from './DocumentTextReviewDialog';
 
 /**
  * Drafting a form's answers from a patient's chart.
@@ -44,18 +48,18 @@ type Step = "patient" | "template" | "sources" | "review" | "approve";
 
 interface PatientRow { id: string; first_name: string; last_name: string; date_of_birth: string | null; }
 interface NoteRow { id: string; chief_complaint: string | null; created_at: string; signed_at: string | null; status: string | null; version: number | null; }
-interface DocumentRow { id: string; file_name: string; file_type: string | null; uploaded_at: string; }
+interface DocumentRow { id: string; file_name: string; file_path: string; file_type: string | null; uploaded_at: string; }
 interface SavedDraftRow {
   id: string; patient_id: string; template_name: string; status: string; updated_at: string;
   approved_at: string | null; selected_sources: unknown;
 }
 interface ExportRow { id: string; format: string; draft_version: number; generated_at: string; }
 
-const READABLE = new Set(["text/plain", "text/markdown", "text/csv"]);
-
 export function FormDraftingView() {
   const { user } = useAuth();
+  const ui = useUiTranslation();
   const { toast } = useToast();
+  const [liveTemplateVersion, setLiveTemplateVersion] = useState<number | null>(null);
   const [step, setStep] = useState<Step>("patient");
   const [patients, setPatients] = useState<PatientRow[]>([]);
   const [patientId, setPatientId] = useState<string | null>(null);
@@ -63,6 +67,9 @@ export function FormDraftingView() {
   const [documents, setDocuments] = useState<DocumentRow[]>([]);
   const [chosen, setChosen] = useState<Record<string, SelectedSource>>({});
   const [draftId, setDraftId] = useState<string | null>(null);
+  const [choice, setChoice] = useState<{ name: string; version: number; fields: FormTemplate['fields']; formId: string | null }>({
+    name: DEMO_FORM_TEMPLATE.name, version: DEMO_FORM_TEMPLATE.version, fields: DEMO_FORM_TEMPLATE.fields, formId: null,
+  });
   const [generating, setGenerating] = useState(false);
   const [generationError, setGenerationError] = useState<string | null>(null);
   const [unreadable, setUnreadable] = useState<Array<{ id: string; label: string; reason: string | null }>>([]);
@@ -72,6 +79,16 @@ export function FormDraftingView() {
   const [exports, setExports] = useState<ExportRow[]>([]);
 
   const { draft, loading, error, saveState, unsaved, load, setAnswer, save } = useFormDraft(draftId);
+
+  useEffect(() => {
+    setLiveTemplateVersion(null);
+    if (!draft?.formId) return;
+    let cancelled = false;
+    void supabase.from('custom_forms').select('version').eq('id', draft.formId).maybeSingle().then(({ data }) => {
+      if (!cancelled) setLiveTemplateVersion((data as { version?: number } | null)?.version ?? null);
+    });
+    return () => { cancelled = true; };
+  }, [draft?.formId, draft?.templateVersion]);
 
   const patient = patients.find((p) => p.id === patientId) ?? null;
 
@@ -140,7 +157,7 @@ export function FormDraftingView() {
         .order("created_at", { ascending: false }),
       supabase
         .from("patient_documents")
-        .select("id, file_name, file_type, uploaded_at")
+        .select("id, file_name, file_path, file_type, uploaded_at")
         .eq("patient_id", forPatient)
         .order("uploaded_at", { ascending: false }),
     ]);
@@ -169,11 +186,12 @@ export function FormDraftingView() {
       .insert({
         patient_id: patientId,
         physician_id: user.id,
-        template_name: DEMO_FORM_TEMPLATE.name,
-        template_version: DEMO_FORM_TEMPLATE.version,
-        template_snapshot: DEMO_FORM_TEMPLATE.fields,
+        form_id: choice.formId,
+        template_name: choice.name,
+        template_version: choice.version,
+        template_snapshot: choice.fields,
         selected_sources: Object.values(chosen),
-        answers: Object.fromEntries(DEMO_FORM_TEMPLATE.fields.map((f) => [f.id, emptyAnswer(f)])),
+        answers: Object.fromEntries(choice.fields.map((f) => [f.id, emptyAnswer(f)])),
       })
       .select("id")
       .maybeSingle();
@@ -357,7 +375,7 @@ export function FormDraftingView() {
           )}
 
           {step === "template" && patient && (
-            <StepTemplate patient={patient} onBack={() => setStep("patient")} onNext={() => setStep("sources")} />
+            <StepTemplate patient={patient} choice={choice} onChoice={setChoice} onBack={() => setStep("patient")} onNext={() => setStep("sources")} />
           )}
 
           {step === "sources" && patient && (
@@ -382,6 +400,9 @@ export function FormDraftingView() {
                   <span className="text-muted-foreground">
                     {" · "}{draft.templateName} · version {draft.templateVersion}
                   </span>
+                  {liveTemplateVersion != null && liveTemplateVersion !== draft.templateVersion && (
+                    <p className="text-muted-foreground">{ui('This draft uses template version {version}. The clinic template is now version {current}. This draft was not changed.', { version: String(draft.templateVersion), current: String(liveTemplateVersion) })}</p>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   {unsaved && <Badge variant="outline">Unsaved changes</Badge>}
@@ -510,26 +531,56 @@ function StepPatient({
   );
 }
 
-function StepTemplate({ patient, onBack, onNext }: { patient: PatientRow; onBack: () => void; onNext: () => void }) {
+function StepTemplate({ patient, choice, onChoice, onBack, onNext }: {
+  patient: PatientRow;
+  choice: { name: string; version: number; fields: FormTemplate['fields']; formId: string | null };
+  onChoice: (choice: { name: string; version: number; fields: FormTemplate['fields']; formId: string | null }) => void;
+  onBack: () => void;
+  onNext: () => void;
+}) {
+  const { user } = useAuth();
+  const [clinicForms, setClinicForms] = useState<Array<{ id: string; form_name: string; description: string | null; version: number; fields: FormTemplate['fields'] }>>([]);
+  useEffect(() => {
+    if (!user) return;
+    void supabase.from('custom_forms').select('id, form_name, description, version, fields').eq('physician_id', user.id).eq('is_active', true).then(({ data }) => {
+      setClinicForms((data ?? []) as unknown as Array<{ id: string; form_name: string; description: string | null; version: number; fields: FormTemplate['fields'] }>);
+    });
+  }, [user]);
+  const installSamples = async () => {
+    if (!user) return;
+    for (const sample of CLINIC_SAMPLE_FORMS) {
+      const { error } = await supabase.from('custom_forms').insert({ physician_id: user.id, form_name: sample.name, description: sample.description, category: 'clinic', fields: sample.fields });
+      if (error) return;
+    }
+    const { data } = await supabase.from('custom_forms').select('id, form_name, description, version, fields').eq('physician_id', user.id).eq('is_active', true);
+    setClinicForms((data ?? []) as unknown as Array<{ id: string; form_name: string; description: string | null; version: number; fields: FormTemplate['fields'] }>);
+  };
+  const shown = choice.formId ? choice : { name: DEMO_FORM_TEMPLATE.name, version: DEMO_FORM_TEMPLATE.version, fields: DEMO_FORM_TEMPLATE.fields, formId: null };
   return (
     <div className="space-y-3">
       <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
-        <p className="font-medium">{DEMO_FORM_TEMPLATE.name}</p>
-        <p className="text-muted-foreground">Version {DEMO_FORM_TEMPLATE.version}</p>
-        <p className="mt-2">{DEMO_FORM_TEMPLATE.description}</p>
+        <p className="font-medium">{shown.name}</p>
+        <p className="text-muted-foreground">Version {shown.version}</p>
+        <p className="mt-2">{choice.formId ? choice.name : DEMO_FORM_TEMPLATE.description}</p>
       </div>
       <div className="space-y-1 text-sm">
         <p className="font-medium">What this form asks for</p>
         <ul className="list-disc pl-5 text-muted-foreground">
           <li>
-            {DEMO_FORM_TEMPLATE.fields.filter((f) => f.answerKind === "factual").length} documented facts, drafted
+            {shown.fields.filter((f) => f.answerKind === "factual").length} documented facts, drafted
             from the records you choose next.
           </li>
           <li>
-            {DEMO_FORM_TEMPLATE.fields.filter((f) => f.answerKind === "judgment").length} judgements, which are
+            {shown.fields.filter((f) => f.answerKind === "judgment").length} judgements, which are
             yours to write. Nothing is suggested for those.
           </li>
         </ul>
+      </div>
+      <div className="space-y-2 text-sm">
+        <Button type="button" variant="outline" size="sm" onClick={() => onChoice({ name: DEMO_FORM_TEMPLATE.name, version: DEMO_FORM_TEMPLATE.version, fields: DEMO_FORM_TEMPLATE.fields, formId: null })}>Use the fictional demonstration form</Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => void installSamples()}>Add sample clinic templates</Button>
+        <p className="text-muted-foreground">Sample clinic form, not an official government or insurer form</p>
+        {clinicForms.map(form => <Button key={form.id} type="button" variant={choice.formId === form.id ? 'medical' : 'outline'} size="sm" onClick={() => onChoice({ name: form.form_name, version: form.version ?? 1, fields: form.fields, formId: form.id })}>{form.form_name}</Button>)}
       </div>
       <div className="flex gap-2">
         <Button variant="outline" onClick={onBack} className="gap-1"><ArrowLeft className="w-4 h-4" /> Back</Button>
@@ -552,6 +603,10 @@ function StepSources({
   onBack: () => void;
   onNext: () => void;
 }) {
+  const ui = useUiTranslation();
+  const [reviewDocument, setReviewDocument] = useState<DocumentRow | null>(null);
+  const [reviewed, setReviewed] = useState<Record<string, number>>({});
+  useEffect(() => { setReviewDocument(null); setReviewed({}); }, [patientId]);
   const toggle = (source: SelectedSource) => {
     const next = { ...chosen };
     if (next[source.id]) delete next[source.id];
@@ -560,7 +615,7 @@ function StepSources({
   };
 
   const unreadableChosen = documents.filter(
-    (d) => chosen[d.id] && !READABLE.has(d.file_type ?? ""),
+    (d) => chosen[d.id] && !reviewed[d.id],
   );
 
   return (
@@ -607,10 +662,11 @@ function StepSources({
       })}
 
       {documents.map((document) => (
-        <label key={document.id} className="flex items-start gap-3 rounded-lg border border-border p-3">
+        <div key={document.id} className="flex items-start gap-3 rounded-lg border border-border p-3">
           <Checkbox
+            aria-label={document.file_name}
             checked={Boolean(chosen[document.id])}
-            onCheckedChange={() => toggle({ id: document.id, kind: "document", version: null })}
+            onCheckedChange={() => toggle({ id: document.id, kind: "document", version: reviewed[document.id] ?? null })}
           />
           <span className="text-sm">
             <span className="font-medium">{document.file_name}</span>
@@ -619,7 +675,8 @@ function StepSources({
               {document.file_type ?? "unknown type"}
             </span>
           </span>
-        </label>
+          <Button variant="outline" size="sm" onClick={() => setReviewDocument(document)}>{ui('Review document text')}</Button>
+        </div>
       ))}
 
       {unreadableChosen.length > 0 && (
@@ -630,12 +687,17 @@ function StepSources({
           <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-warning" />
           <p>
             {unreadableChosen.map((d) => d.file_name).join(", ")}{" "}
-            {unreadableChosen.length === 1 ? "cannot" : "cannot"} be read by this version — scanned and binary
-            files are not processed. {unreadableChosen.length === 1 ? "It" : "They"} will not contribute to any
-            answer.
+            {ui('Documents contribute only clinician-approved extracted text. Review their text first; the server rechecks the original before drafting.')}
           </p>
         </div>
       )}
+
+      {reviewDocument && <DocumentTextReviewDialog key={`${patientId}:${reviewDocument.id}`} patientId={patientId}
+        documentId={reviewDocument.id} fileName={reviewDocument.file_name} filePath={reviewDocument.file_path}
+        onClose={() => setReviewDocument(null)} onReviewed={version => {
+          setReviewed(previous => { const next = { ...previous }; if (version === null) delete next[reviewDocument.id]; else next[reviewDocument.id] = version; return next; });
+          if (chosen[reviewDocument.id] && chosen[reviewDocument.id].version !== version) setChosen({ ...chosen, [reviewDocument.id]: { id: reviewDocument.id, kind: 'document', version } });
+        }} />}
 
       <div className="flex gap-2">
         <Button variant="outline" onClick={onBack} className="gap-1"><ArrowLeft className="w-4 h-4" /> Back</Button>
@@ -799,6 +861,16 @@ function FieldRow({
         <div className="space-y-2">
           {field.type === "textarea" ? (
             <Textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} autoFocus />
+          ) : field.type === "checkbox" ? (
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={text === "yes"} onChange={event => setText(event.target.checked ? "yes" : "no")} /> {text === "yes" ? "Yes" : "No"}</label>
+          ) : field.type === "multichoice" ? (
+            <div className="space-y-1">{(field.options ?? []).map(option => <label key={option} className="flex gap-2 text-sm"><input type="checkbox" checked={text.split("\n").includes(option)} onChange={event => {
+              const current = new Set(text.split("\n").filter(Boolean));
+              if (event.target.checked) current.add(option); else current.delete(option);
+              setText([...current].join("\n"));
+            }} />{option}</label>)}</div>
+          ) : field.type === "number" ? (
+            <div className="flex gap-2"><Input type="number" value={text} onChange={event => setText(event.target.value)} autoFocus />{field.unit && <span className="text-sm text-muted-foreground">{field.unit}</span>}</div>
           ) : field.type === "choice" ? (
             <Select value={text} onValueChange={setText}>
               <SelectTrigger><SelectValue placeholder="Choose" /></SelectTrigger>
@@ -901,7 +973,11 @@ function StepApprove({
   onSave: () => void;
   onRecordExport: (format: "text") => Promise<boolean>;
 }) {
+  const ui = useUiTranslation();
   const { toast } = useToast();
+  const [chartNotice, setChartNotice] = useState<string | null>(null);
+  const [chartError, setChartError] = useState<string | null>(null);
+  const formCopies = useRef(new Map<string, string>());
   // Exporting needs the approval to be in the row, not only on screen: the
   // ledger entry names a draft version, and it must be the approved one.
   const exportable = approved && !unsaved;
@@ -977,6 +1053,31 @@ function StepApprove({
             >
               <Download className="w-4 h-4" /> Download the approved document
             </Button>
+            <Button variant="outline" className="gap-1" onClick={() => void (async () => {
+              setChartError(null);
+              const result = await apiPost<{ pdfBase64?: string; fileName?: string }>('/forms/document', { draftId: draft.id, format: 'pdf' });
+              if (result.error || !result.data?.pdfBase64 || !result.data.fileName) {
+                setChartError(result.error?.message ?? ui('The PDF could not be created'));
+                return;
+              }
+              const bytes = Uint8Array.from(atob(result.data.pdfBase64), char => char.charCodeAt(0));
+              const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+              const link = window.document.createElement('a'); link.href = url; link.download = result.data.fileName; link.click(); URL.revokeObjectURL(url);
+            })()}>{ui('Download form PDF')}</Button>
+            <Button variant="outline" onClick={() => void (async () => {
+              setChartError(null);
+              const key = `${draft.id}:${document}`;
+              const snapshotId = formCopies.current.get(key) ?? crypto.randomUUID();
+              formCopies.current.set(key, snapshotId);
+              const result = await apiPost<{ saved?: { id: string } }>('/forms/document', { draftId: draft.id, format: 'text', saveToChart: true, snapshotId });
+              if (result.error || !result.data?.saved?.id) {
+                setChartError(result.error?.message ?? ui('The completed form could not be saved to the chart'));
+                return;
+              }
+              setChartNotice(ui('Saved to the chart. Nothing was sent.'));
+            })()}>{ui('Save completed form to chart')}</Button>
+            {chartNotice && <p role="status" className="text-sm">{chartNotice}</p>}
+            {chartError && <p role="alert" className="text-sm text-destructive">{chartError}</p>}
             <Button
               variant="outline"
               className="gap-1"

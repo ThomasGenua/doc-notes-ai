@@ -17,6 +17,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
  *   a failed load says so and can be retried.
  */
 
+const apiCalls = vi.hoisted(() => ({ list: [] as Array<{ url: string; body: Record<string, unknown> }> }));
 const disclosures: Array<Record<string, unknown>> = [];
 let auditResult = true;
 const toast = vi.fn();
@@ -33,7 +34,7 @@ vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     from: (table: string) => {
       const chain: Record<string, unknown> = {};
-      for (const method of ['select', 'eq', 'order', 'limit', 'range']) chain[method] = () => chain;
+      for (const method of ['select', 'eq', 'or', 'order', 'limit', 'range']) chain[method] = () => chain;
       chain.is = (column: string, value: unknown) => {
         if (table === 'patients') patientFilters.push(`${column} is ${String(value)}`);
         return chain;
@@ -61,6 +62,13 @@ vi.mock('@/hooks/useAuditLog', () => ({
   }),
 }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
+vi.mock('@/lib/api/client', () => ({
+  apiPost: async (url: string, body: Record<string, unknown>) => {
+    apiCalls.list.push({ url, body });
+    if (url.endsWith('/pdf') || url.endsWith('/preview-pdf')) return { data: null, error: null };
+    return { data: { ...body }, error: null };
+  },
+}));
 // The dialog has its own tests; here it is a probe for what the screen hands it.
 vi.mock('./FaxSendDialog', () => ({
   FaxSendDialog: (props: Record<string, unknown>) => {
@@ -93,6 +101,7 @@ beforeEach(() => {
   Element.prototype.hasPointerCapture = vi.fn(() => false);
   Element.prototype.releasePointerCapture = vi.fn();
   disclosures.length = 0;
+  apiCalls.list.length = 0;
   faxProps.length = 0;
   patientFilters.length = 0;
   toast.mockReset();
@@ -205,10 +214,42 @@ describe('ReferralLetterView — the letter', () => {
     fireEvent.click(await screen.findByRole('option', { name: /Chest tightness on exertion/ }));
     expect((screen.getByLabelText('Reason for referral *') as HTMLTextAreaElement).value).toBe('Chest tightness on exertion');
     const history = (screen.getByLabelText('Relevant history') as HTMLTextAreaElement).value;
-    expect(history).toContain('Probable stable angina.');
+    expect(history).toContain('Three weeks of exertional tightness.');
     expect(history).toContain('Hypertension');
-    // The plan is the clinician's, not the referral's history.
+    // The assessment and the plan stay out until the clinician includes the assessment.
+    expect(history).not.toContain('Probable stable angina.');
     expect(history).not.toContain('Refer to cardiology');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Include the assessment from that note' }));
+    const included = (screen.getByLabelText('Relevant history') as HTMLTextAreaElement).value;
+    expect(included).toContain('Assessment from that note');
+    expect(included).toContain('Probable stable angina.');
+    expect(included).toContain('Three weeks of exertional tightness.');
+    expect(included).not.toContain('Refer to cardiology');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Include the assessment from that note' }));
+    const heldBack = (screen.getByLabelText('Relevant history') as HTMLTextAreaElement).value;
+    expect(heldBack).not.toContain('Probable stable angina.');
+    expect(heldBack).toContain('Three weeks of exertional tightness.');
+  });
+
+  it('writes the reported history, and the assessment only after it is included', async () => {
+    await ready();
+    await choose('Select Patient', 'Adeyemi, Margaret');
+    await choose('Refer to specialty *', 'Cardiology');
+    await waitFor(() => expect((screen.getByLabelText(/Fill the reason and history/) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByLabelText(/Fill the reason and history/));
+    fireEvent.click(await screen.findByRole('option', { name: /Chest tightness on exertion/ }));
+    write();
+    expect(letterBox().value).toContain('Three weeks of exertional tightness.');
+    expect(letterBox().value).not.toContain('Probable stable angina.');
+    expect(letterBox().value).not.toContain('Refer to cardiology');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Include the assessment from that note' }));
+    write();
+    expect(letterBox().value).toContain('Probable stable angina.');
+    expect(letterBox().value).toContain('Assessment from that note');
+    expect(letterBox().value).not.toContain('Refer to cardiology');
   });
 
   it('is editable, and the edited text is what is copied', async () => {
@@ -270,7 +311,7 @@ describe('ReferralLetterView — a letter belongs to its patient', () => {
     write();
     fireEvent.change(letterBox(), { target: { value: 'Edited letter for Margaret.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Fax' }));
-
+    await waitFor(() => expect(faxProps.at(-1)?.open).toBe(true));
     const props = faxProps.at(-1)!;
     expect(props).toMatchObject({
       open: true,
@@ -355,6 +396,30 @@ describe('ReferralLetterView — nothing leaves unrecorded', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Print' }));
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Print window blocked' }));
     expect(disclosures).toHaveLength(0);
+  });
+});
+
+describe('ReferralLetterView — one chart copy', () => {
+  it('uses the same saved letter for the chart, the PDF, and the referral', async () => {
+    await ready();
+    await fillFor('Adeyemi, Margaret');
+    write();
+    await screen.findByLabelText('Letter text');
+    fireEvent.click(screen.getByRole('button', { name: 'Save to chart' }));
+    await waitFor(() => expect(apiCalls.list.filter(call => call.url === '/clinical/letters/save')).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start referral from this letter' }));
+    await waitFor(() => expect(apiCalls.list.some(call => call.url === '/clinical/letters/start-referral')).toBe(true));
+    const saves = apiCalls.list.filter(call => call.url === '/clinical/letters/save');
+    expect(saves).toHaveLength(1);
+    expect(saves[0]?.body).toMatchObject({
+      documentLanguage: 'en',
+      fields: { specialty: 'Cardiology', reason: 'Exertional chest tightness.', urgency: 'routine' },
+    });
+    const pdf = apiCalls.list.find(call => call.url === '/clinical/letters/pdf');
+    const started = apiCalls.list.find(call => call.url === '/clinical/letters/start-referral');
+    expect(pdf?.body.id).toBe(saves[0]?.body.id);
+    expect(started?.body.letterId).toBe(saves[0]?.body.id);
   });
 });
 

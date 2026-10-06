@@ -7,7 +7,10 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { ClinicalCommitmentsPanel } from './ClinicalCommitmentsPanel';
+import { ReferralAttention } from './ReferralAttention';
 import { DueTaskReminders } from './DueTaskReminders';
+import { DocumentReviewInbox } from './DocumentReviewInbox';
+import { TeamHandoffPanel } from './TeamHandoffPanel';
 import { clinicToday, formatClinicTime } from "@/lib/clinicTime";
 import { useFinishDay, sourceLabel, type FinishDaySourceState } from "@/hooks/useFinishDay";
 import { useUiTranslation } from '@/hooks/useUiTranslation';
@@ -208,6 +211,8 @@ export function DayCloseoutView({
               </Card>
             )}
 
+            <ReferralAttention onOpenPatient={onOpenPatient} />
+
             {acknowledgeFailed && (
               <p role="alert" className="text-sm text-destructive">
                 {ui("The acknowledgement could not be saved. Try again.")}
@@ -256,6 +261,8 @@ export function DayCloseoutView({
           <p className="text-sm text-muted-foreground">{ui("Sign in to check the day.")}</p>
         )}
         <DueTaskReminders onOpenNote={onOpenNote} />
+        <DocumentReviewInbox />
+        <TeamHandoffPanel />
         <ClinicalCommitmentsPanel onOpenNote={onOpenNote} onOpenPatient={onOpenPatient} />
       </div>
     </div>

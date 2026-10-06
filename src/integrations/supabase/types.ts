@@ -1237,6 +1237,7 @@ export type Database = {
           is_active: boolean | null
           physician_id: string
           updated_at: string
+          version: number
         }
         Insert: {
           category?: string | null
@@ -1248,6 +1249,7 @@ export type Database = {
           is_active?: boolean | null
           physician_id: string
           updated_at?: string
+          version?: number
         }
         Update: {
           category?: string | null
@@ -1259,6 +1261,7 @@ export type Database = {
           is_active?: boolean | null
           physician_id?: string
           updated_at?: string
+          version?: number
         }
         Relationships: []
       }
@@ -1766,6 +1769,7 @@ export type Database = {
           provider_job_id: string | null
           recipient_fax: string
           recipient_name: string
+          referral_id: string | null
           status: string
           subject: string
           updated_at: string
@@ -1782,6 +1786,7 @@ export type Database = {
           provider_job_id?: string | null
           recipient_fax: string
           recipient_name: string
+          referral_id?: string | null
           status?: string
           subject: string
           updated_at?: string
@@ -1798,6 +1803,7 @@ export type Database = {
           provider_job_id?: string | null
           recipient_fax?: string
           recipient_name?: string
+          referral_id?: string | null
           status?: string
           subject?: string
           updated_at?: string
@@ -1815,6 +1821,13 @@ export type Database = {
             columns: ["physician_id"]
             isOneToOne: false
             referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fax_jobs_referral_id_fkey"
+            columns: ["referral_id"]
+            isOneToOne: false
+            referencedRelation: "referrals"
             referencedColumns: ["id"]
           },
         ]
@@ -2854,31 +2867,40 @@ export type Database = {
       }
       letter_templates: {
         Row: {
+          archived_at: string | null
           body: string
           created_at: string
           id: string
+          kind: string
           name: string
           physician_id: string
           subject: string
           updated_at: string
+          version: number
         }
         Insert: {
+          archived_at?: string | null
           body?: string
           created_at?: string
           id?: string
+          kind?: string
           name: string
           physician_id: string
           subject?: string
           updated_at?: string
+          version?: number
         }
         Update: {
+          archived_at?: string | null
           body?: string
           created_at?: string
           id?: string
+          kind?: string
           name?: string
           physician_id?: string
           subject?: string
           updated_at?: string
+          version?: number
         }
         Relationships: [
           {
@@ -5296,15 +5318,20 @@ export type Database = {
       referrals: {
         Row: {
           acknowledged_at: string | null
+          chart_letter_id: string | null
+          contact_id: string | null
           created_at: string
           icd_code: string | null
           id: string
+          idempotency_key: string | null
           notes: string | null
           outcome: string | null
           patient_id: string | null
           patient_name: string
           physician_id: string
+          provider_confirmed_at: string | null
           reason: string
+          recipient_confirmed_at: string | null
           referring_provider: string | null
           report_document_id: string | null
           report_received_at: string | null
@@ -5319,15 +5346,20 @@ export type Database = {
         }
         Insert: {
           acknowledged_at?: string | null
+          chart_letter_id?: string | null
+          contact_id?: string | null
           created_at?: string
           icd_code?: string | null
           id?: string
+          idempotency_key?: string | null
           notes?: string | null
           outcome?: string | null
           patient_id?: string | null
           patient_name: string
           physician_id: string
+          provider_confirmed_at?: string | null
           reason: string
+          recipient_confirmed_at?: string | null
           referring_provider?: string | null
           report_document_id?: string | null
           report_received_at?: string | null
@@ -5342,15 +5374,20 @@ export type Database = {
         }
         Update: {
           acknowledged_at?: string | null
+          chart_letter_id?: string | null
+          contact_id?: string | null
           created_at?: string
           icd_code?: string | null
           id?: string
+          idempotency_key?: string | null
           notes?: string | null
           outcome?: string | null
           patient_id?: string | null
           patient_name?: string
           physician_id?: string
+          provider_confirmed_at?: string | null
           reason?: string
+          recipient_confirmed_at?: string | null
           referring_provider?: string | null
           report_document_id?: string | null
           report_received_at?: string | null
@@ -5364,6 +5401,20 @@ export type Database = {
           urgency?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "referrals_chart_letter_id_fkey"
+            columns: ["chart_letter_id"]
+            isOneToOne: false
+            referencedRelation: "chart_letters"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "referrals_contact_id_fkey"
+            columns: ["contact_id"]
+            isOneToOne: false
+            referencedRelation: "referral_contacts"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "referrals_report_document_id_fkey"
             columns: ["report_document_id"]

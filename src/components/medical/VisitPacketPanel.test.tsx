@@ -82,6 +82,7 @@ describe('VisitPacketPanel', () => {
     await waitFor(() => expect(screen.getByText('Signed note')).toBeTruthy());
     const noteCheckbox = screen.getByRole('checkbox', { name: /Signed note/ }) as HTMLInputElement;
     expect(noteCheckbox.getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByText('No saved letters or completed forms on this chart.')).toBeTruthy();
   });
 
   it('disables an unreviewed instruction and says why, rather than offering a checkbox that does nothing', async () => {
@@ -107,6 +108,31 @@ describe('VisitPacketPanel', () => {
     expect(screen.getByText('Select at least one item to build a packet.')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Build packet' }) as HTMLButtonElement).disabled).toBe(true);
     expect(apiPost).not.toHaveBeenCalled();
+  });
+
+  it('names each left-out letter before the packet can be downloaded', async () => {
+    apiGet.mockResolvedValue({ data: sources(), error: null });
+    apiPost.mockResolvedValue({
+      data: packet({
+        manifest: {
+          ...packet().manifest!,
+          included: ['Signed note'],
+          excluded: [
+            { item: 'Letter abcd1234', reason: 'not on this chart' },
+            { item: 'Cardiology letter', reason: 'The embedded font cannot render a character in this document (U+1f600).' },
+          ],
+        },
+      }),
+      error: null,
+    });
+    render(<VisitPacketPanel noteId="note-1" />);
+    await open();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Build packet' })));
+    const leftOut = await screen.findByRole('list', { name: 'Not included' });
+    expect(leftOut.textContent).toContain('Letter abcd1234 — not on this chart');
+    expect(leftOut.textContent).toContain('Cardiology letter — The embedded font cannot render a character');
+    expect(screen.getByText('These were left out. The packet has not been downloaded.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Download packet/ })).toBeTruthy();
   });
 
   it('builds a small selection inline and offers an immediate download', async () => {

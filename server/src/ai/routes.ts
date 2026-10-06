@@ -7,6 +7,7 @@ import { withActor } from '../db.js';
 import { isAiFunction, resolveSpec, type MessageContent } from './registry.js';
 import { describeUpstreamFailure } from './upstreamFailure.js';
 import { terminologyHint } from '../terminology/routes.js';
+import { documentationPreferencePrompt } from '../documentation/preferences.js';
 
 // One resolution of the gateway URL for every caller (boundary.ts). The `??`
 // this replaced kept an empty AI_GATEWAY_URL — what docker-compose passes when
@@ -107,6 +108,12 @@ export function aiRoutes(app: Express): void {
       }
 
       let userMessage = spec.buildUserMessage(body);
+      if (name === 'voice-to-note' && typeof userMessage === 'string') {
+        try { userMessage += await documentationPreferencePrompt(request.actor, body); }
+        catch {
+          return void response.status(503).json({ error: 'Could not load approved documentation preferences. Retry before drafting.' });
+        }
+      }
       if (name === 'voice-to-note' && typeof userMessage === 'string') {
         const terms = await terminologyHint(request.actor, typeof body.noteLanguage === 'string' ? body.noteLanguage : null);
         if (terms) userMessage += '\n\nClinician spelling preferences (use only for facts supported by the source; never add facts to use these terms):\n' + terms;

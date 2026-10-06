@@ -14,6 +14,7 @@ import { Plus, Search, FileSignature, Calendar, Clock, ArrowRight, FileCheck, Ch
 import { format } from "date-fns";
 import { TableSkeleton } from "@/components/TableSkeleton";
 import { loopState, loopBadge, type LoopBadge } from "@/lib/referralLoop";
+import { useActivePatients } from "@/hooks/useActivePatients";
 
 interface Referral {
   id: string;
@@ -35,6 +36,7 @@ interface Referral {
   report_summary: string | null;
   report_document_id: string | null;
   acknowledged_at: string | null;
+  provider_confirmed_at?: string | null;
 }
 
 interface ReferralDocument {
@@ -181,8 +183,9 @@ export function ReferralTrackingView() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [attentionOnly, setAttentionOnly] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const { patients } = useActivePatients();
   const [form, setForm] = useState({
-    patient_name: "", specialist_name: "", specialty: "", reason: "",
+    patient_id: "", patient_name: "", specialist_name: "", specialty: "", reason: "",
     icd_code: "", urgency: "routine", notes: "", scheduled_date: "",
   });
 
@@ -225,11 +228,18 @@ export function ReferralTrackingView() {
   }, [referrals, user, documentsByPatient]);
 
   const handleCreate = async () => {
-    if (!user || !form.patient_name || !form.specialist_name || !form.specialty || !form.reason) {
-      toast.error("Please fill required fields"); return;
+    const chosen = patients?.find(patient => patient.id === form.patient_id);
+    if (!user || !chosen || !form.specialist_name || !form.specialty || !form.reason) {
+      toast.error("Choose a patient from the chart"); return;
     }
     const { error } = await supabase.from("referrals").insert({
-      physician_id: user.id, ...form,
+      physician_id: user.id,
+      patient_id: chosen.id,
+      patient_name: `${chosen.firstName} ${chosen.lastName}`,
+      specialist_name: form.specialist_name,
+      specialty: form.specialty,
+      reason: form.reason,
+      urgency: form.urgency,
       icd_code: form.icd_code || null, notes: form.notes || null,
       scheduled_date: form.scheduled_date || null,
     });
@@ -239,7 +249,7 @@ export function ReferralTrackingView() {
     }
     toast.success("Referral created");
     setDialogOpen(false);
-    setForm({ patient_name: "", specialist_name: "", specialty: "", reason: "", icd_code: "", urgency: "routine", notes: "", scheduled_date: "" });
+    setForm({ patient_id: "", patient_name: "", specialist_name: "", specialty: "", reason: "", icd_code: "", urgency: "routine", notes: "", scheduled_date: "" });
     fetchReferrals();
   };
 
@@ -252,7 +262,7 @@ export function ReferralTrackingView() {
     // Worth being clear about what this does and does not mean: marking a
     // referral "sent" records that a human sent it. Nothing here transmits.
     // It also does not, on its own, close the loop — see src/lib/referralLoop.ts.
-    toast.success(`Status updated to ${status}`);
+    toast.success(status === "sent" ? "Recorded manually as sent. This does not confirm the recipient received it." : `Status updated to ${status}`);
     fetchReferrals();
   };
 
@@ -281,6 +291,7 @@ export function ReferralTrackingView() {
             urgency: r.urgency,
             createdAt: r.created_at,
             sentAt: r.sent_at,
+            providerConfirmedAt: r.provider_confirmed_at,
             reportReceivedAt: r.report_received_at,
             acknowledgedAt: r.acknowledged_at,
           },
@@ -317,7 +328,13 @@ export function ReferralTrackingView() {
             <DialogHeader><DialogTitle>Create Referral</DialogTitle></DialogHeader>
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
-                <div><Label>Patient Name *</Label><Input value={form.patient_name} onChange={e => setForm({...form, patient_name: e.target.value})} /></div>
+                <div><Label>Patient *</Label>
+                  <Select value={form.patient_id} onValueChange={value => setForm({ ...form, patient_id: value })}>
+                    <SelectTrigger><SelectValue placeholder="Choose a patient from the chart" /></SelectTrigger>
+                    <SelectContent>{(patients ?? []).map(patient => <SelectItem key={patient.id} value={patient.id}>{patient.lastName}, {patient.firstName}</SelectItem>)}</SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">A typed name is not the chart.</p>
+                </div>
                 <div><Label>Specialist *</Label><Input value={form.specialist_name} onChange={e => setForm({...form, specialist_name: e.target.value})} /></div>
               </div>
               <div className="grid grid-cols-2 gap-4">

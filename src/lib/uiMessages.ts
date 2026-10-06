@@ -24,6 +24,12 @@ import { PROBLEM_REPORT_MESSAGES } from './problemReportMessages';
 import { REFERRAL_LETTER_MESSAGES } from './referralLetterMessages';
 import { WORK_NOTE_MESSAGES } from './workNoteMessages';
 import { FIRST_RUN_MESSAGES } from './firstRunMessages';
+import { CHART_WORKFLOW_MESSAGES } from './chartWorkflowMessages';
+import { DOCUMENT_WORKFLOW_MESSAGES } from './documentWorkflowMessages';
+import { DOCUMENT_TEXT_MESSAGES } from './documentTextMessages';
+import { DOCUMENTATION_PREFERENCE_MESSAGES } from './documentationPreferenceMessages';
+import { AUDIO_REVIEW_MESSAGES } from './audioReviewMessages';
+import { CLINIC_PRODUCTIVITY_MESSAGES } from './clinicProductivityMessages';
 
 // Static interface copy only. Never translate patient records, transcript turns,
 // model output, or form values here. Order: French, Spanish, Brazilian Portuguese,
@@ -55,6 +61,12 @@ export const UI_MESSAGES = {
   ...REFERRAL_LETTER_MESSAGES,
   ...WORK_NOTE_MESSAGES,
   ...FIRST_RUN_MESSAGES,
+  ...CHART_WORKFLOW_MESSAGES,
+  ...DOCUMENT_WORKFLOW_MESSAGES,
+  ...DOCUMENT_TEXT_MESSAGES,
+  ...DOCUMENTATION_PREFERENCE_MESSAGES,
+  ...AUDIO_REVIEW_MESSAGES,
+  ...CLINIC_PRODUCTIVITY_MESSAGES,
   'Interface language': ['Langue de l’interface', 'Idioma de la interfaz', 'Idioma da interface', '界面语言', '表示言語', 'Lingua dell’interfaccia'],
   'Dashboard': ['Tableau de bord', 'Panel', 'Painel', '概览', 'ダッシュボード', 'Panoramica'],
   'Appointments': ['Rendez-vous', 'Citas', 'Agendamentos', '预约', '予約', 'Appuntamenti'],

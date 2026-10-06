@@ -63,6 +63,7 @@ import { NoteGroundingPanel } from "./NoteGroundingPanel";
 import { NoteFollowUpTasks } from "./NoteFollowUpTasks";
 import { VisitPacketPanel } from "./VisitPacketPanel";
 import { CriticalFactsTray } from "./CriticalFactsTray";
+import { DocumentationPreferencesPanel } from './DocumentationPreferencesPanel';
 import { EmrHandoffCard } from "./EmrHandoffCard";
 import { recordEmrExportAttempt } from "@/lib/emrHandoff";
 import { isEmrExportTemplate } from "@/utils/pdfGenerator";
@@ -2052,6 +2053,14 @@ export function NoteDetailView({
                   aiConsented={aiConsentActive === true}
                   transcript={sourceTranscript}
                   onIndex={setListeningIndex}
+                  onSeek={(start, end) => {
+                    const player = audioPlayerRef.current;
+                    if (!player) return;
+                    stopPlaybackAt.current = end;
+                    player.currentTime = start;
+                    player.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+                    void player.play().catch(() => toast({ title: ui('Playback unavailable'), description: ui('Reload this note to refresh access to the recording.'), variant: 'destructive' }));
+                  }}
                 />
               </div>
             )}
@@ -2273,6 +2282,15 @@ export function NoteDetailView({
               />
             </div>
           </div>
+
+          {note?.id && note.aiDraft && <DocumentationPreferencesPanel
+            key={note.id}
+            noteId={note.id}
+            original={note.aiDraft}
+            edited={formData.notes}
+            language={note.noteLanguage}
+            locked={isLocked}
+          />}
 
           {isLocked && note?.id && (
             <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
