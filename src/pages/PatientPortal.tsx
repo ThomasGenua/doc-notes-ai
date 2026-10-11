@@ -18,6 +18,7 @@ import PatientPortalLabResults from '@/components/portal/PatientPortalLabResults
 import PatientPortalMedications from '@/components/portal/PatientPortalMedications';
 import PatientPortalHealthSummary from '@/components/portal/PatientPortalHealthSummary';
 import PatientIntakeForms from '@/components/portal/PatientIntakeForms';
+import { VisitIntakeForm } from '@/components/portal/VisitIntakeForm';
 import PatientSelfScheduling from '@/components/portal/PatientSelfScheduling';
 import PatientPayments from '@/components/portal/PatientPayments';
 import PatientPortalInstructions from '@/components/portal/PatientPortalInstructions';
@@ -300,6 +301,7 @@ export default function PatientPortal() {
           </TabsContent>
 
           <TabsContent value="forms">
+            {patientData?.id && <VisitIntakeForm key={patientData.id} patientId={patientData.id} />}
             <PatientIntakeForms patientId={patientData?.id} />
           </TabsContent>
 

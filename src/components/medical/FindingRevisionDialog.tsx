@@ -59,6 +59,9 @@ interface FindingRevisionDialogProps {
   headings: readonly string[];
   noteLanguage?: string | null;
   patientId?: string | null;
+  intakeSelection?: import('@/lib/connectedWorkflows').IntakeSelection | null;
+  appointmentId?: string | null;
+  intakeNoteId?: string | null;
   /**
    * Consent for this visit's AI processing is in place. A rewrite goes to the
    * AI service; the omission insertion is computed here and needs none.
@@ -111,6 +114,9 @@ function RevisionBody({
   headings,
   noteLanguage = null,
   patientId = null,
+  intakeSelection,
+  appointmentId,
+  intakeNoteId,
   aiConsented,
   onApply,
 }: RevisionBodyProps) {
@@ -166,6 +172,9 @@ function RevisionBody({
           sections: headings.map((heading) => ({ heading })),
           noteLanguage,
           patientId,
+          intakeSelection,
+          appointmentId,
+          intakeNoteId,
           aiConsent: aiConsented,
         },
       });

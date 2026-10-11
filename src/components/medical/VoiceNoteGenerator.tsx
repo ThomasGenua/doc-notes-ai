@@ -13,6 +13,8 @@ import { useVoiceDictation } from "@/hooks/useVoiceDictation";
 import { MicrophoneSetup } from '@/components/medical/MicrophoneSetup';
 import { useScribeWorkspace } from '@/hooks/useScribeWorkspace';
 import type { ScribeWorkspacePayload } from '@/lib/scribeWorkspace';
+import { VisitIntakeReview } from './VisitIntakeReview';
+import type { IntakeSelection } from '@/lib/connectedWorkflows';
 import type { GroundingCheckpoint } from '@/lib/groundingCheckpoint';
 import { noteBlocks, preserveLockedSections } from '@/lib/noteRevision';
 import { insertPhrase } from '@/lib/scribePhrases';
@@ -153,6 +155,7 @@ export function VoiceNoteGenerator({
   const { logAction } = useAuditLog();
   const { user } = useAuth();
   const [transcript, setTranscript] = useState("");
+  const [intakeSelection, setIntakeSelection] = useState<IntakeSelection | null>(null);
   const [generatedNote, setGeneratedNote] = useState("");
   const [originalAiDraft, setOriginalAiDraft] = useState('');
   const [lockedSections, setLockedSections] = useState<string[]>([]);
@@ -255,6 +258,7 @@ export function VoiceNoteGenerator({
   const autoVisit = visitLink && visitLink.forPatient === encounterPatientId && !visitLink.declined ? visitLink.visit : null;
   /** The visit every part of the session is scoped to: the scheduled one, else the one linked here. */
   const appointmentId: string | undefined = scheduledAppointmentId ?? autoVisit?.id;
+  useEffect(() => { setIntakeSelection(null); }, [encounterPatientId, appointmentId]);
 
   /**
    * The durable copy of what is being captured.
@@ -406,10 +410,11 @@ export function VoiceNoteGenerator({
 
   const workspacePayload = useMemo<ScribeWorkspacePayload>(() => ({ transcript, note: generatedNote, aiDraft: originalAiDraft, turns,
     preferences, sections: activeSections, problemVisit: visitProblems, templateName: visitProblems !== null ? 'Per-problem visit' : restoredTemplate?.name ?? activeTemplate?.name ?? null,
-    isDraft, lockedSections, includedRecordingIds, includedSegments, review: reviewCheckpoint }),
-  [transcript, generatedNote, originalAiDraft, turns, preferences, activeSections, restoredTemplate, activeTemplate, isDraft, lockedSections, includedRecordingIds, includedSegments, reviewCheckpoint, visitProblems]);
+    isDraft, lockedSections, includedRecordingIds, includedSegments, review: reviewCheckpoint, intakeSelection }),
+  [transcript, generatedNote, originalAiDraft, turns, preferences, activeSections, restoredTemplate, activeTemplate, isDraft, lockedSections, includedRecordingIds, includedSegments, reviewCheckpoint, visitProblems, intakeSelection]);
   const workspace = useScribeWorkspace(encounterPatientId, appointmentId, user?.id ?? null, workspacePayload, value => {
     setTranscript(value.transcript); setGeneratedNote(value.note); setOriginalAiDraft(value.aiDraft); setTurns(value.turns);
+    setIntakeSelection(value.intakeSelection ?? null);
     updatePreferences(value.preferences); setRestoredTemplate({ sections: value.sections, name: value.templateName });
     setVisitProblems(value.problemVisit ?? null);
     setIsDraft(value.isDraft); setLockedSections(value.lockedSections); setIncludedRecordingIds(value.includedRecordingIds);
@@ -1119,6 +1124,8 @@ export function VoiceNoteGenerator({
       const { data, error } = await supabase.functions.invoke('voice-to-note', {
         body: {
           transcript: promptText,
+          intakeSelection,
+          appointmentId,
           patientContext,
           // Names the patient when there is no visit context, which is every
           // encounter started by picking a patient here; the server refuses
@@ -1198,7 +1205,7 @@ export function VoiceNoteGenerator({
     // was selected when the screen opened, including the SOAP default that is
     // in place before the templates have loaded.
   }, [
-    aiConsented, ambientMode, aiClinicalFunctions, onNoteGenerated, patientContext, toast, transcript, turns,
+    aiConsented, ambientMode, aiClinicalFunctions, onNoteGenerated, patientContext, toast, transcript, turns, intakeSelection, appointmentId,
     activeSections, activeTemplate, preferences.noteLanguage, noteStyleLength, noteStyleFormat, mixedNeedsNoteLanguage, ui,
     // The patient and the clinician: the coding call is made for one and the
     // pilot metric is attributed to the other. Frozen from the first render,
@@ -1214,7 +1221,7 @@ export function VoiceNoteGenerator({
    */
   const { isDrafting, reset: resetDraft } = useLiveSoapDraft({
     transcript,
-    active: isRecording && ambientMode && !mixedNeedsNoteLanguage && !problemAgendaInvalid && lockedSections.length === 0,
+    active: isRecording && ambientMode && !mixedNeedsNoteLanguage && !problemAgendaInvalid && lockedSections.length === 0 && !intakeSelection,
     patientContext,
     patientId: encounterPatientId,
     sections: activeSections.map((s) => ({ heading: s.heading, instruction: s.instruction })),
@@ -1314,6 +1321,7 @@ export function VoiceNoteGenerator({
     metricSessionRef.current = null;
     setLivePreview(false);
     setTranscript("");
+    setIntakeSelection(null);
     setGeneratedNote("");
     setOriginalAiDraft('');
     setCodes(null);
@@ -1385,6 +1393,7 @@ export function VoiceNoteGenerator({
             <Mic className="w-5 h-5" />{ui("Voice-to-Note Generator")}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
+          {encounterPatientId && <VisitIntakeReview key={`${user?.id}:${encounterPatientId}:${appointmentId}`} patientId={encounterPatientId} appointmentId={appointmentId} selection={intakeSelection} disabled={busy || Boolean(generatedNote)} onSelect={setIntakeSelection} />}
           {/* Patient Context */}
           {patientContext?.name && (
             <div className="p-3 bg-muted rounded-lg text-sm">
@@ -2010,6 +2019,8 @@ export function VoiceNoteGenerator({
               noteLanguage={preferences.noteLanguage}
               {...noteStyleRequestFields(noteStyle)}
               patientId={encounterPatientId}
+              intakeSelection={intakeSelection}
+              appointmentId={appointmentId}
               aiConsented={aiConsented}
               onApply={applyRevisedNote}
               lockedSections={lockedSections}
@@ -2027,6 +2038,8 @@ export function VoiceNoteGenerator({
           note={generatedNote}
           chartContext={formatChartContext(patientContext)}
           patientId={encounterPatientId}
+          intakeSelection={intakeSelection}
+          appointmentId={appointmentId}
           aiConsented={aiConsented}
           /* The encounter, not the note: nothing is stored yet at this point in
              the scribe, and the appointment is what distinguishes two visits by

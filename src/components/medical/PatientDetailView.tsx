@@ -21,6 +21,7 @@ import { useAuditLog } from '@/hooks/useAuditLog';
 import { useClinicalAlerts } from '@/hooks/useClinicalAlerts';
 import { PatientTimeline } from './PatientTimeline';
 import { ChartLetterHistory } from './ChartLetterHistory';
+import { ConnectedClinicalWorkflows } from './ConnectedClinicalWorkflows';
 import { ClinicalAlertsWidget } from './ClinicalAlertsWidget';
 import { AIInsightsPanel } from './AIInsightsPanel';
 import { PatientPhotoUpload } from './PatientPhotoUpload';
@@ -442,6 +443,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
                   <TabsTrigger value="timeline" className="flex items-center gap-2">
                     <Clock className="w-4 h-4" />{ui("Timeline")}</TabsTrigger>
                   <TabsTrigger value="letters">{ui('Saved letters')}</TabsTrigger>
+                  <TabsTrigger value="connected-workflows">Clinical workflows</TabsTrigger>
                   <TabsTrigger value="communications" className="flex items-center gap-2">
                     <MessageSquare className="w-4 h-4" />{ui("Communications")}</TabsTrigger>
                   {aiClinicalFunctions === true && (
@@ -609,6 +611,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
                   />
                 </TabsContent>
                 <TabsContent value="letters"><ChartLetterHistory key={patient.id} patientId={patient.id} onOpenLetter={onOpenLetter} /></TabsContent>
+                <TabsContent value="connected-workflows"><ConnectedClinicalWorkflows key={`${user?.id}:${patient.id}`} patientId={patient.id} /></TabsContent>
                 <TabsContent value="communications">
                   <PatientCommunicationLog 
                     patientId={patient.id}

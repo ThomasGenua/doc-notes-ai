@@ -8,6 +8,8 @@ import { isAiFunction, resolveSpec, type MessageContent } from './registry.js';
 import { describeUpstreamFailure } from './upstreamFailure.js';
 import { terminologyHint } from '../terminology/routes.js';
 import { documentationPreferencePrompt } from '../documentation/preferences.js';
+import { intakePrompt, savedIntakePrompt } from '../clinical/connected/intake.js';
+import { WorkflowError } from '../clinical/connected/shared.js';
 
 // One resolution of the gateway URL for every caller (boundary.ts). The `??`
 // this replaced kept an empty AI_GATEWAY_URL — what docker-compose passes when
@@ -108,6 +110,18 @@ export function aiRoutes(app: Express): void {
       }
 
       let userMessage = spec.buildUserMessage(body);
+      if (body.intakeSelection != null && body.intakeNoteId != null) return void response.status(400).json({ error: 'Choose either a saved note context or an appointment intake, not both.' });
+      if (body.intakeSelection != null) {
+        if (!['voice-to-note', 'refine-note'].includes(name) || typeof userMessage !== 'string') return void response.status(400).json({ error: 'Intake selection is supported only when drafting or revising a visit note.' });
+        if (!body.appointmentId || body.appointmentId !== body.intakeSelection.appointmentId) return void response.status(400).json({ error: 'Intake must match the appointment being documented.' });
+        try { userMessage += await intakePrompt(request.actor, spec.patientIdFrom(body)!, body.intakeSelection); }
+        catch (error) { return void response.status(error instanceof WorkflowError ? error.status : 503).json({ error: 'The selected patient intake could not be verified. Reload it before drafting.' }); }
+      }
+      if (body.intakeNoteId != null) {
+        if (!['refine-note', 'regenerate-soap-from-transcript'].includes(name) || typeof userMessage !== 'string') return void response.status(400).json({ error: 'Saved intake context is supported only when revising a saved note.' });
+        try { userMessage += await savedIntakePrompt(request.actor, spec.patientIdFrom(body)!, body.intakeNoteId); }
+        catch (error) { return void response.status(error instanceof WorkflowError ? error.status : 503).json({ error: 'The saved note intake context could not be verified. Reload the note before revising.' }); }
+      }
       if (name === 'voice-to-note' && typeof userMessage === 'string') {
         try { userMessage += await documentationPreferencePrompt(request.actor, body); }
         catch {

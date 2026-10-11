@@ -3,6 +3,7 @@ import type { TemplateSection, TranscriptTurn } from '@/types/medical';
 import type { GroundingCheckpoint } from './groundingCheckpoint';
 
 export interface ScribeWorkspacePayload {
+  intakeSelection?: { id: string; appointmentId: string; hash: string; fields: Array<'concerns'|'timeline'|'medications'|'allergies'|'changes'|'questions'> } | null;
   transcript: string;
   note: string;
   aiDraft: string;

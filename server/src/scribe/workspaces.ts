@@ -3,6 +3,8 @@ import { withActor, type Actor } from '../db.js';
 import { InstructionError, requireInstructionChart, uuid } from '../instructions/shared.js';
 import type { ZodIssue } from 'zod';
 import { workspacePayload, workspaceNote } from './validation.js';
+import { selectedIntake } from '../clinical/connected/intake.js';
+import { writing as allowConnectedWrite } from '../clinical/connected/shared.js';
 
 interface WorkspaceRow {
   id: string; patient_id: string; appointment_id: string | null; owner_session: string;
@@ -101,14 +103,17 @@ export async function workspaceAction(actor: Actor, action: string, body: Record
       // Another device cannot take over between them; a lost response is replayed
       // using the same mutation ID, not inserted as a second clinical note.
       noteId = prior.id;
+      if (saved.intakeSelection && saved.intakeSelection.appointmentId !== appointmentId) fail(409, 'The selected intake belongs to a different appointment');
+      const intakeContext = saved.intakeSelection ? await selectedIntake(tx, actor, String(patientId), saved.intakeSelection) : null;
+      if (intakeContext) await allowConnectedWrite(tx);
       await tx.query(`INSERT INTO public.patient_notes
         (id,physician_id,patient_id,appointment_id,patient_name,status,chief_complaint,notes,diagnosis,treatment_plan,
-         transcript,transcript_turns,audio_path,audio_duration_seconds,sections,template_name,encounter_language,note_language,ai_draft)
-        VALUES($1,$2,$3,$4,$5,'soap_pending',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+         transcript,transcript_turns,audio_path,audio_duration_seconds,sections,template_name,encounter_language,note_language,ai_draft,intake_context)
+        VALUES($1,$2,$3,$4,$5,'soap_pending',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb)`,
       [noteId, actor.userId, patientId, appointmentId, `${patient.first_name} ${patient.last_name}`, note.data.chief_complaint,
         saved.note, note.data.diagnosis, note.data.treatment_plan, saved.transcript, JSON.stringify(saved.turns),
         note.data.audio_path, note.data.audio_duration_seconds, note.data.sections ? JSON.stringify(note.data.sections) : null, saved.templateName,
-        saved.preferences.encounterLanguage, saved.preferences.noteLanguage, saved.aiDraft]);
+        saved.preferences.encounterLanguage, saved.preferences.noteLanguage, saved.aiDraft, intakeContext ? JSON.stringify(intakeContext) : null]);
       // The transcript has reached a note, so the recordings behind it stop
       // being offered for recovery in the same transaction — a lost response
       // followed by a reload must not put them back. Only recordings whose every

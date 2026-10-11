@@ -16,6 +16,7 @@ import type { NoteFormat, NoteLength } from "@/lib/noteStyle";
 import type { TemplateSection } from "@/types/medical";
 import { preserveLockedSections, revisionChunks, selectRevision } from '@/lib/noteRevision';
 import { VoiceEditCommand } from './VoiceEditCommand';
+import type { IntakeSelection } from '@/lib/connectedWorkflows';
 
 /**
  * Steering a finished note with an instruction.
@@ -63,6 +64,9 @@ interface NoteRefineDialogProps {
   noteLength?: NoteLength;
   noteFormat?: NoteFormat;
   patientId?: string | null;
+  intakeSelection?: IntakeSelection | null;
+  appointmentId?: string | null;
+  intakeNoteId?: string | null;
   /**
    * The patient's consent for AI processing is in place for this visit. Asked of
    * the caller rather than assumed: a resumed visit starts without it.
@@ -85,6 +89,9 @@ export function NoteRefineDialog({
   noteLength,
   noteFormat,
   patientId = null,
+  intakeSelection,
+  appointmentId,
+  intakeNoteId,
   aiConsented,
   onApply,
   lockedSections = [],
@@ -99,7 +106,7 @@ export function NoteRefineDialog({
   const [accepted, setAccepted] = useState<Set<number>>(new Set());
   const [commandBusy, setCommandBusy] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
-  const identity = JSON.stringify([note, transcript, patientId, sections, lockedSections]);
+  const identity = JSON.stringify([note, transcript, patientId, sections, lockedSections, intakeSelection, appointmentId, intakeNoteId]);
   const currentIdentity = useRef(identity);
   currentIdentity.current = identity;
   const generation = useRef(0);
@@ -151,6 +158,9 @@ export function NoteRefineDialog({
           noteLength,
           noteFormat,
           patientId,
+          intakeSelection,
+          appointmentId,
+          intakeNoteId,
           aiConsent: aiConsented,
         },
       });

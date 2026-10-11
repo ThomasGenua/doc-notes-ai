@@ -1,0 +1,70 @@
+import { z } from 'zod';
+import { withActor, type Actor } from '../../db.js';
+import { checkProposal } from '../../forms/evidence.js';
+import { FORM_DRAFTING_SYSTEM_PROMPT } from '../../forms/prompt.js';
+import { audit, chart, digest, id, parse, WorkflowError, writing } from './shared.js';
+import { fillOriginalPdf, inspectPdf, pdfFields, type PdfField } from './pdf.js';
+import { groundedModel, selection } from './sources.js';
+
+const originalInput = z.string().min(8).max(4194304).regex(/^[A-Za-z0-9+/]*={0,2}$/);
+interface Template { id: string; name: string; original: Buffer; source_hash: string; fields: PdfField[] }
+export async function pdfAction(actor: Actor, action: string, raw: unknown) {
+  if (action === 'inspect') {
+    const body = parse(z.object({ original: originalInput }).strict(), raw);
+    return inspectPdf(Buffer.from(body.original, 'base64'));
+  }
+  if (action === 'list') return withActor(actor, async tx => ({ items: (await tx.query('SELECT id,name,fields,created_at FROM public.clinic_pdf_templates WHERE physician_id=$1 ORDER BY created_at DESC,id LIMIT 101', [actor.userId])).rows.slice(0, 100), scope: '100 most recent templates; existing templates are immutable.' }));
+  if (action === 'save') {
+    const body = parse(z.object({ id, name: z.string().trim().min(1).max(160), original: originalInput, fields: pdfFields, blankConfirmed: z.literal(true) }).strict(), raw);
+    const bytes = Buffer.from(body.original, 'base64'); const inspected = await inspectPdf(bytes);
+    await fillOriginalPdf(bytes, body.fields, {}, false);
+    return withActor(actor, async tx => {
+      await writing(tx);
+      await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`pdf-template:${actor.userId}:${body.id}`]);
+      const existing = (await tx.query<Template>('SELECT * FROM public.clinic_pdf_templates WHERE id=$1 AND physician_id=$2', [body.id, actor.userId])).rows[0];
+      if (existing) {
+        if (existing.source_hash !== inspected.hash || digest(existing.fields) !== digest(body.fields) || existing.name !== body.name) throw new WorkflowError(409, 'This template ID already names different content.');
+        return { id: existing.id };
+      }
+      await tx.query('INSERT INTO public.clinic_pdf_templates(id,physician_id,name,original,source_hash,fields) VALUES($1,$2,$3,$4,$5,$6::jsonb)', [body.id, actor.userId, body.name, bytes, inspected.hash, JSON.stringify(body.fields)]);
+      await audit(tx, actor, null, 'pdf_template_saved', body.id);
+      return { id: body.id };
+    });
+  }
+  const reference = parse(z.object({ patientId: id, templateId: id }).passthrough(), raw);
+  const template = await withActor(actor, async tx => {
+    await chart(tx, actor, reference.patientId);
+    const row = (await tx.query<Template>('SELECT * FROM public.clinic_pdf_templates WHERE id=$1 AND physician_id=$2', [reference.templateId, actor.userId])).rows[0];
+    if (!row) throw new WorkflowError(404, 'PDF template not found.');
+    return row;
+  });
+  if (action === 'draft') {
+    const body = parse(z.object({ patientId: id, templateId: id, sources: selection }).strict(), raw);
+    const fields = template.fields.filter(field => field.answerKind === 'factual');
+    if (!fields.length) throw new WorkflowError(400, 'No factual fields were selected for drafting. Judgment fields must be written by the clinician.');
+    const result = await groundedModel(actor, body.patientId, body.sources, 'ai:original-pdf-draft', FORM_DRAFTING_SYSTEM_PROMPT,
+      { fields: fields.map(field => ({ id: field.name, label: field.label, answerKind: 'factual' })), output: 'Return {proposals:[{fieldId,value,evidence:[{sourceId,excerpt,origin}],conflict,limitation}]}.' });
+    const output = result.output as { proposals?: unknown[] };
+    const allowed = new Set(fields.map(field => field.name));
+    const proposals = (Array.isArray(output?.proposals) ? output.proposals.slice(0, 100) : [])
+      .map(value => checkProposal((value ?? {}) as Record<string, unknown>, result.sources, allowed)).filter(Boolean);
+    return { proposals, hash: result.hash, sources: result.sources.map(source => ({ id: source.id, label: source.label, date: source.sourceDate })) };
+  }
+  if (action !== 'preview' && action !== 'export') throw new WorkflowError(400, 'Unknown PDF action.');
+  const body = parse(z.object({ patientId: id, templateId: id, id, answers: z.record(z.string().max(120), z.string().max(3000)),
+    reviewed: z.array(z.string().max(120)).max(100), approved: z.boolean() }).strict(), raw);
+  if (action === 'export' && (!body.approved || template.fields.some(field => !body.reviewed.includes(field.name)))) throw new WorkflowError(409, 'Review every field and approve this exact content before exporting.');
+  const bytes = await fillOriginalPdf(template.original, template.fields, body.answers, action === 'export');
+  await withActor(actor, async tx => {
+    await chart(tx, actor, body.patientId); await writing(tx);
+    if (action === 'export') {
+      const hash = digest({ templateId: body.templateId, patientId: body.patientId, answers: body.answers });
+      await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`pdf-copy:${actor.userId}:${body.id}`]);
+      const prior = (await tx.query<{ content_hash: string }>('SELECT content_hash FROM public.clinic_pdf_copies WHERE id=$1 AND physician_id=$2', [body.id, actor.userId])).rows[0];
+      if (prior && prior.content_hash !== hash) throw new WorkflowError(409, 'This export ID has already been used for different answers.');
+      if (!prior) await tx.query('INSERT INTO public.clinic_pdf_copies(id,physician_id,patient_id,template_id,answers,content_hash) VALUES($1,$2,$3,$4,$5::jsonb,$6)', [body.id, actor.userId, body.patientId, template.id, JSON.stringify(body.answers), hash]);
+    }
+    await audit(tx, actor, body.patientId, action === 'export' ? 'original_pdf_export_prepared' : 'original_pdf_preview_prepared', body.id, { template_id: template.id, source_hash: template.source_hash });
+  });
+  return { pdfBase64: bytes.toString('base64'), fileName: action === 'export' ? 'reviewed-original-form.pdf' : 'unapproved-form-preview.pdf', approved: action === 'export' };
+}

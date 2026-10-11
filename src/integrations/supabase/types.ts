@@ -3945,6 +3945,7 @@ export type Database = {
           encounter_language: string | null
           follow_up_date: string | null
           id: string
+          intake_context: Json | null
           note_language: string | null
           notes: string | null
           patient_id: string | null
@@ -3975,6 +3976,7 @@ export type Database = {
           encounter_language?: string | null
           follow_up_date?: string | null
           id?: string
+          intake_context?: Json | null
           note_language?: string | null
           notes?: string | null
           patient_id?: string | null
@@ -4005,6 +4007,7 @@ export type Database = {
           encounter_language?: string | null
           follow_up_date?: string | null
           id?: string
+          intake_context?: Json | null
           note_language?: string | null
           notes?: string | null
           patient_id?: string | null
