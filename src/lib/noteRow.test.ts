@@ -3,7 +3,7 @@ import { noteFromRow, type PatientNoteRow } from './noteRow';
 
 const row = (over: Partial<PatientNoteRow> = {}): PatientNoteRow => ({
   ai_draft: 'SUBJECTIVE: draft', appointment_id: 'appt-1', audio_duration_seconds: 120, audio_path: 'u/a.wav', chief_complaint: 'Cough',
-  content_hash: null, created_at: '2026-09-01T10:00:00Z', diagnosis: 'Bronchitis', encounter_language: 'fr', follow_up_date: null, id: 'note-1',
+  content_hash: null, created_at: '2026-09-01T10:00:00Z', diagnosis: 'Bronchitis', encounter_language: 'fr', follow_up_date: null, id: 'note-1', intake_context: null,
   note_language: 'fr', notes: 'Subjective:\nToux', patient_id: 'pat-1', patient_name: 'Ada Okoye', physician_id: 'phys-1', regenerated_at: null,
   rejection_reason: null, sections: [{ heading: 'Subjective', text: 'Toux' }, { heading: 'Plan', text: 'Repos' }], signed_at: null, signed_by: null,
   status: 'soap_pending', template_name: 'Consultation', transcript: 'Bonjour', transcript_turns: [{ speaker: 'patient', text: 'Bonjour' }],
