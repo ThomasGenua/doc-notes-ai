@@ -78,6 +78,12 @@ const byPatient = (table: string): DeletionStep => ({
  *   patient_notes before appointments a signed note cannot lose its visit
  */
 const ACCOUNT_DELETION_STEPS: readonly (DeletionStep | 'vitals')[] = [
+  byPhysician('result_followthrough_events'),
+  byPhysician('result_followthrough'),
+  byPhysician('medication_comparison_reviews'),
+  byPhysician('visit_intakes'),
+  byPhysician('clinic_pdf_copies'),
+  byPhysician('clinic_pdf_templates'),
   byPhysician('task_handoff_events'),
   byPhysician('task_handoffs'),
   byPhysician('task_events'),

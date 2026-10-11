@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SUPPORTED_LANGUAGE_CODES } from '../ai/language.js';
+import { intakeSelection } from '../clinical/connected/intake.js';
 
 /**
  * The serialised workspace ceiling, in bytes.
@@ -23,6 +24,7 @@ const reviewCheckpoint = z.object({
   marks: z.array(z.tuple([z.string().max(20000), z.object({ statement: z.string().max(10000), kind: z.enum(['contradicted','unsupported','omission']) }).strict()])).max(600),
 }).strict();
 export const workspacePayload = z.object({
+  intakeSelection: intakeSelection.nullable().optional(),
   transcript: z.string().max(200000),
   note: z.string().max(100000),
   aiDraft: z.string().max(100000),

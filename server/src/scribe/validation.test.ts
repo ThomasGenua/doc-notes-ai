@@ -11,6 +11,12 @@ it('bounds workspaces and accepts supported encounter language choices', () => {
   assert.equal(workspacePayload.safeParse({ ...emptyWorkspace, surprise: true }).success, false);
   assert.equal(workspacePayload.safeParse({ ...emptyWorkspace, turns: [{ speaker: 'patient', text: 'words', participant: 'x'.repeat(81) }] }).success, false);
 });
+it('preserves only a bounded, appointment-bound selection of patient intake fields', () => {
+  const selection = { id: '0b3f6a52-7e44-4b0e-9d4c-1a1f7e1d2c33', appointmentId: '1b3f6a52-7e44-4b0e-9d4c-1a1f7e1d2c33', hash: 'a'.repeat(64), fields: ['concerns'] };
+  assert.deepEqual(workspacePayload.parse({ ...emptyWorkspace, intakeSelection: selection }).intakeSelection, selection);
+  assert.equal(workspacePayload.safeParse({ ...emptyWorkspace, intakeSelection: { ...selection, fields: ['concerns', 'concerns'] } }).success, false);
+  assert.equal(workspacePayload.safeParse({ ...emptyWorkspace, intakeSelection: { ...selection, appointmentId: null } }).success, false);
+});
 it('accepts a long visit with the transcript held three times, and per-recording segment counts', () => {
   const transcript = 'x'.repeat(120000);
   const value = { ...emptyWorkspace, transcript, turns: [{ speaker: 'other', text: transcript }],

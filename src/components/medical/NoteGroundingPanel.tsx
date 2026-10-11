@@ -42,6 +42,7 @@ import { SourcePassage } from "./SourcePassage";
 import type { ReactNode } from 'react';
 import { FindingRevisionDialog } from "./FindingRevisionDialog";
 import type { GroundingCheckpoint } from '@/lib/groundingCheckpoint';
+import type { IntakeSelection } from '@/lib/connectedWorkflows';
 
 /**
  * Review with sources: every finding next to the passage it rests on, and the
@@ -103,6 +104,9 @@ interface NoteGroundingPanelProps {
   chartContext?: string;
   /** Names the patient in the PHI disclosure the server records before sending. */
   patientId?: string | null;
+  intakeSelection?: IntakeSelection | null;
+  appointmentId?: string | null;
+  intakeNoteId?: string | null;
   /**
    * Consent for AI processing is in place for this visit. The check sends the
    * transcript, so it is refused here rather than left to a 403 — and a resumed
@@ -135,6 +139,9 @@ export function NoteGroundingPanel({
   note,
   chartContext,
   patientId,
+  intakeSelection,
+  appointmentId,
+  intakeNoteId,
   aiConsented,
   supplements,
   encounterId,
@@ -422,6 +429,7 @@ export function NoteGroundingPanel({
       </CardHeader>
 
       <CardContent className="space-y-3">
+        {(intakeSelection || intakeNoteId) && <p className="rounded border p-2 text-sm">This check uses the recording, accepted clinician additions and chart context, not the separate pre-visit patient report. Review any attached intake separately; intake-only facts may be flagged as unsupported. AI revisions retain the original patient-reported context.</p>}
         {status === "not-checked" && !discarded && (
           <p className="text-sm text-muted-foreground">{ui("Checks note assertions against the transcript, chart sources and later dictation. Advisory only; read the note yourself.")}</p>
         )}
@@ -665,6 +673,7 @@ export function NoteGroundingPanel({
       </CardContent>
 
       <FindingRevisionDialog
+        key={JSON.stringify([patientId, intakeNoteId, appointmentId, intakeSelection])}
         open={revising !== null}
         onOpenChange={(next) => !next && setRevising(null)}
         finding={revising}
@@ -673,6 +682,9 @@ export function NoteGroundingPanel({
         headings={headings}
         noteLanguage={noteLanguage}
         patientId={patientId ?? null}
+        intakeSelection={intakeSelection}
+        appointmentId={appointmentId}
+        intakeNoteId={intakeNoteId}
         aiConsented={aiConsented}
         onApply={applyRevision}
       />

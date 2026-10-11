@@ -59,3 +59,20 @@ it('sends the consent it was given', async () => {
   await waitFor(() => expect(invoke).toHaveBeenCalled());
   expect(invoke.mock.calls[0]![1].body.aiConsent).toBe(true);
 });
+it('carries the selected patient report into a revision without altering the transcript', async () => {
+  invoke.mockResolvedValue({ data: { content: note }, error: null });
+  const selection = { id: 'intake-1', appointmentId: 'visit-1', hash: 'hash', fields: ['concerns' as const] };
+  render(<NoteRefineDialog aiConsented open onOpenChange={vi.fn()} note={note} transcript="Original recording" patientId="patient-a" appointmentId="visit-1" intakeSelection={selection} sections={sections} onApply={vi.fn()} />);
+  fireEvent.change(screen.getByPlaceholderText('Describe the revision you want.'), { target: { value: 'Shorten plan' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Revise' }));
+  await waitFor(() => expect(invoke).toHaveBeenCalled());
+  expect(invoke.mock.calls[0]![1].body).toMatchObject({ transcript: 'Original recording', patientId: 'patient-a', appointmentId: 'visit-1', intakeSelection: selection });
+});
+it('sends only the saved note identity for the server to resolve its immutable intake', async () => {
+  invoke.mockResolvedValue({ data: { content: note }, error: null });
+  render(<NoteRefineDialog aiConsented open onOpenChange={vi.fn()} note={note} patientId="patient-a" intakeNoteId="note-1" sections={sections} onApply={vi.fn()} />);
+  fireEvent.change(screen.getByPlaceholderText('Describe the revision you want.'), { target: { value: 'Shorten plan' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Revise' }));
+  await waitFor(() => expect(invoke).toHaveBeenCalled());
+  expect(invoke.mock.calls[0]![1].body.intakeNoteId).toBe('note-1');
+});

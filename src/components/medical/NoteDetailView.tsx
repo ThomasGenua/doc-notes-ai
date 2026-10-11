@@ -5,6 +5,7 @@ import { ArrowLeft, Save, Trash2, User, FileText, LayoutTemplate, Mic, MicOff, P
 import { SoapDiffDialog } from "./SoapDiffDialog";
 import { NoteRefineDialog } from "./NoteRefineDialog";
 import { DictationSupplementDialog } from "./DictationSupplementDialog";
+import { NoteIntakeContext } from './NoteIntakeContext';
 import { ReportProblemButton } from "./ReportProblemButton";
 import { type NoteSupplement } from "@/lib/noteSupplement";
 import type { NoteAddendum } from "@/lib/addenda";
@@ -1054,6 +1055,7 @@ export function NoteDetailView({
           patientName: formData.patientName,
           chiefComplaint: formData.chiefComplaint,
           patientId: notePatientId,
+          intakeNoteId: note?.id,
           // Regenerate in the shape and language the note was written in.
           // Without these a note built from a physiotherapy template comes back
           // as SOAP in English, and the diff reads as though the whole note was
@@ -2159,6 +2161,7 @@ export function NoteDetailView({
             // The sections above are the note's own, for the same reason.
 
             patientId={notePatientId}
+            intakeNoteId={note?.id}
             aiConsented={aiConsentActive === true}
             onApply={(revised) => {
               // Held in the form, not written. The clinician still has to save,
@@ -2395,6 +2398,7 @@ export function NoteDetailView({
             />
           )}
 
+          {note?.id && notePatientId && <NoteIntakeContext key={`${user?.id}:${note.id}:${notePatientId}`} noteId={note.id} patientId={notePatientId} />}
           {/* Only where there is a transcript to check against — a note typed
               by hand has no source document, and offering the check on one
               would report the clinician's own words as unsupported. */}
@@ -2415,6 +2419,7 @@ export function NoteDetailView({
                 medications: patientData.medications,
               })}
               patientId={notePatientId}
+              intakeNoteId={note?.id}
               aiConsented={aiConsentActive === true}
               /* Binds the result to this note. Two visits by the same patient
                  on the same day are two encounters, and a result from one must
