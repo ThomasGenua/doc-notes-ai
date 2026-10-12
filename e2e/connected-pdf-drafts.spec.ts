@@ -9,6 +9,7 @@ const { PDFDocument } = createRequire(new URL('../server/package.json', import.m
 // external delivery. The synthetic records remain in the disposable test DB.
 test('original PDF drafts survive reload and require a rendered, reviewed export', async ({ alicePage: page }) => {
   test.setTimeout(180000);
+  page.setDefaultTimeout(15000);
   await page.addInitScript(() => localStorage.setItem('gptdoc-lang', 'en'));
   const name = `Synthetic original form ${randomUUID()}`;
   const doc = await PDFDocument.create(), paper = doc.addPage([612,792]);
@@ -50,7 +51,7 @@ test('original PDF drafts survive reload and require a rendered, reviewed export
   await editor.getByRole('button',{name:'Preview layout in this app',exact:true}).click();
   await expect(approve).toBeEnabled({timeout:30000});
   await expect(exportButton).toBeDisabled();
-  await page.screenshot({path:'test-results/connected-pdf-preview.png',fullPage:true});
+  await editor.locator('canvas').screenshot({path:'test-results/connected-pdf-preview.png'});
   await approve.check();
   const downloadReady = page.waitForEvent('download');
   await exportButton.click();
