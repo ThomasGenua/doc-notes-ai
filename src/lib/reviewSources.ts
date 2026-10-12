@@ -35,10 +35,8 @@ import { inEnglish, type Translate } from '@/lib/uiMessages';
  * A snapshot is the identity of that input. A response is only accepted if the
  * snapshot it was requested under still matches the one on screen.
  *
- * Deliberately a plain string of identifiers and lengths rather than a hash of
- * the text. A hash would be a second thing that can be subtly wrong, and this
- * runs on strings already in memory. Text is compared by value where it is
- * short enough to matter and by length where it is not — see `snapshotOf`.
+ * The snapshot includes exact text, not just lengths: a patient correction or
+ * a chart edit can replace words without changing their length.
  */
 
 /** How a source is described on screen, and how it is ordered in the list. */
@@ -46,9 +44,11 @@ const KIND_ORDER: Record<ReviewSource['kind'], number> = {
   transcript: 0,
   supplement: 1,
   chart: 2,
+  intake: 3,
 };
 
 export interface BuildSourcesInput {
+  intake?: {intakeId:string;submittedAt:string;answers:Record<string,string>} | null;
   /** The encounter transcript exactly as stored. */
   transcript: string;
   /** Chart material that was available when the note was written. */
@@ -77,6 +77,10 @@ export interface BuildSourcesInput {
  */
 export function buildReviewSources(input: BuildSourcesInput): ReviewSource[] {
   const sources: ReviewSource[] = [];
+  for(const [field,text] of Object.entries(input.intake?.answers ?? {})) if(text.trim()) sources.push({
+    id:`intake:${input.intake!.intakeId}:${field}`,kind:'intake',label:'Pre-visit patient report',text,
+    recordedAt:new Date(input.intake!.submittedAt),author:'Patient',version:null,
+  });
 
   if (input.transcript.trim()) {
     sources.push({
@@ -142,7 +146,7 @@ export function sourceProvenance(
 ): string {
   const parts: string[] = [];
   if (source.recordedAt) parts.push(formatDate(source.recordedAt));
-  if (source.author) parts.push(source.author);
+  if (source.author) parts.push(source.kind === 'intake' ? ui('Patient') : source.author);
   if (source.version) parts.push(ui('version {version}', { version: source.version }));
   // Said plainly rather than left blank. A source with no recorded date is a
   // different thing from one whose date nobody looked up.
@@ -169,22 +173,15 @@ export interface SnapshotInput {
  *
  * The note is included by exact text, because an edit of a single word is
  * exactly the change that must invalidate a result and a length would miss it.
- * Sources are included by id and length: their ids already change when the set
- * changes, a transcript is long enough that carrying it in a comparison key is
- * wasteful, and the case where a transcript is REPLACED by one of identical
- * length while keeping the same id does not arise — a replacement writes a new
- * row. Where it could arise, the note that was generated from it changes too.
+ * Source identity alone is insufficient: corrections can change the selected
+ * patient report or chart text under the same record ID. Exact text also
+ * invalidates delayed replies after a same-length edit.
  */
 export function snapshotOf(input: SnapshotInput): ReviewSnapshot {
-  const sources = input.sources
-    .map((s) => `${s.id}:${s.text.length}`)
-    .join('|');
-  return [
-    `patient=${input.patientId ?? ''}`,
-    `encounter=${input.encounterId ?? ''}`,
-    `sources=${sources}`,
-    `note=${input.note}`,
-  ].join('\n');
+  return JSON.stringify([
+    input.patientId ?? '', input.encounterId ?? '', input.note,
+    input.sources.map(s => [s.id, s.kind, s.text]),
+  ]);
 }
 
 /**

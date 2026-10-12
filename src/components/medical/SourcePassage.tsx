@@ -30,6 +30,7 @@ import type { ReactNode } from 'react';
  */
 
 const KIND_ICON = {
+  intake: FileText,
   transcript: Stethoscope,
   chart: ClipboardList,
   supplement: FileText,
@@ -42,6 +43,7 @@ type Ui = ReturnType<typeof useUiTranslation>;
  * the stored `source.label`, never displayed — display goes through kindLabel.
  */
 const KIND_LABEL = {
+  intake: 'Pre-visit patient report',
   transcript: "Encounter transcript",
   chart: "Chart material",
   supplement: "Clinician addition",
@@ -49,6 +51,7 @@ const KIND_LABEL = {
 
 function kindLabel(kind: ReviewSource["kind"], ui: Ui): string {
   switch (kind) {
+    case 'intake': return ui('Pre-visit patient report');
     case "transcript": return ui("Encounter transcript");
     case "chart": return ui("Chart material");
     case "supplement": return ui("Clinician addition");
@@ -63,6 +66,7 @@ function kindLabel(kind: ReviewSource["kind"], ui: Ui): string {
  */
 const ADDITION_WITH_SECTION = "Clinician addition after the visit — ";
 function sourceLabel(label: string, ui: Ui): string {
+  if(label==='Pre-visit patient report')return ui(label);
   if (label === "Chart material available when the note was written") {
     return ui("Chart material available when the note was written");
   }
@@ -105,7 +109,7 @@ export function SourcePassage({
         // against every source and are in none of them, so printing them here
         // would put a fabricated passage on screen in the place a clinician
         // reads for evidence.
-        body={ui("The check cited a passage that is not in the transcript, the chart, or any accepted addition. The warning may still be right; the citation is not. Read this line against the sources yourself.")}
+        body={ui('The cited passage is not in the sources loaded for this check. The warning may still be right; the citation is not. Compare this line with the original sources.')}
       />
     );
   }
@@ -118,7 +122,7 @@ export function SourcePassage({
         // no quote BY DESIGN — the check is told to return an empty one rather
         // than invent a citation — so reporting it as a search that went wrong
         // would misdescribe the most important row in the panel.
-        body={ui("The check found nothing in the transcript, the chart, or any accepted addition that states this. That is the finding, not a problem loading it.")}
+        body={ui('No supporting passage was found in the sources loaded for this check. This is a finding, not a loading error.')}
       />
     );
   }

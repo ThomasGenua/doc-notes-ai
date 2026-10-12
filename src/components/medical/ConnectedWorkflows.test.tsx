@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useEffect } from 'react';
 const api = vi.hoisted(() => ({ post: vi.fn() }));
 vi.mock('@/lib/api/client', () => ({ apiPost: api.post }));
+vi.mock('./PdfPagePreview',()=>({PdfPagePreview:({onReady}:{onReady?:(ready:boolean)=>void})=>{useEffect(()=>{onReady?.(true);return()=>onReady?.(false);},[onReady]);return <p>Rendered synthetic preview</p>;}}));
 import { ChartQuestionPanel } from './ChartQuestionPanel';
 import { VisitIntakeReview } from './VisitIntakeReview';
 import { ResultFollowthroughPanel } from './ResultFollowthroughPanel';
@@ -66,7 +68,7 @@ describe('connected clinical workflow controls', () => {
     fireEvent.change(screen.getByLabelText('Exact supporting passage from the reviewed document'), { target: { value: 'A changed supporting quote.' } }); expect((screen.getByRole('button', { name: /Apply 0 reviewed changes/ }) as HTMLButtonElement).disabled).toBe(true);
   });
   it('requires field-by-field PDF review and clears approval when an answer changes', async () => {
-    api.post.mockResolvedValueOnce({ data: { items: [{ id: 'template-1', name: 'Clinic original', fields: [{ name: 'answer', label: 'Clinician judgment', answerKind: 'judgment', required: true }] }] } });
+    api.post.mockResolvedValueOnce({ data: { items: [{ id: 'template-1', name: 'Clinic original', fields: [{ name: 'answer', label: 'Clinician judgment', answerKind: 'judgment', type:'text', required: true }] }] } });
     render(<OriginalPdfForms patientId="patient-a" />);
     fireEvent.click(screen.getByRole('button', { name: 'Load saved PDF templates' }));
     fireEvent.change(await screen.findByLabelText('Saved template'), { target: { value: 'template-1' } });
@@ -75,12 +77,17 @@ describe('connected clinical workflow controls', () => {
     expect(exportButton.disabled).toBe(true); expect(approval.disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Suggest factual answers from selected records' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Answer'), { target: { value: 'Clinician-entered answer' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: /I reviewed this answer/ })); fireEvent.click(approval);
+    fireEvent.click(screen.getByRole('checkbox', { name: /I reviewed this answer/ }));
+    expect(approval.disabled).toBe(true);
+    api.post.mockResolvedValueOnce({data:{pdfBase64:'synthetic',fileName:'preview.pdf'}});
+    fireEvent.click(screen.getByRole('button',{name:'Preview layout in this app'}));
+    await screen.findByText('Rendered synthetic preview');
+    fireEvent.click(approval);
     expect(exportButton.disabled).toBe(false);
     fireEvent.change(screen.getByLabelText('Answer'), { target: { value: 'Revised answer' } });
     expect(exportButton.disabled).toBe(true); expect(approval.checked).toBe(false);
     api.post.mockResolvedValueOnce({ error: { message: 'Preview unavailable' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Download unapproved layout preview' })); await screen.findByRole('alert');
+    fireEvent.click(screen.getByRole('button', { name: 'Preview layout in this app' })); await screen.findByRole('alert');
     expect((screen.getByLabelText('Answer') as HTMLTextAreaElement).value).toBe('Revised answer');
     expect(api.post.mock.calls.at(-1)![1].approved).toBe(false);
   });

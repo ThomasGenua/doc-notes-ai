@@ -3,12 +3,37 @@ import { withActor, type Actor } from '../../db.js';
 import { checkProposal } from '../../forms/evidence.js';
 import { FORM_DRAFTING_SYSTEM_PROMPT } from '../../forms/prompt.js';
 import { audit, chart, digest, id, parse, WorkflowError, writing } from './shared.js';
-import { fillOriginalPdf, inspectPdf, pdfFields, type PdfField } from './pdf.js';
+import { fillOriginalPdf, inspectPdf, resolvePdfControls, pdfFields, type PdfField } from './pdf.js';
 import { groundedModel, selection } from './sources.js';
+import { pdfDraftAction, formAnswers, formReviewed } from './pdf-drafts.js';
 
 const originalInput = z.string().min(8).max(4194304).regex(/^[A-Za-z0-9+/]*={0,2}$/);
 interface Template { id: string; name: string; original: Buffer; source_hash: string; fields: PdfField[] }
 export async function pdfAction(actor: Actor, action: string, raw: unknown) {
+  if (['drafts','open-draft','save-draft'].includes(action)) return pdfDraftAction(actor,action,raw);
+  if (action === 'history') {
+    const body = parse(z.object({ patientId: id, cursor: id.optional() }).strict(),raw);
+    return withActor(actor,async tx => {
+      await chart(tx,actor,body.patientId);
+      const rows = (await tx.query(`SELECT c.id,c.template_id,c.created_at,t.name FROM public.clinic_pdf_copies c
+        JOIN public.clinic_pdf_templates t ON t.id=c.template_id AND t.physician_id=c.physician_id
+        WHERE c.patient_id=$1 AND c.physician_id=$2 AND ($3::uuid IS NULL OR c.id>$3) ORDER BY c.id LIMIT 21`,[body.patientId,actor.userId,body.cursor ?? null])).rows;
+      return { items: rows.slice(0,20), nextCursor: rows.length>20 ? rows[19]!.id : null };
+    });
+  }
+  if (action === 'reexport') {
+    const body = parse(z.object({ patientId: id, id }).strict(),raw);
+    const copy = await withActor(actor,async tx => {
+      await chart(tx,actor,body.patientId);
+      const row = (await tx.query(`SELECT c.answers,t.original,t.fields FROM public.clinic_pdf_copies c
+        JOIN public.clinic_pdf_templates t ON t.id=c.template_id AND t.physician_id=c.physician_id
+        WHERE c.id=$1 AND c.patient_id=$2 AND c.physician_id=$3`,[body.id,body.patientId,actor.userId])).rows[0];
+      if (!row) throw new WorkflowError(404,'Reviewed form not found.');
+      await audit(tx,actor,body.patientId,'original_pdf_reexport_prepared',body.id);
+      return row;
+    });
+    return { pdfBase64:(await fillOriginalPdf(copy.original,copy.fields,copy.answers,true)).toString('base64'),fileName:'reviewed-original-form.pdf' };
+  }
   if (action === 'inspect') {
     const body = parse(z.object({ original: originalInput }).strict(), raw);
     return inspectPdf(Buffer.from(body.original, 'base64'));
@@ -38,6 +63,8 @@ export async function pdfAction(actor: Actor, action: string, raw: unknown) {
     if (!row) throw new WorkflowError(404, 'PDF template not found.');
     return row;
   });
+  if (action === 'template') return {template:{id:template.id,name:template.name,fields:await resolvePdfControls(template.original,template.fields)}};
+  if (action === 'original') return { original: template.original.toString('base64'), ...await inspectPdf(template.original) };
   if (action === 'draft') {
     const body = parse(z.object({ patientId: id, templateId: id, sources: selection }).strict(), raw);
     const fields = template.fields.filter(field => field.answerKind === 'factual');
@@ -51,8 +78,8 @@ export async function pdfAction(actor: Actor, action: string, raw: unknown) {
     return { proposals, hash: result.hash, sources: result.sources.map(source => ({ id: source.id, label: source.label, date: source.sourceDate })) };
   }
   if (action !== 'preview' && action !== 'export') throw new WorkflowError(400, 'Unknown PDF action.');
-  const body = parse(z.object({ patientId: id, templateId: id, id, answers: z.record(z.string().max(120), z.string().max(3000)),
-    reviewed: z.array(z.string().max(120)).max(100), approved: z.boolean() }).strict(), raw);
+  const body = parse(z.object({ patientId: id, templateId: id, id, answers: formAnswers,
+    reviewed: formReviewed, approved: z.boolean() }).strict(), raw);
   if (action === 'export' && (!body.approved || template.fields.some(field => !body.reviewed.includes(field.name)))) throw new WorkflowError(409, 'Review every field and approve this exact content before exporting.');
   const bytes = await fillOriginalPdf(template.original, template.fields, body.answers, action === 'export');
   await withActor(actor, async tx => {

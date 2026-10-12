@@ -9,6 +9,8 @@ import { WorkflowError, parse } from './shared.js';
 export const pdfField = z.object({
   name: z.string().min(1).max(120), label: z.string().min(1).max(200),
   answerKind: z.enum(['factual','judgment']), required: z.boolean(),
+  type: z.enum(['text','checkbox','choice']).optional(),
+  options: z.array(z.string().max(1000)).max(100).optional(),
   placement: z.object({ page: z.number().int().min(1).max(20), x: z.number().min(0), y: z.number().min(0),
     width: z.number().min(16).max(1500), height: z.number().min(16).max(1500), multiline: z.boolean() }).strict().optional(),
 }).strict();
@@ -63,13 +65,32 @@ export async function inspectPdf(bytes: Uint8Array) {
       options: field instanceof PDFDropdown || field instanceof PDFRadioGroup ? field.getOptions() : [] })) };
 }
 
+/** Older immutable templates predate explicit UI control metadata. */
+export async function resolvePdfControls(bytes: Uint8Array, fields: PdfField[]): Promise<PdfField[]> {
+  if(fields.every(field=>field.type || field.placement))return fields;
+  const inspected=await inspectPdf(bytes);
+  return fields.map(field=>{
+    const canonical=inspected.fields.find(item=>item.name===field.name);
+    return {...field,type:field.placement?'text':canonical?.type as PdfField['type'],options:canonical?.options ?? []};
+  });
+}
+
 function addMappedFields(doc: PDFDocument, fields: PdfField[]) {
   const form = doc.getForm(); const existing = new Set(form.getFields().map(f => f.getName()));
   const positioned: NonNullable<PdfField['placement']>[] = [];
   for (const field of fields) {
-    if (!field.placement) { if (!existing.has(field.name)) throw new WorkflowError(422, 'A mapped PDF field no longer exists.'); continue; }
+    if (!field.placement) {
+      if (!existing.has(field.name)) throw new WorkflowError(422, 'A mapped PDF field no longer exists.');
+      const original=form.getField(field.name);
+      const type=original instanceof PDFTextField?'text':original instanceof PDFCheckBox?'checkbox':'choice';
+      const options=original instanceof PDFDropdown || original instanceof PDFRadioGroup?original.getOptions():[];
+      if ((field.type && field.type!==type) || (field.options && JSON.stringify(field.options)!==JSON.stringify(options))) throw new WorkflowError(422,'Field controls must match the original PDF.');
+      continue;
+    }
+    if (field.type && field.type!=='text') throw new WorkflowError(422,'Positioned fields must be text fields.');
     if (existing.has(field.name)) throw new WorkflowError(422, 'A positioned field must have a new name.');
     const p = field.placement, page = doc.getPages()[p.page - 1];
+    if (page && (page.getCropBox().x!==0 || page.getCropBox().y!==0 || page.getMediaBox().x!==0 || page.getMediaBox().y!==0 || ![undefined,'1'].includes(page.node.get(PDFName.of('UserUnit'))?.toString()))) throw new WorkflowError(422,'Positioned fields require an unrotated page with a standard coordinate origin and scale.');
     if (!page || p.x + p.width > page.getWidth() || p.y + p.height > page.getHeight() || page.getRotation().angle !== 0) throw new WorkflowError(422, 'Positioned fields must fit an unrotated page. Coordinates are PDF points from its bottom-left corner.');
     if (positioned.some(other => other.page === p.page && p.x < other.x + other.width && p.x + p.width > other.x && p.y < other.y + other.height && p.y + p.height > other.y)) throw new WorkflowError(422, 'Positioned text fields overlap. Move or resize them before saving.');
     positioned.push(p);

@@ -5,6 +5,8 @@ import type { NoteSupplement } from '@/lib/noteSupplement';
 import type { GroundingCheckpoint } from '@/lib/groundingCheckpoint';
 
 const invoke = vi.fn();
+const contextPost=vi.fn();
+vi.mock('@/lib/api/client',()=>({apiPost:(...args:unknown[])=>contextPost(...args)}));
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: { functions: { invoke: (...a: unknown[]) => invoke(...a) } },
 }));
@@ -35,6 +37,7 @@ const supplement = (over: Partial<NoteSupplement> & { id: string; body: string }
 // function it treats as a teardown callback.
 beforeEach(() => {
   invoke.mockReset();
+  contextPost.mockReset();
 });
 afterEach(() => {
   cleanup();
@@ -50,6 +53,32 @@ async function open(statement: string | RegExp) {
   const row = await screen.findByText(statement);
   fireEvent.click(row.closest('button')!);
 }
+
+describe('NoteGroundingPanel — patient-reported source isolation',()=>{
+  const selection={id:'intake',appointmentId:'visit',hash:'current-hash',fields:['concerns' as const]};
+  it('waits for the exact intake context and sends identifiers, not client-supplied patient answers',async()=>{
+    let resolve!:(result:unknown)=>void;
+    contextPost.mockImplementationOnce(()=>new Promise(done=>{resolve=done;}));
+    const sentence='Patient reports knee pain before the visit.';
+    invoke.mockResolvedValue({data:{claims:[{text:sentence,status:'intake',section:'subjective',evidence:'Knee pain before the visit.'}]},error:null});
+    render(<NoteGroundingPanel patientId="patient" appointmentId="visit" intakeSelection={selection} aiConsented transcript={TRANSCRIPT} note={sentence}/>);
+    expect((screen.getByRole('button',{name:'Check note'}) as HTMLButtonElement).disabled).toBe(true);
+    await act(async()=>resolve({data:{context:{intakeId:'intake',submittedAt:'2026-10-11T10:00:00Z',answers:{concerns:'Knee pain before the visit.'}}}}));
+    await check();
+    expect(invoke.mock.calls[0][1].body.intakeSelection).toEqual(selection);
+    expect(invoke.mock.calls[0][1].body.intakeContext).toBeUndefined();
+    await screen.findByText('Patient-reported — verify attribution');
+    expect(screen.queryByText(/No issues flagged across/)).toBeNull();
+  });
+  it('keeps checking disabled after context failure and offers an explicit retry',async()=>{
+    contextPost.mockResolvedValue({error:{message:'Patient report could not be loaded.'}});
+    render(<NoteGroundingPanel patientId="patient" appointmentId="visit" intakeSelection={selection} aiConsented transcript={TRANSCRIPT} note={NOTE}/>);
+    await screen.findByText('Patient report could not be loaded.');
+    expect((screen.getByRole('button',{name:'Check note'}) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button',{name:'Reload patient report'}));await waitFor(()=>expect(contextPost).toHaveBeenCalledTimes(2));
+    expect(invoke).not.toHaveBeenCalled();
+  });
+});
 
 describe('NoteGroundingPanel — the check itself', () => {
   it('does not report a pass when the model returned no claims for a real note', async () => {
@@ -183,7 +212,7 @@ describe('NoteGroundingPanel — findings and their sources', () => {
     await check();
 
     await open('Ibuprofen 400 mg three times daily.');
-    await screen.findByText(/that is the finding, not a problem loading it/i);
+    await screen.findByText(/This is a finding, not a loading error/i);
   });
 
   it('offers an occurrence stepper instead of guessing which repeat was meant', async () => {

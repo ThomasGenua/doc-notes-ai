@@ -1,8 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { PDFDocument, PDFName, PDFString, StandardFonts } from 'pdf-lib';
-import { fillOriginalPdf, inspectPdf, type PdfField } from './pdf.js';
+import { PDFDocument, PDFName, PDFNumber, PDFString, StandardFonts } from 'pdf-lib';
+import { fillOriginalPdf, inspectPdf, resolvePdfControls, type PdfField } from './pdf.js';
 
 async function blank() {
   const doc = await PDFDocument.create(); const page = doc.addPage([612, 792]);
@@ -22,6 +22,16 @@ const fields: PdfField[] = [
   { name: 'attached', label: 'Report attached', answerKind: 'judgment', required: false },
 ];
 describe('original-layout clinical PDF forms', () => {
+  it('restores typed controls for older immutable templates without changing clinical field labels',async()=>{
+    const {bytes}=await blank();const controls=await resolvePdfControls(bytes,fields);
+    assert.equal(controls[2]!.type,'checkbox');assert.equal(controls[0]!.type,'text');assert.equal(controls[0]!.label,'Patient');assert.equal(fields[2]!.type,undefined);
+  });
+  it('refuses mapping on shifted or scaled coordinates instead of producing a misleading preview',async()=>{
+    const doc=await PDFDocument.create(),page=doc.addPage([612,792]);
+    const mapped:PdfField[]=[{name:'mapped',label:'Mapped',answerKind:'judgment',required:false,placement:{page:1,x:30,y:30,width:150,height:30,multiline:false}}];
+    page.setCropBox(10,10,600,780);await assert.rejects(fillOriginalPdf(await doc.save(),mapped,{},false),{status:422});
+    page.setCropBox(0,0,612,792);page.node.set(PDFName.of('UserUnit'),PDFNumber.of(2));await assert.rejects(fillOriginalPdf(await doc.save(),mapped,{},false),{status:422});
+  });
   it('discovers canonical fields and preserves the original page and values after filling', async () => {
     const { bytes } = await blank(); const inspected = await inspectPdf(bytes);
     assert.equal(inspected.pages.length, 1); assert.equal(inspected.fields.length, 3);

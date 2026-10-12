@@ -18,10 +18,10 @@ const language = z.string().refine(value => SUPPORTED_LANGUAGE_CODES.has(value))
 const reviewCheckpoint = z.object({
   sourceKey: z.string().max(250000), checkedNote: z.string().max(100000),
   claims: z.array(z.object({ text: z.string().max(10000), evidence: z.string().max(10000),
-    section: z.enum(['subjective','objective','assessment','plan','other']), status: z.enum(['supported','chart','unsupported','contradicted']), evidenceVerified: z.boolean().optional() }).strict()).max(500),
+    section: z.enum(['subjective','objective','assessment','plan','other']), status: z.enum(['supported','chart','intake','unsupported','contradicted']), evidenceVerified: z.boolean().optional() }).strict()).max(500),
   omissions: z.array(z.object({ summary: z.string().max(10000), quote: z.string().max(10000), category: z.enum(['allergy','medication','symptom','measurement','follow-up','other']) }).strict()).max(100),
   inconclusive: z.boolean(),
-  marks: z.array(z.tuple([z.string().max(20000), z.object({ statement: z.string().max(10000), kind: z.enum(['contradicted','unsupported','omission']) }).strict()])).max(600),
+  marks: z.array(z.tuple([z.string().max(20000), z.object({ statement: z.string().max(10000), kind: z.enum(['contradicted','unsupported','omission','intake']) }).strict()])).max(600),
 }).strict();
 export const workspacePayload = z.object({
   intakeSelection: intakeSelection.nullable().optional(),
