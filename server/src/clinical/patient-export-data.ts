@@ -7,7 +7,10 @@ export class PatientExportError extends Error {
 // These identifiers are fixed application code, never caller input. The export
 // describes its scope rather than claiming to include every system at a clinic.
 export const EXPORT_TABLES = [
+  ['clinic_action_links','clinic_action_links'],
+  ['original_pdf_drafts','clinic_pdf_drafts'], ['original_pdf_draft_versions','clinic_pdf_draft_versions'],
   ['original_pdf_copies', 'clinic_pdf_copies'], ['visit_intakes', 'visit_intakes'],
+  ['visit_intake_amendments','visit_intake_amendments'], ['visit_intake_reviews','visit_intake_reviews'],
   ['medication_comparison_reviews', 'medication_comparison_reviews'],
   ['result_followthrough', 'result_followthrough'], ['result_followthrough_events', 'result_followthrough_events'],
   ['problems', 'patient_problems'], ['medications', 'prescriptions'],
@@ -54,8 +57,10 @@ export async function collectPatientExport(tx: Pick<PoolClient, 'query'>, physic
       ? 'r.id,r.patient_id,r.appointment_id,r.physician_id,r.payload,r.version,r.state,r.note_id,r.updated_at'
       : table === 'task_handoffs'
       ? 'r.id,r.task_id,r.patient_id,r.physician_id,r.practice_id,r.assignee_id,r.title,r.instructions,r.due_date,r.state,r.version,r.created_at,r.updated_at'
-      : table === 'result_followthrough'
+      : table === 'result_followthrough' || table === 'clinic_pdf_drafts'
       ? "r.id,to_jsonb(r)-ARRAY['mutation_id','mutation_hash'] AS clinical_row"
+      : table === 'clinic_action_links'
+      ? "r.id,to_jsonb(r)-'request_hash' AS clinical_row"
       : table === 'note_audio_indexes'
       ? "r.id,to_jsonb(r)-ARRAY['speaker_mutation_id','speaker_mutation_hash','speaker_previous_state'] AS clinical_row"
       : 'r.*';
@@ -72,7 +77,7 @@ export async function collectPatientExport(tx: Pick<PoolClient, 'query'>, physic
       if (count > MAX_ROWS || bytes > MAX_BYTES) {
         throw new PatientExportError(413, 'Record exceeds the interactive export limit. Contact your administrator for a supervised export; no partial bundle was produced.');
       }
-      rows.push(...(table === 'note_audio_indexes' || table === 'result_followthrough' ? page.map(row => row.clinical_row as Record<string, unknown>) : page));
+      rows.push(...(table === 'note_audio_indexes' || table === 'result_followthrough' || table === 'clinic_pdf_drafts' || table === 'clinic_action_links' ? page.map(row => row.clinical_row as Record<string, unknown>) : page));
       if (page.length < PAGE_SIZE) break;
       cursor = String(page[page.length - 1]!.id);
     }

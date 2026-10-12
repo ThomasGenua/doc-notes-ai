@@ -43,6 +43,7 @@ import type { ReactNode } from 'react';
 import { FindingRevisionDialog } from "./FindingRevisionDialog";
 import type { GroundingCheckpoint } from '@/lib/groundingCheckpoint';
 import type { IntakeSelection } from '@/lib/connectedWorkflows';
+import { apiPost } from '@/lib/api/client';
 
 /**
  * Review with sources: every finding next to the passage it rests on, and the
@@ -188,17 +189,36 @@ export function NoteGroundingPanel({
   const rowRefs = useRef<Array<HTMLButtonElement | null>>([]);
   /** Rising token: only the newest request may write state. */
   const request = useRef(0);
+  const intakeScope=JSON.stringify([patientId,appointmentId,intakeSelection,intakeNoteId]);
+  type IntakeContext={intakeId:string;submittedAt:string;answers:Record<string,string>};
+  const [intakeState,setIntakeState]=useState<{scope:string;context:IntakeContext|null;error:string}|null>(null);
+  const needsIntake=Boolean(intakeSelection||intakeNoteId);
+  const intakeContext=intakeState?.scope===intakeScope?intakeState.context:null;
+  const intakeReady=!needsIntake || (intakeState?.scope===intakeScope && !intakeState.error);
+  const [intakeRetry,setIntakeRetry]=useState(0);
+  useEffect(()=>{
+    let live=true;
+    if(!needsIntake || !patientId)return;
+    setIntakeState(null);
+    void apiPost<{context:IntakeContext|null}>(`/clinical/connected/intake/${intakeNoteId?'note-context':'context'}`,{
+      patientId,...(intakeNoteId?{noteId:intakeNoteId}:{selection:intakeSelection}),
+    }).then(result=>{if(live)setIntakeState({scope:intakeScope,context:result.data?.context ?? null,error:result.error?.message ?? (!result.data?'Patient report could not be loaded.':'')});}).catch(()=>{if(live)setIntakeState({scope:intakeScope,context:null,error:'Patient report could not be loaded.'});});
+    return ()=>{live=false;};
+  // The stable scope includes the complete selection and account-bound parent identity.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[intakeScope,intakeRetry]);
 
   const sources = useMemo(
     () =>
       buildReviewSources({
+        intake:intakeContext,
         transcript,
         chart: chartContext,
         supplements,
         encounterAt,
         clinicianName,
       }),
-    [transcript, chartContext, supplements, encounterAt, clinicianName],
+    [transcript, chartContext, supplements, encounterAt, clinicianName, intakeContext],
   );
 
   /** What the model is sent: transcript plus accepted additions, labelled. */
@@ -302,7 +322,7 @@ export function NoteGroundingPanel({
   const progress = reviewProgress(findings, marks);
 
   const runCheck = async () => {
-    if (!aiConsented) return;
+    if (!aiConsented || !intakeReady) return;
     if (!composed.trim() || !note.trim()) {
       toast({
         title: ui("Nothing to check"),
@@ -328,6 +348,8 @@ export function NoteGroundingPanel({
           note,
           chartContext: chartContext ?? "",
           patientId: patientId ?? null,
+          ...(intakeSelection?{intakeSelection,appointmentId}:{}),
+          ...(intakeNoteId?{intakeNoteId}:{}),
           // This check sends the transcript, so it carries the same consent
           // flag as generation. The flag only asserts the caller knows that;
           // the control is the server's lookup against the append-only
@@ -354,7 +376,7 @@ export function NoteGroundingPanel({
 
       const parsed = normalizeClaims(data);
       setInconclusive(isInconclusive(data, note, parsed));
-      setClaims(checkEvidence(parsed, { transcript: composed, chart: chartContext ?? "" }));
+      setClaims(checkEvidence(parsed, { transcript: composed, chart: chartContext ?? "", intake:intakeContext?.answers }));
       // Omissions are checked against the transcript and accepted additions
       // alone. The chart is already in the record, so its content being absent
       // from this note is not an omission.
@@ -429,7 +451,11 @@ export function NoteGroundingPanel({
       </CardHeader>
 
       <CardContent className="space-y-3">
-        {(intakeSelection || intakeNoteId) && <p className="rounded border p-2 text-sm">This check uses the recording, accepted clinician additions and chart context, not the separate pre-visit patient report. Review any attached intake separately; intake-only facts may be flagged as unsupported. AI revisions retain the original patient-reported context.</p>}
+        {needsIntake && <div className="rounded border p-2 text-sm"><p>{ui(intakeReady&&!intakeContext?'No pre-visit intake context was attached to this note.':'Patient report is checked as a separate source. Patient-reported claims still require attribution review; they are not confirmed clinical findings.')}</p>
+          {!intakeReady && <p role="status">{ui('Patient report is not ready for checking.')}</p>}
+          {intakeState?.scope===intakeScope && intakeState.error && <p role="alert">{ui(intakeState.error)}</p>}
+          <Button variant="outline" onClick={()=>setIntakeRetry(v=>v+1)}>{ui('Reload patient report')}</Button>
+        </div>}
         {status === "not-checked" && !discarded && (
           <p className="text-sm text-muted-foreground">{ui("Checks note assertions against the transcript, chart sources and later dictation. Advisory only; read the note yourself.")}</p>
         )}
@@ -653,7 +679,7 @@ export function NoteGroundingPanel({
         )}
 
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={runCheck} disabled={status === "checking" || !aiConsented}>
+          <Button variant="outline" size="sm" onClick={runCheck} disabled={status === "checking" || !aiConsented || !intakeReady}>
             {status === "checking" ? (
               <>
                 <Loader2 className="w-4 h-4 mr-2 animate-spin" />{ui("Checking")}</>

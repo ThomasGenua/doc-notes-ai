@@ -42,15 +42,16 @@ export async function taskHandoffAction(actor: Actor, action: string, body: Reco
         AND (t.patient_id IS NULL OR (p.physician_id=$1 AND p.archived_at IS NULL)) ORDER BY t.created_at DESC,t.id DESC LIMIT 101`, [actor.userId])).rows;
     return { members: members.slice(0, 200), tasks: tasks.slice(0, 100), limited: members.length > 200 || tasks.length > 100 };
   });
-  if (action === 'list') return withActor(actor, async tx => {
+  if (action === 'list' || action === 'read') return withActor(actor, async tx => {
     await bind(tx, actor);
     if (body.cursor !== undefined && !uuid(body.cursor)) throw new TaskHandoffError(400, 'Invalid handoff cursor');
+    if(action==='read' && !uuid(body.id))throw new TaskHandoffError(400,'Handoff identity is required');
     const rows = (await tx.query<Handoff>(`SELECT h.*,EXISTS(SELECT 1 FROM public.tasks t LEFT JOIN public.patients p ON p.id=t.patient_id
       WHERE t.id=h.task_id AND t.updated_at=h.source_updated_at AND t.physician_id=h.physician_id
         AND t.patient_id IS NOT DISTINCT FROM h.patient_id AND t.status NOT IN ('completed','cancelled')
-        AND (t.patient_id IS NULL OR (p.physician_id=h.physician_id AND p.archived_at IS NULL))) AS source_current
+        AND (t.patient_id IS NULL OR (p.physician_id=h.physician_id AND p.archived_at IS NULL))) AND public.clinic_link_current(h.task_id) AS source_current
       FROM public.task_handoffs h WHERE (h.physician_id=$1 OR h.assignee_id=$1)
-      AND public.task_handoff_visible(h.id) AND ($2::uuid IS NULL OR h.id<$2::uuid) ORDER BY h.id DESC LIMIT 21`, [actor.userId, body.cursor ?? null])).rows;
+      AND public.task_handoff_visible(h.id) AND ($2::uuid IS NULL OR h.id<$2::uuid) AND ($3::uuid IS NULL OR h.id=$3) ORDER BY h.id DESC LIMIT 21`, [actor.userId, body.cursor ?? null,action==='read'?body.id:null])).rows;
     const items = rows.slice(0, 20);
     const today = (await tx.query<{ day: string }>("SELECT (now() AT TIME ZONE current_setting('app.clinic_time_zone'))::date AS day")).rows[0]!.day;
     return { items: items.map(row => ({ ...present(row, actor), overdue: Boolean(row.due_date && row.due_date < today && !['accepted','cancelled'].includes(row.state)) })), nextCursor: rows.length > 20 ? items.at(-1)!.id : null };
@@ -74,6 +75,7 @@ export async function taskHandoffAction(actor: Actor, action: string, body: Reco
         LEFT JOIN public.patients p ON p.id=t.patient_id WHERE t.id=$1 AND t.physician_id=$2 AND t.status NOT IN ('completed','cancelled')
         AND (t.patient_id IS NULL OR (p.physician_id=$2 AND p.archived_at IS NULL)) FOR SHARE OF t`, [body.taskId, actor.userId])).rows[0];
       if (!task) throw new TaskHandoffError(404, 'Active task not found');
+      if(!(await tx.query('SELECT public.clinic_link_current($1) AS current',[task.id])).rows[0]?.current)throw new TaskHandoffError(409,'The linked source changed. Review and refresh it in the clinic inbox before sharing.');
       const member = (await tx.query<{ eligible: boolean }>('SELECT public.task_handoff_eligible($1,$2) AS eligible', [body.practiceId, body.assigneeId])).rows[0]?.eligible;
       if (!member) throw new TaskHandoffError(403, 'Choose an active colleague in your practice');
       row = (await tx.query<Handoff>('SELECT * FROM public.task_handoffs WHERE task_id=$1 AND physician_id=$2 FOR UPDATE', [body.taskId, actor.userId])).rows[0];
@@ -93,6 +95,7 @@ export async function taskHandoffAction(actor: Actor, action: string, body: Reco
       row = (await tx.query<Handoff>(`SELECT * FROM public.task_handoffs WHERE id=$1 AND (physician_id=$2 OR assignee_id=$2)
         AND public.task_handoff_visible(id) FOR UPDATE`, [body.id, actor.userId])).rows[0];
       if (!row) throw new TaskHandoffError(404, 'Handoff not found or access was revoked');
+      if(action!=='cancel' && !(await tx.query('SELECT public.clinic_link_current($1) AS current',[row.task_id])).rows[0]?.current)throw new TaskHandoffError(409,'The linked source changed. Review and refresh it in the clinic inbox before continuing.');
       if (row.mutation_id === body.mutationId) {
         if (row.mutation_hash !== hash) throw new TaskHandoffError(409, 'Mutation ID has already been used');
         return { item: present(row, actor) };

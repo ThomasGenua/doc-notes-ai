@@ -1,4 +1,5 @@
 import type { Language } from './uiLanguage';
+import { CONNECTED_WORKFLOW_MESSAGES } from './connectedWorkflowMessages';
 import { REMINDER_MESSAGES } from './reminderMessages';
 import { RECORDING_MESSAGES } from './recordingMessages';
 import { WORKFLOW_MESSAGES } from './workflowMessages';
@@ -36,6 +37,7 @@ import { CLINIC_PRODUCTIVITY_MESSAGES } from './clinicProductivityMessages';
 // Simplified Chinese, Japanese, Italian. Tuple typing prevents missing locales.
 type Translations = readonly [string, string, string, string, string, string];
 export const UI_MESSAGES = {
+  ...CONNECTED_WORKFLOW_MESSAGES,
   ...REMINDER_MESSAGES,
   ...RECORDING_MESSAGES,
   ...WORKFLOW_MESSAGES,

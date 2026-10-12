@@ -11,6 +11,7 @@ import { ReferralAttention } from './ReferralAttention';
 import { DueTaskReminders } from './DueTaskReminders';
 import { DocumentReviewInbox } from './DocumentReviewInbox';
 import { TeamHandoffPanel } from './TeamHandoffPanel';
+import { ClinicActionInbox } from './ClinicActionInbox';
 import { ResultFollowthroughPanel } from './ResultFollowthroughPanel';
 import { clinicToday, formatClinicTime } from "@/lib/clinicTime";
 import { useFinishDay, sourceLabel, type FinishDaySourceState } from "@/hooks/useFinishDay";
@@ -264,6 +265,7 @@ export function DayCloseoutView({
         <DueTaskReminders onOpenNote={onOpenNote} />
         <DocumentReviewInbox />
         <TeamHandoffPanel />
+        <ClinicActionInbox onOpenPatient={onOpenPatient}/>
         <details className="rounded border p-4"><summary className="cursor-pointer font-medium">Results follow-up worklist</summary><div className="pt-4"><ResultFollowthroughPanel /></div></details>
         <ClinicalCommitmentsPanel onOpenNote={onOpenNote} onOpenPatient={onOpenPatient} />
       </div>

@@ -10,7 +10,7 @@ import { toast } from 'sonner';
 export interface LifecycleTask { id: string; title: string; status: string; due_date: string | null; updated_at: string }
 
 /** Shared with the note workflow: no checkbox or bulk action can imply work was sent. */
-export function TaskLifecycleControls({ task, onChanged }: { task: LifecycleTask; onChanged: () => void }) {
+export function TaskLifecycleControls({ task, onChanged, allowedActions }: { task: LifecycleTask; onChanged: () => void; allowedActions?: readonly FollowUpAction[] }) {
   const ui = useUiTranslation();
   const [draft, setDraft] = useState<LifecycleDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +44,7 @@ export function TaskLifecycleControls({ task, onChanged }: { task: LifecycleTask
     } finally { busy.current = false; setSaving(false); }
   };
   return <div onClick={event => event.stopPropagation()} className="space-y-2">
-    {!draft && <div className="flex gap-2 flex-wrap">{availableActions(task.status).map(action =>
+    {!draft && <div className="flex gap-2 flex-wrap">{availableActions(task.status).filter(action => !allowedActions || allowedActions.includes(action)).map(action =>
       <Button key={action} size="sm" variant="outline" onClick={() => open(action)}>{ui(ACTION_LABELS[action])}</Button>)}</div>}
     {draft && <LifecycleForm draft={draft} task={task} saving={saving} blocked={error} ui={ui}
       onChange={patch => { if (!busy.current) setDraft(current => current ? { ...current, ...patch, idempotencyKey: crypto.randomUUID() } : current); }}
