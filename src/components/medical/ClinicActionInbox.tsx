@@ -1,0 +1,79 @@
+import {lazy,Suspense,useState,useRef} from 'react';
+import {Button} from '@/components/ui/button';
+import {useAuth} from '@/hooks/useAuth';
+import {useUiTranslation} from '@/hooks/useUiTranslation';
+import {useWorkflowClient} from '@/lib/connectedWorkflows';
+import {TaskLifecycleControls,type LifecycleTask} from './TaskLifecycleControls';
+const Results=lazy(()=>import('./ResultFollowthroughPanel').then(m=>({default:m.ResultFollowthroughPanel})));
+const Referral=lazy(()=>import('./LinkedReferral').then(m=>({default:m.LinkedReferral})));
+const Handoffs=lazy(()=>import('./TeamHandoffPanel').then(m=>({default:m.TeamHandoffPanel})));
+interface Row {kind:'result'|'referral'|'task'|'handoff';id:string;patient_id:string|null;title:string;state:string;due_date:string|null;source_stamp:string|null;updated_at:string|null;letter_id:string|null;is_owner:boolean;handoff_id:string|null;linked_task_id:string|null;link_id:string|null;source_changed:boolean;needs_attention:boolean;needs_coverage:boolean;overdue:boolean;first_name?:string;last_name?:string}
+interface Page {items:Row[];nextCursor:{due:string;kind:Row['kind'];id:string}|null}
+interface Options {members:Array<{practice_id:string;practice_name:string;user_id:string;display_name:string}>;coverage:{practice_id:string;backup_id:string;starts_on:string;ends_on:string;version:number;enabled:boolean}|null}
+type TaskDetail=LifecycleTask & {description:string;handoff_id:string|null;source_current:boolean};
+const stateLabels:Record<string,string>={completed:'Completed',cancelled:'Withdrawn',received:'Received — review needed',reviewed:'Reviewed — communication needed',communicated:'Communication recorded',follow_up:'Follow-up open','awaiting-review':'Awaiting review','awaiting-report':'Awaiting report','not-sent':'Not yet sent',pending:'Pending','in-progress':'In progress',assigned:'Handoff assigned',acknowledged:'Handoff acknowledged',needs_attention:'Clinician attention requested',submitted:'Ready for clinician confirmation'};
+export function ClinicActionInbox({onOpenPatient}:{onOpenPatient?:(id:string)=>void}) {
+  const {user}=useAuth();return user?<Inbox key={user.id} owner={user.id} onOpenPatient={onOpenPatient}/>:null;
+}
+function Inbox({owner,onOpenPatient}:{owner:string;onOpenPatient?:(id:string)=>void}) {
+  const ui=useUiTranslation(),client=useWorkflowClient(owner);
+  const [page,setPage]=useState<Page|null>(null),[kind,setKind]=useState(''),[overdue,setOverdue]=useState(false),[attention,setAttention]=useState(false),[selected,setSelected]=useState<Row|null>(null);
+  const [task,setTask]=useState<TaskDetail|null>(null),[taskTitle,setTaskTitle]=useState(''),[instructions,setInstructions]=useState(''),[due,setDue]=useState(''),[confirmed,setConfirmed]=useState(false);
+  const [options,setOptions]=useState<Options|null>(null),[backup,setBackup]=useState(''),[starts,setStarts]=useState(''),[ends,setEnds]=useState(''),[coverageConfirmed,setCoverageConfirmed]=useState(false);
+  const retry=useRef<{signature:string;id:string}|null>(null);
+  const mutation=(body:unknown)=>{const signature=JSON.stringify(body);if(retry.current?.signature!==signature)retry.current={signature,id:crypto.randomUUID()};return retry.current.id;};
+  async function load(cursor?:Page['nextCursor']){setPage(null);const data=await client.run<Page>('inbox/list',{...(kind?{kind}:{}),overdueOnly:overdue,attentionOnly:attention,...(cursor?{cursor}:{})});if(data)setPage(data);}
+  async function readTask(id:string){const data=await client.run<{task:TaskDetail}>('inbox/read-task',{id});if(data)setTask(data.task);}
+  async function choose(row:Row){setSelected(row);setTask(null);setTaskTitle('');setInstructions('');setDue(row.due_date ?? '');setConfirmed(false);if(row.kind==='task')await readTask(row.id);else if(row.linked_task_id)await readTask(row.linked_task_id);}
+  async function coverage(){const data=await client.run<Options>('inbox/options',{});if(data){setOptions(data);setBackup(data.coverage?`${data.coverage.practice_id}:${data.coverage.backup_id}`:'');setStarts(data.coverage?.starts_on ?? '');setEnds(data.coverage?.ends_on ?? '');setCoverageConfirmed(false);}}
+  return <details className="rounded border p-4 space-y-3"><summary className="font-medium cursor-pointer">{ui('Clinic action inbox')}</summary>
+    <p>{ui('Your open results, referrals and tasks, plus instructions explicitly assigned to you. This is not a complete EMR inbox. Status changes do not prove that a message, order or clinical action happened.')}</p>
+    <div className="flex flex-wrap gap-3 items-center"><label>{ui('Work type')}<select className="ml-2 border bg-background p-1" value={kind} onChange={e=>{setKind(e.target.value);setPage(null);}}><option value="">{ui('All types')}</option>{(['result','referral','task','handoff'] as const).map(k=><option key={k} value={k}>{ui({result:'Results',referral:'Referrals',task:'Tasks',handoff:'Team handoffs'}[k])}</option>)}</select></label>
+      <label><input type="checkbox" checked={overdue} onChange={e=>{setOverdue(e.target.checked);setPage(null);}}/> {ui('Overdue only')}</label>
+      <label><input type="checkbox" checked={attention} onChange={e=>{setAttention(e.target.checked);setPage(null);}}/> {ui('Needs attention or coverage')}</label>
+      <Button variant="outline" disabled={client.busy} onClick={()=>void load()}>{ui('Refresh clinic inbox')}</Button>
+    </div>
+    {page && !page.items.length && <p>{ui('No matching work on this page.')}</p>}
+    {page?.items.map(row=><article key={`${row.kind}:${row.id}`} className="rounded border p-3 space-y-2"><h3 className="font-medium" translate="no">{row.title}</h3>
+      {row.is_owner && <p translate="no">{row.first_name} {row.last_name}</p>}
+      <p>{ui(row.is_owner?'You are the accountable clinician':'Shared instructions only — no chart access')} · {ui(stateLabels[row.state] ?? row.state)}{row.due_date&&` · ${row.due_date}`}</p>
+      {row.overdue&&<p>{ui('Overdue')}</p>}{row.needs_coverage&&<p>{ui('Assigned colleague has active away dates. Arrange coverage explicitly; nothing is reassigned automatically.')}</p>}
+      {row.source_changed&&<p role="status">{ui('The linked source changed. Staff access is paused until you review the source, refresh the task and share it again.')}</p>}
+      <Button variant="outline" disabled={client.busy} onClick={()=>void choose(row)}>{ui('Open action')}</Button>
+      {row.is_owner&&row.patient_id&&onOpenPatient&&<Button variant="outline" onClick={()=>onOpenPatient(row.patient_id!)}>{ui('Open patient chart')}</Button>}
+    </article>)}
+    {page?.nextCursor&&<Button variant="outline" disabled={client.busy} onClick={()=>void load(page.nextCursor)}>{ui('Next page')}</Button>}
+    {selected&&<section key={`${selected.kind}:${selected.id}`} className="rounded border p-3 space-y-3"><h3>{selected.title}</h3><Button variant="outline" onClick={()=>{setSelected(null);setTask(null);}}>{ui('Close action')}</Button>
+      <Suspense fallback={<p>{ui('Loading…')}</p>}>
+        {selected.kind==='result'&&selected.patient_id&&<Results key={selected.id} patientId={selected.patient_id} initialId={selected.id}/>}
+        {selected.kind==='referral'&&selected.patient_id&&selected.letter_id&&<Referral key={selected.id} patientId={selected.patient_id} letterId={selected.letter_id}/>}
+        {selected.kind==='handoff'&&<Handoffs key={selected.id} initialHandoffId={selected.id}/>}
+        {task&&<div className="space-y-2"><h4>{task.title}</h4><p className="whitespace-pre-wrap" translate="no">{task.description}</p>
+          {!task.source_current&&<p role="alert">{ui('Review and refresh the changed source before progressing this task.')}</p>}
+          <TaskLifecycleControls key={`${task.id}:${task.source_current}`} task={task} allowedActions={task.source_current?undefined:['cancel']} onChanged={()=>{void readTask(task.id);setPage(null);}}/>
+          {task.source_current&&<Handoffs key={`${task.id}:${task.handoff_id}`} initialTaskId={task.id} initialHandoffId={task.handoff_id ?? undefined}/>}</div>}
+      </Suspense>
+      {selected.kind==='result'&&!selected.source_stamp&&<p role="alert">{ui('The result source is unavailable or no longer approved. Review the original source before linking or refreshing a task.')}</p>}
+      {(selected.kind==='result'||selected.kind==='referral')&&selected.source_stamp&&selected.patient_id&&(!selected.linked_task_id||selected.source_changed)&&<fieldset disabled={client.busy} className="space-y-2">
+        <legend>{ui(selected.linked_task_id?'Refresh linked task after source review':'Create a linked follow-up task')}</legend>
+        <label className="block">{ui('Task title')}<input className="block w-full border bg-background p-2" maxLength={180} value={taskTitle} onChange={e=>{setTaskTitle(e.target.value);setConfirmed(false);}}/></label>
+        <label className="block">{ui('Task instructions')}<textarea className="block w-full border bg-background p-2" maxLength={3000} value={instructions} onChange={e=>{setInstructions(e.target.value);setConfirmed(false);}}/></label>
+        {!selected.linked_task_id&&<label className="block">{ui('Due date')}<input className="ml-2 border bg-background p-1" type="date" value={due} onChange={e=>{setDue(e.target.value);setConfirmed(false);}}/></label>}
+        <label className="flex gap-2"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>{ui('I reviewed the current source and these task instructions. Creating or refreshing a task does not complete the source workflow or share it with staff.')}</label>
+        <Button disabled={!confirmed||!taskTitle.trim()} onClick={async()=>{const body={patientId:selected.patient_id,kind:selected.kind,sourceId:selected.id,sourceStamp:selected.source_stamp,title:taskTitle,instructions,dueDate:due||null,confirmed:true};const data=await client.run<{taskId:string}>(`inbox/${selected.linked_task_id?'refresh-link':'link-task'}`,{...body,id:selected.link_id ?? mutation(body)});if(data){await readTask(data.taskId);setSelected({...selected,linked_task_id:data.taskId,link_id:data.taskId,source_changed:false});setConfirmed(false);setPage(null);}}}>{ui('Save linked task')}</Button>
+      </fieldset>}
+    </section>}
+    <details className="rounded border p-3 space-y-2"><summary>{ui('Away dates and backup colleague')}</summary><p>{ui('Coverage records a preferred backup, not a transfer of chart access. Reassign each shared task explicitly before leaving.')}</p><Button variant="outline" disabled={client.busy} onClick={()=>void coverage()}>{ui('Load coverage settings')}</Button>
+      {options&&<fieldset disabled={client.busy} className="space-y-2">
+        {options.coverage&&!options.coverage.enabled&&<p role="status">{ui('Away dates are cleared. No automatic reassignment occurred.')}</p>}
+        <label className="block">{ui('Backup colleague')}<select className="block border bg-background p-1" value={backup} onChange={e=>{setBackup(e.target.value);setCoverageConfirmed(false);}}><option value="">{ui('Choose an existing colleague')}</option>{options.members.map(m=><option key={`${m.practice_id}:${m.user_id}`} value={`${m.practice_id}:${m.user_id}`}>{m.practice_name} — {m.display_name}</option>)}</select></label>
+        <label>{ui('Away from')}<input className="ml-2 border bg-background p-1" type="date" value={starts} onChange={e=>{setStarts(e.target.value);setCoverageConfirmed(false);}}/></label>
+        <label>{ui('Away through')}<input className="ml-2 border bg-background p-1" type="date" value={ends} onChange={e=>{setEnds(e.target.value);setCoverageConfirmed(false);}}/></label>
+        <label className="flex gap-2"><input type="checkbox" checked={coverageConfirmed} onChange={e=>setCoverageConfirmed(e.target.checked)}/>{ui('I arranged this coverage with the colleague. Nothing will be reassigned automatically.')}</label>
+        <Button disabled={!backup||!starts||!ends||ends<starts||!coverageConfirmed} onClick={async()=>{const [practiceId,backupId]=backup.split(':');const body={practiceId,backupId,startsOn:starts,endsOn:ends,version:options.coverage?.version ?? 0,confirmed:true};const data=await client.run('inbox/save-coverage',{...body,mutationId:mutation(body)});if(data)await coverage();}}>{ui('Save away dates')}</Button>
+        {options.coverage?.enabled&&<Button variant="outline" onClick={async()=>{if(!window.confirm(ui('Clear your away dates? Existing handoff assignments will not change.')))return;const body={version:options.coverage!.version,confirmed:true};const data=await client.run('inbox/clear-coverage',{...body,mutationId:mutation({clear:true,...body})});if(data)await coverage();}}>{ui('Clear away dates')}</Button>}
+      </fieldset>}
+    </details>
+    {client.error&&<p role="alert">{ui(client.error)}</p>}
+  </details>;
+}

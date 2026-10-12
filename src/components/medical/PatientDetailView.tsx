@@ -443,7 +443,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
                   <TabsTrigger value="timeline" className="flex items-center gap-2">
                     <Clock className="w-4 h-4" />{ui("Timeline")}</TabsTrigger>
                   <TabsTrigger value="letters">{ui('Saved letters')}</TabsTrigger>
-                  <TabsTrigger value="connected-workflows">Clinical workflows</TabsTrigger>
+                  <TabsTrigger value="connected-workflows">{ui('Clinical workflows')}</TabsTrigger>
                   <TabsTrigger value="communications" className="flex items-center gap-2">
                     <MessageSquare className="w-4 h-4" />{ui("Communications")}</TabsTrigger>
                   {aiClinicalFunctions === true && (

@@ -42,6 +42,8 @@ describe('patient record export collection', () => {
     const audioSelection = calls.find(c => c.sql.includes('FROM public.note_audio_indexes r'))!.sql;
     assert.ok(audioSelection.includes("-ARRAY['speaker_mutation_id','speaker_mutation_hash','speaker_previous_state']"));
     assert.ok(audioSelection.includes('r.id,')); // cursor remains available outside the stripped clinical JSON
+    assert.ok(calls.find(c=>c.sql.includes('FROM public.clinic_action_links r'))!.sql.includes("to_jsonb(r)-'request_hash'"));
+    assert.ok(calls.find(c=>c.sql.includes('FROM public.clinic_pdf_drafts r'))!.sql.includes("-ARRAY['mutation_id','mutation_hash']"));
     assert.ok(calls.find(c => c.sql.includes('FROM public.note_addenda r'))!.sql.includes('n.id=r.note_id'));
   });
   it('does not query clinical sections for an unavailable chart', async () => {

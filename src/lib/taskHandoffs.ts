@@ -10,6 +10,7 @@ export interface HandoffOptions {
   tasks: Array<{ id: string; title: string; patient_name: string | null }>; limited: boolean;
 }
 export const readHandoffs = (cursor?: string | null) => apiPost<HandoffPage>('/clinical/task-handoffs/list', cursor ? { cursor } : {});
+export const readHandoff = (id:string) => apiPost<HandoffPage>('/clinical/task-handoffs/read',{id});
 export const handoffOptions = () => apiPost<HandoffOptions>('/clinical/task-handoffs/options', {});
 export function changeHandoff(action: string, body: Record<string, unknown>) {
   return apiPost<{ item: TaskHandoff }>(`/clinical/task-handoffs/${action}`, body);

@@ -2,9 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/hooks/useAuth';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
-import { changeHandoff, handoffOptions, readHandoffs, type HandoffOptions, type HandoffPage, type TaskHandoff } from '@/lib/taskHandoffs';
+import { changeHandoff, handoffOptions, readHandoffs, readHandoff, type HandoffOptions, type HandoffPage, type TaskHandoff } from '@/lib/taskHandoffs';
 
-export function TeamHandoffPanel() {
+export function TeamHandoffPanel({initialTaskId,initialHandoffId}:{initialTaskId?:string;initialHandoffId?:string}={}) {
   const { user } = useAuth(); const ui = useUiTranslation();
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [failed, setFailed] = useState(false);
   const [result, setResult] = useState<{ owner: string; page: HandoffPage; options: HandoffOptions } | null>(null);
@@ -14,11 +14,11 @@ export function TeamHandoffPanel() {
   const invalidate = useCallback(() => { epoch.current++; }, []);
   const current = result?.owner === user?.id ? result : null;
   const reset = () => { setEditing(null); setTask(''); setMember(''); setTitle(''); setInstructions(''); setDue(''); setConfirmed(false); };
-  useEffect(() => { invalidate(); setResult(null); reset(); setOpen(false); return invalidate; }, [user?.id, invalidate]);
+  useEffect(() => { invalidate(); setResult(null); reset(); setTask(initialTaskId ?? ''); setOpen(Boolean(initialTaskId||initialHandoffId)); return invalidate; }, [user?.id, initialTaskId,initialHandoffId,invalidate]);
   const load = async (cursor?: string | null) => {
     if (!user) return;
     const mine = ++epoch.current; setBusy(true); setFailed(false); setResult(null);
-    const [page, options] = await Promise.all([readHandoffs(cursor), handoffOptions()]);
+    const [page, options] = await Promise.all([initialHandoffId?readHandoff(initialHandoffId):readHandoffs(cursor), handoffOptions()]);
     if (mine !== epoch.current) return;
     setBusy(false);
     if (page.error || options.error || !page.data || !options.data) { setFailed(true); return; }

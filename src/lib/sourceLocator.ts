@@ -269,7 +269,7 @@ export function findOccurrences(
  */
 export interface ReviewSource {
   id: string;
-  kind: 'transcript' | 'chart' | 'supplement';
+  kind: 'transcript' | 'chart' | 'supplement' | 'intake';
   /** What to call it on screen. */
   label: string;
   text: string;

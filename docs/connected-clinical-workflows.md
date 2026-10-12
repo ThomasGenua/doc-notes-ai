@@ -1,18 +1,23 @@
 # Connected clinical workflows
 
-These five additions connect the scribe to patient intake, original PDF paperwork,
-reviewed chart sources, medication-summary updates and results follow-up. The
-candidate implementation requires migration `0042_connected_clinical_workflows.sql`
-and the matching API and frontend. Do not deploy until its restricted-PostgreSQL
-tests and end-to-end workflows pass. No migration has been applied to production.
+These workflows connect the scribe to patient intake, original PDF paperwork,
+reviewed chart sources, medication-summary updates and results follow-up. This
+increment adds durable form drafts, a versioned clinic blank-form library, patient
+corrections, intake-aware grounding, and a unified clinic action inbox.
+
+Deploy the matching API and frontend only after applying migrations `0042` through
+`0046` in order and completing the release gates below. Only an isolated local
+database containing synthetic fixtures has been migrated; production is unchanged.
 
 ## Original PDF forms
 
 Open a patient chart, choose **Clinical workflows**, then **Original PDF forms**.
 Upload a blank, unsigned PDF and inspect its detected fields. For a static form,
-add positioned text boxes using page coordinates in PDF points from the bottom-left
-corner. Every existing form field must be mapped. New text boxes cannot overlap
-each other or extend outside an unrotated page. Save the mapping as a reusable,
+add positioned text boxes on the in-app page preview, drag them into place, or use
+arrow keys (Shift for ten-point moves). Numeric position and size controls use PDF
+points from the bottom-left. Every existing form field must be mapped. New text
+boxes cannot overlap or extend outside an unrotated page with a standard origin
+and scale. Unsupported geometry is refused, not approximated. Save a reusable,
 physician-private template; existing templates are immutable.
 
 Each field defaults to clinician judgment. Only fields explicitly classified as
@@ -21,8 +26,13 @@ document text, inspect the suggested answers and their supporting quotations,
 then explicitly use or edit each answer. Judgment fields remain clinician-entered.
 Missing answers and conflicting sources do not become accepted answers.
 
-Download the unapproved preview and inspect its original layout. Review every
-field, including intentionally blank optional fields, before approving export.
+Text, checkbox and choice controls follow the original PDF's field types. Older
+saved templates recover that metadata from their original without changing their
+clinical labels. Render the unapproved preview in the app and inspect every page's
+layout. Review every field, including intentionally blank optional fields, before
+approving export. Approval is unavailable until the displayed preview renders;
+changing an answer clears approval and the old preview. This is an attestation of
+human review, not proof that the clinician inspected every page.
 The server checks required answers, supported characters, available choice values
 and text fit. It refuses overflow below the minimum font size. Exports retain
 interactive fields and original page content; canonical values and appearance
@@ -36,9 +46,39 @@ are refused. The clinician must also check that static page text contains no
 patient information before saving a reusable template. An approved answer
 snapshot is retained against the patient and immutable template. Generating a PDF
 neither signs it nor sends it, and does not prove the browser saved the download.
-Unfinished PDF answers are screen-local, not autosaved drafts. Switching workflow,
-template or patient clears them; only an approved export retains its answer
-snapshot. Persistent unfinished forms remain a follow-on improvement.
+
+### Saved drafts and completed copies
+
+Answers and field-review state autosave to the server, with a visible saving,
+saved, failed or conflict state and an explicit **Save form now** button. **Resume
+saved forms** opens the last confirmed save on another device. Optimistic versions
+reject stale writers, identical retries do not duplicate versions, and saved
+history is immutable. Restore an earlier answer snapshot as a new version requiring
+review; do not overwrite another session's version automatically. A conflict keeps
+local answers available for comparison until the clinician chooses to leave.
+
+Only confirmed saves can be recovered. No clinical answers are stored in browser
+local storage. Offline recovery is not promised; page-exit saves are best effort.
+The PDF workflow warns before leaving unsaved work through its tabs/template
+controls and on browser exit, but it does not claim a lossless navigation lock
+through every application screen. **Discard unfinished form** retains its saved
+history and prevents stale sessions from reviving that draft.
+
+**Completed form history** retains the approved answers against the immutable
+template. Downloading a reviewed copy re-renders that snapshot; it is not a
+byte-identical archive of the original downloaded binary. Editing an unfinished
+draft does not alter an earlier approved copy.
+
+### Clinic blank-form library
+
+Active practice owners, administrators and providers can publish explicitly
+attested blank templates. Active members can import a private copy. Each published
+version preserves its original bytes and mapping; publishing the next version
+does not change earlier copies. Withdrawing a family prevents new imports of its
+versions, but does not delete private copies already in use. Removal from the
+practice revokes shared-library access. Answers, completed copies and patient
+charts are never shared through this library. Inspect static page text for patient
+information: PDF-field checks cannot certify that the entire page is de-identified.
 
 ## Patient intake and the scribe
 
@@ -47,13 +87,21 @@ submit concerns, their symptom timeline, reported medications and allergies,
 interval changes and questions for an upcoming appointment. English, French,
 Spanish, Portuguese, Simplified Chinese, Japanese and Italian question and consent
 copy are included. The selected language also describes the submitted answers.
-Fluent clinical review remains required; the clinician-side workflow controls and
-server refusal messages in this increment are in English.
+The connected clinician workflow controls also follow the seven-language interface
+toggle. Patient answers, quoted evidence, clinical names and original template
+labels are not machine-translated by an interface-language change. Fluent clinical
+review of all language copy remains a release gate. Common workflow messages are
+localized; uncommon server diagnostics can still fall back to English.
 
 Submission requires an active portal account mapped to the same patient and an
 eligible appointment. One immutable report is retained per appointment; identical
-retries do not duplicate it. Corrections must be discussed with the clinic instead
-of silently replacing the original patient report. This channel is not monitored
+retries do not duplicate it. A patient can submit an immutable correction after
+reloading the latest report. Each correction contains a complete answer snapshot
+and is bound to the exact previous content hash; competing corrections cannot
+silently overwrite one another. The original and correction history remain
+visible to the clinician, including answers changed back to their original wording.
+Clinician review is recorded against one exact report hash. A later correction
+requires review again. This channel is not monitored
 for urgent concerns, and submission is not an acknowledgment by a clinician.
 
 Clinicians can read reports on the chart. When the scribe is started from the
@@ -65,10 +113,14 @@ note is saved. The note screen can display the original attached report. Its
 facts require separate review; the recording alone cannot corroborate them.
 Refinement and saved-note regeneration resolve the same intake context again on
 the server. Live previews are paused when intake is selected so they do not show
-a note drafted without it. The existing automated grounding check still excludes
-patient intake and says so on screen; intake-only facts may be flagged as
-unsupported and must be reviewed against the separate report, not deleted merely
-because they were absent from the recording.
+a note drafted without it. Grounding now loads the server-resolved selected report
+or the saved note's immutable intake context before checking. Intake evidence is
+shown as a separate patient-reported source, not transcript or chart corroboration.
+An intake citation must be a unique, exact original-language passage within one
+answer. Translation is not represented as a verbatim quote. Delayed checks are
+invalidated by source edits, including same-length corrections. A failed context
+load offers retry and does not proceed as though the report were empty. A new
+patient correction does not rewrite a report already attached to a saved note.
 
 ## Medication comparison
 
@@ -121,9 +173,60 @@ place an order or perform the follow-up. A changed source requires explicitly
 restarting review, while earlier events remain in the history.
 
 Optimistic versions and retry identities prevent stale overwrites and duplicate
-events. The history is append-only through the API. The initial implementation
-keeps accountability with the owning clinician; it does not assign this worklist
-to a different staff member. Existing team handoffs remain a separate workflow.
+events. The history is append-only through the API. Accountability stays with the
+owning clinician; a linked task or staff handoff does not complete this workflow.
+
+## Clinic action inbox and coverage
+
+The dashboard and **Finish my day** expose a unified inbox for this clinician's
+open tracked results, referrals and tasks, plus handoffs explicitly assigned to
+them. It supports type, overdue and attention/coverage filters and stable,
+twenty-item pagination. This is not a complete external EMR inbox. Open an action
+inline or navigate to a chart only when authorized.
+
+The clinician can create one linked follow-up task per result/referral after
+reviewing the current source and entering explicit instructions. Sharing remains
+a separate, deliberate handoff action. Staff receive only those shared fields,
+never automatic chart access. Handoff acknowledgment/submission and clinical task
+completion are distinct; neither records a message, order or patient contact that
+did not happen.
+
+Source changes pause linked task progression and staff access. Result stamps cover
+the result workflow and the underlying lab row, or the document and its approved
+text-review row. A revoked/missing document review also invalidates the link.
+Refreshing instructions after review does not silently re-share them; the
+clinician must share the updated snapshot explicitly. Remote object-storage
+changes outside the app are checked when the original is opened, not continuously
+by the SQL stamp. Reopen the source before attesting that instructions are current.
+
+A completed result or closed referral stays in the inbox while its linked task is
+open, so the clinician can reconcile the remaining work. Missing or stale sources
+still block completion/rescheduling, but an obsolete task can be withdrawn through
+the existing version-checked lifecycle action with a recorded reason. Withdrawal
+does not complete the source workflow or reopen staff access.
+
+Away dates name an eligible colleague as a preferred backup. Saving or clearing
+them is versioned, so an old browser cannot cancel a newer arrangement. They do
+not transfer chart access or automatically reassign tasks. Arrange coverage with
+the colleague and explicitly reassign applicable handoffs before leaving.
+
+## First live Canadian EMR: intentionally not enabled
+
+OSCAR Pro, TELUS PS Suite, Accuro and TELUS Med Access remain manual export profiles,
+not live integrations. The vendor-neutral adapter refuses live requests. The
+clinic has not selected a vendor. Before implementation, obtain:
+
+- The exact EMR product/version, clinic province and participating organization.
+- Vendor-approved sandbox/API documentation, access terms and authorized scopes.
+- Securely configured sandbox credentials; do not paste secrets into chat.
+- Approved patient-matching rules, clinician authorization and minimum data scope.
+- A reviewed write-back contract: signed-note rules, idempotency, vendor receipts,
+  reconciliation, partial failures and what requires a human retry.
+- Clinic privacy/security approval for hosting, retention, audit and data flow.
+
+Qualify the chosen adapter with synthetic records before a separate production
+enablement decision. No vendor calls, live connection or successful delivery are
+simulated by this increment.
 
 ## Access and release checks
 
@@ -134,18 +237,8 @@ records. Approved PDF binaries are not embedded in that JSON export. Account
 purge removes the new records before their parent records. Retention applies to
 intake and review histories; normal edits cannot erase them.
 
-On October 7, 2026, verification passed: 160 focused frontend tests (workflow
-controls, scribe generation, refinement, grounding and workspace recovery), 21
-backend PDF/workflow-rule/workspace-validation tests, frontend and backend
-typechecks, the production build and the pilot bundle-scope check. Changed-file
-lint reported no errors, with twelve existing warnings in surrounding code; the
-new backend workflow modules have no lint warnings. A synthetic PDF was rendered
-and visually inspected after the final wrapping correction. Its canonical values
-and widget appearances are also covered by tests. No CI configuration was changed.
-
-Restricted-PostgreSQL migration and access-control qualification remains required:
-the local Docker engine failed during startup before its test database could run.
-Do not interpret the pure or mocked tests as proof of those database boundaries.
-Real-provider output quality, clinic PDFs, patient language copy and clinician
-workflow acceptance also need qualification before clinical use. CI repair, live
-EMR integration, merging and production deployment are outside this change.
+Synthetic tests do not qualify real-provider output quality, clinic PDF layouts,
+physical clinic devices, all browsers, fluent clinical language copy or clinician
+workflow acceptance. Those remain release gates, alongside the operational and
+privacy checks in `release-candidate.md`. Live EMR enablement requires a separate
+decision after the vendor and clinic requirements above are satisfied.

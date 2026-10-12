@@ -106,6 +106,11 @@ describe('buildReviewSources', () => {
 });
 
 describe('sourceProvenance', () => {
+  it('translates the patient role without translating clinician names or source text', () => {
+    const source = buildReviewSources({transcript:'',intake:{intakeId:'intake',submittedAt:'2026-10-12T12:00:00Z',answers:{concerns:'Original patient words'}}})[0];
+    expect(sourceProvenance(source,iso,key=>key==='Patient'?'Paciente':key)).toBe('2026-10-12 · Paciente');
+    expect(source.text).toBe('Original patient words');
+  });
   it('reads out date, author and version when they are known', () => {
     const line = sourceProvenance(
       {
@@ -157,6 +162,13 @@ describe('snapshotOf / snapshotStillCurrent', () => {
       sources: buildReviewSources({ transcript: 'A completely different consultation entirely.' }),
     };
     expect(snapshotStillCurrent(snapshotOf(base), snapshotOf(other))).toBe(false);
+  });
+
+  it('rejects same-length source edits under unchanged record IDs', () => {
+    const original = {...base,sources:buildReviewSources({transcript:'',intake:{intakeId:'report',submittedAt:'2026-10-12T12:00:00Z',answers:{concerns:'right knee pain'}}})};
+    const changed = {...original,sources:original.sources.map(s=>({...s,text:'right hand pain'}))};
+    expect(original.sources[0].text.length).toBe(changed.sources[0].text.length);
+    expect(snapshotStillCurrent(snapshotOf(original),snapshotOf(changed))).toBe(false);
   });
 
   it('changes when a supplement is accepted', () => {

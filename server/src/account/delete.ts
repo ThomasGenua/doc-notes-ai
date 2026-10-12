@@ -79,10 +79,17 @@ const byPatient = (table: string): DeletionStep => ({
  */
 const ACCOUNT_DELETION_STEPS: readonly (DeletionStep | 'vitals')[] = [
   byPhysician('result_followthrough_events'),
+  byPhysician('clinic_action_links'),
+  byPhysician('clinic_work_coverage'),
   byPhysician('result_followthrough'),
   byPhysician('medication_comparison_reviews'),
+  byPhysician('visit_intake_reviews'),
+  byPhysician('visit_intake_amendments'),
   byPhysician('visit_intakes'),
+  byPhysician('clinic_pdf_draft_versions'),
+  byPhysician('clinic_pdf_drafts'),
   byPhysician('clinic_pdf_copies'),
+  byPhysician('clinic_pdf_publications'),
   byPhysician('clinic_pdf_templates'),
   byPhysician('task_handoff_events'),
   byPhysician('task_handoffs'),

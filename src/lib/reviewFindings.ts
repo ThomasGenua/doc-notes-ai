@@ -32,7 +32,7 @@ import {
  * strictly apart from anything the check concluded.
  */
 
-export type FindingKind = 'contradicted' | 'unsupported' | 'omission';
+export type FindingKind = 'contradicted' | 'unsupported' | 'omission' | 'intake';
 
 /** Where a passage sits in the note being edited. */
 export type NoteLocation =
@@ -82,12 +82,14 @@ export interface ReviewFinding {
 
 /** Worst first. The order a clinician should meet them in. */
 const KIND_ORDER: Record<FindingKind, number> = {
+  intake: 3,
   contradicted: 0,
   omission: 1,
   unsupported: 2,
 };
 
 export const FINDING_LABELS: Record<FindingKind, string> = {
+  intake: 'Patient-reported — verify attribution',
   contradicted: 'Contradicted by a source',
   unsupported: 'No supporting source',
   omission: 'Discussed, possibly not documented',
@@ -104,6 +106,7 @@ export const FINDING_LABELS: Record<FindingKind, string> = {
  * clinician's to take.
  */
 export const FINDING_MEANING: Record<FindingKind, string> = {
+  intake: 'This passage comes from the patient’s pre-visit report, not a confirmed examination finding. Check the note’s attribution and resolve any disagreement with the patient.',
   contradicted:
     'A source says something materially different from this line. Both are shown; the check does not decide which is right.',
   unsupported:
@@ -129,14 +132,14 @@ export function buildFindings(
   const findings: ReviewFinding[] = [];
 
   for (const claim of claims) {
-    if (claim.status !== 'contradicted' && claim.status !== 'unsupported') continue;
+    if (claim.status !== 'contradicted' && claim.status !== 'unsupported' && claim.status !== 'intake') continue;
     findings.push({
       id: findingId(claim.status, claim.text, claim.evidence),
       kind: claim.status,
       statement: claim.text,
       section: claim.section,
       quote: claim.evidence,
-      source: locateQuote(claim.evidence, sources),
+      source: locateQuote(claim.evidence, claim.status==='intake'?sources.filter(s=>s.kind==='intake'):sources),
       inNote: locateInNote(claim.text, note),
       citationFailed: claim.evidenceVerified === false,
     });

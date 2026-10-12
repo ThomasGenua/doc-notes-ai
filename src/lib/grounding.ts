@@ -13,7 +13,7 @@
  * a reassuring green panel in front of a note nobody checked.
  */
 
-export type ClaimStatus = 'supported' | 'chart' | 'unsupported' | 'contradicted';
+export type ClaimStatus = 'supported' | 'chart' | 'intake' | 'unsupported' | 'contradicted';
 export type ClaimSection = 'subjective' | 'objective' | 'assessment' | 'plan' | 'other';
 
 export interface GroundedClaim {
@@ -84,7 +84,7 @@ const OMISSION_CATEGORIES: OmissionCategory[] = [
 /** A list longer than this is a model malfunction, not a careful note review. */
 const MAX_OMISSIONS = 12;
 
-const STATUSES: ClaimStatus[] = ['contradicted', 'unsupported', 'chart', 'supported'];
+const STATUSES: ClaimStatus[] = ['contradicted', 'unsupported', 'intake', 'chart', 'supported'];
 const SECTIONS: ClaimSection[] = ['subjective', 'objective', 'assessment', 'plan', 'other'];
 
 /** Worst first — the order the panel lists them in, and how it is summarised. */
@@ -92,6 +92,7 @@ const SEVERITY: Record<ClaimStatus, number> = {
   contradicted: 0,
   unsupported: 1,
   chart: 2,
+  intake: 2,
   supported: 3,
 };
 
@@ -172,6 +173,8 @@ export interface GroundingSources {
   transcript: string;
   /** Chart material shown to the generator. Empty when there was none. */
   chart?: string;
+  /** Raw individual patient answers. Never merged into the recording or chart. */
+  intake?: Record<string,string>;
 }
 
 /**
@@ -188,11 +191,17 @@ export function checkEvidence(claims: GroundedClaim[], sources: GroundingSources
   const chart = normalizeForMatch(sources.chart ?? '');
 
   return claims.map((claim) => {
+    if (claim.status==='intake') {
+      const quote=claim.evidence;
+      const substantial=isSubstantialQuote(normalizeForMatch(quote)) || (/\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}/u.test(quote) && [...quote].length>=4);
+      const hits=quote && substantial ? Object.values(sources.intake ?? {}).reduce((n,text)=>n+text.split(quote).length-1,0) : 0;
+      return hits===1 ? {...claim,evidenceVerified:true} : {...claim,status:'unsupported' as const,evidence:'',evidenceVerified:false};
+    }
     const needle = normalizeForMatch(claim.evidence ?? '');
 
     if (claim.status === 'contradicted') {
       // The warning survives a bad citation; the citation does not.
-      const ok = isSubstantialQuote(needle) && (transcript.includes(needle) || chart.includes(needle));
+      const ok = (isSubstantialQuote(needle) && (transcript.includes(needle) || chart.includes(needle))) || (claim.evidence.length>=8 && Object.values(sources.intake ?? {}).some(text=>text.includes(claim.evidence)));
       return ok
         ? { ...claim, evidenceVerified: true }
         : { ...claim, evidence: '', evidenceVerified: false };
