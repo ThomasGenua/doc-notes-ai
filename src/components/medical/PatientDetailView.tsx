@@ -516,7 +516,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
                   <div className="space-y-2">
                     <Label htmlFor="gender">{ui("Gender")}</Label>
                     <Select value={formData.gender} onValueChange={(v) => setFormData({ ...formData, gender: v })}>
-                      <SelectTrigger><SelectValue placeholder={ui("Select...")} /></SelectTrigger>
+                      <SelectTrigger id="gender"><SelectValue placeholder={ui("Select...")} /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="Male">{ui("Male")}</SelectItem>
                         <SelectItem value="Female">{ui("Female")}</SelectItem>

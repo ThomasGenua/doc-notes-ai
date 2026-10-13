@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, openApp, openTool } from './fixtures';
+import { test, expect, openApp, openTool, PATIENTS, listName } from './fixtures';
 
 /**
  * Every pilot screen and public page, checked against WCAG 2.1 A and AA with
@@ -30,6 +30,7 @@ async function violations(page: Page) {
     help: v.help,
     where: v.nodes.slice(0, 3).map((n) => n.target.join(' ')),
     why: v.nodes[0]?.failureSummary?.split('\n').slice(0, 3).join(' '),
+    html: v.nodes[0]?.html.slice(0, 200),
   }));
 }
 
@@ -89,6 +90,57 @@ test.describe('accessibility (WCAG 2.1 AA, axe)', () => {
         ['work and school notes', () => openTool(page, 'Work & School Notes')],
         ['settings', nav(page, 'Settings')],
         ['security', nav(page, 'Security')],
+      ]),
+    ).toEqual({});
+  });
+
+  test('the chart and its clinic workflows, a note before and after signing, and the results worklist', async ({ alicePage: page }) => {
+    test.setTimeout(150_000);
+    await openApp(page);
+    const tab = (name: string) => () => page.getByRole('tab', { name, exact: true }).click();
+    const workflow = (name: string) => async () => {
+      const button = page.getByRole('navigation', { name: 'Clinical workflow' }).getByRole('button', { name, exact: true });
+      await button.click();
+      await expect(button).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByText('Loading workflow…', { exact: true })).toHaveCount(0);
+    };
+    const complaint = `Accessibility check ${Math.random().toString(36).slice(2, 9)}`;
+    expect(
+      await screens(page, [
+        ['patient chart', async () => {
+          await nav(page, 'Patients')();
+          await page.getByText(listName(PATIENTS.alice[0]), { exact: true }).first().click();
+          await expect(page.getByRole('tab', { name: 'Clinical workflows', exact: true })).toBeVisible();
+        }],
+        ['saved letters', tab('Saved letters')],
+        ['pre-visit intake', tab('Clinical workflows')],
+        ['original PDF forms and the shared form library', workflow('Original PDF forms')],
+        ['medication comparison', workflow('Medication comparison')],
+        ['ask this chart', workflow('Ask this chart')],
+        ['results follow-up', workflow('Results follow-up')],
+        ['an unsigned note', async () => {
+          await nav(page, 'Patient Notes')();
+          await page.getByRole('button', { name: 'New Note' }).first().click();
+          await page.locator('#note-patient').click();
+          await page.getByRole('option', { name: listName(PATIENTS.alice[0]) }).click();
+          await page.locator('#chiefComplaint').fill(complaint);
+          await page.locator('#notes').fill('Synthetic accessibility note. Continue current management.');
+          await page.getByRole('button', { name: 'Save Note' }).click();
+          await page.getByText(complaint).first().click();
+          await expect(page.getByRole('button', { name: 'Sign and lock', exact: true })).toBeVisible();
+        }],
+        ['a signed note', async () => {
+          await page.getByRole('button', { name: 'Sign and lock', exact: true }).click();
+          const dialog = page.getByRole('dialog');
+          await dialog.getByRole('checkbox').check();
+          await dialog.getByRole('button', { name: 'Sign and lock', exact: true }).click();
+          await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
+        }],
+        ['end of day, results worklist open', async () => {
+          await nav(page, 'End of Day')();
+          await page.getByText('Results follow-up worklist', { exact: true }).click();
+          await expect(page.getByText('Loading workflow…', { exact: true })).toHaveCount(0);
+        }],
       ]),
     ).toEqual({});
   });
