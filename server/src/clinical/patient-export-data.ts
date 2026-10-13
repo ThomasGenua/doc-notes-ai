@@ -30,7 +30,17 @@ export const EXPORT_TABLES = [
   ['letter_drafts', 'chart_letter_drafts'],
   ['letter_attachments', 'chart_letter_attachments'],
   ['referral_events', 'referral_events'],
+  ['referrals', 'referrals'], ['follow_up_tasks', 'tasks'],
+  ['ai_consent_events', 'patient_ai_consent_events'],
+  ['recordings_manifest', 'encounter_recordings'], ['note_supplements', 'note_supplements'],
+  ['emr_handoffs', 'emr_handoffs'], ['visit_packets', 'visit_packets'],
+  ['pre_visit_briefs', 'appointment_briefs'],
 ] as const;
+
+// Retry identities and object-storage keys: operational, not part of the record.
+const OPERATIONAL_COLUMNS: Partial<Record<string, readonly string[]>> = {
+  referrals: ['idempotency_key'], encounter_recordings: ['segment_keys'], visit_packets: ['object_key'],
+};
 
 const PAGE_SIZE = 250;
 const MAX_ROWS = 50_000;
@@ -63,6 +73,8 @@ export async function collectPatientExport(tx: Pick<PoolClient, 'query'>, physic
       ? "r.id,to_jsonb(r)-'request_hash' AS clinical_row"
       : table === 'note_audio_indexes'
       ? "r.id,to_jsonb(r)-ARRAY['speaker_mutation_id','speaker_mutation_hash','speaker_previous_state'] AS clinical_row"
+      : OPERATIONAL_COLUMNS[table]
+      ? `r.id,to_jsonb(r)-ARRAY[${OPERATIONAL_COLUMNS[table].map(column => `'${column}'`).join(',')}] AS clinical_row`
       : 'r.*';
     const scope = NOTE_CHILDREN.has(table)
       ? 'EXISTS (SELECT 1 FROM public.patient_notes n WHERE n.id=r.note_id AND n.patient_id=$1 AND n.physician_id=$2)'
@@ -77,7 +89,7 @@ export async function collectPatientExport(tx: Pick<PoolClient, 'query'>, physic
       if (count > MAX_ROWS || bytes > MAX_BYTES) {
         throw new PatientExportError(413, 'Record exceeds the interactive export limit. Contact your administrator for a supervised export; no partial bundle was produced.');
       }
-      rows.push(...(table === 'note_audio_indexes' || table === 'result_followthrough' || table === 'clinic_pdf_drafts' || table === 'clinic_action_links' ? page.map(row => row.clinical_row as Record<string, unknown>) : page));
+      rows.push(...(table === 'note_audio_indexes' || table === 'result_followthrough' || table === 'clinic_pdf_drafts' || table === 'clinic_action_links' || OPERATIONAL_COLUMNS[table] ? page.map(row => row.clinical_row as Record<string, unknown>) : page));
       if (page.length < PAGE_SIZE) break;
       cursor = String(page[page.length - 1]!.id);
     }

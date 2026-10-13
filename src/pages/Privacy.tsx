@@ -18,7 +18,7 @@ import { publicSiteUrl } from "@/lib/publicSite";
  *
  * Update this by hand when the text below changes, and only then.
  */
-const LAST_UPDATED = new Date("2026-08-22T00:00:00Z");
+const LAST_UPDATED = new Date("2026-10-13T00:00:00Z");
 
 /**
  * Where data-subject requests go.
@@ -76,7 +76,9 @@ const Privacy = () => {
             <h2>1. Données que nous collectons</h2>
             <ul>
               <li><strong>Données de compte :</strong> nom, email, numéro NPI, spécialité, informations de facturation.</li>
-              <li><strong>Données cliniques (PHI) :</strong> dossiers patients, notes, transcriptions, résultats de laboratoire, prescriptions.</li>
+              <li><strong>Données cliniques (PHI) :</strong> dossiers patients, notes, enregistrements audio et transcriptions des consultations, documents téléversés et le texte qui en est extrait, résultats de laboratoire, prescriptions, lettres et formulaires.</li>
+              <li><strong>Données transmises par les patients :</strong> réponses à un questionnaire avant la visite, et leurs corrections, envoyées par le portail patient.</li>
+              <li><strong>Au sein d'un cabinet :</strong> lorsqu'une clinicienne ou un clinicien confie une tâche à un collègue, ce collègue voit les consignes écrites pour lui, pas le dossier. Les dates d'absence et le remplaçant choisi, ainsi que les formulaires vierges publiés, sont visibles par les membres du même cabinet.</li>
               <li><strong>Données d'utilisation :</strong> journaux d'accès, adresses IP, appareil et navigateur, à des fins de sécurité et d'audit.</li>
             </ul>
 
@@ -86,7 +88,7 @@ const Privacy = () => {
               <li>Assurer la sécurité, la détection des fraudes et la conformité réglementaire.</li>
               <li>Fournir un support client.</li>
             </ul>
-            <p>Nous <strong>n'entraînons jamais</strong> de modèles d'IA sur vos données patient. La passerelle par défaut envoie toutefois le contenu de la consultation — y compris l'enregistrement audio — à un sous-traitant d'inférence à l'extérieur du Canada. Un déploiement peut pointer <code>AI_GATEWAY_URL</code> vers un service résidant au Canada; jusqu'à ce que ce soit le cas, le transfert transfrontalier est le comportement réel, et le scribe exige un consentement exprès avant d'enregistrer.</p>
+            <p>Nous <strong>n'entraînons jamais</strong> de modèles d'IA sur vos données patient. La passerelle par défaut envoie toutefois le contenu de la consultation — y compris l'enregistrement audio — à un sous-traitant d'inférence à l'extérieur du Canada. Un déploiement peut pointer <code>AI_GATEWAY_URL</code> vers un service résidant au Canada; jusqu'à ce que ce soit le cas, le transfert transfrontalier est le comportement réel, et le scribe exige un consentement exprès avant d'enregistrer. Les outils du dossier (poser une question au dossier, comparer la liste de médicaments d'un document, préremplir un formulaire) envoient au même service les notes et documents que le clinicien sélectionne, et seulement une fois le consentement du patient à ce traitement par l'IA enregistré.</p>
 
             <h2>3. Base légale (RGPD)</h2>
             <p>Nous traitons les données personnelles sur les bases légales suivantes : exécution du contrat, obligations légales, intérêts légitimes (sécurité), et consentement lorsque requis.</p>
@@ -130,7 +132,9 @@ const Privacy = () => {
             <h2>1. Information we collect</h2>
             <ul>
               <li><strong>Account data:</strong> name, email, NPI number, specialty, billing information.</li>
-              <li><strong>Clinical data (PHI):</strong> patient records, notes, transcripts, lab results, prescriptions.</li>
+              <li><strong>Clinical data (PHI):</strong> patient records, notes, encounter audio and transcripts, uploaded documents and the text read from them, lab results, prescriptions, letters and forms.</li>
+              <li><strong>Information patients send:</strong> answers to a pre-visit questionnaire, and corrections to it, submitted through the patient portal.</li>
+              <li><strong>Within a practice:</strong> when a clinician hands a task to a colleague, the colleague sees the instructions written for them, not the chart. Away dates and the chosen backup, and blank forms published to the practice, are visible to members of the same practice.</li>
               <li><strong>Usage data:</strong> access logs, IP addresses, device and browser metadata for security and audit purposes.</li>
             </ul>
 
@@ -140,7 +144,7 @@ const Privacy = () => {
               <li>To ensure security, fraud detection, and regulatory compliance.</li>
               <li>To provide customer support.</li>
             </ul>
-            <p>We <strong>never</strong> train AI models on your patient data. The default gateway does send encounter content — including the audio recording — to an inference subprocessor outside Canada. A deployment can point <code>AI_GATEWAY_URL</code> at a Canadian-resident service; until it does, the cross-border transfer is what actually happens, and the scribe requires express consent before recording.</p>
+            <p>We <strong>never</strong> train AI models on your patient data. The default gateway does send encounter content — including the audio recording — to an inference subprocessor outside Canada. A deployment can point <code>AI_GATEWAY_URL</code> at a Canadian-resident service; until it does, the cross-border transfer is what actually happens, and the scribe requires express consent before recording. The chart tools (asking a question of the chart, comparing a document's medication list, drafting a form) send the notes and documents the clinician selects to the same service, and only once the patient's consent to that AI processing is recorded.</p>
 
             <h2>3. Legal basis (GDPR)</h2>
             <p>We process personal data on the following legal bases: performance of contract, legal obligations, legitimate interests (security), and consent where required.</p>
