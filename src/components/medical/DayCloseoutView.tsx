@@ -266,7 +266,7 @@ export function DayCloseoutView({
         <DocumentReviewInbox />
         <TeamHandoffPanel />
         <ClinicActionInbox onOpenPatient={onOpenPatient}/>
-        <details className="rounded border p-4"><summary className="cursor-pointer font-medium">Results follow-up worklist</summary><div className="pt-4"><ResultFollowthroughPanel /></div></details>
+        <details className="rounded border p-4"><summary className="cursor-pointer font-medium">{ui("Results follow-up worklist")}</summary><div className="pt-4"><ResultFollowthroughPanel /></div></details>
         <ClinicalCommitmentsPanel onOpenNote={onOpenNote} onOpenPatient={onOpenPatient} />
       </div>
     </div>

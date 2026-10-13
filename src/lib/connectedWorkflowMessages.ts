@@ -1,8 +1,6 @@
 // Interface copy only; patient answers, source quotes and form field values stay unchanged.
 // French, Spanish, Brazilian Portuguese, Simplified Chinese, Japanese, Italian.
 export const CONNECTED_WORKFLOW_MESSAGES = {
-  'Completed': ['Terminé','Completado','Concluído','已完成','完了','Completato'],
-  'Withdrawn': ['Retiré','Retirado','Retirado','已撤回','取り下げ済み','Ritirato'],
   'Clinical workflows': ['Flux de travail cliniques','Flujos de trabajo clínicos','Fluxos de trabalho clínicos','临床工作流程','診療ワークフロー','Flussi di lavoro clinici'],
   'Page': ['Page','Página','Página','页','ページ','Pagina'],
   'Clear away dates': ['Effacer les dates d’absence','Borrar fechas de ausencia','Limpar datas de ausência','清除休假日期','不在期間を解除','Cancella date di assenza'],
@@ -25,8 +23,10 @@ export const CONNECTED_WORKFLOW_MESSAGES = {
   'Page {page}: {width} × {height} points': ['Page {page} : {width} × {height} points','Página {page}: {width} × {height} puntos','Página {page}: {width} × {height} pontos','第 {page} 页：{width} × {height} 点','{page}ページ：{width} × {height}ポイント','Pagina {page}: {width} × {height} punti'],
   'X coordinate': ['Coordonnée X','Coordenada X','Coordenada X','X 坐标','X座標','Coordinata X'],
   'Y coordinate': ['Coordonnée Y','Coordenada Y','Coordenada Y','Y 坐标','Y座標','Coordinata Y'],
-  'Width': ['Largeur','Ancho','Largura','宽度','幅','Larghezza'],
-  'Height': ['Hauteur','Alto','Altura','高度','高さ','Altezza'],
+  // A field's box on the PDF page, not a patient's height (clinicDayMessages).
+  'Field width': ['Largeur du champ','Ancho del campo','Largura do campo','字段宽度','項目の幅','Larghezza del campo'],
+  'Field height': ['Hauteur du champ','Alto del campo','Altura do campo','字段高度','項目の高さ','Altezza del campo'],
+  'Results follow-up worklist': ['Liste de suivi des résultats','Lista de seguimiento de resultados','Lista de acompanhamento de resultados','结果跟进工作清单','結果フォローアップ一覧','Elenco di follow-up dei risultati'],
   'New field': ['Nouveau champ','Campo nuevo','Novo campo','新字段','新しい項目','Nuovo campo'],
   'Due {date}': ['Échéance : {date}','Vence: {date}','Prazo: {date}','截止：{date}','期限：{date}','Scadenza: {date}'],
   'Main concerns': ['Principales préoccupations','Principales preocupaciones','Principais preocupações','主要关注问题','主な相談内容','Preoccupazioni principali'],
