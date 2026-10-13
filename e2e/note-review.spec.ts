@@ -114,8 +114,8 @@ test.describe('review with sources', () => {
 
     // ---- an unsupported line says plainly that there is nothing to show -----
     await page.getByRole('button').filter({ hasText: 'Fabricated finding.' }).first().click();
-    await expect(page.getByText(/That is the finding, not a problem loading it/)).toBeVisible();
-    await shot(page, '4-no-source', page.getByText(/That is the finding, not a problem loading it/));
+    await expect(page.getByText(/This is a finding, not a loading error/)).toBeVisible();
+    await shot(page, '4-no-source', page.getByText(/This is a finding, not a loading error/));
 
     // ---- correct the section it is in ---------------------------------------
     await page.getByRole('button', { name: 'Correct this' }).click();

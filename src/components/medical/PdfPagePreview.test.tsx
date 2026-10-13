@@ -2,7 +2,7 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {act,cleanup,render,screen,waitFor} from '@testing-library/react';
 const engine=vi.hoisted(()=>({getDocument:vi.fn()}));
-vi.mock('pdfjs-dist',()=>({GlobalWorkerOptions:{},getDocument:engine.getDocument}));
+vi.mock('pdfjs-dist/legacy/build/pdf.mjs',()=>({GlobalWorkerOptions:{},getDocument:engine.getDocument}));
 import {PdfPagePreview} from './PdfPagePreview';
 beforeEach(()=>engine.getDocument.mockReset());afterEach(cleanup);
 function fixture(rendered:Promise<void>,view=[0,0,612,792]){
