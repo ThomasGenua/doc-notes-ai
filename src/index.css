@@ -30,7 +30,8 @@
     --secondary-foreground: 210 25% 25%;
 
     --muted: 210 15% 94%;
-    --muted-foreground: 210 15% 45%;
+    /* 4.8:1 on the muted surface (tab lists, secondary badges); 45% was 4.3. */
+    --muted-foreground: 210 15% 42%;
 
     --accent: 174 45% 95%;
     --accent-foreground: 174 62% 30%;
@@ -42,7 +43,8 @@
     --destructive: 0 72% 45%;
     --destructive-foreground: 0 0% 100%;
 
-    --success: 152 60% 30%;
+    /* 4.9:1 as text on its own 10% tint (the Approved badge); 30% was 4.4. */
+    --success: 152 60% 28%;
     --success-foreground: 0 0% 100%;
 
     --warning: 38 92% 30%;
@@ -102,8 +104,10 @@
     --destructive: 0 72% 65%;
     --destructive-foreground: 210 25% 8%;
 
-    --success: 152 50% 40%;
-    --success-foreground: 0 0% 100%;
+    /* As destructive above: light enough to read on its own tint (5.3:1), with
+       dark text on it as a fill. At 40% it was 4.2 as text, and white on it 3.6. */
+    --success: 152 50% 46%;
+    --success-foreground: 210 25% 8%;
 
     --warning: 38 80% 45%;
     --warning-foreground: 0 0% 100%;

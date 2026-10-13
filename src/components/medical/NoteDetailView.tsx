@@ -1540,7 +1540,7 @@ export function NoteDetailView({
             <FileDown className="w-4 h-4" />
           </Button>
           {!isLocked && !isNew && onDelete && (
-            <Button variant="ghost" size="icon" onClick={handleDelete} className="text-destructive hover:text-destructive">
+            <Button variant="ghost" size="icon" onClick={handleDelete} className="text-destructive hover:text-destructive" aria-label={ui("Delete note")} title={ui("Delete note")}>
               <Trash2 className="w-5 h-5" />
             </Button>
           )}

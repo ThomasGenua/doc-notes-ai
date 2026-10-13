@@ -55,7 +55,9 @@ test.describe('recording listening index', () => {
 
     await page.getByRole('button', { name: 'Start Recording' }).click();
     await expect(page.getByRole('button', { name: 'Finish Recording' })).toBeVisible({ timeout: 20_000 });
-    await page.waitForTimeout(3_000);
+    // "0.1 min" below covers 3 to 9 seconds of audio. Three seconds of waiting
+    // sat on the lower edge and sometimes came out as "0 min"; five is mid-range.
+    await page.waitForTimeout(5_000);
     await page.getByRole('button', { name: 'Finish Recording' }).click();
     await expect(page.locator('#transcript')).toHaveValue(/stub transcription/i, { timeout: 45_000 });
 

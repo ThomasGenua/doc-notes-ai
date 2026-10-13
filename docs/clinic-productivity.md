@@ -76,6 +76,33 @@ The colleague/task options list has explicit limits; the handoff list is
 paginated. Neither is a complete clinic worklist. Practice membership is managed
 separately; this feature does not invite staff or grant new global permissions.
 
+### Practice membership
+
+Handoffs, away coverage and the shared form library all trust practice
+membership, so nobody can be made someone's colleague from inside the app.
+Through the API an account can only enrol itself, as owner, in a practice it
+created (which is what practice creation and onboarding do). A membership's
+account and practice never change once written; an owner can still change a
+colleague's role or deactivate them. An operator adds colleagues directly in
+the database, after confirming with both people:
+
+```sql
+INSERT INTO public.practice_members (practice_id, user_id, role)
+VALUES ('<practice id>', '<colleague account id>', 'provider');  -- or 'staff', 'admin'
+```
+
+Before migration 0047 any practice owner could add any account id, and the
+public directory returned account ids. To review memberships written before
+then, list every member who did not create the practice and confirm each one
+with the clinic:
+
+```sql
+SELECT p.name, m.user_id, m.role, m.is_active, m.created_at
+  FROM public.practice_members m JOIN public.practices p ON p.id = m.practice_id
+ WHERE p.created_by IS DISTINCT FROM m.user_id
+ ORDER BY m.created_at;
+```
+
 ## Offline recording and physical-device evidence
 
 The existing language capture runner evaluates text-to-note outputs. This new

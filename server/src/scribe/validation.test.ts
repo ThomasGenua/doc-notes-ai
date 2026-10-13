@@ -1,7 +1,15 @@
-import { it } from 'node:test';
+import { before, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { phraseInput, workspacePayload } from './validation.js';
 import { emrReadiness, requireEmrAdapter } from '../interop/emr-adapter.js';
+let phraseInput: typeof import('./validation.js').phraseInput;
+let workspacePayload: typeof import('./validation.js').workspacePayload;
+before(async () => {
+  // validation.ts reaches db.ts through the intake schema, and db.ts validates
+  // the environment at import; the API server job runs with none.
+  process.env.DATABASE_URL ??= 'postgres://user:pw@localhost:5432/db';
+  process.env.JWT_SIGNING_KEY ??= 'a-signing-key-that-is-at-least-32-bytes-long';
+  ({ phraseInput, workspacePayload } = await import('./validation.js'));
+});
 export const emptyWorkspace = { transcript: '', note: '', aiDraft: '', turns: [], preferences: { templateId: null, encounterLanguage: 'mul', noteLanguage: 'fr' },
   sections: [{ heading: 'Plan', role: 'plan' }], templateName: null, isDraft: false, lockedSections: [], includedRecordingIds: [], review: null };
 it('bounds workspaces and accepts supported encounter language choices', () => {

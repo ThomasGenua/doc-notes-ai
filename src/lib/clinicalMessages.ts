@@ -235,6 +235,7 @@ export const CLINICAL_MESSAGES = {
   'Create Task': ['Créer une tâche', 'Crear tarea', 'Criar tarefa', '创建任务', 'タスクを作成', 'Crea attività'],
   'Print Note': ['Imprimer la note', 'Imprimir nota', 'Imprimir nota', '打印病历', '記録を印刷', 'Stampa nota'],
   'Download Note PDF': ['Télécharger la note en PDF', 'Descargar nota en PDF', 'Baixar nota em PDF', '下载病历 PDF', '記録のPDFをダウンロード', 'Scarica nota PDF'],
+  'Delete note': ['Supprimer la note', 'Eliminar la nota', 'Excluir nota', '删除记录', 'ノートを削除', 'Elimina nota'],
   'Save Note': ['Enregistrer la note', 'Guardar nota', 'Salvar nota', '保存病历', '記録を保存', 'Salva nota'],
   'Sign and lock this note': ['Signer et verrouiller cette note', 'Firmar y bloquear esta nota', 'Assinar e bloquear esta nota', '签署并锁定此病历', 'この記録に署名してロック', 'Firma e blocca questa nota'],
   'Check that this is the right patient and encounter before signing.': ['Vérifiez le patient et la consultation avant de signer.', 'Comprueba que el paciente y la consulta sean correctos antes de firmar.', 'Confirme o paciente e a consulta antes de assinar.', '签署前请确认患者和就诊正确。', '署名前に患者と診察が正しいことを確認してください。', 'Verifica paziente e visita prima di firmare.'],

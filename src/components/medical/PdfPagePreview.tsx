@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+// The legacy build: pdf.js 6 calls Map.prototype.getOrInsertComputed, which
+// browsers only recently shipped (not Chromium 141). The legacy build carries
+// the polyfills, in the worker too, so a slightly older browser still renders.
+import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 
 /** Local canvas only: no scripts, forms, remote links, attachments or browser PDF plugin. */
 export function PdfPagePreview({ base64,page=1,children,onSize,onReady }: { base64:string; page?:number; children?:ReactNode; onSize?:(size:{width:number;height:number;rotation:number;mappingSupported:boolean})=>void;onReady?:(ready:boolean)=>void }) {
@@ -13,7 +16,7 @@ export function PdfPagePreview({ base64,page=1,children,onSize,onReady }: { base
     setError(''); setLoading(true);readyCallback.current?.(false);
     void (async()=> {
       try {
-        const pdfjs=await import('pdfjs-dist');
+        const pdfjs=await import('pdfjs-dist/legacy/build/pdf.mjs');
         if (disposed) return;
         pdfjs.GlobalWorkerOptions.workerSrc=workerUrl;
         const task=pdfjs.getDocument({data:Uint8Array.from(atob(base64),c=>c.charCodeAt(0)),stopAtErrors:true});

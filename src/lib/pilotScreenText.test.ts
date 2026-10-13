@@ -84,9 +84,18 @@ function reachableComponents(roots: string[]): string[] {
     if (seen.has(file)) continue;
     seen.add(file);
     const sf = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-    for (const statement of sf.statements) {
-      if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
-      const spec = statement.moduleSpecifier.text;
+    // Static imports, and `lazy(() => import('./Panel'))`: the clinical
+    // workflow tabs are all loaded that way, and are just as visible.
+    const specifiers: string[] = [];
+    const collect = (node: ts.Node) => {
+      if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) specifiers.push(node.moduleSpecifier.text);
+      if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0] && ts.isStringLiteral(node.arguments[0])) {
+        specifiers.push(node.arguments[0].text);
+      }
+      ts.forEachChild(node, collect);
+    };
+    collect(sf);
+    for (const spec of specifiers) {
       let base: string | null = null;
       if (spec.startsWith('@/components/')) base = join(SRC, spec.slice(2));
       else if (spec.startsWith('./') || spec.startsWith('../')) base = resolve(dirname(file), spec);

@@ -1,12 +1,26 @@
-import { describe, it } from 'node:test';
+import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { applyMedicationChanges, medicationChange } from './medications.js';
-import { requireTransition } from './results.js';
-import { digest } from './shared.js';
-import { verifyEvidence } from './sources.js';
-import { intakeAnswers, intakeSelection, formatIntakePrompt } from './intake.js';
 import type { ResolvedSource } from '../../forms/sources.js';
+let applyMedicationChanges: typeof import('./medications.js').applyMedicationChanges;
+let medicationChange: typeof import('./medications.js').medicationChange;
+let requireTransition: typeof import('./results.js').requireTransition;
+let digest: typeof import('./shared.js').digest;
+let verifyEvidence: typeof import('./sources.js').verifyEvidence;
+let intakeAnswers: typeof import('./intake.js').intakeAnswers;
+let intakeSelection: typeof import('./intake.js').intakeSelection;
+let formatIntakePrompt: typeof import('./intake.js').formatIntakePrompt;
+before(async () => {
+  // These modules import db.ts, which validates the environment at import, and
+  // the API server job runs with none. Nothing here opens a connection.
+  process.env.DATABASE_URL ??= 'postgres://user:pw@localhost:5432/db';
+  process.env.JWT_SIGNING_KEY ??= 'a-signing-key-that-is-at-least-32-bytes-long';
+  ({ applyMedicationChanges, medicationChange } = await import('./medications.js'));
+  ({ requireTransition } = await import('./results.js'));
+  ({ digest } = await import('./shared.js'));
+  ({ verifyEvidence } = await import('./sources.js'));
+  ({ intakeAnswers, intakeSelection, formatIntakePrompt } = await import('./intake.js'));
+});
 describe('connected clinical workflow invariants', () => {
   it('hashes database JSON and request JSON consistently regardless of key order', () => {
     assert.equal(digest({ b: { c: 3, a: 2 }, a: 1 }), digest({ a: 1, b: { a: 2, c: 3 } }));

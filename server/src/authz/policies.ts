@@ -35,6 +35,18 @@ const isPracticeOwner: Scope = (alias, actor, p) =>
               AND pm.role = 'owner'
               AND pm.is_active = true)`;
 
+/**
+ * practice_members.insert: an account enrols only itself, as owner, in a
+ * practice it created. Colleagues are added by an operator; see
+ * server/migrations/0047 for why an admin may not add anyone else.
+ */
+const enrolsSelfInOwnPractice: Scope = (alias, actor, p) => {
+  const self = p.add(actor.userId);
+  return `(${alias}.user_id = ${self} AND ${alias}.role = ${p.add('owner')}
+            AND EXISTS (SELECT 1 FROM public.practices pr
+                         WHERE pr.id = ${alias}.practice_id AND pr.created_by = ${self}))`;
+};
+
 /** break_glass_access.insert: physician plus a minimum justification length. */
 const validBreakGlassRequest: Scope = (alias, actor, p) =>
   `(${ownedByPhysician(alias, actor, p)} AND length(${alias}.reason) >= 10)`;
@@ -888,7 +900,7 @@ const POLICIES: Record<string, TablePolicy> = {
   },
   practice_members: {
     select: isPracticeMemberFor('practice_id'),
-    insert: or(isPracticeAdminFor('practice_id'), and(ownedByColumn('user_id'), (alias, _actor, p) => `${alias}.role = ${p.add('owner')}`)),
+    insert: enrolsSelfInOwnPractice,
     update: isPracticeAdminFor('practice_id'),
     delete: isPracticeAdminFor('practice_id'),
   },

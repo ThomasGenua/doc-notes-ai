@@ -23,8 +23,11 @@ test('explicit team handoff round trip and metadata-only document review inbox',
   const title = `Explicit shared request ${randomUUID()}`, file = `Synthetic inbox ${randomUUID()}.pdf`;
   let finished = false;
   try {
+    // A practice owner cannot enrol someone else through the app (migration
+    // 0047); an operator adds the colleague directly, as the docs describe.
     const member = await http.post(`${API_URL}/data/practice_members`, { headers: doctor.headers, data: { practice_id: practice, user_id: colleague.id, role: 'staff', is_active: true } });
-    expect(member.ok()).toBeTruthy();
+    expect(member.status()).toBe(403);
+    await asOperator('INSERT INTO public.practice_members(practice_id,user_id,role,is_active) VALUES($1,$2,$3,true)', [practice, colleague.id, 'staff']);
     const taskResponse = await http.post(`${API_URL}/data/tasks`, { headers: { ...doctor.headers, Prefer: 'return=representation' },
       data: { physician_id: doctor.id, patient_id: patient, patient_name: 'Synthetic private chart', title: `Private source ${randomUUID()}` } });
     expect(taskResponse.ok()).toBeTruthy(); taskId = (await taskResponse.json() as Array<{ id: string }>)[0]!.id;
@@ -88,6 +91,13 @@ test('explicit team handoff round trip and metadata-only document review inbox',
 });
 
 type AdminClient = InstanceType<typeof Client>;
+
+/** One statement on the admin connection: what an operator does by hand. */
+async function asOperator(sql: string, args: unknown[]): Promise<void> {
+  const admin = new Client({ connectionString: process.env.DATABASE_ADMIN_URL! });
+  await admin.connect();
+  try { await admin.query(sql, args); } finally { await admin.end(); }
+}
 
 /** Runs the purge in one transaction on the admin connection, rolling back if any statement fails. */
 async function purgeFixtures(purge: (cleanup: AdminClient) => Promise<void>): Promise<void> {

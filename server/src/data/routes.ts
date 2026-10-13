@@ -172,6 +172,12 @@ export function dataRoutes(app: Express): void {
       'status', 'due_date', 'completed_at', 'closure_outcome', 'closure_note',
       'reminder_acknowledged_on', 'reminder_snoozed_until',
     ].includes(column))) throw new Forbidden('Use the audited task workflow');
+    // The update scope reads the caller's own admin row as it was before the
+    // statement, so on its own it would let an owner re-point that row at
+    // someone else. The database refuses this too (migration 0047).
+    if (table === 'practice_members' && columns.some(column => ['id', 'practice_id', 'user_id'].includes(column))) {
+      throw new Forbidden('A practice membership cannot be moved to another account or practice');
+    }
 
     const encoded = encodeJson(table, patch, await jsonColumns());
 
