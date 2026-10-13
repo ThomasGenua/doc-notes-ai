@@ -27,6 +27,8 @@ export const CONNECTED_WORKFLOW_MESSAGES = {
   'Field width': ['Largeur du champ','Ancho del campo','Largura do campo','字段宽度','項目の幅','Larghezza del campo'],
   'Field height': ['Hauteur du champ','Alto del campo','Altura do campo','字段高度','項目の高さ','Altezza del campo'],
   'Results follow-up worklist': ['Liste de suivi des résultats','Lista de seguimiento de resultados','Lista de acompanhamento de resultados','结果跟进工作清单','結果フォローアップ一覧','Elenco di follow-up dei risultati'],
+  'Checking selected records…': ['Vérification des documents sélectionnés…','Comprobando los registros seleccionados…','Verificando os registros selecionados…','正在检查所选记录…','選択した記録を確認しています…','Verifica dei documenti selezionati…'],
+  'Find source-backed answer': ['Trouver une réponse appuyée sur les sources','Buscar una respuesta respaldada por las fuentes','Encontrar resposta baseada nas fontes','查找有来源依据的答案','出典に基づく回答を探す','Trova una risposta basata sulle fonti'],
   'New field': ['Nouveau champ','Campo nuevo','Novo campo','新字段','新しい項目','Nuovo campo'],
   'Due {date}': ['Échéance : {date}','Vence: {date}','Prazo: {date}','截止：{date}','期限：{date}','Scadenza: {date}'],
   'Main concerns': ['Principales préoccupations','Principales preocupaciones','Principais preocupações','主要关注问题','主な相談内容','Preoccupazioni principali'],

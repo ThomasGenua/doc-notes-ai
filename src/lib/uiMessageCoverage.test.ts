@@ -300,7 +300,9 @@ describe('interface strings asked for by the code', () => {
 // ACTION_LABELS. catalogSources() and followUpLifecycle.test.ts hold those
 // maps against all six locales; TasksView.test.tsx exercises their decisions.
 // No clinical record text is sent to the translator by these controls.
-const DYNAMIC_ALLOWANCE = 73;
+// +1 (74): ChartQuestionPanel now translates the server's fixed scope sentence
+// under an answer, which it rendered raw; the sentence is catalogued.
+const DYNAMIC_ALLOWANCE = 74;
 
 /**
  * One source string, one entry.
