@@ -170,12 +170,14 @@ describe('the public doctor directory search', { skip: !HAS_DB }, () => {
     assert.ok(body.doctors.some((d) => d.display_name === 'Dr. Short Enough'));
   });
 
-  it('does not expose the physician account email, only the listing fields', async () => {
+  it('does not expose the physician account email or id, only the listing fields', async () => {
     const marker = `NoEmail-${randomUUID()}`;
     await seedListing({ city: marker });
     const body = (await (await search(`city=${encodeURIComponent(marker)}`)).json()) as {
       doctors: Array<Record<string, unknown>>;
     };
     assert.equal('email' in body.doctors[0]!, false);
+    // An account id is what a practice owner needed to enrol someone (0047).
+    assert.equal('physician_id' in body.doctors[0]!, false);
   });
 });

@@ -63,7 +63,9 @@ export function directorySearchRoutes(app: Express): void {
 
     const { rows } = await withoutActor((tx) =>
       tx.query<ListingRow>(
-        `SELECT physician_id, display_name, specialty, city, region,
+        // No physician_id: an account id is not a listing field, and this
+        // route answers anyone.
+        `SELECT display_name, specialty, city, region,
                 accepting_new_patients, contact_url, bio
            FROM public.physician_directory_listings
           WHERE listed_publicly = true
@@ -84,7 +86,6 @@ export function directorySearchRoutes(app: Express): void {
 }
 
 interface ListingRow {
-  physician_id: string;
   display_name: string;
   specialty: string;
   city: string;

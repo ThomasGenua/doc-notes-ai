@@ -65,7 +65,6 @@ export async function checkSymptoms(request: SymptomCheckRequest): Promise<Sympt
 }
 
 export interface DoctorListing {
-  physician_id: string;
   display_name: string;
   specialty: string;
   city: string;

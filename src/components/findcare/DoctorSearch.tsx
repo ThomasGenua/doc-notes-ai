@@ -116,8 +116,8 @@ export function DoctorSearch({ prefilledSpecialty }: Props) {
 
         {searched && !loading && !error && (
           <div className="space-y-3" data-testid="doctor-results">
-            {results.map((doctor) => (
-              <div key={doctor.physician_id} className="border rounded-lg p-3 space-y-1">
+            {results.map((doctor, index) => (
+              <div key={index} className="border rounded-lg p-3 space-y-1">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <span className="font-medium">{doctor.display_name}</span>
                   <Badge variant={doctor.accepting_new_patients ? "default" : "secondary"}>
