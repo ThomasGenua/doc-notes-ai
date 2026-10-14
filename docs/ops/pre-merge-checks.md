@@ -15,8 +15,9 @@ merging.
    scripts/pre-merge-check.sh pr-231
    ```
 
-   With no argument it checks your current `HEAD`. Add `--no-e2e` after the ref
-   to skip the browser job for a server-only or docs-only change.
+   With no argument it checks your current `HEAD`. Add `--no-e2e` (after the
+   ref, or on its own) to skip the browser job for a server-only or docs-only
+   change.
 
 2. Merge only if it ends with `All steps passed`. The summary prints one line
    per step, with the logs directory for anything that failed.

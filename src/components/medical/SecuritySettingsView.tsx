@@ -823,14 +823,15 @@ export function SecuritySettingsView() {
                       </p>
                       <ul className="list-disc list-inside space-y-1 text-sm">
                         <li>{ui("Your profile and sign-in")}</li>
-                        <li>{ui("Every patient chart: history, notes (including signed notes), vitals, prescriptions, lab orders and results, immunizations, appointments and documents")}</li>
+                        <li>{ui("Every patient chart: history, notes (including signed notes), letters, referrals, pre-visit briefs, vitals, prescriptions, lab orders and results, immunizations, appointments, forms and documents")}</li>
+                        <li>{ui("Clinic tools: tasks and handoffs, patient intake reports, results follow-up, form drafts and the blank forms you published")}</li>
                         <li>{ui("Tasks and reminders, messages, scribe workspaces and phrases, templates and favourites")}</li>
                         <li>{ui("OHIP claims and batches, EMR hand-off records, fax records, lab interface messages, superbills and patient payments")}</li>
                         <li>{ui("The files you uploaded: documents, photos and recordings")}</li>
                       </ul>
                       <p className="text-sm">
                         <strong>{ui("Kept:")}</strong>{" "}
-                        {ui("The audit log (who opened or changed records) is kept, as are sign-in records and consent and merge history. So are some related records that are not removed automatically, such as referrals, care plans, flowsheets, medication reconciliations, other billing claims and remittances, and AI request logs. Contact support to have those removed.")}
+                        {ui("The audit log (who opened or changed records) is kept, as are sign-in records and consent and merge history; none of these hold chart content. Records from tools outside the pilot (care plans, flowsheets, medication reconciliations, billing claims and remittances, and AI request logs) are not removed automatically. Contact support to have those removed.")}
                       </p>
                       <div className="pt-2">
                         <Label htmlFor="delete-confirm" className="text-foreground">
