@@ -35,6 +35,7 @@ import { FirstVisitGuide } from "./FirstVisitGuide";
 import { DueTaskReminders } from './DueTaskReminders';
 import { TeamHandoffPanel } from './TeamHandoffPanel';
 import { ClinicActionInbox } from './ClinicActionInbox';
+import { PracticeInvitations } from './PracticeInvitations';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface DashboardViewProps {
@@ -322,6 +323,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
       {/* Onboarding checklist (first-run) */}
       {!isDemoMode && <TeamHandoffPanel />}
       {!isDemoMode && <ClinicActionInbox onOpenPatient={onOpenPatient} />}
+      {!isDemoMode && <PracticeInvitations />}
       <OnboardingChecklist />
       {!isDemoMode && patientsCounted && stats.totalPatients === 0 && (
         <FirstVisitGuide onAddPatient={() => onNavigate('patients')} onOpenSchedule={() => onNavigate('daily-schedule')} />

@@ -212,6 +212,7 @@ export function dataRoutes(app: Express): void {
              COALESCE((SELECT jsonb_agg(to_jsonb(checked)) FROM checked), '[]'::jsonb) AS rows`;
 
     const result = await withActor(request.actor, async (tx) => {
+      if (table === 'practice_members') await tx.query("SELECT set_config('request.jwt.claims',$1,true)", [JSON.stringify({sub:request.actor.userId,role:'authenticated'})]);
       const { rows } = await tx.query<{ affected_count: string; rows: unknown[] }>(sql, [
         ...p.params,
       ]);
@@ -242,6 +243,7 @@ export function dataRoutes(app: Express): void {
               RETURNING t.*`;
 
     const rows = await withActor(request.actor, async (tx) => {
+      if (table === 'practice_members') await tx.query("SELECT set_config('request.jwt.claims',$1,true)", [JSON.stringify({sub:request.actor.userId,role:'authenticated'})]);
       const result = await tx.query(sql, [...p.params]);
       return result.rows;
     });

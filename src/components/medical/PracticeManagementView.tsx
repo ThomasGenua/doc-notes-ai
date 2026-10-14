@@ -154,11 +154,10 @@ export default function PracticeManagementView() {
       return;
     }
 
-    // In a real app, you'd look up the user by email or send an invitation
-    // For now, we'll show a message about invitations
+    // Membership requires verified recipient acceptance in the dashboard flow.
     toast({
       title: "Invitation feature",
-      description: "In a production app, this would send an email invitation to the user. For now, members need to be added via the database.",
+      description: "Open Clinic invitations on the dashboard to create and share an invitation. The recipient must accept using the intended verified email address. Nothing has been sent from this screen.",
     });
 
     setNewMemberEmail('');

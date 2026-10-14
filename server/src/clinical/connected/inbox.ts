@@ -5,10 +5,12 @@ const day=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>Number.isFinite(Date
 const kinds=['result','referral','task','handoff'] as const;
 const cursor=z.object({due:day,kind:z.enum(kinds),id}).strict();
 export async function inboxAction(actor:Actor,action:string,raw:unknown) {
-  if(action==='options')return withActor(actor,async tx=>({
+  if(action==='options')return withActor(actor,async tx=>{
+    await tx.query("SELECT set_config('request.jwt.claims',$1,true)",[JSON.stringify({sub:actor.userId,role:'authenticated'})]);
+    return {
     members:(await tx.query('SELECT * FROM public.task_handoff_members()')).rows,
-    coverage:(await tx.query('SELECT practice_id,backup_id,starts_on::text,ends_on::text,version,enabled FROM public.clinic_work_coverage WHERE physician_id=$1',[actor.userId])).rows[0] ?? null,
-  }));
+    coverage:(await tx.query('SELECT practice_id,backup_id,starts_on::text,ends_on::text,version,enabled,response FROM public.clinic_work_coverage WHERE physician_id=$1',[actor.userId])).rows[0] ?? null,
+  };});
   if(action==='read-task') {
     const body=parse(z.object({id}).strict(),raw);
     return withActor(actor,async tx=>{
@@ -66,11 +68,12 @@ export async function inboxAction(actor:Actor,action:string,raw:unknown) {
   if(action==='clear-coverage') {
     const body=parse(z.object({version:z.number().int().positive(),mutationId:id,confirmed:z.literal(true)}).strict(),raw);
     return withActor(actor,async tx=>{
+      await tx.query("SELECT set_config('request.jwt.claims',$1,true)",[JSON.stringify({sub:actor.userId,role:'authenticated'})]);
       await writing(tx);await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))',[`coverage:${actor.userId}`]);
       const prior=(await tx.query('SELECT * FROM public.clinic_work_coverage WHERE physician_id=$1 FOR UPDATE',[actor.userId])).rows[0],hash=digest({action,...body});
       if(prior?.mutation_id===body.mutationId&&prior.mutation_hash===hash)return {cleared:true};
       if(!prior||prior.version!==body.version)throw new WorkflowError(409,'Coverage changed. Reload before saving.');
-      await tx.query('UPDATE public.clinic_work_coverage SET enabled=false,version=version+1,mutation_id=$2,mutation_hash=$3 WHERE physician_id=$1',[actor.userId,body.mutationId,hash]);
+      await tx.query("UPDATE public.clinic_work_coverage SET enabled=false,response='cancelled',version=version+1,mutation_id=$2,mutation_hash=$3 WHERE physician_id=$1",[actor.userId,body.mutationId,hash]);
       return {cleared:true};
     });
   }
@@ -78,12 +81,13 @@ export async function inboxAction(actor:Actor,action:string,raw:unknown) {
     const body=parse(z.object({practiceId:id,backupId:id,startsOn:day,endsOn:day,version:z.number().int().nonnegative(),mutationId:id,confirmed:z.literal(true)}).strict(),raw);
     if(body.endsOn<body.startsOn)throw new WorkflowError(400,'Coverage ends before it starts.');
     return withActor(actor,async tx=>{
+      await tx.query("SELECT set_config('request.jwt.claims',$1,true)",[JSON.stringify({sub:actor.userId,role:'authenticated'})]);
       await writing(tx);await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))',[`coverage:${actor.userId}`]);
       const prior=(await tx.query('SELECT * FROM public.clinic_work_coverage WHERE physician_id=$1 FOR UPDATE',[actor.userId])).rows[0],hash=digest(body);
       if(prior?.mutation_id===body.mutationId){if(prior.mutation_hash!==hash)throw new WorkflowError(409,'This retry ID names different content.');return {saved:true};}
       if((prior?.version ?? 0)!==body.version)throw new WorkflowError(409,'Coverage changed. Reload before saving.');
-      await tx.query(`INSERT INTO public.clinic_work_coverage(physician_id,practice_id,backup_id,starts_on,ends_on,version,mutation_id,mutation_hash)
-        VALUES($1,$2,$3,$4,$5,1,$6,$7) ON CONFLICT(physician_id) DO UPDATE SET enabled=true,practice_id=$2,backup_id=$3,starts_on=$4,ends_on=$5,version=clinic_work_coverage.version+1,mutation_id=$6,mutation_hash=$7`,[actor.userId,body.practiceId,body.backupId,body.startsOn,body.endsOn,body.mutationId,hash]);
+      await tx.query(`INSERT INTO public.clinic_work_coverage(physician_id,practice_id,backup_id,starts_on,ends_on,version,mutation_id,mutation_hash,response)
+        VALUES($1,$2,$3,$4,$5,1,$6,$7,'requested') ON CONFLICT(physician_id) DO UPDATE SET enabled=true,response='requested',practice_id=$2,backup_id=$3,starts_on=$4,ends_on=$5,version=clinic_work_coverage.version+1,mutation_id=$6,mutation_hash=$7`,[actor.userId,body.practiceId,body.backupId,body.startsOn,body.endsOn,body.mutationId,hash]);
       return {saved:true};
     });
   }

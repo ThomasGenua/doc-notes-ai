@@ -1,4 +1,5 @@
 import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { unsavedWork } from '@/lib/unsavedWork';
 import { useState, useEffect } from "react";
 import { 
   MessageSquare, 
@@ -456,7 +457,7 @@ export function Sidebar({ currentView, onViewChange, onNewNote, onNewChat }: Sid
           <Button
             variant="ghost"
             size="icon"
-            onClick={signOut}
+            onClick={()=>void unsavedWork.request(()=>{void signOut();})}
             aria-label={ui("Sign out")}
             className="flex-shrink-0 touch-target"
           >

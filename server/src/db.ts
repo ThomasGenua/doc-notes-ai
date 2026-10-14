@@ -123,6 +123,10 @@ export async function withoutActor<T>(fn: (tx: Executor) => Promise<T>): Promise
   const client = await adminPool.connect();
   try {
     await client.query('BEGIN');
+    // A pooled session can retain an empty custom-GUC placeholder after a
+    // transaction-bound actor. auth.uid() expects valid JSON, never ''.
+    // Explicitly bind the no-actor context for all operator/auth operations.
+    await client.query("SELECT set_config('request.jwt.claims','{}',true)");
     const result = await fn(client);
     await client.query('COMMIT');
     return result;

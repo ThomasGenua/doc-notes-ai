@@ -6,7 +6,7 @@ increment adds durable form drafts, a versioned clinic blank-form library, patie
 corrections, intake-aware grounding, and a unified clinic action inbox.
 
 Deploy the matching API and frontend only after applying migrations `0042` through
-`0046` in order and completing the release gates below. Only an isolated local
+`0052` in order and completing the release gates below. Only an isolated local
 database containing synthetic fixtures has been migrated; production is unchanged.
 
 ## Original PDF forms
@@ -55,19 +55,29 @@ saved forms** opens the last confirmed save on another device. Optimistic versio
 reject stale writers, identical retries do not duplicate versions, and saved
 history is immutable. Restore an earlier answer snapshot as a new version requiring
 review; do not overwrite another session's version automatically. A conflict keeps
-local answers available for comparison until the clinician chooses to leave.
+local answers available for per-field comparison with the current server version.
+Choose this screen's or the saved answer for every difference, then resolve as a
+new draft version. All field reviews and export approval must be repeated.
+
+Patient tabs, workflow switches, sidebar navigation, internal routes and manual
+sign-out protect dirty PDF drafts with **Stay**, **Save and leave**, or **Discard
+unsaved changes**. A failed/conflicted save keeps the editor and pending navigation
+open for retry. Discard keeps the last confirmed server version; an in-flight save
+may already have committed. Reload/tab close uses the browser's native warning,
+not the custom three-choice dialog. Security expiry/revocation must sign out
+without waiting for a clinical editor. This guard does not make other editors
+lossless or provide offline storage.
 
 Only confirmed saves can be recovered. No clinical answers are stored in browser
 local storage. Offline recovery is not promised; page-exit saves are best effort.
-The PDF workflow warns before leaving unsaved work through its tabs/template
-controls and on browser exit, but it does not claim a lossless navigation lock
-through every application screen. **Discard unfinished form** retains its saved
+The PDF workflow warns before internal navigation and browser exit, but cannot
+guarantee recovery after a forced close or security sign-out. **Discard unfinished form** retains its saved
 history and prevents stale sessions from reviving that draft.
 
 **Completed form history** retains the approved answers against the immutable
-template. Downloading a reviewed copy re-renders that snapshot; it is not a
-byte-identical archive of the original downloaded binary. Editing an unfinished
-draft does not alter an earlier approved copy.
+template. New exports are byte-identical archives; only legacy copies without a
+binary are regenerated and labelled accordingly. Editing an unfinished draft
+does not alter an earlier approved copy.
 
 ### Clinic blank-form library
 
@@ -205,10 +215,58 @@ still block completion/rescheduling, but an obsolete task can be withdrawn throu
 the existing version-checked lifecycle action with a recorded reason. Withdrawal
 does not complete the source workflow or reopen staff access.
 
-Away dates name an eligible colleague as a preferred backup. Saving or clearing
-them is versioned, so an old browser cannot cancel a newer arrangement. They do
-not transfer chart access or automatically reassign tasks. Arrange coverage with
-the colleague and explicitly reassign applicable handoffs before leaving.
+Away dates request an eligible colleague's acceptance. Only that active colleague
+can accept/decline the current version. Date/backup changes require new acceptance;
+expired, cleared or membership-revoked arrangements are not accepted coverage.
+Old rows are labelled **Not requested**, never backfilled as consent. The request
+shows the clinician's identity, clinic and dates, and retains response history.
+
+The outstanding-work checklist lists this clinician's open tasks, twenty at a
+time. Accepted coverage does not share charts or automatically reassign anything.
+Review shared instructions for each task before explicitly assigning its handoff
+to the accepted backup. The server rechecks the coverage version and membership.
+Existing handoffs are not silently undone when coverage changes; review them
+separately. **Assigned to backup** is not proof of task completion. Results or
+referrals without linked tasks are not in this checklist; review the inbox too.
+
+## Clinic invitations
+
+The dashboard's **Clinic invitations** panel lets active owners/admins create
+seven-day invitations for a colleague's exact email and provider/staff role.
+Only owners may invite admins. Copy and share the generated link manually; no
+email is sent by this flow. The link opens review, not automatic acceptance.
+After signing in, an invited user can also load pending invitations on the
+dashboard. Acceptance requires that exact verified address in the server account,
+and the inviter must still have permission. Verify the sender's account address
+and clinic before accepting. The UUID link is a locator, not a bearer credential.
+
+Recipients can decline; authorized administrators can revoke a pending invitation.
+Expired/revoked invitations cannot be accepted. Retries are idempotent. Invitations
+cannot upgrade, reactivate or replace an existing membership. Joining does not
+grant patient-chart access. Admins cannot elevate themselves, manage other admins,
+or change/remove owners. Ownership transfer remains an operator procedure.
+Invitations and membership changes are audited. Pending invitations are capped at
+100 per clinic, with the latest 100 authorized invitations shown in the panel.
+
+## Exact PDF archive and pilot measurements
+
+New reviewed exports retain the actual rendered bytes, SHA-256 checksum, creation
+timestamp and renderer version. Idempotent export retries and history downloads
+return those bytes, not a new rendering. Archives are immutable and integrity
+checked; the rendered archive limit is 16 MiB. Legacy copies without a binary are
+explicitly labelled as regenerated, never presented as the original approved
+bytes. Patient-record JSON includes answers and archive metadata, not the binary;
+obtain it through the authorized completed-form history download. Generating,
+archiving and downloading are distinct from sending, receiving or signing.
+
+`npm run pilot:report` (server directory, authorized admin database connection)
+now adds weekly PDF-save/export failure and conflict attempt counts, current
+recording states, and unfinished scribe/PDF/manual-EMR-handoff snapshots. These are
+operational counts, not distinct failed encounters, recovery rates or proof of
+clinical quality. Metric transport failures never block clinical work. No answer,
+transcript or error text is sent with the new events. The existing retained-text
+ratio now preserves Unicode letters; it is a token-overlap proxy, not a validated
+multilingual editing metric (especially for text without spaces).
 
 ## First live Canadian EMR: intentionally not enabled
 

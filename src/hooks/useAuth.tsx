@@ -8,6 +8,7 @@ import type { Session, SessionUser } from '@/lib/api/client';
 import { supabase } from '@/integrations/supabase/client';
 import { clearPhiBrowserStorage } from '@/lib/phiStorage';
 import { clearServiceWorkerCaches } from '@/lib/serviceWorker';
+import { unsavedWork } from '@/lib/unsavedWork';
 import { DEMO_USER } from '@/hooks/useDemoMode';
 
 const isDemoModeActive = () => {
@@ -56,7 +57,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // or a revoked session found at refresh. localStorage is shared and was
       // cleared by whichever tab signed out, but this tab's sessionStorage is
       // its own, and holds clinical text that must not outlive the session.
-      if (event === 'SIGNED_OUT' && signedInRef.current) clearPhiBrowserStorage();
+      if (event === 'SIGNED_OUT' && signedInRef.current) {
+        unsavedWork.abandon();
+        clearPhiBrowserStorage();
+      }
       signedInRef.current = Boolean(session);
       setSession(session);
       setUser(session?.user ?? null);
@@ -109,6 +113,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signOut = async () => {
+    unsavedWork.abandon();
     // Demo mode injects a synthetic user, so it must be cleared too or the
     // app keeps treating the visitor as signed in after logout.
     try { localStorage.removeItem('demo_mode'); } catch { /* ignore */ }

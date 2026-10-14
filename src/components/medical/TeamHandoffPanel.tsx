@@ -4,7 +4,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { changeHandoff, handoffOptions, readHandoffs, readHandoff, type HandoffOptions, type HandoffPage, type TaskHandoff } from '@/lib/taskHandoffs';
 
-export function TeamHandoffPanel({initialTaskId,initialHandoffId}:{initialTaskId?:string;initialHandoffId?:string}={}) {
+export function TeamHandoffPanel({initialTaskId,initialHandoffId,coverage}:{initialTaskId?:string;initialHandoffId?:string;coverage?:{practiceId:string;assigneeId:string;version:number}}={}) {
   const { user } = useAuth(); const ui = useUiTranslation();
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [failed, setFailed] = useState(false);
   const [result, setResult] = useState<{ owner: string; page: HandoffPage; options: HandoffOptions } | null>(null);
@@ -13,6 +13,7 @@ export function TeamHandoffPanel({initialTaskId,initialHandoffId}:{initialTaskId
   const epoch = useRef(0), retry = useRef<{ signature: string; id: string } | null>(null);
   const invalidate = useCallback(() => { epoch.current++; }, []);
   const current = result?.owner === user?.id ? result : null;
+  useEffect(()=>{if(coverage)setMember(`${coverage.practiceId}:${coverage.assigneeId}`);},[coverage?.practiceId,coverage?.assigneeId]);
   const reset = () => { setEditing(null); setTask(''); setMember(''); setTitle(''); setInstructions(''); setDue(''); setConfirmed(false); };
   useEffect(() => { invalidate(); setResult(null); reset(); setTask(initialTaskId ?? ''); setOpen(Boolean(initialTaskId||initialHandoffId)); return invalidate; }, [user?.id, initialTaskId,initialHandoffId,invalidate]);
   const load = async (cursor?: string | null) => {
@@ -39,7 +40,7 @@ export function TeamHandoffPanel({initialTaskId,initialHandoffId}:{initialTaskId
     if (outcome.error || !outcome.data) { setFailed(true); return; }
     reset(); await load();
   };
-  const reassign = (row: TaskHandoff) => { setEditing(row); setTask(row.taskId); setMember(`${row.practiceId}:${row.assigneeId ?? ''}`); setTitle(row.title); setInstructions(row.instructions); setDue(row.dueDate ?? ''); setConfirmed(false); };
+  const reassign = (row: TaskHandoff) => { setEditing(row); setTask(row.taskId); setMember(coverage?`${coverage.practiceId}:${coverage.assigneeId}`:`${row.practiceId}:${row.assigneeId ?? ''}`); setTitle(row.title); setInstructions(row.instructions); setDue(row.dueDate ?? ''); setConfirmed(false); };
   return <details className="rounded border p-4 space-y-3" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary className="cursor-pointer font-medium">{ui('Clinic team handoffs')}</summary>
     <p className="text-xs text-muted-foreground">{ui('Only the shared instructions go to the assigned colleague. A handoff does not grant chart access, place an order, contact a patient, or complete the clinical task.')}</p>
@@ -71,14 +72,15 @@ export function TeamHandoffPanel({initialTaskId,initialHandoffId}:{initialTaskId
         <label className="block">{ui('Source task')}<select className="block w-full border rounded p-1" value={task} onChange={event => { setTask(event.target.value); setEditing(null); setConfirmed(false); }}>
           <option value="">{ui('Choose a task')}</option>{editing && !current.options.tasks.some(item => item.id === task) && <option value={task}>{editing.title}</option>}
           {current.options.tasks.map(item => <option key={item.id} value={item.id}>{item.patient_name} — {item.title}</option>)}</select></label>
-        <label className="block">{ui('Assigned colleague')}<select className="block w-full border rounded p-1" value={member} onChange={event => { setMember(event.target.value); setConfirmed(false); }}>
+        <label className="block">{ui('Assigned colleague')}<select disabled={Boolean(coverage)} className="block w-full border rounded p-1" value={coverage?`${coverage.practiceId}:${coverage.assigneeId}`:member} onChange={event => { setMember(event.target.value); setConfirmed(false); }}>
           <option value="">{ui('Choose an existing colleague')}</option>{current.options.members.map(item => <option key={`${item.practice_id}:${item.user_id}`} value={`${item.practice_id}:${item.user_id}`}>{item.practice_name} — {item.display_name}</option>)}</select></label>
         <label className="block">{ui('Shared handoff title')}<input className="block border rounded p-1 w-full" maxLength={180} value={title} onChange={event => { setTitle(event.target.value); setConfirmed(false); }} /></label>
         <label className="block">{ui('Instructions shared with this colleague')}<textarea className="block border rounded p-1 w-full" maxLength={3000} value={instructions} onChange={event => { setInstructions(event.target.value); setConfirmed(false); }} /></label>
         <label className="block">{ui('Handoff due date')}<input type="date" className="ml-2 border rounded p-1" value={due} onChange={event => setDue(event.target.value)} /></label>
         <label className="block"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} /> {ui('I checked what will be shared with this colleague.')}</label>
-        <Button size="sm" disabled={!confirmed || !task || !member || !title.trim()} onClick={() => void mutate('assign', {
-          taskId: task, practiceId: member.split(':')[0], assigneeId: member.split(':')[1], title, instructions, dueDate: due || null,
+        <Button size="sm" disabled={!confirmed || !task || (!member&&!coverage) || !title.trim()} onClick={() => void mutate('assign', {
+          taskId: task, practiceId: coverage?.practiceId??member.split(':')[0], assigneeId: coverage?.assigneeId??member.split(':')[1], title, instructions, dueDate: due || null,
+          ...(coverage?{coverageVersion:coverage.version}:{}),
           version: editing?.version ?? 0, ...(editing ? { id: editing.id } : {}),
         })}>{ui('Assign handoff')}</Button>
       </fieldset> : <p className="text-xs">{ui('Assigning needs an open task and an existing active colleague in your practice. Practice membership is managed separately.')}</p>}

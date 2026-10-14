@@ -33,6 +33,7 @@
  *                       week's active clinicians, the share active again
  */
 import pg from 'pg';
+import { pilotWorkflowSummary } from '../src/clinical/pilot-workflow-summary.js';
 
 const url = process.env.DATABASE_ADMIN_URL;
 if (!url) {
@@ -205,7 +206,15 @@ const { rows: recentProblems } = await client.query<{
     LIMIT 20`,
   [TZ],
 );
+const workflowSummary=await pilotWorkflowSummary(client,TZ);
 await client.end();
+
+console.log('Workflow reliability: failed attempts, not unique encounters; a later successful retry does not erase a failure. Browser download completion is not measurable here.');
+for(const row of workflowSummary.failures)console.log(`  ${row.week} ${row.event}: ${row.attempts}`);
+console.log('Retained recording records by current state: discarded means explicitly discarded; expired means retention expiry; an open recording is not proof of abandonment. Purged rows are not counted.');
+for(const row of workflowSummary.recordings)console.log(`  ${row.status}: ${row.count}`);
+console.log('Unfinished work now (snapshot, not a historical abandonment rate):');
+for(const row of workflowSummary.unfinished)console.log(`  ${row.workflow}: ${row.count}`);
 
 if (rows.length === 0) {
   console.log('pilot-report: no events recorded yet.');
