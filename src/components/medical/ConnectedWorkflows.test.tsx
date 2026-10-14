@@ -4,6 +4,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { useEffect } from 'react';
 const api = vi.hoisted(() => ({ post: vi.fn() }));
 vi.mock('@/lib/api/client', () => ({ apiPost: api.post }));
+vi.mock('@/lib/pilotMetrics',()=>({emitPilotMetric:vi.fn()}));
+vi.mock('@/hooks/useAuth',()=>({useAuth:()=>({user:{id:'doctor-a'}})}));
 vi.mock('./PdfPagePreview',()=>({PdfPagePreview:({onReady}:{onReady?:(ready:boolean)=>void})=>{useEffect(()=>{onReady?.(true);return()=>onReady?.(false);},[onReady]);return <p>Rendered synthetic preview</p>;}}));
 import { ChartQuestionPanel } from './ChartQuestionPanel';
 import { VisitIntakeReview } from './VisitIntakeReview';
@@ -72,7 +74,7 @@ describe('connected clinical workflow controls', () => {
     render(<OriginalPdfForms patientId="patient-a" />);
     fireEvent.click(screen.getByRole('button', { name: 'Load saved PDF templates' }));
     fireEvent.change(await screen.findByLabelText('Saved template'), { target: { value: 'template-1' } });
-    const exportButton = screen.getByRole('button', { name: 'Export reviewed original-layout PDF' }) as HTMLButtonElement;
+    const exportButton = await screen.findByRole('button', { name: 'Export reviewed original-layout PDF' }) as HTMLButtonElement;
     const approval = screen.getByRole('checkbox', { name: /I reviewed every field/ }) as HTMLInputElement;
     expect(exportButton.disabled).toBe(true); expect(approval.disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Suggest factual answers from selected records' }) as HTMLButtonElement).disabled).toBe(true);

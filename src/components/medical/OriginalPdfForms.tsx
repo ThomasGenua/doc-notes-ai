@@ -6,6 +6,7 @@ import { PdfFormEditor } from './PdfFormEditor';
 import { ClinicPdfLibrary } from './ClinicPdfLibrary';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import type { PdfField as Field, PdfTemplate as Template, PdfDraft, OpenPdfDraft } from '@/lib/pdfForms';
+import { unsavedWork } from '@/lib/unsavedWork';
 
 
 
@@ -13,20 +14,19 @@ export function OriginalPdfForms({ patientId,onDirty }: { patientId: string;onDi
   const ui = useUiTranslation();
   const [draft, setDraft] = useState<PdfDraft|null>(null), [dirty, setDirty] = useState(false);
   useEffect(()=>onDirty?.(dirty),[dirty,onDirty]);
-  const [drafts,setDrafts] = useState<Array<{id:string;name:string;updated_at:string}>>([]), [copies,setCopies]=useState<Array<{id:string;name:string;created_at:string}>>([]);
+  const [drafts,setDrafts] = useState<Array<{id:string;name:string;updated_at:string}>>([]), [copies,setCopies]=useState<Array<{id:string;name:string;created_at:string;archived:boolean;rendered_sha256:string|null}>>([]);
   const [draftCursor,setDraftCursor]=useState<string|null>(null), [copyCursor,setCopyCursor]=useState<string|null>(null);
   const uploadEpoch = useRef(0);
   useEffect(() => () => { uploadEpoch.current++; }, [patientId]);
   const client = useWorkflowClient(patientId), [templates, setTemplates] = useState<Template[]>([]), [template, setTemplate] = useState<Template | null>(null);
   const [original, setOriginal] = useState(''), [name, setName] = useState(''), [fields, setFields] = useState<Field[]>([]), [pages, setPages] = useState<Array<{ page: number; width: number; height: number }>>([]), [blank, setBlank] = useState(false), [templateId, setTemplateId] = useState(() => crypto.randomUUID());
   const [notice,setNotice] = useState('');
-  const dirtyRef=useRef(dirty);dirtyRef.current=dirty;
-  const canLeave = () => !dirtyRef.current || window.confirm(ui('Some form changes are not saved. Leave this form anyway?'));
+  const canLeave = () => unsavedWork.request(()=>{});
   const choose = async (value: Template) => {
     if(value.fields.some(field=>!field.type&&!field.placement)){
       const data=await client.run<{template:Template}>('pdf/template',{patientId,templateId:value.id});if(!data)return;value=data.template;
     }
-    if(!canLeave()) return;setTemplate(value);setDraft({id:crypto.randomUUID(),patient_id:patientId,template_id:value.id,answers:{},reviewed:[],state:'draft',version:0});setDirty(false);setNotice('');
+    if(!await canLeave()) return;setTemplate(value);setDraft({id:crypto.randomUUID(),patient_id:patientId,template_id:value.id,answers:{},reviewed:[],state:'draft',version:0});setDirty(false);setNotice('');
   };
   async function upload(file: File | undefined) {
     if (!file) return;
@@ -50,9 +50,9 @@ export function OriginalPdfForms({ patientId,onDirty }: { patientId: string;onDi
       <Button variant="outline" disabled={client.busy} onClick={async()=>{const data=await client.run<{items:typeof drafts;nextCursor:string|null}>('pdf/drafts',{patientId});if(data){setDrafts(data.items);setDraftCursor(data.nextCursor);}}}>{ui('Resume saved forms')}</Button>
       <Button variant="outline" disabled={client.busy} onClick={async()=>{const data=await client.run<{items:typeof copies;nextCursor:string|null}>('pdf/history',{patientId});if(data){setCopies(data.items);setCopyCursor(data.nextCursor);}}}>{ui('Completed form history')}</Button>
     </div>
-    {drafts.map(row=><div key={row.id} className="flex items-center gap-2"><span>{row.name} · {new Date(row.updated_at).toLocaleString()}</span><Button variant="outline" disabled={client.busy} onClick={async()=>{if(!canLeave())return;const data=await client.run<OpenPdfDraft>('pdf/open-draft',{patientId,id:row.id});if(data){setTemplate(data.template);setDraft(data.item);setDirty(false);}}}>{ui('Resume draft')}</Button></div>)}
+    {drafts.map(row=><div key={row.id} className="flex items-center gap-2"><span>{row.name} · {new Date(row.updated_at).toLocaleString()}</span><Button variant="outline" disabled={client.busy} onClick={async()=>{if(!await canLeave())return;const data=await client.run<OpenPdfDraft>('pdf/open-draft',{patientId,id:row.id});if(data){setTemplate(data.template);setDraft(data.item);setDirty(false);}}}>{ui('Resume draft')}</Button></div>)}
     {draftCursor && <Button variant="outline" disabled={client.busy} onClick={async()=>{const data=await client.run<{items:typeof drafts;nextCursor:string|null}>('pdf/drafts',{patientId,cursor:draftCursor});if(data){setDrafts([...drafts,...data.items]);setDraftCursor(data.nextCursor);}}}>{ui('More drafts')}</Button>}
-    {copies.map(row=><div key={row.id} className="flex items-center gap-2"><span>{row.name} · {new Date(row.created_at).toLocaleString()}</span><Button variant="outline" disabled={client.busy} onClick={async()=>{const data=await client.run<{pdfBase64:string;fileName:string}>('pdf/reexport',{patientId,id:row.id});if(data)saveWorkflowPdf(data);}}>{ui('Download reviewed copy')}</Button></div>)}
+    {copies.map(row=><div key={row.id} className="flex flex-wrap items-center gap-2"><span>{row.name} · {new Date(row.created_at).toLocaleString()}</span><span>{ui(row.archived?'Exact archived PDF':'Legacy copy — regenerated from saved answers')}</span>{row.rendered_sha256&&<code className="break-all text-xs">SHA-256: {row.rendered_sha256}</code>}<Button variant="outline" disabled={client.busy} onClick={async()=>{const data=await client.run<{pdfBase64:string;fileName:string}>('pdf/reexport',{patientId,id:row.id});if(data)saveWorkflowPdf(data);}}>{ui('Download reviewed copy')}</Button></div>)}
     {copyCursor && <Button variant="outline" disabled={client.busy} onClick={async()=>{const data=await client.run<{items:typeof copies;nextCursor:string|null}>('pdf/history',{patientId,cursor:copyCursor});if(data){setCopies([...copies,...data.items]);setCopyCursor(data.nextCursor);}}}>{ui('More completed forms')}</Button>}
     {templates.length > 0 && <label className="block">{ui("Saved template")}<select className="block w-full rounded border bg-background p-2" disabled={client.busy} value={template?.id ?? ''} onChange={e => { const value = templates.find(t => t.id === e.target.value); if (value) choose(value); }}><option value="">{ui("Choose a template")}</option>{templates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
     <ClinicPdfLibrary templates={templates} onImport={saved=>{setTemplates(previous=>[...previous.filter(t=>t.id!==saved.id),saved]);setNotice('Blank template copied to your private library.');}} />

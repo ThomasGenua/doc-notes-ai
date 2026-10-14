@@ -14,6 +14,10 @@ const { emitPilotMetric, retainedRatio } = await import('./pilotMetrics');
  * product, so the cases here pin the semantics rather than just the arithmetic.
  */
 describe('retainedRatio', () => {
+  it('retains accented and non-Latin text without treating it as an empty draft', () => {
+    for (const note of ['Évolution vérifiée', '患者の記録', '患者记录', 'Evolução clínica']) expect(retainedRatio(note,note)).toBe(1);
+    expect(retainedRatio('患者记录','完全不同')).toBe(0);
+  });
   it('a note signed as written is 1', () => {
     const note = 'Subjective\nPatient reports improvement.\n\nPlan\nContinue current management.';
     expect(retainedRatio(note, note)).toBe(1);
@@ -66,6 +70,12 @@ describe('retainedRatio', () => {
 });
 
 describe('emitPilotMetric', () => {
+  it('never lets a synchronous transport failure interrupt clinical work', () => {
+    const log=vi.spyOn(console,'error').mockImplementation(()=>{});
+    insert.mockImplementationOnce(()=>{throw new Error('synthetic transport failure');});
+    expect(()=>emitPilotMetric('phys-1','pdf_save_failed')).not.toThrow();
+    log.mockRestore();
+  });
   it('passes durationSessions through as duration_sessions, alongside duration_ms', () => {
     insert.mockClear();
     emitPilotMetric('phys-1', 'note_approved', { durationMs: 840_000, durationSessions: 3, noteId: 'note-1' });

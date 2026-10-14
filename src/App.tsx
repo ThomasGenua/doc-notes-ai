@@ -3,7 +3,8 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { createBrowserRouter, createRoutesFromElements, RouterProvider, Outlet, Route } from "react-router-dom";
+import { UnsavedWorkGuard } from '@/components/UnsavedWorkGuard';
 import { ThemeProvider } from "next-themes";
 import { AuthProvider } from "@/hooks/useAuth";
 import { DemoModeProvider } from "@/hooks/useDemoMode";
@@ -29,6 +30,15 @@ const AppLoader = () => (
   </div>
 );
 
+const router=createBrowserRouter(createRoutesFromElements(
+  <Route element={<><UnsavedWorkGuard /><ErrorBoundary><Suspense fallback={<AppLoader />}><Outlet /></Suspense></ErrorBoundary></>}>
+    <Route path="/" element={<Landing />} /><Route path="/landing" element={<Landing />} />
+    <Route path="/app" element={<ScribeAppGate />} /><Route path="/setup" element={<ScribeAppGate revisit />} />
+    <Route path="/auth" element={<Auth />} /><Route path="/portal" element={<PatientPortal />} />
+    <Route path="/terms" element={<Terms />} /><Route path="/find-care" element={<FindCare />} />
+    <Route path="/privacy" element={<Privacy />} /><Route path="*" element={<NotFound />} />
+  </Route>
+));
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} storageKey="gptdoc-theme-v2">
@@ -42,25 +52,7 @@ const App = () => (
                 and this must be visible on whichever screen was loading when
                 it happened. */}
             <RateLimitNotice />
-            <BrowserRouter>
-              <ErrorBoundary>
-              <Suspense fallback={<AppLoader />}>
-                <Routes>
-                  <Route path="/" element={<Landing />} />
-                  <Route path="/landing" element={<Landing />} />
-                  <Route path="/app" element={<ScribeAppGate />} />
-                  <Route path="/setup" element={<ScribeAppGate revisit />} />
-                  <Route path="/auth" element={<Auth />} />
-                  <Route path="/portal" element={<PatientPortal />} />
-                  <Route path="/terms" element={<Terms />} />
-                  <Route path="/find-care" element={<FindCare />} />
-                  <Route path="/privacy" element={<Privacy />} />
-                  {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
-                  <Route path="*" element={<NotFound />} />
-                </Routes>
-              </Suspense>
-              </ErrorBoundary>
-            </BrowserRouter>
+            <RouterProvider router={router} />
           </TooltipProvider>
           </CountryProvider>
         </DemoModeProvider>

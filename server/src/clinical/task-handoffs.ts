@@ -78,6 +78,12 @@ export async function taskHandoffAction(actor: Actor, action: string, body: Reco
       if(!(await tx.query('SELECT public.clinic_link_current($1) AS current',[task.id])).rows[0]?.current)throw new TaskHandoffError(409,'The linked source changed. Review and refresh it in the clinic inbox before sharing.');
       const member = (await tx.query<{ eligible: boolean }>('SELECT public.task_handoff_eligible($1,$2) AS eligible', [body.practiceId, body.assigneeId])).rows[0]?.eligible;
       if (!member) throw new TaskHandoffError(403, 'Choose an active colleague in your practice');
+      if(body.coverageVersion!==undefined){
+        if(!Number.isSafeInteger(body.coverageVersion))throw new TaskHandoffError(400,'Invalid coverage version');
+        const coverage=(await tx.query(`SELECT version FROM public.clinic_work_coverage WHERE physician_id=$1 AND backup_id=$2 AND practice_id=$3
+          AND enabled AND response='accepted' AND ends_on>=public.clinic_today() AND version=$4 FOR SHARE`,[actor.userId,body.assigneeId,body.practiceId,body.coverageVersion])).rows[0];
+        if(!coverage)throw new TaskHandoffError(409,'Coverage changed. Reload the coverage checklist before sharing.');
+      }
       row = (await tx.query<Handoff>('SELECT * FROM public.task_handoffs WHERE task_id=$1 AND physician_id=$2 FOR UPDATE', [body.taskId, actor.userId])).rows[0];
       if (row && row.mutation_id === body.mutationId) {
         if (row.mutation_hash !== hash) throw new TaskHandoffError(409, 'Mutation ID has already been used');

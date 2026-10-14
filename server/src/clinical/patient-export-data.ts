@@ -39,6 +39,7 @@ export const EXPORT_TABLES = [
 
 // Retry identities and object-storage keys: operational, not part of the record.
 const OPERATIONAL_COLUMNS: Partial<Record<string, readonly string[]>> = {
+  clinic_pdf_copies: ['rendered_pdf'], // Separate authorized history download; retain checksum and version in manifest.
   referrals: ['idempotency_key'], encounter_recordings: ['segment_keys'], visit_packets: ['object_key'],
 };
 
@@ -73,6 +74,8 @@ export async function collectPatientExport(tx: Pick<PoolClient, 'query'>, physic
       ? "r.id,to_jsonb(r)-'request_hash' AS clinical_row"
       : table === 'note_audio_indexes'
       ? "r.id,to_jsonb(r)-ARRAY['speaker_mutation_id','speaker_mutation_hash','speaker_previous_state'] AS clinical_row"
+      : table === 'clinic_pdf_copies'
+      ? "r.id,jsonb_build_object('id',r.id,'physician_id',r.physician_id,'patient_id',r.patient_id,'template_id',r.template_id,'answers',r.answers,'content_hash',r.content_hash,'created_at',r.created_at,'rendered_sha256',r.rendered_sha256,'renderer_version',r.renderer_version) AS clinical_row"
       : OPERATIONAL_COLUMNS[table]
       ? `r.id,to_jsonb(r)-ARRAY[${OPERATIONAL_COLUMNS[table].map(column => `'${column}'`).join(',')}] AS clinical_row`
       : 'r.*';
@@ -99,7 +102,7 @@ export async function collectPatientExport(tx: Pick<PoolClient, 'query'>, physic
     snapshot: 'repeatable-read',
     counts: Object.fromEntries(Object.entries(sections).map(([key, rows]) => [key, rows.length])),
     included_tables: EXPORT_TABLES.map(([, table]) => table),
-    exclusions: ['Attachment and audio file contents (document metadata only)', 'External EMR records', 'Tables not listed in included_tables'],
+    exclusions: ['Attachment and audio file contents (document metadata only)', 'Original PDF binary archives (download separately from completed form history)', 'External EMR records', 'Tables not listed in included_tables'],
   };
   // Record preparation before returning PHI, atomically with the snapshot read.
   // This proves the server prepared a bundle, not that a browser saved it.

@@ -4,12 +4,14 @@ import {useAuth} from '@/hooks/useAuth';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {useWorkflowClient} from '@/lib/connectedWorkflows';
 import {TaskLifecycleControls,type LifecycleTask} from './TaskLifecycleControls';
+import {CoverageRequests} from './CoverageRequests';
+import {coverageLabel} from '@/lib/continuityLabels';
 const Results=lazy(()=>import('./ResultFollowthroughPanel').then(m=>({default:m.ResultFollowthroughPanel})));
 const Referral=lazy(()=>import('./LinkedReferral').then(m=>({default:m.LinkedReferral})));
 const Handoffs=lazy(()=>import('./TeamHandoffPanel').then(m=>({default:m.TeamHandoffPanel})));
 interface Row {kind:'result'|'referral'|'task'|'handoff';id:string;patient_id:string|null;title:string;state:string;due_date:string|null;source_stamp:string|null;updated_at:string|null;letter_id:string|null;is_owner:boolean;handoff_id:string|null;linked_task_id:string|null;link_id:string|null;source_changed:boolean;needs_attention:boolean;needs_coverage:boolean;overdue:boolean;first_name?:string;last_name?:string}
 interface Page {items:Row[];nextCursor:{due:string;kind:Row['kind'];id:string}|null}
-interface Options {members:Array<{practice_id:string;practice_name:string;user_id:string;display_name:string}>;coverage:{practice_id:string;backup_id:string;starts_on:string;ends_on:string;version:number;enabled:boolean}|null}
+interface Options {members:Array<{practice_id:string;practice_name:string;user_id:string;display_name:string}>;coverage:{practice_id:string;backup_id:string;starts_on:string;ends_on:string;version:number;enabled:boolean;response:string}|null}
 type TaskDetail=LifecycleTask & {description:string;handoff_id:string|null;source_current:boolean};
 const stateLabels:Record<string,string>={completed:'Completed',cancelled:'Withdrawn',received:'Received — review needed',reviewed:'Reviewed — communication needed',communicated:'Communication recorded',follow_up:'Follow-up open','awaiting-review':'Awaiting review','awaiting-report':'Awaiting report','not-sent':'Not yet sent',pending:'Pending','in-progress':'In progress',assigned:'Handoff assigned',acknowledged:'Handoff acknowledged',needs_attention:'Clinician attention requested',submitted:'Ready for clinician confirmation'};
 export function ClinicActionInbox({onOpenPatient}:{onOpenPatient?:(id:string)=>void}) {
@@ -65,15 +67,17 @@ function Inbox({owner,onOpenPatient}:{owner:string;onOpenPatient?:(id:string)=>v
     </section>}
     <details className="rounded border p-3 space-y-2"><summary>{ui('Away dates and backup colleague')}</summary><p>{ui('Coverage records a preferred backup, not a transfer of chart access. Reassign each shared task explicitly before leaving.')}</p><Button variant="outline" disabled={client.busy} onClick={()=>void coverage()}>{ui('Load coverage settings')}</Button>
       {options&&<fieldset disabled={client.busy} className="space-y-2">
+        {options.coverage&&<p role="status">{coverageLabel(options.coverage.response,ui)}</p>}
         {options.coverage&&!options.coverage.enabled&&<p role="status">{ui('Away dates are cleared. No automatic reassignment occurred.')}</p>}
         <label className="block">{ui('Backup colleague')}<select className="block border bg-background p-1" value={backup} onChange={e=>{setBackup(e.target.value);setCoverageConfirmed(false);}}><option value="">{ui('Choose an existing colleague')}</option>{options.members.map(m=><option key={`${m.practice_id}:${m.user_id}`} value={`${m.practice_id}:${m.user_id}`}>{m.practice_name} — {m.display_name}</option>)}</select></label>
         <label>{ui('Away from')}<input className="ml-2 border bg-background p-1" type="date" value={starts} onChange={e=>{setStarts(e.target.value);setCoverageConfirmed(false);}}/></label>
         <label>{ui('Away through')}<input className="ml-2 border bg-background p-1" type="date" value={ends} onChange={e=>{setEnds(e.target.value);setCoverageConfirmed(false);}}/></label>
-        <label className="flex gap-2"><input type="checkbox" checked={coverageConfirmed} onChange={e=>setCoverageConfirmed(e.target.checked)}/>{ui('I arranged this coverage with the colleague. Nothing will be reassigned automatically.')}</label>
+        <label className="flex gap-2"><input type="checkbox" checked={coverageConfirmed} onChange={e=>setCoverageConfirmed(e.target.checked)}/>{ui('Request these dates from this colleague. New or changed dates require their acceptance.')}</label>
         <Button disabled={!backup||!starts||!ends||ends<starts||!coverageConfirmed} onClick={async()=>{const [practiceId,backupId]=backup.split(':');const body={practiceId,backupId,startsOn:starts,endsOn:ends,version:options.coverage?.version ?? 0,confirmed:true};const data=await client.run('inbox/save-coverage',{...body,mutationId:mutation(body)});if(data)await coverage();}}>{ui('Save away dates')}</Button>
         {options.coverage?.enabled&&<Button variant="outline" onClick={async()=>{if(!window.confirm(ui('Clear your away dates? Existing handoff assignments will not change.')))return;const body={version:options.coverage!.version,confirmed:true};const data=await client.run('inbox/clear-coverage',{...body,mutationId:mutation({clear:true,...body})});if(data)await coverage();}}>{ui('Clear away dates')}</Button>}
       </fieldset>}
     </details>
+    <CoverageRequests owner={owner}/>
     {client.error&&<p role="alert">{ui(client.error)}</p>}
   </details>;
 }

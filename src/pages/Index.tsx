@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef, lazy, Suspense } from "react";
+import { useGuardedState } from '@/hooks/useGuardedState';
 import { Helmet } from "react-helmet-async";
 import { Link, Navigate } from "react-router-dom";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization, Vitals } from "@/types/medical";
@@ -194,17 +195,17 @@ export default function Index() {
     timeoutMinutes: sessionTimeoutMinutes,
     warningMinutes: 2,
   });
-  const [currentView, setCurrentView] = useState<ViewType>("dashboard");
+  const [currentView, setCurrentView] = useGuardedState<ViewType>("dashboard");
   const [showShortcutsDialog, setShowShortcutsDialog] = useState(false);
   const [notes, setNotes] = useState<PatientNote[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
-  const [selectedNote, setSelectedNote] = useState<PatientNote | null>(null);
-  const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
+  const [selectedNote, setSelectedNote] = useGuardedState<PatientNote | null>(null);
+  const [selectedPatient, setSelectedPatient] = useGuardedState<Patient | null>(null);
   const [selectedAppointment, setSelectedAppointment] = useState<Appointment | null>(null);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [selectedImmunization, setSelectedImmunization] = useState<Immunization | null>(null);
-  const [isNewNote, setIsNewNote] = useState(false);
-  const [isNewPatient, setIsNewPatient] = useState(false);
+  const [isNewNote, setIsNewNote] = useGuardedState(false);
+  const [isNewPatient, setIsNewPatient] = useGuardedState(false);
   const [isNewAppointment, setIsNewAppointment] = useState(false);
   const [isNewTask, setIsNewTask] = useState(false);
   const [isNewImmunization, setIsNewImmunization] = useState(false);

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { createHash } from 'node:crypto';
 import { withActor, type Actor } from '../../db.js';
 import { checkProposal } from '../../forms/evidence.js';
 import { FORM_DRAFTING_SYSTEM_PROMPT } from '../../forms/prompt.js';
@@ -9,13 +10,15 @@ import { pdfDraftAction, formAnswers, formReviewed } from './pdf-drafts.js';
 
 const originalInput = z.string().min(8).max(4194304).regex(/^[A-Za-z0-9+/]*={0,2}$/);
 interface Template { id: string; name: string; original: Buffer; source_hash: string; fields: PdfField[] }
+const RENDERER_VERSION = 'original-pdf-v1';
+const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 export async function pdfAction(actor: Actor, action: string, raw: unknown) {
   if (['drafts','open-draft','save-draft'].includes(action)) return pdfDraftAction(actor,action,raw);
   if (action === 'history') {
     const body = parse(z.object({ patientId: id, cursor: id.optional() }).strict(),raw);
     return withActor(actor,async tx => {
       await chart(tx,actor,body.patientId);
-      const rows = (await tx.query(`SELECT c.id,c.template_id,c.created_at,t.name FROM public.clinic_pdf_copies c
+      const rows = (await tx.query(`SELECT c.id,c.template_id,c.created_at,c.rendered_sha256,c.renderer_version,(c.rendered_pdf IS NOT NULL) AS archived,t.name FROM public.clinic_pdf_copies c
         JOIN public.clinic_pdf_templates t ON t.id=c.template_id AND t.physician_id=c.physician_id
         WHERE c.patient_id=$1 AND c.physician_id=$2 AND ($3::uuid IS NULL OR c.id>$3) ORDER BY c.id LIMIT 21`,[body.patientId,actor.userId,body.cursor ?? null])).rows;
       return { items: rows.slice(0,20), nextCursor: rows.length>20 ? rows[19]!.id : null };
@@ -25,14 +28,17 @@ export async function pdfAction(actor: Actor, action: string, raw: unknown) {
     const body = parse(z.object({ patientId: id, id }).strict(),raw);
     const copy = await withActor(actor,async tx => {
       await chart(tx,actor,body.patientId);
-      const row = (await tx.query(`SELECT c.answers,t.original,t.fields FROM public.clinic_pdf_copies c
+      const row = (await tx.query(`SELECT c.answers,c.rendered_pdf,c.rendered_sha256,c.created_at,c.renderer_version,t.original,t.fields FROM public.clinic_pdf_copies c
         JOIN public.clinic_pdf_templates t ON t.id=c.template_id AND t.physician_id=c.physician_id
         WHERE c.id=$1 AND c.patient_id=$2 AND c.physician_id=$3`,[body.id,body.patientId,actor.userId])).rows[0];
       if (!row) throw new WorkflowError(404,'Reviewed form not found.');
       await audit(tx,actor,body.patientId,'original_pdf_reexport_prepared',body.id);
       return row;
     });
-    return { pdfBase64:(await fillOriginalPdf(copy.original,copy.fields,copy.answers,true)).toString('base64'),fileName:'reviewed-original-form.pdf' };
+    const bytes: Buffer = copy.rendered_pdf ?? await fillOriginalPdf(copy.original,copy.fields,copy.answers,true);
+    if (copy.rendered_pdf && sha256(bytes)!==copy.rendered_sha256) throw new WorkflowError(409,'Archived PDF integrity check failed.');
+    return { pdfBase64:bytes.toString('base64'),fileName:'reviewed-original-form.pdf', archived:Boolean(copy.rendered_pdf),
+      sha256:sha256(bytes),approvedAt:copy.created_at,rendererVersion:copy.renderer_version };
   }
   if (action === 'inspect') {
     const body = parse(z.object({ original: originalInput }).strict(), raw);
@@ -81,17 +87,22 @@ export async function pdfAction(actor: Actor, action: string, raw: unknown) {
   const body = parse(z.object({ patientId: id, templateId: id, id, answers: formAnswers,
     reviewed: formReviewed, approved: z.boolean() }).strict(), raw);
   if (action === 'export' && (!body.approved || template.fields.some(field => !body.reviewed.includes(field.name)))) throw new WorkflowError(409, 'Review every field and approve this exact content before exporting.');
-  const bytes = await fillOriginalPdf(template.original, template.fields, body.answers, action === 'export');
+  let bytes:Buffer = await fillOriginalPdf(template.original, template.fields, body.answers, action === 'export');
+  if (bytes.length>16*1024*1024) throw new WorkflowError(413,'Rendered PDF exceeds the archive size limit.');
   await withActor(actor, async tx => {
     await chart(tx, actor, body.patientId); await writing(tx);
     if (action === 'export') {
       const hash = digest({ templateId: body.templateId, patientId: body.patientId, answers: body.answers });
       await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`pdf-copy:${actor.userId}:${body.id}`]);
-      const prior = (await tx.query<{ content_hash: string }>('SELECT content_hash FROM public.clinic_pdf_copies WHERE id=$1 AND physician_id=$2', [body.id, actor.userId])).rows[0];
+      const prior = (await tx.query<{ content_hash: string; rendered_pdf:Buffer|null; rendered_sha256:string|null }>('SELECT content_hash,rendered_pdf,rendered_sha256 FROM public.clinic_pdf_copies WHERE id=$1 AND physician_id=$2', [body.id, actor.userId])).rows[0];
       if (prior && prior.content_hash !== hash) throw new WorkflowError(409, 'This export ID has already been used for different answers.');
-      if (!prior) await tx.query('INSERT INTO public.clinic_pdf_copies(id,physician_id,patient_id,template_id,answers,content_hash) VALUES($1,$2,$3,$4,$5::jsonb,$6)', [body.id, actor.userId, body.patientId, template.id, JSON.stringify(body.answers), hash]);
+      if (prior?.rendered_pdf) {
+        if (sha256(prior.rendered_pdf)!==prior.rendered_sha256) throw new WorkflowError(409,'Archived PDF integrity check failed.');
+        bytes=prior.rendered_pdf;
+      } else if (prior) throw new WorkflowError(409,'This legacy copy has no archived binary. Use completed history to regenerate it.');
+      else await tx.query('INSERT INTO public.clinic_pdf_copies(id,physician_id,patient_id,template_id,answers,content_hash,rendered_pdf,rendered_sha256,renderer_version) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9)', [body.id, actor.userId, body.patientId, template.id, JSON.stringify(body.answers), hash,bytes,sha256(bytes),RENDERER_VERSION]);
     }
     await audit(tx, actor, body.patientId, action === 'export' ? 'original_pdf_export_prepared' : 'original_pdf_preview_prepared', body.id, { template_id: template.id, source_hash: template.source_hash });
   });
-  return { pdfBase64: bytes.toString('base64'), fileName: action === 'export' ? 'reviewed-original-form.pdf' : 'unapproved-form-preview.pdf', approved: action === 'export' };
+  return { pdfBase64: bytes.toString('base64'), fileName: action === 'export' ? 'reviewed-original-form.pdf' : 'unapproved-form-preview.pdf', approved: action === 'export',archived:action==='export',sha256:sha256(bytes) };
 }

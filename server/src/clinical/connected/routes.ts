@@ -10,6 +10,8 @@ import { resultAction } from './results.js';
 import { intakeAction } from './intake.js';
 import { pdfLibraryAction } from './pdf-library.js';
 import { inboxAction } from './inbox.js';
+import { invitationAction } from './invitations.js';
+import { coverageAction } from './coverage.js';
 export function connectedWorkflowRoutes(app: Express) {
   const workflowLimit=limiter(30,60000), autosaveLimit=limiter(120,60000);
   app.post('/clinical/connected/:group/:action', authenticate, (req,res,next)=>(req.params.group==='pdf' && req.params.action==='save-draft'?autosaveLimit:workflowLimit)(req,res,next), async (req, res) => {
@@ -19,6 +21,8 @@ export function connectedWorkflowRoutes(app: Express) {
       if (group === 'pdf') return res.json(await pdfAction(req.actor, action, body));
       if (group === 'pdf-library') return res.json(await pdfLibraryAction(req.actor, action, body));
       if (group === 'inbox') return res.json(await inboxAction(req.actor, action, body));
+      if (group === 'invitations') return res.json(await invitationAction(req.actor, action, body));
+      if (group === 'coverage') return res.json(await coverageAction(req.actor, action, body));
       if (group === 'medications') return res.json(await medicationAction(req.actor, action, body));
       if (group === 'results') return res.json(await resultAction(req.actor, action, body));
       if (group === 'intake') return res.json(await intakeAction(req.actor, action, body));

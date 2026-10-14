@@ -81,6 +81,7 @@ const ACCOUNT_DELETION_STEPS: readonly (DeletionStep | 'vitals')[] = [
   byPhysician('result_followthrough_events'),
   byPhysician('clinic_action_links'),
   byPhysician('clinic_work_coverage'),
+  byPhysician('clinic_coverage_events'),
   byPhysician('result_followthrough'),
   byPhysician('medication_comparison_reviews'),
   byPhysician('visit_intake_reviews'),

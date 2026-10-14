@@ -16,12 +16,12 @@ test('original PDF drafts survive reload and require a rendered, reviewed export
   paper.drawText('Synthetic clinic form — no patient information', {x:40,y:740,size:14});
   doc.getForm().createTextField('reason').addToPage(paper,{x:40,y:620,width:500,height:70});
   const bytes = await doc.save();
-  const openForms = async () => {
-    await openApp(page);
-    await page.getByRole('button',{name:'Patients',exact:true}).first().click();
-    await page.getByText(listName(PATIENTS.alice[0]),{exact:true}).first().click();
-    await page.getByRole('tab',{name:'Clinical workflows',exact:true}).click();
-    await page.getByRole('button',{name:'Original PDF forms',exact:true}).click();
+  const openForms = async (target=page) => {
+    await openApp(target);
+    await target.getByRole('button',{name:'Patients',exact:true}).first().click();
+    await target.getByText(listName(PATIENTS.alice[0]),{exact:true}).first().click();
+    await target.getByRole('tab',{name:'Clinical workflows',exact:true}).click();
+    await target.getByRole('button',{name:'Original PDF forms',exact:true}).click();
   };
   await openForms();
   await page.getByText('Add a reusable blank PDF',{exact:true}).click();
@@ -57,7 +57,8 @@ test('original PDF drafts survive reload and require a rendered, reviewed export
   await exportButton.click();
   const download = await downloadReady;
   expect(await download.failure()).toBeNull();
-  const output = await PDFDocument.load(await readFile((await download.path())!));
+  const approvedBytes=await readFile((await download.path())!);
+  const output = await PDFDocument.load(approvedBytes);
   expect(output.getForm().getTextField('reason').getText()).toBe('Synthetic answer retained after reload.');
   await editor.getByRole('textbox',{name:'Answer',exact:true}).fill('Changed answer must be reviewed again.');
   await expect(exportButton).toBeDisabled();await expect(approve).not.toBeChecked();
@@ -65,4 +66,45 @@ test('original PDF drafts survive reload and require a rendered, reviewed export
   await page.getByRole('button',{name:'Completed form history',exact:true}).click();
   const completed = page.getByRole('button',{name:'Download reviewed copy',exact:true}).locator('..').filter({hasText:name});
   await expect(completed.getByRole('button',{name:'Download reviewed copy',exact:true})).toBeVisible();
+  await expect(completed.getByText('Exact archived PDF',{exact:true})).toBeVisible();
+  const archivedReady=page.waitForEvent('download');
+  await completed.getByRole('button',{name:'Download reviewed copy',exact:true}).click();
+  const archived=await archivedReady;
+  expect(await readFile((await archived.path())!)).toEqual(approvedBytes);
+
+  const second=await page.context().newPage();
+  try {
+    await openForms(second);
+    await second.getByRole('button',{name:'Resume saved forms',exact:true}).click();
+    await second.getByText(name,{exact:false}).locator('..').getByRole('button',{name:'Resume draft',exact:true}).click();
+    const secondEditor=second.getByRole('region',{name,exact:true});
+    await secondEditor.getByRole('textbox',{name:'Answer',exact:true}).fill('Saved by a second session.');
+    await expect(secondEditor.getByText('Draft saved',{exact:true})).toBeVisible();
+    await editor.getByRole('textbox',{name:'Answer',exact:true}).fill('Local conflicting answer.');
+    await expect(editor.getByText('Form changed elsewhere',{exact:true})).toBeVisible();
+    await editor.getByRole('button',{name:'Load current saved answers',exact:true}).click();
+    const resolve=editor.getByRole('button',{name:'Use chosen answers and review again',exact:true});
+    await expect(resolve).toBeDisabled();
+    await editor.getByRole('radio',{name:/Saved version/}).check();
+    await resolve.click();
+    await expect(editor.getByRole('textbox',{name:'Answer',exact:true})).toHaveValue('Saved by a second session.');
+    await expect(editor.getByText('Draft saved',{exact:true})).toBeVisible();
+    await expect(editor.getByLabel('I reviewed this answer, or intentionally left this optional field blank.')).not.toBeChecked();
+  } finally { await second.close(); }
+
+  // A failed save must protect work across tabs and sidebar navigation.
+  await page.route('**/clinical/connected/pdf/save-draft',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic save failure'})}));
+  await editor.getByRole('textbox',{name:'Answer',exact:true}).fill('Unsaved synthetic edit');
+  await expect(editor.getByText('Form save failed',{exact:true})).toBeVisible();
+  await page.getByRole('tab',{name:'Details',exact:true}).click();
+  const guard=page.getByRole('alertdialog');await expect(guard).toBeVisible();
+  await guard.getByRole('button',{name:'Save and leave',exact:true}).click();
+  await expect(guard.getByRole('alert')).toBeVisible();
+  await guard.getByRole('button',{name:'Stay',exact:true}).click();
+  await expect(editor.getByRole('textbox',{name:'Answer',exact:true})).toHaveValue('Unsaved synthetic edit');
+  await page.getByRole('button',{name:'Dashboard',exact:true}).first().click();
+  await expect(guard).toBeVisible();
+  await guard.getByRole('button',{name:'Discard unsaved changes',exact:true}).click();
+  await expect(page.getByText('Welcome back')).toBeVisible();
+  await page.unroute('**/clinical/connected/pdf/save-draft');
 });

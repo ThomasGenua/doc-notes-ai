@@ -1,4 +1,5 @@
 import { useUiTranslation } from '@/hooks/useUiTranslation';
+import { useGuardedState } from '@/hooks/useGuardedState';
 import { useState, useEffect, useRef } from 'react';
 import { ArrowLeft, Save, User, AlertTriangle, Pill, History, Clock, FileDown, Bell, Brain, MessageSquare, CreditCard, Sparkles, Archive, BookOpen, RotateCcw, Shield } from 'lucide-react';
 import { buildPatientAccessBundle, downloadAccessBundle } from '@/utils/patientAccessExport';
@@ -53,6 +54,7 @@ interface PatientDetailViewProps {
 
 export function PatientDetailView({ patient, onBack, isNew = false, onOpenEvidence, onOpenNote, onOpenLetter }: PatientDetailViewProps) {
   const ui = useUiTranslation();
+  const [activeTab,setActiveTab]=useGuardedState('details');
   const { user } = useAuth();
   const { toast } = useToast();
   const { logAction } = useAuditLog();
@@ -427,7 +429,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
       {/* Tabs for Details / Timeline */}
       <div className="flex-1 overflow-y-auto p-4 md:p-6 scrollbar-thin">
         <div className="max-w-2xl mx-auto">
-          <Tabs defaultValue="details" className="w-full">
+          <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
             <TabsList className="mb-6 h-auto flex-wrap">
               <TabsTrigger value="details" className="flex items-center gap-2">
                 <User className="w-4 h-4" />{ui("Details")}</TabsTrigger>
