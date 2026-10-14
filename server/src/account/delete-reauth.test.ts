@@ -391,6 +391,18 @@ describe('deleting an account needs more than a session', { skip: !HAS_DB }, () 
         `INSERT INTO public.encounter_recordings (physician_id, patient_id, appointment_id) VALUES ($1, $2, $3)`,
         [userId, patientId, appointmentId],
       );
+      // Pilot records that used to survive deletion: a referral (its trigger
+      // fills patient_name from the chart) and a pre-visit brief.
+      await tx.query(
+        `INSERT INTO public.referrals (physician_id, patient_id, patient_name, specialist_name, specialty, reason)
+         VALUES ($1, $2, '', 'Dr. Synthetic', 'Cardiology', 'Synthetic referral reason')`,
+        [userId, patientId],
+      );
+      await tx.query(
+        `INSERT INTO public.appointment_briefs (appointment_id, patient_id, physician_id, brief)
+         VALUES ($1, $2, $3, 'Synthetic pre-visit brief')`,
+        [appointmentId, patientId, userId],
+      );
     });
 
     return { ...acct, noteId, appointmentId, otherPatientId };

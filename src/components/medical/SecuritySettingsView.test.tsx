@@ -177,7 +177,8 @@ describe('deleting the account', () => {
     const dialog = screen.getByRole('alertdialog');
     for (const line of [
       'Your profile and sign-in',
-      'Every patient chart: history, notes (including signed notes), vitals, prescriptions, lab orders and results, immunizations, appointments and documents',
+      'Every patient chart: history, notes (including signed notes), letters, referrals, pre-visit briefs, vitals, prescriptions, lab orders and results, immunizations, appointments, forms and documents',
+      'Clinic tools: tasks and handoffs, patient intake reports, results follow-up, form drafts and the blank forms you published',
       'Tasks and reminders, messages, scribe workspaces and phrases, templates and favourites',
       'OHIP claims and batches, EMR hand-off records, fax records, lab interface messages, superbills and patient payments',
       'The files you uploaded: documents, photos and recordings',
@@ -185,6 +186,10 @@ describe('deleting the account', () => {
       expect(dialog.textContent, line).toContain(line);
     }
     expect(dialog.textContent).toContain('The audit log (who opened or changed records) is kept, as are sign-in records');
+    // Referrals and briefs are deleted now (server/src/account/delete.ts); the
+    // dialog names only what the deletion still leaves behind.
+    expect(dialog.textContent).toContain('Records from tools outside the pilot (care plans, flowsheets');
+    expect(dialog.textContent).not.toMatch(/such as referrals/);
     expect(dialog.textContent).toContain('Contact support to have those removed.');
     // It used to promise "all associated data", which was not true.
     expect(dialog.textContent).not.toMatch(/all of your data/);

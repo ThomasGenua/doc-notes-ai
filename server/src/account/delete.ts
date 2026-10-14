@@ -93,6 +93,10 @@ const ACCOUNT_DELETION_STEPS: readonly (DeletionStep | 'vitals')[] = [
   byPhysician('clinic_pdf_templates'),
   byPhysician('task_handoff_events'),
   byPhysician('task_handoffs'),
+  // Pilot clinical records with no cascading link of their own. referral_events
+  // cascades from referrals; fax_jobs (deleted below) only points at them.
+  byPhysician('referrals'),
+  byPhysician('appointment_briefs'),
   byPhysician('task_events'),
   byPhysician('tasks'),
   byPhysician('scribe_workspaces'),
@@ -149,9 +153,10 @@ export const ACCOUNT_DELETION_TABLES: readonly string[] = [
  * Kept on purpose: the audit trail (audit_logs, break_glass_access, login
  * records) and the append-only AI-consent history and merge log.
  *
- * Not yet decided: everything else. These hold clinician data — referrals,
- * care plans, billing claims and remittances, AI request logs, order sets and
- * the like — that the deletion has never reached. Extending it is a per-table
+ * Not yet decided: everything else. These hold clinician data from tools the
+ * pilot does not ship — care plans, flowsheets, billing claims and
+ * remittances, AI request logs, order sets and the like — that the deletion
+ * has never reached. The privacy policy and the deletion dialog say so. Extending it is a per-table
  * decision about clinical-record retention (Ontario physicians keep records for
  * ten years) versus the promise of a complete deletion; it is a one-line change
  * here plus a step above. delete-coverage.test.ts fails when a table appears
@@ -165,9 +170,9 @@ export const RETAINED_AFTER_DELETION: readonly string[] = [
   'claims', 'claim_payments', 'claim_scrub_results', 'era_batches', 'payment_plans', 'fee_schedules', 'payers',
   'prior_authorizations', 'provider_credentials', 'provider_productivity',
   // Chart-linked records not yet reached.
-  'appointment_briefs', 'care_plans', 'cds_rule_fires', 'custom_form_submissions', 'disease_flowsheets',
-  'medication_reconciliations', 'order_set_fires', 'patient_risk_scores', 'recall_list', 'referrals',
-  'referral_events', 'custom_form_versions',
+  'care_plans', 'cds_rule_fires', 'custom_form_submissions', 'disease_flowsheets',
+  'medication_reconciliations', 'order_set_fires', 'patient_risk_scores', 'recall_list',
+  'custom_form_versions',
   // Clinician-level configuration and logs.
   'ai_outputs', 'evidence_queries', 'custom_forms', 'incident_reports', 'inventory_items', 'inventory_transactions',
   'order_sets', 'practice_members', 'user_roles',
