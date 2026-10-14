@@ -17,6 +17,7 @@ set -uo pipefail
 
 REF="${1:-HEAD}"
 NO_E2E="${2:-}"
+if [ "$REF" = "--no-e2e" ]; then REF=HEAD; NO_E2E=--no-e2e; fi
 ROOT="$(git rev-parse --show-toplevel)"
 SHA="$(git -C "$ROOT" rev-parse --verify "$REF^{commit}")" || { echo "unknown ref: $REF" >&2; exit 2; }
 TAG="${SHA:0:8}"
