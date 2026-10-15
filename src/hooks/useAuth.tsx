@@ -43,8 +43,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signedInRef = useRef(false);
 
   useEffect(() => {
+    let active = true, restored = false, observed = false;
     // Get initial session
     supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!active) return;
+      restored = true;
+      // A newer auth event (including security sign-out) wins over the initial read.
+      if (observed) return;
       signedInRef.current = Boolean(session);
       setSession(session);
       setUser(session?.user ?? null);
@@ -53,6 +58,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     // Listen for auth changes
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      // The adapter emits an initial null snapshot while cookie restoration is
+      // still pending. It is not a completed sign-out and must not redirect a
+      // deep link through /auth, dropping its invitation locator.
+      if (!restored && !session && !signedInRef.current) return;
+      observed = true;
       // Signed out from somewhere other than signOut() below — another tab,
       // or a revoked session found at refresh. localStorage is shared and was
       // cleared by whichever tab signed out, but this tab's sessionStorage is
@@ -71,6 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // effect cleanup must return void. Returning the call's value directly
     // hands React a non-void destructor.
     return () => {
+      active = false;
       subscription.unsubscribe();
     };
   }, []);

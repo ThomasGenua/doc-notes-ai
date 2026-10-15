@@ -13,6 +13,7 @@ interface Row {kind:'result'|'referral'|'task'|'handoff';id:string;patient_id:st
 interface Page {items:Row[];nextCursor:{due:string;kind:Row['kind'];id:string}|null}
 interface Options {members:Array<{practice_id:string;practice_name:string;user_id:string;display_name:string}>;coverage:{practice_id:string;backup_id:string;starts_on:string;ends_on:string;version:number;enabled:boolean;response:string}|null}
 type TaskDetail=LifecycleTask & {description:string;handoff_id:string|null;source_current:boolean};
+type ReferralDetail={id:string;reason:string;notes:string|null;report_summary:string|null;source_stamp:string};
 const stateLabels:Record<string,string>={completed:'Completed',cancelled:'Withdrawn',received:'Received — review needed',reviewed:'Reviewed — communication needed',communicated:'Communication recorded',follow_up:'Follow-up open','awaiting-review':'Awaiting review','awaiting-report':'Awaiting report','not-sent':'Not yet sent',pending:'Pending','in-progress':'In progress',assigned:'Handoff assigned',acknowledged:'Handoff acknowledged',needs_attention:'Clinician attention requested',submitted:'Ready for clinician confirmation'};
 export function ClinicActionInbox({onOpenPatient}:{onOpenPatient?:(id:string)=>void}) {
   const {user}=useAuth();return user?<Inbox key={user.id} owner={user.id} onOpenPatient={onOpenPatient}/>:null;
@@ -23,10 +24,21 @@ function Inbox({owner,onOpenPatient}:{owner:string;onOpenPatient?:(id:string)=>v
   const [task,setTask]=useState<TaskDetail|null>(null),[taskTitle,setTaskTitle]=useState(''),[instructions,setInstructions]=useState(''),[due,setDue]=useState(''),[confirmed,setConfirmed]=useState(false);
   const [options,setOptions]=useState<Options|null>(null),[backup,setBackup]=useState(''),[starts,setStarts]=useState(''),[ends,setEnds]=useState(''),[coverageConfirmed,setCoverageConfirmed]=useState(false);
   const retry=useRef<{signature:string;id:string}|null>(null);
+  const selection=useRef(0),[referral,setReferral]=useState<ReferralDetail|null>(null);
   const mutation=(body:unknown)=>{const signature=JSON.stringify(body);if(retry.current?.signature!==signature)retry.current={signature,id:crypto.randomUUID()};return retry.current.id;};
   async function load(cursor?:Page['nextCursor']){setPage(null);const data=await client.run<Page>('inbox/list',{...(kind?{kind}:{}),overdueOnly:overdue,attentionOnly:attention,...(cursor?{cursor}:{})});if(data)setPage(data);}
   async function readTask(id:string){const data=await client.run<{task:TaskDetail}>('inbox/read-task',{id});if(data)setTask(data.task);}
-  async function choose(row:Row){setSelected(row);setTask(null);setTaskTitle('');setInstructions('');setDue(row.due_date ?? '');setConfirmed(false);if(row.kind==='task')await readTask(row.id);else if(row.linked_task_id)await readTask(row.linked_task_id);}
+  async function choose(row:Row){
+    const current=++selection.current;
+    setSelected(row);setTask(null);setReferral(null);setTaskTitle('');setInstructions('');setDue(row.due_date ?? '');setConfirmed(false);
+    if(row.kind==='referral'&&row.patient_id){
+      const data=await client.run<{referral:ReferralDetail}>('inbox/read-referral',{id:row.id,patientId:row.patient_id});
+      if(current!==selection.current)return;
+      if(data)setReferral(data.referral);
+    }
+    const taskId=row.kind==='task'?row.id:row.linked_task_id;
+    if(taskId){const data=await client.run<{task:TaskDetail}>('inbox/read-task',{id:taskId});if(data&&current===selection.current)setTask(data.task);}
+  }
   async function coverage(){const data=await client.run<Options>('inbox/options',{});if(data){setOptions(data);setBackup(data.coverage?`${data.coverage.practice_id}:${data.coverage.backup_id}`:'');setStarts(data.coverage?.starts_on ?? '');setEnds(data.coverage?.ends_on ?? '');setCoverageConfirmed(false);}}
   return <details className="rounded border p-4 space-y-3"><summary className="font-medium cursor-pointer">{ui('Clinic action inbox')}</summary>
     <p>{ui('Your open results, referrals and tasks, plus instructions explicitly assigned to you. This is not a complete EMR inbox. Status changes do not prove that a message, order or clinical action happened.')}</p>
@@ -45,7 +57,13 @@ function Inbox({owner,onOpenPatient}:{owner:string;onOpenPatient?:(id:string)=>v
       {row.is_owner&&row.patient_id&&onOpenPatient&&<Button variant="outline" onClick={()=>onOpenPatient(row.patient_id!)}>{ui('Open patient chart')}</Button>}
     </article>)}
     {page?.nextCursor&&<Button variant="outline" disabled={client.busy} onClick={()=>void load(page.nextCursor)}>{ui('Next page')}</Button>}
-    {selected&&<section key={`${selected.kind}:${selected.id}`} className="rounded border p-3 space-y-3"><h3>{selected.title}</h3><Button variant="outline" onClick={()=>{setSelected(null);setTask(null);}}>{ui('Close action')}</Button>
+    {selected&&<section key={`${selected.kind}:${selected.id}`} className="rounded border p-3 space-y-3"><h3>{selected.title}</h3><Button variant="outline" onClick={()=>{selection.current++;setSelected(null);setTask(null);setReferral(null);}}>{ui('Close action')}</Button>
+      {selected.kind==='referral'&&referral&&<div className="space-y-2">
+        <p className="whitespace-pre-wrap" translate="no">{referral.reason}</p>
+        <p className="whitespace-pre-wrap" translate="no">{referral.notes}</p>
+        <p className="whitespace-pre-wrap" translate="no">{referral.report_summary}</p>
+        {referral.source_stamp!==selected.source_stamp&&<p role="alert">{ui('Review and refresh the changed source before progressing this task.')}</p>}
+      </div>}
       <Suspense fallback={<p>{ui('Loading…')}</p>}>
         {selected.kind==='result'&&selected.patient_id&&<Results key={selected.id} patientId={selected.patient_id} initialId={selected.id}/>}
         {selected.kind==='referral'&&selected.patient_id&&selected.letter_id&&<Referral key={selected.id} patientId={selected.patient_id} letterId={selected.letter_id}/>}
@@ -56,7 +74,7 @@ function Inbox({owner,onOpenPatient}:{owner:string;onOpenPatient?:(id:string)=>v
           {task.source_current&&<Handoffs key={`${task.id}:${task.handoff_id}`} initialTaskId={task.id} initialHandoffId={task.handoff_id ?? undefined}/>}</div>}
       </Suspense>
       {selected.kind==='result'&&!selected.source_stamp&&<p role="alert">{ui('The result source is unavailable or no longer approved. Review the original source before linking or refreshing a task.')}</p>}
-      {(selected.kind==='result'||selected.kind==='referral')&&selected.source_stamp&&selected.patient_id&&(!selected.linked_task_id||selected.source_changed)&&<fieldset disabled={client.busy} className="space-y-2">
+      {(selected.kind==='result'||selected.kind==='referral')&&selected.source_stamp&&selected.patient_id&&(!selected.linked_task_id||selected.source_changed)&&<fieldset disabled={client.busy||(selected.kind==='referral'&&referral?.source_stamp!==selected.source_stamp)} className="space-y-2">
         <legend>{ui(selected.linked_task_id?'Refresh linked task after source review':'Create a linked follow-up task')}</legend>
         <label className="block">{ui('Task title')}<input className="block w-full border bg-background p-2" maxLength={180} value={taskTitle} onChange={e=>{setTaskTitle(e.target.value);setConfirmed(false);}}/></label>
         <label className="block">{ui('Task instructions')}<textarea className="block w-full border bg-background p-2" maxLength={3000} value={instructions} onChange={e=>{setInstructions(e.target.value);setConfirmed(false);}}/></label>
@@ -77,7 +95,7 @@ function Inbox({owner,onOpenPatient}:{owner:string;onOpenPatient?:(id:string)=>v
         {options.coverage?.enabled&&<Button variant="outline" onClick={async()=>{if(!window.confirm(ui('Clear your away dates? Existing handoff assignments will not change.')))return;const body={version:options.coverage!.version,confirmed:true};const data=await client.run('inbox/clear-coverage',{...body,mutationId:mutation({clear:true,...body})});if(data)await coverage();}}>{ui('Clear away dates')}</Button>}
       </fieldset>}
     </details>
-    <CoverageRequests owner={owner}/>
+    <CoverageRequests owner={owner} onReviewSource={row=>{void choose({...row,updated_at:null,is_owner:true,needs_attention:false,needs_coverage:false});}}/>
     {client.error&&<p role="alert">{ui(client.error)}</p>}
   </details>;
 }

@@ -43,4 +43,14 @@ describe('clinic action inbox',()=>{
     await screen.findByText('The result source is unavailable or no longer approved. Review the original source before linking or refreshing a task.');
     expect(screen.queryByRole('button',{name:'Save linked task'})).toBeNull();
   });
+  it('shows an unlinked referral source and refuses linking against a different version',async()=>{
+    render(<ClinicActionInbox/>);
+    api.post.mockResolvedValueOnce({data:{items:[{id:'referral',kind:'referral',title:'Synthetic referral',state:'not-sent',patient_id:'patient',is_owner:true,source_stamp:'old',letter_id:null}],nextCursor:null}});
+    fireEvent.click(screen.getByRole('button',{name:'Refresh clinic inbox'}));await screen.findByText('Synthetic referral');
+    api.post.mockResolvedValueOnce({data:{referral:{id:'referral',reason:'Documented referral reason',notes:'Original notes',report_summary:null,source_stamp:'new'}}});
+    fireEvent.click(screen.getByRole('button',{name:'Open action'}));await screen.findByText('Documented referral reason');
+    await screen.findByText('Original notes');
+    expect(api.post).toHaveBeenLastCalledWith('/clinical/connected/inbox/read-referral',{id:'referral',patientId:'patient'});
+    expect(screen.getByRole('button',{name:'Save linked task'}).closest('fieldset')?.disabled).toBe(true);
+  });
 });

@@ -5,6 +5,16 @@ const day=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>Number.isFinite(Date
 const kinds=['result','referral','task','handoff'] as const;
 const cursor=z.object({due:day,kind:z.enum(kinds),id}).strict();
 export async function inboxAction(actor:Actor,action:string,raw:unknown) {
+  if(action==='read-referral') {
+    const body=parse(z.object({id,patientId:id}).strict(),raw);
+    return withActor(actor,async tx=>{
+      await chart(tx,actor,body.patientId);
+      const referral=(await tx.query(`SELECT id,reason,notes,report_summary,updated_at::text AS source_stamp
+        FROM public.referrals WHERE id=$1 AND patient_id=$2 AND physician_id=$3`,[body.id,body.patientId,actor.userId])).rows[0];
+      if(!referral)throw new WorkflowError(404,'Referral not found.');
+      return {referral};
+    });
+  }
   if(action==='options')return withActor(actor,async tx=>{
     await tx.query("SELECT set_config('request.jwt.claims',$1,true)",[JSON.stringify({sub:actor.userId,role:'authenticated'})]);
     return {

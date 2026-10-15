@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { unsavedWork } from '@/lib/unsavedWork';
 import { toCalendarDate } from '@/lib/calendarDate';
 import { clinicToday } from '@/lib/clinicTime';
 
@@ -73,6 +74,7 @@ const apiCalls = vi.hoisted(() => ({ list: [] as Array<{ url: string; body: Reco
 vi.mock('@/lib/api/client', () => ({
   apiPost: async (url: string, body: Record<string, unknown>) => {
     apiCalls.list.push({ url, body });
+    if (url.endsWith('draft-save')) return { data: { draft: { id: body.id, version: Number(body.expectedVersion) + 1, state: 'active' } }, error: null };
     return { data: { ...body }, error: null };
   },
 }));
@@ -119,12 +121,15 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  unsavedWork.abandon();
   vi.unstubAllGlobals();
 });
 
 async function choose(label: string, option: string) {
   fireEvent.click(screen.getByLabelText(label));
   fireEvent.click(await screen.findByRole('option', { name: option }));
+  // Patient switching now explicitly resolves unconfirmed draft changes.
+  if (unsavedWork.getSnapshot().startsWith('true:')) await act(async()=>{await unsavedWork.decide('discard');});
 }
 async function ready() {
   render(<WorkNoteView />);

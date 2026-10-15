@@ -33,6 +33,7 @@ import { LetterReleaseCard } from "./LetterReleaseCard";
 import { AttachmentChooser, DraftBanner, EmrLetterCopy, LetterheadButton, LetterTemplateInsert, RecipientDirectory, SignatureChoice, type ChartDocument, type RecipientContact } from "./LetterTools";
 import { downloadBase64 } from "@/lib/pdfFile";
 import { useLetterDraft, type LetterDraftPayload } from "@/hooks/useLetterDraft";
+import { unsavedWork } from '@/lib/unsavedWork';
 import { apiPost } from "@/lib/api/client";
 import { letterSnapshotSaver, type LetterSnapshot } from "@/lib/chartLetters";
 import { takeLetterHandoff } from "@/lib/letterHandoff";
@@ -164,10 +165,12 @@ export function ReferralLetterView() {
     if (stored && typeof stored === 'object') setForm(stored as FormState);
     setAttachmentIds(payload.attachmentIds);
     setContact(payload.contactSnapshot.name ? { id: payload.contactId ?? '', name: payload.contactSnapshot.name, status: 'active', favorite: false, version: 1, updated_at: '', last_verified_on: null, notes: payload.contactSnapshot.notes ?? '', requirements: payload.contactSnapshot.requirements ?? '', organization: payload.contactSnapshot.organization ?? '', specialty: payload.contactSnapshot.specialty ?? '', address: payload.contactSnapshot.address ?? '', phone: payload.contactSnapshot.phone ?? '', fax: payload.contactSnapshot.fax ?? '' } : null);
-    if (payload.templateId) setTemplateRef({ id: payload.templateId, version: payload.templateVersion ?? 1, name: payload.templateName });
+    setTemplateRef(payload.templateId ? { id: payload.templateId, version: payload.templateVersion ?? 1, name: payload.templateName } : null);
+    setApplySignature(payload.applySignature);
+    setDerivedFrom(payload.derivedFromLetterId);
     if (payload.text.trim()) {
-      setLetter({ text: payload.text, patientId: form.patientId, patientName: typeof payload.fields.patientName === 'string' ? payload.fields.patientName : '', specialty: typeof payload.fields.specialty === 'string' ? payload.fields.specialty : '', doctor: typeof payload.fields.doctor === 'string' ? payload.fields.doctor : '', writtenAt: new Date(), language: payload.documentLanguage, edited: true });
-    }
+      setLetter({ text: payload.text, patientId: form.patientId, patientName: typeof payload.fields.patientName === 'string' ? payload.fields.patientName : '', specialty: typeof payload.fields.specialty === 'string' ? payload.fields.specialty : '', doctor: typeof payload.fields.doctor === 'string' ? payload.fields.doctor : '', writtenAt: typeof payload.fields.writtenAt === 'string' ? new Date(payload.fields.writtenAt) : new Date(), language: payload.documentLanguage, edited: true });
+    } else setLetter(null);
   }, [form.patientId]);
 
   const draftPayload = useMemo<LetterDraftPayload | null>(() => form.patientId ? {
@@ -180,7 +183,7 @@ export function ReferralLetterView() {
     contactSnapshot: contact ? { name: contact.name, organization: contact.organization, specialty: contact.specialty, address: contact.address, phone: contact.phone, fax: contact.fax, notes: contact.notes, requirements: contact.requirements } : {},
     templateId: templateRef?.id ?? null, templateVersion: templateRef?.version ?? null, templateName: templateRef?.name ?? '',
     sourceNoteId: null,
-    fields: { form, patientName: letter?.patientName ?? '', specialty: letter?.specialty ?? '', doctor: letter?.doctor ?? '', includeDob: true, dateOfBirth: patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '' },
+    fields: { form, patientName: letter?.patientName ?? '', writtenAt: letter?.writtenAt.toISOString() ?? null, specialty: letter?.specialty ?? '', doctor: letter?.doctor ?? '', includeDob: true, dateOfBirth: patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '' },
     attachmentIds,
     derivedFromLetterId: derivedFrom,
     applySignature,
@@ -247,11 +250,12 @@ export function ReferralLetterView() {
   const update = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
 
-  const choosePatient = (patientId: string) => {
+  const choosePatient = async (patientId: string) => {
     if (patientId === form.patientId) return;
     if (letter && !window.confirm(ui("Choosing another patient clears the letter for {name}. Continue?", { name: letter.patientName }))) {
       return;
     }
+    if (unsavedWork.hasDirty() && !await unsavedWork.request(() => {})) return;
     const chosen = patients?.find((p) => p.id === patientId);
     if (!chosen) return;
     setLetter(null);

@@ -19,7 +19,7 @@ export function useWorkflowClient(scope: string) {
     } catch { if (current === epoch.current) setError('The operation could not be confirmed. Your input has been kept for retry.'); return null; }
     finally { if (current === epoch.current) setBusy(false); }
   }
-  return { run, busy, error, setError };
+  return { run, busy, error, setError, invalidate };
 }
 export function saveWorkflowPdf(data: { pdfBase64: string; fileName: string }) {
   const bytes = Uint8Array.from(atob(data.pdfBase64), c => c.charCodeAt(0));

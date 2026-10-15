@@ -69,6 +69,18 @@ describe('connected workflows on restricted PostgreSQL', { skip: !process.env.DA
   it('uses a non-superuser role that cannot bypass RLS', async () => {
     const row = (await db.pool.query('SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user')).rows[0]; assert.equal(row.rolsuper, false); assert.equal(row.rolbypassrls, false);
   });
+  it('round-trips exact template versions over HTTP and refuses stale editor writes',async()=>{
+    const templateId=randomUUID(),headers={Authorization:`Bearer ${token}`,'Content-Type':'application/json',Prefer:'return=representation'};
+    await db.withActor(doctor,tx=>tx.query("INSERT INTO public.note_templates(id,physician_id,name,updated_at) VALUES($1,$2,'Synthetic exact-version template','2026-10-01T10:00:00.123456Z')",[templateId,doctor.userId]));
+    try {
+      const read=await fetch(`${base}/data/note_templates?id=eq.${templateId}&select=id,name,updated_at`,{headers});assert.equal(read.status,200);
+      const rows=await read.json() as Array<{updated_at:string}>;assert.equal(rows.length,1);assert.match(rows[0]!.updated_at,/\.123456/);
+      const url=`${base}/data/note_templates?id=eq.${templateId}&updated_at=eq.${encodeURIComponent(rows[0]!.updated_at)}`;
+      const saved=await fetch(url,{method:'PATCH',headers,body:JSON.stringify({name:'First confirmed edit'})});assert.equal(saved.status,200);assert.equal((await saved.json() as unknown[]).length,1);
+      const stale=await fetch(url,{method:'PATCH',headers,body:JSON.stringify({name:'Stale edit must not win'})});assert.equal(stale.status,200);assert.deepEqual(await stale.json(),[]);
+      assert.equal((await db.withActor(doctor,tx=>tx.query('SELECT name FROM public.note_templates WHERE id=$1',[templateId]))).rows[0].name,'First confirmed edit');
+    } finally {await db.withActor(doctor,tx=>tx.query('DELETE FROM public.note_templates WHERE id=$1',[templateId]));}
+  });
   it('refuses unauthenticated routes and generic workflow-table access', async () => {
     assert.equal((await fetch(`${base}/clinical/connected/results/list`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401);
     for (const table of ['visit_intakes','clinic_pdf_templates','clinic_pdf_copies','clinic_pdf_drafts','clinic_pdf_draft_versions','clinic_pdf_publications','visit_intake_amendments','visit_intake_reviews','clinic_action_links','clinic_work_coverage','medication_comparison_reviews','result_followthrough','result_followthrough_events']) assert.equal((await fetch(`${base}/data/${table}?select=*`, { headers: { Authorization: `Bearer ${token}` } })).status, 403);
@@ -266,5 +278,38 @@ describe('connected workflows on restricted PostgreSQL', { skip: !process.env.DA
     const second=await inbox.inboxAction(doctor,'list',{kind:'task',cursor:first.nextCursor}) as Page;
     const found=[...first.items,...second.items];assert.equal(new Set(found.map(row=>row.id)).size,found.length);assert.equal(found.filter(row=>ids.includes(row.id)).length,25);
     const overdue=await inbox.inboxAction(doctor,'list',{kind:'task',overdueOnly:true}) as Page;assert.ok(overdue.items.every(row=>!ids.includes(row.id)));
+  });
+  it('includes unlinked sources, deduplicates linked tasks, and paginates all coverage work without disclosure',async()=>{
+    const {coverageAction}=await import('./coverage.js'),{inboxAction}=await import('./inbox.js');
+    type Row={id:string;kind:'result'|'referral'|'task';task_id:string|null;linked_task_id:string|null;source_changed:boolean;assigned_to_backup:boolean;overdue:boolean};
+    type Page={items:Row[];nextCursor:{kind:Row['kind'];id:string}|null};
+    const all=async(actor=doctor,overdueOnly=false)=>{
+      const rows:Row[]=[];let cursor:Page['nextCursor']=null;
+      do {const page=await coverageAction(actor,'checklist',{overdueOnly,...(cursor?{cursor}:{})}) as Page;rows.push(...page.items);cursor=page.nextCursor;} while(cursor);
+      return rows;
+    };
+    const started=await startResult(),referral=randomUUID();
+    await db.withActor(doctor,tx=>tx.query("INSERT INTO public.referrals(id,physician_id,patient_id,patient_name,specialist_name,specialty,reason) VALUES($1,$2,$3,'Synthetic Workflow','Unlinked synthetic referral','Other','Synthetic reason')",[referral,doctor.userId,patient]));
+    let rows=await all();assert.ok(rows.some(r=>r.id===referral&&r.kind==='referral'&&!r.task_id));
+    const detail=await inboxAction(doctor,'read-referral',{id:referral,patientId:patient}) as {referral:{reason:string;source_stamp:string}};
+    assert.equal(detail.referral.reason,'Synthetic reason');assert.ok(detail.referral.source_stamp);
+    await assert.rejects(inboxAction(other,'read-referral',{id:referral,patientId:patient}),{status:404});
+    await assert.rejects(inboxAction(portal,'read-referral',{id:referral,patientId:patient}),{status:404});
+    assert.ok(rows.some(r=>r.id===started.item.id&&r.kind==='result'&&!r.task_id));
+    const link={id:randomUUID(),patientId:patient,kind:'result',sourceId:started.item.id,sourceStamp:await resultStamp(started.item.id),title:'Coverage-linked synthetic task',instructions:'Reviewed by owner only',dueDate:null,confirmed:true};
+    await inboxAction(doctor,'link-task',link);
+    // Operator-only fixture simulates time passing; the UI may not create a past-due task.
+    await db.withoutActor(async tx=>{await tx.query('SET LOCAL session_replication_role=replica');await tx.query("UPDATE public.tasks SET due_date='2000-01-01' WHERE id=$1",[link.id]);});
+    rows=await all();
+    assert.equal(rows.filter(r=>r.id===link.id||r.task_id===link.id).length,1);
+    assert.ok(rows.some(r=>r.id===started.item.id&&r.task_id===link.id&&!r.assigned_to_backup&&r.overdue));
+    assert.equal(new Set(rows.map(r=>`${r.kind}:${r.id}`)).size,rows.length);assert.ok(rows.length>20);
+    assert.ok((await all(doctor,true)).some(r=>r.id===started.item.id));
+    assert.ok(!(await all(doctor,true)).some(r=>r.id===referral));
+    assert.deepEqual(await all(other),[]);assert.deepEqual(await all(portal),[]);
+    await results.resultAction(doctor,'advance',{patientId:patient,id:started.item.id,sourceHash:started.body.sourceHash,version:1,state:'reviewed',mutationId:randomUUID(),confirmed:true});
+    assert.equal((await all()).find(r=>r.id===started.item.id)?.source_changed,true);
+    await db.withoutActor(tx=>tx.query('DELETE FROM public.referrals WHERE id=$1',[referral]));
+    await assert.rejects(coverageAction(doctor,'checklist',{cursor:{kind:'other',id:randomUUID()}}),{status:400});
   });
 });

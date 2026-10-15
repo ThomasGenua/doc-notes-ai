@@ -11,6 +11,7 @@ import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { LANGUAGES, languageLabel } from '@/lib/languages';
 import { ScribeConsent } from './ScribeConsent';
 import { useInstructionDraft } from '@/hooks/useInstructionDraft';
+import { unsavedWork } from '@/lib/unsavedWork';
 import { InstructionEditor, InstructionHistory } from './InstructionEditor';
 import { instructionVersion, canReviewInstructions, instructionNumbersDiffer, isInstructionRow,
   printBilingualInstructions, type InstructionRow } from '@/lib/bilingualInstructions';
@@ -128,8 +129,7 @@ function Instructions({ noteId, patientId, patientName, defaultText }: Props) {
 
   const close = async () => {
     if (busyRef.current || editing) return;
-    try { if (draft.dirty) await draft.save(); }
-    catch { return; }
+    if (!await unsavedWork.request(() => {})) return;
     setOpen(false); setReviewed({}); setConsented(false);
   };
   return <>

@@ -23,6 +23,7 @@ import { LetterReleaseCard } from "./LetterReleaseCard";
 import { DraftBanner, EmrLetterCopy, LetterheadButton, LetterTemplateInsert, SignatureChoice } from "./LetterTools";
 import { loadLetterTemplates, templatesForDocument, type LetterTemplate } from "@/lib/letterTemplates";
 import { useLetterDraft, type LetterDraftPayload } from "@/hooks/useLetterDraft";
+import { unsavedWork } from '@/lib/unsavedWork';
 import { apiPost } from "@/lib/api/client";
 import { letterSnapshotSaver, type LetterSnapshot } from "@/lib/chartLetters";
 import { downloadBase64 } from "@/lib/pdfFile";
@@ -107,15 +108,18 @@ export function WorkNoteView() {
     const stored = payload.fields.form;
     const storedForm = stored && typeof stored === 'object' ? stored as Partial<FormState> : null;
     if (storedForm) setForm(stored as FormState);
-    if (payload.templateId) setTemplateRef({ id: payload.templateId, version: payload.templateVersion ?? 1, name: payload.templateName });
-    if (payload.text.trim()) setNote({ text: payload.text, patientId: form.patientId, patientName: typeof payload.fields.patientName === 'string' ? payload.fields.patientName : '', writtenAt: new Date(), addressee: payload.recipient, edited: true, seenOn: typeof storedForm?.seenOn === 'string' ? storedForm.seenOn : '', sourceNoteId: payload.sourceNoteId, absence: attestedAbsence(storedForm ?? {}) });
+    setTemplateRef(payload.templateId ? { id: payload.templateId, version: payload.templateVersion ?? 1, name: payload.templateName } : null);
+    setApplySignature(payload.applySignature);
+    setDerivedFrom(payload.derivedFromLetterId);
+    if (payload.text.trim()) setNote({ text: payload.text, patientId: form.patientId, patientName: typeof payload.fields.patientName === 'string' ? payload.fields.patientName : '', writtenAt: typeof payload.fields.writtenAt === 'string' ? new Date(payload.fields.writtenAt) : new Date(), addressee: payload.recipient, edited: true, seenOn: typeof storedForm?.seenOn === 'string' ? storedForm.seenOn : '', sourceNoteId: payload.sourceNoteId, absence: attestedAbsence(storedForm ?? {}) });
+    else setNote(null);
     setLinkedNoteId(payload.sourceNoteId);
   }, [form.patientId]);
   const draftPayload = useMemo<LetterDraftPayload | null>(() => form.patientId ? {
     title: note ? `Note for ${note.patientName}` : '', text: note?.text ?? '', fileName: note ? workNoteFileName(note.patientName, note.writtenAt) : '',
     documentLanguage: form.language, recipient: form.addressee, contactId: null, contactSnapshot: {}, templateId: templateRef?.id ?? null, templateVersion: templateRef?.version ?? null, templateName: templateRef?.name ?? '',
     sourceNoteId: note?.sourceNoteId && note.sourceNoteId === linkedNoteId ? note.sourceNoteId : null,
-    fields: { form, patientName: note?.patientName ?? '', includeDob: form.includeDob, dateOfBirth: form.includeDob && patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '' },
+    fields: { form, patientName: note?.patientName ?? '', writtenAt: note?.writtenAt.toISOString() ?? null, includeDob: form.includeDob, dateOfBirth: form.includeDob && patient?.dateOfBirth ? toCalendarDate(patient.dateOfBirth) : '' },
     attachmentIds: [], derivedFromLetterId: derivedFrom, applySignature,
   } : null, [form, note, patient, derivedFrom, applySignature, templateRef, linkedNoteId]);
   const draft = useLetterDraft({ patientId: form.patientId, kind: 'work_note', payload: draftPayload, onRestore: restoreDraft });
@@ -275,9 +279,10 @@ export function WorkNoteView() {
     };
   }, [form.patientId, userId]);
 
-  const choosePatient = (patientId: string) => {
+  const choosePatient = async (patientId: string) => {
     if (patientId === form.patientId) return;
     if (note && !window.confirm(ui("Choosing another patient clears the note for {name}. Continue?", { name: note.patientName }))) return;
+    if (unsavedWork.hasDirty() && !await unsavedWork.request(() => {})) return;
     setNote(null);
     setProblems([]);
     setLinkedNoteId(null);
