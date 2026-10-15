@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { useUnsavedWork } from '@/hooks/useUnsavedWork';
+import { unsavedWork } from '@/lib/unsavedWork';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -15,13 +17,26 @@ export function InstructionEditor({ row, onSaved, onCancel }: { row: Instruction
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const changed = source !== row.source_text || translation !== (row.translated_text ?? '');
+  const settled=useRef(false),abandoned=useRef(false),write=useRef<Promise<boolean>|null>(null);
   const save = async () => {
-    if (saving) return;
+    if (write.current) return write.current;
+    if (abandoned.current || !changed || !source.trim() || !reason.trim() || (!!translation.trim() && !aligned)) return false;
+    const run=async()=>{
     setSaving(true); setError(null);
     const result = await apiPost('/instructions/edit', { id: row.id, contentHash: row.content_hash, sourceText: source, translatedText: translation, reason, translationAligned: aligned });
-    if (result.error) { setError(result.error.message); setSaving(false); return; }
+    if (abandoned.current) return false;
+    if (result.error) { setError(result.error.message); setSaving(false); return false; }
+    settled.current=true;
     await onSaved();
+    return true;
+    };
+    write.current=run().finally(()=>{write.current=null;});return write.current;
   };
+  useUnsavedWork(`instruction-edit:${row.id}`,{
+    dirty:()=>!settled.current&&!abandoned.current&&(changed||Boolean(reason)),save,
+    discard:async()=>{await write.current;settled.current=true;onCancel();},
+    abandon:()=>{abandoned.current=true;},
+  });
   return <div className="space-y-3 border-t pt-3" aria-label={ui('Edit handout')}>
     <p className="text-sm">{ui('Saving preserves the previous version and requires a new review. Printed copies cannot be recalled.')}</p>
     <div className="grid gap-4 md:grid-cols-2">
@@ -43,7 +58,7 @@ export function InstructionEditor({ row, onSaved, onCancel }: { row: Instruction
     {/* The API's own words, shown as they are. Only catalog copy goes through ui(). */}
     {error && <p role="alert">{error}</p>}
     <div className="flex flex-wrap gap-2"><Button disabled={saving || !changed || !source.trim() || !reason.trim() || (!!translation.trim() && !aligned)} onClick={() => void save()}>{ui(saving ? 'Saving…' : 'Save revised handout')}</Button>
-      <Button variant="outline" disabled={saving} onClick={onCancel}>{ui('Cancel edit')}</Button></div>
+      <Button variant="outline" disabled={saving} onClick={()=>void unsavedWork.request(onCancel)}>{ui('Cancel edit')}</Button></div>
   </div>;
 }
 

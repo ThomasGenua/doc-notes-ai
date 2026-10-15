@@ -1,5 +1,7 @@
 import { useUiTranslation } from '@/hooks/useUiTranslation';
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useUnsavedWork } from '@/hooks/useUnsavedWork';
+import { unsavedWork } from '@/lib/unsavedWork';
 import { Copy, Loader2, Plus, Archive, Star, Eye, LayoutTemplate } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,6 +44,7 @@ export interface EditableTemplate {
   name: string;
   isDefault: boolean;
   sections: TemplateSection[];
+  updatedAt?: string;
 }
 
 interface ScribeTemplateEditorProps {
@@ -70,13 +73,16 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
   const [text, setText] = useState("");
   const [presetId, setPresetId] = useState(VISIT_PRESETS[0].id);
   const [optionalHeadings, setOptionalHeadings] = useState<string[]>([]);
+  const abandoned = useRef(false), settled = useRef<string | null>(null);
+  const write = useRef<Promise<boolean> | null>(null);
+  const editorKey = JSON.stringify([editing,name,text]);
   const preset = VISIT_PRESETS.find(p => p.id === presetId) ?? VISIT_PRESETS[0];
 
   const load = useCallback(async () => {
     setLoading(true);
     const { data, error } = await supabase
       .from("note_templates")
-      .select("id, name, is_default, sections")
+      .select("id, name, is_default, sections, updated_at")
       .eq("physician_id", physicianId)
       .is("archived_at", null);
     setLoading(false);
@@ -90,6 +96,7 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
           id: t.id as string,
           name: t.name as string,
           isDefault: Boolean(t.is_default),
+          updatedAt: t.updated_at,
           // parseSections validates the shape rather than trusting it. The
           // column has a CHECK constraint, but the generated type is Json[]
           // and casting past that would defeat the point of generating it.
@@ -125,11 +132,12 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
 
   const preview = parseSectionsText(text);
 
-  const save = async () => {
+  const saveOnce = async (): Promise<boolean> => {
+    if (abandoned.current) return false;
     const sections = preview;
     if (!name.trim()) {
       toast({ title: ui("Name the template"), description: ui("A template needs a name to be selectable."), variant: "destructive" });
-      return;
+      return false;
     }
     if (sections.length === 0) {
       toast({
@@ -137,25 +145,39 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
         description: ui("A template with no headings cannot shape a note."),
         variant: "destructive",
       });
-      return;
+      return false;
     }
 
     setSaving(true);
     const payload = { name: name.trim(), sections, physician_id: physicianId };
-    const { error } = editing?.id
-      ? await supabase.from("note_templates").update(payload).eq("id", editing.id)
-      : await supabase.from("note_templates").insert(payload);
+    if (editing?.id && !editing.updatedAt) { setSaving(false); return false; }
+    const { data, error } = editing?.id
+      ? await supabase.from("note_templates").update(payload).eq("id", editing.id).eq('updated_at', editing.updatedAt!).select('id').maybeSingle()
+      : await supabase.from("note_templates").insert(payload).select('id').single();
+    if (abandoned.current) return false;
     setSaving(false);
 
-    if (error) {
-      toast({ title: ui("Template not saved"), description: error.message, variant: "destructive" });
-      return;
+    if (error || !data) {
+      toast({ title: ui("Template not saved"), description: error?.message ?? ui('Draft changed in another tab'), variant: "destructive" });
+      return false;
     }
     toast({ title: editing?.id ? "Template updated" : "Template created" });
-    setEditing(null);
+    settled.current = editorKey; setEditing(null);
     await load();
     onChanged();
+    return true;
   };
+  const save = () => {
+    if (write.current) return write.current;
+    write.current = saveOnce().finally(()=>{write.current=null;}); return write.current;
+  };
+  useUnsavedWork(`scribe-template:${physicianId}`, {
+    dirty:()=>!abandoned.current && open && !!editing && settled.current!==editorKey &&
+      (!editing.id || name!==editing.name || text!==sectionsToText(editing.sections)),
+    save,
+    discard:async()=>{await write.current;settled.current=editorKey;setEditing(null);},
+    abandon:()=>{abandoned.current=true;},
+  });
 
   const archive = async (row: EditableTemplate) => {
     const { error } = await supabase
@@ -193,7 +215,7 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={next=>{if(next)setOpen(true);else void unsavedWork.request(()=>setOpen(false));}}>
       <DialogTrigger asChild>
         <Button type="button" variant="outline" size="sm" className="gap-1.5">
           <LayoutTemplate className="w-3.5 h-3.5" />{ui("Manage templates")}</Button>
@@ -208,7 +230,7 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
           <div className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="template-name">{ui("Name")}</Label>
-              <Input
+              <Input disabled={saving}
                 id="template-name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -218,7 +240,7 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
 
             <div className="space-y-1.5">
               <Label htmlFor="template-sections">{ui("Sections")}</Label>
-              <Textarea
+              <Textarea disabled={saving}
                 id="template-sections"
                 value={text}
                 onChange={(e) => setText(e.target.value)}
@@ -248,11 +270,11 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
             </div>
 
             <div className="flex gap-2">
-              <Button type="button" onClick={save} disabled={saving}>
+              <Button type="button" onClick={() => void save()} disabled={saving}>
                 {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
                 {ui(editing.id ? "Save template" : "Create template")}
               </Button>
-              <Button type="button" variant="ghost" onClick={() => setEditing(null)}>{ui("Cancel")}</Button>
+              <Button type="button" variant="ghost" onClick={() => void unsavedWork.request(() => setEditing(null))}>{ui("Cancel")}</Button>
             </div>
           </div>
         ) : (

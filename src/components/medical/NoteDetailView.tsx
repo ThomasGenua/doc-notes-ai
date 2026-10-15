@@ -33,6 +33,8 @@ import {
   type StoredDraft,
 } from "@/lib/noteDraft";
 import { deleteDraft, fetchDraft, saveDraft } from "@/lib/noteDraftStore";
+import { useUnsavedWork } from '@/hooks/useUnsavedWork';
+import { unsavedWork } from '@/lib/unsavedWork';
 import { NoteStatus, Patient, PatientNote, NoteTemplate, ViewType } from "@/types/medical";
 import { MedReconciliationBanner } from "./MedReconciliationBanner";
 import { useToast } from "@/hooks/use-toast";
@@ -104,7 +106,7 @@ interface NoteDetailViewProps {
    */
   patients?: Patient[];
   onBack: () => void;
-  onSave: (note: PatientNote) => void | Promise<boolean | void>;
+  onSave: (note: PatientNote, options?: { stay: boolean }) => void | Promise<boolean | void>;
   onDelete?: (noteId: string) => void | Promise<boolean | void>;
   isNew?: boolean;
   onNavigate?: (view: ViewType) => void;
@@ -283,6 +285,8 @@ export function NoteDetailView({
    * value must not put the draft back afterwards.
    */
   const draftEpochRef = useRef(0);
+  const editorAbandoned = useRef(false);
+  const guardSettled = useRef<string | null>(null);
   /** The draft write in flight, so a removal can wait for it rather than race it. */
   const draftWriteRef = useRef<Promise<unknown> | null>(null);
   const [formData, setFormData] = useState({
@@ -1184,8 +1188,8 @@ export function NoteDetailView({
       return;
     }
     const rejectedNote = buildSaveNote({ status: "rejected", rejectionReason: rejectDraft.trim() });
-    const ok = await onSave(rejectedNote);
-    if (ok === false) return;
+    const ok = await onSave(rejectedNote, { stay: true });
+    if (ok === false || editorAbandoned.current) return;
     await clearDraftAfterSave({
       chiefComplaint: rejectedNote.chiefComplaint,
       notes: rejectedNote.notes,
@@ -1197,6 +1201,8 @@ export function NoteDetailView({
     emitPilotMetric(user?.id, 'note_rejected', { noteId: note?.id ?? null });
     setShowRejectDialog(false);
     toast({ title: ui("Note rejected"), description: ui("Reason saved with the note.") });
+    guardSettled.current = guardSignature;
+    void unsavedWork.request(onBack);
   };
 
 
@@ -1262,7 +1268,7 @@ export function NoteDetailView({
     const epoch = draftEpochRef.current;
     const timer = setTimeout(() => {
       void (async () => {
-        if (!user || !noteId || draftEpochRef.current !== epoch) return;
+        if (!user || !noteId || editorAbandoned.current || draftEpochRef.current !== epoch) return;
         setSaveState('saving');
         const write = saveDraft({
           noteId,
@@ -1340,8 +1346,8 @@ export function NoteDetailView({
     setPendingDraft(null);
   };
 
-  const handleSave = async () => {
-    if (isLocked) return;
+  const handleSave = async (stay = false) => {
+    if (isLocked || editorAbandoned.current) return false;
     if (!notePatientId) {
       toast({
         title: ui("Choose a patient"),
@@ -1349,7 +1355,7 @@ export function NoteDetailView({
           ui("A note has to be on a chart. Without one it is filed against a name and appears on nobody's record."),
         variant: "destructive",
       });
-      return;
+      return false;
     }
     if (!formData.chiefComplaint.trim()) {
       toast({
@@ -1357,12 +1363,12 @@ export function NoteDetailView({
         description: ui("Please fill in the chief complaint."),
         variant: "destructive",
       });
-      return;
+      return false;
     }
 
     const savedNote = buildSaveNote();
-    const ok = await onSave(savedNote);
-    if (ok === false) return;
+    const ok = await onSave(savedNote, { stay: true });
+    if (ok === false || editorAbandoned.current) return false;
     // In the record now, so it is no longer unsaved work. Left behind, the
     // draft would be offered back on the next visit as though the save had not
     // happened.
@@ -1371,16 +1377,49 @@ export function NoteDetailView({
       notes: savedNote.notes,
       transcript: savedNote.transcript || '',
     });
+    // Acknowledge metadata synchronously too: the parent's persisted-row render
+    // may not have committed before Back requests navigation in this microtask.
+    guardSettled.current = guardSignature;
     toast({
       title: isNew ? "Note Created" : "Note Saved",
       description: `Patient note for ${savedNote.patientName} has been ${isNew ? "created" : "updated"}.`,
     });
+    if (!stay) void unsavedWork.request(onBack);
+    return true;
   };
+
+  const guardSignature = JSON.stringify([formData, chartPatientId, linkedVisitId, turns]);
+  useUnsavedWork(`note:${user?.id}:${note?.id ?? 'new'}`, {
+    dirty: () => {
+      if (isLocked || editorAbandoned.current || guardSettled.current === guardSignature) return false;
+      const baseline = savedTextRef.current ?? { chiefComplaint: '', notes: '', transcript: '' };
+      return draftsDiffer(baseline, formData) || chartPatientId !== (note?.patientId ?? '') ||
+        linkedVisitId !== (note?.appointmentId ?? '') || JSON.stringify(turns) !== JSON.stringify(note?.transcriptTurns ?? []);
+    },
+    save: async () => {
+      const saved = await handleSave(true);
+      if (saved) guardSettled.current = guardSignature;
+      return saved;
+    },
+    discard: async () => {
+      draftEpochRef.current++;
+      try { await draftWriteRef.current; } catch { /* The confirmed baseline remains authoritative. */ }
+      if (editorAbandoned.current) return;
+      guardSettled.current = guardSignature;
+      const baseline = savedTextRef.current ?? { chiefComplaint: '', notes: '', transcript: '' };
+      setFormData(previous => ({ ...previous, ...baseline }));
+      setChartPatientId(note?.patientId ?? ''); setLinkedVisitId(note?.appointmentId ?? ''); setTurns(note?.transcriptTurns ?? []);
+      setSaveState('clean');
+    },
+    abandon: () => { editorAbandoned.current = true; draftEpochRef.current++; },
+  });
 
   const handleDelete = async () => {
     if (isLocked || !note || !onDelete) return;
     const ok = await onDelete(note.id);
-    if (ok === false) return;
+    if (ok === false || editorAbandoned.current) return;
+    // Explicit deletion has committed; do not offer to save into a deleted row.
+    editorAbandoned.current = true; draftEpochRef.current++;
     toast({
       title: ui("Note Deleted"),
       description: ui("The patient note has been removed."),
@@ -1454,7 +1493,7 @@ export function NoteDetailView({
       {/* Header */}
       <div className="flex flex-col gap-3 p-4 md:p-6 border-b border-border sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-center gap-3 min-w-0">
-          <Button variant="ghost" size="icon" onClick={onBack} aria-label={ui("Back")} className="touch-target shrink-0">
+          <Button variant="ghost" size="icon" onClick={() => void unsavedWork.request(onBack)} aria-label={ui("Back")} className="touch-target shrink-0">
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div className="flex flex-col">
@@ -1545,7 +1584,7 @@ export function NoteDetailView({
             </Button>
           )}
           {!isLocked && (
-            <Button variant="medical" onClick={handleSave} className="min-h-11">
+            <Button variant="medical" onClick={() => void handleSave()} className="min-h-11">
               <Save className="w-4 h-4" />{ui("Save Note")}</Button>
           )}
         </div>

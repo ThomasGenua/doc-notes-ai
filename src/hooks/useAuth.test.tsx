@@ -46,6 +46,27 @@ beforeEach(() => {
 });
 
 describe('useAuth signIn / verifyTwoFactor', () => {
+  it('does not end initial loading on a transient null snapshot before cookie restoration',async()=>{
+    let restore!:(value:unknown)=>void;
+    getSession.mockImplementationOnce(()=>new Promise(resolve=>{restore=resolve;}));
+    onAuthStateChange.mockImplementationOnce((callback:(event:string,session:unknown)=>void)=>{
+      queueMicrotask(()=>callback('SIGNED_OUT',null));
+      return {data:{subscription:{unsubscribe:()=>{}}}};
+    });
+    const {result,unmount}=renderHook(()=>useAuth(),{wrapper});
+    await act(async()=>{await Promise.resolve();});expect(result.current.loading).toBe(true);
+    await act(async()=>{restore({data:{session:{access_token:'synthetic',user:{id:'owner'}}}});});
+    expect(result.current.loading).toBe(false);expect(result.current.user?.id).toBe('owner');unmount();
+  });
+  it('does not restore a stale initial session after a newer security sign-out',async()=>{
+    let restore!:(value:unknown)=>void,listener!:(event:string,session:unknown)=>void;
+    getSession.mockImplementationOnce(()=>new Promise(resolve=>{restore=resolve;}));
+    onAuthStateChange.mockImplementationOnce((callback:typeof listener)=>{listener=callback;return {data:{subscription:{unsubscribe:()=>{}}}};});
+    const {result,unmount}=renderHook(()=>useAuth(),{wrapper});
+    act(()=>{listener('SIGNED_IN',{access_token:'synthetic',user:{id:'owner'}});listener('SIGNED_OUT',null);});
+    await act(async()=>{restore({data:{session:{access_token:'old',user:{id:'owner'}}}});});
+    expect(result.current.user).toBeNull();expect(result.current.loading).toBe(false);unmount();
+  });
   it('signs in normally when no second factor is required', async () => {
     signInWithPassword.mockResolvedValue({ data: { session: { access_token: 't', user: {} } }, error: null });
 

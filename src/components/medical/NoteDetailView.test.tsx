@@ -4,6 +4,7 @@ import { render as renderRaw, screen, waitFor, cleanup, fireEvent, within, act }
 import type { ReactElement } from 'react';
 import { DemoModeProvider } from '@/hooks/useDemoMode';
 import type { PatientNote } from '@/types/medical';
+import { unsavedWork } from '@/lib/unsavedWork';
 
 /**
  * Every render goes through the provider App.tsx wraps the whole tree in.
@@ -29,6 +30,7 @@ const render = (ui: ReactElement) => renderRaw(<DemoModeProvider>{ui}</DemoModeP
  */
 
 const invoke = vi.fn();
+afterEach(()=>unsavedWork.abandon());
 const createSignedUrl = vi.fn();
 
 /** The draft row note_drafts will answer with. Set per test. */
@@ -149,6 +151,27 @@ const baseNote: PatientNote = {
 const noop = () => {};
 const renderNote = (note: PatientNote) =>
   render(<NoteDetailView note={note} onBack={noop} onSave={noop} />);
+
+it('keeps unsigned edits and navigation pending when a save fails',async()=>{
+  const save=vi.fn().mockResolvedValue(false),back=vi.fn();
+  render(<NoteDetailView note={{...baseNote,status:'draft'}} onBack={back} onSave={save}/>);
+  const editor=await screen.findByLabelText(/^notes$/i);
+  fireEvent.change(editor,{target:{value:'Local unsaved review'}});
+  fireEvent.click(screen.getByRole('button',{name:'Back'}));
+  expect(back).not.toHaveBeenCalled();
+  await act(async()=>{await unsavedWork.decide('save');});
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({notes:'Local unsaved review',status:'draft'}),{stay:true});
+  expect(back).not.toHaveBeenCalled();expect((editor as HTMLTextAreaElement).value).toBe('Local unsaved review');
+  await act(async()=>{await unsavedWork.decide('discard');});
+  expect(back).toHaveBeenCalledOnce();expect((editor as HTMLTextAreaElement).value).toBe(baseNote.notes);
+});
+it('does not offer a second save after explicit deletion succeeds',async()=>{
+  const remove=vi.fn().mockResolvedValue(true),back=vi.fn();
+  render(<NoteDetailView note={{...baseNote,status:'draft'}} onBack={()=>{void unsavedWork.request(back);}} onSave={noop} onDelete={remove}/>);
+  fireEvent.change(await screen.findByLabelText(/^notes$/i),{target:{value:'Unconfirmed changes'}});
+  fireEvent.click(screen.getByRole('button',{name:'Delete note'}));
+  await waitFor(()=>expect(back).toHaveBeenCalledOnce());expect(unsavedWork.hasDirty()).toBe(false);
+});
 
 beforeEach(() => {
   for (const key of Object.keys(tableRows)) delete tableRows[key];

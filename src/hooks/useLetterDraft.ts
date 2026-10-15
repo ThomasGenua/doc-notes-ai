@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiPost } from '@/lib/api/client';
-import { nextDraftAttempt, sameChart, type DraftAttempt } from '@/lib/letterDraftSession';
+import { useUnsavedWork } from './useUnsavedWork';
+import { unsavedWork } from '@/lib/unsavedWork';
 
 export interface LetterDraftPayload {
   title: string;
@@ -47,6 +48,7 @@ interface DraftRow extends LetterDraftPayload {
   derived_from_letter_id: string | null;
   apply_signature: boolean;
   updated_at: string;
+  state?: string;
 }
 
 function fromRow(row: DraftRow): LetterDraftPayload {
@@ -72,7 +74,12 @@ export function useLetterDraft(options: {
   const [notice, setNotice] = useState<LetterDraftNotice | null>(null);
   const [conflict, setConflict] = useState(false);
   const version = useRef(0);
-  const attempt = useRef<DraftAttempt | null>(null);
+  const attempt = useRef<{ payload: LetterDraftPayload; mutationId: string; id: string; version: number } | null>(null);
+  const idRef = useRef<string | null>(null);
+  const saving = useRef<Promise<boolean> | null>(null);
+  const blocked = useRef(false);
+  const abandoned = useRef(false);
+  const acknowledged = useRef<LetterDraftPayload | null>(null);
   const savedKey = useRef<string | null>(null);
   const generation = useRef(0);
   const payloadRef = useRef(payload);
@@ -80,17 +87,21 @@ export function useLetterDraft(options: {
 
   useEffect(() => {
     const mine = ++generation.current;
-    setDraftId(null); version.current = 0; attempt.current = null; savedKey.current = null; setStatus('idle'); setNotice(null); setConflict(false);
+    abandoned.current = false; blocked.current = false; idRef.current = null; saving.current = null;
+    acknowledged.current = payloadRef.current; savedKey.current = JSON.stringify(payloadRef.current);
+    setDraftId(null); version.current = 0; attempt.current = null; setStatus('idle'); setNotice(null); setConflict(false);
     if (!patientId) { setAvailable([]); return; }
     void apiPost<{ items: Array<{ id: string; title: string; updated_at: string }> }>('/clinical/letters/draft-list', { patientId, kind }).then(result => {
       if (mine !== generation.current) return;
       setAvailable(result.data?.items ?? []);
     });
+    return () => { generation.current++; };
   }, [patientId, kind]);
 
   const applyLoaded = (row: DraftRow, warnings?: LetterDraftNotice) => {
     const next = fromRow(row);
     setDraftId(row.id);
+    idRef.current = row.id; acknowledged.current = next; payloadRef.current = next; blocked.current = false;
     version.current = row.version;
     savedKey.current = JSON.stringify(next);
     attempt.current = null;
@@ -101,63 +112,80 @@ export function useLetterDraft(options: {
   };
 
   const resume = async (id: string) => {
+    if (!await unsavedWork.request(() => {})) return;
     const mine = generation.current;
     const requested = patientId;
     const result = await apiPost<{ draft: DraftRow; warnings: LetterDraftNotice }>('/clinical/letters/draft-load', { patientId, id });
-    if (mine !== generation.current || !sameChart(requested, patientId) || !result.data || result.data.draft.patient_id !== requested) return;
+    if (mine !== generation.current || abandoned.current || !result.data || result.data.draft.patient_id !== requested) return;
     applyLoaded(result.data.draft, result.data.warnings);
   };
 
-  const save = async (forceKey?: string) => {
-    const current = payloadRef.current;
-    if (!patientId || !current) return;
-    const key = forceKey ?? JSON.stringify(current);
-    if (key === savedKey.current) return;
-    const requested = patientId;
+  const isDirty = () => !abandoned.current && !!patientId && !!payloadRef.current && JSON.stringify(payloadRef.current) !== savedKey.current;
+  const save = (): Promise<boolean> => {
+    if (saving.current) return saving.current;
+    if (abandoned.current || blocked.current || !patientId || !payloadRef.current) return Promise.resolve(false);
     const mine = generation.current;
-    const next = nextDraftAttempt(attempt.current, key);
-    attempt.current = next;
-    const id = draftId ?? crypto.randomUUID();
-    setStatus('saving');
-    const result = await apiPost<{ draft: DraftRow; error?: string }>('/clinical/letters/draft-save', {
-      id, patientId, expectedVersion: version.current, mutationId: next.mutationId, kind,
-      title: current.title, text: current.text, fileName: current.fileName, documentLanguage: current.documentLanguage,
-      recipient: current.recipient, contactId: current.contactId, contactSnapshot: current.contactSnapshot,
-      templateId: current.templateId, templateVersion: current.templateVersion, templateName: current.templateName,
-      sourceNoteId: current.sourceNoteId, fields: current.fields, attachmentIds: current.attachmentIds,
-      derivedFromLetterId: current.derivedFromLetterId, applySignature: current.applySignature,
-    });
-    if (mine !== generation.current || !sameChart(requested, patientId)) return;
-    if (result.error || !result.data?.draft?.version) {
-      setConflict(result.error?.message?.includes('another tab') ?? false);
-      setStatus('failed');
-      return;
-    }
-    setDraftId(result.data.draft.id);
-    version.current = result.data.draft.version;
-    savedKey.current = key;
-    setConflict(false);
-    setStatus('saved');
-    setAvailable(items => items.some(item => item.id === result.data!.draft.id) ? items : [{ id: result.data!.draft.id, title: current.title, updated_at: new Date().toISOString() }, ...items]);
+    const run = async () => {
+      while (isDirty() || attempt.current) {
+        idRef.current ??= crypto.randomUUID();
+        attempt.current ??= { payload: structuredClone(payloadRef.current!), mutationId: crypto.randomUUID(), id: idRef.current, version: version.current };
+        const request = attempt.current;
+        setStatus('saving');
+        const result = await apiPost<{ draft: DraftRow }>('/clinical/letters/draft-save', {
+          ...request.payload, id: request.id, patientId, kind, expectedVersion: request.version, mutationId: request.mutationId,
+        });
+        if (mine !== generation.current || abandoned.current) return false;
+        if (result.error || !result.data?.draft?.version || (result.data.draft.state && result.data.draft.state !== 'active')) {
+          blocked.current = result.error?.status === 409 || Boolean(result.data?.draft?.state && result.data.draft.state !== 'active');
+          if ([400, 413, 422].includes(result.error?.status ?? 0)) attempt.current = null;
+          setConflict(blocked.current); setStatus('failed'); return false;
+        }
+        version.current = result.data.draft.version; setDraftId(result.data.draft.id);
+        acknowledged.current = request.payload; savedKey.current = JSON.stringify(request.payload); attempt.current = null;
+        setAvailable(items => items.some(item => item.id === request.id) ? items : [{ id: request.id, title: request.payload.title, updated_at: new Date().toISOString() }, ...items]);
+      }
+      setConflict(false); setStatus('saved'); return true;
+    };
+    const promise = run().catch(() => { if (mine === generation.current && !abandoned.current) setStatus('failed'); return false; });
+    saving.current = promise;
+    void promise.finally(() => { if (saving.current === promise) saving.current = null; });
+    return promise;
   };
 
+  useUnsavedWork(JSON.stringify([patientId, kind]), {
+    dirty: isDirty,
+    save,
+    discard: async () => {
+      await saving.current;
+      if (abandoned.current) return;
+      attempt.current = null;
+      payloadRef.current = acknowledged.current;
+      if (acknowledged.current) onRestore(acknowledged.current);
+      setStatus(blocked.current ? 'failed' : idRef.current ? 'saved' : 'idle');
+    },
+    abandon: () => { abandoned.current = true; blocked.current = true; generation.current++; },
+  });
+
   useEffect(() => {
-    if (!patientId || !payload || !payload.text.trim()) return;
+    if (!patientId || !payload || abandoned.current || blocked.current) return;
     const key = JSON.stringify(payload);
     if (key === savedKey.current) return;
-    const handle = window.setTimeout(() => { void save(key); }, 800);
+    const handle = window.setTimeout(() => { void save(); }, 800);
     return () => window.clearTimeout(handle);
     // save closes over the latest refs; re-creating it would restart the debounce every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [patientId, payload, kind]);
 
   const discard = async () => {
+    await saving.current;
+    if (abandoned.current) return;
     if (!draftId || !patientId) return;
     const result = await apiPost<{ draft: DraftRow | null }>('/clinical/letters/draft-discard', {
       id: draftId, patientId, expectedVersion: version.current, mutationId: crypto.randomUUID(),
     });
     if (result.error) { setStatus('failed'); return; }
-    setDraftId(null); version.current = 0; savedKey.current = null; setStatus('idle');
+    setDraftId(null); idRef.current = null; version.current = 0; attempt.current = null;
+    acknowledged.current = payloadRef.current; savedKey.current = JSON.stringify(payloadRef.current); setStatus('idle');
     setAvailable(items => items.filter(item => item.id !== draftId));
   };
 

@@ -7,6 +7,7 @@ import { ClinicPdfLibrary } from './ClinicPdfLibrary';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import type { PdfField as Field, PdfTemplate as Template, PdfDraft, OpenPdfDraft } from '@/lib/pdfForms';
 import { unsavedWork } from '@/lib/unsavedWork';
+import { useUnsavedWork } from '@/hooks/useUnsavedWork';
 
 
 
@@ -21,6 +22,27 @@ export function OriginalPdfForms({ patientId,onDirty }: { patientId: string;onDi
   const client = useWorkflowClient(patientId), [templates, setTemplates] = useState<Template[]>([]), [template, setTemplate] = useState<Template | null>(null);
   const [original, setOriginal] = useState(''), [name, setName] = useState(''), [fields, setFields] = useState<Field[]>([]), [pages, setPages] = useState<Array<{ page: number; width: number; height: number }>>([]), [blank, setBlank] = useState(false), [templateId, setTemplateId] = useState(() => crypto.randomUUID());
   const [notice,setNotice] = useState('');
+  const templateSaved = useRef<string | null>(null), abandoned = useRef(false);
+  const savingTemplate = useRef<Promise<Template | null> | null>(null);
+  const layoutKey = JSON.stringify([original,name,fields]);
+  const saveTemplate = (): Promise<Template | null> => {
+    if (savingTemplate.current) return savingTemplate.current;
+    if (abandoned.current || !blank || !fields.length || !name.trim()) return Promise.resolve(null);
+    const run = async () => {
+      const data = await client.run<{id:string}>('pdf/save', {id:templateId,name,original,fields,blankConfirmed:blank});
+      if (!data || abandoned.current) return null;
+      const saved = {id:data.id,name,fields}; templateSaved.current = layoutKey;
+      setTemplates(previous=>[...previous.filter(t=>t.id!==saved.id),saved]); setNotice('Blank PDF template saved.');
+      return saved;
+    };
+    savingTemplate.current = run().finally(()=>{savingTemplate.current=null;}); return savingTemplate.current;
+  };
+  useUnsavedWork(`pdf-layout:${patientId}`, {
+    dirty:()=>!abandoned.current && Boolean(original) && templateSaved.current!==layoutKey,
+    save:async()=>Boolean(await saveTemplate()),
+    discard:async()=>{await savingTemplate.current;if(abandoned.current)return;uploadEpoch.current++;templateSaved.current=layoutKey;setOriginal('');setFields([]);setPages([]);setBlank(false);},
+    abandon:()=>{abandoned.current=true;uploadEpoch.current++;client.invalidate();},
+  });
   const canLeave = () => unsavedWork.request(()=>{});
   const choose = async (value: Template) => {
     if(value.fields.some(field=>!field.type&&!field.placement)){
@@ -30,6 +52,7 @@ export function OriginalPdfForms({ patientId,onDirty }: { patientId: string;onDi
   };
   async function upload(file: File | undefined) {
     if (!file) return;
+    if (!await canLeave()) return;
     const epoch = ++uploadEpoch.current;
     setOriginal(''); setFields([]); setPages([]); setBlank(false); setTemplateId(crypto.randomUUID());
     if (file.size > 3 * 1024 * 1024) { client.setError('Choose a blank PDF no larger than 3 MB.'); return; }
@@ -73,7 +96,7 @@ export function OriginalPdfForms({ patientId,onDirty }: { patientId: string;onDi
           </fieldset>)}
           <Button type="button" variant="outline" disabled={fields.length >= 100} onClick={() => { setFields([...fields, { name: `clinic_${crypto.randomUUID()}`, label: ui('New field'), answerKind: 'judgment', required: false, placement: { page: 1, x: 50, y: 100, width: 300, height: 50, multiline: true } }]); setBlank(false); setTemplateId(crypto.randomUUID()); }}>{ui("Add positioned text field")}</Button>
           <label className="flex items-start gap-2"><input type="checkbox" checked={blank} onChange={e => setBlank(e.target.checked)} />{ui("This is a blank, unsigned template with no patient information. I checked every field mapping and answer type.")}</label>
-          <Button disabled={!blank || !fields.length || !name.trim()} onClick={async () => { const data = await client.run<{ id: string }>('pdf/save', { id: templateId, name, original, fields, blankConfirmed: blank }); if (data) { const saved = { id: data.id, name, fields }; setTemplates(previous => [...previous.filter(t => t.id !== data.id), saved]); choose(saved); setOriginal(''); setNotice('Blank PDF template saved.'); } }}>{ui("Save reusable PDF template")}</Button>
+          <Button disabled={!blank || !fields.length || !name.trim()} onClick={async () => { const saved=await saveTemplate();if(saved){setOriginal('');void choose(saved);} }}>{ui("Save reusable PDF template")}</Button>
         </>}
       </fieldset>
     </details>

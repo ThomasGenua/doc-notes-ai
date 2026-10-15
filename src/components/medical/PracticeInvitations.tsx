@@ -12,17 +12,20 @@ function Invitations({owner}:{owner:string}) {
   const [options,setOptions]=useState<Options|null>(null),[practice,setPractice]=useState(''),[email,setEmail]=useState(''),[role,setRole]=useState('provider');
   const [confirmed,setConfirmed]=useState(false),[selected,setSelected]=useState<Invitation|null>(null),[link,setLink]=useState('');
   const retry=useRef<{signature:string;id:string}|null>(null);
-  const linkedInvitation=useRef(/^#practice-invitation=([\da-f-]{36})$/i.exec(window.location.hash)?.[1]??null);
+  const readLink=()=>/^#practice-invitation=([\da-f-]{36})$/i.exec(window.location.hash)?.[1]??null;
+  const [linkedInvitation,setLinkedInvitation]=useState(readLink);
+  useEffect(()=>{const changed=()=>setLinkedInvitation(readLink());window.addEventListener('hashchange',changed);return()=>window.removeEventListener('hashchange',changed);},[]);
   useEffect(()=>{
-    if(!linkedInvitation.current)return;
+    setSelected(null);
+    if(!linkedInvitation)return;
     let active=true;
-    void client.run<Options>('invitations/options',{}).then(result=>{if(active&&result){setOptions(result);setSelected(result.items.find(item=>item.id===linkedInvitation.current&&item.is_recipient&&item.state==='pending'&&!item.expired)??null);}});
+    void client.run<Options>('invitations/options',{}).then(result=>{if(active&&result){setOptions(result);setSelected(result.items.find(item=>item.id===linkedInvitation&&item.is_recipient&&item.state==='pending'&&!item.expired)??null);}});
     return()=>{active=false;};
     // A link only opens review; it never accepts an invitation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[owner]);
+  },[owner,linkedInvitation]);
   async function load(){const result=await client.run<Options>('invitations/options',{});if(result){setOptions(result);setSelected(null);setConfirmed(false);}}
-  return <details open={linkedInvitation.current?true:undefined} className="rounded border p-4 space-y-3"><summary className="font-medium">{ui('Clinic invitations')}</summary>
+  return <details open={linkedInvitation?true:undefined} className="rounded border p-4 space-y-3"><summary className="font-medium">{ui('Clinic invitations')}</summary>
     <p>{ui('Joining shares clinic resources and explicitly assigned instructions, not patient charts. Verify the clinic before accepting.')}</p>
     <Button variant="outline" disabled={client.busy} onClick={()=>void load()}>{ui('Load invitations')}</Button>
     {options&&<>

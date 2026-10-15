@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiPost } from '@/lib/api/client';
 import { workspaceSignature, type ScribeWorkspace, type ScribeWorkspacePayload } from '@/lib/scribeWorkspace';
+import { useUnsavedWork } from './useUnsavedWork';
 
 type Status = 'idle' | 'loading' | 'resume' | 'unsaved' | 'saving' | 'saved' | 'failed' | 'conflict' | 'closed' | 'unavailable';
 interface Session {
@@ -10,6 +11,8 @@ interface Session {
   localOnly: boolean;
   pending: Record<string, unknown> | null; saving: Promise<ScribeWorkspace | null> | null;
   closing?: { action: string; body: Record<string, unknown> };
+  abandoned?: boolean;
+  initial?: ScribeWorkspacePayload;
 }
 
 /** Every request retains its original visit identity and immutable retry payload. */
@@ -28,7 +31,7 @@ export function useScribeWorkspace(patientId: string | null, appointmentId: stri
   const restore = useRef(onRestore); restore.current = onRestore;
   const latestPayload = useRef(payload); latestPayload.current = payload;
   const identityRef = useRef(identity); identityRef.current = identity;
-  const publish = (s: Session) => session.current === s && identityRef.current === s.identity;
+  const publish = (s: Session) => !s.abandoned && session.current === s && identityRef.current === s.identity;
   const scope = useCallback(() => ({ patientId, appointmentId: appointmentId ?? null }), [patientId, appointmentId]);
 
   const load = useCallback(async () => {
@@ -39,6 +42,7 @@ export function useScribeWorkspace(patientId: string | null, appointmentId: stri
     // Still local-only while the retry is in flight: the controls must not flip
     // to disabled under a recording that is running.
     const s: Session = { identity, sessionId: crypto.randomUUID(), ready: false, current: null, saved: '', desired: latestPayload.current, dirty: false, blocked: false, localOnly: carried, pending: null, saving: null };
+    s.initial = structuredClone(carried ? session.current!.initial ?? latestPayload.current : latestPayload.current);
     session.current = s; setError(null); setRow(null); setDirty(false); setPendingClose(null);
     if (!carried) setStatus('loading');
     const result = await apiPost<ScribeWorkspace | null>('/scribe/workspace/load', scope());
@@ -75,6 +79,7 @@ export function useScribeWorkspace(patientId: string | null, appointmentId: stri
         s.pending ??= { ...scope(), id: s.current?.id, sessionId: s.sessionId, expectedVersion: s.current?.version ?? 0, mutationId: crypto.randomUUID(), payload: structuredClone(s.desired) };
         const request = s.pending;
         const result = await apiPost<ScribeWorkspace>('/scribe/workspace/save', request);
+        if (s.abandoned) return null;
         if (result.error || !result.data) {
           if (result.error?.status === 409) s.blocked = true;
           // A rejected payload never committed. Let corrected text replace it;
@@ -103,7 +108,7 @@ export function useScribeWorkspace(patientId: string | null, appointmentId: stri
     return () => {
       const s = session.current;
       if (s?.identity === identity) {
-        if (s.ready && s.dirty && !s.blocked) void save().catch(() => undefined);
+        if (!s.abandoned && s.ready && s.dirty && !s.blocked) void save().catch(() => undefined);
         session.current = null;
       }
     };
@@ -121,6 +126,26 @@ export function useScribeWorkspace(patientId: string | null, appointmentId: stri
   }, [identity, payload, save, reconnected]);
   // With no server copy, closing the tab loses whatever is on screen.
   const unsavedLocally = status === 'unavailable' && Boolean(payload.transcript.trim() || payload.note.trim());
+  useUnsavedWork(identity, {
+    dirty: () => {
+      const s = session.current;
+      return !!s && !s.abandoned && (s.dirty || (s.localOnly && Boolean(latestPayload.current.transcript.trim() || latestPayload.current.note.trim())));
+    },
+    save: async () => Boolean(await save()) && !session.current?.dirty,
+    discard: async () => {
+      const s = session.current;
+      if (!s) return;
+      try { await s.saving; } catch { /* Keep the last acknowledged version. */ }
+      if (s.abandoned) return;
+      s.pending = null; s.dirty = false;
+      // Discarding navigation-time edits is not the destructive close endpoint.
+      // A blocked editor keeps its server copy and can only be resumed explicitly.
+      s.localOnly = false; setDirty(false);
+      const confirmed = s.current?.payload ?? s.initial;
+      if (confirmed) { s.desired = confirmed; s.saved = workspaceSignature(confirmed); latestPayload.current = confirmed; restore.current(confirmed); }
+    },
+    abandon: () => { const s = session.current; if (s) { s.abandoned = true; s.blocked = true; s.dirty = false; } },
+  });
   useEffect(() => {
     if (!dirty && !unsavedLocally) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };

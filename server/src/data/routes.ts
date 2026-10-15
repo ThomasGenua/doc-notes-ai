@@ -88,11 +88,11 @@ export function dataRoutes(app: Express): void {
 
       if (headOnly) return { rows: [] as unknown[], total: totalValue };
 
-      // Handout review uses updated_at as an exact optimistic-lock token.
+      // Handout/task/template edits use updated_at as an exact optimistic-lock token.
       // pg's Date parser truncates microseconds on ordinary SELECTs; INSERT
       // and PATCH already return database JSON and keep them. Preserve the
       // same representation here without changing other tables' date APIs.
-      const preserveVersion = table === 'patient_instructions' || table === 'tasks';
+      const preserveVersion = table === 'patient_instructions' || table === 'tasks' || table === 'note_templates';
       const result = await tx.query(preserveVersion ? `SELECT to_jsonb(selected) AS row FROM (${sql}) selected` : sql, [...p.params]);
       return { rows: preserveVersion ? result.rows.map(row => row.row) : result.rows, total: totalValue };
     });

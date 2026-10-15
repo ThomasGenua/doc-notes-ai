@@ -2,6 +2,7 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { ScribeWorkspacePayload } from '@/lib/scribeWorkspace';
+import { unsavedWork } from '@/lib/unsavedWork';
 const post = vi.fn();
 vi.mock('@/lib/api/client', () => ({ apiPost: (...args: unknown[]) => post(...args) }));
 const { useScribeWorkspace } = await import('./useScribeWorkspace');
@@ -11,8 +12,32 @@ const restore = vi.fn();
 const answer = (body: Record<string, unknown>) => ({ data: { id: 'workspace', patient_id: 'patient', appointment_id: null, owner_session: body.sessionId,
   version: Number(body.expectedVersion) + 1, payload: body.payload, state: 'active', updated_at: '2026-09-27' }, error: null });
 beforeEach(() => { restore.mockReset(); post.mockReset().mockImplementation(async (path, body) => path.endsWith('/load') ? { data: null, error: null } : answer(body)); });
-afterEach(cleanup);
+afterEach(()=>{unsavedWork.abandon();cleanup();});
 const mount = () => renderHook(({ value }) => useScribeWorkspace('patient', undefined, 'physician', value, restore), { initialProps: { value: empty } });
+it('keeps navigation blocked after a failed save and discards only unconfirmed local changes',async()=>{
+  const hook=mount();await waitFor(()=>expect(hook.result.current.writable).toBe(true));
+  hook.rerender({value:{...empty,note:'Unsaved clinical text'}});
+  const leave=vi.fn();void unsavedWork.request(leave);
+  post.mockResolvedValueOnce({data:null,error:{status:503,message:'offline'}});
+  await act(async()=>{await unsavedWork.decide('save');});
+  expect(leave).not.toHaveBeenCalled();expect(unsavedWork.hasDirty()).toBe(true);
+  await act(async()=>{await unsavedWork.decide('discard');});
+  expect(leave).toHaveBeenCalledOnce();expect(restore).toHaveBeenCalledWith(empty);
+  expect(post.mock.calls.some(([path])=>path.endsWith('/discard')||path.endsWith('/attach'))).toBe(false);
+});
+it('security exit suppresses a late save and cancels queued navigation',async()=>{
+  const hook=mount();await waitFor(()=>expect(hook.result.current.writable).toBe(true));
+  hook.rerender({value:{...empty,note:'First'}});
+  let finish!:(value:unknown)=>void;
+  post.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+  const leave=vi.fn();void unsavedWork.request(leave);
+  let deciding!:Promise<void>;act(()=>{deciding=unsavedWork.decide('save');});
+  hook.rerender({value:{...empty,note:'Later'}});
+  unsavedWork.abandon();
+  await act(async()=>{finish(answer(post.mock.calls.at(-1)![1]));await deciding;});
+  expect(leave).not.toHaveBeenCalled();expect(restore).not.toHaveBeenCalled();
+  expect(post.mock.calls.filter(([path])=>path.endsWith('/save'))).toHaveLength(1);
+});
 it('saves complete text and locks on the scoped server, never in browser storage', async () => {
   const storage = vi.spyOn(Storage.prototype, 'setItem');
   const hook = mount(); await waitFor(() => expect(hook.result.current.writable).toBe(true));

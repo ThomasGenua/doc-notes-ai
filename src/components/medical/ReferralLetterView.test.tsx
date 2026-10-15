@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { unsavedWork } from '@/lib/unsavedWork';
 
 /**
  * The referral letter screen.
@@ -115,12 +116,15 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  unsavedWork.abandon();
   vi.unstubAllGlobals();
 });
 
 async function choose(label: string, option: string) {
   fireEvent.click(screen.getByLabelText(label));
   fireEvent.click(await screen.findByRole('option', { name: option }));
+  // Patient switching now explicitly resolves unconfirmed draft changes.
+  if (unsavedWork.getSnapshot().startsWith('true:')) await act(async()=>{await unsavedWork.decide('discard');});
 }
 
 async function ready() {

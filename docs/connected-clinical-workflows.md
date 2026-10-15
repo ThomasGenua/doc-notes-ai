@@ -65,8 +65,21 @@ unsaved changes**. A failed/conflicted save keeps the editor and pending navigat
 open for retry. Discard keeps the last confirmed server version; an in-flight save
 may already have committed. Reload/tab close uses the browser's native warning,
 not the custom three-choice dialog. Security expiry/revocation must sign out
-without waiting for a clinical editor. This guard does not make other editors
-lossless or provide offline storage.
+without waiting for a clinical editor. The same in-memory controller now covers
+unsigned note edits, patient-bound scribe workspaces, referral/work-note drafts
+(including fields before composition), translated-handout drafts and edits, note
+template edits, and uploaded blank-PDF mappings. It does not qualify every legacy
+editor or provide offline storage.
+
+**Save and leave** saves drafts; it does not sign notes, send letters, release
+handouts, or complete follow-up. Blank-template and translation-alignment
+attestations must still be checked explicitly. Failed saves leave the editor
+visible. Existing note-template updates compare the opened `updated_at` version;
+letter draft retries retain their immutable payload and mutation identity before
+applying later edits. A conflict is not resolved by silently overwriting it.
+Security sign-out cancels queued navigation and suppresses late editor updates;
+it cannot undo an already-committed request. Navigation-time discard does not call
+the server's destructive draft-close endpoints.
 
 Only confirmed saves can be recovered. No clinical answers are stored in browser
 local storage. Offline recovery is not promised; page-exit saves are best effort.
@@ -221,13 +234,24 @@ expired, cleared or membership-revoked arrangements are not accepted coverage.
 Old rows are labelled **Not requested**, never backfilled as consent. The request
 shows the clinician's identity, clinic and dates, and retains response history.
 
-The outstanding-work checklist lists this clinician's open tasks, twenty at a
-time. Accepted coverage does not share charts or automatically reassign anything.
+The outstanding-work checklist lists this clinician's open tracked results,
+unresolved chart-linked referrals, and open tasks, twenty at a time. Linked tasks
+appear once with their open source; a completed source with an unfinished task
+still leaves that task visible. External records and results never entered into
+follow-through are excluded. The **Overdue only** filter uses the clinic date;
+an overdue label is not a sent notification. Accepted coverage does not share
+charts or automatically reassign anything.
 Review shared instructions for each task before explicitly assigning its handoff
 to the accepted backup. The server rechecks the coverage version and membership.
 Existing handoffs are not silently undone when coverage changes; review them
-separately. **Assigned to backup** is not proof of task completion. Results or
-referrals without linked tasks are not in this checklist; review the inbox too.
+separately. **Assigned to backup** is not proof of task completion. Unlinked
+results/referrals open source review in the inbox before a task can be created.
+Referrals without a saved letter show their recorded reason, notes and report
+summary. Changed/unavailable sources block linking or assignment until reviewed;
+closed linked tasks are not silently reopened or replaced. Active chart ownership
+is rechecked for source reads, and a colleague accepting coverage gains no chart
+access. Checklist cursors now contain both kind and ID; deploy frontend and API
+together.
 
 ## Clinic invitations
 

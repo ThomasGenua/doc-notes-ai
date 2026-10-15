@@ -199,12 +199,12 @@ export default function Index() {
   const [showShortcutsDialog, setShowShortcutsDialog] = useState(false);
   const [notes, setNotes] = useState<PatientNote[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
-  const [selectedNote, setSelectedNote] = useGuardedState<PatientNote | null>(null);
+  const [selectedNote, setSelectedNote, acknowledgeSavedNote] = useGuardedState<PatientNote | null>(null);
   const [selectedPatient, setSelectedPatient] = useGuardedState<Patient | null>(null);
   const [selectedAppointment, setSelectedAppointment] = useState<Appointment | null>(null);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [selectedImmunization, setSelectedImmunization] = useState<Immunization | null>(null);
-  const [isNewNote, setIsNewNote] = useGuardedState(false);
+  const [isNewNote, setIsNewNote, acknowledgeCreatedNote] = useGuardedState(false);
   const [isNewPatient, setIsNewPatient] = useGuardedState(false);
   const [isNewAppointment, setIsNewAppointment] = useState(false);
   const [isNewTask, setIsNewTask] = useState(false);
@@ -308,7 +308,7 @@ export default function Index() {
     setCurrentView("note-detail");
   }, []);
 
-  const handleSaveNote = useCallback(async (note: PatientNote): Promise<boolean> => {
+  const handleSaveNote = useCallback(async (note: PatientNote, options?: { stay: boolean }): Promise<boolean> => {
     if (!user) return false;
     const noteData: any = {
       physician_id: user.id,
@@ -393,11 +393,11 @@ export default function Index() {
     // Approval completed the visit; it did not file the document in the EMR.
     // Re-select the persisted row so `signedAt` / `contentHash` lock the
     // editor and the ledger can query by the real note id.
-    if (toDbStatus(note.status) === 'approved') {
+    if (toDbStatus(note.status) === 'approved' || options?.stay) {
       const persisted = latest.find((row) => row.id === persistedId);
       if (persisted) {
-        setSelectedNote(persisted);
-        setIsNewNote(false);
+        acknowledgeSavedNote(persisted);
+        acknowledgeCreatedNote(false);
       }
     } else {
       setCurrentView("notes");

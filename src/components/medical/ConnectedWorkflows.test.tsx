@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useEffect } from 'react';
+import { unsavedWork } from '@/lib/unsavedWork';
 const api = vi.hoisted(() => ({ post: vi.fn() }));
 vi.mock('@/lib/api/client', () => ({ apiPost: api.post }));
 vi.mock('@/lib/pilotMetrics',()=>({emitPilotMetric:vi.fn()}));
@@ -14,8 +15,24 @@ import { VisitIntakeForm } from '../portal/VisitIntakeForm';
 import { MedicationComparisonPanel } from './MedicationComparisonPanel';
 import { OriginalPdfForms } from './OriginalPdfForms';
 const source = { id: 'doc-1', kind: 'document', label: 'Synthetic discharge summary', date: '2026-10-01' };
-beforeEach(() => api.post.mockReset()); afterEach(cleanup);
+beforeEach(() => api.post.mockReset()); afterEach(()=>{unsavedWork.abandon();cleanup();});
 describe('connected clinical workflow controls', () => {
+  it('guards uploaded PDF mappings without silently attesting that a template is blank',async()=>{
+    render(<OriginalPdfForms patientId="patient-a"/>);
+    fireEvent.click(screen.getByText('Add a reusable blank PDF'));
+    api.post.mockResolvedValueOnce({data:{fields:[{name:'answer',label:'Answer',answerKind:'judgment',type:'text',required:false}],pages:[]}});
+    fireEvent.change(screen.getByLabelText('Blank PDF (maximum 3 MB, 20 pages)'),{target:{files:[new File(['synthetic'],'synthetic.pdf',{type:'application/pdf'})]}});
+    await screen.findByLabelText('Template name');
+    const leave=vi.fn();void unsavedWork.request(leave);
+    await act(async()=>{await unsavedWork.decide('save');});
+    expect(api.post).toHaveBeenCalledTimes(1);expect(leave).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('checkbox',{name:/This is a blank, unsigned template/}));
+    api.post.mockResolvedValueOnce({error:{message:'Save failed'}});
+    await act(async()=>{await unsavedWork.decide('save');});
+    expect(screen.getByLabelText('Template name')).toBeTruthy();expect(leave).not.toHaveBeenCalled();
+    await act(async()=>{await unsavedWork.decide('discard');});
+    expect(leave).toHaveBeenCalledOnce();expect(screen.queryByLabelText('Template name')).toBeNull();
+  });
   it('does not disclose sources or invoke AI on opening the chart question panel', async () => {
     render(<ChartQuestionPanel patientId="patient-a" />); expect(api.post).not.toHaveBeenCalled();
     expect((screen.getByRole('button', { name: 'Find source-backed answer' }) as HTMLButtonElement).disabled).toBe(true);
