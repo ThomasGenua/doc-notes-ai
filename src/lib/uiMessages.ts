@@ -1,6 +1,7 @@
 import type { Language } from './uiLanguage';
 import { CONNECTED_WORKFLOW_MESSAGES } from './connectedWorkflowMessages';
 import { CONTINUITY_MESSAGES } from './continuityMessages';
+import { CLINIC_ACTION_MESSAGES } from './clinicActionMessages';
 import { REMINDER_MESSAGES } from './reminderMessages';
 import { RECORDING_MESSAGES } from './recordingMessages';
 import { WORKFLOW_MESSAGES } from './workflowMessages';
@@ -39,6 +40,7 @@ import { CLINIC_PRODUCTIVITY_MESSAGES } from './clinicProductivityMessages';
 type Translations = readonly [string, string, string, string, string, string];
 export const UI_MESSAGES = {
   ...CONTINUITY_MESSAGES,
+  ...CLINIC_ACTION_MESSAGES,
   ...CONNECTED_WORKFLOW_MESSAGES,
   ...REMINDER_MESSAGES,
   ...RECORDING_MESSAGES,

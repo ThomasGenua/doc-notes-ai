@@ -5,20 +5,20 @@ import { useWorkflowClient, type ClinicalSource } from '@/lib/connectedWorkflows
 import { ConnectedSourcePicker } from './ConnectedSourcePicker';
 interface Change { action: 'add'|'change'|'stop'; before: string | null; after: string | null; quote: string }
 interface Comparison { current: string[]; source: { content: string; label: string }; sourceHash: string; chartHash: string; changes?: Change[] }
-export function MedicationComparisonPanel({ patientId }: { patientId: string }) {
+export function MedicationComparisonPanel({ patientId, documentId, documentLabel }: { patientId: string; documentId?:string; documentLabel?:string }) {
   const ui=useUiTranslation();
   const client = useWorkflowClient(patientId), [sources, setSources] = useState<ClinicalSource[]>([]), [comparison, setComparison] = useState<Comparison | null>(null), [changes, setChanges] = useState<Change[]>([]), [selected, setSelected] = useState<number[]>([]), [confirmed, setConfirmed] = useState(false), [reviewId, setReviewId] = useState(() => crypto.randomUUID()), [done, setDone] = useState(false);
   const resetApproval = () => { setConfirmed(false); setDone(false); setReviewId(crypto.randomUUID()); };
   const edit = (index: number, update: Partial<Change>) => { setChanges(rows => rows.map((row, i) => i === index ? { ...row, ...update } : row)); setSelected(values => values.filter(v => v !== index)); resetApproval(); };
   async function prepare(suggest: boolean) {
-    if (!sources[0]) return;
-    const data = await client.run<Comparison>(`medications/${suggest ? 'suggest' : 'prepare'}`, { patientId, documentId: sources[0].id });
+    if (!documentId && !sources[0]) return;
+    const data = await client.run<Comparison>(`medications/${suggest ? 'suggest' : 'prepare'}`, { patientId, documentId: documentId ?? sources[0].id });
     if (data) { setComparison(data); setChanges(data.changes ?? []); setSelected([]); resetApproval(); }
   }
   return <section className="space-y-4" aria-label={ui("Medication comparison")}>
     <p>{ui("Compare a reviewed discharge summary or specialist letter with the chart medication summary. This does not create, change or discontinue prescriptions, or reconcile an external EMR.")}</p>
-    <ConnectedSourcePicker patientId={patientId} selected={sources} documentsOnly disabled={client.busy} onChange={value => { setSources(value); setComparison(null); setChanges([]); resetApproval(); }} />
-    <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={client.busy || !sources.length} onClick={() => void prepare(false)}>{ui("Compare manually")}</Button><Button disabled={client.busy || !sources.length} onClick={() => void prepare(true)}>{ui("Suggest documented medication changes")}</Button></div>
+    {documentId ? <p translate="no">{documentLabel}</p> : <ConnectedSourcePicker patientId={patientId} selected={sources} documentsOnly disabled={client.busy} onChange={value => { setSources(value); setComparison(null); setChanges([]); resetApproval(); }} />}
+    <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={client.busy || (!documentId && !sources.length)} onClick={() => void prepare(false)}>{ui("Compare manually")}</Button><Button disabled={client.busy || (!documentId && !sources.length)} onClick={() => void prepare(true)}>{ui("Suggest documented medication changes")}</Button></div>
     {comparison && <fieldset disabled={client.busy || done} className="space-y-3">
       <div className="grid gap-3 md:grid-cols-2"><div className="rounded border p-3"><h3 className="font-medium">{ui("Chart summary as last recorded")}</h3>{comparison.current.length ? <ul>{comparison.current.map((med, i) => <li key={i}>{med}</li>)}</ul> : <p>{ui("No medications recorded in this summary.")}</p>}</div><div className="rounded border p-3"><h3 className="font-medium">{comparison.source.label}</h3><pre className="max-h-72 overflow-auto whitespace-pre-wrap text-sm">{comparison.source.content}</pre></div></div>
       {changes.map((change, index) => <fieldset className="rounded border p-3 space-y-2" key={index}>
@@ -31,7 +31,7 @@ export function MedicationComparisonPanel({ patientId }: { patientId: string }) 
       </fieldset>)}
       <Button variant="outline" disabled={changes.length >= 30} onClick={() => { setChanges([...changes, { action: 'add', before: null, after: '', quote: '' }]); resetApproval(); }}>{ui("Add clinician-entered comparison")}</Button>
       <label className="flex items-start gap-2"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />{ui("I reviewed the selected changes against the original. Update only this chart’s medication summary; prescriptions remain unchanged.")}</label>
-      <Button disabled={!confirmed || !selected.length} onClick={async () => { const result = await client.run('medications/apply', { id: reviewId, patientId, documentId: sources[0].id, chartHash: comparison.chartHash, sourceHash: comparison.sourceHash, changes: selected.map(i => changes[i]), confirmed }); if (result) setDone(true); }}>{ui("Apply {count} reviewed changes to chart summary",{count:selected.length})}</Button>
+      <Button disabled={!confirmed || !selected.length} onClick={async () => { const result = await client.run('medications/apply', { id: reviewId, patientId, documentId: documentId ?? sources[0].id, chartHash: comparison.chartHash, sourceHash: comparison.sourceHash, changes: selected.map(i => changes[i]), confirmed }); if (result) setDone(true); }}>{ui("Apply {count} reviewed changes to chart summary",{count:selected.length})}</Button>
     </fieldset>}
     {client.error && <p role="alert">{ui(client.error)}</p>}{done && <p role="status">{ui("Chart medication summary updated; the review was saved. Prescriptions were not changed. Reload the chart before making further medication edits.")}</p>}
   </section>;

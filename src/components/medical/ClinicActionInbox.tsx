@@ -6,6 +6,8 @@ import {useWorkflowClient} from '@/lib/connectedWorkflows';
 import {TaskLifecycleControls,type LifecycleTask} from './TaskLifecycleControls';
 import {CoverageRequests} from './CoverageRequests';
 import {coverageLabel} from '@/lib/continuityLabels';
+import {ReferralExceptionPanel} from './ReferralExceptionPanel';
+import {unsavedWork} from '@/lib/unsavedWork';
 const Results=lazy(()=>import('./ResultFollowthroughPanel').then(m=>({default:m.ResultFollowthroughPanel})));
 const Referral=lazy(()=>import('./LinkedReferral').then(m=>({default:m.LinkedReferral})));
 const Handoffs=lazy(()=>import('./TeamHandoffPanel').then(m=>({default:m.TeamHandoffPanel})));
@@ -29,6 +31,7 @@ function Inbox({owner,onOpenPatient}:{owner:string;onOpenPatient?:(id:string)=>v
   async function load(cursor?:Page['nextCursor']){setPage(null);const data=await client.run<Page>('inbox/list',{...(kind?{kind}:{}),overdueOnly:overdue,attentionOnly:attention,...(cursor?{cursor}:{})});if(data)setPage(data);}
   async function readTask(id:string){const data=await client.run<{task:TaskDetail}>('inbox/read-task',{id});if(data)setTask(data.task);}
   async function choose(row:Row){
+    if(unsavedWork.hasDirty()&&!await unsavedWork.request(()=>{}))return;
     const current=++selection.current;
     setSelected(row);setTask(null);setReferral(null);setTaskTitle('');setInstructions('');setDue(row.due_date ?? '');setConfirmed(false);
     if(row.kind==='referral'&&row.patient_id){
@@ -57,7 +60,7 @@ function Inbox({owner,onOpenPatient}:{owner:string;onOpenPatient?:(id:string)=>v
       {row.is_owner&&row.patient_id&&onOpenPatient&&<Button variant="outline" onClick={()=>onOpenPatient(row.patient_id!)}>{ui('Open patient chart')}</Button>}
     </article>)}
     {page?.nextCursor&&<Button variant="outline" disabled={client.busy} onClick={()=>void load(page.nextCursor)}>{ui('Next page')}</Button>}
-    {selected&&<section key={`${selected.kind}:${selected.id}`} className="rounded border p-3 space-y-3"><h3>{selected.title}</h3><Button variant="outline" onClick={()=>{selection.current++;setSelected(null);setTask(null);setReferral(null);}}>{ui('Close action')}</Button>
+    {selected&&<section key={`${selected.kind}:${selected.id}`} className="rounded border p-3 space-y-3"><h3>{selected.title}</h3><Button variant="outline" onClick={()=>void unsavedWork.request(()=>{selection.current++;setSelected(null);setTask(null);setReferral(null);})}>{ui('Close action')}</Button>
       {selected.kind==='referral'&&referral&&<div className="space-y-2">
         <p className="whitespace-pre-wrap" translate="no">{referral.reason}</p>
         <p className="whitespace-pre-wrap" translate="no">{referral.notes}</p>
@@ -67,6 +70,7 @@ function Inbox({owner,onOpenPatient}:{owner:string;onOpenPatient?:(id:string)=>v
       <Suspense fallback={<p>{ui('Loading…')}</p>}>
         {selected.kind==='result'&&selected.patient_id&&<Results key={selected.id} patientId={selected.patient_id} initialId={selected.id}/>}
         {selected.kind==='referral'&&selected.patient_id&&selected.letter_id&&<Referral key={selected.id} patientId={selected.patient_id} letterId={selected.letter_id}/>}
+        {selected.kind==='referral'&&selected.patient_id&&!selected.letter_id&&<ReferralExceptionPanel key={selected.id} patientId={selected.patient_id} referralId={selected.id} onUpdated={()=>void choose(selected)}/>}
         {selected.kind==='handoff'&&<Handoffs key={selected.id} initialHandoffId={selected.id}/>}
         {task&&<div className="space-y-2"><h4>{task.title}</h4><p className="whitespace-pre-wrap" translate="no">{task.description}</p>
           {!task.source_current&&<p role="alert">{ui('Review and refresh the changed source before progressing this task.')}</p>}

@@ -30,6 +30,8 @@ export const EXPORT_TABLES = [
   ['letter_drafts', 'chart_letter_drafts'],
   ['letter_attachments', 'chart_letter_attachments'],
   ['referral_events', 'referral_events'],
+  ['referral_exceptions', 'referral_exceptions'], ['referral_exception_history', 'referral_exception_events'],
+  ['document_action_reviews', 'document_action_reviews'], ['document_action_receipts', 'document_action_receipts'],
   ['referrals', 'referrals'], ['follow_up_tasks', 'tasks'],
   ['ai_consent_events', 'patient_ai_consent_events'],
   ['recordings_manifest', 'encounter_recordings'], ['note_supplements', 'note_supplements'],
@@ -39,6 +41,8 @@ export const EXPORT_TABLES = [
 
 // Retry identities and object-storage keys: operational, not part of the record.
 const OPERATIONAL_COLUMNS: Partial<Record<string, readonly string[]>> = {
+  referral_exceptions: ['mutation_id','mutation_hash'], referral_exception_events: ['request_hash'],
+  document_action_reviews: ['mutation_id','mutation_hash'], document_action_receipts: ['fingerprint'],
   clinic_pdf_copies: ['rendered_pdf'], // Separate authorized history download; retain checksum and version in manifest.
   referrals: ['idempotency_key'], encounter_recordings: ['segment_keys'], visit_packets: ['object_key'],
 };

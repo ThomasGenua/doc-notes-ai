@@ -8,6 +8,7 @@ import { useUiTranslation } from '@/hooks/useUiTranslation';
 import type { Translate } from '@/lib/uiMessages';
 import { formatClinicTime } from '@/lib/clinicTime';
 import { supabase } from '@/integrations/supabase/client';
+import { ReferralExceptionPanel } from './ReferralExceptionPanel';
 
 interface ReferralRow {
   id: string;
@@ -94,6 +95,7 @@ export function LinkedReferral({ patientId, letterId, onUpdated }: {
   };
   return <section className="space-y-2 rounded border p-3" aria-label={ui('Linked referral')}>
     <h3 className="text-sm font-medium">{ui('Linked referral')}</h3>
+    <ReferralExceptionPanel key={referral.id} patientId={patientId} referralId={referral.id} onUpdated={()=>void load()} />
     <p className="text-sm">{referral.specialist_name} · {referral.provider_confirmed_at ? ui('Provider accepted the transmission') : referral.sent_at ? ui('Recorded manually as sent. This does not confirm the recipient received it.') : ui('Not sent')}</p>
     {referral.recipient_confirmed_at
       ? <p className="text-sm">{ui('Recipient confirmed receipt')} · {ui('Manual')}</p>

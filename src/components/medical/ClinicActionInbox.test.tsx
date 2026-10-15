@@ -50,7 +50,7 @@ describe('clinic action inbox',()=>{
     api.post.mockResolvedValueOnce({data:{referral:{id:'referral',reason:'Documented referral reason',notes:'Original notes',report_summary:null,source_stamp:'new'}}});
     fireEvent.click(screen.getByRole('button',{name:'Open action'}));await screen.findByText('Documented referral reason');
     await screen.findByText('Original notes');
-    expect(api.post).toHaveBeenLastCalledWith('/clinical/connected/inbox/read-referral',{id:'referral',patientId:'patient'});
+    expect(api.post).toHaveBeenCalledWith('/clinical/connected/inbox/read-referral',{id:'referral',patientId:'patient'});
     expect(screen.getByRole('button',{name:'Save linked task'}).closest('fieldset')?.disabled).toBe(true);
   });
 });
