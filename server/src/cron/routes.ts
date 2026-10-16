@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { Express, NextFunction, Request, Response } from 'express';
-import { adminPool } from '../db.js';
+import { adminPool, connectWithoutActor } from '../db.js';
 import { config } from '../config.js';
 import { purgeEncounterAudio } from './purge-encounter-audio.js';
 import { runVisitPacketPurge } from './purge-expired-visit-packets.js';
@@ -40,7 +40,7 @@ export function cronRoutes(app: Express): void {
     const apiKey = process.env.AI_GATEWAY_API_KEY;
     if (!apiKey) return res.status(503).json({ error: 'AI service is not configured' });
 
-    const client = await adminPool.connect();
+    const client = await connectWithoutActor();
     let generated = 0;
     const errors: string[] = [];
 
@@ -203,7 +203,7 @@ export function cronRoutes(app: Express): void {
     const apiKey = process.env.AI_GATEWAY_API_KEY;
     if (!apiKey) return res.status(503).json({ error: 'AI service is not configured' });
 
-    const client = await adminPool.connect();
+    const client = await connectWithoutActor();
     let processed = 0;
     const errors: string[] = [];
 
