@@ -36,6 +36,12 @@ The product work for a **scribing-focused Ontario solo-clinician pilot** is in t
 2. **Protect `main`** — see [protect-main.md](./protect-main.md). This agent cannot apply rulesets.
 3. **Honest public offer** — landing, sitemap, robots, and canonical URLs describe an Ontario-first ambient documentation companion. Production origin is `https://gptdoc.ca` (override with `VITE_PUBLIC_SITE_URL`). HIPAA BAAs, GDPR contracts, paid plans, multi-provider practices, telehealth, 24/7 support, and AI diagnosis/treatment are **not** claimed. `/find-care` is a doctor directory. The symptom checker is not on that page, and `POST /public/symptom-checker` stays refused unless `PUBLIC_SYMPTOM_CHECKER_ENABLED=true`.
 
+Use [the pilot release report](./pilot-release-report.md) to retain one
+candidate-bound packet. It runs the existing local checks, preserves their
+coverage limits and combines them with recorded external evidence. It does not
+turn an Actions budget failure into a code failure or a local pass into hosted
+approval. Restoring capacity and protecting `main` remain owner actions.
+
 ## Before real patients (this VM cannot complete)
 
 Follow [pilot-acceptance.md](./pilot-acceptance.md) on a **real Canadian host** with `deploy/qualify-production.sh --run`. A cloud agent VM is not that host.
@@ -65,21 +71,21 @@ Follow [pilot-acceptance.md](./pilot-acceptance.md) on a **real Canadian host** 
 
 7. **Ten synthetic encounters, then 3–5 design partners**
    - Metrics already exist (`pilot_sessions`, `pilot-report.ts`).
-   - Acceptance thresholds are in `src/lib/pilotAcceptance.ts` and printed by the report.
+   - Acceptance thresholds are defined in `server/src/release/pilot-acceptance.ts` (re-exported by `src/lib/pilotAcceptance.ts`) and printed by the report.
    - Do not recruit live partners until synthetic encounters pass and OQ/legal above are signed.
 
 ## Tracker cleanup
 
-| Item | Status |
-| --- | --- |
-| #10 Record integrity | **Resolved** on `main` (`d649eb0`) — see [record-integrity.md](./record-integrity.md) |
-| #36 Encounter continuity | **Resolved** on `main` — see [encounter-continuity.md](./encounter-continuity.md) |
-| #16 Deploy | **Operational checklist** — [ops/deployment-checklist.md](./ops/deployment-checklist.md). Not a product feature. |
-| #17 Cron | **Operational checklist** — [ops/cron-jobs.md](./ops/cron-jobs.md). Not a product feature. |
-| #12 Clinical AI | Remain **disabled** outside an approved pilot (`AI_DATA_BOUNDARY_ACKNOWLEDGED` + allowlisted models). |
-| #20 CodeQL | Workflow exists; **results must be enabled** in GitHub’s Security tab — [protect-main.md](./protect-main.md). |
+See [tracker.md](./tracker.md) for the actual GitHub issue mapping. Earlier
+versions of this document incorrectly reused issue #10 for record integrity
+and #36 for encounter continuity; the GitHub issues concern billing jurisdiction
+and authentication rate limits respectively.
 
-See [tracker.md](./tracker.md).
+Deployment and scheduling remain [operational](./ops/deployment-checklist.md)
+[checklists](./ops/cron-jobs.md), not new medical modules. Clinical AI remains
+disabled outside its approved scope. CodeQL still needs working hosted execution
+and confirmed result upload; the existence of its workflow is not that evidence.
+
 # Multilingual release evidence requirement
 
 Before qualifying the multilingual scribe, run **Language release evidence**
