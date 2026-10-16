@@ -151,9 +151,9 @@ export function ScribeTemplateEditor({ physicianId, onChanged }: ScribeTemplateE
     setSaving(true);
     const payload = { name: name.trim(), sections, physician_id: physicianId };
     if (editing?.id && !editing.updatedAt) { setSaving(false); return false; }
-    const { data, error } = editing?.id
-      ? await supabase.from("note_templates").update(payload).eq("id", editing.id).eq('updated_at', editing.updatedAt!).select('id').maybeSingle()
-      : await supabase.from("note_templates").insert(payload).select('id').single();
+    const { data, error } = !editing?.id
+      ? await supabase.from("note_templates").insert(payload).select('id').single()
+      : await supabase.from("note_templates").update(payload).eq("id", editing.id).eq('updated_at', editing.updatedAt!).select('id').maybeSingle();
     if (abandoned.current) return false;
     setSaving(false);
 
