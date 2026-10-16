@@ -13,7 +13,8 @@ export function TeamHandoffPanel({initialTaskId,initialHandoffId,coverage}:{init
   const epoch = useRef(0), retry = useRef<{ signature: string; id: string } | null>(null);
   const invalidate = useCallback(() => { epoch.current++; }, []);
   const current = result?.owner === user?.id ? result : null;
-  useEffect(()=>{if(coverage)setMember(`${coverage.practiceId}:${coverage.assigneeId}`);},[coverage?.practiceId,coverage?.assigneeId]);
+  const coverageMember = coverage ? `${coverage.practiceId}:${coverage.assigneeId}` : '';
+  useEffect(()=>{if(coverageMember)setMember(coverageMember);},[coverageMember]);
   const reset = () => { setEditing(null); setTask(''); setMember(''); setTitle(''); setInstructions(''); setDue(''); setConfirmed(false); };
   useEffect(() => { invalidate(); setResult(null); reset(); setTask(initialTaskId ?? ''); setOpen(Boolean(initialTaskId||initialHandoffId)); return invalidate; }, [user?.id, initialTaskId,initialHandoffId,invalidate]);
   const load = async (cursor?: string | null) => {
