@@ -9,6 +9,7 @@ import { formatClinicTime, formatDocumentCalendarDate } from '@/lib/clinicTime';
 import { setLetterHandoff } from '@/lib/letterHandoff';
 import { LetterReleaseCard } from './LetterReleaseCard';
 import { LinkedReferral } from './LinkedReferral';
+import { unsavedWork } from '@/lib/unsavedWork';
 
 interface DraftItem {
   id: string;
@@ -63,6 +64,7 @@ export function ChartLetterHistory({ patientId, onOpenLetter }: { patientId: str
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [patientId]);
   const open = async (id: string) => {
+    if (unsavedWork.hasDirty() && !await unsavedWork.request(() => {})) return;
     const request = ++generation.current.value;
     setLoading(true); setError(null); setSelected(null);
     const result = await apiPost<ChartLetter>('/clinical/letters/get', { patientId, id });

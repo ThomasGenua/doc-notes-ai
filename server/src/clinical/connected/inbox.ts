@@ -43,10 +43,11 @@ export async function inboxAction(actor:Actor,action:string,raw:unknown) {
             WHERE l.physician_id=$1 AND l.source_kind='result' AND l.source_id=r.id AND t.status NOT IN ('completed','cancelled')))
         UNION ALL
         SELECT 'referral',r.id,r.patient_id,r.specialist_name,
-          CASE WHEN r.status='cancelled' THEN 'cancelled' WHEN r.acknowledged_at IS NOT NULL THEN 'completed' WHEN r.report_received_at IS NOT NULL THEN 'awaiting-review' WHEN r.sent_at IS NOT NULL OR r.provider_confirmed_at IS NOT NULL THEN 'awaiting-report' ELSE 'not-sent' END,
-          NULL::date,r.updated_at::text,NULL::text,r.chart_letter_id,true,NULL::uuid,r.report_received_at IS NOT NULL,r.physician_id,r.physician_id
+          CASE WHEN e.state='open' THEN 'needs_attention' WHEN r.status='cancelled' THEN 'cancelled' WHEN r.acknowledged_at IS NOT NULL THEN 'completed' WHEN r.report_received_at IS NOT NULL THEN 'awaiting-review' WHEN r.sent_at IS NOT NULL OR r.provider_confirmed_at IS NOT NULL THEN 'awaiting-report' ELSE 'not-sent' END,
+          CASE WHEN e.state='open' THEN e.due_date ELSE NULL::date END,r.updated_at::text,NULL::text,r.chart_letter_id,true,NULL::uuid,(r.report_received_at IS NOT NULL OR e.state='open'),r.physician_id,r.physician_id
           FROM public.referrals r JOIN public.patients p ON p.id=r.patient_id AND p.physician_id=r.physician_id
-          WHERE r.physician_id=$1 AND p.archived_at IS NULL AND ((r.status<>'cancelled' AND r.acknowledged_at IS NULL) OR EXISTS(
+          LEFT JOIN public.referral_exceptions e ON e.id=r.id AND e.physician_id=r.physician_id
+          WHERE r.physician_id=$1 AND p.archived_at IS NULL AND ((r.status<>'cancelled' AND r.acknowledged_at IS NULL) OR e.state='open' OR EXISTS(
             SELECT 1 FROM public.clinic_action_links l JOIN public.tasks t ON t.id=l.task_id AND t.physician_id=l.physician_id
             WHERE l.physician_id=$1 AND l.source_kind='referral' AND l.source_id=r.id AND t.status NOT IN ('completed','cancelled')))
         UNION ALL

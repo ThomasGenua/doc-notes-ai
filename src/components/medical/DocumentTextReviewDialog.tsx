@@ -7,6 +7,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { supabase } from '@/integrations/supabase/client';
 import { UI_LANGUAGES } from '@/lib/uiLanguage';
+import { DocumentActionsPanel } from './DocumentActionsPanel';
+import { unsavedWork } from '@/lib/unsavedWork';
 import { canApproveDocument, documentPagePreview, documentTextRequest, editableDocumentPages, type DocumentTextReview, type EditableDocumentPage, type OcrLanguage } from '@/lib/documentTextReview';
 
 interface Props {
@@ -112,7 +114,7 @@ export function DocumentTextReviewDialog({ patientId, documentId, fileName, onCl
   };
   const close = () => {
     if (busy || (dirty && !window.confirm(ui('Unsaved document corrections will be lost. Close anyway?')))) return;
-    onClose();
+    void unsavedWork.request(onClose);
   };
   const original = async () => {
     if (!originalPath) return;
@@ -157,6 +159,7 @@ export function DocumentTextReviewDialog({ patientId, documentId, fileName, onCl
       </div>}
       {review?.state === 'extracting' && <div className="space-y-2"><p role="status">{ui('Extracting locally… You can close this window and return later.')}</p><Button variant="outline" disabled={busy} onClick={() => void act('extract')}>{ui('Retry interrupted extraction')}</Button></div>}
       {review?.state === 'approved' && !changed && <p role="status" className="text-sm">{ui('Approved extracted text is available for explicitly selected form sources. This is not a signed note or a chart update.')}</p>}
+      {review?.state === 'approved' && !changed && <DocumentActionsPanel key={`${patientId}:${documentId}:${review.version}`} patientId={patientId} documentId={documentId} />}
       <div className={preview || previewBusy ? 'grid gap-4 md:grid-cols-2' : ''}>
         {(preview || previewBusy) && <aside className="md:sticky md:top-0 self-start space-y-2">
           <h3 className="font-medium">{ui('Original page {number}', { number: previewPage })}</h3>

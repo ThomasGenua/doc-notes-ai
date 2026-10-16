@@ -26,6 +26,8 @@ export async function chart(tx: Tx, actor: Actor, patientId: string) {
 export async function writing(tx: Tx) { await tx.query("SET LOCAL app.connected_workflow_write='on'"); }
 export async function audit(tx: Tx, actor: Actor, patientId: string | null, action: string, recordId: string, metadata: Record<string, unknown> = {}) {
   const table = action==='clinic_action_linked' ? 'clinic_action_links'
+    : action.startsWith('referral_exception') ? 'referral_exceptions'
+    : action.startsWith('document_action') ? 'document_action_reviews'
     : ['pdf_template_published','pdf_template_withdrawn'].includes(action) ? 'clinic_pdf_publications'
     : action.startsWith('pdf_template') ? 'clinic_pdf_templates'
     : action.startsWith('original_pdf_draft') ? 'clinic_pdf_drafts'

@@ -23,10 +23,11 @@ export async function coverageAction(actor:Actor,action:string,raw:unknown) {
       FROM public.result_followthrough r JOIN public.patients p ON p.id=r.patient_id AND p.physician_id=r.physician_id
       WHERE r.physician_id=$1 AND p.archived_at IS NULL AND r.state<>'completed'
       UNION ALL
-      SELECT 'referral',r.id,r.patient_id,r.specialist_name,NULL::date,r.chart_letter_id,r.updated_at::text,
-        CASE WHEN r.report_received_at IS NOT NULL THEN 'awaiting-review' WHEN r.sent_at IS NOT NULL OR r.provider_confirmed_at IS NOT NULL THEN 'awaiting-report' ELSE 'not-sent' END
+      SELECT 'referral',r.id,r.patient_id,r.specialist_name,CASE WHEN e.state='open' THEN e.due_date ELSE NULL::date END,r.chart_letter_id,r.updated_at::text,
+        CASE WHEN e.state='open' THEN 'needs_attention' WHEN r.report_received_at IS NOT NULL THEN 'awaiting-review' WHEN r.sent_at IS NOT NULL OR r.provider_confirmed_at IS NOT NULL THEN 'awaiting-report' ELSE 'not-sent' END
       FROM public.referrals r JOIN public.patients p ON p.id=r.patient_id AND p.physician_id=r.physician_id
-      WHERE r.physician_id=$1 AND p.archived_at IS NULL AND r.status<>'cancelled' AND r.acknowledged_at IS NULL
+      LEFT JOIN public.referral_exceptions e ON e.id=r.id AND e.physician_id=r.physician_id
+      WHERE r.physician_id=$1 AND p.archived_at IS NULL AND ((r.status<>'cancelled' AND r.acknowledged_at IS NULL) OR e.state='open')
     ), work AS (
       SELECT s.*,l.id AS link_id,l.task_id AS linked_task_id,
         CASE WHEN t.status NOT IN ('completed','cancelled') THEN t.id END AS task_id,
