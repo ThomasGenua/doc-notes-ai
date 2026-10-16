@@ -302,7 +302,13 @@ describe('interface strings asked for by the code', () => {
 // No clinical record text is sent to the translator by these controls.
 // +1 (74): ChartQuestionPanel now translates the server's fixed scope sentence
 // under an answer, which it rendered raw; the sentence is catalogued.
-const DYNAMIC_ALLOWANCE = 74;
+// +4 (78): the clinic-action panels from #226. ReferralExceptionPanel,
+// ClinicFormPacks and DocumentActionsPanel show the workflow client's error,
+// as every connected-workflow panel does: one of its two catalogued fallbacks
+// or a server message, most of which have no catalog entry yet.
+// DocumentActionsPanel's status notice is one of four literals in that file,
+// each catalogued in clinicActionMessages.ts.
+const DYNAMIC_ALLOWANCE = 78;
 
 /**
  * One source string, one entry.

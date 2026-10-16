@@ -33,7 +33,9 @@ describe('linked referral loading', () => {
     await waitFor(() => expect(firstCallback).toHaveBeenCalledOnce());
     view.rerender(<LinkedReferral patientId="patient-a" letterId="letter-a" onUpdated={vi.fn()} />);
     await act(async () => {});
-    expect(mocks.apiPost).toHaveBeenCalledOnce();
+    // The referral's exception panel reads through the same client; count only the referral's own load.
+    const referralLoads = mocks.apiPost.mock.calls.filter(([path]) => path === '/clinical/letters/referral-for-letter');
+    expect(referralLoads).toHaveLength(1);
     expect(screen.getByText(/Synthetic Specialist/)).toBeTruthy();
   });
 
