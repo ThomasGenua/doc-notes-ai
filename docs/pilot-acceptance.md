@@ -8,8 +8,16 @@ A cloud-agent VM is **not** that host. Operational qualification has to run on
 a real Canadian deployment (`deploy/qualify-production.sh --run`). Legal
 decisions are in [legal-signoff.md](./legal-signoff.md).
 
-Numeric gates for recruiting the next clinician live in
-`src/lib/pilotAcceptance.ts` and are printed by `npx tsx server/scripts/pilot-report.ts`.
+Numeric gates for recruiting the next clinician are defined once in
+`server/src/release/pilot-acceptance.ts`, re-exported to the frontend by
+`src/lib/pilotAcceptance.ts`, and printed by `npx tsx server/scripts/pilot-report.ts`.
+
+The [candidate-bound release report](./pilot-release-report.md) combines local
+software results, scoped synthetic metrics and recorded external evidence. It
+does not perform the physical-device, production or clinical approval exercises
+below. Missing evidence is blocking, including hosted jobs that never started.
+For the pre-live packet, week-over-week retention is explicitly a later
+partner-expansion gate, not a fabricated pass from synthetic accounts.
 
 The [document and scribe review pilot exercise](./scribe-review-pilot.md) adds
 synthetic document extraction, long-recording review, explicit speaker roles

@@ -66,6 +66,13 @@ here have been schema-shaped and invisible to a typecheck — a foreign key
 pointing at an empty table made the store behind the pharmacogenomic prescribing
 alerts silently unwritable, and it shipped past a green build.
 
+For candidate-specific evidence, `npm run check:pilot-release` in `server`
+reuses the local check runner and combines its results with scoped synthetic
+metrics and separately recorded operational/clinical approvals. Missing or
+stale evidence stays blocking; a report does not authorize clinical use. See
+[docs/pilot-release-report.md](docs/pilot-release-report.md), including the
+Bash/Windows prerequisites and the evidence-only continuation mode.
+
 ## Things worth knowing before changing anything
 
 - **PHI disclosure is recorded before it leaves.** Every AI call writes an audit
@@ -114,7 +121,8 @@ alerts silently unwritable, and it shipped past a green build.
 ## Docs
 
 - [docs/release-candidate.md](docs/release-candidate.md) — stop adding features; the sequence that has to pass
-- [docs/tracker.md](docs/tracker.md) — issue #10/#36 resolved; #16/#17 operational; #12 gated; #20 Security tab
+- [docs/tracker.md](docs/tracker.md) — current GitHub issue mapping, code changes versus operator work
+- [docs/pilot-release-report.md](docs/pilot-release-report.md) — candidate-bound local checks, external evidence and reusable reports
 - [docs/protect-main.md](docs/protect-main.md) — required branch protection (this agent cannot apply it)
 - [docs/legal-signoff.md](docs/legal-signoff.md) — PHIPA, AI agreements, Health Canada, PIA
 - [docs/pilot-acceptance.md](docs/pilot-acceptance.md) — ten-encounter dry run, EMR handoff, numeric gates, sign-off

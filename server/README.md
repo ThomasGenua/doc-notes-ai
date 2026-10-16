@@ -69,6 +69,25 @@ npm test
 - **`src/auth/password.test.ts`** — GoTrue bcrypt compatibility, gated
   separately on `GOTRUE_TEST_HASH` / `GOTRUE_TEST_PASSWORD`.
 
+## Pilot release evidence
+
+`npm run check:pilot-release -- --manifest <packet.json>` runs the existing local
+software checks and combines candidate-bound artifacts with manual operational,
+device/model, EMR and approval evidence. It requires a clean committed candidate,
+never calls paid capture or deployment commands, and fails closed on missing
+evidence. `--evidence-only` re-evaluates an existing packet without rerunning
+software checks.
+
+`npm run --silent pilot:report -- --json --scope <synthetic-cohort.json>` exports
+only the selected synthetic cohort/window through a read-only transaction.
+Without those flags, the existing human-readable operational report is unchanged.
+The scope/classification is supplied by the operator, not inferred from charts.
+
+See [the evidence contract](../docs/pilot-release-report.md) and
+[local runner prerequisites](../docs/ops/pre-merge-checks.md). Native Windows
+execution of the full POSIX runner is not claimed. The report is not a clinical
+or legal certification and does not replace hosted checks.
+
 ## Building the schema
 
 ```bash

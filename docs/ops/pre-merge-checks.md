@@ -1,10 +1,13 @@
 # Checking a change before merge while hosted CI is off
 
-GitHub Actions is switched off for this repository to save runner minutes.
-Nothing checks a pull request automatically, so main has gone red three times
-from merges nobody ran: duplicate translation keys, stale browser tests, and
-tests that only fail with no environment. Run the checks yourself before
-merging.
+Hosted jobs can be blocked by the repository's Actions budget. An unstarted
+job is not evidence that the application passed or failed its checks. Local
+checks provide engineering evidence while the owner restores hosted capacity;
+they do not replace required hosted checks or authorize a clinical release.
+
+For a combined candidate-bound report, use
+[the pilot release command](../pilot-release-report.md). It invokes this same
+runner rather than maintaining a second set of software checks.
 
 ## The routine
 
@@ -15,12 +18,15 @@ merging.
    scripts/pre-merge-check.sh pr-231
    ```
 
-   With no argument it checks your current `HEAD`. Add `--no-e2e` (after the
-   ref, or on its own) to skip the browser job for a server-only or docs-only
-   change.
+   With no argument it checks your current `HEAD`. `--output <new-directory>`
+   selects a new evidence directory. `--no-e2e` (after the ref, or on its own)
+   skips the browser job, but now deliberately leaves incomplete evidence and
+   a nonzero exit rather than reporting a complete qualification.
 
-2. Merge only if it ends with `All steps passed`. The summary prints one line
-   per step, with the logs directory for anything that failed.
+2. Review `local-checks.json` and `summary.txt`. A zero exit requires every
+   declared local step, including cleanup, to pass. Failed setup, skipped or
+   interrupted steps remain visible. A passing local run does not override
+   hosted requirements or human review.
 
 3. If a step also fails on main, it is not the pull request's fault. Check by
    running the script on `origin/main`, and say so in the pull request rather
@@ -29,9 +35,13 @@ merging.
 4. Paste the summary into the pull request so the next person can see what was
    run.
 
-The script checks the commit out into a temporary worktree, so your own
-checkout and its uncommitted work are untouched. It drops its databases and the
-worktree when it ends, and keeps only the logs.
+The script checks the commit out into a temporary worktree, leaving your own
+checkout and uncommitted work untouched. It generates unique per-run database,
+role and bucket names, and cleans up only resources it successfully created.
+It never drops an existing database to make room. Results and log hashes are
+preserved outside the checkout, including when a step fails. Cleanup failures
+are reported rather than hidden. A forced process/host termination can still
+require operator cleanup of the specifically named run resources.
 
 ## What it runs
 
@@ -45,28 +55,42 @@ keys:
 | Database | all migrations on an empty database, schema, type and query checks, tests as a non-BYPASSRLS role |
 | End-to-end | seed, shipped build, browser tests, full-surface build, full-surface browser tests |
 
-Not mirrored: the container image builds, the Deno edge-function typecheck,
-CodeQL, and the manual language-release workflow. Run `docker build` and
+Not mirrored: the container image builds/native OCR checks, the Deno edge-function
+typecheck, CodeQL, and the manual language-release workflow. Run `docker build` and
 `deno check` by hand when a change touches `Dockerfile*`, `deploy/` or
 `supabase/functions/`.
 
-On a four-core machine the whole run takes about 35 minutes; the browser tests
-are about 20 of them.
+Each executed check has a bounded timeout; a timeout is a failed check, not
+permission to retry until it appears green.
 
 ## What it needs
 
-- Node 22, and PostgreSQL 16 reachable as a superuser through the usual `PG*`
-  variables. On first use it creates the two login roles CI uses
-  (`gptdoc_admin` with BYPASSRLS, `gptdoc_api` without), with the password
-  `ci` unless `CHECK_DB_PASSWORD` is set.
+- A POSIX Bash environment with `setsid`, GNU `timeout`, Git, Node 22 and npm.
+  **Windows:** run the full runner inside a configured WSL/Linux environment
+  with those tools. Git Bash alone normally lacks `setsid`; the runner refuses
+  that missing prerequisite. The Node evidence-only command works separately
+  from PowerShell using `npm.cmd`. Native Windows orchestration is not claimed.
+- PostgreSQL 16 on an explicitly supplied loopback `PGHOST` and `PGPORT`, with
+  `psql`, a superuser `PGUSER` and its test-only `PGPASSWORD`. Set
+  `CHECK_DISPOSABLE_LOCAL=true` only for an approved disposable local cluster.
+  Unique admin/API roles and passwords are generated for each run; the API
+  role is not superuser or BYPASSRLS. Permanent `gptdoc_admin`/`gptdoc_api` roles
+  and `CHECK_DB_PASSWORD` are no longer reused.
 - `poppler-utils` and `tesseract-ocr` with the `eng fra spa por chi-sim jpn
   ita` language packs.
 - A Playwright Chromium (`npx playwright install chromium`).
-- S3-compatible storage on `S3_ENDPOINT` (default `http://127.0.0.1:9000`). If
-  nothing answers there and Docker is available, the script starts the same
-  MinIO image CI uses (`deploy/object-storage.sh`) and stops it afterwards.
+- An explicitly selected disposable S3-compatible local service:
+  `CHECK_STORAGE_ENDPOINT`, `CHECK_STORAGE_ACCESS_KEY` and
+  `CHECK_STORAGE_SECRET_KEY`. Only HTTP loopback endpoints are accepted. The
+  service must support SSE-S3 and browser CORS for `http://localhost:4173`.
+  The runner creates and verifies a new private bucket, then removes only
+  that run-owned bucket. It does not start/stop a shared MinIO container,
+  reuse an application bucket or inherit production AWS credentials.
 
-No paid AI service is called: the browser tests use `e2e/stub-gateway.mjs`.
+No paid AI service is called: browser tests use `e2e/stub-gateway.mjs`.
+Child commands receive an allowlisted environment, synthetic keys and captured
+mail rather than inherited production provider settings. Dependency installation
+in the fresh checkout still requires access to the configured npm registry.
 
 ## Turning hosted CI back on for less (proposal, not applied)
 

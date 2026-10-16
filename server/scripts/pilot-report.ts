@@ -33,14 +33,44 @@
  *                       week's active clinicians, the share active again
  */
 import pg from 'pg';
+import { readFileSync, statSync } from 'node:fs';
 import { pilotWorkflowSummary } from '../src/clinical/pilot-workflow-summary.js';
+import { capturePilotMetrics, parseMetricScope, type PilotMetricReport } from '../src/release/pilot-metrics.js';
 
 const url = process.env.DATABASE_ADMIN_URL;
 if (!url) {
   console.error('pilot-report: DATABASE_ADMIN_URL is required (aggregation is the operator\'s job)');
   process.exit(2);
 }
-import { PILOT_ACCEPTANCE } from '../../src/lib/pilotAcceptance.ts';
+import { PILOT_ACCEPTANCE } from '../src/release/pilot-acceptance.js';
+
+if (process.argv.length > 2) {
+  const args = process.argv.slice(2);
+  if (args.length !== 3 || args[0] !== '--json' || args[1] !== '--scope' || !args[2]) {
+    console.error('Usage: pilot:report [--json --scope <synthetic-cohort.json>]');
+    process.exit(2);
+  }
+  const scopedClient = new pg.Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
+  let report: PilotMetricReport | undefined;
+  let failed = false;
+  try {
+    const size = statSync(args[2]).size;
+    if (size < 1 || size > 64 * 1024) throw new Error('Scope file size limit');
+    const scope = parseMetricScope(JSON.parse(readFileSync(args[2], 'utf8')));
+    await scopedClient.connect();
+    await scopedClient.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    report = await capturePilotMetrics(scopedClient, scope);
+    await scopedClient.query('COMMIT');
+  } catch {
+    failed = true;
+    console.error('Could not export scoped synthetic metrics. Check the scope file and read-only database access; no input or credentials were logged.');
+  }
+  try { await scopedClient.end(); }
+  catch { failed = true; console.error('Could not close the metric export connection. No qualification result was emitted.'); }
+  if (failed || !report) process.exit(2);
+  console.log(JSON.stringify(report, null, 2));
+  process.exit(0);
+}
 
 const TZ = process.env.PILOT_TZ ?? 'America/Toronto';
 
