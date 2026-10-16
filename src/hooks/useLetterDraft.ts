@@ -95,6 +95,8 @@ export function useLetterDraft(options: {
       if (mine !== generation.current) return;
       setAvailable(result.data?.items ?? []);
     });
+    // generation counts requests rather than pointing at a rendered node; the cleanup must bump its latest value.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     return () => { generation.current++; };
   }, [patientId, kind]);
 

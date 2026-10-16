@@ -294,19 +294,19 @@ export default function Index() {
     }
     clearMessages();
     setCurrentView("chat");
-  }, [clearMessages]);
+  }, [clearMessages, setCurrentView]);
 
   const handleNewNote = useCallback(() => {
     setSelectedNote(null);
     setIsNewNote(true);
     setCurrentView("note-detail");
-  }, []);
+  }, [setSelectedNote, setIsNewNote, setCurrentView]);
 
   const handleSelectNote = useCallback((note: PatientNote) => {
     setSelectedNote(note);
     setIsNewNote(false);
     setCurrentView("note-detail");
-  }, []);
+  }, [setSelectedNote, setIsNewNote, setCurrentView]);
 
   const handleSaveNote = useCallback(async (note: PatientNote, options?: { stay: boolean }): Promise<boolean> => {
     if (!user) return false;
@@ -403,7 +403,7 @@ export default function Index() {
       setCurrentView("notes");
     }
     return true;
-  }, [user, isNewNote, logAction, toast]);
+  }, [user, isNewNote, logAction, toast, acknowledgeSavedNote, acknowledgeCreatedNote, setCurrentView]);
 
   const handleDeleteNote = useCallback(async (noteId: string): Promise<boolean> => {
     const note = notes.find(n => n.id === noteId);
@@ -455,19 +455,19 @@ export default function Index() {
     setSelectedNote(null);
     setIsNewNote(false);
     setCurrentView("notes");
-  }, []);
+  }, [setSelectedNote, setIsNewNote, setCurrentView]);
 
   const handleNewPatient = useCallback(() => {
     setSelectedPatient(null);
     setIsNewPatient(true);
     setCurrentView("patient-detail");
-  }, []);
+  }, [setSelectedPatient, setIsNewPatient, setCurrentView]);
 
   const handleSelectPatient = useCallback((patient: Patient) => {
     setSelectedPatient(patient);
     setIsNewPatient(false);
     setCurrentView("patient-detail");
-  }, []);
+  }, [setSelectedPatient, setIsNewPatient, setCurrentView]);
 
   /**
    * Opening a chart by id, for a row that knows the patient but has no note or
@@ -487,63 +487,63 @@ export default function Index() {
     setIsNewPatient(false);
     setCurrentView("patients");
     fetchPatients();
-  }, []);
+  }, [setSelectedPatient, setIsNewPatient, setCurrentView]);
 
   const handleNewPrescription = useCallback(() => {
     setCurrentView("prescription-form");
-  }, []);
+  }, [setCurrentView]);
 
   const handleBackFromPrescription = useCallback(() => {
     setCurrentView("prescriptions");
-  }, []);
+  }, [setCurrentView]);
 
   const handleNewAppointment = useCallback(() => {
     setSelectedAppointment(null);
     setIsNewAppointment(true);
     setCurrentView("appointment-form");
-  }, []);
+  }, [setCurrentView]);
 
   const handleSelectAppointment = useCallback((appointment: Appointment) => {
     setSelectedAppointment(appointment);
     setIsNewAppointment(false);
     setCurrentView("appointment-form");
-  }, []);
+  }, [setCurrentView]);
 
   const handleBackFromAppointment = useCallback(() => {
     setSelectedAppointment(null);
     setIsNewAppointment(false);
     setCurrentView("appointments");
-  }, []);
+  }, [setCurrentView]);
 
   const handleNewLab = useCallback(() => {
     setCurrentView("lab-form");
-  }, []);
+  }, [setCurrentView]);
 
   const handleBackFromLab = useCallback(() => {
     setCurrentView("labs");
-  }, []);
+  }, [setCurrentView]);
 
   const handleNewVitals = useCallback(() => {
     setCorrectingVital(null);
     setCurrentView("vitals-form");
-  }, []);
+  }, [setCurrentView]);
 
   const handleCorrectVitals = useCallback((vital: Vitals) => {
     setCorrectingVital(vital);
     setCurrentView("vitals-form");
-  }, []);
+  }, [setCurrentView]);
 
   const handleBackFromVitals = useCallback(() => {
     setCorrectingVital(null);
     setCurrentView("vitals");
-  }, []);
+  }, [setCurrentView]);
 
   const handleStartEncounter = useCallback((appointment: Appointment) => {
     const patient = patients.find((p) => p.id === appointment.patientId);
     if (!patient) return;
     setActiveEncounter({ appointmentId: appointment.id, patient });
     setCurrentView("voice-notes");
-  }, [patients]);
+  }, [patients, setCurrentView]);
 
   /**
    * Starting an encounter from the end-of-day queue, which knows the
@@ -562,7 +562,7 @@ export default function Index() {
     }
     setActiveEncounter({ appointmentId, patient });
     setCurrentView("voice-notes");
-  }, [patients]);
+  }, [patients, setCurrentView]);
 
   /**
    * Opening a note by id — from Finish my day, a chart's note links, a task's
@@ -601,37 +601,37 @@ export default function Index() {
     setSelectedTask(null);
     setIsNewTask(true);
     setCurrentView("task-form");
-  }, []);
+  }, [setCurrentView]);
 
   const handleSelectTask = useCallback((task: Task) => {
     setSelectedTask(task);
     setIsNewTask(false);
     setCurrentView("task-form");
-  }, []);
+  }, [setCurrentView]);
 
   const handleBackFromTask = useCallback(() => {
     setSelectedTask(null);
     setIsNewTask(false);
     setCurrentView("tasks");
-  }, []);
+  }, [setCurrentView]);
 
   const handleNewImmunization = useCallback(() => {
     setSelectedImmunization(null);
     setIsNewImmunization(true);
     setCurrentView("immunization-form");
-  }, []);
+  }, [setCurrentView]);
 
   const handleSelectImmunization = useCallback((immunization: Immunization) => {
     setSelectedImmunization(immunization);
     setIsNewImmunization(false);
     setCurrentView("immunization-form");
-  }, []);
+  }, [setCurrentView]);
 
   const handleBackFromImmunization = useCallback(() => {
     setSelectedImmunization(null);
     setIsNewImmunization(false);
     setCurrentView("immunizations");
-  }, []);
+  }, [setCurrentView]);
 
   const handleScheduleFromWaitlist = useCallback((entry: any) => {
     setIsNewAppointment(true);
@@ -648,7 +648,7 @@ export default function Index() {
       updatedAt: new Date(),
     });
     setCurrentView("appointment-form");
-  }, []);
+  }, [setCurrentView]);
 
   const handleGlobalSearch = useCallback((view: ViewType, id?: string) => {
     if (id) {
@@ -664,7 +664,7 @@ export default function Index() {
     } else {
       setCurrentView(view);
     }
-  }, [patients, notes, handleSelectPatient, handleSelectNote]);
+  }, [patients, notes, handleSelectPatient, handleSelectNote, setCurrentView]);
 
   // Require a Lovable Cloud session at the root route. Demo mode is opt-in only.
   if (authLoading) {
