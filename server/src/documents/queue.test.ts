@@ -16,6 +16,8 @@ describe('document review metadata queue and bounded source checks', { skip: !pr
     });
     await new Promise<void>(resolve => store.listen(0, '127.0.0.1', resolve));
     process.env.S3_ENDPOINT = `http://127.0.0.1:${(store.address() as { port: number }).port}`;
+    process.env.AWS_ACCESS_KEY_ID ??= 'test-access-key';
+    process.env.AWS_SECRET_ACCESS_KEY ??= 'test-secret-key';
     db = await import('../db.js'); service = await import('./queue.js');
     await db.withoutActor(async tx => {
       for (const who of [actor, other]) await tx.query('INSERT INTO public.users(id,email,email_confirmed_at) VALUES($1,$2,now())', [who.userId, who.email]);

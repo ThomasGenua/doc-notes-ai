@@ -30,6 +30,7 @@ describe('connected workflows on restricted PostgreSQL', { skip: !process.env.DA
     storage = createServer((_req, res) => { res.writeHead(200, { ETag: etag, 'Content-Length': 100 }); res.end(); });
     await new Promise<void>(resolve => storage.listen(0, '127.0.0.1', resolve));
     process.env.S3_ENDPOINT = `http://127.0.0.1:${(storage.address() as { port: number }).port}`;
+    process.env.AWS_ACCESS_KEY_ID ??= 'test-access-key'; process.env.AWS_SECRET_ACCESS_KEY ??= 'test-secret-key';
     db = await import('../../db.js'); intake = await import('./intake.js'); results = await import('./results.js'); meds = await import('./medications.js'); pdf = await import('./pdf-service.js'); sources = await import('./sources.js');
     await db.withoutActor(async tx => {
       for (const actor of [doctor, other, portal]) await tx.query('INSERT INTO public.users(id,email,email_confirmed_at) VALUES($1,$2,now())', [actor.userId, actor.email]);
@@ -299,7 +300,9 @@ describe('connected workflows on restricted PostgreSQL', { skip: !process.env.DA
     const link={id:randomUUID(),patientId:patient,kind:'result',sourceId:started.item.id,sourceStamp:await resultStamp(started.item.id),title:'Coverage-linked synthetic task',instructions:'Reviewed by owner only',dueDate:null,confirmed:true};
     await inboxAction(doctor,'link-task',link);
     // Operator-only fixture simulates time passing; the UI may not create a past-due task.
-    await db.withoutActor(async tx=>{await tx.query('SET LOCAL session_replication_role=replica');await tx.query("UPDATE public.tasks SET due_date='2000-01-01' WHERE id=$1",[link.id]);});
+    // The admin role owns the table but is not a superuser, so it holds off the lifecycle
+    // guards for this one statement instead of setting session_replication_role.
+    await db.withoutActor(async tx=>{for(const t of ['tasks_guard_lifecycle','tasks_audit_lifecycle'])await tx.query(`ALTER TABLE public.tasks DISABLE TRIGGER ${t}`);await tx.query("UPDATE public.tasks SET due_date='2000-01-01' WHERE id=$1",[link.id]);for(const t of ['tasks_guard_lifecycle','tasks_audit_lifecycle'])await tx.query(`ALTER TABLE public.tasks ENABLE TRIGGER ${t}`);});
     rows=await all();
     assert.equal(rows.filter(r=>r.id===link.id||r.task_id===link.id).length,1);
     assert.ok(rows.some(r=>r.id===started.item.id&&r.task_id===link.id&&!r.assigned_to_backup&&r.overdue));

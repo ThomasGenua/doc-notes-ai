@@ -94,15 +94,21 @@ describe('act_on_follow_up_task over HTTP', { skip: !HAS_DB }, () => {
       ),
     );
     const note = rows[0]!;
-    await db.withActor(actor, (tx) =>
-      tx.query(`SELECT public.create_note_follow_up_tasks($1, $2, $3::jsonb, NULL)`, [
+    await db.withActor(actor, async (tx) => {
+      // A month out by the clinic's own clock. The lifecycle guard refuses a
+      // commitment due before the clinic's today, so a fixed date ages into a
+      // failure.
+      const due = (await tx.query<{ due: string }>(
+        `SELECT to_char(public.clinic_today() + 30, 'YYYY-MM-DD') AS due`,
+      )).rows[0]!.due;
+      await tx.query(`SELECT public.create_note_follow_up_tasks($1, $2, $3::jsonb, NULL)`, [
         note.id,
         note.version,
         JSON.stringify([
-          { title: 'Refer to cardiology', fingerprint: `fp-${randomUUID()}`, due_date: '2026-10-15' },
+          { title: 'Refer to cardiology', fingerprint: `fp-${randomUUID()}`, due_date: due },
         ]),
-      ]),
-    );
+      ]);
+    });
     const listed = await db.withActor(actor, (tx) =>
       tx.query<{ result: Listed[] }>(`SELECT public.note_follow_up_tasks($1) AS result`, [note.id]),
     );
