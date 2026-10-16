@@ -38,6 +38,11 @@ test('the journal preserves missing/interrupted checks and cannot overwrite a fi
   assert.equal(result.checks.find(row => row.id === 'test')?.reason, 'interrupted');
   assert.equal(result.checks.find(row => row.id === 'e2e-shipped')?.status, 'not_run');
   assert.equal(evaluateLocalChecks(result, build).status, 'failed');
+  const summary = record(file, 'summary').toString();
+  assert.match(summary, /^ {2}test +failed \(interrupted\)$/m);
+  assert.match(summary, /^ {2}26 checks not run$/m);
+  assert.match(summary, /^Not covered locally: container-images, native-ocr, deno, codeql, hosted-ci$/m);
+  assert.match(summary, /^Outcome: failed$/m);
   const before = await readFile(file, 'utf8');
   assert.throws(() => record(file, 'finish', 'lint', '0'));
   assert.throws(() => record(file, 'init', build, runId));
@@ -51,6 +56,7 @@ test('unknown checks, invalid transitions and missing logs are explicit journal 
   assert.throws(() => record(file, 'finish', 'lint', '0'));
   record(file, 'start', 'lint');
   assert.throws(() => record(file, 'finish', 'lint', '0'));
+  assert.throws(() => record(file, 'summary'));
   record(file, 'complete');
   assert.equal(localCheckReportSchema.parse(JSON.parse(await readFile(file, 'utf8'))).outcome, 'failed');
 });
@@ -142,6 +148,9 @@ test('Bash command harness records complete checks, isolates credentials and cle
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
   assert.equal(evaluateLocalChecks(evidence, setup.candidate).status, 'passed');
   assert.deepEqual(evidence.checks.map(row => row.id), LOCAL_CHECK_IDS);
+  const summary = await readFile(join(output, 'summary.txt'), 'utf8');
+  assert.match(summary, /^Outcome: passed$/m);
+  assert.ok(!summary.includes('Not passed'));
   const file = await hashEvidenceFile(output, 'local-checks.json');
   const combined = await evaluatePilotReadiness({
     schemaVersion: 1, stage: 'pre-live', candidate: setup.candidate,
@@ -169,6 +178,9 @@ test('Bash command harness keeps skipped browsers, unavailable services and fail
   const skipped = await setup.run('skipped', ['--no-e2e']);
   assert.equal(skipped.result.status, 1);
   assert.equal(skipped.evidence.checks.find(row => row.id === 'e2e-shipped')?.reason, 'skipped_by_request');
+  const skippedSummary = await readFile(join(skipped.output, 'summary.txt'), 'utf8');
+  assert.match(skippedSummary, /^ {2}e2e-shipped +blocked \(skipped_by_request\)$/m);
+  assert.match(skippedSummary, /^Outcome: blocked$/m);
   const unavailable = await setup.run('unavailable', [], { ...setup.environment, CHECK_DISPOSABLE_LOCAL: 'false' });
   assert.equal(unavailable.evidence.checks.find(row => row.id === 'database-setup')?.reason, 'disposable_environment_required');
   assert.notEqual(unavailable.result.status, 0);
@@ -178,4 +190,7 @@ test('Bash command harness keeps skipped browsers, unavailable services and fail
   assert.equal(failed.evidence.checks.find(row => row.id === 'db-test')?.status, 'not_run');
   assert.equal(failed.result.status, 1);
   assert.equal(failed.evidence.checks.find(row => row.id === 'cleanup')?.status, 'passed');
+  const failedSummary = await readFile(join(failed.output, 'summary.txt'), 'utf8');
+  assert.match(failedSummary, /^ {2}grant-roles +failed \(command_failed\)$/m);
+  assert.match(failedSummary, /^Outcome: failed$/m);
 });

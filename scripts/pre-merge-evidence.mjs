@@ -72,12 +72,29 @@ export function updateEvidence(file, action, name, value) {
   renameSync(temporary, file);
 }
 
+// The readable ending of summary.txt, so a pasted summary cannot omit blocked,
+// skipped, unrun or uncovered checks.
+export function summarizeEvidence(file) {
+  const report = JSON.parse(readFileSync(file, 'utf8'));
+  if (!report.finishedAt) throw new Error('Run not finalized');
+  const open = report.checks.filter(row => row.status === 'failed' || row.status === 'blocked');
+  const unrun = report.checks.filter(row => row.status === 'not_run').length;
+  const lines = [];
+  if (open.length || unrun) lines.push('Not passed:');
+  for (const row of open) lines.push(`  ${row.id.padEnd(18)} ${row.status} (${row.reason})`);
+  if (unrun) lines.push(`  ${unrun} ${unrun === 1 ? 'check' : 'checks'} not run`);
+  lines.push(`Not covered locally: ${report.uncovered.join(', ')}`, `Outcome: ${report.outcome}`);
+  return lines.join('\n') + '\n';
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const [, , file, action, name, value] = process.argv;
   try {
-    const [, , file, action, name, value] = process.argv;
-    updateEvidence(file, action, name, value);
+    if (action === 'summary') process.stdout.write(summarizeEvidence(file));
+    else updateEvidence(file, action, name, value);
   } catch {
-    console.error('Could not record local check evidence; qualification must remain blocked.');
+    console.error(action === 'summary' ? 'Could not summarize local check evidence; see local-checks.json.'
+      : 'Could not record local check evidence; qualification must remain blocked.');
     process.exitCode = 2;
   }
 }

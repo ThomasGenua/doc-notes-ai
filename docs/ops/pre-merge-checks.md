@@ -23,8 +23,10 @@ runner rather than maintaining a second set of software checks.
    skips the browser job, but now deliberately leaves incomplete evidence and
    a nonzero exit rather than reporting a complete qualification.
 
-2. Review `local-checks.json` and `summary.txt`. A zero exit requires every
-   declared local step, including cleanup, to pass. Failed setup, skipped or
+2. Review `local-checks.json` and `summary.txt`. The summary ends with every
+   check that did not pass and why, the checks not covered locally and the
+   overall outcome. A zero exit requires every declared local step, including
+   cleanup, to pass. Failed setup, skipped or
    interrupted steps remain visible. A passing local run does not override
    hosted requirements or human review.
 

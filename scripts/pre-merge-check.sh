@@ -83,6 +83,7 @@ cleanup() {
   } > "$LOGS/cleanup.log" 2>&1
   record finish cleanup "$failed"
   record complete
+  node "$HELPER" "$EVIDENCE" summary | tee -a "$SUMMARY"
   if [[ "$original" != 0 ]]; then exit "$original"; fi
   node -e "const r=require(process.argv[1]);process.exit(r.outcome==='passed'?0:1)" "$EVIDENCE"
   exit $?
