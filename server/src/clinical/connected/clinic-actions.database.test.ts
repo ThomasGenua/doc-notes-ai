@@ -11,6 +11,7 @@ describe('clinic action workflows on restricted PostgreSQL',{skip:!process.env.D
   before(async()=>{
     storage=createServer((_req,res)=>{res.writeHead(200,{ETag:etag,'Content-Length':100});res.end();});
     await new Promise<void>(resolve=>storage.listen(0,'127.0.0.1',resolve));process.env.S3_ENDPOINT=`http://127.0.0.1:${(storage.address() as {port:number}).port}`;
+    process.env.AWS_ACCESS_KEY_ID??='test-access-key';process.env.AWS_SECRET_ACCESS_KEY??='test-secret-key';
     db=await import('../../db.js');referrals=await import('./referral-exceptions.js');documents=await import('./document-actions.js');forms=await import('./form-packs.js');inbox=await import('./inbox.js');
     await db.withoutActor(async tx=>{
       for(const actor of [owner,other])await tx.query('INSERT INTO public.users(id,email,email_confirmed_at) VALUES($1,$2,now())',[actor.userId,actor.email]);

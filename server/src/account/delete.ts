@@ -228,6 +228,10 @@ export function accountRoutes(app: Express): void {
       const client = await adminPool.connect();
       try {
         await client.query('BEGIN');
+        // A pooled session can retain an empty custom-GUC placeholder after a
+        // transaction-bound actor. auth.uid() expects valid JSON, never ''.
+        // Bind the no-actor context, as withoutActor does, before any trigger reads it.
+        await client.query("SELECT set_config('request.jwt.claims','{}',true)");
         await client.query(`SELECT set_config('app.allow_destructive_purge', 'on', true)`);
 
         for (const step of ACCOUNT_DELETION_STEPS) {
