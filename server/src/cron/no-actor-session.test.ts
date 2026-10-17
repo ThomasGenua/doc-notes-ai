@@ -16,6 +16,10 @@ import type { Executor } from '../db.js';
  * a connection every item was skipped as "disclosure audit failed": closed,
  * so nothing reached the model, but no brief or triage was ever produced.
  *
+ * Migration 0056 makes auth.uid(), auth.role() and auth.email() read '' as no
+ * actor, which removes the failure at the source; connectWithoutActor() stays
+ * as defence in depth.
+ *
  * The routes read every physician's appointments and messages, and node:test
  * runs files concurrently against one database, so calling them here would
  * brief and triage other suites' fixtures. This runs the two statements that
@@ -92,14 +96,45 @@ describe('scheduled AI routes on a reused admin connection', { skip: !HAS_DB }, 
   const backendPid = async (client: Executor) =>
     (await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]!.pid;
 
-  it('cannot record a disclosure or a triage on that connection as the pool hands it back', async () => {
+  it('reads the empty placeholder the pool hands back as no actor', async () => {
     const pid = await reusedConnection();
     const client = await db.adminPool.connect();
     try {
       assert.equal(await backendPid(client), pid, 'the pool should hand back the connection the actor left');
-      await assert.rejects(disclose(client), { code: '22P02' });
-      await assert.rejects(triage(client), { code: '22P02' });
+      const { rows } = await client.query<{ uid: string | null; role: string | null; email: string | null }>(
+        'SELECT auth.uid() AS uid, auth.role() AS role, auth.email() AS email',
+      );
+      assert.deepEqual({ ...rows[0] }, { uid: null, role: null, email: null });
     } finally {
+      client.release();
+    }
+  });
+
+  it('still fails closed on claims that are not JSON', async () => {
+    const client = await db.adminPool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('request.jwt.claims', 'not-json', true)");
+      await assert.rejects(client.query('SELECT auth.uid()'), { code: '22P02' });
+    } finally {
+      await client.query('ROLLBACK').catch(() => {});
+      client.release();
+    }
+  });
+
+  it('reads the actor from bound claims', async () => {
+    const client = await db.adminPool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('request.jwt.claims', $1, true)", [
+        JSON.stringify({ sub: physicianId, role: 'authenticated', email: 'synthetic@test.local' }),
+      ]);
+      const { rows } = await client.query<{ uid: string; role: string; email: string }>(
+        'SELECT auth.uid() AS uid, auth.role() AS role, auth.email() AS email',
+      );
+      assert.deepEqual({ ...rows[0] }, { uid: physicianId, role: 'authenticated', email: 'synthetic@test.local' });
+    } finally {
+      await client.query('ROLLBACK').catch(() => {});
       client.release();
     }
   });

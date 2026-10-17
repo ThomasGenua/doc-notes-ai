@@ -143,9 +143,10 @@ export async function withoutActor<T>(fn: (tx: Executor) => Promise<T>): Promise
  * transaction: the scheduled AI routes, which commit each disclosure before
  * the request it records is made. A pooled session keeps request.jwt.claims
  * as '' after any transaction that bound it locally (withActor, withoutActor),
- * and auth.uid() — read by log_phi_disclosure and the PHI audit triggers —
- * raises 22P02 on '' rather than returning NULL. This binds the no-actor
- * context withoutActor() binds, for the session instead of one transaction.
+ * and before migration 0056 auth.uid() — read by log_phi_disclosure and the
+ * PHI audit triggers — raised 22P02 on '' rather than returning NULL. This
+ * binds the no-actor context withoutActor() binds, for the session instead of
+ * one transaction, so the routes do not depend on that migration.
  * The caller releases the client.
  */
 export async function connectWithoutActor(): Promise<pg.PoolClient> {
