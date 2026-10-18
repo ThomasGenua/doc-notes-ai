@@ -35,6 +35,7 @@ import { AUDIO_REVIEW_MESSAGES } from './audioReviewMessages';
 import { CLINIC_PRODUCTIVITY_MESSAGES } from './clinicProductivityMessages';
 import { DOCUMENT_DELIVERY_MESSAGES } from './documentDeliveryMessages';
 import { DAILY_CLINIC_MESSAGES } from './dailyClinicMessages';
+import { CLINIC_CONTINUITY_MESSAGES } from './clinicContinuityMessages';
 
 // Static interface copy only. Never translate patient records, transcript turns,
 // model output, or form values here. Order: French, Spanish, Brazilian Portuguese,
@@ -43,6 +44,7 @@ type Translations = readonly [string, string, string, string, string, string];
 export const UI_MESSAGES = {
   ...DOCUMENT_DELIVERY_MESSAGES,
   ...DAILY_CLINIC_MESSAGES,
+  ...CLINIC_CONTINUITY_MESSAGES,
   ...CONTINUITY_MESSAGES,
   ...CLINIC_ACTION_MESSAGES,
   ...CONNECTED_WORKFLOW_MESSAGES,

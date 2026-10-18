@@ -7,6 +7,7 @@ export class PatientExportError extends Error {
 // These identifiers are fixed application code, never caller input. The export
 // describes its scope rather than claiming to include every system at a clinic.
 export const EXPORT_TABLES = [
+  ['result_response_drafts','result_response_drafts'],
   ['expected_results','expected_results'], ['conversation_work','portal_conversation_work'], ['workflow_history','daily_workflow_events'],
   ['document_message_releases','document_message_releases'], ['document_message_drafts','document_message_drafts'],
   ['document_intake_filings','document_intake_filings'], ['portal_messages','portal_messages'],
@@ -93,7 +94,8 @@ export async function collectPatientExport(tx: Pick<PoolClient, 'query'>, physic
       : table==='patient_documents' ? ' AND r.withdrawn_at IS NULL'
       : table==='portal_messages' ? ' AND NOT public.portal_message_withdrawn(r.thread_root_id)'
       : table==='portal_conversation_work' ? ' AND NOT public.portal_message_withdrawn(r.id)'
-      : table==='daily_workflow_events' ? " AND (r.kind<>'conversation' OR NOT public.portal_message_withdrawn(r.record_id))"
+      : table==='daily_workflow_events' ? " AND r.kind<>'filing_resolution' AND (r.kind<>'conversation' OR NOT public.portal_message_withdrawn(r.record_id)) AND (r.kind<>'result_response' OR NOT EXISTS(SELECT 1 FROM public.result_followthrough f JOIN public.document_filing_corrections c ON f.source_kind='document' AND c.document_id=f.source_id WHERE f.id=r.record_id))"
+      : table==='result_response_drafts' ? " AND NOT EXISTS(SELECT 1 FROM public.result_followthrough f JOIN public.document_filing_corrections c ON f.source_kind='document' AND c.document_id=f.source_id WHERE f.id=r.id)"
       : ['document_message_drafts','document_message_releases'].includes(table) ? ' AND EXISTS(SELECT 1 FROM public.document_action_reviews a JOIN public.patient_documents d ON d.id=a.document_id WHERE a.id=r.review_id AND d.withdrawn_at IS NULL)'
       : table==='appointment_briefs' ? ' AND NOT public.clinic_brief_uses_withdrawn_source(r.source_fingerprint)'
       : table==='tasks' ? ' AND NOT EXISTS(SELECT 1 FROM public.document_action_receipts a JOIN public.document_filing_corrections c ON c.document_id=a.document_id WHERE a.task_id=r.id)'

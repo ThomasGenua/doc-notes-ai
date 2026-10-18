@@ -41,7 +41,7 @@ export async function confirmedPatientIdentity(tx:Tx,actor:Actor,patientId:strin
 export async function writing(tx: Tx) { await tx.query("SET LOCAL app.connected_workflow_write='on'"); }
 export async function audit(tx: Tx, actor: Actor, patientId: string | null, action: string, recordId: string, metadata: Record<string, unknown> = {}) {
   const table = action.startsWith('daily_') ? 'daily_workflow_events'
-    : action==='document_filing_withdrawn' ? 'document_filing_corrections'
+    : action==='document_filing_withdrawn'||action==='filing_resolution_viewed' ? 'document_filing_corrections'
     : action==='clinic_action_linked' ? 'clinic_action_links'
     : action==='document_message_draft_saved' ? 'document_message_drafts'
     : action.startsWith('document_message') ? 'document_message_releases'

@@ -1,17 +1,21 @@
 import {z} from 'zod';
 import {withActor,type Actor} from '../../db.js';
-import {chart,confirmedPatientIdentity,digest,id,parse,patientIdentity,patientIdentityHash,WorkflowError,writing} from './shared.js';
+import {chart,confirmedPatientIdentity,id,parse,patientIdentity,patientIdentityHash,WorkflowError,writing} from './shared.js';
 import {calendarDay,recordDaily,replayDaily} from './daily-shared.js';
-import {readSources,sourceHash} from './sources.js';
-async function resultSource(tx:Parameters<typeof chart>[0],actor:Actor,patientId:string,kind:'lab'|'document',sourceId:string){
-  await chart(tx,actor,patientId);
-  if(kind==='document'){
-    if(!(await tx.query('SELECT id FROM public.patient_documents WHERE id=$1 AND patient_id=$2 AND physician_id=$3 AND withdrawn_at IS NULL FOR SHARE',[sourceId,patientId,actor.userId])).rowCount)throw new WorkflowError(404,'Active document not found.');
-    const sources=await readSources(tx,actor,patientId,[{id:sourceId,kind:'document'}]);return {hash:sourceHash(sources),text:sources[0]!.content};}
-  const row=(await tx.query('SELECT id,test_name,value,unit,reference_range,test_date,physician_notes FROM public.lab_results WHERE id=$1 AND patient_id=$2 AND physician_id=$3 FOR SHARE',[sourceId,patientId,actor.userId])).rows[0];
-  if(!row)throw new WorkflowError(404,'Result not found.');return {hash:digest(row),text:JSON.stringify(row,null,2)};
-}
+import {expectedSource as resultSource,verifyMatchedResult} from './expected-source.js';
+import {readResult} from './results.js';
+import {reportCatalog} from './report-catalog.js';
 export async function expectedResultAction(actor:Actor,action:string,raw:unknown):Promise<unknown>{
+  if(action==='sources')return reportCatalog(actor,raw);
+  if(action==='prepare'){
+    const body=parse(z.object({id,patientId:id,version:z.number().int().positive()}).strict(),raw);
+    return withActor(actor,async tx=>{
+      const row=await verifyMatchedResult(tx,actor,body.patientId,body.id,body.version);
+      const source=await readResult(tx,actor,body.patientId,row.source_kind,row.source_id);
+      const existing=(await tx.query('SELECT id FROM public.result_followthrough WHERE patient_id=$1 AND physician_id=$2 AND source_kind=$3 AND source_id=$4',[body.patientId,actor.userId,row.source_kind,row.source_id])).rows[0];
+      return {source,kind:row.source_kind,sourceId:row.source_id,existingId:existing?.id??null};
+    });
+  }
   if(action==='patients'){
     const body=parse(z.object({query:z.string().trim().min(2).max(100)}).strict(),raw);
     return withActor(actor,async tx=>{const rows=(await tx.query("SELECT id,first_name,last_name,date_of_birth FROM public.patients WHERE physician_id=$1 AND archived_at IS NULL AND (first_name||' '||last_name ILIKE $2 OR date_of_birth::text=$3) ORDER BY last_name,first_name,id LIMIT 11",[actor.userId,`%${body.query.replace(/[\\%_]/g,'\\$&')}%`,body.query])).rows;return {items:rows.slice(0,10).map(p=>({...p,identityHash:patientIdentityHash(p)})),limited:rows.length>10};});

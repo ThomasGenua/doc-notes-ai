@@ -6,30 +6,37 @@ import {useUnsavedWork} from '@/hooks/useUnsavedWork';
 import {unsavedWork} from '@/lib/unsavedWork';
 import {useWorkflowClient} from '@/lib/connectedWorkflows';
 type State='needs_action'|'waiting_patient'|'resolved';
-interface Row{id:string;patient_id:string;subject:string;first_name:string;last_name:string;unread:number;state:State}
+interface Row{id:string;patient_id:string;subject:string;first_name:string;last_name:string;unread:number;state:State;last_activity:string;follow_up_on:string|null;follow_up_due:boolean;waiting_too_long:boolean}
+type Cursor={at:string;id:string};
 interface Message{id:string;sender_type:string;subject:string;content:string;is_read:boolean;created_at:string}
 interface Detail{id:string;patient:{first_name:string;last_name:string;date_of_birth:string|null};patientIdentityHash:string;state:State;version:number;threadHash:string;draft:string;outcome:string;accounts:Array<{id:string;email:string}>;accountsHash:string;replyTo:string|null;messages:Message[];older:{at:string;id:string}|null}
 export function PatientConversationInbox(){const {user}=useAuth();return user?<ConversationQueue key={user.id}/>:null;}
 function ConversationQueue(){
-  const ui=useUiTranslation(),client=useWorkflowClient('conversation-queue'),[state,setState]=useState('needs_action'),[queue,setQueue]=useState<{items:Row[];nextCursor:string|null}|null>(null),[selected,setSelected]=useState<Row|null>(null);
-  async function load(cursor?:string){const result=await client.run<{items:Row[];nextCursor:string|null}>('conversations/list',{state,...(cursor?{cursor}:{})});if(result)setQueue(result);}
+  const ui=useUiTranslation(),client=useWorkflowClient('conversation-queue'),[state,setState]=useState('needs_action'),[queue,setQueue]=useState<{items:Row[];nextCursor:Cursor|null}|null>(null),[selected,setSelected]=useState<Row|null>(null),[query,setQuery]=useState(''),[dueOnly,setDueOnly]=useState(false),[waitingOnly,setWaitingOnly]=useState(false);
+  async function load(cursor?:Cursor){setQueue(null);const result=await client.run<{items:Row[];nextCursor:Cursor|null}>('conversations/list',{state,query,dueOnly,waitingOnly,...(cursor?{cursor}:{})});if(result)setQueue(result);}
   return <details className="rounded border p-4 space-y-3"><summary>{ui('Patient conversation inbox')}</summary>
     <p>{ui('Reading is not resolution. New patient replies return the conversation to your action queue.')}</p>
+    <fieldset disabled={client.busy} className="flex flex-wrap gap-3">
+      <label>{ui('Search conversations')}<input className="border bg-background p-2" value={query} maxLength={100} onChange={e=>{setQuery(e.target.value);setQueue(null);}}/></label>
+      <label><input type="checkbox" checked={dueOnly} onChange={e=>{setDueOnly(e.target.checked);setQueue(null);}}/>{ui('Follow-up due')}</label>
+      <label><input type="checkbox" checked={waitingOnly} onChange={e=>{setWaitingOnly(e.target.checked);setQueue(null);}}/>{ui('Waiting over seven days')}</label>
+    </fieldset><p>{ui('Newest activity first. Search covers patient names, subjects and message text.')}</p>
     <label>{ui('Conversation status')}<select className="border p-2 bg-background" value={state} onChange={e=>{setState(e.target.value);setQueue(null);}}>{(['needs_action','waiting_patient','resolved'] as const).map(value=><option key={value} value={value}>{ui(value==='needs_action'?'Needs action':value==='resolved'?'Resolved':'Waiting for patient')}</option>)}<option value="all">{ui('All')}</option></select></label>
     <Button variant="outline" disabled={client.busy} onClick={()=>void load()}>{ui('Refresh conversations')}</Button>
-    {queue&&<><ul>{queue.items.map(row=><li className="border rounded p-2" key={row.id}><span translate="no">{row.first_name} {row.last_name} · {row.subject}</span> · {ui(row.state==='needs_action'?'Needs action':row.state==='resolved'?'Resolved':'Waiting for patient')} · {ui('Unread')}: {row.unread}{' '}<Button variant="outline" onClick={()=>void unsavedWork.request(()=>setSelected(row))}>{ui('Open conversation')}</Button></li>)}</ul>{!queue.items.length&&<p>{ui('No conversations on this page.')}</p>}{queue.nextCursor&&<Button onClick={()=>void load(queue.nextCursor!)}>{ui('Next page')}</Button>}</>}
+    {queue&&<><ul>{queue.items.map(row=><li className="border rounded p-2" key={row.id}><span translate="no">{row.first_name} {row.last_name} · {row.subject}</span> · {ui(row.state==='needs_action'?'Needs action':row.state==='resolved'?'Resolved':'Waiting for patient')} · {ui('Unread')}: {row.unread} · {row.last_activity&&new Date(row.last_activity).toLocaleString()}{' '}{row.follow_up_on&&<span>{ui('Follow-up due')}: {row.follow_up_on}</span>}{row.follow_up_due&&<span> · {ui('Due')}</span>}{row.waiting_too_long&&<span> · {ui('Waiting over seven days')}</span>}{' '}<Button variant="outline" onClick={()=>void unsavedWork.request(()=>setSelected(row))}>{ui('Open conversation')}</Button></li>)}</ul>{!queue.items.length&&<p>{ui('No conversations on this page.')}</p>}{queue.nextCursor&&<Button disabled={client.busy} onClick={()=>void load(queue.nextCursor!)}>{ui('Next page')}</Button>}</>}
     {client.error&&<p role="alert" lang="en">{client.error}</p>}
     {selected&&<ConversationEditor key={selected.id} row={selected} onChanged={()=>void load()}/>}
   </details>;
 }
-function ConversationEditor({row,onChanged}:{row:Row;onChanged:()=>void}){
+export function ConversationEditor({row,onChanged}:{row:Pick<Row,'id'|'patient_id'>;onChanged:()=>void}){
   const ui=useUiTranslation(),client=useWorkflowClient(row.id),[data,setData]=useState<Detail|null>(null),[draft,setDraft]=useState(''),[state,setState]=useState<State>('needs_action'),[outcome,setOutcome]=useState(''),[confirmed,setConfirmed]=useState(false),[dirty,setDirty]=useState(false),[notice,setNotice]=useState('');
   const dirtyRef=useRef(false),abandoned=useRef(false),pending=useRef<Promise<boolean>|null>(null),retry=useRef({signature:'',id:''});
-  async function load(before?:Detail['older']){const result=await client.run<Detail & {draftState:State}>('conversations/read',{id:row.id,patientId:row.patient_id,...(before?{before}:{})});if(result&&!abandoned.current){setData(result);setDraft(result.draft);setState(result.draftState??result.state);setOutcome(result.outcome);setConfirmed(false);dirtyRef.current=false;setDirty(false);}}
+  const [followUp,setFollowUp]=useState('');
+  async function load(before?:Detail['older']){const result=await client.run<Detail & {draftState:State;draftFollowUpOn:string|null}>('conversations/read',{id:row.id,patientId:row.patient_id,...(before?{before}:{})});if(result&&!abandoned.current){setData(result);setDraft(result.draft);setState(result.draftState??result.state);setOutcome(result.outcome);setFollowUp(result.draftFollowUpOn??'');setConfirmed(false);dirtyRef.current=false;setDirty(false);}}
   function changed(){dirtyRef.current=true;setDirty(true);setConfirmed(false);setNotice('');}
   async function write(action:'save'|'send'|'status'){
     if(!data||abandoned.current)return false;
-    const body={id:row.id,patientId:row.patient_id,version:data.version,threadHash:data.threadHash,patientIdentityHash:data.patientIdentityHash,accountsHash:data.accountsHash,draft,state,outcome,confirmed};
+    const body={id:row.id,patientId:row.patient_id,version:data.version,threadHash:data.threadHash,patientIdentityHash:data.patientIdentityHash,accountsHash:data.accountsHash,draft,state,outcome,followUpOn:followUp||null,confirmed};
     const signature=JSON.stringify({action,body});if(retry.current.signature!==signature)retry.current={signature,id:crypto.randomUUID()};
     const result=await client.run(`conversations/${action}`,{...body,mutationId:retry.current.id});if(!result||abandoned.current)return false;
     await load();onChanged();setNotice(action==='save'?ui('Reply draft saved; nothing was sent.'):action==='send'?ui('Reply sent to the patient portal.'):ui('Conversation status recorded.'));return true;
@@ -49,6 +56,8 @@ function ConversationEditor({row,onChanged}:{row:Row;onChanged:()=>void}){
         <p>{ui('Portal recipients')}</p><ul>{data.accounts.map(a=><li key={a.id} translate="no">{a.email}</li>)}</ul>
         <label className="block">{ui('Conversation status')}<select aria-label={ui('Conversation status')} className="border p-2 bg-background" value={state} onChange={e=>{setState(e.target.value as State);changed();}}>{(['needs_action','waiting_patient','resolved'] as const).map(value=><option key={value} value={value}>{ui(value==='needs_action'?'Needs action':value==='resolved'?'Resolved':'Waiting for patient')}</option>)}</select></label>
         <label className="block">{ui('Disposition or next action')}<textarea className="border p-2 w-full bg-background" maxLength={2000} value={outcome} onChange={e=>{setOutcome(e.target.value);changed();}}/></label>
+        <label className="block">{ui('Follow-up due date')}<input type="date" className="border bg-background p-2" value={followUp} onChange={e=>{setFollowUp(e.target.value);changed();}}/></label>
+        <p>{ui('A saved draft does not activate its follow-up date. Record the status or send the reviewed reply to apply it.')}</p>
         <label className="flex gap-2"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>{ui('I verified the patient, recipients, wording and intended action.')}</label>
         <Button variant="outline" disabled={!dirty} onClick={()=>void persist('save')}>{ui('Save reply draft')}</Button>{' '}
         <Button disabled={!confirmed||!draft.trim()||!data.replyTo||!data.accounts.length} onClick={()=>void persist('send')}>{ui('Send reviewed reply')}</Button>{' '}

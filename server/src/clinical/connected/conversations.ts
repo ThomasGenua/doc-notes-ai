@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {withActor,type Actor} from '../../db.js';
 import {chart,confirmedPatientIdentity,digest,id,parse,patientIdentity,patientIdentityHash,WorkflowError,writing,type Tx} from './shared.js';
-import {recordDaily,replayDaily} from './daily-shared.js';
+import {calendarDay,recordDaily,replayDaily} from './daily-shared.js';
 const scope=z.object({id,patientId:id});
 async function conversation(tx:Tx,actor:Actor,threadId:string,patientId:string,lock=false){
   await chart(tx,actor,patientId);
@@ -16,19 +16,26 @@ async function conversation(tx:Tx,actor:Actor,threadId:string,patientId:string,l
 }
 export async function conversationAction(actor:Actor,action:string,raw:unknown):Promise<unknown>{
   if(action==='list'){
-    const body=parse(z.object({state:z.enum(['all','needs_action','waiting_patient','resolved']).default('needs_action'),cursor:id.optional()}).strict(),raw);
+    const body=parse(z.object({state:z.enum(['all','needs_action','waiting_patient','resolved']).default('needs_action'),query:z.string().trim().max(100).default(''),dueOnly:z.boolean().default(false),waitingOnly:z.boolean().default(false),cursor:z.object({at:z.string().datetime({offset:true}),id}).strict().optional()}).strict(),raw);
     return withActor(actor,async tx=>{
       const rows=(await tx.query(`WITH threads AS (
         SELECT r.id,r.patient_id,r.subject,p.first_name,p.last_name,
-          count(m.id) FILTER(WHERE m.sender_type='patient' AND NOT m.is_read)::integer AS unread,
+          count(m.id) FILTER(WHERE m.sender_type='patient' AND NOT m.is_read)::integer AS unread,max(m.created_at) AS last_activity,w.follow_up_on,
           CASE WHEN count(m.id) FILTER(WHERE m.sender_type='patient')>coalesce(w.handled_count,0) THEN 'needs_action' ELSE coalesce(w.state,'waiting_patient') END AS state
         FROM public.portal_messages r JOIN public.patients p ON p.id=r.patient_id AND p.physician_id=r.physician_id AND p.archived_at IS NULL
         JOIN public.portal_messages m ON m.thread_root_id=r.id AND m.physician_id=r.physician_id
         LEFT JOIN public.portal_conversation_work w ON w.id=r.id AND w.physician_id=r.physician_id
-        WHERE r.physician_id=$1 AND r.thread_root_id=r.id AND NOT public.portal_message_withdrawn(r.thread_root_id) AND ($2::uuid IS NULL OR r.id>$2)
-        GROUP BY r.id,r.patient_id,r.subject,p.first_name,p.last_name,w.handled_count,w.state
-      ) SELECT * FROM threads WHERE $3='all' OR state=$3 ORDER BY id LIMIT 21`,[actor.userId,body.cursor??null,body.state])).rows;
-      return {items:rows.slice(0,20),nextCursor:rows.length>20?rows[19].id:null};
+        WHERE r.physician_id=$1 AND r.thread_root_id=r.id AND NOT public.portal_message_withdrawn(r.thread_root_id)
+          AND (p.first_name||' '||p.last_name ILIKE $4 OR r.subject ILIKE $4 OR EXISTS(SELECT 1 FROM public.portal_messages s WHERE s.thread_root_id=r.id AND s.physician_id=$1 AND s.content ILIKE $4))
+        GROUP BY r.id,r.patient_id,r.subject,p.first_name,p.last_name,w.handled_count,w.state,w.follow_up_on
+      ) SELECT *,to_char(last_activity AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at,
+        (state<>'resolved' AND follow_up_on<=public.clinic_today()) AS follow_up_due,
+        (state='waiting_patient' AND last_activity<now()-interval '7 days') AS waiting_too_long
+        FROM threads WHERE ($3='all' OR state=$3) AND ($2::timestamptz IS NULL OR (last_activity,id)<($2::timestamptz,$7::uuid))
+        AND (NOT $5 OR (state<>'resolved' AND follow_up_on<=public.clinic_today()))
+        AND (NOT $6 OR (state='waiting_patient' AND last_activity<now()-interval '7 days'))
+        ORDER BY last_activity DESC,id DESC LIMIT 21`,[actor.userId,body.cursor?.at??null,body.state,`%${body.query.replace(/[\\%_]/g,'\\$&')}%`,body.dueOnly,body.waitingOnly,body.cursor?.id??null])).rows;
+      return {items:rows.slice(0,20),nextCursor:rows.length>20?{at:rows[19].cursor_at,id:rows[19].id}:null};
     });
   }
   if(action==='read'){
@@ -41,7 +48,7 @@ export async function conversationAction(actor:Actor,action:string,raw:unknown):
         AND ($4::timestamptz IS NULL OR (created_at,id)<($4::timestamptz,$5::uuid)) ORDER BY created_at DESC,id DESC LIMIT 51`,[body.id,body.patientId,actor.userId,body.before?.at??null,body.before?.id??null])).rows;
       const accounts=(await tx.query('SELECT id,email FROM public.patient_portal_accounts WHERE patient_id=$1 AND is_active=true ORDER BY id',[body.patientId])).rows;
       return {id:body.id,patient,patientIdentityHash:patientIdentityHash(patient),state:thread.state,version:thread.version,threadHash:thread.hash,
-        draft:thread.work?.draft??'',draftState:thread.work?.draft_state??thread.state,outcome:thread.work?.draft_outcome??thread.work?.outcome??'',accounts,accountsHash:digest(accounts),replyTo:thread.latestIncoming?.id??null,
+        draft:thread.work?.draft??'',draftState:thread.work?.draft_state??thread.state,outcome:thread.work?.draft_outcome??thread.work?.outcome??'',followUpOn:thread.work?.follow_up_on??null,draftFollowUpOn:thread.work?.draft_state?thread.work.draft_follow_up_on:thread.work?.follow_up_on??null,accounts,accountsHash:digest(accounts),replyTo:thread.latestIncoming?.id??null,
         messages:rows.slice(0,50).reverse(),older:rows.length>50?{at:rows[49].cursor_at,id:rows[49].id}:null};
     });
   }
@@ -50,7 +57,7 @@ export async function conversationAction(actor:Actor,action:string,raw:unknown):
     return withActor(actor,async tx=>{await conversation(tx,actor,body.id,body.patientId);await tx.query("UPDATE public.portal_messages SET is_read=true WHERE id=ANY($1::uuid[]) AND thread_root_id=$2 AND patient_id=$3 AND physician_id=$4 AND sender_type='patient'",[body.messages,body.id,body.patientId,actor.userId]);return {recorded:true};});
   }
   const body=parse(scope.extend({mutationId:id,version:z.number().int().nonnegative(),threadHash:z.string().length(64),draft:z.string().max(3000),
-    state:z.enum(['needs_action','waiting_patient','resolved']),outcome:z.string().trim().max(2000),patientIdentityHash:z.string().length(64),accountsHash:z.string().length(64),confirmed:z.boolean()}).strict(),raw);
+    state:z.enum(['needs_action','waiting_patient','resolved']),outcome:z.string().trim().max(2000),followUpOn:calendarDay.nullable().default(null),patientIdentityHash:z.string().length(64),accountsHash:z.string().length(64),confirmed:z.boolean()}).strict(),raw);
   if(!['save','send','status'].includes(action))throw new WorkflowError(400,'Unknown conversation action.');
   return withActor(actor,async tx=>{
     const request={action,...body},replay=await replayDaily(tx,actor,body.mutationId,request);if(replay)return replay;
@@ -70,8 +77,8 @@ export async function conversationAction(actor:Actor,action:string,raw:unknown):
       }else{state=body.state;outcome=body.outcome;if(state==='resolved'&&outcome.length<5)throw new WorkflowError(400,'Record the clinical disposition before resolving the conversation.');}
       handled=thread.meta.inbound;
     }
-    const work=(await tx.query(`INSERT INTO public.portal_conversation_work(id,physician_id,patient_id,state,handled_count,draft,outcome,draft_state,draft_outcome)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(id) DO UPDATE SET state=$4,handled_count=$5,draft=$6,outcome=$7,draft_state=$8,draft_outcome=$9,version=portal_conversation_work.version+1,updated_at=now() RETURNING version`,[body.id,actor.userId,body.patientId,state,handled,draft,outcome,action==='save'?body.state:null,action==='save'?body.outcome:null])).rows[0];
-    return recordDaily(tx,actor,body.patientId,'conversation',body.id,body.mutationId,request,{action,state,outcome}, {version:work.version,messageId});
+    const work=(await tx.query(`INSERT INTO public.portal_conversation_work(id,physician_id,patient_id,state,handled_count,draft,outcome,draft_state,draft_outcome,follow_up_on,draft_follow_up_on)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(id) DO UPDATE SET state=$4,handled_count=$5,draft=$6,outcome=$7,draft_state=$8,draft_outcome=$9,follow_up_on=$10,draft_follow_up_on=$11,version=portal_conversation_work.version+1,updated_at=now() RETURNING version`,[body.id,actor.userId,body.patientId,state,handled,draft,outcome,action==='save'?body.state:null,action==='save'?body.outcome:null,action==='save'?thread.work?.follow_up_on??null:state==='resolved'?null:body.followUpOn,action==='save'?body.followUpOn:null])).rows[0];
+    return recordDaily(tx,actor,body.patientId,'conversation',body.id,body.mutationId,request,{action,state,outcome,followUpOn:body.followUpOn}, {version:work.version,messageId});
   });
 }
