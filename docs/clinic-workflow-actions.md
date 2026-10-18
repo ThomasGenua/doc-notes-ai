@@ -1,6 +1,6 @@
 # Clinic workflow actions
 
-This release connects referral exceptions, reusable clinic worksheets and reviewed incoming-document actions to the existing patient chart. It does not send referrals or messages, prescribe treatment, or add a live EMR integration.
+This release connects referral exceptions, reusable clinic worksheets and reviewed incoming-document actions to the existing patient chart. Applying an action review does not send referrals or messages, prescribe treatment, or add a live EMR integration. A separate explicit [reviewed portal-delivery workflow](document-intake-and-messaging.md) can now send approved message drafts; the same extension adds an incoming-document holding and page-sorting workspace.
 
 ## Referral exceptions
 

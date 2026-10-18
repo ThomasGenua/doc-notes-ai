@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils";
 import { TableSkeleton } from "@/components/TableSkeleton";
 import { EmptyState } from "@/components/EmptyState";
 import { DocumentTextReviewDialog } from './DocumentTextReviewDialog';
+import { DocumentIntakeWorkspace } from './DocumentIntakeWorkspace';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface DocumentsViewProps {
@@ -376,6 +377,7 @@ export function DocumentsView({ patients }: DocumentsViewProps) {
 
       {/* Document List */}
       <div className="flex-1 overflow-y-auto space-y-2">
+        <DocumentIntakeWorkspace />
         {loading ? (
           <TableSkeleton rows={5} />
         ) : filteredDocuments.length === 0 ? (

@@ -4,6 +4,8 @@ import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {useUnsavedWork} from '@/hooks/useUnsavedWork';
 import {useWorkflowClient} from '@/lib/connectedWorkflows';
 import {MedicationComparisonPanel} from './MedicationComparisonPanel';
+import {DocumentMessageRelease} from './DocumentMessageRelease';
+import {unsavedWork} from '@/lib/unsavedWork';
 interface Action {id:string;kind:'task'|'message';title:string;text:string;quote:string;dueDate:string|null;decision:'pending'|'approve'|'reject'}
 interface Review {id:string;source_hash:string;actions:Action[];state:string;version:number}
 interface Prepared {source:{content:string;label:string};sourceHash:string;patient:{first_name:string;last_name:string;date_of_birth:string|null};draft:Review|null;history:Review[];duplicates:Array<{id:string;file_name:string}>}
@@ -11,6 +13,7 @@ export function DocumentActionsPanel({patientId,documentId}:{patientId:string;do
   const ui=useUiTranslation(),client=useWorkflowClient(`${patientId}:${documentId}:actions`);
   const [data,setData]=useState<Prepared|null>(null),[reviewId,setReviewId]=useState<string>(()=>crypto.randomUUID()),[version,setVersion]=useState(0),[actions,setActions]=useState<Action[]>([]);
   const [dirty,setDirtyState]=useState(false),[patientConfirmed,setPatientConfirmed]=useState(false),[confirmed,setConfirmed]=useState(false),[notice,setNotice]=useState('');
+  const [message,setMessage]=useState<{reviewId:string;actionId:string}|null>(null);
   const dirtyRef=useRef(false),saving=useRef<Promise<boolean>|null>(null);
   const setDirty=(value:boolean)=>{dirtyRef.current=value;setDirtyState(value);};
   const abandoned=useRef(false),retry=useRef<{signature:string;id:string}|null>(null);
@@ -62,8 +65,10 @@ export function DocumentActionsPanel({patientId,documentId}:{patientId:string;do
         <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={!dirty} onClick={()=>void persist('save')}>{ui('Save action draft')}</Button><Button disabled={!patientConfirmed||!confirmed||!actions.length||actions.some(item=>item.decision==='pending')} onClick={()=>void persist('apply')}>{ui('Record reviewed actions')}</Button></div>
       </fieldset>
       {data.draft&&<Button variant="outline" disabled={client.busy} onClick={()=>{if(window.confirm(ui('Dismiss this draft without creating actions?')))void persist('dismiss');}}>{ui('Dismiss saved action draft')}</Button>}
-      {!!data.history.length&&<details><summary>{ui('Previous document action reviews (latest 20)')}</summary>{data.history.map(row=><article className="border rounded p-2 space-y-1" key={row.id}><p>{ui(row.state==='applied'?'Review recorded':'Draft dismissed')} · v{row.version}</p>{row.actions.map(item=><div key={item.id}><p>{ui(item.kind==='task'?'Follow-up task':'Unsent patient-message draft')} · {ui(item.decision==='approve'?'Approved':item.decision==='reject'?'Rejected':'Not reviewed')}</p><strong translate="no">{item.title}</strong><p className="whitespace-pre-wrap" translate="no">{item.text}</p></div>)}</article>)}</details>}
+      {!!data.history.length&&<details><summary>{ui('Previous document action reviews (latest 20)')}</summary>{data.history.map(row=><article className="border rounded p-2 space-y-1" key={row.id}><p>{ui(row.state==='applied'?'Review recorded':'Draft dismissed')} · v{row.version}</p>{row.actions.map(item=><div key={item.id}><p>{ui(item.kind==='task'?'Follow-up task':'Patient-message draft')} · {ui(item.decision==='approve'?'Approved':item.decision==='reject'?'Rejected':'Not reviewed')}</p><strong translate="no">{item.title}</strong><p className="whitespace-pre-wrap" translate="no">{item.text}</p></div>)}</article>)}</details>}
       <details><summary>{ui('Review chart medication changes separately')}</summary><MedicationComparisonPanel key={`${patientId}:${documentId}`} patientId={patientId} documentId={documentId} documentLabel={data.source.label}/></details>
+      <details><summary>{ui('Approved message drafts and delivery')}</summary>{data.history.filter(row=>row.state==='applied').flatMap(row=>row.actions.filter(item=>item.kind==='message'&&item.decision==='approve').map(item=><Button key={`${row.id}:${item.id}`} variant="outline" disabled={Boolean(message)} onClick={()=>setMessage({reviewId:row.id,actionId:item.id})}>{ui('Review message for portal')} · {item.title}</Button>))}</details>
+      {message&&<><Button variant="outline" onClick={()=>void unsavedWork.request(()=>setMessage(null))}>{ui('Close message review')}</Button><DocumentMessageRelease key={`${message.reviewId}:${message.actionId}`} patientId={patientId} reviewId={message.reviewId} actionId={message.actionId}/></>}
     </>}
     {notice&&<p role="status">{ui(notice)}</p>}
     {client.error&&<p role="alert">{ui(client.error)}</p>}

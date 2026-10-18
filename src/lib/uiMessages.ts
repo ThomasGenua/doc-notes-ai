@@ -33,12 +33,14 @@ import { DOCUMENT_TEXT_MESSAGES } from './documentTextMessages';
 import { DOCUMENTATION_PREFERENCE_MESSAGES } from './documentationPreferenceMessages';
 import { AUDIO_REVIEW_MESSAGES } from './audioReviewMessages';
 import { CLINIC_PRODUCTIVITY_MESSAGES } from './clinicProductivityMessages';
+import { DOCUMENT_DELIVERY_MESSAGES } from './documentDeliveryMessages';
 
 // Static interface copy only. Never translate patient records, transcript turns,
 // model output, or form values here. Order: French, Spanish, Brazilian Portuguese,
 // Simplified Chinese, Japanese, Italian. Tuple typing prevents missing locales.
 type Translations = readonly [string, string, string, string, string, string];
 export const UI_MESSAGES = {
+  ...DOCUMENT_DELIVERY_MESSAGES,
   ...CONTINUITY_MESSAGES,
   ...CLINIC_ACTION_MESSAGES,
   ...CONNECTED_WORKFLOW_MESSAGES,
