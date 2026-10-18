@@ -7,6 +7,8 @@ import {
 } from './chart-changes.js';
 import type { SourceFingerprintEntry } from './brief-freshness.js';
 import { reviewedAssessmentAndPlan } from './note-body.js';
+import {briefSupplements} from './brief-supplements.js';
+import {digest} from './connected/shared.js';
 
 type Executor = Pick<pg.PoolClient, 'query'>;
 
@@ -162,6 +164,7 @@ export async function buildVisitBrief(
     tx.query<TaskRow>(
       `SELECT id, title, status, due_date, created_at
          FROM public.tasks WHERE patient_id = $1
+          AND NOT EXISTS(SELECT 1 FROM public.document_action_receipts a JOIN public.document_filing_corrections c ON c.document_id=a.document_id WHERE a.task_id=tasks.id)
         ORDER BY created_at DESC, id LIMIT $2`,
       [patientId, LIMITS.tasks + 1],
     ),
@@ -210,13 +213,6 @@ export async function buildVisitBrief(
     { category: 'Prescriptions', available: true, truncated: rx.truncated },
     { category: 'Results', available: true, truncated: lab.truncated },
     { category: 'Tasks', available: true, truncated: t.truncated },
-    // Named as unavailable rather than omitted. This deployment holds imported
-    // documents as files with a description, not as text this brief can read.
-    {
-      category: 'Imported documents and reports',
-      available: false,
-      reason: 'Imported files are not read by this brief. Open the document itself.',
-    },
     {
       category: 'Previous encounter note',
       available: prior !== null,
@@ -224,5 +220,10 @@ export async function buildVisitBrief(
     },
   ];
 
-  return { window, prior, changes, fingerprint, coverage };
+  // Tables without a version/updated_at still need edits to change freshness.
+  for(const [type,rows] of [['problem-list',p.rows],['prescription',rx.rows],['lab-result',lab.rows],['task',t.rows]] as const){
+    for(const row of rows){const entry=fingerprint.find(f=>f.id===row.id&&f.type===type);if(entry)entry.contentHash=digest(row);}
+  }
+  const supplements=await briefSupplements(tx,patientId,physicianId,window.from,appointmentAt);
+  return { window, prior, changes:[...changes,...supplements.changes], fingerprint:[...fingerprint,...supplements.fingerprint], coverage:[...coverage,...supplements.coverage] };
 }

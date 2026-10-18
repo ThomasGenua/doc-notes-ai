@@ -155,7 +155,7 @@ export async function resolveSources(
       uploaded_at: Date;
     }>(
       `SELECT id, patient_id, physician_id, file_path, file_name, file_type, description, uploaded_at
-         FROM public.patient_documents WHERE id = $1 AND physician_id = $2`,
+         FROM public.patient_documents WHERE id = $1 AND physician_id = $2 AND withdrawn_at IS NULL`,
       [item.id, physicianId],
     );
     const document = rows[0];

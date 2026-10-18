@@ -176,6 +176,8 @@ export function storageRoutes(app: Express): void {
       return void response.status(403).json({ error: 'Not your document' });
     }
 
+    const withdrawn = await withActor(request.actor,async tx=>(await tx.query('SELECT id FROM public.document_filing_corrections WHERE physician_id=$1 AND file_path=$2',[request.actor.userId,key])).rowCount);
+    if(withdrawn)return void response.status(403).json({error:'This chart copy was withdrawn. Use the correction history; do not reuse the incorrect filing.'});
     const url = await getSignedUrl(s3, new GetObjectCommand(clinicalObject(key)), {
       expiresIn: URL_TTL_SECONDS,
     });
@@ -191,6 +193,12 @@ export function storageRoutes(app: Express): void {
       return void response.status(403).json({ error: 'Not your document' });
     }
 
+    const retained = await withActor(request.actor,async tx=>{
+      await tx.query("SET LOCAL app.document_correction_read='on'");
+      return (await tx.query(`SELECT f.id FROM public.document_intake_filings f JOIN public.patient_documents d ON d.id=f.document_id WHERE d.file_path=$1 AND f.physician_id=$2
+        UNION ALL SELECT id FROM public.document_intakes WHERE source_path=$1 AND physician_id=$2 LIMIT 1`,[key,request.actor.userId])).rowCount;
+    });
+    if(retained)return void response.status(409).json({error:'Retained intake originals and filed copies cannot be deleted through generic storage operations.'});
     await s3.send(new DeleteObjectCommand(clinicalObject(key)));
     response.status(204).end();
   });

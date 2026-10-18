@@ -214,12 +214,23 @@ describe('buildVisitBrief', { skip: !HAS_DB }, () => {
   it('names what it did not read', async () => {
     const built = await build(null);
     const docs = built.coverage.find((c) => c.category === 'Imported documents and reports');
-    assert.equal(docs?.available, false);
-    assert.match(docs?.reason ?? '', /not read by this brief/);
+    assert.equal(docs?.available, true);
+    assert.match(docs?.reason ?? '', /approved text.*1,200/);
     for (const category of ['Problem list', 'Prescriptions', 'Results', 'Tasks']) {
       const c = built.coverage.find((x) => x.category === category);
       assert.equal(c?.available, true, category);
       assert.equal(c?.truncated, false, `${category} is not truncated`);
     }
+  });
+  it('includes only current reviewed intake, attributes patient replies and fingerprints corrections',async()=>{
+    const intake=randomUUID(),hash='a'.repeat(64),answers={concerns:'Synthetic patient-reported concern',timeline:'Two days',medications:'',allergies:'',changes:'',questions:''};
+    await db.withoutActor(async tx=>{await tx.query("SET LOCAL app.connected_workflow_write='on'");await tx.query('INSERT INTO public.patient_portal_accounts(patient_id,email,is_active) VALUES($1,$2,true)',[ada,email]);await tx.query('INSERT INTO public.visit_intakes(id,physician_id,patient_id,appointment_id,submitted_by,language,answers,content_hash) VALUES($1,$2,$3,$4,$2,\'en\',$5::jsonb,$6)',[intake,physician,ada,adaNext,JSON.stringify(answers),hash]);});
+    const unreviewed=await build(null);assert.equal(unreviewed.changes.some(c=>c.sources.some(s=>s.id===intake)),false);
+    await db.withActor(actor(),async tx=>{await tx.query("SET LOCAL app.connected_workflow_write='on'");await tx.query('INSERT INTO public.visit_intake_reviews(id,intake_id,physician_id,patient_id,content_hash) VALUES($1,$2,$3,$4,$5)',[randomUUID(),intake,physician,ada,hash]);
+      await tx.query("INSERT INTO public.portal_messages(id,patient_id,physician_id,sender_type,subject,content) VALUES($1,$2,$3,'patient','Synthetic reply','Patient reports a new concern.')",[randomUUID(),ada,physician]);});
+    const reviewed=await build(null),source=reviewed.changes.find(c=>c.sources.some(s=>s.id===intake));assert.match(source?.summary??'',/patient-reported/);assert.match(source?.sources[0]?.excerpt??'',/Synthetic patient-reported concern/);assert.ok(reviewed.changes.some(c=>c.sources[0]?.type==='patient-message'));
+    const {intakeAction}=await import('./connected/intake.js');await intakeAction(actor(),'amend',{id:randomUUID(),patientId:ada,intakeId:intake,expectedHash:hash,language:'en',answers:{...answers,concerns:'Corrected patient account'},confirmed:true});
+    const corrected=await build(null);assert.equal(corrected.changes.some(c=>c.sources.some(s=>s.id===intake)),false);
+    const {compareFingerprints}=await import('./brief-freshness.js');assert.equal(compareFingerprints(reviewed.fingerprint,corrected.fingerprint).stale,true);
   });
 });

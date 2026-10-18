@@ -8,13 +8,14 @@ const Intake = lazy(() => import('./VisitIntakeReview').then(m => ({ default: m.
 const Medications = lazy(() => import('./MedicationComparisonPanel').then(m => ({ default: m.MedicationComparisonPanel })));
 const Chart = lazy(() => import('./ChartQuestionPanel').then(m => ({ default: m.ChartQuestionPanel })));
 const Results = lazy(() => import('./ResultFollowthroughPanel').then(m => ({ default: m.ResultFollowthroughPanel })));
+const Expected = lazy(() => import('./ExpectedResultsPanel').then(m=>({default:m.ExpectedResultsPanel})));
 export function ConnectedClinicalWorkflows({ patientId }: { patientId: string }) {
   const { user } = useAuth(); const [selected, setSelected] = useGuardedState('intake');
   const ui=useUiTranslation();
-  const tabs = [['intake','Pre-visit intake'],['pdf','Original PDF forms'],['medications','Medication comparison'],['chart','Ask this chart'],['results','Results follow-up']];
+  const tabs = [['intake','Pre-visit intake'],['pdf','Original PDF forms'],['medications','Medication comparison'],['chart','Ask this chart'],['results','Results follow-up'],['expected','Expected results register']];
   return <div className="space-y-4"><nav aria-label={ui('Clinical workflow')} className="flex flex-wrap gap-2">{tabs.map(([id, title]) => <Button key={id} variant={selected === id ? 'default' : 'outline'} aria-pressed={selected === id} onClick={() => {if(id!==selected)setSelected(id);}}>{ui(title)}</Button>)}</nav>
     <Suspense fallback={<p role="status">{ui('Loading workflow…')}</p>}><div key={`${user?.id}:${patientId}:${selected}`}>
-      {selected === 'intake' && <Intake patientId={patientId} />}{selected === 'pdf' && <Pdf patientId={patientId} />}{selected === 'medications' && <Medications patientId={patientId} />}{selected === 'chart' && <Chart patientId={patientId} />}{selected === 'results' && <Results patientId={patientId} />}
+      {selected === 'intake' && <Intake patientId={patientId} />}{selected === 'pdf' && <Pdf patientId={patientId} />}{selected === 'medications' && <Medications patientId={patientId} />}{selected === 'chart' && <Chart patientId={patientId} />}{selected === 'results' && <Results patientId={patientId} />}{selected === 'expected' && <Expected patientId={patientId}/>}
     </div></Suspense>
   </div>;
 }

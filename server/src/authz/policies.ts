@@ -339,11 +339,11 @@ const POLICIES: Record<string, TablePolicy> = {
 
   // --- Portal ---------------------------------------------------------------
   portal_messages: {
-    select: or(ownedByPhysician, isOwnPortalRecord),
+    select: and(or(ownedByPhysician, isOwnPortalRecord),(alias)=>`NOT public.portal_message_withdrawn(${alias}.thread_root_id)`),
     // A patient's message goes to their own physician's inbox, not to a
     // physician_id of the client's choosing.
     insert: or(writesOwnPatient, and(isOwnPortalRecord, isOwnPortalPhysician)),
-    update: or(writesOwnPatient, isOwnPortalRecord),
+    update: and(or(writesOwnPatient, isOwnPortalRecord),(alias)=>`NOT public.portal_message_withdrawn(${alias}.thread_root_id)`),
   },
   // Read-only through the API. Care gap outreach checks which of the selected
   // patients can actually receive a portal message before it writes any, and
@@ -360,9 +360,9 @@ const POLICIES: Record<string, TablePolicy> = {
     update: viaPatientOwnership,
   },
   patient_documents: {
-    select: ownedByPhysician,
+    select: and(ownedByPhysician,(alias)=>`${alias}.withdrawn_at IS NULL`),
     insert: writesOwnPatient,
-    update: writesOwnPatient,
+    update: and(writesOwnPatient,(alias)=>`${alias}.withdrawn_at IS NULL`),
     delete: ownedByPhysician,
   },
 

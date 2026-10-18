@@ -17,12 +17,26 @@ import { documentActions } from './document-actions.js';
 import { formPackAction } from './form-packs.js';
 import { documentMessageAction } from './document-messages.js';
 import { documentIntakeAction } from './document-intake.js';
+import { conversationAction } from './conversations.js';
+import { expectedResultAction } from './expected-results.js';
+import { filingCorrectionAction } from './filing-corrections.js';
 export function connectedWorkflowRoutes(app: Express) {
-  const workflowLimit=limiter(30,60000), autosaveLimit=limiter(120,60000);
-  app.post('/clinical/connected/:group/:action', authenticate, (req,res,next)=>(req.params.group==='pdf' && req.params.action==='save-draft'?autosaveLimit:workflowLimit)(req,res,next), async (req, res) => {
+  const workflowLimit=limiter(30,60000), autosaveLimit=limiter(120,60000),readLimit=limiter(120,60000);
+  // Navigating several queues must not exhaust the allowance for an explicit
+  // send or filing. Expensive extraction/rendering and clinical writes keep
+  // the stricter budget. These buckets do not bypass global authenticated limits.
+  const reads=new Set(['list','read','prepare','patients','candidates','sources','source','context','note-context','portal-options']);
+  app.post('/clinical/connected/:group/:action', authenticate, (req,res,next)=>{
+    const action=String(req.params.action),group=String(req.params.group);
+    const draft=(group==='pdf'&&action==='save-draft')||(['conversations','document-messages','document-intake'].includes(group)&&action==='save')||(group==='document-intake'&&action==='position');
+    return (draft?autosaveLimit:reads.has(action)?readLimit:workflowLimit)(req,res,next);
+  }, async (req, res) => {
     res.set('Cache-Control','no-store');
     try {
       const group = String(req.params.group), action = String(req.params.action), body: unknown = req.body ?? {};
+      if (group === 'conversations') return res.json(await conversationAction(req.actor, action, body));
+      if (group === 'expected-results') return res.json(await expectedResultAction(req.actor, action, body));
+      if (group === 'filing-corrections') return res.json(await filingCorrectionAction(req.actor, action, body));
       if (group === 'document-messages') return res.json(await documentMessageAction(req.actor, action, body));
       if (group === 'document-intake') return res.json(await documentIntakeAction(req.actor, action, body));
       if (group === 'pdf') return res.json(await pdfAction(req.actor, action, body));

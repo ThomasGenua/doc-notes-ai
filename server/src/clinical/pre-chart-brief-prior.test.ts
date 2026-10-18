@@ -107,4 +107,20 @@ describe('pre-chart brief: the chosen comparison visit', { skip: !HAS_DB }, () =
     const response = await brief({ appointmentId: randomUUID(), priorAppointmentId: benVisit });
     assert.equal(response.status, 404);
   });
+  it('rechecks chart changes after generation and never stores an obsolete AI response',async()=>{
+    const {consentKindForCurrentGateway}=await import('../ai/consent.js');
+    await db.withoutActor(tx=>tx.query("INSERT INTO public.patient_ai_consent_events(physician_id,patient_id,recorded_by,action,consent_kind,notice_version,notice_text,gateway_host,boundary_acknowledged) VALUES($1,$2,$1,'granted',$3,'test','Synthetic consent','localhost',true)",[physician,ada,consentKindForCurrentGateway()]));
+    const {gatewayUrl}=await import('../ai/boundary.js'),actual=globalThis.fetch;let calls=0,mutate=true;
+    globalThis.fetch=async(input,init)=>{
+      if(String(input)!==gatewayUrl())return actual(input,init);
+      calls++;
+      if(mutate)await db.withoutActor(tx=>tx.query("INSERT INTO public.portal_messages(id,patient_id,physician_id,sender_type,subject,content) VALUES($1,$2,$3,'patient','Synthetic change','Patient reports a new concern.')",[randomUUID(),ada,physician]));
+      return new Response(JSON.stringify({choices:[{message:{content:'Synthetic brief for test only.'}}]}),{status:200,headers:{'Content-Type':'application/json'}});
+    };
+    try{
+      assert.equal((await brief({appointmentId:adaNext,force:true})).status,409);assert.equal((await db.withoutActor(tx=>tx.query('SELECT appointment_id FROM public.appointment_briefs WHERE appointment_id=$1',[adaNext]))).rowCount,0);
+      mutate=false;const generated=await brief({appointmentId:adaNext,force:true});assert.equal(generated.status,200,await generated.text());assert.equal(calls,2);
+      assert.equal((await brief({appointmentId:adaNext})).status,200);assert.equal(calls,2,'cache validation does not call a model');
+    }finally{globalThis.fetch=actual;}
+  });
 });

@@ -3663,6 +3663,7 @@ export type Database = {
           patient_name: string
           physician_id: string
           uploaded_at: string
+          withdrawn_at: string | null
         }
         Insert: {
           category?: string | null
@@ -3676,6 +3677,7 @@ export type Database = {
           patient_name: string
           physician_id: string
           uploaded_at?: string
+          withdrawn_at?: string | null
         }
         Update: {
           category?: string | null
@@ -3689,6 +3691,7 @@ export type Database = {
           patient_name?: string
           physician_id?: string
           uploaded_at?: string
+          withdrawn_at?: string | null
         }
         Relationships: [
           {
@@ -4619,6 +4622,7 @@ export type Database = {
           sender_type: string
           subject: string
           suggested_reply: string | null
+          thread_root_id: string
           triaged_at: string | null
           urgency: string | null
         }
@@ -4635,6 +4639,7 @@ export type Database = {
           sender_type: string
           subject: string
           suggested_reply?: string | null
+          thread_root_id: string
           triaged_at?: string | null
           urgency?: string | null
         }
@@ -4651,6 +4656,7 @@ export type Database = {
           sender_type?: string
           subject?: string
           suggested_reply?: string | null
+          thread_root_id?: string
           triaged_at?: string | null
           urgency?: string | null
         }
@@ -4665,6 +4671,13 @@ export type Database = {
           {
             foreignKeyName: "portal_messages_reply_to_message_id_fkey"
             columns: ["reply_to_message_id"]
+            isOneToOne: false
+            referencedRelation: "portal_messages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "portal_messages_thread_root_id_fkey"
+            columns: ["thread_root_id"]
             isOneToOne: false
             referencedRelation: "portal_messages"
             referencedColumns: ["id"]

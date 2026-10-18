@@ -7,7 +7,7 @@ import type {DocumentActionItem} from './document-actions.js';
 const base=z.object({patientId:id,reviewId:id,actionId:id});
 async function reviewedMessage(tx:Tx,actor:Actor,patientId:string,reviewId:string,actionId:string){
   await chart(tx,actor,patientId);
-  const review=(await tx.query<{document_id:string;source_hash:string;actions:DocumentActionItem[]}>("SELECT document_id,source_hash,actions FROM public.document_action_reviews WHERE id=$1 AND patient_id=$2 AND physician_id=$3 AND state='applied' FOR SHARE",[reviewId,patientId,actor.userId])).rows[0];
+  const review=(await tx.query<{document_id:string;source_hash:string;actions:DocumentActionItem[]}>("SELECT r.document_id,r.source_hash,r.actions FROM public.document_action_reviews r JOIN public.patient_documents d ON d.id=r.document_id AND d.patient_id=r.patient_id AND d.physician_id=r.physician_id WHERE r.id=$1 AND r.patient_id=$2 AND r.physician_id=$3 AND r.state='applied' AND d.withdrawn_at IS NULL FOR SHARE OF r,d",[reviewId,patientId,actor.userId])).rows[0];
   const item=review?.actions.find(item=>item.id===actionId&&item.kind==='message'&&item.decision==='approve');
   if(!review||!item)throw new WorkflowError(404,'Approved message draft not found.');
   return {review,item};

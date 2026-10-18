@@ -19,6 +19,7 @@
 import { inEnglish, type Translate } from '@/lib/uiMessages';
 
 export const CHANGE_KINDS = [
+  'record-update',
   'problem-added',
   'problem-status-changed',
   'medication-started',
@@ -161,7 +162,7 @@ export function parseVisitBrief(raw: unknown): VisitBrief | null {
   };
 }
 
-type ChangeGroup = 'conflict' | 'problems' | 'medications' | 'results' | 'actions';
+type ChangeGroup = 'conflict' | 'problems' | 'medications' | 'results' | 'actions' | 'records';
 
 /** Groups, in the order a clinician reads a brief. */
 export const CHANGE_GROUPS: Array<{ group: ChangeGroup; kinds: ChangeKind[] }> = [
@@ -170,6 +171,7 @@ export const CHANGE_GROUPS: Array<{ group: ChangeGroup; kinds: ChangeKind[] }> =
   { group: 'medications', kinds: ['medication-started', 'medication-stopped', 'medication-dose-changed'] },
   { group: 'results', kinds: ['result-new'] },
   { group: 'actions', kinds: ['action-outstanding'] },
+  { group: 'records', kinds: ['record-update'] },
 ];
 
 function groupHeading(group: ChangeGroup, ui: Translate): string {
@@ -179,6 +181,7 @@ function groupHeading(group: ChangeGroup, ui: Translate): string {
     case 'medications': return ui('Medications');
     case 'results': return ui('New results');
     case 'actions': return ui('Outstanding actions');
+    case 'records': return ui('Reviewed records and patient updates');
   }
 }
 

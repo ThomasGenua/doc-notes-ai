@@ -168,4 +168,60 @@ describe('reviewed portal delivery and document sorting',{skip:!process.env.DATA
     assert.equal((bundle.document_message_releases as Array<unknown>).length,1);assert.ok((bundle.portal_messages as Array<unknown>).length>=3);
     const filing=(bundle.document_intake_filings as Array<Record<string,unknown>>)[0]!;assert.equal(filing.request_hash,undefined);assert.equal(filing.patient_id,patient);
   });
+  it('withdraws an incorrect copy with restricted history, blocks source use and permits fresh verified refiling',async()=>{
+    const {filingCorrectionAction}=await import('./filing-corrections.js'),{resolveSources}=await import('../../forms/sources.js');
+    const first=(await readIntake()).filings[0]!.document_id;
+    const copyPath=(await db.withActor(owner,tx=>tx.query('SELECT file_path FROM public.patient_documents WHERE id=$1',[first]))).rows[0].file_path;
+    await db.withActor(owner,async tx=>{await tx.query("SET LOCAL app.document_text_write='on'");await tx.query("INSERT INTO public.document_text_reviews(document_id,physician_id,patient_id,source_path,source_etag,language,state,pages,reviewed_at) VALUES($1,$2,$3,$4,$5,'en','approved',$6::jsonb,now())",[first,owner.userId,patient,copyPath,objects.get(copyPath)!.etag,JSON.stringify([{page:1,method:'ocr',text:quote,reviewedText:quote,included:true,reviewed:true}])]);});
+    const proposed=await actions.documentActions(owner,'prepare',{patientId:patient,documentId:first}) as {sourceHash:string},dependentReview=randomUUID(),messageAction=randomUUID();
+    await actions.documentActions(owner,'apply',{id:dependentReview,patientId:patient,documentId:first,version:0,mutationId:randomUUID(),sourceHash:proposed.sourceHash,actions:[{id:randomUUID(),kind:'task',title:'Synthetic derived task',text:quote,quote,dueDate:null,decision:'approve'},{id:messageAction,kind:'message',title:'Synthetic derived message',text:quote,quote,dueDate:null,decision:'approve'}],patientConfirmed:true,confirmed:true});
+    const messageScope={patientId:patient,reviewId:dependentReview,actionId:messageAction},recipient=await messages.documentMessageAction(owner,'prepare',messageScope) as Prepared;
+    const released=await messages.documentMessageAction(owner,'send',{...messageScope,version:0,mutationId:randomUUID(),sourceHash:recipient.sourceHash,patientIdentityHash:recipient.patientIdentityHash,portalAccountIds:recipient.portalAccountIds,portalAccessHash:recipient.portalAccessHash,subject:'Synthetic correction message',content:quote,recipientConfirmed:true,contentConfirmed:true}) as {messageId?:string};
+    const {expectedResultAction}=await import('./expected-results.js'),expectedId=randomUUID();
+    const expectation={id:expectedId,patientId:patient,patientIdentityHash:await identityFor(patient),version:0,mutationId:randomUUID(),title:'Synthetic requested report',requestedOn:'2026-01-01',expectedOn:'2026-01-02',plan:'Obtain the requested report.',confirmed:true};
+    await expectedResultAction(owner,'create',expectation);
+    const expectedSource=await expectedResultAction(owner,'source',{patientId:patient,kind:'document',sourceId:first}) as {hash:string};
+    await expectedResultAction(owner,'match',{...expectation,version:1,mutationId:randomUUID(),kind:'document',sourceId:first,sourceHash:expectedSource.hash});
+    const prepared=await filingCorrectionAction(owner,'prepare',{documentId:first}) as any;
+    assert.equal(prepared.impact.tasks.length,1);assert.equal(prepared.impact.messages.length,1);assert.equal(prepared.impact.expectedResults.length,1);assert.ok(released);
+    const replyId=randomUUID(),briefIds=[randomUUID(),randomUUID(),randomUUID()];
+    await db.withActor(portal,tx=>tx.query("INSERT INTO public.portal_messages(id,patient_id,physician_id,sender_type,subject,content,reply_to_message_id) VALUES($1,$2,$3,'patient','Synthetic reply','Synthetic reply to the incorrect report.',$4)",[replyId,patient,owner.userId,prepared.impact.messages[0].id]));
+    const fingerprints=[[{id:first,type:'imported-document'}],[{id:prepared.impact.tasks[0].id,type:'task'}],[{id:replyId,type:'patient-message'}]];
+    await db.withActor(owner,async tx=>{for(let i=0;i<briefIds.length;i++){
+      await tx.query("INSERT INTO public.appointments(id,patient_id,physician_id,patient_name,scheduled_at,status) VALUES($1,$2,$3,'Synthetic Alpha',now()+$4::integer*interval '1 day','scheduled')",[briefIds[i],patient,owner.userId,i]);
+      await tx.query("INSERT INTO public.appointment_briefs(appointment_id,patient_id,physician_id,brief,source_fingerprint) VALUES($1,$2,$3,'Synthetic withdrawn-source brief',$4::jsonb)",[briefIds[i],patient,owner.userId,JSON.stringify(fingerprints[i])]);
+    }});
+    const updatedImpact=await filingCorrectionAction(owner,'prepare',{documentId:first}) as typeof prepared;assert.equal(updatedImpact.impact.briefs.length,3);
+    await assert.rejects(filingCorrectionAction(other,'prepare',{documentId:first}),{status:404});
+    const body={documentId:first,patientId:patient,patientIdentityHash:prepared.patientIdentityHash,impactHash:updatedImpact.impactHash,reason:'Synthetic wrong-chart correction test.',mutationId:randomUUID(),confirmed:true,impactReviewed:true};
+    await assert.rejects(filingCorrectionAction(owner,'withdraw',{...body,patientId:second}),{status:409});
+    await assert.rejects(filingCorrectionAction(owner,'withdraw',{...body,impactHash:'0'.repeat(64)}),{status:409});
+    const result=await filingCorrectionAction(owner,'withdraw',body);assert.deepEqual(await filingCorrectionAction(owner,'withdraw',body),result);
+    for(const fingerprint of fingerprints){
+      assert.equal((await db.withActor(owner,tx=>tx.query('SELECT public.clinic_brief_uses_withdrawn_source($1::jsonb) AS withdrawn',[JSON.stringify(fingerprint)]))).rows[0].withdrawn,true);
+      assert.equal((await db.withActor(other,tx=>tx.query('SELECT public.clinic_brief_uses_withdrawn_source($1::jsonb) AS withdrawn',[JSON.stringify(fingerprint)]))).rows[0].withdrawn,false);
+    }
+    const expectedAfter=await expectedResultAction(owner,'read',{id:expectedId,patientId:patient}) as {item:{state:string;source_id:string|null;version:number};history:Array<{details:{action:string}}>};
+    assert.equal(expectedAfter.item.state,'awaiting');assert.equal(expectedAfter.item.source_id,null);assert.equal(expectedAfter.item.version,3);assert.equal(expectedAfter.history.filter(event=>event.details.action==='report_withdrawn').length,1);
+    assert.equal((await db.withActor(owner,tx=>tx.query('SELECT id FROM public.patient_documents WHERE id=$1',[first]))).rowCount,0);
+    assert.equal((await db.withActor(owner,tx=>resolveSources(tx,patient,[{id:first,kind:'document'}],owner.userId))).error?.status,404);
+    assert.equal((await db.withoutActor(tx=>tx.query('SELECT public.clinic_document_source_stamp($1) AS stamp',[first]))).rows[0].stamp,null);
+    assert.equal((await db.withoutActor(tx=>tx.query('SELECT public.clinic_link_current($1) AS current',[prepared.impact.tasks[0].id]))).rows[0].current,false);
+    for(const actor of [owner,portal])assert.equal((await db.withActor(actor,tx=>tx.query('SELECT id FROM public.portal_messages WHERE id=$1',[prepared.impact.messages[0].id]))).rowCount,0);
+    const detail=await readIntake() as any;assert.equal(detail.item.state,'held');assert.ok(detail.filings.find((f:any)=>f.document_id===first).withdrawn_at);assert.deepEqual(objects.get(key)!.bytes,originalBytes);
+    const replacement=await intakes.documentIntakeAction(owner,'file',{id:intakeId,version:detail.item.version,mutationId:randomUUID(),patientId:second,patientIdentityHash:await identityFor(second),pages:[1],title:'Synthetic corrected filing',category:'general',identityConfirmed:true,pagesConfirmed:true,staticCopyConfirmed:true}) as {documentId:string};assert.notEqual(replacement.documentId,first);
+    const {collectPatientExport}=await import('../patient-export-data.js');const bundle=await db.withActor(owner,tx=>collectPatientExport(tx,owner.userId,patient)) as any;
+    assert.equal(bundle.documents_manifest.some((d:any)=>d.id===first),false);assert.equal(bundle.document_intake_filings.some((f:any)=>f.document_id===first),false);
+    assert.equal(bundle.document_message_releases.some((m:any)=>m.review_id===dependentReview),false);assert.equal(bundle.portal_messages.some((m:any)=>m.id===prepared.impact.messages[0].id),false);
+    assert.equal(bundle.follow_up_tasks.some((t:any)=>t.id===prepared.impact.tasks[0].id),false);
+    assert.equal(bundle.pre_visit_briefs.some((brief:any)=>briefIds.includes(brief.appointment_id)),false);
+    await assert.rejects(messages.documentMessageAction(owner,'prepare',messageScope),{status:404});
+    assert.equal((await db.withActor(other,tx=>tx.query('SELECT id FROM public.document_filing_corrections WHERE document_id=$1',[first]))).rowCount,0);
+  });
+  it('saves owner-only queue position without approving pages or transferring another owner’s intake',async()=>{
+    await intakes.documentIntakeAction(owner,'position',{save:true,intakeId,state:'held',cursor:null});
+    assert.equal((await intakes.documentIntakeAction(owner,'position',{}) as any).position.intake_id,intakeId);
+    assert.equal((await intakes.documentIntakeAction(other,'position',{}) as any).position,null);
+    await assert.rejects(intakes.documentIntakeAction(other,'position',{save:true,intakeId,state:'held'}),{status:404});
+  });
 });

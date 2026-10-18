@@ -19,6 +19,7 @@ export interface SourceFingerprintEntry {
   version: number | null;
   /** When the row was last known to change. Part of the identity, not a clock. */
   recordedAt: string;
+  contentHash?: string;
 }
 
 export type StalenessReason = 'added' | 'changed' | 'removed';
@@ -37,7 +38,7 @@ function key(entry: SourceFingerprintEntry): string {
 }
 
 function identity(entry: SourceFingerprintEntry): string {
-  return `${entry.version ?? ''}|${entry.recordedAt}`;
+  return `${entry.version ?? ''}|${entry.recordedAt}|${entry.contentHash??''}`;
 }
 
 /**
