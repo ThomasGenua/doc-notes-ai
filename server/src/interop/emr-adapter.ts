@@ -1,4 +1,5 @@
 /** Vendor-neutral contracts only. No vendor is approved or enabled by this code. */
+import {EMR_SANDBOX_SCENARIOS} from './emr-contract.js';
 export type CanadianEmr = 'oscar-pro' | 'ps-suite' | 'accuro' | 'med-access';
 export interface EmrPatientLink { localPatientId: string; externalPatientId: string; clinicId: string; verifiedAt: string }
 export interface ReviewedEmrDocument {
@@ -22,6 +23,7 @@ export function emrReadiness() {
       'privacy-and-hosting-approval', 'verified-patient-matching', 'reviewed-writeback-and-receipt-tests'],
     // Export profiles are formatting helpers, NOT registered live adapters.
     configuredVendors: [] as CanadianEmr[],
+    sandboxScenarios: EMR_SANDBOX_SCENARIOS,
   };
 }
 export function requireEmrAdapter(_vendor: unknown): never {

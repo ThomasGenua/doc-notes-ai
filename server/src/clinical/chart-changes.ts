@@ -24,6 +24,7 @@
  */
 
 export type ChangeKind =
+  | 'record-update'
   | 'problem-added'
   | 'problem-status-changed'
   | 'medication-started'
@@ -35,6 +36,9 @@ export type ChangeKind =
 
 /** Where a statement came from, so the brief can attribute it. */
 export type SourceType =
+  | 'visit-intake'
+  | 'referral'
+  | 'patient-message'
   | 'clinical-note'
   | 'problem-list'
   | 'prescription'

@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { AlertTriangle, ExternalLink, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useUiTranslation } from "@/hooks/useUiTranslation";
+import {apiPost} from '@/lib/api/client';
 import {
   canOpenSource, describeAge, groupChanges, isCurrentRequest, parseVisitBrief, requestToken,
   type BriefSource, type VisitBrief,
@@ -67,6 +68,9 @@ function sourceTypeLabel(type: string, ui: Ui): string {
     case "lab-result": return ui("Result");
     case "task": return ui("Task");
     case "imported-document": return ui("Imported document");
+    case "visit-intake": return ui('Reviewed pre-visit intake');
+    case "referral": return ui('Referral updates');
+    case "patient-message": return ui('Patient replies');
     default: return type;
   }
 }
@@ -81,6 +85,9 @@ function coverageCategory(category: string, ui: Ui): string {
     case "Imported documents and reports": return ui("Imported documents and reports");
     case "Previous encounter note": return ui("Previous encounter note");
     case "Records": return ui("Records");
+    case 'Reviewed pre-visit intake': return ui('Reviewed pre-visit intake');
+    case 'Referral updates': return ui('Referral updates');
+    case 'Patient replies': return ui('Patient replies');
     default: return category;
   }
 }
@@ -345,7 +352,7 @@ export function PreChartBriefDialog({
                         </summary>
                         <ul className="mt-2 space-y-2">
                           {change.sources.map((source) => (
-                            <SourceLine key={`${source.type}:${source.id}`} source={source} onOpenNote={onOpenNote} />
+                            <SourceLine key={`${appointmentId}:${source.type}:${source.id}`} appointmentId={appointmentId} source={source} onOpenNote={onOpenNote} />
                           ))}
                         </ul>
                       </details>
@@ -396,8 +403,11 @@ export function PreChartBriefDialog({
   );
 }
 
-function SourceLine({ source, onOpenNote }: { source: BriefSource; onOpenNote?: (noteId: string) => void }) {
+function SourceLine({ source, onOpenNote,appointmentId }: { source: BriefSource; onOpenNote?: (noteId: string) => void;appointmentId:string }) {
   const ui = useUiTranslation();
+  const [text,setText]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),active=useRef(true);
+  useEffect(()=>{active.current=true;return()=>{active.current=false;};},[]);
+  async function open(){setBusy(true);setText('');setError('');const r=await apiPost<{text:string}>('/clinical/pre-chart-source',{appointmentId,sourceId:source.id,type:source.type});if(active.current){setBusy(false);if(r.error)setError(r.error.message);else setText(r.data?.text??'');}}
   // Separate facts about one record, each its own phrase, joined by a dot.
   const parts = [sourceTypeLabel(source.type, ui)];
   if (source.version !== null) parts.push(ui("version {version}", { version: source.version }));
@@ -412,13 +422,15 @@ function SourceLine({ source, onOpenNote }: { source: BriefSource; onOpenNote?: 
   parts.push(ui("ref {id}", { id: source.id.slice(0, 8) }));
   return (
     <li className="rounded bg-muted p-2 text-xs">
-      {source.excerpt && <p>“{source.excerpt}”</p>}
+      {source.excerpt && <p className="whitespace-pre-wrap" translate="no">“{source.excerpt}”</p>}
       <p className="text-muted-foreground">{parts.join(" · ")}</p>
       {canOpenSource(source) && onOpenNote && (
         <Button variant="link" size="sm" className="h-auto p-0 gap-1" onClick={() => onOpenNote(source.id)}>
           <ExternalLink className="w-3 h-3" /> {ui("Open record")}
         </Button>
       )}
+      {['imported-document','visit-intake','referral','patient-message'].includes(source.type)&&<Button variant="link" disabled={busy} onClick={()=>void open()}>{ui('Open current source')}</Button>}
+      {error&&<p role="alert" lang="en">{error}</p>}{text&&<pre className="whitespace-pre-wrap max-h-80 overflow-auto" translate="no">{text}</pre>}
     </li>
   );
 }

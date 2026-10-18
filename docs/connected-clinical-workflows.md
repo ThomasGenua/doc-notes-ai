@@ -1,5 +1,9 @@
 # Connected clinical workflows
 
+For the newer conversation inbox, expected-results register, filing corrections,
+document sorting, expanded briefs and disabled EMR contract preparation, see
+[Daily clinic workflows](daily-clinic-workflows.md).
+
 These workflows connect the scribe to patient intake, original PDF paperwork,
 reviewed chart sources, medication-summary updates and results follow-up. This
 increment adds durable form drafts, a versioned clinic blank-form library, patient

@@ -49,7 +49,11 @@ test('holds an uploaded mixed-patient PDF, saves its plan and files only the pre
   await expect(panel.getByRole('radio')).not.toBeChecked();await panel.getByRole('radio').check();
   for(const name of [/I verified the original/,/I inspected every selected/,/Create a static image/])await panel.getByRole('checkbox',{name}).check();
   await expect(panel.getByRole('button',{name:'File reviewed pages',exact:true})).toBeDisabled();await panel.getByRole('button',{name:'Open original page preview',exact:true}).click();
-  await expect(panel.getByRole('button',{name:'File reviewed pages',exact:true})).toBeEnabled();await panel.getByRole('button',{name:'File reviewed pages',exact:true}).click();
+  await expect(panel.getByRole('button',{name:'Page 2',exact:true})).toBeVisible();
+  await expect(panel.getByRole('button',{name:'File reviewed pages',exact:true})).toBeEnabled();
+  await expect(panel.getByRole('button',{name:'Page 2',exact:true}).locator('canvas')).toHaveAttribute('width','100');
+  await page.screenshot({path:'test-results/daily-sorting-preview.png',fullPage:true});
+  await panel.getByRole('button',{name:'File reviewed pages',exact:true}).click();
   await expect(panel.getByText('Selected pages filed. Remaining pages stay on hold; text review is separate.',{exact:true})).toBeVisible({timeout:60000});
   const filed=await post('document-intake/read',{id});expect(filed.item.state).toBe('held');expect(filed.filings).toHaveLength(1);expect(filed.filings[0].page_numbers).toEqual([1]);
   const docs=await http.get(`${API_URL}/data/patient_documents?select=id,file_path,patient_id&id=eq.${filed.filings[0].document_id}`,{headers});const chartCopy=(await docs.json())[0];expect(chartCopy.patient_id).toBe(patient.id);
@@ -62,6 +66,15 @@ test('holds an uploaded mixed-patient PDF, saves its plan and files only the pre
   await expect(panel.getByRole('checkbox',{name:'Page 1 · Filed',exact:true})).toBeDisabled();await expect(panel.getByRole('checkbox',{name:'Page 2',exact:true})).toBeEnabled();
   await panel.getByText('Page filing history',{exact:true}).click();await expect(panel.getByText(/Filed from an identical upload/)).toBeVisible();
   expect((await post('document-intake/read',{id})).filings).toHaveLength(1);
+  await panel.getByRole('button',{name:'Correct filing',exact:true}).click();
+  const correction=panel.getByRole('region',{name:'Correct a document filing',exact:true});
+  await correction.getByLabel('Correction reason',{exact:true}).fill('Synthetic wrong-chart correction verification.');
+  await correction.getByRole('checkbox',{name:/I verified this is an incorrect/}).check();await correction.getByRole('checkbox',{name:/I reviewed the affected work/}).check();
+  await correction.getByRole('button',{name:'Withdraw incorrect filing',exact:true}).click();
+  await expect(panel.getByRole('checkbox',{name:'Page 1',exact:true})).toBeEnabled();
+  const withdrawn=await http.get(`${API_URL}/data/patient_documents?select=id&id=eq.${chartCopy.id}`,{headers});expect(await withdrawn.json()).toEqual([]);
+  expect((await http.post(`${API_URL}/storage/download-url`,{headers,data:{key:chartCopy.file_path}})).status()).toBe(403);
+  await page.getByRole('button',{name:'Close sorting workspace',exact:true}).click();await page.getByRole('button',{name:'Resume saved sorting position',exact:true}).click();await expect(panel).toBeVisible();
 });
 test('saves a reviewed message and explicitly releases it once without claiming it was read',async({alicePage:page})=>{
   test.setTimeout(180000);await page.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));const {patient,session,post,http,headers}=await sessionFor(page);
@@ -83,4 +96,24 @@ test('saves a reviewed message and explicitly releases it once without claiming 
   await panel.getByRole('button',{name:'Refresh message status',exact:true}).click();await expect(panel.getByRole('button',{name:'Send reviewed message',exact:true})).toHaveCount(0);
   const release=(await post('document-messages/prepare',{patientId:patient.id,reviewId,actionId})).release;
   const message=await http.get(`${API_URL}/data/portal_messages?select=id,content&id=eq.${release.message_id}`,{headers});expect(await message.json()).toEqual([{id:release.message_id,content:'Please call the clinic about the reviewed report.'}]);
+  await page.getByRole('dialog',{name:'Document text review',exact:true}).getByRole('button',{name:'Close',exact:true}).first().click();
+  const replyDb=new Client({connectionString:process.env.DATABASE_ADMIN_URL});await replyDb.connect();
+  try{await replyDb.query("INSERT INTO public.portal_messages(id,patient_id,physician_id,sender_type,subject,content,reply_to_message_id) VALUES($1,$2,$3,'patient','Synthetic patient reply','Please clarify the follow-up.',$4)",[randomUUID(),patient.id,session.user.id,release.message_id]);}finally{await replyDb.end();}
+  await page.getByText('Patient conversation inbox',{exact:true}).click();await page.getByRole('button',{name:'Refresh conversations',exact:true}).click();
+  const threads=await post('conversations/list',{}),threadIndex=threads.items.findIndex((item:{id:string})=>item.id===release.message_id);expect(threadIndex).toBeGreaterThanOrEqual(0);
+  await page.getByRole('button',{name:'Open conversation',exact:true}).nth(threadIndex).click();const inbox=page.getByRole('region',{name:'Conversation workspace',exact:true});
+  await expect(inbox.getByText('Please clarify the follow-up.',{exact:true})).toBeVisible();await inbox.getByRole('button',{name:'Mark displayed patient messages read',exact:true}).click();await expect(inbox.getByRole('paragraph').filter({hasText:/^Needs action$/})).toBeVisible();
+  await inbox.getByLabel('Reply draft',{exact:true}).fill('Please call reception for an appointment.');await inbox.getByRole('button',{name:'Save reply draft',exact:true}).click();await expect(inbox.getByText('Reply draft saved; nothing was sent.',{exact:true})).toBeVisible();
+  await expect(inbox.getByRole('button',{name:'Send reviewed reply',exact:true})).toBeDisabled();await inbox.getByRole('checkbox',{name:/I verified the patient, recipients/}).check();await inbox.getByRole('button',{name:'Send reviewed reply',exact:true}).click();await expect(inbox.getByText('Reply sent to the patient portal.',{exact:true})).toBeVisible();
+  await inbox.getByLabel('Conversation status',{exact:true}).selectOption('resolved');await inbox.getByLabel('Disposition or next action',{exact:true}).fill('Patient instructed to book a clinic review.');await inbox.getByRole('checkbox',{name:/I verified the patient, recipients/}).check();await inbox.getByRole('button',{name:'Record conversation status',exact:true}).click();await expect(inbox.getByText('Conversation status recorded.',{exact:true})).toBeVisible();
+});
+
+test('registers a requested test, records contact and explicitly matches its report',async({alicePage:page})=>{
+  test.setTimeout(120000);await page.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));const {patient,session}=await sessionFor(page),lab=randomUUID();
+  const database=new Client({connectionString:process.env.DATABASE_ADMIN_URL});await database.connect();try{await database.query("INSERT INTO public.lab_results(id,patient_id,physician_id,patient_name,test_name,value,test_date) VALUES($1,$2,$3,'Synthetic','Synthetic daily test','10','2026-01-02')",[lab,patient.id,session.user.id]);}finally{await database.end();}
+  await openApp(page);await page.getByRole('button',{name:'End of Day',exact:true}).first().click();await page.getByText('Expected results register',{exact:true}).click();
+  const queue=page.getByRole('region',{name:'Expected results register',exact:true});await queue.getByText('Register a requested test',{exact:true}).click();await queue.getByLabel('Search patient name or ISO birth date',{exact:true}).fill(patient.last_name);await queue.getByRole('button',{name:'Find patient candidates',exact:true}).click();await queue.getByRole('button',{name:new RegExp(`${patient.first_name} ${patient.last_name}`)}).click();
+  const panel=page.getByRole('region',{name:'Expected result workspace',exact:true});await panel.getByLabel('Requested test',{exact:true}).fill('Synthetic daily expected test');await panel.getByLabel('Request date',{exact:true}).fill('2026-01-01');await panel.getByLabel('Expected return date',{exact:true}).fill('2026-01-03');await panel.getByLabel('Follow-up plan or reason',{exact:true}).fill('Contact laboratory if delayed.');await panel.getByRole('checkbox',{name:/I verified the patient, dates/}).check();await panel.getByRole('button',{name:'Save expected result',exact:true}).click();await expect(panel.getByText('Expected result updated. No order, message or clinical completion was recorded.',{exact:true})).toBeVisible();
+  await panel.getByLabel('Contact attempt and outcome',{exact:true}).fill('Called lab; report expected tomorrow.');await panel.getByRole('checkbox',{name:/I verified the patient, dates/}).check();await panel.getByRole('button',{name:'Record contact attempt',exact:true}).click();
+  await expect(panel.getByLabel('Contact attempt and outcome',{exact:true})).toHaveValue('');await panel.getByLabel('Matching report',{exact:true}).selectOption(lab);await panel.getByRole('button',{name:'Review matching report',exact:true}).click();await expect(panel.locator('pre')).toContainText('Synthetic daily test');await panel.getByRole('checkbox',{name:/I verified the patient, dates/}).check();await panel.getByRole('button',{name:'Match reviewed report',exact:true}).click();await expect(panel.getByRole('button',{name:'Reopen expectation',exact:true})).toBeVisible();
 });

@@ -11,6 +11,8 @@ import { ReferralAttention } from './ReferralAttention';
 import { DueTaskReminders } from './DueTaskReminders';
 import { DocumentReviewInbox } from './DocumentReviewInbox';
 import { DocumentIntakeWorkspace } from './DocumentIntakeWorkspace';
+import { PatientConversationInbox } from './PatientConversationInbox';
+import { ExpectedResultsPanel } from './ExpectedResultsPanel';
 import { TeamHandoffPanel } from './TeamHandoffPanel';
 import { ClinicActionInbox } from './ClinicActionInbox';
 import { ResultFollowthroughPanel } from './ResultFollowthroughPanel';
@@ -266,6 +268,8 @@ export function DayCloseoutView({
         <DueTaskReminders onOpenNote={onOpenNote} />
         <DocumentReviewInbox />
         <DocumentIntakeWorkspace />
+        <PatientConversationInbox />
+        <details className="rounded border p-4"><summary>{ui('Expected results register')}</summary><ExpectedResultsPanel /></details>
         <TeamHandoffPanel />
         <ClinicActionInbox onOpenPatient={onOpenPatient}/>
         <details className="rounded border p-4"><summary className="cursor-pointer font-medium">{ui("Results follow-up worklist")}</summary><div className="pt-4"><ResultFollowthroughPanel /></div></details>

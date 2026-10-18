@@ -7,6 +7,7 @@ export class PatientExportError extends Error {
 // These identifiers are fixed application code, never caller input. The export
 // describes its scope rather than claiming to include every system at a clinic.
 export const EXPORT_TABLES = [
+  ['expected_results','expected_results'], ['conversation_work','portal_conversation_work'], ['workflow_history','daily_workflow_events'],
   ['document_message_releases','document_message_releases'], ['document_message_drafts','document_message_drafts'],
   ['document_intake_filings','document_intake_filings'], ['portal_messages','portal_messages'],
   ['clinic_action_links','clinic_action_links'],
@@ -43,6 +44,7 @@ export const EXPORT_TABLES = [
 
 // Retry identities and object-storage keys: operational, not part of the record.
 const OPERATIONAL_COLUMNS: Partial<Record<string, readonly string[]>> = {
+  daily_workflow_events:['request_hash','response'],
   document_message_releases:['request_hash'],document_message_drafts:['mutation_id','request_hash'],document_intake_filings:['request_hash'],
   referral_exceptions: ['mutation_id','mutation_hash'], referral_exception_events: ['request_hash'],
   document_action_reviews: ['mutation_id','mutation_hash'], document_action_receipts: ['fingerprint'],
@@ -86,9 +88,23 @@ export async function collectPatientExport(tx: Pick<PoolClient, 'query'>, physic
       : OPERATIONAL_COLUMNS[table]
       ? `r.id,to_jsonb(r)-ARRAY[${OPERATIONAL_COLUMNS[table].map(column => `'${column}'`).join(',')}] AS clinical_row`
       : 'r.*';
-    const scope = NOTE_CHILDREN.has(table)
+    const correctionScope = ['document_text_reviews','document_action_reviews','document_action_receipts','document_intake_filings'].includes(table)
+      ? ' AND EXISTS(SELECT 1 FROM public.patient_documents d WHERE d.id=r.document_id AND d.withdrawn_at IS NULL)'
+      : table==='patient_documents' ? ' AND r.withdrawn_at IS NULL'
+      : table==='portal_messages' ? ' AND NOT public.portal_message_withdrawn(r.thread_root_id)'
+      : table==='portal_conversation_work' ? ' AND NOT public.portal_message_withdrawn(r.id)'
+      : table==='daily_workflow_events' ? " AND (r.kind<>'conversation' OR NOT public.portal_message_withdrawn(r.record_id))"
+      : ['document_message_drafts','document_message_releases'].includes(table) ? ' AND EXISTS(SELECT 1 FROM public.document_action_reviews a JOIN public.patient_documents d ON d.id=a.document_id WHERE a.id=r.review_id AND d.withdrawn_at IS NULL)'
+      : table==='appointment_briefs' ? ' AND NOT public.clinic_brief_uses_withdrawn_source(r.source_fingerprint)'
+      : table==='tasks' ? ' AND NOT EXISTS(SELECT 1 FROM public.document_action_receipts a JOIN public.document_filing_corrections c ON c.document_id=a.document_id WHERE a.task_id=r.id)'
+      : ['task_handoffs','clinic_action_links'].includes(table) ? ' AND NOT EXISTS(SELECT 1 FROM public.document_action_receipts a JOIN public.document_filing_corrections c ON c.document_id=a.document_id WHERE a.task_id=r.task_id)'
+      : table==='task_handoff_events' ? ' AND NOT EXISTS(SELECT 1 FROM public.task_handoffs h JOIN public.document_action_receipts a ON a.task_id=h.task_id JOIN public.document_filing_corrections c ON c.document_id=a.document_id WHERE h.id=r.handoff_id)'
+      : ['result_followthrough','expected_results'].includes(table) ? " AND NOT EXISTS(SELECT 1 FROM public.document_filing_corrections c WHERE r.source_kind='document' AND c.document_id=r.source_id)"
+      : table==='result_followthrough_events' ? " AND NOT EXISTS(SELECT 1 FROM public.result_followthrough f JOIN public.document_filing_corrections c ON f.source_kind='document' AND c.document_id=f.source_id WHERE f.id=r.followthrough_id)"
+      : '';
+    const scope = (NOTE_CHILDREN.has(table)
       ? 'EXISTS (SELECT 1 FROM public.patient_notes n WHERE n.id=r.note_id AND n.patient_id=$1 AND n.physician_id=$2)'
-      : 'r.patient_id=$1 AND r.physician_id=$2';
+      : 'r.patient_id=$1 AND r.physician_id=$2') + correctionScope;
     for (;;) {
       const { rows: page }: { rows: Record<string, unknown>[] } = await tx.query<Record<string, unknown>>(
         `SELECT ${selection} FROM public.${table} r WHERE ${scope}
@@ -109,7 +125,7 @@ export async function collectPatientExport(tx: Pick<PoolClient, 'query'>, physic
     snapshot: 'repeatable-read',
     counts: Object.fromEntries(Object.entries(sections).map(([key, rows]) => [key, rows.length])),
     included_tables: EXPORT_TABLES.map(([, table]) => table),
-    exclusions: ['Attachment and audio file contents (document metadata only)', 'Original PDF binary archives (download separately from completed form history)', 'External EMR records', 'Tables not listed in included_tables'],
+    exclusions: ['Attachment and audio file contents (document metadata only)', 'Original PDF binary archives (download separately from completed form history)', 'Withdrawn document copies and directly linked drafts, messages, tasks and cached briefs (restricted correction review required)', 'External EMR records', 'Tables not listed in included_tables'],
   };
   // Record preparation before returning PHI, atomically with the snapshot read.
   // This proves the server prepared a bundle, not that a browser saved it.

@@ -48,7 +48,7 @@ async function documentOnChart(tx: Executor, actor: Actor, patientId: string, do
   const doc = (await tx.query<DocumentRow>(
     `SELECT d.id,d.file_path,d.file_name,d.file_type,p.archived_at FROM public.patient_documents d
       JOIN public.patients p ON p.id=d.patient_id
-      WHERE d.id=$1 AND d.patient_id=$2 AND d.physician_id=$3 AND p.physician_id=$3 FOR SHARE OF d,p`,
+      WHERE d.id=$1 AND d.patient_id=$2 AND d.physician_id=$3 AND p.physician_id=$3 AND d.withdrawn_at IS NULL FOR SHARE OF d,p`,
     [documentId, patientId, actor.userId])).rows[0];
   if (!doc) throw new DocumentTextError(404, 'Document not found on this chart.');
   return doc;

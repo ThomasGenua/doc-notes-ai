@@ -17,7 +17,7 @@ async function intake(tx:Tx,actor:Actor,intakeId:string,lock=false){const row=(a
 function current(row:Intake,version:number){if(row.version!==version||row.state!=='held')throw new WorkflowError(409,'This incoming document changed. Reload before continuing.');}
 async function original(row:Intake,actor:Actor){if(await sourceIdentity(row.source_path,actor.userId)!==row.source_etag)throw new WorkflowError(409,'The original changed. Keep it on hold and upload the current file separately.');const bytes=await readOriginal(row.source_path,actor.userId,row.source_etag);if(byteHash(bytes)!==row.source_hash)throw new WorkflowError(409,'Original checksum changed. No pages were filed.');return bytes;}
 async function unfiledPages(tx:Tx,actor:Actor,sourceHash:string,pages:number[]){
-  if((await tx.query('SELECT id FROM public.document_intake_filings WHERE source_hash=$1 AND physician_id=$2 AND page_numbers && $3::integer[]',[sourceHash,actor.userId,pages])).rowCount)throw new WorkflowError(409,'A selected page is already filed, possibly from an identical upload. Review filing history before continuing.');
+  if((await tx.query('SELECT f.id FROM public.document_intake_filings f JOIN public.patient_documents d ON d.id=f.document_id WHERE f.source_hash=$1 AND f.physician_id=$2 AND d.withdrawn_at IS NULL AND f.page_numbers && $3::integer[]',[sourceHash,actor.userId,pages])).rowCount)throw new WorkflowError(409,'A selected page is already filed, possibly from an identical upload. Review filing history before continuing.');
 }
 // Buffer is hashed as bytes, not as a JSON array.
 import {createHash} from 'node:crypto';
@@ -26,6 +26,15 @@ export async function documentIntakeAction(actor:Actor,action:string,raw:unknown
   try{return await perform(actor,action,raw);}catch(error){if(error instanceof DocumentTextError)throw new WorkflowError(error.status,error.message);throw error;}
 }
 async function perform(actor:Actor,action:string,raw:unknown):Promise<unknown>{
+  if(action==='position'){
+    const body=parse(z.object({save:z.boolean().default(false),intakeId:id.nullable().optional(),state:z.enum(['held','filed','dismissed']).optional(),cursor:id.nullable().optional()}).strict(),raw);
+    return withActor(actor,async tx=>{
+      if(body.save){if(body.intakeId)await intake(tx,actor,body.intakeId);
+        await tx.query(`INSERT INTO public.document_sorting_positions(physician_id,intake_id,queue_state,cursor_id) VALUES($1,$2,$3,$4)
+          ON CONFLICT(physician_id) DO UPDATE SET intake_id=$2,queue_state=$3,cursor_id=$4,updated_at=now()`,[actor.userId,body.intakeId??null,body.state??'held',body.cursor??null]);}
+      return {position:(await tx.query('SELECT intake_id,queue_state,cursor_id FROM public.document_sorting_positions WHERE physician_id=$1',[actor.userId])).rows[0]??null};
+    });
+  }
   if(action==='register'){
     const body=parse(z.object({id,key:z.string().max(500),fileName:z.string().trim().min(1).max(250)}).strict(),raw);
     const existing=await withActor(actor,async tx=>(await tx.query<Intake>('SELECT * FROM public.document_intakes WHERE (id=$1 OR source_path=$2) AND physician_id=$3',[body.id,body.key,actor.userId])).rows[0]);
@@ -44,10 +53,10 @@ async function perform(actor:Actor,action:string,raw:unknown):Promise<unknown>{
   }
   if(action==='read'){
     const body=parse(z.object({id}).strict(),raw);
-    return withActor(actor,async tx=>{const row=await intake(tx,actor,body.id);
+    return withActor(actor,async tx=>{const row=await intake(tx,actor,body.id);await tx.query("SET LOCAL app.document_correction_read='on'");
       // Exact-byte duplicate uploads share page numbering. Show all their
       // filings, including the intake of origin, before the clinician selects.
-      const filings=(await tx.query('SELECT f.id,f.intake_id,f.document_id,f.patient_id,f.page_numbers,d.file_name,p.first_name,p.last_name FROM public.document_intake_filings f JOIN public.patient_documents d ON d.id=f.document_id JOIN public.patients p ON p.id=f.patient_id WHERE f.source_hash=$1 AND f.physician_id=$2 AND d.physician_id=$2 AND p.physician_id=$2 ORDER BY f.created_at,f.id',[row.source_hash,actor.userId])).rows;
+      const filings=(await tx.query('SELECT f.id,f.intake_id,f.document_id,f.patient_id,f.page_numbers,d.file_name,d.withdrawn_at,p.first_name,p.last_name FROM public.document_intake_filings f JOIN public.patient_documents d ON d.id=f.document_id JOIN public.patients p ON p.id=f.patient_id WHERE f.source_hash=$1 AND f.physician_id=$2 AND d.physician_id=$2 AND p.physician_id=$2 ORDER BY f.created_at,f.id',[row.source_hash,actor.userId])).rows;
       const duplicates=(await tx.query('SELECT id,file_name,state FROM public.document_intakes WHERE source_hash=$1 AND physician_id=$2 AND id<>$3 ORDER BY created_at LIMIT 11',[row.source_hash,actor.userId,row.id])).rows;
       return {item:row,filings,duplicates:duplicates.slice(0,10),duplicatesLimited:duplicates.length>10};});
   }
@@ -109,7 +118,7 @@ async function perform(actor:Actor,action:string,raw:unknown):Promise<unknown>{
       const documentId=randomUUID();
       await tx.query("INSERT INTO public.patient_documents(id,physician_id,patient_id,patient_name,file_name,file_path,file_type,file_size,category,description) VALUES($1,$2,$3,$4,$5,$6,'application/pdf',$7,$8,$9)",[documentId,actor.userId,body.patientId,`${patient.first_name} ${patient.last_name}`,`${body.title}.pdf`,key,output.length,body.category==='lab'?'lab-report':body.category,`Clinician-filed static page copy. Original pages: ${pages.join(', ')}. Text extraction requires separate review.`]);
       await tx.query('INSERT INTO public.document_intake_filings(id,physician_id,patient_id,intake_id,document_id,page_numbers,source_hash,output_hash,request_hash) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[body.mutationId,actor.userId,body.patientId,body.id,documentId,pages,row.source_hash,outputHash,hash]);
-      const count=Number((await tx.query('SELECT coalesce(sum(cardinality(page_numbers)),0) AS n FROM public.document_intake_filings WHERE intake_id=$1 AND physician_id=$2',[body.id,actor.userId])).rows[0].n);
+      const count=Number((await tx.query('SELECT coalesce(sum(cardinality(f.page_numbers)),0) AS n FROM public.document_intake_filings f JOIN public.patient_documents d ON d.id=f.document_id WHERE f.intake_id=$1 AND f.physician_id=$2 AND d.withdrawn_at IS NULL',[body.id,actor.userId])).rows[0].n);
       await tx.query("UPDATE public.document_intakes SET state=$2,draft='{}',draft_mutation_id=NULL,draft_request_hash=NULL,version=version+1,updated_at=now() WHERE id=$1",[body.id,count===row.page_count?'filed':'held']);
       await audit(tx,actor,body.patientId,'document_intake_filed',body.mutationId,{page_count:pages.length,document_id:documentId});return {documentId};
     });
