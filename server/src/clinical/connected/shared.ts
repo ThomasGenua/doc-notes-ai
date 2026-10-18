@@ -23,9 +23,28 @@ export async function chart(tx: Tx, actor: Actor, patientId: string) {
   if (!row) throw new WorkflowError(404, 'Active chart not found.');
   return row;
 }
+interface PatientIdentity {id:string;first_name:string;last_name:string;date_of_birth:string|null}
+/** Bind an explicit identity confirmation to exactly the identifiers displayed. */
+export function patientIdentityHash(patient:PatientIdentity){
+  return digest({id:patient.id,first_name:patient.first_name,last_name:patient.last_name,date_of_birth:patient.date_of_birth});
+}
+export async function patientIdentity(tx:Tx,actor:Actor,patientId:string){
+  const row=(await tx.query<PatientIdentity>('SELECT id,first_name,last_name,date_of_birth FROM public.patients WHERE id=$1 AND physician_id=$2 AND archived_at IS NULL FOR SHARE',[patientId,actor.userId])).rows[0];
+  if(!row)throw new WorkflowError(404,'Active chart not found.');
+  return row;
+}
+export async function confirmedPatientIdentity(tx:Tx,actor:Actor,patientId:string,expected:string){
+  const patient=await patientIdentity(tx,actor,patientId);
+  if(patientIdentityHash(patient)!==expected)throw new WorkflowError(409,'Patient identifiers changed. Reload and verify the current name and date of birth before continuing.');
+  return patient;
+}
 export async function writing(tx: Tx) { await tx.query("SET LOCAL app.connected_workflow_write='on'"); }
 export async function audit(tx: Tx, actor: Actor, patientId: string | null, action: string, recordId: string, metadata: Record<string, unknown> = {}) {
   const table = action==='clinic_action_linked' ? 'clinic_action_links'
+    : action==='document_message_draft_saved' ? 'document_message_drafts'
+    : action.startsWith('document_message') ? 'document_message_releases'
+    : action==='document_intake_filed' ? 'document_intake_filings'
+    : action.startsWith('document_intake') ? 'document_intakes'
     : action.startsWith('referral_exception') ? 'referral_exceptions'
     : action.startsWith('document_action') ? 'document_action_reviews'
     : ['pdf_template_published','pdf_template_withdrawn'].includes(action) ? 'clinic_pdf_publications'

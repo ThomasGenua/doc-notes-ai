@@ -42,6 +42,11 @@ describe('bounded original page raster rendering', () => {
     await assert.rejects(renderOriginalPage(png(), 2, runner), { status: 400 });
     await assert.rejects(renderOriginalPage(Buffer.from('<svg>not an image original</svg>'), 1, runner), { status: 415 });
   });
+  it('permits bounded high-resolution chart copies without changing the preview default',async()=>{
+    const runner:ToolRunner=async(tool,args)=>{if(tool==='pdfinfo')return 'Pages: 1\nEncrypted: no';assert.equal(args[6],'3300');await writeFile(`${args.at(-1)}.png`,png(2550,3300));return '';};
+    assert.equal((await renderOriginalPage(original,1,runner,AbortSignal.timeout(5000),3300)).bytes.readUInt32BE(20),3300);
+    await assert.rejects(renderOriginalPage(original,1,runner,undefined,3601),{status:400});
+  });
   it('refuses invalid pages, encrypted PDFs, extra pages and absent selected pages', async () => {
     for (const page of [0, 21, 1.5, NaN]) await assert.rejects(renderOriginalPage(original, page), { status: 400 });
     for (const [info, status] of [['Pages: 21\nEncrypted: no', 413], ['Pages: 2\nEncrypted: yes', 422], ['Pages: 1\nEncrypted: no', 400]] as const) {

@@ -26,7 +26,10 @@ function checkDeadline(signal: AbortSignal): void {
 
 /** Render only one original page. No PDF scripts or browser PDF plugin are needed. */
 export async function renderOriginalPage(bytes: Buffer, page: number, runner: ToolRunner = runTool,
-  signal: AbortSignal = AbortSignal.timeout(45_000)): Promise<DocumentPageImage> {
+  signal: AbortSignal = AbortSignal.timeout(45_000), maxEdge = MAX_PREVIEW_EDGE): Promise<DocumentPageImage> {
+  // Internal callers may request a sharper static chart copy (3300 pixels is
+  // 300 dpi on letter paper). Never accept an unbounded client-supplied size.
+  if (!Number.isSafeInteger(maxEdge) || maxEdge < 1 || maxEdge > 3600) throw new DocumentTextError(400, 'Unsupported rendering size.');
   if (!Number.isSafeInteger(page) || page < 1 || page > MAX_DOCUMENT_PAGES) throw new DocumentTextError(400, 'Choose a valid original page.');
   checkDeadline(signal);
   const format = documentFormat(bytes);
@@ -43,14 +46,14 @@ export async function renderOriginalPage(bytes: Buffer, page: number, runner: To
     const count = pdfPageCount(info);
     if (/^Encrypted:\s+yes/m.test(info)) throw new DocumentTextError(422, 'Unlock the PDF before previewing its pages.');
     if (page > count) throw new DocumentTextError(400, 'This original does not contain that page.');
-    await runner('pdftoppm', ['-f', String(page), '-l', String(page), '-singlefile', '-scale-to', String(MAX_PREVIEW_EDGE), '-png', input, prefix], signal);
+    await runner('pdftoppm', ['-f', String(page), '-l', String(page), '-singlefile', '-scale-to', String(maxEdge), '-png', input, prefix], signal);
     checkDeadline(signal);
     const output = `${prefix}.png`;
     const size = (await stat(output)).size;
     if (!size || size > MAX_DOCUMENT_BYTES) throw new DocumentTextError(413, 'Original page preview exceeds the image limit.');
     const image = await readFile(output);
     if (image.length !== size || documentFormat(image) !== 'png'
-      || image.readUInt32BE(16) > MAX_PREVIEW_EDGE || image.readUInt32BE(20) > MAX_PREVIEW_EDGE) {
+      || image.readUInt32BE(16) > maxEdge || image.readUInt32BE(20) > maxEdge) {
       throw new DocumentTextError(413, 'Original page preview exceeds the image limit.');
     }
     return { bytes: image, contentType: 'image/png' };

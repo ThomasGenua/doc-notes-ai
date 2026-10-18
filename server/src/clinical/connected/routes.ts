@@ -15,12 +15,16 @@ import { coverageAction } from './coverage.js';
 import { referralExceptionAction } from './referral-exceptions.js';
 import { documentActions } from './document-actions.js';
 import { formPackAction } from './form-packs.js';
+import { documentMessageAction } from './document-messages.js';
+import { documentIntakeAction } from './document-intake.js';
 export function connectedWorkflowRoutes(app: Express) {
   const workflowLimit=limiter(30,60000), autosaveLimit=limiter(120,60000);
   app.post('/clinical/connected/:group/:action', authenticate, (req,res,next)=>(req.params.group==='pdf' && req.params.action==='save-draft'?autosaveLimit:workflowLimit)(req,res,next), async (req, res) => {
     res.set('Cache-Control','no-store');
     try {
       const group = String(req.params.group), action = String(req.params.action), body: unknown = req.body ?? {};
+      if (group === 'document-messages') return res.json(await documentMessageAction(req.actor, action, body));
+      if (group === 'document-intake') return res.json(await documentIntakeAction(req.actor, action, body));
       if (group === 'pdf') return res.json(await pdfAction(req.actor, action, body));
       if (group === 'pdf-library') return res.json(await pdfLibraryAction(req.actor, action, body));
       if (group === 'inbox') return res.json(await inboxAction(req.actor, action, body));

@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { MessageSquare, Plus, Send, ArrowLeft } from 'lucide-react';
 import { format } from 'date-fns';
 import { useToast } from '@/hooks/use-toast';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface PatientPortalMessagesProps {
   patientId: string;
@@ -35,6 +36,7 @@ export default function PatientPortalMessages({ patientId }: PatientPortalMessag
   const [replyContent, setReplyContent] = useState('');
   const [sending, setSending] = useState(false);
   const { toast } = useToast();
+  const ui = useUiTranslation();
 
   useEffect(() => {
     fetchMessages();
@@ -58,10 +60,11 @@ export default function PatientPortalMessages({ patientId }: PatientPortalMessag
 
   const markAsRead = async (messageId: string) => {
     // fire-and-forget: a read receipt; if it fails the message stays unread, which is the safe way round.
-    await supabase
+    const { error } = await supabase
       .from('portal_messages')
       .update({ is_read: true, read_at: new Date().toISOString() })
       .eq('id', messageId);
+    if(error){toast({title:ui('Read receipt not saved'),description:ui('You can still read the message. Please try opening it again.'),variant:'destructive'});return;}
     
     setMessages(messages.map(m => 
       m.id === messageId ? { ...m, is_read: true } : m
@@ -154,6 +157,7 @@ export default function PatientPortalMessages({ patientId }: PatientPortalMessag
         physician_id: selectedMessage.physician_id,
         sender_type: 'patient',
         subject: `Re: ${selectedMessage.subject}`,
+        reply_to_message_id: selectedMessage.sender_type==='physician'?selectedMessage.id:null,
         content: replyContent,
         is_read: false,
       });

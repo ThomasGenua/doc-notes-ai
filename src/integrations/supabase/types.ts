@@ -4615,6 +4615,7 @@ export type Database = {
           patient_id: string
           physician_id: string
           read_at: string | null
+          reply_to_message_id: string | null
           sender_type: string
           subject: string
           suggested_reply: string | null
@@ -4630,6 +4631,7 @@ export type Database = {
           patient_id: string
           physician_id: string
           read_at?: string | null
+          reply_to_message_id?: string | null
           sender_type: string
           subject: string
           suggested_reply?: string | null
@@ -4645,6 +4647,7 @@ export type Database = {
           patient_id?: string
           physician_id?: string
           read_at?: string | null
+          reply_to_message_id?: string | null
           sender_type?: string
           subject?: string
           suggested_reply?: string | null
@@ -4657,6 +4660,13 @@ export type Database = {
             columns: ["patient_id"]
             isOneToOne: false
             referencedRelation: "patients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "portal_messages_reply_to_message_id_fkey"
+            columns: ["reply_to_message_id"]
+            isOneToOne: false
+            referencedRelation: "portal_messages"
             referencedColumns: ["id"]
           },
         ]

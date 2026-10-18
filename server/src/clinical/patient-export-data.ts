@@ -7,6 +7,8 @@ export class PatientExportError extends Error {
 // These identifiers are fixed application code, never caller input. The export
 // describes its scope rather than claiming to include every system at a clinic.
 export const EXPORT_TABLES = [
+  ['document_message_releases','document_message_releases'], ['document_message_drafts','document_message_drafts'],
+  ['document_intake_filings','document_intake_filings'], ['portal_messages','portal_messages'],
   ['clinic_action_links','clinic_action_links'],
   ['original_pdf_drafts','clinic_pdf_drafts'], ['original_pdf_draft_versions','clinic_pdf_draft_versions'],
   ['original_pdf_copies', 'clinic_pdf_copies'], ['visit_intakes', 'visit_intakes'],
@@ -41,6 +43,7 @@ export const EXPORT_TABLES = [
 
 // Retry identities and object-storage keys: operational, not part of the record.
 const OPERATIONAL_COLUMNS: Partial<Record<string, readonly string[]>> = {
+  document_message_releases:['request_hash'],document_message_drafts:['mutation_id','request_hash'],document_intake_filings:['request_hash'],
   referral_exceptions: ['mutation_id','mutation_hash'], referral_exception_events: ['request_hash'],
   document_action_reviews: ['mutation_id','mutation_hash'], document_action_receipts: ['fingerprint'],
   clinic_pdf_copies: ['rendered_pdf'], // Separate authorized history download; retain checksum and version in manifest.

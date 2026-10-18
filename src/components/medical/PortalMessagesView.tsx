@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { MessageSquare, Send, Plus, ArrowLeft, User, Clock, Sparkles, Wand2, Loader2 } from 'lucide-react';
 import { format } from 'date-fns';
 import { TableSkeleton } from "@/components/TableSkeleton";
@@ -67,6 +68,7 @@ export default function PortalMessagesView() {
   const [triaging, setTriaging] = useState(false);
   const [drafting, setDrafting] = useState(false);
   const { toast } = useToast();
+  const ui = useUiTranslation();
 
   const triageInbox = async () => {
     setTriaging(true);
@@ -152,10 +154,11 @@ export default function PortalMessagesView() {
 
   const markAsRead = async (messageId: string) => {
     // fire-and-forget: a read receipt; if it fails the message stays unread, which is the safe way round.
-    await supabase
+    const { error } = await supabase
       .from('portal_messages')
       .update({ is_read: true, read_at: new Date().toISOString() })
       .eq('id', messageId);
+    if(error){toast({title:ui('Read receipt not saved'),description:ui('Please try opening the message again.'),variant:'destructive'});return;}
     
     setMessages(messages.map(m => 
       m.id === messageId ? { ...m, is_read: true } : m
