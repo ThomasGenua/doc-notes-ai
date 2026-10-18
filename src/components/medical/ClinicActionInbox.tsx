@@ -11,16 +11,20 @@ import {unsavedWork} from '@/lib/unsavedWork';
 const Results=lazy(()=>import('./ResultFollowthroughPanel').then(m=>({default:m.ResultFollowthroughPanel})));
 const Referral=lazy(()=>import('./LinkedReferral').then(m=>({default:m.LinkedReferral})));
 const Handoffs=lazy(()=>import('./TeamHandoffPanel').then(m=>({default:m.TeamHandoffPanel})));
-interface Row {kind:'result'|'referral'|'task'|'handoff';id:string;patient_id:string|null;title:string;state:string;due_date:string|null;source_stamp:string|null;updated_at:string|null;letter_id:string|null;is_owner:boolean;handoff_id:string|null;linked_task_id:string|null;link_id:string|null;source_changed:boolean;needs_attention:boolean;needs_coverage:boolean;overdue:boolean;first_name?:string;last_name?:string}
+const Conversation=lazy(()=>import('./PatientConversationInbox').then(m=>({default:m.ConversationEditor})));
+const Expected=lazy(()=>import('./ExpectedResultsPanel').then(m=>({default:m.ExpectedEditor})));
+const Correction=lazy(()=>import('./CorrectionResolutionPanel').then(m=>({default:m.CorrectionEditor})));
+const Document=lazy(()=>import('./DocumentTextReviewDialog').then(m=>({default:m.DocumentTextReviewDialog})));
+interface Row {kind:'result'|'referral'|'task'|'handoff'|'conversation'|'expected'|'correction'|'document'|'note';id:string;patient_id:string|null;title:string;state:string;due_date:string|null;source_stamp:string|null;updated_at:string|null;letter_id:string|null;is_owner:boolean;handoff_id:string|null;linked_task_id:string|null;link_id:string|null;source_changed:boolean;needs_attention:boolean;needs_coverage:boolean;overdue:boolean;first_name?:string;last_name?:string}
 interface Page {items:Row[];nextCursor:{due:string;kind:Row['kind'];id:string}|null}
 interface Options {members:Array<{practice_id:string;practice_name:string;user_id:string;display_name:string}>;coverage:{practice_id:string;backup_id:string;starts_on:string;ends_on:string;version:number;enabled:boolean;response:string}|null}
 type TaskDetail=LifecycleTask & {description:string;handoff_id:string|null;source_current:boolean};
 type ReferralDetail={id:string;reason:string;notes:string|null;report_summary:string|null;source_stamp:string};
-const stateLabels:Record<string,string>={completed:'Completed',cancelled:'Withdrawn',received:'Received — review needed',reviewed:'Reviewed — communication needed',communicated:'Communication recorded',follow_up:'Follow-up open','awaiting-review':'Awaiting review','awaiting-report':'Awaiting report','not-sent':'Not yet sent',pending:'Pending','in-progress':'In progress',assigned:'Handoff assigned',acknowledged:'Handoff acknowledged',needs_attention:'Clinician attention requested',submitted:'Ready for clinician confirmation'};
-export function ClinicActionInbox({onOpenPatient}:{onOpenPatient?:(id:string)=>void}) {
-  const {user}=useAuth();return user?<Inbox key={user.id} owner={user.id} onOpenPatient={onOpenPatient}/>:null;
+const stateLabels:Record<string,string>={completed:'Completed',cancelled:'Withdrawn',received:'Received — review needed',reviewed:'Reviewed — communication needed',communicated:'Communication recorded',follow_up:'Follow-up open','awaiting-review':'Awaiting review','awaiting-report':'Awaiting report','not-sent':'Not yet sent',pending:'Pending','in-progress':'In progress',assigned:'Handoff assigned',acknowledged:'Handoff acknowledged',needs_attention:'Clinician attention requested',submitted:'Ready for clinician confirmation',awaiting:'Awaiting result',needs_action:'Needs action',waiting_patient:'Waiting for patient',not_started:'Not extracted',draft:'Draft',extracting:'Extracting text',failed:'Extraction failed',open:'Open',transcript_pending:'Unfinished note',soap_pending:'Unfinished note'};
+export function ClinicActionInbox({onOpenPatient,onOpenNote,daily=false}:{onOpenPatient?:(id:string)=>void;onOpenNote?:(id:string)=>void;daily?:boolean}) {
+  const {user}=useAuth();return user?<Inbox key={user.id} owner={user.id} onOpenPatient={onOpenPatient} onOpenNote={onOpenNote} daily={daily}/>:null;
 }
-function Inbox({owner,onOpenPatient}:{owner:string;onOpenPatient?:(id:string)=>void}) {
+function Inbox({owner,onOpenPatient,onOpenNote,daily}:{owner:string;onOpenPatient?:(id:string)=>void;onOpenNote?:(id:string)=>void;daily:boolean}) {
   const ui=useUiTranslation(),client=useWorkflowClient(owner);
   const [page,setPage]=useState<Page|null>(null),[kind,setKind]=useState(''),[overdue,setOverdue]=useState(false),[attention,setAttention]=useState(false),[selected,setSelected]=useState<Row|null>(null);
   const [task,setTask]=useState<TaskDetail|null>(null),[taskTitle,setTaskTitle]=useState(''),[instructions,setInstructions]=useState(''),[due,setDue]=useState(''),[confirmed,setConfirmed]=useState(false);
@@ -28,10 +32,11 @@ function Inbox({owner,onOpenPatient}:{owner:string;onOpenPatient?:(id:string)=>v
   const retry=useRef<{signature:string;id:string}|null>(null);
   const selection=useRef(0),[referral,setReferral]=useState<ReferralDetail|null>(null);
   const mutation=(body:unknown)=>{const signature=JSON.stringify(body);if(retry.current?.signature!==signature)retry.current={signature,id:crypto.randomUUID()};return retry.current.id;};
-  async function load(cursor?:Page['nextCursor']){setPage(null);const data=await client.run<Page>('inbox/list',{...(kind?{kind}:{}),overdueOnly:overdue,attentionOnly:attention,...(cursor?{cursor}:{})});if(data)setPage(data);}
+  async function load(cursor?:Page['nextCursor']){setPage(null);const data=await client.run<Page>('inbox/list',{...(kind?{kind}:{}),...(daily?{daily:true}:{}),overdueOnly:overdue,attentionOnly:attention,...(cursor?{cursor}:{})});if(data)setPage(data);}
   async function readTask(id:string){const data=await client.run<{task:TaskDetail}>('inbox/read-task',{id});if(data)setTask(data.task);}
   async function choose(row:Row){
     if(unsavedWork.hasDirty()&&!await unsavedWork.request(()=>{}))return;
+    if(row.kind==='note'&&onOpenNote){onOpenNote(row.id);return;}
     const current=++selection.current;
     setSelected(row);setTask(null);setReferral(null);setTaskTitle('');setInstructions('');setDue(row.due_date ?? '');setConfirmed(false);
     if(row.kind==='referral'&&row.patient_id){
@@ -43,19 +48,20 @@ function Inbox({owner,onOpenPatient}:{owner:string;onOpenPatient?:(id:string)=>v
     if(taskId){const data=await client.run<{task:TaskDetail}>('inbox/read-task',{id:taskId});if(data&&current===selection.current)setTask(data.task);}
   }
   async function coverage(){const data=await client.run<Options>('inbox/options',{});if(data){setOptions(data);setBackup(data.coverage?`${data.coverage.practice_id}:${data.coverage.backup_id}`:'');setStarts(data.coverage?.starts_on ?? '');setEnds(data.coverage?.ends_on ?? '');setCoverageConfirmed(false);}}
-  return <details className="rounded border p-4 space-y-3"><summary className="font-medium cursor-pointer">{ui('Clinic action inbox')}</summary>
-    <p>{ui('Your open results, referrals and tasks, plus instructions explicitly assigned to you. This is not a complete EMR inbox. Status changes do not prove that a message, order or clinical action happened.')}</p>
-    <div className="flex flex-wrap gap-3 items-center"><label>{ui('Work type')}<select className="ml-2 border bg-background p-1" value={kind} onChange={e=>{setKind(e.target.value);setPage(null);}}><option value="">{ui('All types')}</option>{(['result','referral','task','handoff'] as const).map(k=><option key={k} value={k}>{ui({result:'Results',referral:'Referrals',task:'Tasks',handoff:'Team handoffs'}[k])}</option>)}</select></label>
+  return <details className="rounded border p-4 space-y-3" open={daily?true:undefined}><summary className="font-medium cursor-pointer">{ui(daily?'Daily worklist':'Clinic action inbox')}</summary>
+    <p>{ui(daily?'Open app work across messages, expected results, document reviews, corrections, notes, referrals and tasks. Explicitly linked tasks appear under their source. This is not a complete EMR inbox.':'Your open results, referrals and tasks, plus instructions explicitly assigned to you. This is not a complete EMR inbox. Status changes do not prove that a message, order or clinical action happened.')}</p>
+    <div className="flex flex-wrap gap-3 items-center"><label>{ui('Work type')}<select aria-label={ui('Work type')} disabled={client.busy} className="ml-2 border bg-background p-1" value={kind} onChange={e=>{setKind(e.target.value);setPage(null);}}><option value="">{ui('All types')}</option>{(['result','referral','task','handoff'] as const).map(k=><option key={k} value={k}>{ui({result:'Results',referral:'Referrals',task:'Tasks',handoff:'Team handoffs'}[k])}</option>)}{daily&&<><option value="conversation">{ui('Patient conversation inbox')}</option><option value="expected">{ui('Expected results register')}</option><option value="document">{ui('Document review inbox')}</option><option value="correction">{ui('Correction resolution')}</option><option value="note">{ui('Unfinished note')}</option></>}</select></label>
       <label><input type="checkbox" checked={overdue} onChange={e=>{setOverdue(e.target.checked);setPage(null);}}/> {ui('Overdue only')}</label>
       <label><input type="checkbox" checked={attention} onChange={e=>{setAttention(e.target.checked);setPage(null);}}/> {ui('Needs attention or coverage')}</label>
       <Button variant="outline" disabled={client.busy} onClick={()=>void load()}>{ui('Refresh clinic inbox')}</Button>
     </div>
     {page && !page.items.length && <p>{ui('No matching work on this page.')}</p>}
-    {page?.items.map(row=><article key={`${row.kind}:${row.id}`} className="rounded border p-3 space-y-2"><h3 className="font-medium" translate="no">{row.title}</h3>
+    {page?.items.map(row=><article key={`${row.kind}:${row.id}`} className="rounded border p-3 space-y-2"><h3 className="font-medium" translate={['note','correction'].includes(row.kind)?undefined:'no'}>{row.kind==='note'?ui('Unfinished note'):row.kind==='correction'?ui('Filing correction'):row.title}</h3>
       {row.is_owner && <p translate="no">{row.first_name} {row.last_name}</p>}
       <p>{ui(row.is_owner?'You are the accountable clinician':'Shared instructions only — no chart access')} · {ui(stateLabels[row.state] ?? row.state)}{row.due_date&&` · ${row.due_date}`}</p>
       {row.overdue&&<p>{ui('Overdue')}</p>}{row.needs_coverage&&<p>{ui('Assigned colleague has active away dates. Arrange coverage explicitly; nothing is reassigned automatically.')}</p>}
       {row.source_changed&&<p role="status">{ui('The linked source changed. Staff access is paused until you review the source, refresh the task and share it again.')}</p>}
+      {daily&&row.linked_task_id&&<p>{ui('Linked task included in this action')}</p>}
       <Button variant="outline" disabled={client.busy} onClick={()=>void choose(row)}>{ui('Open action')}</Button>
       {row.is_owner&&row.patient_id&&onOpenPatient&&<Button variant="outline" onClick={()=>onOpenPatient(row.patient_id!)}>{ui('Open patient chart')}</Button>}
     </article>)}
@@ -68,7 +74,11 @@ function Inbox({owner,onOpenPatient}:{owner:string;onOpenPatient?:(id:string)=>v
         {referral.source_stamp!==selected.source_stamp&&<p role="alert">{ui('Review and refresh the changed source before progressing this task.')}</p>}
       </div>}
       <Suspense fallback={<p>{ui('Loading…')}</p>}>
-        {selected.kind==='result'&&selected.patient_id&&<Results key={selected.id} patientId={selected.patient_id} initialId={selected.id}/>}
+        {selected.kind==='conversation'&&selected.patient_id&&<Conversation key={selected.id} row={{id:selected.id,patient_id:selected.patient_id}} onChanged={()=>setPage(null)}/>}
+        {selected.kind==='expected'&&selected.patient_id&&<Expected key={selected.id} selection={{id:selected.id,patientId:selected.patient_id}} onChanged={()=>setPage(null)}/>}
+        {selected.kind==='correction'&&selected.patient_id&&<Correction key={selected.id} id={selected.id} patientId={selected.patient_id} onChanged={()=>setPage(null)}/>}
+        {selected.kind==='document'&&selected.patient_id&&<Document key={selected.id} patientId={selected.patient_id} documentId={selected.id} fileName={selected.title} filePath="" onClose={()=>setSelected(null)} onReviewed={()=>setPage(null)}/>}
+        {selected.kind==='result'&&selected.patient_id&&<Results key={selected.id} patientId={selected.patient_id} initialId={selected.id} showLinkedTask={false}/>}
         {selected.kind==='referral'&&selected.patient_id&&selected.letter_id&&<Referral key={selected.id} patientId={selected.patient_id} letterId={selected.letter_id}/>}
         {selected.kind==='referral'&&selected.patient_id&&!selected.letter_id&&<ReferralExceptionPanel key={selected.id} patientId={selected.patient_id} referralId={selected.id} onUpdated={()=>void choose(selected)}/>}
         {selected.kind==='handoff'&&<Handoffs key={selected.id} initialHandoffId={selected.id}/>}

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { withActor,type Actor } from '../../db.js';
 import { audit,chart,digest,id,parse,WorkflowError,writing } from './shared.js';
 const day=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v);
-const kinds=['result','referral','task','handoff'] as const;
+const kinds=['result','referral','task','handoff','conversation','expected','document','correction','note'] as const;
 const cursor=z.object({due:day,kind:z.enum(kinds),id}).strict();
 export async function inboxAction(actor:Actor,action:string,raw:unknown) {
   if(action==='read-referral') {
@@ -31,7 +31,7 @@ export async function inboxAction(actor:Actor,action:string,raw:unknown) {
     });
   }
   if(action==='list') {
-    const body=parse(z.object({kind:z.enum(kinds).optional(),overdueOnly:z.boolean().default(false),attentionOnly:z.boolean().default(false),cursor:cursor.optional()}).strict(),raw);
+    const body=parse(z.object({kind:z.enum(kinds).optional(),daily:z.boolean().default(false),overdueOnly:z.boolean().default(false),attentionOnly:z.boolean().default(false),cursor:cursor.optional()}).strict(),raw);
     return withActor(actor,async tx=>{
       await tx.query("SELECT set_config('request.jwt.claims',$1,true)",[JSON.stringify({sub:actor.userId,role:'authenticated'})]);
       const rows=(await tx.query(`WITH items AS (
@@ -59,20 +59,50 @@ export async function inboxAction(actor:Actor,action:string,raw:unknown) {
         SELECT 'handoff',h.id,NULL::uuid,h.title,h.state,h.due_date,h.version::text,NULL::text,NULL::uuid,false,h.id,
           h.state='needs_attention',h.physician_id,h.assignee_id FROM public.task_handoffs h
           WHERE h.assignee_id=$1 AND h.physician_id<>$1 AND h.state NOT IN ('accepted','cancelled') AND public.task_handoff_visible(h.id)
+        UNION ALL
+        SELECT 'conversation',r.id,r.patient_id,r.subject,
+          CASE WHEN count(m.id) FILTER(WHERE m.sender_type='patient')>coalesce(w.handled_count,0) THEN 'needs_action' ELSE coalesce(w.state,'waiting_patient') END,
+          w.follow_up_on,NULL::text,NULL::text,NULL::uuid,true,NULL::uuid,
+          (count(m.id) FILTER(WHERE m.sender_type='patient')>coalesce(w.handled_count,0) OR w.follow_up_on<=public.clinic_today() OR max(m.created_at)<now()-interval '7 days'),r.physician_id,r.physician_id
+          FROM public.portal_messages r JOIN public.patients p ON p.id=r.patient_id AND p.physician_id=r.physician_id AND p.archived_at IS NULL
+          JOIN public.portal_messages m ON m.thread_root_id=r.id AND m.physician_id=r.physician_id
+          LEFT JOIN public.portal_conversation_work w ON w.id=r.id AND w.physician_id=r.physician_id
+          WHERE $8 AND r.physician_id=$1 AND r.thread_root_id=r.id AND NOT public.portal_message_withdrawn(r.id)
+          GROUP BY r.id,w.follow_up_on,w.handled_count,w.state
+          HAVING count(m.id) FILTER(WHERE m.sender_type='patient')>coalesce(w.handled_count,0) OR coalesce(w.state,'waiting_patient')<>'resolved'
+        UNION ALL
+        SELECT 'expected',r.id,r.patient_id,r.title,r.state,r.expected_on,NULL::text,NULL::text,NULL::uuid,true,NULL::uuid,r.expected_on<=public.clinic_today(),r.physician_id,r.physician_id
+          FROM public.expected_results r JOIN public.patients p ON p.id=r.patient_id AND p.physician_id=r.physician_id AND p.archived_at IS NULL WHERE $8 AND r.physician_id=$1 AND r.state='awaiting'
+        UNION ALL
+        SELECT 'document',d.id,d.patient_id,d.file_name,coalesce(r.state,'not_started'),NULL::date,NULL::text,NULL::text,NULL::uuid,true,NULL::uuid,true,d.physician_id,d.physician_id
+          FROM public.patient_documents d JOIN public.patients p ON p.id=d.patient_id AND p.physician_id=d.physician_id AND p.archived_at IS NULL
+          LEFT JOIN public.document_text_reviews r ON r.document_id=d.id AND r.patient_id=d.patient_id AND r.physician_id=d.physician_id
+          WHERE $8 AND d.physician_id=$1 AND d.withdrawn_at IS NULL AND coalesce(r.state,'not_started')<>'approved'
+        UNION ALL
+        SELECT 'correction',c.id,c.patient_id,'Filing correction',coalesce(w.state,'open'),w.due_on,NULL::text,NULL::text,NULL::uuid,true,NULL::uuid,true,c.physician_id,c.physician_id
+          FROM public.document_filing_corrections c JOIN public.patients p ON p.id=c.patient_id AND p.physician_id=c.physician_id AND p.archived_at IS NULL
+          LEFT JOIN public.filing_resolution_work w ON w.id=c.id AND w.physician_id=c.physician_id WHERE $8 AND c.physician_id=$1 AND coalesce(w.state,'open')='open'
+        UNION ALL
+        SELECT 'note',n.id,n.patient_id,'Unfinished note',n.status,(n.created_at AT TIME ZONE current_setting('app.clinic_time_zone'))::date,NULL::text,n.updated_at::text,NULL::uuid,true,NULL::uuid,true,n.physician_id,n.physician_id
+          FROM public.patient_notes n LEFT JOIN public.patients p ON p.id=n.patient_id AND p.physician_id=n.physician_id
+          WHERE $8 AND n.physician_id=$1 AND n.status IN ('draft','transcript_pending','soap_pending') AND (n.patient_id IS NULL OR (p.id IS NOT NULL AND p.archived_at IS NULL))
       ), enriched AS (
-        SELECT i.*,coalesce(i.due_date,t.due_date) AS effective_due,l.id AS link_id,l.task_id AS linked_task_id,l.source_stamp IS DISTINCT FROM i.source_stamp AND l.id IS NOT NULL AS source_changed,
+        SELECT i.*,least(i.due_date,CASE WHEN t.status NOT IN ('completed','cancelled') THEN t.due_date END) AS effective_due,l.id AS link_id,l.task_id AS linked_task_id,l.source_stamp IS DISTINCT FROM i.source_stamp AND l.id IS NOT NULL AS source_changed,
+          (linked_handoff.state IN ('needs_attention','submitted') OR linked_handoff.source_updated_at<>t.updated_at) AS linked_attention,
           (c.physician_id IS NOT NULL AND public.clinic_today() BETWEEN c.starts_on AND c.ends_on) AS needs_coverage,c.backup_id,
           p.first_name,p.last_name
         FROM items i LEFT JOIN public.clinic_action_links l ON l.physician_id=$1 AND l.source_kind=i.kind AND l.source_id=i.id
         LEFT JOIN public.tasks t ON t.id=l.task_id AND t.physician_id=$1
-        LEFT JOIN public.clinic_work_coverage c ON c.enabled AND c.physician_id=i.assigned_id AND private.is_practice_member(c.backup_id,c.practice_id)
+        LEFT JOIN public.task_handoffs linked_handoff ON linked_handoff.task_id=t.id AND linked_handoff.state NOT IN ('accepted','cancelled')
+        LEFT JOIN public.clinic_work_coverage c ON c.enabled AND c.physician_id=coalesce(linked_handoff.assignee_id,i.assigned_id) AND private.is_practice_member(c.backup_id,c.practice_id)
         LEFT JOIN public.patients p ON p.id=i.patient_id AND p.physician_id=$1
       ) SELECT *,effective_due::text AS due_date,(effective_due<public.clinic_today()) AS overdue,
         coalesce(effective_due,'9999-12-31'::date)::text AS cursor_due FROM enriched
       WHERE ($2::text IS NULL OR kind=$2) AND (NOT $3 OR effective_due<public.clinic_today())
-        AND (NOT $4 OR needs_attention OR needs_coverage OR source_changed)
+        AND (NOT $8 OR $2='task' OR kind<>'task' OR NOT EXISTS(SELECT 1 FROM public.clinic_action_links l JOIN items s ON s.kind=l.source_kind AND s.id=l.source_id WHERE l.physician_id=$1 AND l.task_id=enriched.id))
+        AND (NOT $4 OR needs_attention OR linked_attention OR needs_coverage OR source_changed)
         AND ($5::date IS NULL OR (coalesce(effective_due,'9999-12-31'::date),kind,id)>($5::date,$6::text,$7::uuid))
-      ORDER BY coalesce(effective_due,'9999-12-31'::date),kind,id LIMIT 21`,[actor.userId,body.kind ?? null,body.overdueOnly,body.attentionOnly,body.cursor?.due ?? null,body.cursor?.kind ?? null,body.cursor?.id ?? null])).rows;
+      ORDER BY coalesce(effective_due,'9999-12-31'::date),kind,id LIMIT 21`,[actor.userId,body.kind ?? null,body.overdueOnly,body.attentionOnly,body.cursor?.due ?? null,body.cursor?.kind ?? null,body.cursor?.id ?? null,body.daily])).rows;
       const last=rows[19];return {items:rows.slice(0,20),nextCursor:rows.length>20?{due:last!.cursor_due,kind:last!.kind,id:last!.id}:null};
     });
   }

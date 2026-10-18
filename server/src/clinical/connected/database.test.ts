@@ -84,7 +84,7 @@ describe('connected workflows on restricted PostgreSQL', { skip: !process.env.DA
   });
   it('refuses unauthenticated routes and generic workflow-table access', async () => {
     assert.equal((await fetch(`${base}/clinical/connected/results/list`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401);
-    for (const table of ['visit_intakes','clinic_pdf_templates','clinic_pdf_copies','clinic_pdf_drafts','clinic_pdf_draft_versions','clinic_pdf_publications','visit_intake_amendments','visit_intake_reviews','clinic_action_links','clinic_work_coverage','medication_comparison_reviews','result_followthrough','result_followthrough_events']) assert.equal((await fetch(`${base}/data/${table}?select=*`, { headers: { Authorization: `Bearer ${token}` } })).status, 403);
+    for (const table of ['filing_resolution_work','result_response_drafts','visit_intakes','clinic_pdf_templates','clinic_pdf_copies','clinic_pdf_drafts','clinic_pdf_draft_versions','clinic_pdf_publications','visit_intake_amendments','visit_intake_reviews','clinic_action_links','clinic_work_coverage','medication_comparison_reviews','result_followthrough','result_followthrough_events']) assert.equal((await fetch(`${base}/data/${table}?select=*`, { headers: { Authorization: `Bearer ${token}` } })).status, 403);
   });
   it('binds patient submissions to their portal account, exact appointment and immutable retry', async () => {
     assert.equal((await intake.intakeAction(portal, 'portal-options', { patientId: patient }) as { items: unknown[] }).items.length, 1);

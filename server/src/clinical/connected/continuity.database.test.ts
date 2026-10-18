@@ -129,6 +129,10 @@ describe('clinic continuity on restricted PostgreSQL',{skip:!process.env.DATABAS
     const summary=await db.withoutActor(tx=>pilotWorkflowSummary(tx,'America/Toronto'));
     assert.ok(summary.failures.some(row=>row.event==='pdf_save_failed'&&row.attempts>=1));
     assert.ok(summary.unfinished.some(row=>row.workflow==='pdf'));
+    assert.ok(summary.daily.some(row=>row.workflow==='expected_awaiting'));
+    assert.ok(summary.daily.some(row=>row.workflow==='correction_unresolved'));
+    assert.ok(summary.daily.every(row=>Object.keys(row).sort().join(',')==='count,workflow'));
+    assert.ok(summary.dailyActivity.every(row=>Object.keys(row).sort().join(',')==='events,kind,week'));
     assert.ok(!JSON.stringify(summary).includes('Synthetic answer'));
   });
 });

@@ -20,6 +20,7 @@ import { documentIntakeAction } from './document-intake.js';
 import { conversationAction } from './conversations.js';
 import { expectedResultAction } from './expected-results.js';
 import { filingCorrectionAction } from './filing-corrections.js';
+import { filingResolutionAction } from './filing-resolution.js';
 export function connectedWorkflowRoutes(app: Express) {
   const workflowLimit=limiter(30,60000), autosaveLimit=limiter(120,60000),readLimit=limiter(120,60000);
   // Navigating several queues must not exhaust the allowance for an explicit
@@ -37,6 +38,7 @@ export function connectedWorkflowRoutes(app: Express) {
       if (group === 'conversations') return res.json(await conversationAction(req.actor, action, body));
       if (group === 'expected-results') return res.json(await expectedResultAction(req.actor, action, body));
       if (group === 'filing-corrections') return res.json(await filingCorrectionAction(req.actor, action, body));
+      if (group === 'filing-resolution') return res.json(await filingResolutionAction(req.actor, action, body));
       if (group === 'document-messages') return res.json(await documentMessageAction(req.actor, action, body));
       if (group === 'document-intake') return res.json(await documentIntakeAction(req.actor, action, body));
       if (group === 'pdf') return res.json(await pdfAction(req.actor, action, body));

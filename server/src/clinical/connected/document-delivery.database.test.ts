@@ -217,6 +217,21 @@ describe('reviewed portal delivery and document sorting',{skip:!process.env.DATA
     assert.equal(bundle.pre_visit_briefs.some((brief:any)=>briefIds.includes(brief.appointment_id)),false);
     await assert.rejects(messages.documentMessageAction(owner,'prepare',messageScope),{status:404});
     assert.equal((await db.withActor(other,tx=>tx.query('SELECT id FROM public.document_filing_corrections WHERE document_id=$1',[first]))).rowCount,0);
+    const {filingResolutionAction}=await import('./filing-resolution.js');
+    const resolution=await filingResolutionAction(owner,'read',{id:body.mutationId,patientId:patient}) as any;
+    assert.equal(resolution.work.version,0);assert.ok(resolution.keys.includes('external_copies'));assert.ok(resolution.keys.some((k:string)=>k.startsWith('tasks:')));
+    await assert.rejects(filingResolutionAction(other,'read',{id:body.mutationId,patientId:patient}),{status:404});
+    await assert.rejects(filingResolutionAction(owner,'read',{id:body.mutationId,patientId:second}),{status:404});
+    const resolve={id:body.mutationId,patientId:patient,patientIdentityHash:resolution.patientIdentityHash,version:0,mutationId:randomUUID(),state:'resolved',dueOn:null,notes:'Synthetic reconciliation completed.',checks:{},confirmed:true};
+    await assert.rejects(filingResolutionAction(owner,'save',resolve),{status:400});
+    const checks=Object.fromEntries(resolution.keys.map((k:string)=>[k,{state:'done',outcome:'Synthetic operator reviewed this affected item.'}]));
+    await filingResolutionAction(owner,'save',{...resolve,checks});await filingResolutionAction(owner,'save',{...resolve,checks});
+    const done=await filingResolutionAction(owner,'read',{id:body.mutationId,patientId:patient}) as any;assert.equal(done.work.version,1);assert.equal(done.work.state,'resolved');assert.equal(done.history.length,1);
+    await assert.rejects(filingResolutionAction(owner,'save',{...resolve,checks,mutationId:randomUUID()}),{status:409});
+    const exportAfter=await db.withActor(owner,tx=>collectPatientExport(tx,owner.userId,patient)) as any;
+    assert.equal(exportAfter.workflow_history.some((event:any)=>event.kind==='filing_resolution'),false);
+    await filingResolutionAction(owner,'save',{...resolve,checks,version:1,state:'open',mutationId:randomUUID()});
+    assert.equal((await filingResolutionAction(owner,'list',{state:'open'}) as any).items.some((item:any)=>item.id===body.mutationId),true);
   });
   it('saves owner-only queue position without approving pages or transferring another owner’s intake',async()=>{
     await intakes.documentIntakeAction(owner,'position',{save:true,intakeId,state:'held',cursor:null});

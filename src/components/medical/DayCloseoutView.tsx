@@ -13,6 +13,7 @@ import { DocumentReviewInbox } from './DocumentReviewInbox';
 import { DocumentIntakeWorkspace } from './DocumentIntakeWorkspace';
 import { PatientConversationInbox } from './PatientConversationInbox';
 import { ExpectedResultsPanel } from './ExpectedResultsPanel';
+import { CorrectionResolutionPanel } from './CorrectionResolutionPanel';
 import { TeamHandoffPanel } from './TeamHandoffPanel';
 import { ClinicActionInbox } from './ClinicActionInbox';
 import { ResultFollowthroughPanel } from './ResultFollowthroughPanel';
@@ -147,6 +148,7 @@ export function DayCloseoutView({
       </div>
 
       <div className="p-4 md:p-6 space-y-4">
+        <ClinicActionInbox daily onOpenPatient={onOpenPatient} onOpenNote={onOpenNote}/>
         <ScopeNote sources={sources} loading={loading} />
 
         {loading && <p className="text-sm text-muted-foreground">{ui("Checking the day\u2026")}</p>}
@@ -269,9 +271,9 @@ export function DayCloseoutView({
         <DocumentReviewInbox />
         <DocumentIntakeWorkspace />
         <PatientConversationInbox />
+        <CorrectionResolutionPanel />
         <details className="rounded border p-4"><summary>{ui('Expected results register')}</summary><ExpectedResultsPanel /></details>
         <TeamHandoffPanel />
-        <ClinicActionInbox onOpenPatient={onOpenPatient}/>
         <details className="rounded border p-4"><summary className="cursor-pointer font-medium">{ui("Results follow-up worklist")}</summary><div className="pt-4"><ResultFollowthroughPanel /></div></details>
         <ClinicalCommitmentsPanel onOpenNote={onOpenNote} onOpenPatient={onOpenPatient} />
       </div>

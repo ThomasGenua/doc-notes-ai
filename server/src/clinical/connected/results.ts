@@ -2,6 +2,9 @@ import { z } from 'zod';
 import { withActor, type Actor } from '../../db.js';
 import { audit, chart, digest, id, parse, WorkflowError, writing, type Tx } from './shared.js';
 import { readSources, sourceHash } from './sources.js';
+import {verifyMatchedResult} from './expected-source.js';
+import {recordDaily,replayDaily} from './daily-shared.js';
+import {reportCatalog} from './report-catalog.js';
 
 export const resultStates = ['received','reviewed','communicated','follow_up','completed'] as const;
 type State = typeof resultStates[number];
@@ -15,9 +18,10 @@ export function requireTransition(from: State, to: State, plan: string, communic
   if ((to === 'follow_up' || to === 'completed') && !plan.trim()) throw new WorkflowError(400, 'Record the follow-up plan or the reason no further action is needed.');
   if (to === 'follow_up' && !due) throw new WorkflowError(400, 'A follow-up due date is required.');
 }
-async function readResult(tx: Tx, actor: Actor, patientId: string, kind: 'lab' | 'document', sourceId: string) {
+export async function readResult(tx: Tx, actor: Actor, patientId: string, kind: 'lab' | 'document', sourceId: string) {
   await chart(tx, actor, patientId);
   if (kind === 'document') {
+    if(!(await tx.query('SELECT id FROM public.patient_documents WHERE id=$1 AND patient_id=$2 AND physician_id=$3 AND withdrawn_at IS NULL FOR SHARE',[sourceId,patientId,actor.userId])).rowCount)throw new WorkflowError(404,'Active document not found.');
     const sources = await readSources(tx, actor, patientId, [{ id: sourceId, kind: 'document' }]);
     return { title: sources[0]!.label, hash: sourceHash(sources), content: sources[0]!.content };
   }
@@ -27,6 +31,25 @@ async function readResult(tx: Tx, actor: Actor, patientId: string, kind: 'lab' |
   return { title: String(row.test_name), hash: digest(row), content: JSON.stringify(row, null, 2) };
 }
 export async function resultAction(actor: Actor, action: string, raw: unknown) {
+  if(action==='sources')return reportCatalog(actor,raw);
+  if(action==='save-response'){
+    const body=parse(z.object({id,patientId:id,version:z.number().int().nonnegative(),sourceHash:z.string().length(64),body:z.string().max(3000),mutationId:id}).strict(),raw);
+    return withActor(actor,async tx=>{
+      const request={action,...body},replay=await replayDaily(tx,actor,body.mutationId,request);if(replay)return replay;
+      await chart(tx,actor,body.patientId);
+      await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))',[`results:${actor.userId}:${body.patientId}`]);
+      const row=(await tx.query<ResultRow>('SELECT * FROM public.result_followthrough WHERE id=$1 AND patient_id=$2 AND physician_id=$3 FOR SHARE',[body.id,body.patientId,actor.userId])).rows[0];
+      if(!row)throw new WorkflowError(404,'Tracked result not found.');
+      const source=await readResult(tx,actor,body.patientId,row.source_kind,row.source_id);
+      if(source.hash!==body.sourceHash||source.hash!==row.source_hash)throw new WorkflowError(409,'The source changed. Restart review before saving a response draft.');
+      const prior=(await tx.query('SELECT version FROM public.result_response_drafts WHERE id=$1 AND physician_id=$2',[body.id,actor.userId])).rows[0];
+      if((prior?.version??0)!==body.version)throw new WorkflowError(409,'The response draft changed. Reload before saving.');
+      await writing(tx);
+      await tx.query(`INSERT INTO public.result_response_drafts(id,physician_id,patient_id,source_hash,body) VALUES($1,$2,$3,$4,$5)
+        ON CONFLICT(id) DO UPDATE SET source_hash=$4,body=$5,version=result_response_drafts.version+1,updated_at=now()`,[body.id,actor.userId,body.patientId,source.hash,body.body]);
+      return recordDaily(tx,actor,body.patientId,'result_response',body.id,body.mutationId,request,{action,sourceHash:source.hash},{version:body.version+1});
+    });
+  }
   if (action === 'read') {
     const body = parse(z.object({ patientId: id, id }).strict(), raw);
     return withActor(actor, async tx => {
@@ -35,6 +58,9 @@ export async function resultAction(actor: Actor, action: string, raw: unknown) {
       if (!row) throw new WorkflowError(404, 'Tracked result not found.');
       const source = await readResult(tx, actor, body.patientId, row.source_kind, row.source_id);
       return { item: row, source, sourceCurrent: source.hash === row.source_hash,
+        sourceStamp:(await tx.query('SELECT public.clinic_result_source_stamp($1) AS stamp',[row.id])).rows[0].stamp,
+        linkedTaskId:(await tx.query("SELECT task_id FROM public.clinic_action_links WHERE physician_id=$1 AND source_kind='result' AND source_id=$2",[actor.userId,row.id])).rows[0]?.task_id??null,
+        responseDraft:(await tx.query('SELECT body,source_hash,version FROM public.result_response_drafts WHERE id=$1 AND physician_id=$2',[row.id,actor.userId])).rows[0]??null,
         events: (await tx.query('SELECT state,version,details,created_at FROM public.result_followthrough_events WHERE followthrough_id=$1 AND physician_id=$2 ORDER BY version DESC LIMIT 100', [row.id, actor.userId])).rows };
     });
   }
@@ -61,6 +87,7 @@ export async function resultAction(actor: Actor, action: string, raw: unknown) {
   }
   const body = parse(z.object({ patientId: id, id, version: z.number().int().nonnegative(), mutationId: id,
     kind: z.enum(['lab','document']).optional(), sourceId: id.optional(), state: z.enum(resultStates).optional(),
+    expectedId:id.optional(),expectedVersion:z.number().int().positive().optional(),
     sourceHash: z.string().length(64), plan: z.string().max(3000).default(''), communication: z.string().max(2000).default(''), dueDate: day.nullable().default(null), confirmed: z.literal(true) }).strict(), raw);
   if (!['start','advance','reopen'].includes(action)) throw new WorkflowError(400, 'Unknown result action.');
   return withActor(actor, async tx => {
@@ -72,8 +99,14 @@ export async function resultAction(actor: Actor, action: string, raw: unknown) {
     if (action === 'start') {
       if (row || body.version !== 0 || !body.kind || !body.sourceId) throw new WorkflowError(409, 'Reload this result before starting.');
       const source = await readResult(tx, actor, body.patientId, body.kind, body.sourceId);
+      if(body.expectedId){
+        if(!body.expectedVersion)throw new WorkflowError(400,'Expected-result version is required.');
+        const expected=await verifyMatchedResult(tx,actor,body.patientId,body.expectedId,body.expectedVersion);
+        if(expected.source_kind!==body.kind||expected.source_id!==body.sourceId)throw new WorkflowError(409,'The matched report differs from the selected source.');
+      }
       if (source.hash !== body.sourceHash) throw new WorkflowError(409, 'The result changed. Open its current source first.');
-      const duplicate = (await tx.query('SELECT id FROM public.result_followthrough WHERE physician_id=$1 AND patient_id=$2 AND source_kind=$3 AND source_id=$4', [actor.userId, body.patientId, body.kind, body.sourceId])).rows[0];
+      const duplicate = (await tx.query('SELECT * FROM public.result_followthrough WHERE physician_id=$1 AND patient_id=$2 AND source_kind=$3 AND source_id=$4', [actor.userId, body.patientId, body.kind, body.sourceId])).rows[0];
+      if(duplicate&&body.expectedId)return {item:duplicate};
       if (duplicate) throw new WorkflowError(409, 'This source is already tracked. Open its existing workflow.');
       row = (await tx.query<ResultRow>(`INSERT INTO public.result_followthrough(id,physician_id,patient_id,source_kind,source_id,source_hash,title,mutation_id,mutation_hash)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`, [body.id, actor.userId, body.patientId, body.kind, body.sourceId, source.hash, source.title.slice(0, 200), body.mutationId, hash])).rows[0]!;

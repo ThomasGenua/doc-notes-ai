@@ -245,6 +245,10 @@ console.log('Retained recording records by current state: discarded means explic
 for(const row of workflowSummary.recordings)console.log(`  ${row.status}: ${row.count}`);
 console.log('Unfinished work now (snapshot, not a historical abandonment rate):');
 for(const row of workflowSummary.unfinished)console.log(`  ${row.workflow}: ${row.count}`);
+console.log('Daily workflow snapshot across active charts (overlapping counts, not a unique-task total or a complete EMR workload):');
+for(const row of workflowSummary.daily)console.log(`  ${row.workflow}: ${row.count}`);
+console.log('Recorded daily workflow events by week (includes drafts and repeated edits, not clinical completion or time saved):');
+for(const row of workflowSummary.dailyActivity)console.log(`  ${row.week} ${row.kind}: ${row.events}`);
 
 if (rows.length === 0) {
   console.log('pilot-report: no events recorded yet.');
