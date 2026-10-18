@@ -1,6 +1,8 @@
 // Interface text only; never translate patient documents or authored messages.
 // French, Spanish, Brazilian Portuguese, Simplified Chinese, Japanese, Italian.
 export const DOCUMENT_DELIVERY_MESSAGES = {
+  'Filed from an identical upload': ['Classé depuis un téléversement identique','Archivado desde una carga idéntica','Arquivado a partir de um envio idêntico','已从相同上传文件归档','同一アップロードから登録済み','Archiviato da un caricamento identico'],
+  'Already-filed pages were removed from this selection. Verify the remaining pages again.': ['Les pages déjà classées ont été retirées de cette sélection. Vérifiez à nouveau les pages restantes.','Se quitaron de esta selección las páginas ya archivadas. Verifique nuevamente las restantes.','As páginas já arquivadas foram removidas desta seleção. Confira novamente as páginas restantes.','已从选择中移除已归档页面。请再次核对其余页面。','登録済みページを選択から外しました。残りのページを再確認してください。','Le pagine già archiviate sono state rimosse dalla selezione. Verificare di nuovo le pagine restanti.'],
   'Read receipt not saved': ['Accusé de lecture non enregistré','Confirmación de lectura no guardada','Confirmação de leitura não salva','已读回执未保存','開封記録を保存できませんでした','Conferma di lettura non salvata'],
   'Please try opening the message again.': ['Essayez de rouvrir le message.','Intente abrir el mensaje de nuevo.','Tente abrir a mensagem novamente.','请尝试重新打开消息。','メッセージをもう一度開いてください。','Provare a riaprire il messaggio.'],
   'You can still read the message. Please try opening it again.': ['Vous pouvez toujours lire le message. Essayez de le rouvrir.','Aún puede leer el mensaje. Intente abrirlo de nuevo.','Você ainda pode ler a mensagem. Tente abri-la novamente.','您仍可阅读消息。请尝试重新打开。','メッセージは引き続き読めます。もう一度開いてください。','È ancora possibile leggere il messaggio. Provare a riaprirlo.'],

@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {withActor,type Actor} from '../../db.js';
-import {audit,chart,digest,id,parse,WorkflowError,writing,type Tx} from './shared.js';
+import {audit,chart,confirmedPatientIdentity,digest,id,parse,patientIdentity,patientIdentityHash,WorkflowError,writing,type Tx} from './shared.js';
 import {readSources,sourceHash} from './sources.js';
 import type {DocumentActionItem} from './document-actions.js';
 const base=z.object({patientId:id,reviewId:id,actionId:id});
@@ -23,17 +23,17 @@ export async function documentMessageAction(actor:Actor,action:string,raw:unknow
     const body=parse(base.strict(),raw);
     return withActor(actor,async tx=>{
       const {review,item}=await reviewedMessage(tx,actor,body.patientId,body.reviewId,body.actionId);
-      const patient=(await tx.query('SELECT id,first_name,last_name,date_of_birth FROM public.patients WHERE id=$1 AND physician_id=$2',[body.patientId,actor.userId])).rows[0];
+      const patient=await patientIdentity(tx,actor,body.patientId);
       const accounts=(await tx.query('SELECT id,email FROM public.patient_portal_accounts WHERE patient_id=$1 AND is_active=true ORDER BY id',[body.patientId])).rows;
       const release=await releaseStatus(tx,actor,body.reviewId,body.actionId);
       let sourceCurrent=false;
       if(!release){try{sourceCurrent=sourceHash(await readSources(tx,actor,body.patientId,[{id:review.document_id,kind:'document'}]))===review.source_hash;}catch(error){if(!(error instanceof WorkflowError))throw error;}}
       const composer=(await tx.query('SELECT subject,content,version FROM public.document_message_drafts WHERE review_id=$1 AND action_id=$2 AND physician_id=$3',[body.reviewId,body.actionId,actor.userId])).rows[0]??null;
-      return {patient,portalAccountIds:accounts.map(row=>row.id),portalAccounts:accounts,portalAccessHash:digest(accounts),draft:item,composer,sourceHash:review.source_hash,sourceCurrent,release};
+      return {patient,patientIdentityHash:patientIdentityHash(patient),portalAccountIds:accounts.map(row=>row.id),portalAccounts:accounts,portalAccessHash:digest(accounts),draft:item,composer,sourceHash:review.source_hash,sourceCurrent,release};
     });
   }
   if(!['send','save'].includes(action))throw new WorkflowError(400,'Unknown document message action.');
-  const body=parse(base.extend({mutationId:id,version:z.number().int().nonnegative(),sourceHash:z.string().length(64),portalAccountIds:z.array(id).max(20),portalAccessHash:z.string().length(64),
+  const body=parse(base.extend({mutationId:id,version:z.number().int().nonnegative(),sourceHash:z.string().length(64),patientIdentityHash:z.string().length(64),portalAccountIds:z.array(id).max(20),portalAccessHash:z.string().length(64),
     subject:z.string().trim().min(1).max(200),content:z.string().trim().min(1).max(3000),recipientConfirmed:z.boolean(),contentConfirmed:z.boolean()}).strict(),raw);
   if(action==='send'&&(!body.recipientConfirmed||!body.contentConfirmed||!body.portalAccountIds.length))throw new WorkflowError(400,'Confirm the current portal recipient and final wording.');
   return withActor(actor,async tx=>{
@@ -51,6 +51,7 @@ export async function documentMessageAction(actor:Actor,action:string,raw:unknow
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(review_id,action_id) DO UPDATE SET subject=$6,content=$7,version=document_message_drafts.version+1,mutation_id=$8,request_hash=$9,updated_at=now() RETURNING id,version`,[randomUUID(),actor.userId,body.patientId,body.reviewId,body.actionId,body.subject,body.content,body.mutationId,requestHash])).rows[0];
       await audit(tx,actor,body.patientId,'document_message_draft_saved',draft.id);return {version:draft.version};
     }
+    await confirmedPatientIdentity(tx,actor,body.patientId,body.patientIdentityHash);
     const accounts=(await tx.query('SELECT id,email FROM public.patient_portal_accounts WHERE patient_id=$1 AND is_active=true ORDER BY id FOR SHARE',[body.patientId])).rows;
     if(digest(accounts)!==body.portalAccessHash||JSON.stringify(accounts.map(row=>row.id))!==JSON.stringify([...body.portalAccountIds].sort()))throw new WorkflowError(409,'Portal access changed. Review the recipient again before sending.');
     await tx.query('SELECT id FROM public.patient_documents WHERE id=$1 AND patient_id=$2 AND physician_id=$3 FOR SHARE',[review.document_id,body.patientId,actor.userId]);

@@ -4,7 +4,7 @@ import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {useUnsavedWork} from '@/hooks/useUnsavedWork';
 import {useWorkflowClient} from '@/lib/connectedWorkflows';
 interface Release {message_id:string;subject:string;content:string;sent_at:string;read_at:string|null;replied_at:string|null}
-interface Prepared {patient:{first_name:string;last_name:string;date_of_birth:string|null};portalAccountIds:string[];portalAccounts:Array<{id:string;email:string}>;portalAccessHash:string;draft:{title:string;text:string};composer:{subject:string;content:string;version:number}|null;sourceHash:string;sourceCurrent:boolean;release:Release|null}
+interface Prepared {patient:{first_name:string;last_name:string;date_of_birth:string|null};patientIdentityHash:string;portalAccountIds:string[];portalAccounts:Array<{id:string;email:string}>;portalAccessHash:string;draft:{title:string;text:string};composer:{subject:string;content:string;version:number}|null;sourceHash:string;sourceCurrent:boolean;release:Release|null}
 export function DocumentMessageRelease({patientId,reviewId,actionId}:{patientId:string;reviewId:string;actionId:string}){
   const ui=useUiTranslation(),client=useWorkflowClient(`${patientId}:${reviewId}:${actionId}:message`);
   const [data,setData]=useState<Prepared|null>(null),[subject,setSubject]=useState(''),[content,setContent]=useState(''),[version,setVersion]=useState(0),[recipient,setRecipient]=useState(false),[confirmed,setConfirmed]=useState(false),[dirty,setDirty]=useState(false),[notice,setNotice]=useState('');
@@ -13,7 +13,7 @@ export function DocumentMessageRelease({patientId,reviewId,actionId}:{patientId:
   async function load(){const result=await client.run<Prepared>('document-messages/prepare',{patientId,reviewId,actionId});if(result&&!abandoned.current){setData(result);setSubject(result.composer?.subject??result.draft.title);setContent(result.composer?.content??result.draft.text);setVersion(result.composer?.version??0);setRecipient(false);setConfirmed(false);dirtyRef.current=false;setDirty(false);}}
   async function write(action:'save'|'send'){
     if(!data||abandoned.current)return false;
-    const body={patientId,reviewId,actionId,version,sourceHash:data.sourceHash,portalAccountIds:data.portalAccountIds,portalAccessHash:data.portalAccessHash,subject,content,recipientConfirmed:recipient,contentConfirmed:confirmed};
+    const body={patientId,reviewId,actionId,version,sourceHash:data.sourceHash,patientIdentityHash:data.patientIdentityHash,portalAccountIds:data.portalAccountIds,portalAccessHash:data.portalAccessHash,subject,content,recipientConfirmed:recipient,contentConfirmed:confirmed};
     const signature=JSON.stringify({action,body});if(retry.current?.signature!==signature)retry.current={signature,id:crypto.randomUUID()};
     const result=await client.run<{version?:number;release?:Release}>(`document-messages/${action}`,{...body,mutationId:retry.current.id});
     if(!result||abandoned.current)return false;dirtyRef.current=false;setDirty(false);setConfirmed(false);

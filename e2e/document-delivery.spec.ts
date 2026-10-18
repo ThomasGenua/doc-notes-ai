@@ -54,6 +54,14 @@ test('holds an uploaded mixed-patient PDF, saves its plan and files only the pre
   const filed=await post('document-intake/read',{id});expect(filed.item.state).toBe('held');expect(filed.filings).toHaveLength(1);expect(filed.filings[0].page_numbers).toEqual([1]);
   const docs=await http.get(`${API_URL}/data/patient_documents?select=id,file_path,patient_id&id=eq.${filed.filings[0].document_id}`,{headers});const chartCopy=(await docs.json())[0];expect(chartCopy.patient_id).toBe(patient.id);
   expect((await PDFDocument.load(objects.get(chartCopy.file_path)!)).getPageCount()).toBe(1);expect(objects.get(filed.item.source_path)).toEqual(bytes);
+  const replacement=await http.patch(`${API_URL}/data/patient_documents?id=eq.${chartCopy.id}`,{headers,data:{file_path:`${chartCopy.file_path}.replacement`}});expect(replacement.status()).toBe(403);
+  const retained=await http.get(`${API_URL}/data/patient_documents?select=file_path&id=eq.${chartCopy.id}`,{headers});expect((await retained.json())[0].file_path).toBe(chartCopy.file_path);
+  const duplicateName=`Duplicate-${name}`;
+  await page.getByLabel('Incoming PDFs',{exact:true}).setInputFiles({name:duplicateName,mimeType:'application/pdf',buffer:bytes});await page.getByRole('button',{name:/Upload or retry pending files/}).click();
+  await page.getByText(duplicateName,{exact:true}).locator('..').getByRole('button',{name:'Sort document',exact:true}).click();
+  await expect(panel.getByRole('checkbox',{name:'Page 1 · Filed',exact:true})).toBeDisabled();await expect(panel.getByRole('checkbox',{name:'Page 2',exact:true})).toBeEnabled();
+  await panel.getByText('Page filing history',{exact:true}).click();await expect(panel.getByText(/Filed from an identical upload/)).toBeVisible();
+  expect((await post('document-intake/read',{id})).filings).toHaveLength(1);
 });
 test('saves a reviewed message and explicitly releases it once without claiming it was read',async({alicePage:page})=>{
   test.setTimeout(180000);await page.addInitScript(()=>localStorage.setItem('gptdoc-lang','en'));const {patient,session,post,http,headers}=await sessionFor(page);

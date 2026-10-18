@@ -11,7 +11,7 @@ describe('reviewed portal delivery and document sorting',{skip:!process.env.DATA
   let db:typeof import('../../db.js'),messages:typeof import('./document-messages.js'),actions:typeof import('./document-actions.js'),intakes:typeof import('./document-intake.js'),pdf:typeof import('./intake-pdf.js'),storage:Server;
   const owner={userId:randomUUID(),email:`${randomUUID()}@test.local`},other={userId:randomUUID(),email:`${randomUUID()}@test.local`},portal={userId:randomUUID(),email:`${randomUUID()}@test.local`};
   const patient=randomUUID(),second=randomUUID(),documentId=randomUUID(),account=randomUUID();
-  const objects=new Map<string,{bytes:Buffer;etag:string}>();let originalBytes:Buffer;const key=`${owner.userId}/${randomUUID()}.pdf`;
+  const objects=new Map<string,{bytes:Buffer;etag:string}>();let originalBytes:Buffer,onPut:(()=>Promise<void>)|null=null;const key=`${owner.userId}/${randomUUID()}.pdf`;
   const hash=(bytes:Buffer)=>createHash('sha256').update(bytes).digest('hex');
   const store=(path:string,bytes:Buffer)=>objects.set(path,{bytes,etag:`"${hash(bytes)}"`});
   const quote='Please arrange follow-up with the clinic to discuss this report.';
@@ -21,7 +21,7 @@ describe('reviewed portal delivery and document sorting',{skip:!process.env.DATA
     originalBytes=Buffer.from(await source.save());store(key,originalBytes);
     const documentKey=`${owner.userId}/${documentId}.pdf`;store(documentKey,originalBytes);
     storage=createServer(async(req,res)=>{const path=decodeURIComponent(new URL(req.url!,'http://localhost').pathname).replace(/^\/[^/]+\//,'');
-      if(req.method==='PUT'){const chunks:Buffer[]=[];for await(const part of req)chunks.push(Buffer.from(part));if(objects.has(path)&&req.headers['if-none-match']==='*'){res.writeHead(412);res.end();return;}store(path,Buffer.concat(chunks));res.writeHead(200,{ETag:objects.get(path)!.etag});res.end();return;}
+      if(req.method==='PUT'){const chunks:Buffer[]=[];for await(const part of req)chunks.push(Buffer.from(part));if(objects.has(path)&&req.headers['if-none-match']==='*'){res.writeHead(412);res.end();return;}if(onPut){const hook=onPut;onPut=null;await hook();}store(path,Buffer.concat(chunks));res.writeHead(200,{ETag:objects.get(path)!.etag});res.end();return;}
       const object=objects.get(path);if(!object){res.writeHead(404);res.end();return;}if(req.headers['if-match']&&req.headers['if-match']!==object.etag){res.writeHead(412);res.end();return;}
       res.writeHead(200,{ETag:object.etag,'Content-Length':object.bytes.length,'Content-Type':'application/pdf'});res.end(req.method==='HEAD'?undefined:object.bytes);
     });await new Promise<void>(resolve=>storage.listen(0,'127.0.0.1',resolve));
@@ -35,11 +35,12 @@ describe('reviewed portal delivery and document sorting',{skip:!process.env.DATA
     });
   });
   after(async()=>{if(storage)await new Promise<void>(resolve=>storage.close(()=>resolve()));await db?.withoutActor(async tx=>{await tx.query("SET LOCAL app.allow_destructive_purge='on'");await tx.query('DELETE FROM public.portal_messages WHERE physician_id=$1',[owner.userId]);await tx.query('DELETE FROM public.patient_documents WHERE physician_id=$1',[owner.userId]);await tx.query('DELETE FROM public.patients WHERE id=ANY($1)',[[patient,second]]);await tx.query('DELETE FROM public.users WHERE id=ANY($1)',[[owner.userId,other.userId,portal.userId]]);});await db?.pool.end();if(db?.adminPool!==db?.pool)await db?.adminPool.end();});
-  type Prepared={sourceHash:string;portalAccountIds:string[];portalAccessHash:string;release:{message_id:string;read_at:string|null;replied_at:string|null}|null;composer:{version:number;content:string}|null};
-  let reviewId:string,actionId:string,sendBody:Record<string,unknown>,sentId:string,intakeId:string;
+  type Prepared={sourceHash:string;patientIdentityHash:string;portalAccountIds:string[];portalAccessHash:string;release:{message_id:string;read_at:string|null;replied_at:string|null}|null;composer:{version:number;content:string}|null};
+  let reviewId:string,actionId:string,sendBody:Record<string,unknown>,sentId:string,intakeId:string,duplicateId:string;
   const messageScope=()=>({patientId:patient,reviewId,actionId});
   const prepared=()=>messages.documentMessageAction(owner,'prepare',messageScope()) as Promise<Prepared>;
-  const readIntake=()=>intakes.documentIntakeAction(owner,'read',{id:intakeId}) as Promise<{item:{version:number;state:string;draft:{title?:string}};filings:Array<{document_id:string;page_numbers:number[]}>;duplicates:unknown[]}>;
+  const readIntake=(id=intakeId)=>intakes.documentIntakeAction(owner,'read',{id}) as Promise<{item:{version:number;state:string;draft:{title?:string}};filings:Array<{intake_id:string;document_id:string;page_numbers:number[]}>;duplicates:unknown[]}>;
+  const identityFor=async(patientId:string)=>{const {patientIdentity,patientIdentityHash}=await import('./shared.js');return db.withActor(owner,async tx=>patientIdentityHash(await patientIdentity(tx,owner,patientId)));};
   it('uses a restricted database role and creates an approved unsent message proposal',async()=>{
     const role=(await db.pool.query('SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user')).rows[0];assert.equal(role.rolsuper,false);assert.equal(role.rolbypassrls,false);
     const data=await actions.documentActions(owner,'prepare',{patientId:patient,documentId}) as {sourceHash:string};reviewId=randomUUID();actionId=randomUUID();
@@ -47,7 +48,7 @@ describe('reviewed portal delivery and document sorting',{skip:!process.env.DATA
     assert.equal((await prepared()).release,null);
   });
   it('persists message edits without sending, rejects stale writes and patient mismatches',async()=>{
-    const p=await prepared();const body={...messageScope(),version:0,mutationId:randomUUID(),sourceHash:p.sourceHash,portalAccountIds:p.portalAccountIds,portalAccessHash:p.portalAccessHash,subject:'Reviewed follow-up',content:'Please contact the clinic about this report.',recipientConfirmed:false,contentConfirmed:false};
+    const p=await prepared();const body={...messageScope(),version:0,mutationId:randomUUID(),sourceHash:p.sourceHash,patientIdentityHash:p.patientIdentityHash,portalAccountIds:p.portalAccountIds,portalAccessHash:p.portalAccessHash,subject:'Reviewed follow-up',content:'Please contact the clinic about this report.',recipientConfirmed:false,contentConfirmed:false};
     await messages.documentMessageAction(owner,'save',body);await messages.documentMessageAction(owner,'save',body);assert.equal((await prepared()).composer!.version,1);
     await assert.rejects(messages.documentMessageAction(owner,'save',{...body,mutationId:randomUUID()}));await assert.rejects(messages.documentMessageAction(owner,'send',{...body,version:1}));
     await assert.rejects(messages.documentMessageAction(other,'prepare',messageScope()));await assert.rejects(messages.documentMessageAction(owner,'prepare',{...messageScope(),patientId:second}));
@@ -60,6 +61,15 @@ describe('reviewed portal delivery and document sorting',{skip:!process.env.DATA
     await db.withoutActor(tx=>tx.query('UPDATE public.patient_portal_accounts SET is_active=false WHERE id=$1',[account]));
     assert.equal((await prepared()).portalAccountIds.length,0);await assert.rejects(messages.documentMessageAction(owner,'send',sendBody));
     await db.withoutActor(tx=>tx.query('UPDATE public.patient_portal_accounts SET is_active=true WHERE id=$1',[account]));assert.ok((await prepared()).composer);
+  });
+  it('requires confirming current patient identifiers again after name or birth-date changes',async()=>{
+    const originalIdentity=(await prepared()).patientIdentityHash;
+    await db.withActor(owner,tx=>tx.query("UPDATE public.patients SET last_name='Changed' WHERE id=$1",[patient]));
+    assert.notEqual((await prepared()).patientIdentityHash,originalIdentity);await assert.rejects(messages.documentMessageAction(owner,'send',sendBody),{status:409});
+    await db.withActor(owner,tx=>tx.query("UPDATE public.patients SET last_name='Alpha',date_of_birth='1980-01-03' WHERE id=$1",[patient]));
+    await assert.rejects(messages.documentMessageAction(owner,'send',sendBody),{status:409});
+    await db.withActor(owner,tx=>tx.query("UPDATE public.patients SET date_of_birth='1980-01-02' WHERE id=$1",[patient]));
+    assert.equal((await prepared()).patientIdentityHash,originalIdentity);
   });
   it('blocks sending after recipient account changes, then sends exactly once with durable history',async()=>{
     await db.withoutActor(tx=>tx.query('UPDATE public.patient_portal_accounts SET email=$2 WHERE id=$1',[account,'changed@test.local']));await assert.rejects(messages.documentMessageAction(owner,'send',sendBody));
@@ -83,7 +93,7 @@ describe('reviewed portal delivery and document sorting',{skip:!process.env.DATA
     await assert.rejects(intakes.documentIntakeAction(other,'read',{id:intakeId}));await assert.rejects(intakes.documentIntakeAction(other,'register',{...body,id:randomUUID()}));
     assert.equal((await db.withActor(other,tx=>tx.query('SELECT id FROM public.document_intakes WHERE id=$1',[intakeId]))).rowCount,0);
     await assert.rejects(db.withActor(owner,tx=>tx.query("UPDATE public.document_intakes SET state='dismissed',version=version+1 WHERE id=$1",[intakeId])));
-    const duplicateKey=`${owner.userId}/${randomUUID()}.pdf`;store(duplicateKey,originalBytes);await intakes.documentIntakeAction(owner,'register',{id:randomUUID(),key:duplicateKey,fileName:'Duplicate.pdf'});assert.equal((await readIntake()).duplicates.length,1);
+    const duplicateKey=`${owner.userId}/${randomUUID()}.pdf`;duplicateId=randomUUID();store(duplicateKey,originalBytes);await intakes.documentIntakeAction(owner,'register',{id:duplicateId,key:duplicateKey,fileName:'Duplicate.pdf'});assert.equal((await readIntake()).duplicates.length,1);
   });
   it('saves incomplete sorting plans and never files during save or local text extraction',async()=>{
     const body={id:intakeId,version:1,mutationId:randomUUID(),draft:{pages:[1],patientId:null,title:'Draft only',category:'referral'}};
@@ -91,24 +101,53 @@ describe('reviewed portal delivery and document sorting',{skip:!process.env.DATA
     await assert.rejects(intakes.documentIntakeAction(owner,'save',{...body,mutationId:randomUUID()}));
     await intakes.documentIntakeAction(owner,'extract',{id:intakeId,version:2,language:'en'});
     const data=await readIntake();assert.equal(data.item.version,3);assert.equal(data.filings.length,0);
-    const candidates=await intakes.documentIntakeAction(owner,'candidates',{id:intakeId,version:3,pages:[1],query:''}) as {items:Array<{id:string;date_found:boolean}>;suggestedCategory:string};
-    assert.equal(candidates.items.length,1);assert.equal(candidates.items[0]!.id,patient);assert.equal(candidates.items[0]!.date_found,true);assert.equal(candidates.suggestedCategory,'referral');
+    const candidates=await intakes.documentIntakeAction(owner,'candidates',{id:intakeId,version:3,pages:[1],query:''}) as {items:Array<{id:string;date_found:boolean;identityHash:string}>;suggestedCategory:string};
+    assert.equal(candidates.items.length,1);assert.equal(candidates.items[0]!.id,patient);assert.equal(candidates.items[0]!.date_found,true);assert.equal(candidates.suggestedCategory,'referral');assert.equal(candidates.items[0]!.identityHash,await identityFor(patient));
+  });
+  it('rejects stale patient identifiers before rendering or uploading a chart copy',async()=>{
+    const identity=await identityFor(patient),count=objects.size;
+    await db.withActor(owner,tx=>tx.query("UPDATE public.patients SET date_of_birth='1980-01-03' WHERE id=$1",[patient]));
+    await assert.rejects(intakes.documentIntakeAction(owner,'file',{id:intakeId,version:3,mutationId:randomUUID(),patientId:patient,patientIdentityHash:identity,pages:[1],title:'Stale identity',category:'general',identityConfirmed:true,pagesConfirmed:true,staticCopyConfirmed:true}),{status:409});
+    assert.equal(objects.size,count);assert.equal((await readIntake()).filings.length,0);
+    await db.withActor(owner,tx=>tx.query("UPDATE public.patients SET date_of_birth='1980-01-02' WHERE id=$1",[patient]));
   });
   it('files only explicitly reviewed pages, retains the original and refuses duplicate pages and altered retries',async()=>{
-    const body={id:intakeId,version:3,mutationId:randomUUID(),patientId:patient,pages:[1],title:'Reviewed page one',category:'referral',identityConfirmed:true,pagesConfirmed:true,staticCopyConfirmed:true};
+    const body={id:intakeId,version:3,mutationId:randomUUID(),patientId:patient,patientIdentityHash:await identityFor(patient),pages:[1],title:'Reviewed page one',category:'referral',identityConfirmed:true,pagesConfirmed:true,staticCopyConfirmed:true};
     await assert.rejects(intakes.documentIntakeAction(owner,'file',{...body,identityConfirmed:false}));await assert.rejects(intakes.documentIntakeAction(owner,'file',{...body,pages:[1,1]}));
+    onPut=async()=>{await db.withActor(owner,tx=>tx.query("UPDATE public.patients SET last_name='Changed during upload' WHERE id=$1",[patient]));};
+    await assert.rejects(intakes.documentIntakeAction(owner,'file',body),{status:409});assert.equal((await readIntake()).filings.length,0);
+    await db.withActor(owner,tx=>tx.query("UPDATE public.patients SET last_name='Alpha' WHERE id=$1",[patient]));
     const result=await intakes.documentIntakeAction(owner,'file',body) as {documentId:string};assert.deepEqual(await intakes.documentIntakeAction(owner,'file',body),result);
     await assert.rejects(intakes.documentIntakeAction(owner,'file',{...body,title:'Changed'}));assert.equal((await readIntake()).item.state,'held');
     const stored=(await db.withActor(owner,tx=>tx.query('SELECT file_path FROM public.patient_documents WHERE id=$1',[result.documentId]))).rows[0];
     const copy=objects.get(stored.file_path)!.bytes;assert.equal((await PDFDocument.load(copy)).getPageCount(),1);assert.deepEqual(objects.get(key)!.bytes,originalBytes);
     // Keep only synthetic visual-QA inputs outside the source tree.
     const folder=await mkdtemp(join(tmpdir(),'gptdoc-intake-qa-'));await writeFile(join(folder,'source.pdf'),originalBytes);await writeFile(join(folder,'selected-page.pdf'),copy);console.log(`Synthetic PDF QA: ${folder}`);
-    await assert.rejects(intakes.documentIntakeAction(owner,'file',{...body,version:4,mutationId:randomUUID()}));
+    const objectCount=objects.size;await assert.rejects(intakes.documentIntakeAction(owner,'file',{...body,version:4,mutationId:randomUUID()}));
+    await assert.rejects(intakes.documentIntakeAction(owner,'file',{...body,id:duplicateId,version:1,mutationId:randomUUID()}),{status:409});assert.equal(objects.size,objectCount);
+    const duplicate=await readIntake(duplicateId);assert.equal(duplicate.filings.length,1);assert.equal(duplicate.filings[0]!.intake_id,intakeId);assert.deepEqual(duplicate.filings[0]!.page_numbers,[1]);
   });
   it('files the second patient separately and protects completed intake against further changes',async()=>{
-    const body={id:intakeId,version:4,mutationId:randomUUID(),patientId:second,pages:[2],title:'Reviewed page two',category:'general',identityConfirmed:true,pagesConfirmed:true,staticCopyConfirmed:true};
+    const body={id:intakeId,version:4,mutationId:randomUUID(),patientId:second,patientIdentityHash:await identityFor(second),pages:[2],title:'Reviewed page two',category:'general',identityConfirmed:true,pagesConfirmed:true,staticCopyConfirmed:true};
     await intakes.documentIntakeAction(owner,'file',body);const data=await readIntake();assert.equal(data.item.state,'filed');assert.equal(data.filings.length,2);assert.deepEqual(data.filings.map(row=>row.page_numbers),[[1],[2]]);
     await assert.rejects(intakes.documentIntakeAction(owner,'dismiss',{id:intakeId,version:5,confirmed:true}));
+  });
+  it('retains the original chart and storage identity of filed copies while allowing harmless metadata edits',async()=>{
+    const first=(await readIntake()).filings[0]!.document_id;
+    for(const [field,value]of [['patient_id',second],['file_path',key],['file_size',1],['file_type','text/plain']] as const){
+      await assert.rejects(db.withActor(owner,tx=>tx.query(`UPDATE public.patient_documents SET ${field}=$2 WHERE id=$1`,[first,value])),{code:'42501'});
+    }
+    await db.withActor(owner,tx=>tx.query("UPDATE public.patient_documents SET description='Reviewed metadata' WHERE id=$1",[first]));
+    const unchanged=(await db.withActor(owner,tx=>tx.query('SELECT patient_id,description FROM public.patient_documents WHERE id=$1',[first]))).rows[0];assert.equal(unchanged.patient_id,patient);assert.equal(unchanged.description,'Reviewed metadata');
+    const ordinary=randomUUID();await db.withActor(owner,async tx=>{
+      await tx.query("INSERT INTO public.patient_documents(id,physician_id,patient_id,patient_name,file_name,file_path,file_type,file_size) VALUES($1,$2,$3,'Synthetic Alpha','Ordinary.pdf',$4,'application/pdf',100)",[ordinary,owner.userId,patient,key]);
+      await tx.query('UPDATE public.patient_documents SET patient_id=$2 WHERE id=$1',[ordinary,second]);
+    });
+  });
+  it('never shows another clinician’s exact-duplicate filing history',async()=>{
+    const otherKey=`${other.userId}/${randomUUID()}.pdf`,otherIntake=randomUUID();store(otherKey,originalBytes);
+    await intakes.documentIntakeAction(other,'register',{id:otherIntake,key:otherKey,fileName:'Other owner.pdf'});
+    const detail=await intakes.documentIntakeAction(other,'read',{id:otherIntake}) as {filings:unknown[];duplicates:unknown[]};assert.deepEqual(detail.filings,[]);assert.deepEqual(detail.duplicates,[]);
   });
   it('refuses changed originals and holds uncertain documents without chart changes',async()=>{
     const mutableKey=`${owner.userId}/${randomUUID()}.pdf`,incoming=randomUUID();store(mutableKey,originalBytes);await intakes.documentIntakeAction(owner,'register',{id:incoming,key:mutableKey,fileName:'Uncertain.pdf'});
