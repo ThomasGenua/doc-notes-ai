@@ -3,7 +3,7 @@ import {Button} from '@/components/ui/button';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {useUnsavedWork} from '@/hooks/useUnsavedWork';
 import {useWorkflowClient} from '@/lib/connectedWorkflows';
-interface Prepared{document:{id:string;patient_id:string;file_name:string;page_numbers:number[]};patient:{first_name:string;last_name:string;date_of_birth:string|null};patientIdentityHash:string;impactHash:string;impact:{tasks:Array<{id:string;title:string}>;messages:Array<{id:string}>;briefs:Array<{id:string}>;expectedResults:Array<{id:string;title:string}>}}
+interface Prepared{document:{id:string;patient_id:string;file_name:string;page_numbers:number[]};patient:{first_name:string;last_name:string;date_of_birth:string|null};patientIdentityHash:string;impactHash:string;impact:{tasks:Array<{id:string;title:string}>;messages:Array<{id:string}>;briefs:Array<{id:string}>;expectedResults:Array<{id:string;title:string}>;careCases?:Array<{id:string}>;results?:Array<{id:string}>}}
 export function FilingCorrection({documentId,onWithdrawn}:{documentId:string;onWithdrawn:()=>void}){
   const ui=useUiTranslation(),client=useWorkflowClient(`correction:${documentId}`),[data,setData]=useState<Prepared|null>(null),[reason,setReason]=useState(''),[confirmed,setConfirmed]=useState(false),[impactReviewed,setImpactReviewed]=useState(false),[done,setDone]=useState(false);
   const abandoned=useRef(false),retry=useRef({signature:'',id:''});
@@ -21,6 +21,8 @@ export function FilingCorrection({documentId,onWithdrawn}:{documentId:string;onW
       <p>{ui('Linked tasks')}: {data.impact.tasks.length} · {ui('Portal messages')}: {data.impact.messages.length} · {ui('Pre-visit briefs')}: {data.impact.briefs.length}</p>
       <ul>{data.impact.tasks.map(task=><li key={task.id} translate="no">{task.title}</li>)}</ul>
       <p>{ui('Expected results to reopen')}: {data.impact.expectedResults.length}</p>
+      <p>{ui('Clinical workspaces')}: {data.impact.careCases?.length ?? 0}</p>
+      <p>{ui('Results')}: {data.impact.results?.length ?? 0}</p>
       <ul>{data.impact.expectedResults.map(result=><li key={result.id} translate="no">{result.title}</li>)}</ul>
       <label className="block">{ui('Correction reason')}<textarea className="border p-2 bg-background w-full" maxLength={2000} value={reason} onChange={e=>{setReason(e.target.value);setConfirmed(false);setImpactReviewed(false);}}/></label>
       <p>{ui('Do not put another patient’s identifying details in the correction reason.')}</p>

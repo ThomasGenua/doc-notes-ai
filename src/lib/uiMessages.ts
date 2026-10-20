@@ -36,12 +36,14 @@ import { CLINIC_PRODUCTIVITY_MESSAGES } from './clinicProductivityMessages';
 import { DOCUMENT_DELIVERY_MESSAGES } from './documentDeliveryMessages';
 import { DAILY_CLINIC_MESSAGES } from './dailyClinicMessages';
 import { CLINIC_CONTINUITY_MESSAGES } from './clinicContinuityMessages';
+import { CLINICAL_COMPLETION_MESSAGES } from './clinicalCompletionMessages';
 
 // Static interface copy only. Never translate patient records, transcript turns,
 // model output, or form values here. Order: French, Spanish, Brazilian Portuguese,
 // Simplified Chinese, Japanese, Italian. Tuple typing prevents missing locales.
 type Translations = readonly [string, string, string, string, string, string];
 export const UI_MESSAGES = {
+  ...CLINICAL_COMPLETION_MESSAGES,
   ...DOCUMENT_DELIVERY_MESSAGES,
   ...DAILY_CLINIC_MESSAGES,
   ...CLINIC_CONTINUITY_MESSAGES,

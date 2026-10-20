@@ -8,7 +8,7 @@ import {unsavedWork} from '@/lib/unsavedWork';
 type Check={state:'open'|'done'|'not_required';outcome:string};
 interface Detail{patient:{first_name:string;last_name:string;date_of_birth:string|null};patientIdentityHash:string;correction:{reason:string;created_at:string;impact:Record<string,Array<{id:string;title?:string}>>};keys:string[];work:{state:'open'|'resolved';due_on:string|null;notes:string;checks:Record<string,Check>;version:number};history:Array<{id:string;created_at:string;details:{state:string;notes:string;checks:Record<string,Check>}}> ;older:{at:string;id:string}|null}
 interface Row{id:string;patient_id:string;first_name:string;last_name:string;state:string;due_on:string|null}
-const labels:Record<string,string>={tasks:'Tasks',messages:'Patient messages',briefs:'Visit briefs',expectedResults:'Expected results register',external_copies:'External copies',disclosure:'Disclosure review',correct_filing:'Correct filing'};
+const labels:Record<string,string>={tasks:'Tasks',messages:'Patient messages',briefs:'Visit briefs',expectedResults:'Expected results register',careCases:'Clinical workspaces',results:'Results',external_copies:'External copies',disclosure:'Disclosure review',correct_filing:'Correct filing'};
 export function CorrectionResolutionPanel(){const {user}=useAuth();return user?<CorrectionQueue key={user.id}/>:null;}
 function CorrectionQueue(){
   const ui=useUiTranslation(),client=useWorkflowClient('corrections'),[state,setState]=useState('open'),[page,setPage]=useState<{items:Row[];nextCursor:string|null}|null>(null),[selected,setSelected]=useState<Row|null>(null);

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { withActor,type Actor } from '../../db.js';
 import { audit,chart,digest,id,parse,WorkflowError,writing } from './shared.js';
 const day=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v);
-const kinds=['result','referral','task','handoff','conversation','expected','document','correction','note'] as const;
+const kinds=['result','referral','task','handoff','conversation','expected','document','correction','note','care'] as const;
 const cursor=z.object({due:day,kind:z.enum(kinds),id}).strict();
 export async function inboxAction(actor:Actor,action:string,raw:unknown) {
   if(action==='read-referral') {
@@ -35,10 +35,13 @@ export async function inboxAction(actor:Actor,action:string,raw:unknown) {
     return withActor(actor,async tx=>{
       await tx.query("SELECT set_config('request.jwt.claims',$1,true)",[JSON.stringify({sub:actor.userId,role:'authenticated'})]);
       const rows=(await tx.query(`WITH items AS (
-        SELECT 'result'::text AS kind,r.id,r.patient_id,r.title,r.state,r.due_date,public.clinic_result_source_stamp(r.id) AS source_stamp,NULL::text AS updated_at,
-          NULL::uuid AS letter_id,true AS is_owner,NULL::uuid AS handoff_id,false AS needs_attention,r.physician_id AS accountable_id,r.physician_id AS assigned_id
+        SELECT 'result'::text AS kind,r.id,r.patient_id,r.title,r.state,least(CASE WHEN r.state<>'completed' THEN r.due_date END,CASE WHEN cw.state='open' THEN cw.follow_up_on END) AS due_date,public.clinic_result_source_stamp(r.id) AS source_stamp,NULL::text AS updated_at,
+          NULL::uuid AS letter_id,true AS is_owner,NULL::uuid AS handoff_id,(cw.state='open' AND cw.follow_up_on<=public.clinic_today()) AS needs_attention,r.physician_id AS accountable_id,r.physician_id AS assigned_id
           FROM public.result_followthrough r JOIN public.patients p ON p.id=r.patient_id AND p.physician_id=r.physician_id
-          WHERE r.physician_id=$1 AND p.archived_at IS NULL AND (r.state<>'completed' OR EXISTS(
+          LEFT JOIN public.result_contact_work cw ON cw.id=r.id AND cw.physician_id=r.physician_id
+          WHERE r.physician_id=$1 AND p.archived_at IS NULL
+          AND NOT EXISTS(SELECT 1 FROM public.document_filing_corrections c WHERE r.source_kind='document' AND c.document_id=r.source_id)
+          AND (r.state<>'completed' OR cw.state='open' OR EXISTS(
             SELECT 1 FROM public.clinic_action_links l JOIN public.tasks t ON t.id=l.task_id AND t.physician_id=l.physician_id
             WHERE l.physician_id=$1 AND l.source_kind='result' AND l.source_id=r.id AND t.status NOT IN ('completed','cancelled')))
         UNION ALL
@@ -82,6 +85,12 @@ export async function inboxAction(actor:Actor,action:string,raw:unknown) {
         SELECT 'correction',c.id,c.patient_id,'Filing correction',coalesce(w.state,'open'),w.due_on,NULL::text,NULL::text,NULL::uuid,true,NULL::uuid,true,c.physician_id,c.physician_id
           FROM public.document_filing_corrections c JOIN public.patients p ON p.id=c.patient_id AND p.physician_id=c.physician_id AND p.archived_at IS NULL
           LEFT JOIN public.filing_resolution_work w ON w.id=c.id AND w.physician_id=c.physician_id WHERE $8 AND c.physician_id=$1 AND coalesce(w.state,'open')='open'
+        UNION ALL
+        SELECT 'care',c.id,c.patient_id,CASE WHEN public.care_case_withdrawn(c.id) THEN 'Workspace with unavailable source' ELSE c.title END,c.state,due.next_due,NULL::text,NULL::text,NULL::uuid,true,NULL::uuid,(due.next_due<=public.clinic_today() OR public.care_case_withdrawn(c.id)),c.physician_id,c.physician_id
+          FROM public.care_cases c JOIN public.patients p ON p.id=c.patient_id AND p.physician_id=c.physician_id AND p.archived_at IS NULL
+          CROSS JOIN LATERAL (SELECT least(c.due_on,min((i->>'dueOn')::date)) AS next_due
+            FROM jsonb_array_elements(c.payload->'items') i WHERE i->>'decision' IN ('pending','accept')) due
+          WHERE $8 AND c.physician_id=$1 AND c.state='open'
         UNION ALL
         SELECT 'note',n.id,n.patient_id,'Unfinished note',n.status,(n.created_at AT TIME ZONE current_setting('app.clinic_time_zone'))::date,NULL::text,n.updated_at::text,NULL::uuid,true,NULL::uuid,true,n.physician_id,n.physician_id
           FROM public.patient_notes n LEFT JOIN public.patients p ON p.id=n.patient_id AND p.physician_id=n.physician_id

@@ -8,6 +8,7 @@ import { emitPilotMetric } from '@/lib/pilotMetrics';
 import type { OpenPdfDraft, PdfDraft, PdfTemplate, PdfDraftVersion } from '@/lib/pdfForms';
 import { ConnectedSourcePicker } from './ConnectedSourcePicker';
 import { PdfPagePreview } from './PdfPagePreview';
+import { FormRenewalComparison } from './FormRenewalComparison';
 interface Proposal { fieldId:string;value:string;evidence:Array<{sourceId:string;excerpt:string}>;conflict:{summary:string}|null;limitation:string|null }
 
 export function PdfFormEditor({patientId,template,initial,onDirty,onClose}: {patientId:string;template:PdfTemplate;initial:PdfDraft;onDirty:(dirty:boolean)=>void;onClose:()=>void}) {
@@ -57,6 +58,7 @@ export function PdfFormEditor({patientId,template,initial,onDirty,onClose}: {pat
       {historyBefore && <Button variant="outline" disabled={client.busy} onClick={()=>void history(historyBefore)}>{ui('Older versions')}</Button>}
     </details>}
     <fieldset disabled={client.busy||blocked} className="space-y-4">
+      <FormRenewalComparison patientId={patientId} template={template} answers={answers} onUse={answer}/>
       <ConnectedSourcePicker patientId={patientId} selected={sources} onChange={v=>{setSources(v);setProposals([]);}} disabled={client.busy} />
       <Button variant="outline" disabled={!sources.length||!template.fields.some(f=>f.answerKind==='factual')} onClick={async()=>{const data=await client.run<{proposals:Proposal[]}>('pdf/draft',{patientId,templateId:template.id,sources:sources.map(({id,kind})=>({id,kind}))});if(data)setProposals(data.proposals);}}>{ui('Suggest factual answers from selected records')}</Button>
       <p>{ui('Review suggestions against their quotes. No answer is accepted automatically.')}</p>

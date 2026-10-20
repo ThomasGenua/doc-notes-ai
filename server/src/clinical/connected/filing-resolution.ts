@@ -5,7 +5,7 @@ import {calendarDay,recordDaily,replayDaily} from './daily-shared.js';
 const scope=z.object({id,patientId:id});
 const check=z.object({state:z.enum(['open','done','not_required']),outcome:z.string().trim().max(1000)}).strict();
 export function resolutionKeys(impact:Record<string,Array<{id:string}>>){
-  return [...['tasks','messages','briefs','expectedResults'].flatMap(kind=>(impact[kind]??[]).map(row=>`${kind}:${row.id}`)), 'external_copies','disclosure','correct_filing'];
+  return [...['tasks','messages','briefs','expectedResults','careCases','results'].flatMap(kind=>(impact[kind]??[]).map(row=>`${kind}:${row.id}`)), 'external_copies','disclosure','correct_filing'];
 }
 export async function filingResolutionAction(actor:Actor,action:string,raw:unknown):Promise<unknown>{
   if(action==='list'){

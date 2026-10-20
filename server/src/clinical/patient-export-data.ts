@@ -7,6 +7,8 @@ export class PatientExportError extends Error {
 // These identifiers are fixed application code, never caller input. The export
 // describes its scope rather than claiming to include every system at a clinic.
 export const EXPORT_TABLES = [
+  ['care_cases','care_cases'], ['care_case_tasks','care_case_tasks'],
+  ['result_message_releases','result_message_releases'], ['result_contact_work','result_contact_work'],
   ['result_response_drafts','result_response_drafts'],
   ['expected_results','expected_results'], ['conversation_work','portal_conversation_work'], ['workflow_history','daily_workflow_events'],
   ['document_message_releases','document_message_releases'], ['document_message_drafts','document_message_drafts'],
@@ -94,13 +96,16 @@ export async function collectPatientExport(tx: Pick<PoolClient, 'query'>, physic
       : table==='patient_documents' ? ' AND r.withdrawn_at IS NULL'
       : table==='portal_messages' ? ' AND NOT public.portal_message_withdrawn(r.thread_root_id)'
       : table==='portal_conversation_work' ? ' AND NOT public.portal_message_withdrawn(r.id)'
-      : table==='daily_workflow_events' ? " AND r.kind<>'filing_resolution' AND (r.kind<>'conversation' OR NOT public.portal_message_withdrawn(r.record_id)) AND (r.kind<>'result_response' OR NOT EXISTS(SELECT 1 FROM public.result_followthrough f JOIN public.document_filing_corrections c ON f.source_kind='document' AND c.document_id=f.source_id WHERE f.id=r.record_id))"
-      : table==='result_response_drafts' ? " AND NOT EXISTS(SELECT 1 FROM public.result_followthrough f JOIN public.document_filing_corrections c ON f.source_kind='document' AND c.document_id=f.source_id WHERE f.id=r.id)"
+      : table==='care_cases' ? ' AND NOT public.care_case_withdrawn(r.id)'
+      : table==='care_case_tasks' ? ' AND NOT public.care_case_withdrawn(r.case_id)'
+      : table==='result_message_releases' ? ' AND NOT public.portal_message_withdrawn(r.message_id)'
+      : table==='daily_workflow_events' ? " AND r.kind<>'filing_resolution' AND (r.kind NOT IN ('care_case','care_task') OR NOT public.care_case_withdrawn(r.record_id)) AND (r.kind<>'conversation' OR NOT public.portal_message_withdrawn(r.record_id)) AND (r.kind NOT IN ('result_response','result_contact') OR NOT EXISTS(SELECT 1 FROM public.result_followthrough f JOIN public.document_filing_corrections c ON f.source_kind='document' AND c.document_id=f.source_id WHERE f.id=r.record_id))"
+      : ['result_response_drafts','result_contact_work'].includes(table) ? " AND NOT EXISTS(SELECT 1 FROM public.result_followthrough f JOIN public.document_filing_corrections c ON f.source_kind='document' AND c.document_id=f.source_id WHERE f.id=r.id)"
       : ['document_message_drafts','document_message_releases'].includes(table) ? ' AND EXISTS(SELECT 1 FROM public.document_action_reviews a JOIN public.patient_documents d ON d.id=a.document_id WHERE a.id=r.review_id AND d.withdrawn_at IS NULL)'
       : table==='appointment_briefs' ? ' AND NOT public.clinic_brief_uses_withdrawn_source(r.source_fingerprint)'
-      : table==='tasks' ? ' AND NOT EXISTS(SELECT 1 FROM public.document_action_receipts a JOIN public.document_filing_corrections c ON c.document_id=a.document_id WHERE a.task_id=r.id)'
-      : ['task_handoffs','clinic_action_links'].includes(table) ? ' AND NOT EXISTS(SELECT 1 FROM public.document_action_receipts a JOIN public.document_filing_corrections c ON c.document_id=a.document_id WHERE a.task_id=r.task_id)'
-      : table==='task_handoff_events' ? ' AND NOT EXISTS(SELECT 1 FROM public.task_handoffs h JOIN public.document_action_receipts a ON a.task_id=h.task_id JOIN public.document_filing_corrections c ON c.document_id=a.document_id WHERE h.id=r.handoff_id)'
+      : table==='tasks' ? ' AND NOT EXISTS(SELECT 1 FROM public.care_case_tasks l WHERE l.id=r.id AND public.care_case_withdrawn(l.case_id)) AND NOT EXISTS(SELECT 1 FROM public.document_action_receipts a JOIN public.document_filing_corrections c ON c.document_id=a.document_id WHERE a.task_id=r.id)'
+      : ['task_handoffs','clinic_action_links'].includes(table) ? ' AND NOT EXISTS(SELECT 1 FROM public.care_case_tasks l WHERE l.id=r.task_id AND public.care_case_withdrawn(l.case_id)) AND NOT EXISTS(SELECT 1 FROM public.document_action_receipts a JOIN public.document_filing_corrections c ON c.document_id=a.document_id WHERE a.task_id=r.task_id)'
+      : table==='task_handoff_events' ? ' AND NOT EXISTS(SELECT 1 FROM public.task_handoffs h JOIN public.care_case_tasks l ON l.id=h.task_id WHERE h.id=r.handoff_id AND public.care_case_withdrawn(l.case_id)) AND NOT EXISTS(SELECT 1 FROM public.task_handoffs h JOIN public.document_action_receipts a ON a.task_id=h.task_id JOIN public.document_filing_corrections c ON c.document_id=a.document_id WHERE h.id=r.handoff_id)'
       : ['result_followthrough','expected_results'].includes(table) ? " AND NOT EXISTS(SELECT 1 FROM public.document_filing_corrections c WHERE r.source_kind='document' AND c.document_id=r.source_id)"
       : table==='result_followthrough_events' ? " AND NOT EXISTS(SELECT 1 FROM public.result_followthrough f JOIN public.document_filing_corrections c ON f.source_kind='document' AND c.document_id=f.source_id WHERE f.id=r.followthrough_id)"
       : '';

@@ -5,6 +5,7 @@ import { PdfVisualMapper } from './PdfVisualMapper';
 import { PdfFormEditor } from './PdfFormEditor';
 import { ClinicPdfLibrary } from './ClinicPdfLibrary';
 import { ClinicFormPacks } from './ClinicFormPacks';
+import { CareCatalog } from './CareCatalog';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 import type { PdfField as Field, PdfTemplate as Template, PdfDraft, OpenPdfDraft } from '@/lib/pdfForms';
 import { unsavedWork } from '@/lib/unsavedWork';
@@ -81,6 +82,7 @@ export function OriginalPdfForms({ patientId,onDirty }: { patientId: string;onDi
     {templates.length > 0 && <label className="block">{ui("Saved template")}<select className="block w-full rounded border bg-background p-2" disabled={client.busy} value={template?.id ?? ''} onChange={e => { const value = templates.find(t => t.id === e.target.value); if (value) choose(value); }}><option value="">{ui("Choose a template")}</option>{templates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
     <ClinicPdfLibrary templates={templates} onImport={saved=>{setTemplates(previous=>[...previous.filter(t=>t.id!==saved.id),saved]);setNotice('Blank template copied to your private library.');}} />
     <ClinicFormPacks onImport={saved=>{setTemplates(previous=>[...previous.filter(t=>t.id!==saved.id),saved]);setNotice('Clinic worksheet imported. Choose it from saved templates to start.');}} />
+    <CareCatalog kind="form" templates={templates} onChoose={entry=>{const value=templates.find(t=>t.id===entry.template_id);if(value)void choose(value);else client.setError('Refresh saved templates before opening this catalog entry.');}}/>
     <details className="rounded border p-3"><summary className="cursor-pointer font-medium">{ui("Add a reusable blank PDF")}</summary>
       <fieldset className="space-y-3 pt-3" disabled={client.busy}>
         <label className="block">{ui("Blank PDF (maximum 3 MB, 20 pages)")}<input className="block" type="file" accept="application/pdf" onChange={e => void upload(e.target.files?.[0])} /></label>

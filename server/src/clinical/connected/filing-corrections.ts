@@ -12,15 +12,21 @@ async function copy(tx:Tx,actor:Actor,documentId:string,lock=false){
 async function impact(tx:Tx,actor:Actor,documentId:string,patientId:string,lock=false){
   // Known lineage only. External exports and manually copied text cannot be recalled.
   const tasks=(await tx.query(`SELECT t.id,t.title FROM public.tasks t JOIN public.document_action_receipts a ON a.task_id=t.id
-    JOIN public.document_action_reviews r ON r.id=a.review_id WHERE r.document_id=$1 AND r.patient_id=$2 AND r.physician_id=$3 ORDER BY t.id`,[documentId,patientId,actor.userId])).rows;
+    JOIN public.document_action_reviews r ON r.id=a.review_id WHERE r.document_id=$1 AND r.patient_id=$2 AND r.physician_id=$3
+    UNION SELECT t.id,t.title FROM public.care_case_tasks l JOIN public.tasks t ON t.id=l.id JOIN public.care_cases c ON c.id=l.case_id
+    WHERE c.patient_id=$2 AND c.physician_id=$3 AND c.payload->'sources' @> jsonb_build_array(jsonb_build_object('kind','document','id',$1::text)) ORDER BY id`,[documentId,patientId,actor.userId])).rows;
   const messages=(await tx.query(`SELECT m.message_id AS id FROM public.document_message_releases m JOIN public.document_action_reviews r ON r.id=m.review_id
-    WHERE r.document_id=$1 AND r.patient_id=$2 AND r.physician_id=$3 ORDER BY m.message_id`,[documentId,patientId,actor.userId])).rows;
+    WHERE r.document_id=$1 AND r.patient_id=$2 AND r.physician_id=$3
+    UNION SELECT m.message_id AS id FROM public.result_message_releases m JOIN public.result_followthrough r ON r.id=m.result_id
+    WHERE r.source_kind='document' AND r.source_id=$1 AND r.patient_id=$2 AND r.physician_id=$3 ORDER BY id`,[documentId,patientId,actor.userId])).rows;
   const replies=(await tx.query('SELECT id FROM public.portal_messages WHERE physician_id=$1 AND thread_root_id=ANY($2::uuid[]) ORDER BY id',[actor.userId,messages.map(m=>m.id)])).rows;
   const lineage=[{id:documentId,type:'imported-document'},...tasks.map(t=>({id:t.id,type:'task'})),...replies.map(m=>({id:m.id,type:'patient-message'}))];
   const briefs=(await tx.query(`SELECT appointment_id AS id FROM public.appointment_briefs WHERE patient_id=$1 AND physician_id=$2
     AND EXISTS(SELECT 1 FROM jsonb_array_elements($3::jsonb) source WHERE source_fingerprint @> jsonb_build_array(source)) ORDER BY appointment_id`,[patientId,actor.userId,JSON.stringify(lineage)])).rows;
   const expectedResults=(await tx.query(`SELECT id,title,version FROM public.expected_results WHERE patient_id=$1 AND physician_id=$2 AND source_kind='document' AND source_id=$3 AND state='matched' ORDER BY id ${lock?'FOR UPDATE':''}`,[patientId,actor.userId,documentId])).rows;
-  return {tasks,messages,briefs,expectedResults};
+  const careCases=(await tx.query("SELECT id,title FROM public.care_cases WHERE patient_id=$1 AND physician_id=$2 AND payload->'sources' @> jsonb_build_array(jsonb_build_object('kind','document','id',$3::text)) ORDER BY id",[patientId,actor.userId,documentId])).rows;
+  const results=(await tx.query("SELECT id,title FROM public.result_followthrough WHERE patient_id=$1 AND physician_id=$2 AND source_kind='document' AND source_id=$3 ORDER BY id",[patientId,actor.userId,documentId])).rows;
+  return {tasks,messages,briefs,expectedResults,careCases,results};
 }
 export async function filingCorrectionAction(actor:Actor,action:string,raw:unknown):Promise<unknown>{
   const scope=z.object({documentId:id});

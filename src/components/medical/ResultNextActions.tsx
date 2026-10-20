@@ -4,6 +4,7 @@ import {useWorkflowClient} from '@/lib/connectedWorkflows';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {useUnsavedWork} from '@/hooks/useUnsavedWork';
 import {TaskLifecycleControls,type LifecycleTask} from './TaskLifecycleControls';
+import {ResultCommunication} from './ResultCommunication';
 interface Detail{source:{hash:string};sourceCurrent:boolean;sourceStamp:string|null;linkedTaskId:string|null;responseDraft:{body:string;version:number;source_hash:string}|null}
 export function ResultNextActions({id,patientId,showLinkedTask=true}:{id:string;patientId:string;showLinkedTask?:boolean}){
   const ui=useUiTranslation(),client=useWorkflowClient(`result-actions:${id}`),[data,setData]=useState<Detail|null>(null),[draft,setDraft]=useState(''),[dirty,setDirty]=useState(false),[title,setTitle]=useState(''),[instructions,setInstructions]=useState(''),[due,setDue]=useState(''),[confirmed,setConfirmed]=useState(false),[task,setTask]=useState<(LifecycleTask&{source_current:boolean})|null>(null),[notice,setNotice]=useState('');
@@ -20,11 +21,12 @@ export function ResultNextActions({id,patientId,showLinkedTask=true}:{id:string;
   function changeTask(){taskDirty.current=true;setConfirmed(false);}
   return <section className="border rounded p-3 space-y-3" aria-label={ui('Result next actions')}>
     {data&&<><fieldset disabled={client.busy} className="space-y-2"><legend>{ui('Patient response draft')}</legend>
-      <p>{ui('This draft is not sent to the patient. Review it and use the clinic’s approved communication process separately.')}</p>
+      <p>{ui('Saving does not send this draft. Use the separate reviewed-delivery controls below.')}</p>
       {(!data.sourceCurrent||(data.responseDraft&&data.responseDraft.source_hash!==data.source.hash))&&<p role="alert">{ui('The response draft needs review against the current report.')}</p>}
       <label className="block">{ui('Patient response draft')}<textarea className="w-full border bg-background p-2" rows={4} maxLength={3000} value={draft} onChange={e=>{setDraft(e.target.value);dirtyRef.current=true;setDirty(true);}}/></label>
       <Button disabled={!dirty||!data.sourceCurrent} onClick={()=>void save()}>{ui('Save response draft')}</Button>
     </fieldset>
+    <ResultCommunication id={id} patientId={patientId} disabled={dirty||client.busy}/>
     {showLinkedTask&&(task?<><fieldset disabled={dirty||client.busy}><TaskLifecycleControls task={task} allowedActions={task.source_current?undefined:['cancel']} onChanged={()=>void load()}/></fieldset>{!task.source_current&&<p role="alert">{ui('Review and refresh the changed source before progressing this task.')}</p>}</>:!data.linkedTaskId&&data.sourceStamp&&<fieldset disabled={client.busy} className="space-y-2"><legend>{ui('Create a linked follow-up task')}</legend>
       <label className="block">{ui('Task title')}<input className="w-full border bg-background p-2" maxLength={180} value={title} onChange={e=>{setTitle(e.target.value);changeTask();}}/></label>
       <label className="block">{ui('Task instructions')}<textarea className="w-full border bg-background p-2" maxLength={3000} value={instructions} onChange={e=>{setInstructions(e.target.value);changeTask();}}/></label>
