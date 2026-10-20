@@ -100,7 +100,16 @@ export async function pdfAction(actor: Actor, action: string, raw: unknown) {
         if (sha256(prior.rendered_pdf)!==prior.rendered_sha256) throw new WorkflowError(409,'Archived PDF integrity check failed.');
         bytes=prior.rendered_pdf;
       } else if (prior) throw new WorkflowError(409,'This legacy copy has no archived binary. Use completed history to regenerate it.');
-      else await tx.query('INSERT INTO public.clinic_pdf_copies(id,physician_id,patient_id,template_id,answers,content_hash,rendered_pdf,rendered_sha256,renderer_version) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9)', [body.id, actor.userId, body.patientId, template.id, JSON.stringify(body.answers), hash,bytes,sha256(bytes),RENDERER_VERSION]);
+      else {
+        // Catalog withdrawal/supersession blocks new completions, not historical
+        // reexports. Serialize with catalog changes so a concurrent withdrawal wins.
+        const families=(await tx.query('SELECT DISTINCT family_id FROM public.care_catalog WHERE template_id=$1 AND physician_id=$2 ORDER BY family_id',[template.id,actor.userId])).rows;
+        for(const family of families)await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))',[`care-catalog:${actor.userId}:${family.family_id}`]);
+        if(families.length && !(await tx.query(`SELECT c.id FROM public.care_catalog c WHERE c.template_id=$1 AND c.physician_id=$2 AND NOT c.withdrawn
+          AND NOT EXISTS(SELECT 1 FROM public.care_catalog n WHERE n.family_id=c.family_id AND n.physician_id=c.physician_id AND n.version>c.version) LIMIT 1`,[template.id,actor.userId])).rowCount)
+          throw new WorkflowError(409,'This catalog template was withdrawn or replaced. Use a current reviewed version for new completions. Historical copies remain available.');
+        await tx.query('INSERT INTO public.clinic_pdf_copies(id,physician_id,patient_id,template_id,answers,content_hash,rendered_pdf,rendered_sha256,renderer_version) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9)', [body.id, actor.userId, body.patientId, template.id, JSON.stringify(body.answers), hash,bytes,sha256(bytes),RENDERER_VERSION]);
+      }
     }
     await audit(tx, actor, body.patientId, action === 'export' ? 'original_pdf_export_prepared' : 'original_pdf_preview_prepared', body.id, { template_id: template.id, source_hash: template.source_hash });
   });

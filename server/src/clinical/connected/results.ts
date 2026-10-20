@@ -72,6 +72,7 @@ export async function resultAction(actor: Actor, action: string, raw: unknown) {
         (r.due_date < (now() AT TIME ZONE current_setting('app.clinic_time_zone'))::date AND r.state<>'completed') AS overdue
         FROM public.result_followthrough r JOIN public.patients p ON p.id=r.patient_id AND p.physician_id=r.physician_id
         WHERE r.physician_id=$1 AND p.archived_at IS NULL AND ($2::uuid IS NULL OR r.patient_id=$2)
+          AND NOT EXISTS(SELECT 1 FROM public.document_filing_corrections c WHERE r.source_kind='document' AND c.document_id=r.source_id)
           AND ($3::uuid IS NULL OR r.id>$3) AND (NOT $4 OR r.state<>'completed') ORDER BY r.id LIMIT 21`, [actor.userId, body.patientId ?? null, body.cursor ?? null, body.openOnly])).rows;
       return { items: rows.slice(0, 20), nextCursor: rows.length > 20 ? rows[19]!.id : null, scope: 'Results explicitly added to this worklist; not all clinic results. You remain the accountable clinician.' };
     });

@@ -21,6 +21,9 @@ import { conversationAction } from './conversations.js';
 import { expectedResultAction } from './expected-results.js';
 import { filingCorrectionAction } from './filing-corrections.js';
 import { filingResolutionAction } from './filing-resolution.js';
+import { resultCommunication } from './result-communication.js';
+import { careCaseAction } from './care-cases.js';
+import { careCatalogAction } from './care-catalog.js';
 export function connectedWorkflowRoutes(app: Express) {
   const workflowLimit=limiter(30,60000), autosaveLimit=limiter(120,60000),readLimit=limiter(120,60000);
   // Navigating several queues must not exhaust the allowance for an explicit
@@ -35,6 +38,9 @@ export function connectedWorkflowRoutes(app: Express) {
     res.set('Cache-Control','no-store');
     try {
       const group = String(req.params.group), action = String(req.params.action), body: unknown = req.body ?? {};
+      if (group === 'result-communication') return res.json(await resultCommunication(req.actor, action, body));
+      if (group === 'care-cases') return res.json(await careCaseAction(req.actor, action, body));
+      if (group === 'care-catalog') return res.json(await careCatalogAction(req.actor, action, body));
       if (group === 'conversations') return res.json(await conversationAction(req.actor, action, body));
       if (group === 'expected-results') return res.json(await expectedResultAction(req.actor, action, body));
       if (group === 'filing-corrections') return res.json(await filingCorrectionAction(req.actor, action, body));
