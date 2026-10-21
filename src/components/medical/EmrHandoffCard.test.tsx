@@ -268,6 +268,74 @@ describe('EmrHandoffCard', () => {
     expect(copied.indexOf('Fluids.')).toBeLessThan(copied.indexOf('Dose corrected'));
   });
 
+  // ---- one section at a time ----------------------------------------------
+
+  const sectioned = {
+    ...exportNote,
+    noteText: 'Subjective:\nCough for three days.\n\nAssessment:\nViral upper respiratory infection.\n\nPlan:\nFluids. Return if breathing worsens.',
+  };
+  const headings = ['Subjective', 'Assessment', 'Plan'];
+
+  it('copies one section of the signed note at a time, and records one attempt for the pass', async () => {
+    fetchEmrHandoff.mockResolvedValue({ data: approved, error: null });
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    render(<EmrHandoffCard noteId="note-1" documentHash="abc123" exportNote={sectioned} headings={headings} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copy Assessment' })).toBeTruthy());
+    expect(screen.getByRole('button', { name: 'Copy Subjective' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Copy Plan' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Assessment' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('Viral upper respiratory infection.'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copied Assessment' })).toBeTruthy());
+    await waitFor(() => expect(recordEmrExportAttempt).toHaveBeenCalledTimes(1));
+    expect(recordEmrExportAttempt.mock.calls[0]![0]).toMatchObject({ noteId: 'note-1', method: 'clipboard' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Plan' }));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('Fluids. Return if breathing worsens.'));
+    // "Copied Plan" renders after the point where a second attempt would be recorded.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copied Plan' })).toBeTruthy());
+    // Still one attempt: four "retries" for one paste-by-section filing would misstate the ledger.
+    expect(recordEmrExportAttempt).toHaveBeenCalledTimes(1);
+  });
+
+  it('tries the ledger again on the next section when recording the pass failed', async () => {
+    fetchEmrHandoff.mockResolvedValue({ data: approved, error: null });
+    recordEmrExportAttempt.mockResolvedValueOnce({ data: null, error: { message: 'Network unavailable' } });
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    render(<EmrHandoffCard noteId="note-1" documentHash="abc123" exportNote={sectioned} headings={headings} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copy Assessment' })).toBeTruthy());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Assessment' }));
+    await waitFor(() => expect(recordEmrExportAttempt).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Plan' }));
+    await waitFor(() => expect(recordEmrExportAttempt).toHaveBeenCalledTimes(2));
+
+    // Recorded on the retry; later sections add nothing more.
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Subjective' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copied Subjective' })).toBeTruthy());
+    expect(recordEmrExportAttempt).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers only the whole-note copy for a corrected note, and says why', async () => {
+    fetchEmrHandoff.mockResolvedValue({ data: approved, error: null });
+    render(
+      <EmrHandoffCard noteId="note-1" documentHash="abc123" exportNote={sectioned} headings={headings} addenda={[correction({ id: 'a1' })]} />,
+    );
+    await waitFor(() => expect(screen.getByText(/copy the whole note: a single section would leave them out/)).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Copy Plan' })).toBeNull();
+    expect(screen.getByRole('button', { name: /Copy for/ })).toBeTruthy();
+  });
+
+  it('offers no section copies when the note does not carry its headings', async () => {
+    fetchEmrHandoff.mockResolvedValue({ data: approved, error: null });
+    render(<EmrHandoffCard noteId="note-1" documentHash="abc123" exportNote={exportNote} headings={['History', 'Plan']} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: /Copy for/ })).toBeTruthy());
+    // One section found is the whole note; nothing to split.
+    expect(screen.queryByTestId('emr-section-copy')).toBeNull();
+  });
+
   it('downloads the note with its corrections', async () => {
     fetchEmrHandoff.mockResolvedValue({ data: approved, error: null });
     const blobs: Blob[] = [];

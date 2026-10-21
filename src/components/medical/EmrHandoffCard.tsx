@@ -1,6 +1,6 @@
 import { useUiTranslation } from '@/hooks/useUiTranslation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ClipboardCopy, Download, Upload } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Check, CheckCircle2, ClipboardCopy, Download, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -23,6 +23,7 @@ import {
 } from '@/lib/emrExportProfiles';
 import { useToast } from '@/hooks/use-toast';
 import { ADDENDA_CARRYING_LABELS, filedCopyState, type NoteAddendum } from '@/lib/addenda';
+import { splitByHeadings } from '@/lib/noteTemplate';
 
 /**
  * Approval completes the visit. It is not proof the note reached the clinic's
@@ -58,6 +59,14 @@ import { ADDENDA_CARRYING_LABELS, filedCopyState, type NoteAddendum } from '@/li
  * ends with the addenda, dated and with their reasons, and Confirm stays
  * disabled while any addendum was written after the last export attempt — that
  * attempt's copy cannot have contained it.
+ *
+ * SECTION BY SECTION, FOR AN EMR WITH A FIELD PER SECTION
+ *
+ * Each of the note's own sections can be copied on its own, so it can be pasted
+ * into the matching field. The first section copied records one export attempt
+ * for the pass; recording one per section would show four "retries" for one
+ * filing. A corrected note offers only the whole-note copy, because a section
+ * copied on its own cannot carry the addenda.
  */
 
 const METHODS: { value: EmrExportMethod; label: string }[] = [
@@ -74,6 +83,7 @@ export function EmrHandoffCard({
   refreshKey = 0,
   exportNote,
   addenda = [],
+  headings = [],
 }: {
   noteId: string;
   documentHash?: string | null;
@@ -82,6 +92,8 @@ export function EmrHandoffCard({
   exportNote?: EmrExportNote | null;
   /** Corrections written after signing, so a filed copy can be told it is stale. */
   addenda?: readonly NoteAddendum[];
+  /** The note's own section headings, for copying one section at a time. */
+  headings?: readonly string[];
 }) {
   const ui = useUiTranslation();
   const { toast } = useToast();
@@ -91,6 +103,8 @@ export function EmrHandoffCard({
   const [busy, setBusy] = useState(false);
   const [profileId, setProfileId] = useState<EmrExportProfile['id']>(loadPreferredProfileId);
   const [showSteps, setShowSteps] = useState(false);
+  const [copiedSections, setCopiedSections] = useState<string[]>([]);
+  const sectionAttemptRecorded = useRef(false);
 
   const load = useCallback(async () => {
     const { data } = await fetchEmrHandoff(noteId);
@@ -154,7 +168,8 @@ export function EmrHandoffCard({
     [exportNote, addenda],
   );
 
-  const recordAttemptFor = async (via: EmrExportMethod, dest: string) => {
+  /** True once the ledger holds the attempt. */
+  const recordAttemptFor = async (via: EmrExportMethod, dest: string): Promise<boolean> => {
     const { data, error } = await recordEmrExportAttempt({
       noteId,
       destination: dest,
@@ -167,11 +182,12 @@ export function EmrHandoffCard({
         description: error?.message ?? ui('Record the attempt manually before confirming.'),
         variant: 'destructive',
       });
-      return;
+      return false;
     }
     setHandoff(data);
     setDestination(data.destination || dest);
     setMethod(via);
+    return true;
   };
 
   const copyForEmr = async () => {
@@ -184,6 +200,35 @@ export function EmrHandoffCard({
     }
     toast({ title: ui('Copied in {profile} format', { profile: profile.label }), description: ui('Paste into the EMR, then confirm below.') });
     await recordAttemptFor('clipboard', profile.destination);
+  };
+
+  /** The note's sections in its own order, each with text; empty when its headings are not found. */
+  const sections = useMemo(() => {
+    if (!outgoing || headings.length === 0) return [];
+    const split = splitByHeadings(outgoing.noteText, headings);
+    return headings
+      .filter((heading) => split.sections[heading]?.trim())
+      .map((heading) => ({ heading, text: split.sections[heading]!.trim() }));
+  }, [outgoing, headings]);
+  const hasCorrections = (outgoing?.addenda?.length ?? 0) > 0;
+
+  const copySection = async (heading: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      toast({ title: ui('Clipboard unavailable'), description: ui('Use Download instead.'), variant: 'destructive' });
+      return;
+    }
+    setCopiedSections((previous) => (previous.includes(heading) ? previous : [...previous, heading]));
+    toast({
+      title: ui('Copied {section}', { section: heading }),
+      description: ui('Paste it into the matching field in {profile}.', { profile: profile.label }),
+    });
+    if (!sectionAttemptRecorded.current) {
+      sectionAttemptRecorded.current = true;
+      // A failed ledger write leaves the pass unrecorded, so the next section copied tries again.
+      if (!(await recordAttemptFor('clipboard', profile.destination))) sectionAttemptRecorded.current = false;
+    }
   };
 
   const downloadForEmr = async () => {
@@ -329,6 +374,35 @@ export function EmrHandoffCard({
               {ui(showSteps ? 'Hide filing steps' : 'Filing steps')}
             </Button>
           </div>
+          {sections.length > 1 && !hasCorrections && (
+            <div className="space-y-1" data-testid="emr-section-copy">
+              <p className="text-xs text-muted-foreground">
+                {ui('Or copy one section at a time, for an EMR with a field for each:')}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {sections.map(({ heading, text }) => {
+                  const copied = copiedSections.includes(heading);
+                  return (
+                    <Button
+                      key={heading}
+                      variant="outline"
+                      size="sm"
+                      className="min-h-11"
+                      onClick={() => void copySection(heading, text)}
+                    >
+                      {copied ? <Check className="w-4 h-4 mr-2" /> : <ClipboardCopy className="w-4 h-4 mr-2" />}
+                      {ui(copied ? 'Copied {section}' : 'Copy {section}', { section: heading })}
+                    </Button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {sections.length > 1 && hasCorrections && (
+            <p className="text-xs text-muted-foreground">
+              {ui('This note has corrections, so copy the whole note: a single section would leave them out.')}
+            </p>
+          )}
           {showSteps && (
             <ol className="text-xs text-muted-foreground list-decimal pl-4 space-y-0.5">
               {profile.instructions.map((step) => (

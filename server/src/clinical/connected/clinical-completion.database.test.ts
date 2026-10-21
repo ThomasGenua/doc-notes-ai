@@ -3,14 +3,31 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { PDFDocument } from 'pdf-lib';
 
+// The fields these tests read from workflow replies. Each action returns its
+// own part; the services type their replies as unknown on purpose.
+interface CasePayload { sources: Array<{ id: string; kind: string; hash: string }>; notes: string; details: Record<string, unknown>; items: Array<Record<string, unknown>> }
+interface CaseBody { id: string; patientId: string; kind: string; title: string; state: string; dueOn: string; payload: CasePayload; version: number; patientIdentityHash: string; confirmed: boolean; mutationId: string }
+interface CaseReply {
+  patientIdentityHash: string; version: number; taskId: string;
+  source: { hash: string; measurement: { value: string } };
+  item: { due_on: string }; items: unknown[]; tasks: unknown[];
+}
+interface Prepared {
+  work: { version: number; follow_up_on: string; state: string };
+  sourceHash: string; patientIdentityHash: string; accountsHash: string;
+  releases: Array<{ read_at: string | null }>; history: unknown[];
+}
+interface Listed<T> { items: T[] }
+interface InboxRow { id: string; kind: string; due_date: string | null }
+
 describe('clinical completion — restricted database', { skip: !process.env.DATABASE_URL }, () => {
   let db: typeof import('../../db.js'), cases: typeof import('./care-cases.js'), communication: typeof import('./result-communication.js'), results: typeof import('./results.js'), catalog: typeof import('./care-catalog.js');
   const owner = { userId: randomUUID(), email: `${randomUUID()}@test.local` }, other = { userId: randomUUID(), email: `${randomUUID()}@test.local` };
   const patient = randomUUID(), second = randomUUID(), lab = randomUUID(), resultId = randomUUID(), account = randomUUID(), caseId = randomUUID(), itemId = randomUUID();
-  let identity: string, hash: string, caseBody: any, sent: any;
-  const call = (action: string, body: unknown) => cases.careCaseAction(owner, action, body) as Promise<any>;
-  const prepare = () => communication.resultCommunication(owner, 'prepare', { id: resultId, patientId: patient }) as Promise<any>;
-  const comm = (prepared: any, extra = {}) => ({ id: resultId, patientId: patient, version: prepared.work?.version ?? 0, sourceHash: prepared.sourceHash,
+  let identity: string, hash: string, caseBody: CaseBody, sent: unknown;
+  const call = (action: string, body: unknown) => cases.careCaseAction(owner, action, body) as Promise<CaseReply>;
+  const prepare = () => communication.resultCommunication(owner, 'prepare', { id: resultId, patientId: patient }) as Promise<Prepared>;
+  const comm = (prepared: Prepared, extra = {}) => ({ id: resultId, patientId: patient, version: prepared.work?.version ?? 0, sourceHash: prepared.sourceHash,
     patientIdentityHash: prepared.patientIdentityHash, followUpOn: '2026-01-01', confirmed: true, mutationId: randomUUID(), ...extra });
   before(async () => {
     db = await import('../../db.js'); cases = await import('./care-cases.js'); communication = await import('./result-communication.js'); results = await import('./results.js'); catalog = await import('./care-catalog.js');
@@ -21,7 +38,7 @@ describe('clinical completion — restricted database', { skip: !process.env.DAT
       await tx.query("INSERT INTO public.lab_results(id,patient_id,physician_id,patient_name,test_name,value,unit,test_date) VALUES($1,$2,$3,'Synthetic Completion','Synthetic measurement','12','unit','2026-01-01')", [lab, patient, owner.userId]);
     });
     const context = await call('context', { patientId: patient }); identity = context.patientIdentityHash;
-    hash = (await results.resultAction(owner, 'source', { patientId: patient, sourceId: lab, kind: 'lab' }) as any).hash;
+    hash = (await results.resultAction(owner, 'source', { patientId: patient, sourceId: lab, kind: 'lab' }) as { hash: string }).hash;
     await results.resultAction(owner, 'start', { id: resultId, patientId: patient, kind: 'lab', sourceId: lab, sourceHash: hash, version: 0, mutationId: randomUUID(), confirmed: true });
     await results.resultAction(owner, 'save-response', { id: resultId, patientId: patient, sourceHash: hash, version: 0, mutationId: randomUUID(), body: 'Synthetic clinician-authored response.' });
   });
@@ -40,8 +57,8 @@ describe('clinical completion — restricted database', { skip: !process.env.DAT
     const request = comm(p, { draftVersion: 1, accountsHash: p.accountsHash });
     sent = await communication.resultCommunication(owner, 'send', request);
     assert.deepEqual(await communication.resultCommunication(owner, 'send', request), sent);
-    const after = await prepare(); assert.equal(after.releases.length, 1); assert.equal(after.releases[0].read_at, null);
-    assert.equal((await results.resultAction(owner, 'read', { id: resultId, patientId: patient }) as any).item.state, 'reviewed');
+    const after = await prepare(); assert.equal(after.releases.length, 1); assert.equal(after.releases[0]?.read_at, null);
+    assert.equal((await results.resultAction(owner, 'read', { id: resultId, patientId: patient }) as { item: { state: string } }).item.state, 'reviewed');
     await assert.rejects(communication.resultCommunication(owner, 'send', comm(after, { draftVersion: 1, accountsHash: after.accountsHash })), { status: 409 });
     await assert.rejects(communication.resultCommunication(other, 'prepare', { id: resultId, patientId: patient }), { status: 404 });
     await assert.rejects(communication.resultCommunication(owner, 'prepare', { id: resultId, patientId: second }), { status: 404 });
@@ -52,11 +69,11 @@ describe('clinical completion — restricted database', { skip: !process.env.DAT
     await communication.resultCommunication(owner, 'contact', comm(p, { outcome: 'Called; no answer. No message left.', disposition: 'attempted', occurredAt: '2026-01-01T12:00:00Z' }));
     const current = await prepare(); assert.equal(current.work.follow_up_on, '2026-01-01'); assert.equal(current.history.length, 2);
     const { inboxAction } = await import('./inbox.js');
-    const inbox = await inboxAction(owner, 'list', { daily: true, overdueOnly: true }) as any;
-    assert.ok(inbox.items.some((item: any) => item.id === resultId && item.kind === 'result'));
+    const inbox = await inboxAction(owner, 'list', { daily: true, overdueOnly: true }) as Listed<InboxRow>;
+    assert.ok(inbox.items.some((item) => item.id === resultId && item.kind === 'result'));
     await communication.resultCommunication(owner, 'resolve', comm(current, { outcome: 'Contact follow-up documented separately.' }));
     assert.equal((await prepare()).work.state, 'resolved');
-    assert.equal((await results.resultAction(owner, 'read', { id: resultId, patientId: patient }) as any).item.state, 'reviewed');
+    assert.equal((await results.resultAction(owner, 'read', { id: resultId, patientId: patient }) as { item: { state: string } }).item.state, 'reviewed');
   });
   it('persists all four workspace kinds with source checks, concurrency and idempotency', async () => {
     const source = (await call('source', { patientId: patient, kind: 'lab', id: lab })).source;
@@ -76,8 +93,8 @@ describe('clinical completion — restricted database', { skip: !process.env.DAT
       assert.equal((await call('read', { id, patientId: patient })).item.due_on, '2099-12-01');
       if (kind === 'condition') {
         const { inboxAction } = await import('./inbox.js');
-        const inbox = await inboxAction(owner, 'list', { daily: true, kind: 'care' }) as any;
-        assert.equal(inbox.items.find((item: any) => item.id === id).due_date, '2099-01-01');
+        const inbox = await inboxAction(owner, 'list', { daily: true, kind: 'care' }) as Listed<InboxRow>;
+        assert.equal(inbox.items.find((item) => item.id === id)?.due_date, '2099-01-01');
       }
     }
     assert.equal((await call('list', { patientId: patient })).items.length, 4);
@@ -87,7 +104,7 @@ describe('clinical completion — restricted database', { skip: !process.env.DAT
     await assert.rejects(call('save', { ...caseBody, version: 1, payload: { ...caseBody.payload, items: [] }, mutationId: randomUUID() }), { status: 409 });
     await assert.rejects(call('save', { ...caseBody, version: 1, payload: { ...caseBody.payload, items: [{ ...caseBody.payload.items[0], quote: 'Invented quote' }] }, mutationId: randomUUID() }), { status: 422 });
     const { inboxAction } = await import('./inbox.js');
-    assert.ok((await inboxAction(owner, 'list', { daily: true }) as any).items.some((r: any) => r.id === caseId && r.kind === 'care'));
+    assert.ok((await inboxAction(owner, 'list', { daily: true }) as Listed<InboxRow>).items.some((r) => r.id === caseId && r.kind === 'care'));
   });
   it('creates explicit linked tasks once and suspends them on source changes', async () => {
     const request = { id: caseId, patientId: patient, version: 1, itemId, patientIdentityHash: identity, confirmed: true, mutationId: randomUUID() };
@@ -107,14 +124,14 @@ describe('clinical completion — restricted database', { skip: !process.env.DAT
   it('paginates catalogs and keeps versions immutable and owner-scoped', async () => {
     const entry = { id: randomUUID(), previousId: null, kind: 'referral', name: 'Synthetic destination', sourceUrl: 'https://example.org/requirements', revision: 'Test revision 1', verifiedOn: '2026-01-01', templateId: null, requirements: ['Attach reviewed report.'], confirmed: true };
     await catalog.careCatalogAction(owner, 'save', entry); await catalog.careCatalogAction(owner, 'save', entry);
-    assert.equal((await catalog.careCatalogAction(other, 'list', { kind: 'referral' }) as any).items.length, 0);
+    assert.equal((await catalog.careCatalogAction(other, 'list', { kind: 'referral' }) as Listed<unknown>).items.length, 0);
     await assert.rejects(catalog.careCatalogAction(owner, 'save', { ...entry, sourceUrl: 'javascript:alert(1)' }), { status: 400 });
     await assert.rejects(catalog.careCatalogAction(owner, 'save', { ...entry, id: randomUUID(), verifiedOn: '2999-01-01' }), { status: 400 });
     const next = { ...entry, id: randomUUID(), previousId: entry.id, revision: 'Test revision 2' }; await catalog.careCatalogAction(owner, 'save', next);
-    assert.equal((await catalog.careCatalogAction(owner, 'list', { kind: 'referral' }) as any).items[0].revision, 'Test revision 2');
+    assert.equal((await catalog.careCatalogAction(owner, 'list', { kind: 'referral' }) as Listed<{ revision: string }>).items[0]?.revision, 'Test revision 2');
     await assert.rejects(catalog.careCatalogAction(owner, 'save', { ...next, id: randomUUID() }), { status: 409 });
     await catalog.careCatalogAction(owner, 'withdraw', { id: next.id, confirmed: true });
-    assert.equal((await catalog.careCatalogAction(owner, 'list', { kind: 'referral' }) as any).items.length, 0);
+    assert.equal((await catalog.careCatalogAction(owner, 'list', { kind: 'referral' }) as Listed<unknown>).items.length, 0);
   });
   it('compares only the exact patient/template and blocks withdrawn templates without deleting archived copies', async () => {
     const { pdfAction } = await import('./pdf-service.js');
@@ -126,20 +143,20 @@ describe('clinical completion — restricted database', { skip: !process.env.DAT
     await pdfAction(owner,'save',{id:templateId,name:'Synthetic blank',original:Buffer.from(await blank.save()).toString('base64'),fields,blankConfirmed:true});
     await catalog.careCatalogAction(owner,'save',{id:catalogId,previousId:null,kind:'form',name:'Synthetic mapped form',sourceUrl:'https://example.org/blank',revision:'test',verifiedOn:'2026-01-01',templateId,requirements:[],confirmed:true});
     const request={id:copyId,patientId:patient,templateId,answers:{name:'Synthetic Patient',opinion:'Historical opinion'},reviewed:['name','opinion'],approved:true};
-    const exported=await pdfAction(owner,'export',request) as any;
+    const exported=await pdfAction(owner,'export',request) as { pdfBase64: string; sha256: string };
     const reopened=await PDFDocument.load(Buffer.from(exported.pdfBase64,'base64'));
     assert.equal(reopened.getForm().getTextField('name').getText(),'Synthetic Patient');
-    const compared=await catalog.careCatalogAction(owner,'compare-form',{patientId:patient,templateId,copyId}) as any;
-    assert.equal(compared.fields[0].prior,'Synthetic Patient');assert.equal(compared.fields[1].answerKind,'judgment');
+    const compared=await catalog.careCatalogAction(owner,'compare-form',{patientId:patient,templateId,copyId}) as { fields: Array<{ prior: string; answerKind: string }> };
+    assert.equal(compared.fields[0]?.prior,'Synthetic Patient');assert.equal(compared.fields[1]?.answerKind,'judgment');
     await assert.rejects(catalog.careCatalogAction(owner,'compare-form',{patientId:second,templateId,copyId}),{status:404});
     await assert.rejects(catalog.careCatalogAction(other,'compare-form',{patientId:patient,templateId,copyId}),{status:404});
     await catalog.careCatalogAction(owner,'withdraw',{id:catalogId,confirmed:true});
     await assert.rejects(pdfAction(owner,'export',{...request,id:randomUUID()}),{status:409});
-    assert.equal((await pdfAction(owner,'reexport',{id:copyId,patientId:patient}) as any).sha256,exported.sha256);
+    assert.equal((await pdfAction(owner,'reexport',{id:copyId,patientId:patient}) as { sha256: string }).sha256,exported.sha256);
   });
   it('includes retained workflow records in scoped patient export without retry payloads', async () => {
     const { collectPatientExport } = await import('../patient-export-data.js');
-    const data = await db.withActor(owner, tx => collectPatientExport(tx, owner.userId, patient)) as any;
+    const data = await db.withActor(owner, tx => collectPatientExport(tx, owner.userId, patient)) as unknown as { care_cases: unknown[]; result_message_releases: unknown[]; care_case_tasks: unknown[]; workflow_history: unknown };
     assert.equal(data.care_cases.length, 4); assert.equal(data.result_message_releases.length, 1);
     assert.equal(data.care_case_tasks.length, 1);
     assert.equal(JSON.stringify(data.workflow_history).includes('request_hash'), false);

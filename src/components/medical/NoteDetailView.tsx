@@ -1629,6 +1629,7 @@ export function NoteDetailView({
             ),
           }}
           addenda={noteAddenda}
+          headings={note?.sections?.map((s) => s.heading) ?? []}
         />
       )}
 

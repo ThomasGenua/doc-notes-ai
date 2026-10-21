@@ -6,6 +6,10 @@ import {PDFDocument,PDFName,StandardFonts} from 'pdf-lib';
 import {mkdtemp,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
+interface Listed{items:Array<{id:string}>}
+interface Impact{patientIdentityHash:string;impactHash:string;impact:{tasks:Array<{id:string}>;messages:Array<{id:string}>;careCases:unknown[];expectedResults:unknown[];briefs:unknown[];results:Array<{id:string}>}}
+interface Resolution{work:{version:number;state:string};keys:string[];patientIdentityHash:string;history:unknown[]}
+interface Bundle{documents_manifest:Array<{id:string}>;document_intake_filings:Array<{document_id:string}>;document_message_releases:Array<{review_id:string}>;portal_messages:Array<{id:string}>;follow_up_tasks:Array<{id:string}>;care_cases:Array<{id:string}>;care_case_tasks:Array<{id:string}>;result_message_releases:Array<{result_id:string}>;pre_visit_briefs:Array<{appointment_id:string}>;workflow_history:Array<{kind:string}>}
 
 describe('reviewed portal delivery and document sorting',{skip:!process.env.DATABASE_URL},()=>{
   let db:typeof import('../../db.js'),messages:typeof import('./document-messages.js'),actions:typeof import('./document-actions.js'),intakes:typeof import('./document-intake.js'),pdf:typeof import('./intake-pdf.js'),storage:Server;
@@ -39,7 +43,7 @@ describe('reviewed portal delivery and document sorting',{skip:!process.env.DATA
   let reviewId:string,actionId:string,sendBody:Record<string,unknown>,sentId:string,intakeId:string,duplicateId:string;
   const messageScope=()=>({patientId:patient,reviewId,actionId});
   const prepared=()=>messages.documentMessageAction(owner,'prepare',messageScope()) as Promise<Prepared>;
-  const readIntake=(id=intakeId)=>intakes.documentIntakeAction(owner,'read',{id}) as Promise<{item:{version:number;state:string;draft:{title?:string}};filings:Array<{intake_id:string;document_id:string;page_numbers:number[]}>;duplicates:unknown[]}>;
+  const readIntake=(id=intakeId)=>intakes.documentIntakeAction(owner,'read',{id}) as Promise<{item:{version:number;state:string;draft:{title?:string}};filings:Array<{intake_id:string;document_id:string;page_numbers:number[];withdrawn_at:string|null}>;duplicates:unknown[]}>;
   const identityFor=async(patientId:string)=>{const {patientIdentity,patientIdentityHash}=await import('./shared.js');return db.withActor(owner,async tx=>patientIdentityHash(await patientIdentity(tx,owner,patientId)));};
   it('uses a restricted database role and creates an approved unsent message proposal',async()=>{
     const role=(await db.pool.query('SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user')).rows[0];assert.equal(role.rolsuper,false);assert.equal(role.rolbypassrls,false);
@@ -183,25 +187,25 @@ describe('reviewed portal delivery and document sorting',{skip:!process.env.DATA
     const expectedSource=await expectedResultAction(owner,'source',{patientId:patient,kind:'document',sourceId:first}) as {hash:string};
     await expectedResultAction(owner,'match',{...expectation,version:1,mutationId:randomUUID(),kind:'document',sourceId:first,sourceHash:expectedSource.hash});
     const {careCaseAction}=await import('./care-cases.js'),caseId=randomUUID(),caseItem=randomUUID();
-    const careSource=(await careCaseAction(owner,'source',{patientId:patient,id:first,kind:'document'}) as any).source;
+    const careSource=(await careCaseAction(owner,'source',{patientId:patient,id:first,kind:'document'}) as {source:{hash:string}}).source;
     const careBody={id:caseId,patientId:patient,kind:'discharge',title:'Synthetic withdrawn-source workspace',state:'open',dueOn:null,version:0,confirmed:true,mutationId:randomUUID(),patientIdentityHash:await identityFor(patient),
       payload:{sources:[{id:first,kind:'document',hash:careSource.hash}],notes:'Synthetic copied review',details:{date:null,medication:'',dose:'',pharmacy:'',destination:'',requirementSource:'',verifiedOn:null,decision:'pending',decisionReason:''},
         items:[{id:caseItem,category:'question',text:'Synthetic derived workspace action',sourceId:first,quote,decision:'accept',responsible:'Ordering clinician',dueOn:null,outcome:''}]}};
     await careCaseAction(owner,'save',careBody);
-    const careTask=(await careCaseAction(owner,'link-task',{id:caseId,patientId:patient,version:1,itemId:caseItem,patientIdentityHash:careBody.patientIdentityHash,confirmed:true,mutationId:randomUUID()}) as any).taskId;
+    const careTask=(await careCaseAction(owner,'link-task',{id:caseId,patientId:patient,version:1,itemId:caseItem,patientIdentityHash:careBody.patientIdentityHash,confirmed:true,mutationId:randomUUID()}) as {taskId:string}).taskId;
     const {resultAction}=await import('./results.js'),{resultCommunication}=await import('./result-communication.js'),resultId=randomUUID();
-    const report=await resultAction(owner,'source',{patientId:patient,kind:'document',sourceId:first}) as any;
+    const report=await resultAction(owner,'source',{patientId:patient,kind:'document',sourceId:first}) as {hash:string};
     await resultAction(owner,'start',{id:resultId,patientId:patient,kind:'document',sourceId:first,sourceHash:report.hash,version:0,mutationId:randomUUID(),confirmed:true});
     await resultAction(owner,'advance',{id:resultId,patientId:patient,sourceHash:report.hash,state:'reviewed',version:1,mutationId:randomUUID(),confirmed:true});
     await resultAction(owner,'save-response',{id:resultId,patientId:patient,sourceHash:report.hash,version:0,mutationId:randomUUID(),body:'Synthetic result reply from withdrawn source'});
-    const contact=await resultCommunication(owner,'prepare',{id:resultId,patientId:patient}) as any;
-    const resultMessage=await resultCommunication(owner,'send',{id:resultId,patientId:patient,version:0,sourceHash:report.hash,patientIdentityHash:contact.patientIdentityHash,accountsHash:contact.accountsHash,draftVersion:1,followUpOn:null,confirmed:true,mutationId:randomUUID()}) as any;
-    const prepared=await filingCorrectionAction(owner,'prepare',{documentId:first}) as any;
+    const contact=await resultCommunication(owner,'prepare',{id:resultId,patientId:patient}) as {patientIdentityHash:string;accountsHash:string};
+    const resultMessage=await resultCommunication(owner,'send',{id:resultId,patientId:patient,version:0,sourceHash:report.hash,patientIdentityHash:contact.patientIdentityHash,accountsHash:contact.accountsHash,draftVersion:1,followUpOn:null,confirmed:true,mutationId:randomUUID()}) as {messageId:string};
+    const prepared=await filingCorrectionAction(owner,'prepare',{documentId:first}) as Impact;
     assert.equal(prepared.impact.tasks.length,2);assert.equal(prepared.impact.messages.length,2);assert.equal(prepared.impact.careCases.length,1);assert.equal(prepared.impact.expectedResults.length,1);assert.ok(released);
-    const replyId=randomUUID(),resultReply=randomUUID(),briefIds=[randomUUID(),randomUUID(),randomUUID(),randomUUID(),randomUUID()];
-    await db.withActor(portal,tx=>tx.query("INSERT INTO public.portal_messages(id,patient_id,physician_id,sender_type,subject,content,reply_to_message_id) VALUES($1,$2,$3,'patient','Synthetic reply','Synthetic reply to the incorrect report.',$4)",[replyId,patient,owner.userId,prepared.impact.messages[0].id]));
+    const replyId=randomUUID(),resultReply=randomUUID(),briefIds:string[]=[randomUUID(),randomUUID(),randomUUID(),randomUUID(),randomUUID()];
+    await db.withActor(portal,tx=>tx.query("INSERT INTO public.portal_messages(id,patient_id,physician_id,sender_type,subject,content,reply_to_message_id) VALUES($1,$2,$3,'patient','Synthetic reply','Synthetic reply to the incorrect report.',$4)",[replyId,patient,owner.userId,prepared.impact.messages[0]!.id]));
     await db.withActor(portal,tx=>tx.query("INSERT INTO public.portal_messages(id,patient_id,physician_id,sender_type,subject,content,reply_to_message_id) VALUES($1,$2,$3,'patient','Synthetic result reply','Synthetic reply to result.',$4)",[resultReply,patient,owner.userId,resultMessage.messageId]));
-    const fingerprints=[[{id:first,type:'imported-document'}],[{id:prepared.impact.tasks[0].id,type:'task'}],[{id:replyId,type:'patient-message'}],[{id:careTask,type:'task'}],[{id:resultReply,type:'patient-message'}]];
+    const fingerprints=[[{id:first,type:'imported-document'}],[{id:prepared.impact.tasks[0]!.id,type:'task'}],[{id:replyId,type:'patient-message'}],[{id:careTask,type:'task'}],[{id:resultReply,type:'patient-message'}]];
     await db.withActor(owner,async tx=>{for(let i=0;i<briefIds.length;i++){
       await tx.query("INSERT INTO public.appointments(id,patient_id,physician_id,patient_name,scheduled_at,status) VALUES($1,$2,$3,'Synthetic Alpha',now()+$4::integer*interval '1 day','scheduled')",[briefIds[i],patient,owner.userId,i]);
       await tx.query("INSERT INTO public.appointment_briefs(appointment_id,patient_id,physician_id,brief,source_fingerprint) VALUES($1,$2,$3,'Synthetic withdrawn-source brief',$4::jsonb)",[briefIds[i],patient,owner.userId,JSON.stringify(fingerprints[i])]);
@@ -212,12 +216,12 @@ describe('reviewed portal delivery and document sorting',{skip:!process.env.DATA
     await assert.rejects(filingCorrectionAction(owner,'withdraw',{...body,patientId:second}),{status:409});
     await assert.rejects(filingCorrectionAction(owner,'withdraw',{...body,impactHash:'0'.repeat(64)}),{status:409});
     const result=await filingCorrectionAction(owner,'withdraw',body);assert.deepEqual(await filingCorrectionAction(owner,'withdraw',body),result);
-    assert.equal(prepared.impact.results[0].id,resultId);
-    assert.equal((await resultAction(owner,'list',{patientId:patient}) as any).items.some((r:any)=>r.id===resultId),false);
+    assert.equal(prepared.impact.results[0]?.id,resultId);
+    assert.equal((await resultAction(owner,'list',{patientId:patient}) as Listed).items.some(r=>r.id===resultId),false);
     const {inboxAction}=await import('./inbox.js');
-    assert.equal((await inboxAction(owner,'list',{kind:'result',daily:true}) as any).items.some((r:any)=>r.id===resultId),false);
-    const withheld=await careCaseAction(owner,'read',{id:caseId,patientId:patient}) as any;
-    assert.equal(withheld.unavailable,true);assert.equal(withheld.item.payload,null);assert.equal(withheld.tasks[0].title,'Task with unavailable source');
+    assert.equal((await inboxAction(owner,'list',{kind:'result',daily:true}) as Listed).items.some(r=>r.id===resultId),false);
+    const withheld=await careCaseAction(owner,'read',{id:caseId,patientId:patient}) as {unavailable:boolean;item:{payload:unknown};tasks:Array<{title:string}>};
+    assert.equal(withheld.unavailable,true);assert.equal(withheld.item.payload,null);assert.equal(withheld.tasks[0]?.title,'Task with unavailable source');
     await assert.rejects(careCaseAction(owner,'save',{...careBody,version:1,mutationId:randomUUID()}));
     const close={id:caseId,patientId:patient,version:1,outcome:'Incorrect-source workspace reconciled without repeating withdrawn content.',patientIdentityHash:careBody.patientIdentityHash,confirmed:true,mutationId:randomUUID()};
     await assert.rejects(careCaseAction(owner,'close-unavailable',close),{status:409});
@@ -235,40 +239,40 @@ describe('reviewed portal delivery and document sorting',{skip:!process.env.DATA
     assert.equal((await db.withActor(owner,tx=>tx.query('SELECT id FROM public.patient_documents WHERE id=$1',[first]))).rowCount,0);
     assert.equal((await db.withActor(owner,tx=>resolveSources(tx,patient,[{id:first,kind:'document'}],owner.userId))).error?.status,404);
     assert.equal((await db.withoutActor(tx=>tx.query('SELECT public.clinic_document_source_stamp($1) AS stamp',[first]))).rows[0].stamp,null);
-    assert.equal((await db.withoutActor(tx=>tx.query('SELECT public.clinic_link_current($1) AS current',[prepared.impact.tasks[0].id]))).rows[0].current,false);
-    for(const actor of [owner,portal])assert.equal((await db.withActor(actor,tx=>tx.query('SELECT id FROM public.portal_messages WHERE id=$1',[prepared.impact.messages[0].id]))).rowCount,0);
-    const detail=await readIntake() as any;assert.equal(detail.item.state,'held');assert.ok(detail.filings.find((f:any)=>f.document_id===first).withdrawn_at);assert.deepEqual(objects.get(key)!.bytes,originalBytes);
+    assert.equal((await db.withoutActor(tx=>tx.query('SELECT public.clinic_link_current($1) AS current',[prepared.impact.tasks[0]!.id]))).rows[0].current,false);
+    for(const actor of [owner,portal])assert.equal((await db.withActor(actor,tx=>tx.query('SELECT id FROM public.portal_messages WHERE id=$1',[prepared.impact.messages[0]!.id]))).rowCount,0);
+    const detail=await readIntake();assert.equal(detail.item.state,'held');assert.ok(detail.filings.find(f=>f.document_id===first)?.withdrawn_at);assert.deepEqual(objects.get(key)!.bytes,originalBytes);
     const replacement=await intakes.documentIntakeAction(owner,'file',{id:intakeId,version:detail.item.version,mutationId:randomUUID(),patientId:second,patientIdentityHash:await identityFor(second),pages:[1],title:'Synthetic corrected filing',category:'general',identityConfirmed:true,pagesConfirmed:true,staticCopyConfirmed:true}) as {documentId:string};assert.notEqual(replacement.documentId,first);
-    const {collectPatientExport}=await import('../patient-export-data.js');const bundle=await db.withActor(owner,tx=>collectPatientExport(tx,owner.userId,patient)) as any;
-    assert.equal(bundle.documents_manifest.some((d:any)=>d.id===first),false);assert.equal(bundle.document_intake_filings.some((f:any)=>f.document_id===first),false);
-    assert.equal(bundle.document_message_releases.some((m:any)=>m.review_id===dependentReview),false);assert.equal(bundle.portal_messages.some((m:any)=>m.id===prepared.impact.messages[0].id),false);
-    assert.equal(bundle.follow_up_tasks.some((t:any)=>t.id===prepared.impact.tasks[0].id),false);
-    assert.equal(bundle.care_cases.some((c:any)=>c.id===caseId),false);assert.equal(bundle.care_case_tasks.some((t:any)=>t.id===careTask),false);
-    assert.equal(bundle.result_message_releases.some((r:any)=>r.result_id===resultId),false);
-    assert.equal(bundle.portal_messages.some((m:any)=>m.id===resultMessage.messageId),false);
-    assert.equal(bundle.pre_visit_briefs.some((brief:any)=>briefIds.includes(brief.appointment_id)),false);
+    const {collectPatientExport}=await import('../patient-export-data.js');const bundle=await db.withActor(owner,tx=>collectPatientExport(tx,owner.userId,patient)) as unknown as Bundle;
+    assert.equal(bundle.documents_manifest.some(d=>d.id===first),false);assert.equal(bundle.document_intake_filings.some(f=>f.document_id===first),false);
+    assert.equal(bundle.document_message_releases.some(m=>m.review_id===dependentReview),false);assert.equal(bundle.portal_messages.some(m=>m.id===prepared.impact.messages[0]!.id),false);
+    assert.equal(bundle.follow_up_tasks.some(t=>t.id===prepared.impact.tasks[0]!.id),false);
+    assert.equal(bundle.care_cases.some(c=>c.id===caseId),false);assert.equal(bundle.care_case_tasks.some(t=>t.id===careTask),false);
+    assert.equal(bundle.result_message_releases.some(r=>r.result_id===resultId),false);
+    assert.equal(bundle.portal_messages.some(m=>m.id===resultMessage.messageId),false);
+    assert.equal(bundle.pre_visit_briefs.some(brief=>briefIds.includes(brief.appointment_id)),false);
     await assert.rejects(messages.documentMessageAction(owner,'prepare',messageScope),{status:404});
     assert.equal((await db.withActor(other,tx=>tx.query('SELECT id FROM public.document_filing_corrections WHERE document_id=$1',[first]))).rowCount,0);
     const {filingResolutionAction}=await import('./filing-resolution.js');
-    const resolution=await filingResolutionAction(owner,'read',{id:body.mutationId,patientId:patient}) as any;
-    assert.equal(resolution.work.version,0);assert.ok(resolution.keys.includes('external_copies'));assert.ok(resolution.keys.some((k:string)=>k.startsWith('tasks:')));
+    const resolution=await filingResolutionAction(owner,'read',{id:body.mutationId,patientId:patient}) as Resolution;
+    assert.equal(resolution.work.version,0);assert.ok(resolution.keys.includes('external_copies'));assert.ok(resolution.keys.some(k=>k.startsWith('tasks:')));
     await assert.rejects(filingResolutionAction(other,'read',{id:body.mutationId,patientId:patient}),{status:404});
     await assert.rejects(filingResolutionAction(owner,'read',{id:body.mutationId,patientId:second}),{status:404});
     const resolve={id:body.mutationId,patientId:patient,patientIdentityHash:resolution.patientIdentityHash,version:0,mutationId:randomUUID(),state:'resolved',dueOn:null,notes:'Synthetic reconciliation completed.',checks:{},confirmed:true};
     await assert.rejects(filingResolutionAction(owner,'save',resolve),{status:400});
-    const checks=Object.fromEntries(resolution.keys.map((k:string)=>[k,{state:'done',outcome:'Synthetic operator reviewed this affected item.'}]));
+    const checks=Object.fromEntries(resolution.keys.map(k=>[k,{state:'done',outcome:'Synthetic operator reviewed this affected item.'}]));
     await filingResolutionAction(owner,'save',{...resolve,checks});await filingResolutionAction(owner,'save',{...resolve,checks});
-    const done=await filingResolutionAction(owner,'read',{id:body.mutationId,patientId:patient}) as any;assert.equal(done.work.version,1);assert.equal(done.work.state,'resolved');assert.equal(done.history.length,1);
+    const done=await filingResolutionAction(owner,'read',{id:body.mutationId,patientId:patient}) as Resolution;assert.equal(done.work.version,1);assert.equal(done.work.state,'resolved');assert.equal(done.history.length,1);
     await assert.rejects(filingResolutionAction(owner,'save',{...resolve,checks,mutationId:randomUUID()}),{status:409});
-    const exportAfter=await db.withActor(owner,tx=>collectPatientExport(tx,owner.userId,patient)) as any;
-    assert.equal(exportAfter.workflow_history.some((event:any)=>event.kind==='filing_resolution'),false);
+    const exportAfter=await db.withActor(owner,tx=>collectPatientExport(tx,owner.userId,patient)) as unknown as Bundle;
+    assert.equal(exportAfter.workflow_history.some(event=>event.kind==='filing_resolution'),false);
     await filingResolutionAction(owner,'save',{...resolve,checks,version:1,state:'open',mutationId:randomUUID()});
-    assert.equal((await filingResolutionAction(owner,'list',{state:'open'}) as any).items.some((item:any)=>item.id===body.mutationId),true);
+    assert.equal((await filingResolutionAction(owner,'list',{state:'open'}) as Listed).items.some(item=>item.id===body.mutationId),true);
   });
   it('saves owner-only queue position without approving pages or transferring another owner’s intake',async()=>{
     await intakes.documentIntakeAction(owner,'position',{save:true,intakeId,state:'held',cursor:null});
-    assert.equal((await intakes.documentIntakeAction(owner,'position',{}) as any).position.intake_id,intakeId);
-    assert.equal((await intakes.documentIntakeAction(other,'position',{}) as any).position,null);
+    assert.equal((await intakes.documentIntakeAction(owner,'position',{}) as {position:{intake_id:string}|null}).position?.intake_id,intakeId);
+    assert.equal((await intakes.documentIntakeAction(other,'position',{}) as {position:unknown}).position,null);
     await assert.rejects(intakes.documentIntakeAction(other,'position',{save:true,intakeId,state:'held'}),{status:404});
   });
 });
