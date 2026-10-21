@@ -299,6 +299,25 @@ describe('EmrHandoffCard', () => {
     expect(recordEmrExportAttempt).toHaveBeenCalledTimes(1);
   });
 
+  it('tries the ledger again on the next section when recording the pass failed', async () => {
+    fetchEmrHandoff.mockResolvedValue({ data: approved, error: null });
+    recordEmrExportAttempt.mockResolvedValueOnce({ data: null, error: { message: 'Network unavailable' } });
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    render(<EmrHandoffCard noteId="note-1" documentHash="abc123" exportNote={sectioned} headings={headings} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copy Assessment' })).toBeTruthy());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Assessment' }));
+    await waitFor(() => expect(recordEmrExportAttempt).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Plan' }));
+    await waitFor(() => expect(recordEmrExportAttempt).toHaveBeenCalledTimes(2));
+
+    // Recorded on the retry; later sections add nothing more.
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Subjective' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copied Subjective' })).toBeTruthy());
+    expect(recordEmrExportAttempt).toHaveBeenCalledTimes(2);
+  });
+
   it('offers only the whole-note copy for a corrected note, and says why', async () => {
     fetchEmrHandoff.mockResolvedValue({ data: approved, error: null });
     render(

@@ -168,7 +168,8 @@ export function EmrHandoffCard({
     [exportNote, addenda],
   );
 
-  const recordAttemptFor = async (via: EmrExportMethod, dest: string) => {
+  /** True once the ledger holds the attempt. */
+  const recordAttemptFor = async (via: EmrExportMethod, dest: string): Promise<boolean> => {
     const { data, error } = await recordEmrExportAttempt({
       noteId,
       destination: dest,
@@ -181,11 +182,12 @@ export function EmrHandoffCard({
         description: error?.message ?? ui('Record the attempt manually before confirming.'),
         variant: 'destructive',
       });
-      return;
+      return false;
     }
     setHandoff(data);
     setDestination(data.destination || dest);
     setMethod(via);
+    return true;
   };
 
   const copyForEmr = async () => {
@@ -224,7 +226,8 @@ export function EmrHandoffCard({
     });
     if (!sectionAttemptRecorded.current) {
       sectionAttemptRecorded.current = true;
-      await recordAttemptFor('clipboard', profile.destination);
+      // A failed ledger write leaves the pass unrecorded, so the next section copied tries again.
+      if (!(await recordAttemptFor('clipboard', profile.destination))) sectionAttemptRecorded.current = false;
     }
   };
 
