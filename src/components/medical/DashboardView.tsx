@@ -36,6 +36,7 @@ import { DueTaskReminders } from './DueTaskReminders';
 import { TeamHandoffPanel } from './TeamHandoffPanel';
 import { ClinicActionInbox } from './ClinicActionInbox';
 import { PracticeInvitations } from './PracticeInvitations';
+import { ReviewTimeSummary } from './ReviewTimeSummary';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 interface DashboardViewProps {
@@ -356,6 +357,10 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
           </Card>
         ))}
       </div>
+
+      {/* Measured review time, not time saved; nothing until a note is signed.
+          The demo has no real measurements to show. */}
+      {!isDemoMode && <ReviewTimeSummary />}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Quick Actions */}
