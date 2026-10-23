@@ -37,6 +37,15 @@ beforeEach(() => {
   });
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+it('opens from the visit guide through controlled state without queuing or releasing instructions', async () => {
+  const changed=vi.fn();
+  render(<TranslatedInstructionsButton patientId="patient-a" noteId="note-a" patientName="Synthetic" open onOpenChange={changed}/>);
+  await screen.findAllByText('Draft translation', { exact: false });
+  expect(mocks.post).toHaveBeenCalledWith('/instructions/list',expect.objectContaining({patientId:'patient-a',noteId:'note-a'}));
+  expect(mocks.post.mock.calls.some(([path])=>['/instructions/enqueue','/instructions/review','/instructions/release'].includes(path))).toBe(false);
+  fireEvent.click(screen.getByRole('button',{name:'Close'}));
+  await waitFor(()=>expect(changed).toHaveBeenCalledWith(false));
+});
 it('never calls a live instruction endpoint in demo mode', async () => {
   mocks.demo = true;
   render(<TranslatedInstructionsButton patientId="fictional-patient" patientName="Fictional" />);

@@ -6,6 +6,7 @@ import { useUnsavedWork } from '@/hooks/useUnsavedWork';
 import { unsavedWork } from '@/lib/unsavedWork';
 import { careLabels, careCategories, careDecisions, renewalDecisions, emptyCarePayload, careWorksheet, measurementGroups, refreshCareSource, type CareKind, type CarePayload, type CareSource, type CareItem } from '@/lib/careCases';
 import { DecisionConsultFields } from './DecisionConsultFields';
+import { CareDraftSuggestions } from './CareDraftSuggestions';
 import { MedicationComparisonPanel } from './MedicationComparisonPanel';
 import { CareCatalog } from './CareCatalog';
 import { TaskLifecycleControls, type LifecycleTask } from './TaskLifecycleControls';
@@ -132,6 +133,7 @@ export function CareCaseEditor({ patientId, id, kind: initialKind, existing, onS
           {kind === 'discharge' && source.kind === 'document' && <Button variant="outline" onClick={() => setMedicationDocument(source)}>{ui('Open medication comparison')}</Button>}</li>)}</ul>
       </section>
       <DecisionConsultFields kind={kind} payload={payload} sources={sources} onChange={editPayload} saved={version>0}/>
+      {context&&(kind==='decision'||kind==='consultation')&&<CareDraftSuggestions patientId={patientId} identityHash={context.patientIdentityHash} kind={kind} payload={payload} sources={sources} onChange={editPayload}/>}
       {kind === 'condition' && <section><h4>{ui('Selected measurement history')}</h4><p>{ui('Only identical test names, units and reference ranges are grouped. No conversions or clinical interpretation; confirm comparability yourself.')}</p>
         {measurementGroups(sources).map(group => <table key={group[0].id} className="w-full text-left border"><caption>{group[0].measurement!.name} · {group[0].measurement!.unit} · {group[0].measurement!.range}</caption><thead><tr><th>{ui('Date')}</th><th>{ui('Value')}</th><th>{ui('Source')}</th></tr></thead><tbody>{group.map(source => <tr key={source.id}><td>{source.date}</td><td>{source.measurement!.value}</td><td translate="no">{source.label}</td></tr>)}</tbody></table>)}
       </section>}

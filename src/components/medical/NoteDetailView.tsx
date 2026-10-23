@@ -65,6 +65,8 @@ import { AICodingSuggestionsWidget } from "./AICodingSuggestionsWidget";
 import { NoteGroundingPanel } from "./NoteGroundingPanel";
 import { NoteFollowUpTasks } from "./NoteFollowUpTasks";
 import { VisitPacketPanel } from "./VisitPacketPanel";
+import { FinishVisitPanel } from './FinishVisitPanel';
+import { setLetterHandoff } from '@/lib/letterHandoff';
 import { CriticalFactsTray } from "./CriticalFactsTray";
 import { DocumentationPreferencesPanel } from './DocumentationPreferencesPanel';
 import { EmrHandoffCard } from "./EmrHandoffCard";
@@ -205,6 +207,8 @@ export function NoteDetailView({
   const [templates, setTemplates] = useState<NoteTemplate[]>([]);
   const [showTaskDialog, setShowTaskDialog] = useState(false);
   const [showFollowUpReview, setShowFollowUpReview] = useState(false);
+  const [instructionVisit,setInstructionVisit]=useState<string|null>(null);
+  useEffect(()=>{setInstructionVisit(null);},[note?.id,note?.patientId,user?.id]);
   /**
    * Whether this patient has an active grant for AI processing.
    *
@@ -1565,6 +1569,8 @@ export function NoteDetailView({
                   noteId={note.id}
                   patientId={note.patientId}
                   patientName={note.patientName}
+                  open={instructionVisit===note.id}
+                  onOpenChange={value=>setInstructionVisit(value?note.id:null)}
                   // The plan as reviewed, out of the note body; treatmentPlan is
                   // the AI draft and never follows an edit.
                   defaultText={reviewedTextForRole(note.notes, note.sections, 'plan') || note.chiefComplaint}
@@ -1590,13 +1596,24 @@ export function NoteDetailView({
         </div>
       </div>
 
+      {!isNew&&note?.id&&note.patientId&&<FinishVisitPanel noteId={note.id} patientId={note.patientId}
+        refreshKey={`${note.version}:${note.signedAt}:${followUpTaskEpoch}:${noteAddenda.length}`}
+        hasUnsavedEdits={!isLocked&&(formData.notes!==(note.notes??'')||formData.chiefComplaint!==(note.chiefComplaint??'')||formData.transcript!==(note.transcript??'')||chartPatientId!==(note.patientId??'')||linkedVisitId!==(note.appointmentId??'')||JSON.stringify(turns)!==JSON.stringify(note.transcriptTurns??[]))}
+        signed={isLocked} onReviewNote={()=>{document.getElementById('notes')?.scrollIntoView({block:'center'});document.getElementById('notes')?.focus();}}
+        onSign={openSignDialog} onInstructions={()=>setInstructionVisit(note.id)}
+        onReferral={onNavigate?()=>{void unsavedWork.request(()=>{setLetterHandoff({patientId:note.patientId!,kind:'referral_letter'});onNavigate('referral-letter');});}:undefined}
+        onOpenLetter={onNavigate?kind=>{void unsavedWork.request(()=>onNavigate(kind==='work_note'?'work-note':'referral-letter'));}:undefined}
+        onFollowUp={()=>setShowFollowUpReview(true)} onTasks={()=>document.getElementById('finish-visit-tasks')?.scrollIntoView({block:'start'})}
+        onPacket={()=>document.getElementById('finish-visit-packet')?.scrollIntoView({block:'start'})}
+        onHandoff={()=>document.getElementById('finish-visit-handoff')?.scrollIntoView({block:'start'})}/>}
+
       {/* On the note as well as on the task list. The task screen is not in
           the pilot surface (viewReadiness.ts), so without this a clinician
           creates tasks from a note and has nowhere to see them — and "what did
           this visit commit us to" is a question asked while reading the visit
           anyway. */}
       {!isNew && note?.id && (
-        <NoteFollowUpTasks noteId={note.id} epoch={followUpTaskEpoch} />
+        <div id="finish-visit-tasks"><NoteFollowUpTasks noteId={note.id} epoch={followUpTaskEpoch} /></div>
       )}
 
       {/* A signed note or a draft: composeNotePdf watermarks a draft rather
@@ -1604,16 +1621,16 @@ export function NoteDetailView({
           until signing — a clinician preparing a referral often wants exactly
           that, clearly marked. */}
       {!isNew && note?.id && (
-        <VisitPacketPanel
+        <div id="finish-visit-packet"><VisitPacketPanel
           noteId={note.id}
           // Signing and correcting both change what a packet holds; the panel
           // reads its sources again and sets aside a packet built before.
           refreshKey={`${note.signedAt ? new Date(note.signedAt).getTime() : 'draft'}:${noteAddenda.length}`}
-        />
+        /></div>
       )}
 
       {isLocked && note?.id && (
-        <EmrHandoffCard
+        <div id="finish-visit-handoff"><EmrHandoffCard
           noteId={note.id}
           documentHash={note.contentHash}
           refreshKey={handoffRefreshKey}
@@ -1630,7 +1647,7 @@ export function NoteDetailView({
           }}
           addenda={noteAddenda}
           headings={note?.sections?.map((s) => s.heading) ?? []}
-        />
+        /></div>
       )}
 
       {note && (

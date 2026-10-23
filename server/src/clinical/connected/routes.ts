@@ -28,6 +28,7 @@ import { careDelegateAction, practiceWorkAction } from './practice-work.js';
 import { practiceConfigAction } from './practice-config.js';
 import { referralPackageAction } from './referral-packages.js';
 import { clinicPilotAction } from './clinic-pilot.js';
+import { careDraftAction } from './care-drafts.js';
 export function connectedWorkflowRoutes(app: Express) {
   const workflowLimit=limiter(30,60000), autosaveLimit=limiter(120,60000),readLimit=limiter(120,60000);
   // Navigating several queues must not exhaust the allowance for an explicit
@@ -42,6 +43,7 @@ export function connectedWorkflowRoutes(app: Express) {
     res.set('Cache-Control','no-store');
     try {
       const group = String(req.params.group), action = String(req.params.action), body: unknown = req.body ?? {};
+      if (group === 'care-drafts') return res.json(await careDraftAction(req.actor, action, body));
       if (group === 'practice-work') return res.json(await practiceWorkAction(req.actor, action, body));
       if (group === 'referral-packages') return res.json(await referralPackageAction(req.actor, action, body));
       if (group === 'clinic-pilot') return res.json(await clinicPilotAction(req.actor, action, body));
