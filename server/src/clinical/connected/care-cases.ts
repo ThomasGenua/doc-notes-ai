@@ -5,13 +5,16 @@ import { audit, chart, confirmedPatientIdentity, digest, id, parse, patientIdent
 import { calendarDay, recordDaily, replayDaily } from './daily-shared.js';
 import { readSources, sourceHash } from './sources.js';
 import { readResult } from './results.js';
+import { decisionMemory, consultationReview, validateDecisionConsult, retainConsultation } from './decision-consult.js';
 
-export const careKinds = ['discharge', 'renewal', 'condition', 'referral'] as const;
+export const careKinds = ['discharge', 'renewal', 'condition', 'referral', 'decision', 'consultation'] as const;
 const sourceKind = z.enum(['note', 'document', 'lab', 'prescription', 'referral']);
 const reference = z.object({ id, kind: sourceKind, hash: z.string().length(64) }).strict();
 const scope = z.object({ id, patientId: id });
 export const carePayload = z.object({
   sources: z.array(reference).max(20).refine(v => new Set(v.map(s => s.id)).size === v.length),
+  decisionMemory: decisionMemory.nullable().optional(),
+  consultation: consultationReview.nullable().optional(),
   notes: z.string().max(6000),
   // These are recorded descriptions, never executable orders or scheduling rules.
   details: z.object({
@@ -34,6 +37,9 @@ export interface CareSource { id: string; kind: z.infer<typeof sourceKind>; labe
 export async function careSource(tx: Tx, actor: Actor, patientId: string, ref: { id: string; kind: CareSource['kind'] }): Promise<CareSource> {
   await chart(tx, actor, patientId);
   if (ref.kind === 'note' || ref.kind === 'document') {
+    const table = ref.kind === 'note' ? 'patient_notes' : 'patient_documents';
+    await tx.query(`SELECT id FROM public.${table} WHERE id=$1 AND patient_id=$2 AND physician_id=$3 FOR SHARE`, [ref.id, patientId, actor.userId]);
+    if (ref.kind === 'document') await tx.query('SELECT id FROM public.document_text_reviews WHERE document_id=$1 AND patient_id=$2 AND physician_id=$3 FOR SHARE', [ref.id, patientId, actor.userId]);
     const sources = await readSources(tx, actor, patientId, [{ id: ref.id, kind: ref.kind }]), source = sources[0]!;
     return { ...ref, label: source.label, content: source.content, date: source.sourceDate ?? null, hash: sourceHash(sources) };
   }
@@ -49,6 +55,7 @@ export async function careSource(tx: Tx, actor: Actor, patientId: string, ref: {
   return { ...ref, label: String(row.medication_name ?? row.specialist_name), hash: digest(row), content: JSON.stringify(row, null, 2), date: row.created_at?.toISOString() ?? null };
 }
 export function validateCareDecisions(kind: typeof careKinds[number], payload: Payload, sources: CareSource[], closing: boolean) {
+  validateDecisionConsult(kind, payload, sources, closing);
   for (const item of payload.items) {
     if (item.sourceId) {
       const source = sources.find(s => s.id === item.sourceId);
@@ -199,6 +206,8 @@ export async function careCaseAction(actor: Actor, action: string, raw: unknown)
     // Retain all original source links so removing a link cannot launder withdrawn text.
     if (prior && (prior.payload as Payload).sources.some(ref => !body.payload.sources.some(s => s.id === ref.id && s.kind === ref.kind))) throw new WorkflowError(409, 'Retain existing source links. Create a separate workspace for unrelated material.');
     if(prior&&(prior.payload as Payload).items.some(item=>item.decision==='accept'&&!body.payload.items.some(i=>i.id===item.id)))throw new WorkflowError(409,'Retain accepted actions and record their outcome instead of deleting them.');
+    if (prior) retainConsultation(parse(carePayload, prior.payload), body.payload);
+    if (['decision','consultation'].includes(body.kind) && body.state === 'open' && !body.dueOn) throw new WorkflowError(400, 'Choose an explicit review date for this open decision or consultation review.');
     if(body.state==='closed'&&(await tx.query("SELECT l.id FROM public.care_case_tasks l JOIN public.tasks t ON t.id=l.id WHERE l.case_id=$1 AND l.physician_id=$2 AND t.status NOT IN ('completed','cancelled') LIMIT 1",[body.id,actor.userId])).rowCount)throw new WorkflowError(409,'Reconcile linked tasks before closing this workspace.');
     const sources = await sourcesFor(tx, actor, body.patientId, body.payload);
     validateCareDecisions(body.kind, body.payload, sources, body.state === 'closed');

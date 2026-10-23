@@ -4,7 +4,8 @@ import { useUiTranslation } from '@/hooks/useUiTranslation';
 import { useWorkflowClient } from '@/lib/connectedWorkflows';
 import { useUnsavedWork } from '@/hooks/useUnsavedWork';
 import { unsavedWork } from '@/lib/unsavedWork';
-import { careLabels, careCategories, careDecisions, renewalDecisions, emptyCarePayload, careWorksheet, measurementGroups, type CareKind, type CarePayload, type CareSource, type CareItem } from '@/lib/careCases';
+import { careLabels, careCategories, careDecisions, renewalDecisions, emptyCarePayload, careWorksheet, measurementGroups, refreshCareSource, type CareKind, type CarePayload, type CareSource, type CareItem } from '@/lib/careCases';
+import { DecisionConsultFields } from './DecisionConsultFields';
 import { MedicationComparisonPanel } from './MedicationComparisonPanel';
 import { CareCatalog } from './CareCatalog';
 import { TaskLifecycleControls, type LifecycleTask } from './TaskLifecycleControls';
@@ -17,7 +18,7 @@ interface Context {
   nextCursor: { kind: CareSource['kind']; id: string } | null;
 }
 interface Detail { item: Row & { payload: CarePayload | null }; sources: CareSource[]; stale: string[]; unavailable: boolean; tasks: (LifecycleTask & { item_id: string; source_current: boolean })[];
-  history: { id: string; created_at: string; details: { version: number; state: string; title: string } }[]; nextCursor: string | null }
+  history: { id: string; created_at: string; details: { version: number; state: string; title: string; payload?: CarePayload } }[]; nextCursor: string | null }
 export function CareCaseWorkspace({ patientId, kind, initialId }: { patientId: string; kind?: CareKind; initialId?: string }) {
   const ui = useUiTranslation(), client = useWorkflowClient(`care-queue:${patientId}:${kind}`);
   const [page, setPage] = useState<{ items: Row[]; nextCursor: string | null } | null>(null);
@@ -125,11 +126,12 @@ export function CareCaseEditor({ patientId, id, kind: initialKind, existing, onS
         {context?.nextCursor && <Button variant="outline" onClick={() => void contextPage(context.nextCursor)}>{ui('Next page')}</Button>}
         {preview && <div className="rounded border p-3 space-y-2"><h5 translate="no">{preview.label}</h5><pre translate="no" className="max-h-64 overflow-auto whitespace-pre-wrap text-sm">{preview.content}</pre>
           <label className="flex gap-2"><input type="checkbox" checked={linkConfirmed} onChange={e => setLinkConfirmed(e.target.checked)}/>{ui('I opened this record and verified that it belongs to this patient and this workspace.')}</label>
-          <Button disabled={!linkConfirmed} onClick={() => { editPayload({ ...payload, sources: [...payload.sources.filter(s => !(s.id === preview.id && s.kind === preview.kind)), { id: preview.id, kind: preview.kind, hash: preview.hash }], items: payload.items.map(i => i.sourceId === preview.id ? { ...i, decision: 'pending', outcome: '' } : i) }); setSources([...sources.filter(s => !(s.id === preview.id && s.kind === preview.kind)), preview]); setPreview(null); }}>{ui('Link or refresh reviewed source')}</Button>
+          <Button disabled={!linkConfirmed} onClick={() => { editPayload(refreshCareSource(payload, preview)); setSources([...sources.filter(s => !(s.id === preview.id && s.kind === preview.kind)), preview]); setPreview(null); }}>{ui('Link or refresh reviewed source')}</Button>
         </div>}
         <ul>{sources.map(source => <li key={`${source.kind}:${source.id}`}><span translate="no">{source.label} · {source.date}</span>{payload.sources.find(r => r.id === source.id)?.hash !== source.hash && <strong> · {ui('Source changed — re-link and review')}</strong>}
           {kind === 'discharge' && source.kind === 'document' && <Button variant="outline" onClick={() => setMedicationDocument(source)}>{ui('Open medication comparison')}</Button>}</li>)}</ul>
       </section>
+      <DecisionConsultFields kind={kind} payload={payload} sources={sources} onChange={editPayload} saved={version>0}/>
       {kind === 'condition' && <section><h4>{ui('Selected measurement history')}</h4><p>{ui('Only identical test names, units and reference ranges are grouped. No conversions or clinical interpretation; confirm comparability yourself.')}</p>
         {measurementGroups(sources).map(group => <table key={group[0].id} className="w-full text-left border"><caption>{group[0].measurement!.name} · {group[0].measurement!.unit} · {group[0].measurement!.range}</caption><thead><tr><th>{ui('Date')}</th><th>{ui('Value')}</th><th>{ui('Source')}</th></tr></thead><tbody>{group.map(source => <tr key={source.id}><td>{source.date}</td><td>{source.measurement!.value}</td><td translate="no">{source.label}</td></tr>)}</tbody></table>)}
       </section>}
@@ -184,7 +186,9 @@ export function CareCaseEditor({ patientId, id, kind: initialKind, existing, onS
     {kind==='referral' && sources.filter(s=>s.kind==='note').map(source=><section key={source.id}><p translate="no">{source.label}</p><VisitPacketPanel noteId={source.id} refreshKey={source.hash}/></section>)}
     {worksheet && <section><h4>{ui('Unapproved worksheet — review before reuse')}</h4><pre className="whitespace-pre-wrap rounded bg-muted p-3" translate="no">{worksheet}</pre></section>}
     {medicationDocument && <details open><summary>{ui('Separate medication comparison')}</summary><MedicationComparisonPanel key={medicationDocument.id} patientId={patientId} documentId={medicationDocument.id} documentLabel={medicationDocument.label}/></details>}
-    {detail?.history.map(event => <p key={event.id}>{event.created_at} · {ui('Version')} {event.details.version} · {event.details.state} · <span translate="no">{event.details.title}</span></p>)}
+    {detail?.history.map(event => <details key={event.id}><summary>{event.created_at} · {ui('Version')} {event.details.version} · {event.details.state} · <span translate="no">{event.details.title}</span></summary>
+      {event.details.payload&&(kind==='decision'||kind==='consultation')&&<><p>{ui('Historical reviewed snapshot — not current instructions')}</p><pre className="whitespace-pre-wrap rounded bg-muted p-3" lang="en" translate="no">{careWorksheet(event.details.title,event.details.payload,[])}</pre></>}
+    </details>)}
     {detail?.nextCursor && <Button variant="outline" onClick={async () => { const page = await client.run<Detail>('care-cases/history', { id, patientId, cursor: detail.nextCursor }); if (page) setDetail({ ...detail, history: [...detail.history, ...page.history], nextCursor: page.nextCursor }); }}>{ui('Load more history')}</Button>}
     {notice && <p role="status">{notice}</p>}{client.error && <p role="alert" lang="en">{client.error}</p>}
   </article>;
