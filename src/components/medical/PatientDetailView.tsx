@@ -23,6 +23,7 @@ import { useClinicalAlerts } from '@/hooks/useClinicalAlerts';
 import { PatientTimeline } from './PatientTimeline';
 import { ChartLetterHistory } from './ChartLetterHistory';
 import { ConnectedClinicalWorkflows } from './ConnectedClinicalWorkflows';
+import { DecisionMemoryRecall } from './DecisionMemoryRecall';
 import { ClinicalAlertsWidget } from './ClinicalAlertsWidget';
 import { AIInsightsPanel } from './AIInsightsPanel';
 import { PatientPhotoUpload } from './PatientPhotoUpload';
@@ -459,6 +460,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
             </TabsList>
 
             <TabsContent value="details" className="space-y-6">
+              {!isNew && patient && !patient.archivedAt && <DecisionMemoryRecall key={`${user?.id}:${patient.id}`} patientId={patient.id}/>}
               {!isNew && patient && (
                 <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-card">
                   <div className="flex items-center gap-3">
