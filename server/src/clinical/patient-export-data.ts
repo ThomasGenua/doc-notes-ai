@@ -8,6 +8,7 @@ export class PatientExportError extends Error {
 // describes its scope rather than claiming to include every system at a clinic.
 export const EXPORT_TABLES = [
   ['care_cases','care_cases'], ['care_case_tasks','care_case_tasks'],
+  ['practice_work_items','practice_work_items'], ['practice_work_events','practice_work_events'], ['care_delegate_grants','care_delegate_grants'],
   ['result_message_releases','result_message_releases'], ['result_contact_work','result_contact_work'],
   ['result_response_drafts','result_response_drafts'],
   ['expected_results','expected_results'], ['conversation_work','portal_conversation_work'], ['workflow_history','daily_workflow_events'],
@@ -47,6 +48,7 @@ export const EXPORT_TABLES = [
 
 // Retry identities and object-storage keys: operational, not part of the record.
 const OPERATIONAL_COLUMNS: Partial<Record<string, readonly string[]>> = {
+  practice_work_items:['request_hash'],practice_work_events:['request_hash'],care_delegate_grants:['request_hash'],
   daily_workflow_events:['request_hash','response'],
   document_message_releases:['request_hash'],document_message_drafts:['mutation_id','request_hash'],document_intake_filings:['request_hash'],
   referral_exceptions: ['mutation_id','mutation_hash'], referral_exception_events: ['request_hash'],

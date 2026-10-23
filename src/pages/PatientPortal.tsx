@@ -24,8 +24,11 @@ import PatientPayments from '@/components/portal/PatientPayments';
 import PatientPortalInstructions from '@/components/portal/PatientPortalInstructions';
 import { PatientSatisfactionSurvey } from '@/components/portal/PatientSatisfactionSurvey';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { PracticeWorkPanel } from '@/components/medical/PracticeWorkPanel';
+import { useUiTranslation } from '@/hooks/useUiTranslation';
 
 export default function PatientPortal() {
+  const ui = useUiTranslation();
   const { user, loading, signIn, signOut } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -160,12 +163,13 @@ export default function PatientPortal() {
   // Logged in but not a patient
   if (!isPatient) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4 p-4">
+        <PracticeWorkPanel />
         <Card className="w-full max-w-md text-center">
           <CardHeader>
-            <CardTitle>Access Denied</CardTitle>
+            <CardTitle>{ui('Shared access only')}</CardTitle>
             <CardDescription>
-              Your account is not linked to a patient record. Please contact your healthcare provider.
+              {ui('Your account has no linked patient chart. Caregiver invitations and explicitly shared work appear above.')}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -224,6 +228,7 @@ export default function PatientPortal() {
 
       {/* Main Content */}
       <main className="container mx-auto px-4 py-6">
+        <PracticeWorkPanel />
         <Tabs defaultValue="dashboard" className="space-y-6">
           <TabsList className="grid w-full grid-cols-12 lg:w-auto lg:inline-grid">
             <TabsTrigger value="dashboard" className="gap-2">

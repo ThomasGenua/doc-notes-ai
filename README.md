@@ -121,6 +121,7 @@ Bash/Windows prerequisites and the evidence-only continuation mode.
 ## Docs
 
 - [docs/release-candidate.md](docs/release-candidate.md) — stop adding features; the sequence that has to pass
+- [docs/clinic-practice-workflows.md](docs/clinic-practice-workflows.md) — shared follow-up, caregiver consent, staff preparation, pharmacy requests and remaining integration gates
 - [docs/tracker.md](docs/tracker.md) — current GitHub issue mapping, code changes versus operator work
 - [docs/pilot-release-report.md](docs/pilot-release-report.md) — candidate-bound local checks, external evidence and reusable reports
 - [docs/protect-main.md](docs/protect-main.md) — required branch protection (this agent cannot apply it)
