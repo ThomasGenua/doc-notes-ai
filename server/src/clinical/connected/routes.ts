@@ -24,12 +24,14 @@ import { filingResolutionAction } from './filing-resolution.js';
 import { resultCommunication } from './result-communication.js';
 import { careCaseAction } from './care-cases.js';
 import { careCatalogAction } from './care-catalog.js';
+import { careDelegateAction, practiceWorkAction } from './practice-work.js';
+import { practiceConfigAction } from './practice-config.js';
 export function connectedWorkflowRoutes(app: Express) {
   const workflowLimit=limiter(30,60000), autosaveLimit=limiter(120,60000),readLimit=limiter(120,60000);
   // Navigating several queues must not exhaust the allowance for an explicit
   // send or filing. Expensive extraction/rendering and clinical writes keep
   // the stricter budget. These buckets do not bypass global authenticated limits.
-  const reads=new Set(['list','read','prepare','patients','candidates','sources','source','context','note-context','portal-options']);
+  const reads=new Set(['list','read','prepare','patients','candidates','sources','source','context','note-context','portal-options','history','timeline']);
   app.post('/clinical/connected/:group/:action', authenticate, (req,res,next)=>{
     const action=String(req.params.action),group=String(req.params.group);
     const draft=(group==='pdf'&&action==='save-draft')||(['conversations','document-messages','document-intake'].includes(group)&&action==='save')||(group==='document-intake'&&action==='position');
@@ -38,6 +40,9 @@ export function connectedWorkflowRoutes(app: Express) {
     res.set('Cache-Control','no-store');
     try {
       const group = String(req.params.group), action = String(req.params.action), body: unknown = req.body ?? {};
+      if (group === 'practice-work') return res.json(await practiceWorkAction(req.actor, action, body));
+      if (group === 'practice-config') return res.json(await practiceConfigAction(req.actor, action, body));
+      if (group === 'care-delegates') return res.json(await careDelegateAction(req.actor, action, body));
       if (group === 'result-communication') return res.json(await resultCommunication(req.actor, action, body));
       if (group === 'care-cases') return res.json(await careCaseAction(req.actor, action, body));
       if (group === 'care-catalog') return res.json(await careCatalogAction(req.actor, action, body));
