@@ -32,6 +32,8 @@ import { careDraftAction } from './care-drafts.js';
 import { workbenchAction } from './workbench.js';
 import { workbenchLibraryAction } from './workbench-library.js';
 import { workbenchConsultAction } from './workbench-consults.js';
+import { workbenchDraftAction } from './workbench-drafts.js';
+import { workbenchReconcileAction } from './workbench-reconcile.js';
 export function connectedWorkflowRoutes(app: Express) {
   const workflowLimit=limiter(30,60000), autosaveLimit=limiter(120,60000),readLimit=limiter(120,60000);
   // Navigating several queues must not exhaust the allowance for an explicit
@@ -47,6 +49,8 @@ export function connectedWorkflowRoutes(app: Express) {
     try {
       const group = String(req.params.group), action = String(req.params.action), body: unknown = req.body ?? {};
       if (group === 'workbench') return res.json(await workbenchAction(req.actor, action, body));
+      if (group === 'workbench-drafts') return res.json(await workbenchDraftAction(req.actor, action, body));
+      if (group === 'workbench-reconcile') return res.json(await workbenchReconcileAction(req.actor, action, body));
       if (group === 'workbench-library') return res.json(await workbenchLibraryAction(req.actor, action, body));
       if (group === 'workbench-consults') return res.json(await workbenchConsultAction(req.actor, action, body));
       if (group === 'care-drafts') return res.json(await careDraftAction(req.actor, action, body));

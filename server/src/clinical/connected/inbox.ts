@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { withActor,type Actor } from '../../db.js';
 import { audit,chart,digest,id,parse,WorkflowError,writing } from './shared.js';
 const day=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v);
-const kinds=['result','referral','task','handoff','conversation','expected','document','correction','note','care','practice'] as const;
+const kinds=['result','referral','task','handoff','conversation','expected','document','correction','note','care','practice','workbench','workbench_consult'] as const;
 const cursor=z.object({due:day,kind:z.enum(kinds),id}).strict();
 export async function inboxAction(actor:Actor,action:string,raw:unknown) {
   if(action==='read-referral') {
@@ -100,6 +100,18 @@ export async function inboxAction(actor:Actor,action:string,raw:unknown) {
         SELECT 'note',n.id,n.patient_id,'Unfinished note',n.status,(n.created_at AT TIME ZONE current_setting('app.clinic_time_zone'))::date,NULL::text,n.updated_at::text,NULL::uuid,true,NULL::uuid,true,n.physician_id,n.physician_id
           FROM public.patient_notes n LEFT JOIN public.patients p ON p.id=n.patient_id AND p.physician_id=n.physician_id
           WHERE $8 AND n.physician_id=$1 AND n.status IN ('draft','transcript_pending','soap_pending') AND (n.patient_id IS NULL OR (p.id IS NOT NULL AND p.archived_at IS NULL))
+        UNION ALL
+        SELECT 'workbench',w.id,w.patient_id,CASE WHEN public.workbench_available(w.id) THEN w.title ELSE 'Workbench with unavailable source' END,
+          CASE WHEN status.stale THEN 'needs_attention' ELSE 'awaiting-review' END,NULL::date,w.version::text,NULL::text,NULL::uuid,true,NULL::uuid,true,w.physician_id,w.physician_id
+          FROM public.clinical_workbenches w JOIN public.patients p ON p.id=w.patient_id AND p.physician_id=w.physician_id AND p.archived_at IS NULL
+          CROSS JOIN LATERAL (SELECT NOT public.workbench_available(w.id) OR EXISTS(SELECT 1 FROM jsonb_array_elements(w.source_stamps) s WHERE s->>'stamp' IS DISTINCT FROM public.care_source_stamp(s->>'kind',(s->>'id')::uuid)) AS stale) status
+          WHERE $8 AND w.physician_id=$1 AND (status.stale OR jsonb_array_length(w.payload->'documents')=0 OR EXISTS(SELECT 1 FROM jsonb_array_elements(w.payload->'documents') d WHERE w.approvals->>(d->>'id') IS DISTINCT FROM w.prepared->(d->>'id')->>'hash' OR w.approvals->>(d->>'id') IS NULL))
+        UNION ALL
+        SELECT 'workbench_consult',c.id,NULL::uuid,'Selected consultation packet',CASE WHEN EXISTS(SELECT 1 FROM public.workbench_comments m WHERE m.consult_id=c.id AND m.actor_id<>$1) THEN 'needs_attention' ELSE 'awaiting-review' END,
+          (c.expires_at AT TIME ZONE current_setting('app.clinic_time_zone'))::date,NULL::text,NULL::text,NULL::uuid,c.physician_id=$1,NULL::uuid,true,c.physician_id,c.recipient_id
+          FROM public.workbench_consults c
+          WHERE $8 AND (c.physician_id=$1 OR c.recipient_id=$1) AND NOT c.revoked AND c.expires_at>now() AND public.workbench_consult_access(c.id)
+          AND (c.physician_id<>$1 OR c.workbench_version=(SELECT version FROM public.clinical_workbenches WHERE id=c.workbench_id))
       ), enriched AS (
         SELECT i.*,least(i.due_date,CASE WHEN t.status NOT IN ('completed','cancelled') THEN t.due_date END) AS effective_due,l.id AS link_id,l.task_id AS linked_task_id,l.source_stamp IS DISTINCT FROM i.source_stamp AND l.id IS NOT NULL AS source_changed,
           (linked_handoff.state IN ('needs_attention','submitted') OR linked_handoff.source_updated_at<>t.updated_at) AS linked_attention,

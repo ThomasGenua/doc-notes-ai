@@ -23,6 +23,7 @@ import { useClinicalAlerts } from '@/hooks/useClinicalAlerts';
 import { PatientTimeline } from './PatientTimeline';
 import { ChartLetterHistory } from './ChartLetterHistory';
 import { ConnectedClinicalWorkflows } from './ConnectedClinicalWorkflows';
+import type { WorkbenchEditorSeed } from '@/lib/clinicalWorkbench';
 import { DecisionMemoryRecall } from './DecisionMemoryRecall';
 import { ClinicalAlertsWidget } from './ClinicalAlertsWidget';
 import { AIInsightsPanel } from './AIInsightsPanel';
@@ -51,9 +52,10 @@ interface PatientDetailViewProps {
   /** Opens a clinical note the pre-visit brief points at. */
   onOpenNote?: (noteId: string) => void;
   onOpenLetter?: (kind: 'referral_letter' | 'work_note') => void;
+  onOpenWorkbenchDraft?: (seed:WorkbenchEditorSeed)=>void;
 }
 
-export function PatientDetailView({ patient, onBack, isNew = false, onOpenEvidence, onOpenNote, onOpenLetter }: PatientDetailViewProps) {
+export function PatientDetailView({ patient, onBack, isNew = false, onOpenEvidence, onOpenNote, onOpenLetter,onOpenWorkbenchDraft }: PatientDetailViewProps) {
   const ui = useUiTranslation();
   const [activeTab,setActiveTab]=useGuardedState('details');
   const { user } = useAuth();
@@ -615,7 +617,7 @@ export function PatientDetailView({ patient, onBack, isNew = false, onOpenEviden
                   />
                 </TabsContent>
                 <TabsContent value="letters"><ChartLetterHistory key={patient.id} patientId={patient.id} onOpenLetter={onOpenLetter} /></TabsContent>
-                <TabsContent value="connected-workflows"><ConnectedClinicalWorkflows key={`${user?.id}:${patient.id}`} patientId={patient.id} /></TabsContent>
+                <TabsContent value="connected-workflows"><ConnectedClinicalWorkflows key={`${user?.id}:${patient.id}`} patientId={patient.id} onOpenDraft={onOpenWorkbenchDraft} /></TabsContent>
                 <TabsContent value="communications">
                   <PatientCommunicationLog 
                     patientId={patient.id}

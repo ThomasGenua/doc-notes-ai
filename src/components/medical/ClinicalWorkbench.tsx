@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/hooks/useAuth';
 import { useUiTranslation } from '@/hooks/useUiTranslation';
@@ -9,13 +9,20 @@ import type { CareSource } from '@/lib/careCases';
 import { emptyWorkbench, linkWorkbenchSource, reviewColumns, type LibraryItem, type ReviewRow, type WorkbenchPayload, type WorkbenchRead } from '@/lib/clinicalWorkbench';
 import { WorkbenchLibrary } from './WorkbenchLibrary';
 import { WorkbenchConsultInbox } from './WorkbenchConsultInbox';
+import { WorkbenchSuggestions } from './WorkbenchSuggestions';
+import { WorkbenchReconcile } from './WorkbenchReconcile';
+const TranslatedInstructionsButton=lazy(()=>import('./TranslatedInstructionsButton').then(m=>({default:m.TranslatedInstructionsButton})));
+import type { WorkbenchEditorSeed } from '@/lib/clinicalWorkbench';
 const input='block w-full rounded border bg-background p-2';
 interface Context {patient:{first_name:string;last_name:string;date_of_birth:string|null};patientIdentityHash:string;items:Pick<CareSource,'id'|'kind'|'label'|'date'>[];nextCursor:{id:string;kind:CareSource['kind']}|null}
 interface Member {practice_id:string;user_id:string;display_name:string;member_role:string}
-export function ClinicalWorkbench({patientId}:{patientId:string}) {
-  const {user}=useAuth();return <WorkbenchEditor key={`${user?.id}:${patientId}`} patientId={patientId}/>;
+interface Props {patientId:string;initialId?:string;onOpenDraft?:(seed:WorkbenchEditorSeed)=>void}
+export function ClinicalWorkbench(props:Props) {
+  const {user}=useAuth();return <WorkbenchEditor key={`${user?.id}:${props.patientId}:${props.initialId??''}`} {...props}/>;
 }
-function WorkbenchEditor({patientId}:{patientId:string}) {
+function WorkbenchEditor({patientId,initialId,onOpenDraft}:Props) {
+  const {user}=useAuth();
+  const [instructionSeed,setInstructionSeed]=useState<WorkbenchEditorSeed|null>(null);
   const ui=useUiTranslation(),client=useWorkflowClient(`workbench:${patientId}`);
   const [list,setList]=useState<{items:{id:string;title:string;version:number}[];nextCursor:string|null}>({items:[],nextCursor:null});
   const [context,setContext]=useState<Context|null>(null),[members,setMembers]=useState<Member[]>([]),[recordId,setRecordId]=useState(''),[title,setTitle]=useState(''),[payload,setPayload]=useState<WorkbenchPayload>(emptyWorkbench),[read,setRead]=useState<WorkbenchRead|null>(null);
@@ -26,7 +33,7 @@ function WorkbenchEditor({patientId}:{patientId:string}) {
   function changed(next:WorkbenchPayload){setPayload(next);dirty.current=true;setDirtyState(true);setConfirmed(false);setShareConfirmed(false);setNotice('');}
   async function loadList(cursor?:string){const data=await client.run<typeof list>('workbench/list',{patientId,...(cursor?{cursor}:{})});if(data)setList(data);}
   async function sourceContext(next?:Context['nextCursor']){setOpened(null);setSourceConfirmed(false);setConfirmed(false);setShareConfirmed(false);const data=await client.run<Context>('care-cases/context',{patientId,query,...(next?{cursor:next}:{})});if(data)setContext(data);}
-  async function reload(id=recordId){setRead(null);setPayload(emptyWorkbench());setTitle('');setLibrary([]);setHistory([]);setHistoryBefore(null);setOpened(null);setShareConfirmed(false);
+  async function reload(id=recordId){setRecordId(id);setRead(null);setPayload(emptyWorkbench());setTitle('');setLibrary([]);setHistory([]);setHistoryBefore(null);setOpened(null);setShareConfirmed(false);
     const data=await client.run<WorkbenchRead>('workbench/read',{patientId,id});
     if(!data)return false;setRead(data);
     if(!data.item){setPayload(emptyWorkbench());setTitle('');setLibrary([]);return false;}
@@ -43,6 +50,8 @@ function WorkbenchEditor({patientId}:{patientId:string}) {
     const data=await client.run('workbench/save',{...body,mutationId:retry.current.id});if(!data)return false;
     dirty.current=false;setDirtyState(false);await reload();setNotice(ui('Workbench saved. No clinical action was sent or filed.'));return true;
   }
+  const startRef=useRef(start);startRef.current=start;
+  useEffect(()=>{if(initialId)void startRef.current(initialId);},[initialId]);
   useUnsavedWork(`workbench:${patientId}`,{dirty:()=>dirty.current,save,discard:async()=>{
     dirty.current=false;setDirtyState(false);setPayload(read?.item?.payload??emptyWorkbench());setTitle(read?.item?.title??'');setLibrary(read?.library??[]);setConfirmed(false);setShareConfirmed(false);setOpened(null);
   },abandon:()=>{dirty.current=false;client.invalidate();}});
@@ -60,6 +69,7 @@ function WorkbenchEditor({patientId}:{patientId:string}) {
     {list.items.map(w=><Button key={w.id} variant="outline" disabled={client.busy} onClick={()=>void unsavedWork.request(()=>void start(w.id))}><span translate="no">{w.title}</span> · v{w.version}</Button>)}
     {list.nextCursor&&<Button disabled={client.busy} onClick={()=>void loadList(list.nextCursor!)}>{ui('Next page')}</Button>}
     {read?.unavailable&&<p role="alert">{ui('A source is unavailable. Copied content and history are withheld.')}</p>}
+    {recordId&&context&&read&&(read.unavailable||read.stale.length>0)&&<fieldset disabled={dirtyState||client.busy}><WorkbenchReconcile key={`${recordId}:${read.item?.version??'unavailable'}`} id={recordId} patientId={patientId} identityHash={context.patientIdentityHash} onDone={()=>void reload()}/></fieldset>}
     {recordId&&context&&!read?.unavailable&&<>
       <p translate="no">{context.patient.first_name} {context.patient.last_name} · {context.patient.date_of_birth}</p>
       <fieldset disabled={client.busy} className="min-w-0 space-y-3"><legend className="sr-only">{ui('Workbench preparation')}</legend>
@@ -81,6 +91,7 @@ function WorkbenchEditor({patientId}:{patientId:string}) {
               <td><small translate="no">{row.sourceId}</small><textarea className="min-w-48 border bg-background p-2" aria-label={`${ui('Exact passage')} ${index+1}`} value={row.quote} maxLength={2500} onChange={e=>updateRow(row.id,{quote:e.target.value})}/></td>
               <td><input aria-label={`${ui('Conflict flagged')} ${index+1}`} type="checkbox" checked={row.conflict} onChange={e=>updateRow(row.id,{conflict:e.target.checked})}/><Button variant="outline" onClick={()=>changed({...payload,rows:payload.rows.filter(r=>r.id!==row.id),documents:payload.documents.map(d=>({...d,rowIds:d.rowIds.filter(id=>id!==row.id)}))})}>{ui('Remove')}</Button></td></tr>)}
           </tbody></table></div>
+          <WorkbenchSuggestions patientId={patientId} identityHash={context.patientIdentityHash} payload={payload} onChange={changed}/>
         </details>
         <details className="space-y-3 rounded border p-3"><summary>{ui('Linked drafts')}</summary>
           <p>{ui('Shared rows produce proposed changes. Apply and review each draft separately; signed records are untouched.')}</p>
@@ -93,6 +104,11 @@ function WorkbenchEditor({patientId}:{patientId:string}) {
             {payload.rows.map((row,i)=><label key={row.id} className="block"><input type="checkbox" checked={doc.rowIds.includes(row.id)} onChange={e=>changed({...payload,documents:payload.documents.map(d=>d.id===doc.id?{...d,rowIds:e.target.checked?[...d.rowIds,row.id]:d.rowIds.filter(id=>id!==row.id)}:d)})}/> {ui('Link review row')} {i+1}</label>)}
             {!dirtyState&&read?.candidates[doc.id]&&<div className="grid gap-2 md:grid-cols-2"><div className="min-w-0"><h5>{ui('Previously applied text')}</h5><pre className="whitespace-pre-wrap break-words border p-2" translate="no">{read.item?.prepared[doc.id]?.text??'—'}</pre></div><div className="min-w-0"><h5>{ui('Proposed text')}</h5><pre className="whitespace-pre-wrap break-words border p-2" translate="no">{read.candidates[doc.id].text}</pre></div></div>}
             <p>{ui(read?.item?.approvals[doc.id]&&safe?'Draft reviewed, still unsigned':'Review required')}</p>
+            <Button variant="outline" disabled={!safe||!read?.item?.approvals[doc.id]||(doc.kind!=='instructions'&&!onOpenDraft)} onClick={()=>{
+              if(!user||!read?.item||!read.candidates[doc.id])return;
+              const seed:WorkbenchEditorSeed={ownerId:user.id,patientId,id:recordId,version:read.item.version,documentId:doc.id,candidateHash:read.candidates[doc.id].hash,patientIdentityHash:context.patientIdentityHash,kind:doc.kind};
+              void unsavedWork.request(()=>{if(doc.kind==='instructions')setInstructionSeed(seed);else onOpenDraft?.(seed);});
+            }}>{ui('Open in unsigned editor')}</Button>
             <Button variant="outline" disabled={!safe} onClick={()=>void action('apply',{documentId:doc.id,candidateHash:read?.candidates[doc.id]?.hash})}>{ui('Apply proposed draft')}</Button>
             <Button variant="outline" disabled={!safe||read?.item?.prepared[doc.id]?.hash!==read?.candidates[doc.id]?.hash} onClick={()=>void action('approve',{documentId:doc.id,candidateHash:read?.candidates[doc.id]?.hash})}>{ui('Mark draft reviewed')}</Button>
             <Button variant="outline" disabled={!safe||!read?.item?.approvals[doc.id]} onClick={async()=>{const data=await client.run<{text:string}>('workbench/export-draft',{id:recordId,patientId,version:read!.item!.version,documentId:doc.id,candidateHash:read!.candidates[doc.id].hash,confirmed:true});if(data){const url=URL.createObjectURL(new Blob([data.text],{type:'text/plain;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='unsigned-workbench-draft.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}}}>{ui('Download unsigned draft')}</Button>
@@ -124,11 +140,12 @@ function WorkbenchEditor({patientId}:{patientId:string}) {
         <Button disabled={!confirmed} onClick={()=>void save()}>{ui('Save workbench')}</Button>
         <Button variant="outline" disabled={!read?.item||dirtyState} onClick={async()=>{const data=await client.run<{history:typeof history;before:number|null;unavailable:boolean}>('workbench/history',{patientId,id:recordId,...(historyBefore?{before:historyBefore}:{})});if(data){setHistory(data.unavailable?[]:[...history,...data.history]);setHistoryBefore(data.before);if(data.unavailable)await reload();}}}>{ui('Load version history')}</Button>
       </fieldset>
-      {history.map(h=><details key={h.version}><summary>v{h.version} · {h.created_at} · {h.operation}</summary><pre className="overflow-auto whitespace-pre-wrap" translate="no">{JSON.stringify(h.snapshot,null,2)}</pre></details>)}
+      {history.map(h=><details key={h.version}><summary>v{h.version} · {h.created_at} · {h.operation}</summary>{h.snapshot===null?<p>{ui('A source is unavailable. Copied content and history are withheld.')}</p>:<pre className="overflow-auto whitespace-pre-wrap" translate="no">{JSON.stringify(h.snapshot,null,2)}</pre>}</details>)}
       <WorkbenchLibrary onLink={linkLibrary}/>
       {library.map(item=><details key={item.id}><summary translate="no">{item.name} · v{item.version}</summary><a href={item.content.sourceUrl} target="_blank" rel="noopener noreferrer">{ui('Open reference')}</a><pre className="whitespace-pre-wrap" translate="no">{item.content.body}</pre></details>)}
     </>}
     {notice&&<p role="status">{notice}</p>}{client.error&&<p role="alert" lang="en">{client.error}</p>}
     <WorkbenchConsultInbox/>
+    {instructionSeed&&context&&<Suspense fallback={<p>{ui('Loading…')}</p>}><TranslatedInstructionsButton key={JSON.stringify(instructionSeed)} patientId={patientId} patientName={`${context.patient.first_name} ${context.patient.last_name}`} workbenchSeed={instructionSeed} open onOpenChange={open=>{if(!open)setInstructionSeed(null);}}/></Suspense>}
   </section>;
 }

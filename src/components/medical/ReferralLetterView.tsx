@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { WorkbenchDraftImport } from './WorkbenchDraftImport';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -90,7 +91,7 @@ const PATIENT_FIELDS: Partial<FormState> = {
   investigations: "",
 };
 
-export function ReferralLetterView() {
+export function ReferralLetterView({workbenchSeed}:{workbenchSeed?:import('@/lib/clinicalWorkbench').WorkbenchEditorSeed}={}) {
   const ui = useUiTranslation();
   const { user } = useAuth();
   // The id, not the object: effects keyed on the object re-run whenever the auth
@@ -104,7 +105,7 @@ export function ReferralLetterView() {
   const [sourceNoteId, setSourceNoteId] = useState<string | null>(null);
   const [includeAssessment, setIncludeAssessment] = useState(false);
 
-  const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  const [form, setForm] = useState<FormState>(()=>({...EMPTY_FORM,patientId:workbenchSeed?.patientId??''}));
   const [letter, setLetter] = useState<WrittenLetter | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [contact, setContact] = useState<RecipientContact | null>(null);
@@ -350,6 +351,7 @@ export function ReferralLetterView() {
 
   return (
     <div className="flex-1 flex flex-col p-4 md:p-6 overflow-y-auto">
+      {workbenchSeed&&<WorkbenchDraftImport seed={workbenchSeed} patientId={form.patientId} empty={!letter?.text.trim()&&!form.reason.trim()&&!form.history.trim()} busy={!patient||draft.status==='saving'||!!draft.conflict} onApply={text=>setLetter(previous=>previous?.text.trim()?previous:{text,patientId:form.patientId,patientName:patient?`${patient.firstName} ${patient.lastName}`:'',specialty:form.specialty,doctor:form.doctor,writtenAt:new Date(),language:form.language,edited:true})}/>}
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-foreground">{ui("Referral Letters")}</h1>
         <p className="text-muted-foreground">{ui("Write a referral letter to a specialist from a patient's chart.")}</p>

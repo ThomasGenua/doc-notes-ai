@@ -455,6 +455,7 @@ export type AiBoundary = {
   clinicalFunctionsEnabled: boolean;
   /** Missing on older servers is treated as disabled. */
   careDraftsEnabled?: boolean;
+  workbenchDraftsEnabled?: boolean;
 };
 
 /** Where inference actually goes — the scribe uses this to name the transfer. */

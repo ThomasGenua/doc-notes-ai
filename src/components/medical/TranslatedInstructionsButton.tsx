@@ -13,10 +13,12 @@ import { ScribeConsent } from './ScribeConsent';
 import { useInstructionDraft } from '@/hooks/useInstructionDraft';
 import { unsavedWork } from '@/lib/unsavedWork';
 import { InstructionEditor, InstructionHistory } from './InstructionEditor';
+import { WorkbenchDraftImport } from './WorkbenchDraftImport';
+import type { WorkbenchEditorSeed } from '@/lib/clinicalWorkbench';
 import { instructionVersion, canReviewInstructions, instructionNumbersDiffer, isInstructionRow,
   printBilingualInstructions, type InstructionRow } from '@/lib/bilingualInstructions';
 
-interface Props { noteId?: string | null; patientId: string; patientName: string; defaultText?: string; open?:boolean; onOpenChange?:(value:boolean)=>void }
+interface Props { noteId?: string | null; patientId: string; patientName: string; defaultText?: string; open?:boolean; onOpenChange?:(value:boolean)=>void;workbenchSeed?:WorkbenchEditorSeed }
 
 // Changing charts resets the entire form/consent/review state before rendering.
 // A response to an old chart can never become the new chart's local review.
@@ -25,7 +27,7 @@ export function TranslatedInstructionsButton(props: Props) {
   return <Instructions key={(user?.id ?? 'demo') + ':' + props.patientId + ':' + (props.noteId ?? '')} {...props} />;
 }
 
-function Instructions({ noteId, patientId, patientName, defaultText, open:controlledOpen, onOpenChange }: Props) {
+function Instructions({ noteId, patientId, patientName, defaultText, open:controlledOpen, onOpenChange,workbenchSeed }: Props) {
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
   const effectiveUser = isDemoMode ? DEMO_USER : user;
@@ -184,6 +186,7 @@ function Instructions({ noteId, patientId, patientName, defaultText, open:contro
           <p className="text-sm">{ui('Translation sends the original instructions to the configured AI service. Obtain consent for this purpose as well as the processing boundary described below.')}</p>
           <ScribeConsent id="handout-ai-consent" patientId={patientId} consented={consented} onConsented={value => setConsented(value)} disabled={!!working} />
           <div className="space-y-3 border-t pt-4">
+            {workbenchSeed&&<WorkbenchDraftImport seed={workbenchSeed} patientId={patientId} empty={!sourceText.trim()} busy={!draft.ready||!!working||draft.status==='saving'||draft.status==='conflict'} onApply={text=>draft.update({sourceText:text})}/>}
             <Label htmlFor="instr-source">{ui('Original instructions')}</Label>
             <Textarea id="instr-source" value={sourceText} maxLength={30_000} disabled={!!working || !draft.ready} onChange={event => draft.update({ sourceText: event.target.value })} className="min-h-24" />
             <Label htmlFor="instr-language">{ui('Translate into')}</Label>

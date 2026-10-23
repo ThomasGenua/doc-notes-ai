@@ -29,13 +29,18 @@ export async function workbenchAction(actor:Actor,action:string,raw:unknown):Pro
       return {items:rows.slice(0,20),nextCursor:rows.length>20?rows[19]!.id:null};});
   }
   const scope=z.object({id,patientId:id});
-  if(action==='export-draft'){
-    const body=parse(scope.extend({version:z.number().int().positive(),documentId:id,candidateHash:z.string().length(64),confirmed:z.literal(true)}).strict(),raw);
+  if(action==='export-draft'||action==='editor-draft'){
+    const body=parse(scope.extend({version:z.number().int().positive(),documentId:id,candidateHash:z.string().length(64),confirmed:z.literal(true),patientIdentityHash:z.string().length(64).optional(),kind:z.enum(['note','referral','instructions']).optional()}).strict(),raw);
     return practiceTransaction(actor,async tx=>{
       const item=await ownedWorkbench(tx,actor,body.patientId,body.id);await currentWorkbench(tx,actor,body.patientId,item.payload);
+      if(action==='editor-draft'){
+        if(!body.patientIdentityHash||!body.kind||item.payload.documents.find(d=>d.id===body.documentId)?.kind!==body.kind)throw new WorkflowError(409,'Check the destination editor and patient.');
+        await confirmedPatientIdentity(tx,actor,body.patientId,body.patientIdentityHash);
+      }
       const candidate=documentCandidates(item.payload)[body.documentId];
       if(item.version!==body.version||!candidate||candidate.hash!==body.candidateHash||item.prepared[body.documentId]?.hash!==candidate.hash||item.approvals[body.documentId]!==candidate.hash)throw new WorkflowError(409,'Apply and review this exact saved draft before exporting.');
-      await workbenchAudit(tx,actor,body.patientId,body.id,'unsigned_draft_exported');return {text:candidate.text,unsigned:true};
+      if(action==='editor-draft'&&candidate.text.length>(body.kind==='instructions'?30000:100000))throw new WorkflowError(413,'This draft is too long for the destination editor. Shorten the linked draft and review it again. Nothing was truncated or inserted.');
+      await workbenchAudit(tx,actor,body.patientId,body.id,action==='editor-draft'?'unsigned_editor_preview':'unsigned_draft_exported');return {text:candidate.text,unsigned:true};
     });
   }
   if(action==='read'||action==='history') {
@@ -48,7 +53,7 @@ export async function workbenchAction(actor:Actor,action:string,raw:unknown):Pro
       if(unavailable)return {item:null,sources:[],stale:[],unavailable:true,history:[],before:null};
       const library=await linkedLibrary(tx,item.payload.library);
       const recipe=library.find(l=>l.id===item.payload.recipeId);
-      const history=action==='history'?(await tx.query('SELECT id,version,operation,created_at,snapshot FROM public.workbench_versions WHERE workbench_id=$1 AND physician_id=$2 AND ($3::int IS NULL OR version<$3) ORDER BY version DESC LIMIT 21',[body.id,actor.userId,body.before??null])).rows:[];
+      const history=action==='history'?(await tx.query('SELECT id,version,operation,created_at,CASE WHEN public.workbench_version_available(workbench_id,version) THEN snapshot ELSE NULL END AS snapshot,NOT public.workbench_version_available(workbench_id,version) AS withheld FROM public.workbench_versions WHERE workbench_id=$1 AND physician_id=$2 AND ($3::int IS NULL OR version<$3) ORDER BY version DESC LIMIT 21',[body.id,actor.userId,body.before??null])).rows:[];
       return {item:{...item,approvals:stale.length?{}:item.approvals},sources,stale,unavailable:false,library,candidates:documentCandidates(item.payload),
         recipeSteps:recipe?.content.steps.map((step,index)=>({step,index,reviewed:!stale.length&&item.approvals[`step:${index}`]===stepHash(item.payload,index),blockers:stepBlockers(item.payload,recipe,index,item.prepared,item.approvals)}))??[],
         history:history.slice(0,20),before:history.length>20?history[19]!.version:null};
