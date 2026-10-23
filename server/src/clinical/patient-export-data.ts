@@ -7,6 +7,8 @@ export class PatientExportError extends Error {
 // These identifiers are fixed application code, never caller input. The export
 // describes its scope rather than claiming to include every system at a clinic.
 export const EXPORT_TABLES = [
+  ['clinical_workbenches','clinical_workbenches'], ['workbench_versions','workbench_versions'],
+  ['workbench_consults','workbench_consults'], ['workbench_comments','workbench_comments'],
   ['care_cases','care_cases'], ['care_case_tasks','care_case_tasks'],
   ['practice_work_items','practice_work_items'], ['practice_work_events','practice_work_events'], ['care_delegate_grants','care_delegate_grants'],
   ['practice_work_openings','practice_work_openings'], ['referral_packages','referral_packages'], ['referral_package_events','referral_package_events'],
@@ -49,6 +51,7 @@ export const EXPORT_TABLES = [
 
 // Retry identities and object-storage keys: operational, not part of the record.
 const OPERATIONAL_COLUMNS: Partial<Record<string, readonly string[]>> = {
+  workbench_versions:['request_hash'],workbench_consults:['request_hash'],
   practice_work_items:['request_hash'],practice_work_events:['request_hash'],care_delegate_grants:['request_hash'],
   referral_packages:['request_hash','letter_pdf','bundle'],referral_package_events:['request_hash'],
   daily_workflow_events:['request_hash','response'],
@@ -100,6 +103,9 @@ export async function collectPatientExport(tx: Pick<PoolClient, 'query'>, physic
       : table==='patient_documents' ? ' AND r.withdrawn_at IS NULL'
       : table==='portal_messages' ? ' AND NOT public.portal_message_withdrawn(r.thread_root_id)'
       : table==='portal_conversation_work' ? ' AND NOT public.portal_message_withdrawn(r.id)'
+      : table==='clinical_workbenches' ? ' AND public.workbench_available(r.id)'
+      : ['workbench_versions','workbench_consults'].includes(table) ? ' AND public.workbench_available(r.workbench_id)'
+      : table==='workbench_comments' ? ' AND EXISTS(SELECT 1 FROM public.workbench_consults c WHERE c.id=r.consult_id AND public.workbench_available(c.workbench_id))'
       : table==='care_cases' ? ' AND NOT public.care_case_withdrawn(r.id)'
       : table==='referral_packages' ? " AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(r.content->'sources') s JOIN public.document_filing_corrections c ON s->>'kind'='document' AND c.document_id::text=s->>'id')"
       : table==='referral_package_events' ? " AND NOT EXISTS(SELECT 1 FROM public.referral_packages p CROSS JOIN LATERAL jsonb_array_elements(p.content->'sources') s JOIN public.document_filing_corrections c ON s->>'kind'='document' AND c.document_id::text=s->>'id' WHERE p.id=r.package_id)"
