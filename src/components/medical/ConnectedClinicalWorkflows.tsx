@@ -11,13 +11,15 @@ const Results = lazy(() => import('./ResultFollowthroughPanel').then(m => ({ def
 const Expected = lazy(() => import('./ExpectedResultsPanel').then(m=>({default:m.ExpectedResultsPanel})));
 const Care = lazy(() => import('./CareCaseWorkspace').then(m=>({default:m.CareCaseWorkspace})));
 const Practice = lazy(() => import('./PracticeWorkPanel').then(m=>({default:m.PracticeWorkPanel})));
+const Workbench = lazy(() => import('./ClinicalWorkbench').then(m=>({default:m.ClinicalWorkbench})));
 export function ConnectedClinicalWorkflows({ patientId }: { patientId: string }) {
   const { user } = useAuth(); const [selected, setSelected] = useGuardedState('intake');
   const ui=useUiTranslation();
-  const tabs = [['intake','Pre-visit intake'],['pdf','Original PDF forms'],['medications','Medication comparison'],['chart','Ask this chart'],['results','Results follow-up'],['expected','Expected results register'],['discharge','Discharge follow-up'],['renewal','Renewal review'],['condition','Condition history'],['referral','Referral preparation'],['decision','Clinical decision memory'],['consultation','Specialist-answer review'],['practice','Practice follow-through']];
+  const tabs = [['intake','Pre-visit intake'],['pdf','Original PDF forms'],['medications','Medication comparison'],['chart','Ask this chart'],['results','Results follow-up'],['expected','Expected results register'],['discharge','Discharge follow-up'],['renewal','Renewal review'],['condition','Condition history'],['referral','Referral preparation'],['decision','Clinical decision memory'],['consultation','Specialist-answer review'],['practice','Practice follow-through'],['workbench','Clinical workbench']];
   return <div className="space-y-4"><nav aria-label={ui('Clinical workflow')} className="flex flex-wrap gap-2">{tabs.map(([id, title]) => <Button key={id} variant={selected === id ? 'default' : 'outline'} aria-pressed={selected === id} onClick={() => {if(id!==selected)setSelected(id);}}>{ui(title)}</Button>)}</nav>
     <Suspense fallback={<p role="status">{ui('Loading workflow…')}</p>}><div key={`${user?.id}:${patientId}:${selected}`}>
       {selected==='practice'&&<Practice patientId={patientId}/>}
+      {selected==='workbench'&&<Workbench patientId={patientId}/>}
       {selected === 'intake' && <Intake patientId={patientId} />}{selected === 'pdf' && <Pdf patientId={patientId} />}{selected === 'medications' && <Medications patientId={patientId} />}{selected === 'chart' && <Chart patientId={patientId} />}{selected === 'results' && <Results patientId={patientId} />}{selected === 'expected' && <Expected patientId={patientId}/>}
       {(selected==='discharge'||selected==='renewal'||selected==='condition'||selected==='referral'||selected==='decision'||selected==='consultation')&&<Care patientId={patientId} kind={selected}/>}
     </div></Suspense>
