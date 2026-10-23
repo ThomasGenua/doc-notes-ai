@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument,PDFRawStream } from 'pdf-lib';
+import {inflateSync} from 'node:zlib';
+import {readFile} from 'node:fs/promises';
 import { composeLetterPdf, planLetterLines, type LetterPresentation } from './letter-pdf.js';
 
 const presentation: LetterPresentation = {
@@ -29,6 +31,12 @@ const base = {
 };
 
 describe('letter PDF', () => {
+  it('embeds complete font outlines so visible glyphs survive independent rendering',async()=>{
+    const bytes=await composeLetterPdf({...base,text:'Synthetic referral, René García, café Montréal.',documentLanguage:'en'});
+    const doc=await PDFDocument.load(bytes),font=await readFile(new URL('../../assets/fonts/ClinicalDocumentLatin-Regular.ttf',import.meta.url));
+    const streams=doc.context.enumerateIndirectObjects().filter(([,object])=>object instanceof PDFRawStream).map(([,object])=>{try{return inflateSync((object as PDFRawStream).getContents());}catch{return Buffer.alloc(0);}});
+    assert.ok(streams.some(stream=>stream.equals(font)),'Full font data must remain embedded; text extraction alone cannot detect missing outlines.');
+  });
   it('keeps a long address and the last line, and does not invent an attachment list', () => {
     const text = `${'Paragraphe assez long pour remplir une page. '.repeat(80)}\nDernière ligne unique café Montréal.`;
     const lines = planLetterLines(text, []);

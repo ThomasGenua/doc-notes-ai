@@ -35,6 +35,7 @@ import { FirstVisitGuide } from "./FirstVisitGuide";
 import { DueTaskReminders } from './DueTaskReminders';
 import { TeamHandoffPanel } from './TeamHandoffPanel';
 import { PracticeWorkPanel } from './PracticeWorkPanel';
+import {ClinicPilotPanel} from './ClinicPilotPanel';
 import { ClinicActionInbox } from './ClinicActionInbox';
 import { PracticeInvitations } from './PracticeInvitations';
 import { ReviewTimeSummary } from './ReviewTimeSummary';
@@ -325,6 +326,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
       {/* Onboarding checklist (first-run) */}
       {!isDemoMode && <TeamHandoffPanel />}
       {!isDemoMode && <PracticeWorkPanel />}
+      {!isDemoMode && <ClinicPilotPanel />}
       {!isDemoMode && <ClinicActionInbox onOpenPatient={onOpenPatient} />}
       {!isDemoMode && <PracticeInvitations />}
       <OnboardingChecklist />

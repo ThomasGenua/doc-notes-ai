@@ -5,22 +5,32 @@ import { practiceTransaction, questions } from './practice-work.js';
 import { fillOriginalPdf, inspectPdf, type PdfField } from './pdf.js';
 import { formAnswers } from './pdf-drafts.js';
 import { emrReadiness } from '../../interop/emr-adapter.js';
+import { SPECIALTY_STARTERS } from './specialty-starters.js';
 const text=z.string().trim().min(1).max(180);
 const https=z.url().max(1000).refine(v=>v.startsWith('https://'));
 const day=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v);
 const specialty=z.object({status:z.enum(['draft','validated','retired']),specialty:text,instructions:z.string().trim().min(1).max(6000),questions,
-  sourceUrl:https,revision:text,reviewBy:day,clinicianAttested:z.boolean()}).strict();
+  sourceUrl:https,revision:text,reviewBy:day,clinicianAttested:z.boolean(),staffPreparation:z.string().trim().max(3000).default(''),followupInstructions:z.string().trim().max(3000).default('')}).strict();
 const emr=z.object({vendor:z.enum(['unknown','oscar-pro','ps-suite','accuro','med-access']),province:text,
   documentationUrl:z.union([https,z.literal('')]),sandboxReference:z.string().trim().max(180),privacyApprovalReference:z.string().trim().max(180),
   patientMatchingReference:z.string().trim().max(180),receiptTestingReference:z.string().trim().max(180)}).strict();
 const qualification=z.object({templateId:id,sourceUrl:https,revision:text,sampleAnswers:formAnswers,bindingHash:z.string().length(64),
+  reviewBy:day.optional(),status:z.enum(['active','retired']).default('active'),clinicApprovalReference:z.string().trim().max(180).default(''),
   visualChecked:z.literal(true),blankAndPermissionChecked:z.literal(true),syntheticOnly:z.literal(true)}).strict();
 export async function practiceConfigAction(actor:Actor,action:string,raw:unknown):Promise<unknown> {
+  if(action==='starters'){parse(z.object({}).strict(),raw);return {items:SPECIALTY_STARTERS};}
+  if(action==='form-readiness'){
+    parse(z.object({}).strict(),raw);return practiceTransaction(actor,async tx=>({items:(await tx.query(`SELECT t.id,t.name,q.id AS qualification_id,q.content->>'revision' AS revision,q.content->>'reviewBy' AS review_by,
+      coalesce(q.content->>'status','unqualified') AS status,
+      coalesce(q.content->>'status'='active' AND q.content->>'reviewBy'>=public.clinic_today()::text AND length(q.content->>'clinicApprovalReference')>0,false) AS clinic_attested
+      FROM public.clinic_pdf_templates t LEFT JOIN LATERAL(SELECT id,content FROM public.practice_work_configs WHERE physician_id=$1 AND kind='pdf' AND content->>'templateId'=t.id::text ORDER BY updated_at DESC,id DESC LIMIT 1) q ON true
+      WHERE t.physician_id=$1 ORDER BY t.name,t.id LIMIT 101`,[actor.userId])).rows}));
+  }
   if(action==='list') {
     const body=parse(z.object({kind:z.enum(['specialty','emr','pdf']).optional(),cursor:id.optional()}).strict(),raw);
     return practiceTransaction(actor,async tx=>{
       const rows=(await tx.query(`SELECT id,kind,name,version,content,updated_at FROM public.practice_work_configs
-        WHERE physician_id=$1 AND ($2::text IS NULL OR kind=$2) AND ($3::uuid IS NULL OR id>$3) ORDER BY id LIMIT 31`,[actor.userId,body.kind??null,body.cursor??null])).rows;
+        WHERE physician_id=$1 AND kind<>'pilot' AND ($2::text IS NULL OR kind=$2) AND ($3::uuid IS NULL OR id>$3) ORDER BY id LIMIT 31`,[actor.userId,body.kind??null,body.cursor??null])).rows;
       return {items:rows.slice(0,30),nextCursor:rows.length>30?rows[29]!.id:null,emr:emrReadiness()};
     });
   }

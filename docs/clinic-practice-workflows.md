@@ -1,6 +1,34 @@
 # Practice follow-through
 
-This increment is local workflow functionality, not approval to operate a live clinic integration. Apply migration `0064_practice_workflows.sql` through the normal release process before deploying its API/UI. No production migration or deployment was performed during implementation.
+## Referral packages, follow-up queue and pilot tools
+
+The follow-on implementation requires `0065_referral_followup_pilot.sql` after 0064. These are internal workflows; no production migration, live transport or real-patient pilot is implied by a merge.
+
+- **Referral package builder:** open reviewed referral preparation in Practice follow-through. The responsible clinician writes the exact letter, verifies the destination, resolves a destination-specific checklist and selects up to ten current sources. The package contains a letter PDF, a JSON checksum manifest, signed-note text copies and unchanged **complete** static PDF originals. Selected reviewed text pages do not restrict which original PDF pages are attached. Every original must be inspected in full for patient identity and minimum necessary disclosure. Encrypted files, forms/signatures, active PDF content and unsupported document types are rejected without stripping or flattening. Attachments are bounded to 35 MB; the ZIP is bounded to 40 MB and concurrent preparation to two operations.
+- **Approval and history:** preparation creates an immutable draft; final approval, download, withdrawal and manual transmission evidence are separate actions. Identity, referral preparation and selected source availability are checked again before approval/download. A changed or withdrawn source blocks re-export and requires a new package. Manual evidence is labelled unverified and is not a delivery receipt. The ZIP is suitable for a clinic's approved manual transmission process; this does not register an electronic referral or call a fax/EMR provider. No signature image is applied.
+- **Patient follow-up:** the daily worklist now includes active practice work; Practice follow-through can filter unanswered, overdue and awaiting-review work. A recipient can explicitly acknowledge opening an assignment; clinician views do not create patient acknowledgements. Caregiver, patient and staff acknowledgements retain their distinct attribution. Acknowledgement is not proof of reading, understanding or agreement. A response remains distinct from a clinician-entered report and from clinician review.
+- **Contact and delegation:** contact attempts record the selected channel, outcome and optional next contact date. Agree channel preferences/opt-out with the patient and document them in the note. The clinician can create one explicit follow-up task and use the existing scoped staff handoff workflow. Task completion does not complete the check-in. There is no automated reminder, SMS/email, urgency triage or silent reassignment. Record closure or cancellation explicitly.
+- **Five clinic worksheets:** the existing work/function, insurance summary and referral checklist now also include discharge follow-up and medication-review preparation. These are English **clinic-authored worksheets**, not five approved Canadian government forms. Factual fields can be prepared; judgment fields remain clinician-only. Qualification records now include clinic approval evidence, review deadline and retirement state. The readiness list distinguishes current recorded clinic attestation from incomplete/expired/retired qualification. Older qualifications without this evidence are not labelled clinic-attested. Qualification does not automatically certify a source or bypass normal PDF export review.
+- **Specialty starters:** three English draft scaffolds cover primary care follow-up, musculoskeletal function follow-up and mental-health visit preparation. Each includes patient questions, staff preparation and clinician follow-up guidance. They contain no score, diagnostic inference, screening interval or treatment instruction. Adapt the draft, supply the clinic's source URL/revision and review date, and explicitly validate before assignment. The product supplies no clinically validated questionnaire or specialty protocol.
+- **Pilot tools:** the dashboard has immutable pilot protocols and individual clinician observation entry. Record protocol dates, a proposed 3–5-clinician cohort, privacy/clinic/consent/clinical-validation evidence references and agreed thresholds before measurement. Synthetic rehearsals are labelled separately. Observations accept only workflow type, phase, calendar date, active minutes and correction/abandonment/rework/safety-stop counts—no patient identifier or narrative field. Reports are owner-scoped, descriptive and unpaired; abandoned work is excluded from completion-time means/medians but remains counted. A safety-stop observation prevents further entries under that protocol. New protocols require renewed clinic review; recording references is an attestation, not independent verification of authorization. No recruitment, invitation, patient-data collection or clinical outcome claim is automated.
+
+The new package/pilot administrative controls and workflow scaffolds are explicitly labelled English. Existing translated controls remain translated; the new unanswered filter has all six translations. Do not present the new English scaffolds as validated multilingual patient content.
+
+### Clinic-contact handoff
+
+The user has identified a clinic contact; nobody has been contacted by this implementation. Ask that contact to nominate 3–5 consenting clinicians, choose the first workflow and its baseline measurement window, approve privacy/hosting/support arrangements, nominate a clinical reviewer, and supply current blank forms plus destination requirements. Share blank forms/public links and approval references only, never patient data or credentials in development discussions. Validate language/accessibility needs, caregiver authority and urgent-contact wording locally. Run the documented synthetic safety cases before clinic-authorized use. Live EMR and pharmacy integrations remain disabled pending vendor access and real receipt tests.
+
+### Qualification evidence
+
+Synthetic discharge and medication worksheets were filled, reopened, checked for canonical/widget value agreement and appearance streams, and visually inspected on every page. The PDF skill's render-and-verify step caught missing letter glyphs from font subsetting in the existing letter renderer. Full-font embedding repaired the output; a regression test verifies that the complete font outlines remain embedded. This trades larger files for dependable rendering and does not alter supplied original attachments.
+
+Local checks cover restricted-role PostgreSQL, authorization, changed sources, retries, approval/export separation, acknowledgements, daily queue integration, pilot safety stops, prior workflows, frontend/server typechecks, focused lint and the production build. These checks are software verification, not clinic validation or a real pilot. Initial test-fixture object URLs required query-string handling; the fixture was corrected without relaxing source checks. The first isolated browser startup lacked its local CORS origin; the test environment was corrected without changing production CORS rules or CI configuration.
+
+The 0065 increment passed 63 targeted backend checks, 15 focused UI/translation checks and five browser checks (including two authentication setup cases). Browser coverage includes the existing assignment/response/review flow, referral preparation/approval/ZIP download and synthetic pilot measurement. Schema invariants, generated types and query checks pass; full-suite CI is not claimed as verified. Final regressions cover next-contact overdue badges and retaining an unfinished observation under its original protocol when a new protocol is saved.
+
+### Initial 0064 foundation
+
+The original increment below requires migration `0064_practice_workflows.sql`; the follow-on package/pilot tools above additionally require 0065. Apply migrations through the normal release process before deploying their API/UI. No production migration or deployment was performed during implementation.
 
 ## Available workflows
 
@@ -14,7 +42,7 @@ This increment is local workflow functionality, not approval to operate a live c
 
 Clinician entry: patient → Clinical workflows → Practice follow-through. Shared work is also available on the dashboard and patient portal. Caregivers do not need a patient-chart association to accept an invitation and access their limited shared work. Loading shared work is explicit; nothing is emailed or sent by SMS. A visible portal assignment does **not** prove the patient has read it. Contact attempts and closure require explicit documentation.
 
-The new controls are translated into French, Spanish, Portuguese, Simplified Chinese, Japanese and Italian. Clinical text is not translated by the UI dictionary. Server validation messages remain explicitly English. These translations have not been clinically validated for patient-facing deployment.
+The initial 0064 controls are translated into French, Spanish, Portuguese, Simplified Chinese, Japanese and Italian. The English-only additions in 0065 are identified above and in their panels. Clinical text is not translated by the UI dictionary. Server validation messages remain explicitly English. These translations have not been clinically validated for patient-facing deployment.
 
 ## Authorization and retention
 
@@ -47,7 +75,7 @@ Recruiting clinicians and collecting patient information require the clinic's au
 - Qualified consent/guardian-authority review and real clinician validation of specialty packs and follow-up content.
 - Actual pilot recruitment, execution and measured outcomes. No real patient pilot was conducted by this change.
 
-## Local verification
+## Initial 0064 local verification
 
 Restricted PostgreSQL fixture suite: 9 passing tests for this increment. Neighboring authorization, clinical-completion, daily-workflow, document-delivery and patient-export suites: 47 passing tests after configuring the installed Poppler tools. An initial document extraction run lacked `pdftotext` on PATH; it failed and was rerun with the correct local runtime rather than changing application extraction behavior.
 

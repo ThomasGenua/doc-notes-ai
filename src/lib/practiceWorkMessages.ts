@@ -1,5 +1,6 @@
 // Static UI text only. Clinical instructions and answers are never translated here.
 export const PRACTICE_WORK_MESSAGES = {
+ 'Unanswered check-ins':['Suivis sans réponse','Seguimientos sin respuesta','Acompanhamentos sem resposta','未回复的随访','未回答のフォローアップ','Controlli senza risposta'],
  'Shared access only':['Accès partagé uniquement','Solo acceso compartido','Somente acesso compartilhado','仅限共享访问','共有アクセスのみ','Solo accesso condiviso'],
  'Your account has no linked patient chart. Caregiver invitations and explicitly shared work appear above.':['Votre compte n’est lié à aucun dossier patient. Les invitations d’aidant et le travail explicitement partagé apparaissent ci-dessus.','Su cuenta no tiene una historia clínica vinculada. Las invitaciones de cuidador y el trabajo compartido explícitamente aparecen arriba.','Sua conta não tem prontuário vinculado. Convites de cuidador e trabalhos explicitamente compartilhados aparecem acima.','您的账户未关联患者病历。照护者邀请及明确共享的工作显示在上方。','このアカウントに患者カルテは紐づいていません。介護者への招待と明示的に共有された作業は上に表示されます。','Il tuo account non ha una cartella paziente collegata. Gli inviti per caregiver e le attività esplicitamente condivise compaiono sopra.'],
  'PDF draft ID':['Identifiant du brouillon PDF','ID del borrador PDF','ID do rascunho PDF','PDF草稿ID','PDF下書きID','ID della bozza PDF'],
