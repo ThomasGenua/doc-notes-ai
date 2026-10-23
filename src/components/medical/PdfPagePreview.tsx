@@ -6,10 +6,11 @@ import { useUiTranslation } from '@/hooks/useUiTranslation';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 
 /** Local canvas only: no scripts, forms, remote links, attachments or browser PDF plugin. */
-export function PdfPagePreview({ base64,page=1,children,onSize,onReady }: { base64:string; page?:number; children?:ReactNode; onSize?:(size:{width:number;height:number;rotation:number;mappingSupported:boolean})=>void;onReady?:(ready:boolean)=>void }) {
+export function PdfPagePreview({ base64,page=1,children,onSize,onReady,onPageCount }: { base64:string; page?:number; children?:ReactNode; onSize?:(size:{width:number;height:number;rotation:number;mappingSupported:boolean})=>void;onReady?:(ready:boolean)=>void;onPageCount?:(count:number)=>void }) {
   const ui=useUiTranslation(), canvas=useRef<HTMLCanvasElement>(null), [size,setSize]=useState({width:612,height:792}), [error,setError]=useState(''), [loading,setLoading]=useState(true);
   const sizeCallback=useRef(onSize); sizeCallback.current=onSize;
   const readyCallback=useRef(onReady);readyCallback.current=onReady;
+  const pageCountCallback=useRef(onPageCount);pageCountCallback.current=onPageCount;
   useEffect(()=> {
     let disposed=false;
     let cleanup: (()=>void)|undefined;
@@ -23,6 +24,7 @@ export function PdfPagePreview({ base64,page=1,children,onSize,onReady }: { base
         cleanup=()=> { void task.destroy(); };
         const doc=await task.promise;
         if (disposed) return;
+        pageCountCallback.current?.(doc.numPages);
         const pdfPage=await doc.getPage(page), viewport=pdfPage.getViewport({scale:1});
         if (disposed || !canvas.current) return;
         if (viewport.width>3000 || viewport.height>3000) throw new Error('Page exceeds preview limits');

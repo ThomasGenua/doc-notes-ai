@@ -7,6 +7,9 @@ import type { PdfField } from './pdf.js';
 // Public source references, not product endorsement, clinic approval, or a promise
 // that an arbitrary government PDF passes this application's strict PDF validator.
 export const PUBLIC_FORM_REFERENCES = [
+  { key:'ontario-4422-84',name:'4422-84 — Ontario Laboratory Requisition',revision:'2026/04',
+    sourceUrl:'https://forms.mgcs.gov.on.ca/en/dataset/014-4422-84/resource/76306080-2495-46a2-a9b0-80e371ec4eca',
+    checkedOn:'2026-10-22',status:'unsupported — encrypted; exceeds mapped-field limit' },
   { key: 'cra-t2201-en', name: 'T2201 — Disability Tax Credit Certificate (English)', revision: '23e',
     sourceUrl: 'https://www.canada.ca/en/revenue-agency/services/forms-publications/forms/t2201.html',
     checkedOn: '2026-10-20', status: 'reference-only' },

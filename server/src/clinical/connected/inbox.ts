@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { withActor,type Actor } from '../../db.js';
 import { audit,chart,digest,id,parse,WorkflowError,writing } from './shared.js';
 const day=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v);
-const kinds=['result','referral','task','handoff','conversation','expected','document','correction','note','care'] as const;
+const kinds=['result','referral','task','handoff','conversation','expected','document','correction','note','care','practice'] as const;
 const cursor=z.object({due:day,kind:z.enum(kinds),id}).strict();
 export async function inboxAction(actor:Actor,action:string,raw:unknown) {
   if(action==='read-referral') {
@@ -91,6 +91,11 @@ export async function inboxAction(actor:Actor,action:string,raw:unknown) {
           CROSS JOIN LATERAL (SELECT least(c.due_on,min((i->>'dueOn')::date)) AS next_due
             FROM jsonb_array_elements(c.payload->'items') i WHERE i->>'decision' IN ('pending','accept')) due
           WHERE $8 AND c.physician_id=$1 AND c.state='open'
+        UNION ALL
+        SELECT 'practice',w.id,w.patient_id,w.title,w.state,least(w.due_on,(w.disposition->>'followUpOn')::date),NULL::text,NULL::text,NULL::uuid,true,NULL::uuid,
+          (w.state='submitted' OR least(w.due_on,(w.disposition->>'followUpOn')::date)<=public.clinic_today()),w.physician_id,coalesce(w.assignee_id,w.physician_id)
+          FROM public.practice_work_items w JOIN public.patients p ON p.id=w.patient_id AND p.physician_id=w.physician_id
+          WHERE $8 AND w.physician_id=$1 AND p.archived_at IS NULL AND w.state NOT IN ('closed','cancelled')
         UNION ALL
         SELECT 'note',n.id,n.patient_id,'Unfinished note',n.status,(n.created_at AT TIME ZONE current_setting('app.clinic_time_zone'))::date,NULL::text,n.updated_at::text,NULL::uuid,true,NULL::uuid,true,n.physician_id,n.physician_id
           FROM public.patient_notes n LEFT JOIN public.patients p ON p.id=n.patient_id AND p.physician_id=n.physician_id

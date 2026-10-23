@@ -160,7 +160,10 @@ export async function composeLetterPdf(input: LetterPdfInput): Promise<Buffer> {
   const language = packetFontFor(input.documentLanguage, [body, input.presentation.clinicName, input.patientName, input.recipient].join('\n'));
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
-  const font = await doc.embedFont(await loadFontBytes(language), { subset: true });
+  // These bundled static TrueType faces must retain their original glyph IDs.
+  // Fontkit subsetting can produce a PDF whose text extracts correctly but whose
+  // outlines disappear in independent renderers. Full embedding preserves both.
+  const font = await doc.embedFont(await loadFontBytes(language), { subset: false });
   const page = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
   const w: Writer = { doc, font, page, y: PAGE_HEIGHT - MARGIN };
   const running = `${input.patientName} · ${input.title}`.slice(0, 120);

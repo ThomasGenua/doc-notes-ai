@@ -8,12 +8,14 @@ import type { PdfTemplate } from '@/lib/pdfForms';
 import { CareDelegatePanel } from './CareDelegatePanel';
 import { PracticeConfigPanel } from './PracticeConfigPanel';
 import { unsavedWork } from '@/lib/unsavedWork';
+import {ReferralPackagePanel} from './ReferralPackagePanel';
+import {TeamHandoffPanel} from './TeamHandoffPanel';
 type Kind='checkin'|'recall'|'form'|'referral'|'pharmacy';
 const labels:Record<Kind,string>={checkin:'Patient check-in',recall:'Clinician-directed recall',form:'Staff form preparation',referral:'Staff referral preparation',pharmacy:'Pharmacy request'};
 const detailLabels:Record<string,string>={requestType:'Request type',medication:'Medication requested',pharmacy:'Pharmacy',receivedOn:'Received on',reference:'Request reference',outcome:'Review outcome or contact note',decision:'Decision',duplicateId:'Original request ID',closedOutcome:'Review outcome or contact note',cancelledReason:'Cancel with reason',lastContact:'Review outcome or contact note',manualTransmission:'Record manual transmission evidence',transmissionStatus:'Manual evidence is not a delivery receipt. Live pharmacy transmission is disabled.',draftId:'PDF draft ID'};
 const operationLabels:Record<string,string>={create:'open',respond:'submitted',review:'reviewed',close:'closed',cancel:'cancelled',contact:'Record contact attempt','manual-transmission':'Record manual transmission evidence','import-form':'Create PDF draft for final review'};
 export interface WorkQuestion {key:string;label:string}
-export interface PracticeWork {id:string;kind:Kind;title:string;patient_label:string;due_on:string;version:number;state:string;audience:string;isOwner:boolean;
+export interface PracticeWork {id:string;patient_id:string;kind:Kind;title:string;patient_label:string;due_on:string;version:number;state:string;audience:string;isOwner:boolean;overdue?:boolean;openings?:Array<{reporter:string;at:string}>;
   content:{instructions:string;questions:WorkQuestion[];templateId:string|null;pharmacy:{requestType:string;medication:string;pharmacy:string;receivedOn:string;reference:string}|null};
   response:{answers:Record<string,string>;reportedBy:string;at:string}|null;disposition:Record<string,unknown>|null}
 interface Page {items:PracticeWork[];nextCursor:string|null}
@@ -27,14 +29,16 @@ export function PracticeWorkPanel({patientId}:{patientId?:string}) {
 function PracticeWorkContent({patientId}:{patientId?:string}) {
   const ui=useUiTranslation(),client=useWorkflowClient(`practice:${patientId??'shared'}`);
   const [page,setPage]=useState<Page|null>(null),[context,setContext]=useState<Context|null>(null),[history,setHistory]=useState(false);
+  const [filter,setFilter]=useState('all');
   async function load(cursor?:string,includeClosed=history) {
-    const data=await client.run<Page>('practice-work/list',{...(patientId?{patientId}:{}),...(cursor?{cursor}:{}),history:includeClosed});if(data)setPage(data);
+    const data=await client.run<Page>('practice-work/list',{...(patientId?{patientId}:{}),...(cursor?{cursor}:{}),history:includeClosed,filter});if(data)setPage(data);
   }
   return <section className="space-y-4 rounded border p-4" aria-label={ui('Practice follow-through')}>
     <h3 className="font-semibold">{ui('Practice follow-through')}</h3>
     <p>{ui('Shared instructions only. This does not grant chart access, prescribe, send a referral or file in an EMR.')}</p>
     <p role="note">{ui('Not monitored for emergencies. Contact your clinic for urgent concerns; do not wait for a reply here.')}</p>
     <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={client.busy} onClick={()=>void unsavedWork.request(()=>void load())}>{ui('Load shared work')}</Button>
+      <label>{ui('Work type')}<select value={filter} disabled={client.busy} onChange={e=>{const value=e.target.value;void unsavedWork.request(()=>{setFilter(value);setPage(null);});}}>{[['all','All types'],['unanswered','Unanswered check-ins'],['overdue','Overdue only'],['review','Awaiting review']].map(([value,label])=><option key={value} value={value}>{ui(label)}</option>)}</select></label>
       <label><input type="checkbox" checked={history} onChange={e=>{const checked=e.target.checked;void unsavedWork.request(()=>{setHistory(checked);void load(undefined,checked);});}}/> {ui('Include closed work')}</label>
       {patientId&&<Button variant="outline" disabled={client.busy} onClick={async()=>{const data=await client.run<Context>('practice-work/context',{patientId});if(data)setContext(data);}}>{ui('Prepare new work')}</Button>}
     </div>
@@ -102,11 +106,12 @@ function CreateWork({patientId,context,onChanged}:{patientId:string;context:Cont
 function WorkCard({row,onChanged}:{row:PracticeWork;onChanged:()=>Promise<void>}) {
   const ui=useUiTranslation(),client=useWorkflowClient(row.id),[answers,setAnswers]=useState<Record<string,string>>(row.response?.answers??{}),[confirmed,setConfirmed]=useState(false),[outcome,setOutcome]=useState(''),[decision,setDecision]=useState('reviewed'),[duplicateId,setDuplicateId]=useState('');
   const [destination,setDestination]=useState(''),[occurredAt,setOccurredAt]=useState(''),[reference,setReference]=useState('');
+  const [followUpOn,setFollowUpOn]=useState(''),[channel,setChannel]=useState('phone'),[opened,setOpened]=useState(false);
   const [events,setEvents]=useState<Array<{id:string;operation:string;version:number;created_at:string;payload:{response?:PracticeWork['response'];disposition?:Record<string,unknown>;state?:string}}>>([]),[before,setBefore]=useState<number|null>(null);
   const retry=useRef({signature:'',id:''}),dirty=useRef(false);
   function changed(){dirty.current=true;setConfirmed(false);}
   async function mutate(action:string){
-    const body={id:row.id,version:row.version,confirmed,...(action==='respond'?{answers}:{outcome,decision,duplicateId:decision==='duplicate'?duplicateId||null:null,
+    const body={id:row.id,version:row.version,confirmed,...(action==='respond'?{answers}:{outcome,decision,duplicateId:decision==='duplicate'?duplicateId||null:null,followUpOn:followUpOn||null,channel,
       transmission:action==='manual-transmission'?{destination,reference,occurredAt:occurredAt?new Date(occurredAt).toISOString():''}:null})};
     const signature=JSON.stringify({action,body});if(signature!==retry.current.signature)retry.current={signature,id:crypto.randomUUID()};
     if(await client.run(`practice-work/${action}`,{...body,mutationId:retry.current.id})){dirty.current=false;await onChanged();return true;}return false;
@@ -115,6 +120,9 @@ function WorkCard({row,onChanged}:{row:PracticeWork;onChanged:()=>Promise<void>}
   const closed=['closed','cancelled'].includes(row.state);
   return <article className="space-y-3 rounded border p-3">
     <h4 translate="no">{row.patient_label} — {row.title}</h4><p>{ui(labels[row.kind])} · {ui(row.state)} · {row.due_on} · v{row.version}</p>
+    {row.overdue&&<p>{ui('Overdue')}</p>}
+    <div lang="en"><p>Available in portal is not proof of reading or understanding.</p>{row.openings?.map((o,i)=><p key={i}>Acknowledged opening by {o.reporter}: {new Date(o.at).toLocaleString()}</p>)}
+      {!row.isOwner&&!closed&&<Button variant="outline" disabled={client.busy||opened} onClick={async()=>{if(await client.run('practice-work/opened',{id:row.id,confirmed:true}))setOpened(true);}}>{opened?'Opening acknowledged':'Acknowledge I opened this assignment'}</Button>}</div>
     <p className="whitespace-pre-wrap" translate="no">{row.content.instructions}</p>
     {row.content.pharmacy&&<dl>{Object.entries(row.content.pharmacy).map(([key,value])=><div key={key}><dt>{ui(detailLabels[key]??key)}</dt><dd translate="no">{key==='requestType'?ui(value):value}</dd></div>)}</dl>}
     {row.response&&<p>{ui(row.response.reportedBy)} · {new Date(row.response.at).toLocaleString()}</p>}
@@ -122,6 +130,11 @@ function WorkCard({row,onChanged}:{row:PracticeWork;onChanged:()=>Promise<void>}
       {row.content.questions.map(q=><label className="block" key={q.key}><span translate="no">{q.label}</span><textarea className={input} maxLength={3000} readOnly={!['open','submitted'].includes(row.state)} value={answers[q.key]??''} onChange={e=>{setAnswers({...answers,[q.key]:e.target.value});changed();}}/></label>)}
       {row.isOwner&&!closed&&<>
         <label>{ui('Review outcome or contact note')}<textarea className={input} maxLength={3000} value={outcome} onChange={e=>{setOutcome(e.target.value);changed();}}/></label>
+        <div lang="en" className="space-y-2"><label>Next contact date<input type="date" className={input} value={followUpOn} onChange={e=>{setFollowUpOn(e.target.value);changed();}}/></label>
+          <label>Contact channel<select className={input} value={channel} onChange={e=>{setChannel(e.target.value);changed();}}>{['phone','portal','in-person','other'].map(v=><option key={v} value={v}>{v}</option>)}</select></label>
+          <p>Document agreed contact preferences, opt-out or unsuccessful attempts in the contact note. This does not send a reminder.</p>
+          {!row.disposition?.followupTaskId&&<Button variant="outline" disabled={!confirmed||!outcome.trim()||!followUpOn} onClick={()=>void mutate('followup-task')}>Create follow-up task for optional staff handoff</Button>}
+        </div>
         {row.kind==='pharmacy'&&<><label>{ui('Decision')}<select className={input} value={decision} onChange={e=>{setDecision(e.target.value);changed();}}>{['reviewed','clarification','appointment','declined','prepared','duplicate'].map(v=><option key={v} value={v}>{ui(v)}</option>)}</select></label>
           {decision==='duplicate'&&<label>{ui('Original request ID')}<input className={input} value={duplicateId} onChange={e=>{setDuplicateId(e.target.value);changed();}}/></label>}
           {row.state==='reviewed'&&row.disposition?.decision==='prepared'&&<details><summary>{ui('Record manual transmission evidence')}</summary>
@@ -145,6 +158,8 @@ function WorkCard({row,onChanged}:{row:PracticeWork;onChanged:()=>Promise<void>}
         </>}
       </div>
     </fieldset>
+    {row.isOwner&&typeof row.disposition?.followupTaskId==='string'&&<TeamHandoffPanel initialTaskId={row.disposition.followupTaskId}/>}
+    {row.isOwner&&row.kind==='referral'&&['reviewed','closed'].includes(row.state)&&<ReferralPackagePanel key={row.id} patientId={row.patient_id} workId={row.id}/>}
     {row.disposition&&<dl>{Object.entries(row.disposition).filter(([,v])=>v!=null).map(([key,value])=><div key={key}><dt>{ui(detailLabels[key]??key)}</dt>{key!=='transmissionStatus'&&<dd className="whitespace-pre-wrap" translate="no">{typeof value==='object'?Object.values(value as Record<string,string>).join(' · '):key==='decision'?ui(String(value)):String(value)}</dd>}</div>)}</dl>}
     <Button variant="outline" disabled={client.busy} onClick={async()=>{const data=await client.run<{items:typeof events;before:number|null}>('practice-work/history',{id:row.id,...(before?{before}:{})});if(data){setEvents(before?[...events,...data.items]:data.items);setBefore(data.before);}}}>{ui(events.length&&before?'Older versions':'Review history')}</Button>
     {events.map(e=><details key={e.id}><summary>{ui(operationLabels[e.operation]??e.operation)} · v{e.version} · {new Date(e.created_at).toLocaleString()}</summary><p>{ui(e.payload.response?.reportedBy??'')}</p>{Object.entries(e.payload.response?.answers??{}).map(([key,value])=><p key={key} translate="no">{row.content.questions.find(q=>q.key===key)?.label}: {value}</p>)}{e.payload.disposition&&<p translate="no">{String(e.payload.disposition.outcome??e.payload.disposition.lastContact??'')}</p>}</details>)}

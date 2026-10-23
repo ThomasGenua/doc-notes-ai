@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { withActor, type Actor } from '../../db.js';
 import { chart, confirmedPatientIdentity, digest, id, parse, patientIdentity, patientIdentityHash, WorkflowError, type Tx } from './shared.js';
 import type { PdfField } from './pdf.js';
+import { randomUUID } from 'node:crypto';
 
 export const workKinds = ['checkin','recall','form','referral','pharmacy'] as const;
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v => Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0,10) === v);
@@ -34,6 +35,18 @@ async function getWork(tx:Tx,workId:string,patientId?:string) {
   return row;
 }
 export async function practiceWorkAction(actor:Actor,action:string,raw:unknown):Promise<unknown> {
+  if(action==='opened') {
+    const body=parse(z.object({id,confirmed:z.literal(true)}).strict(),raw);
+    return practiceTransaction(actor,async tx=>{
+      const row=await getWork(tx,body.id);
+      if(row.physician_id===actor.userId)throw new WorkflowError(400,'Clinician views are not patient acknowledgements.');
+      if(['closed','cancelled'].includes(row.state))throw new WorkflowError(409,'This assignment is no longer active.');
+      const direct=(await tx.query('SELECT id FROM public.patient_portal_accounts WHERE patient_id=$1 AND lower(email)=public.practice_verified_email() AND is_active',[row.patient_id])).rowCount;
+      const reporter=row.audience==='staff'?'staff':direct?'patient':'caregiver';
+      await tx.query('INSERT INTO public.practice_work_openings(id,work_id,physician_id,patient_id,actor_id,reporter) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(work_id,actor_id) DO NOTHING',[randomUUID(),row.id,row.physician_id,row.patient_id,actor.userId,reporter]);
+      return {opened:true,reporter};
+    });
+  }
   if(action==='timeline') {
     const body=parse(z.object({patientId:id,before:z.object({at:z.string().datetime({offset:true}),id}).strict().optional()}).strict(),raw);
     return practiceTransaction(actor,async tx=>{
@@ -56,12 +69,16 @@ export async function practiceWorkAction(actor:Actor,action:string,raw:unknown):
     });
   }
   if(action==='list') {
-    const body=parse(z.object({patientId:id.optional(),cursor:id.optional(),history:z.boolean().default(false)}).strict(),raw);
+    const body=parse(z.object({patientId:id.optional(),cursor:id.optional(),history:z.boolean().default(false),filter:z.enum(['all','unanswered','overdue','review']).default('all')}).strict(),raw);
     return practiceTransaction(actor,async tx=>{
       if(body.patientId)await chart(tx,actor,body.patientId);
-      const rows=(await tx.query<Work>(`SELECT * FROM public.practice_work_items WHERE ${access}
+      const rows=(await tx.query<Work>(`SELECT *,state NOT IN ('closed','cancelled') AND least(due_on,(disposition->>'followUpOn')::date)<public.clinic_today() AS overdue,
+        (SELECT jsonb_agg(jsonb_build_object('reporter',o.reporter,'at',o.created_at) ORDER BY o.created_at) FROM public.practice_work_openings o WHERE o.work_id=practice_work_items.id AND (o.physician_id=auth.uid() OR o.actor_id=auth.uid())) AS openings
+        FROM public.practice_work_items WHERE ${access}
         AND ($1::uuid IS NULL OR patient_id=$1) AND ($2::uuid IS NULL OR id>$2)
-        AND ($3 OR state NOT IN ('closed','cancelled')) ORDER BY id LIMIT 31`,[body.patientId??null,body.cursor??null,body.history])).rows;
+        AND ($3 OR state NOT IN ('closed','cancelled'))
+        AND ($4='all' OR ($4='unanswered' AND state='open' AND kind IN ('checkin','recall')) OR ($4='overdue' AND state NOT IN ('closed','cancelled') AND least(due_on,(disposition->>'followUpOn')::date)<public.clinic_today()) OR ($4='review' AND state='submitted'))
+        ORDER BY id LIMIT 31`,[body.patientId??null,body.cursor??null,body.history,body.filter])).rows;
       return {items:rows.slice(0,30).map(({request_hash: _retryHash,...row})=>({...row,isOwner:row.physician_id===actor.userId})),nextCursor:rows.length>30?rows[29]!.id:null};
     });
   }
@@ -113,9 +130,9 @@ export async function practiceWorkAction(actor:Actor,action:string,raw:unknown):
   }
   const base={id,version:z.number().int().positive(),mutationId:id,confirmed:z.literal(true)};
   const respond=z.object({...base,answers:z.record(z.string().max(120),z.string().trim().max(3000)).refine(v=>Object.keys(v).length<=30)}).strict();
-  const change=z.object({...base,outcome:z.string().trim().min(1).max(3000),decision:z.enum(['reviewed','clarification','appointment','declined','prepared','duplicate']).default('reviewed'),duplicateId:id.nullable().default(null),
+  const change=z.object({...base,outcome:z.string().trim().min(1).max(3000),decision:z.enum(['reviewed','clarification','appointment','declined','prepared','duplicate']).default('reviewed'),duplicateId:id.nullable().default(null),followUpOn:day.nullable().default(null),channel:z.enum(['phone','portal','in-person','other']).default('phone'),
     transmission:z.object({destination:short,occurredAt:z.string().datetime({offset:true}),reference:short}).strict().nullable().default(null)}).strict();
-  if(!['respond','review','close','cancel','contact','manual-transmission','import-form'].includes(action))throw new WorkflowError(400,'Unknown practice action.');
+  if(!['respond','review','close','cancel','contact','followup-task','manual-transmission','import-form'].includes(action))throw new WorkflowError(400,'Unknown practice action.');
   const body=action==='respond'?parse(respond,raw):parse(change,raw);
   return practiceTransaction(actor,async tx=>{
     // Resolve the shared record before taking the common patient access lock;
@@ -157,7 +174,13 @@ export async function practiceWorkAction(actor:Actor,action:string,raw:unknown):
         if(row.state!=='reviewed')throw new WorkflowError(409,'Review the exact response or pharmacy decision before closing.');
         disposition={...disposition,closedOutcome:body.outcome};state='closed';
       } else if(action==='cancel') { disposition={...disposition,cancelledReason:body.outcome};state='cancelled'; }
-      else if(action==='contact') { disposition={...disposition,lastContact:body.outcome}; }
+      else if(action==='contact') { disposition={...disposition,lastContact:body.outcome,lastContactChannel:body.channel,followUpOn:body.followUpOn}; }
+      else if(action==='followup-task') {
+        if(row.disposition?.followupTaskId)throw new WorkflowError(409,'A follow-up task already exists. Review or reassign that task.');
+        if(!body.followUpOn)throw new WorkflowError(400,'Choose the next contact date.');
+        await tx.query("INSERT INTO public.tasks(id,physician_id,patient_id,title,description,due_date,status,priority) VALUES($1,$2,$3,$4,$5,$6,'pending','medium')",[body.mutationId,actor.userId,row.patient_id,`Follow-up: ${row.title}`.slice(0,180),body.outcome,body.followUpOn]);
+        disposition={...disposition,followupTaskId:body.mutationId,followUpOn:body.followUpOn};
+      }
       else if(action==='manual-transmission') {
         if(row.kind!=='pharmacy'||row.state!=='reviewed'||row.disposition?.decision!=='prepared'||!body.transmission||Date.parse(body.transmission.occurredAt)>Date.now())throw new WorkflowError(409,'Record manual transmission only for a reviewed, prepared pharmacy request with evidence.');
         disposition={...disposition,manualTransmission:body.transmission,transmissionStatus:'manually-recorded-unverified',outcome:body.outcome};
