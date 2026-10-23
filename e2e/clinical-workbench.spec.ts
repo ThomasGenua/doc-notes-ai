@@ -22,6 +22,12 @@ test('doctor builds a sourced table, applies a linked draft, reviews and downloa
   await page.screenshot({path:'test-results/clinical-workbench.png'});
   await work.getByLabel('Documented response 1',{exact:true}).fill('New clinician-entered response');await expect(work.getByRole('button',{name:'Download unsigned draft'})).toBeDisabled();await work.getByRole('checkbox',{name:'I verified patient identity, exact source passages and the proposed preparation content.'}).check();await work.getByRole('button',{name:'Save workbench',exact:true}).click();await expect(work.getByRole('button',{name:'Download unsigned draft'})).toBeDisabled();
   const records=await (await s.http.get(`${API_URL}/data/patient_notes?select=notes&chief_complaint=eq.${encodeURIComponent(s.title)}`,{headers:s.headers})).json() as {notes:string}[];expect(records[0]!.notes).toBe(s.quote);
+  page.once('dialog',dialog=>dialog.accept());await work.getByRole('button',{name:'Apply proposed draft'}).click();await expect(work.getByRole('button',{name:'Mark draft reviewed'})).toBeEnabled();page.once('dialog',dialog=>dialog.accept());await work.getByRole('button',{name:'Mark draft reviewed'}).click();
+  await work.getByRole('button',{name:'Open in unsigned editor'}).click();await expect(page.getByRole('heading',{name:'New Patient Note',exact:true})).toBeVisible();
+  const importer=page.getByRole('region',{name:'Import reviewed workbench draft'});await importer.getByRole('button',{name:'Preview current draft'}).click();await expect(importer.locator('pre')).toContainText(s.quote);await importer.getByRole('checkbox').check();await importer.getByRole('button',{name:'Insert into blank editor'}).click();await expect(importer.getByRole('status')).toHaveText('Added to unsaved draft — review before saving');
+  expect(await page.locator('textarea').evaluateAll((elements,quote)=>elements.some(e=>(e as HTMLTextAreaElement).value.includes(quote)),s.quote)).toBe(true);
+  await page.getByRole('button',{name:'New Note',exact:true}).first().click();await expect(page.getByRole('alertdialog',{name:'Unsaved work'})).toBeVisible();await page.getByRole('button',{name:'Stay',exact:true}).click();
+  await expect(importer.getByRole('status')).toHaveText('Added to unsaved draft — review before saving');expect(await page.locator('textarea').evaluateAll((elements,quote)=>elements.some(e=>(e as HTMLTextAreaElement).value.includes(quote)),s.quote)).toBe(true);
 });
 test('clinic library approval and selected sharing remain explicit',async({alicePage:page})=>{
   const s=await seed(page),work=await openWorkbench(page);await work.getByRole('button',{name:'New workbench',exact:true}).click();await expect(work.getByLabel('Workspace title',{exact:true})).toBeVisible();
@@ -32,4 +38,18 @@ test('clinic library approval and selected sharing remain explicit',async({alice
   await work.locator('summary').filter({hasText:/^Evidence brief$/}).click();await expect(work.getByText('External evidence is not patient-chart fact. Use permitted, clinic-approved sources and record uncertainty; this is not a treatment recommendation.')).toBeVisible();
   await work.locator('summary').filter({hasText:/^Consultation packet$/}).click();await expect(work.getByRole('button',{name:'Share selected packet'})).toBeDisabled();
   expect((await s.http.post(`${API_URL}/clinical/connected/workbench-consults/list`,{headers:s.headers,data:{}})).ok()).toBeTruthy();
+});
+
+for(const kind of ['referral','instructions'] as const)test(`reviewed workbench ${kind} opens the existing unsigned editor`,async({alicePage:page})=>{
+  const s=await seed(page);
+  async function action(path:string,data:unknown){const response=await s.http.post(`${API_URL}/clinical/connected/${path}`,{headers:s.headers,data});expect(response.ok(),await response.text()).toBeTruthy();return response.json();}
+  const context=await action('care-cases/context',{patientId:s.patient,query:s.title});const source=(await action('care-cases/source',{patientId:s.patient,id:context.items[0].id,kind:'note'})).source;
+  const id=randomUUID(),documentId=randomUUID(),rowId=randomUUID(),scope={id,patientId:s.patient,patientIdentityHash:context.patientIdentityHash,confirmed:true};
+  const payload={sources:[{id:source.id,kind:source.kind,hash:source.hash}],library:[],rows:[{id:rowId,sourceId:source.id,quote:s.quote,date:null,problem:'Synthetic concern',treatment:'',response:'',recommendation:'',question:'',conflict:false}],documents:[{id:documentId,kind,title:'Synthetic unsigned draft',body:'Synthetic clinician text.',rowIds:[rowId]}],brief:{question:'',entries:[],disagreements:'',limitations:''},recipeId:null,questions:[]};
+  let version=(await action('workbench/save',{...scope,title:s.title,version:0,mutationId:randomUUID(),payload})).version;
+  const candidate=(await action('workbench/read',{id,patientId:s.patient})).candidates[documentId];
+  for(const operation of ['apply','approve'])version=(await action('workbench/'+operation,{...scope,version,mutationId:randomUUID(),documentId,candidateHash:candidate.hash})).version;
+  const work=await openWorkbench(page);await work.getByRole('button',{name:'Load workbenches'}).click();await work.getByRole('button',{name:`${s.title} · v${version}`,exact:true}).click();await work.locator('summary').filter({hasText:/^Linked drafts$/}).click();await work.getByRole('button',{name:'Open in unsigned editor'}).click();
+  const importer=page.getByRole('region',{name:'Import reviewed workbench draft'});await importer.getByRole('button',{name:'Preview current draft'}).click();await expect(importer.locator('pre')).toContainText(s.quote);await importer.getByRole('checkbox').check();await importer.getByRole('button',{name:'Insert into blank editor'}).click();await expect(importer.getByRole('status')).toHaveText('Added to unsaved draft — review before saving');
+  if(kind==='instructions')await expect(page.locator('#instr-source')).toHaveValue(new RegExp(s.marker));else await expect(page.getByRole('heading',{name:'Referral Letters',exact:true})).toBeVisible();
 });

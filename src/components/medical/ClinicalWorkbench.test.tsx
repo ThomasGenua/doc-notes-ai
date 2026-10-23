@@ -4,7 +4,7 @@ import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/reac
 import {unsavedWork} from '@/lib/unsavedWork';
 import {emptyWorkbench,type WorkbenchRead} from '@/lib/clinicalWorkbench';
 const api=vi.hoisted(()=>({post:vi.fn(),user:{id:'owner'}}));
-vi.mock('@/lib/api/client',()=>({apiPost:api.post}));
+vi.mock('@/lib/api/client',()=>({apiPost:api.post,fetchAiBoundary:async()=>({data:{workbenchDraftsEnabled:false,acknowledged:false}})}));
 vi.mock('@/hooks/useAuth',()=>({useAuth:()=>({user:api.user})}));
 import {ClinicalWorkbench} from './ClinicalWorkbench';
 import {WorkbenchConsultInbox} from './WorkbenchConsultInbox';
@@ -16,6 +16,9 @@ afterEach(()=>{cleanup();unsavedWork.abandon();vi.restoreAllMocks();});
 const disabled=(name:string)=>(screen.getByRole('button',{name}) as HTMLButtonElement).disabled;
 async function newWorkbench(){fireEvent.click(screen.getByRole('button',{name:'New workbench'}));await screen.findByLabelText('Workspace title');}
 async function openWorkbench(){fireEvent.click(screen.getByRole('button',{name:'Load workbenches'}));fireEvent.click(await screen.findByRole('button',{name:'Synthetic workspace · v3'}));await screen.findByDisplayValue('Synthetic workspace');}
+it('opens the exact workbench selected by the daily inbox without another list selection',async()=>{
+  render(<ClinicalWorkbench patientId="patient" initialId="workbench"/>);await screen.findByDisplayValue('Synthetic workspace');expect(api.post.mock.calls.some(([path,body])=>path.endsWith('workbench/read')&&body.id==='workbench')).toBe(true);
+});
 it('requires explicit identity/content confirmation and resets it on edits',async()=>{
   render(<ClinicalWorkbench patientId="patient"/>);await newWorkbench();expect(disabled('Save workbench')).toBe(true);
   const check=screen.getByRole('checkbox',{name:'I verified patient identity, exact source passages and the proposed preparation content.'});fireEvent.click(check);expect(disabled('Save workbench')).toBe(false);

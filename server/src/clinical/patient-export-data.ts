@@ -104,8 +104,9 @@ export async function collectPatientExport(tx: Pick<PoolClient, 'query'>, physic
       : table==='portal_messages' ? ' AND NOT public.portal_message_withdrawn(r.thread_root_id)'
       : table==='portal_conversation_work' ? ' AND NOT public.portal_message_withdrawn(r.id)'
       : table==='clinical_workbenches' ? ' AND public.workbench_available(r.id)'
-      : ['workbench_versions','workbench_consults'].includes(table) ? ' AND public.workbench_available(r.workbench_id)'
-      : table==='workbench_comments' ? ' AND EXISTS(SELECT 1 FROM public.workbench_consults c WHERE c.id=r.consult_id AND public.workbench_available(c.workbench_id))'
+      : table==='workbench_versions' ? ' AND public.workbench_available(r.workbench_id) AND public.workbench_version_available(r.workbench_id,r.version)'
+      : table==='workbench_consults' ? ' AND public.workbench_available(r.workbench_id) AND public.workbench_version_available(r.workbench_id,r.workbench_version)'
+      : table==='workbench_comments' ? ' AND EXISTS(SELECT 1 FROM public.workbench_consults c WHERE c.id=r.consult_id AND public.workbench_available(c.workbench_id) AND public.workbench_version_available(c.workbench_id,c.workbench_version))'
       : table==='care_cases' ? ' AND NOT public.care_case_withdrawn(r.id)'
       : table==='referral_packages' ? " AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(r.content->'sources') s JOIN public.document_filing_corrections c ON s->>'kind'='document' AND c.document_id::text=s->>'id')"
       : table==='referral_package_events' ? " AND NOT EXISTS(SELECT 1 FROM public.referral_packages p CROSS JOIN LATERAL jsonb_array_elements(p.content->'sources') s JOIN public.document_filing_corrections c ON s->>'kind'='document' AND c.document_id::text=s->>'id' WHERE p.id=r.package_id)"

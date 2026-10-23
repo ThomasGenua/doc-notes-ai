@@ -73,4 +73,26 @@ describe('care draft extraction — restricted database and local model stub',{s
   it('refuses oversized records before network I/O without silent truncation',async()=>{
     await replaceText('x'.repeat(60001));await refresh();const before=requests;await assert.rejects(generate({...request(),sources:[reference(report)]}),{status:413});assert.equal(requests,before);
   });
+  it('gates bulk workbench suggestions, discloses only selected sources, and rechecks consent and revisions',async()=>{
+    const {workbenchDraftAction}=await import('./workbench-drafts.js');
+    await replaceText(answer);await refresh();
+    const request=()=>({patientId:patient,patientIdentityHash:identity,sources:[note,report].map(reference),confirmed:true});
+    const generate=()=>workbenchDraftAction(owner,'generate',request());
+    const before=requests;config.AI_WORKBENCH_DRAFTS_ENABLED=false;await assert.rejects(generate(),{status:503});assert.equal(requests,before);
+    config.AI_WORKBENCH_DRAFTS_ENABLED=true;
+    try{
+      await assert.rejects(workbenchDraftAction(other,'generate',request()),{status:404});
+      await assert.rejects(workbenchDraftAction(owner,'generate',{...request(),patientIdentityHash:'0'.repeat(64)}),{status:409});
+      await assert.rejects(workbenchDraftAction(owner,'generate',{...request(),sources:[{...reference(note),id:unsignedId}]}));assert.equal(requests,before);
+      providerOutput={rows:[{sourceId:noteId,category:'treatment',quote:choice},{sourceId:document,category:'response',quote:answer}]};assert.deepEqual(await generate(),{proposals:providerOutput});
+      const sent=JSON.parse((received as {messages:{content:string}[]}).messages[1]!.content).sources;assert.deepEqual(sent.map((s:{id:string})=>s.id),[noteId,document]);
+      assert.equal((await db.withoutActor(tx=>tx.query("SELECT count(*)::int AS n FROM public.audit_logs WHERE physician_id=$1 AND table_name='ai:workbench-draft' AND action='disclose'",[owner.userId]))).rows[0].n,1);
+      assert.deepEqual(await workbenchDraftAction(owner,'verify',request()),{current:true});
+      hook=async()=>{await consent('withdrawn');};await assert.rejects(generate(),{status:403});await assert.rejects(workbenchDraftAction(owner,'verify',request()),{status:403});await consent('granted');
+      hook=()=>replaceText(answer+' Source revision.');await assert.rejects(generate(),{status:409});await refresh();
+      hook=()=>replaceText(answer,'draft');await assert.rejects(generate());await replaceText(answer);await refresh();
+      providerOutput={rows:[{sourceId:noteId,category:'problem',quote:'Invented diagnosis.'}]};await assert.rejects(generate(),{status:422});
+      assert.equal((await db.withActor(owner,tx=>tx.query('SELECT count(*)::int AS n FROM public.clinical_workbenches WHERE patient_id=$1',[patient]))).rows[0].n,0);
+    }finally{config.AI_WORKBENCH_DRAFTS_ENABLED=false;}
+  });
 });

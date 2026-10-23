@@ -47,10 +47,23 @@ describe('clinical workbench — restricted database',{skip:!process.env.DATABAS
     await mutation('apply',{documentId,candidateHash:candidate.hash});await mutation('approve',{documentId,candidateHash:candidate.hash});
     assert.equal((await read()).item.approvals[documentId],candidate.hash);
     assert.deepEqual(await call('export-draft',{id:wid,patientId:patient,version,documentId,candidateHash:candidate.hash,confirmed:true}),{text:candidate.text,unsigned:true});
+    const handoff={id:wid,patientId:patient,version,documentId,candidateHash:candidate.hash,patientIdentityHash:identity,kind:'referral',confirmed:true};
+    assert.deepEqual(await call('editor-draft',handoff),{text:candidate.text,unsigned:true});
+    await assert.rejects(call('editor-draft',{...handoff,kind:'note'}),{status:409});
+    await assert.rejects(call('editor-draft',{...handoff,patientIdentityHash:'0'.repeat(64)}),{status:409});
+    await assert.rejects(call('editor-draft',handoff,stranger),{status:404});
     payload={...payload,rows:payload.rows.map(r=>({...r,response:'Clinician-entered synthetic response'}))};await save();
     const changed=await read();assert.deepEqual(changed.item.approvals,{});assert.equal(changed.item.prepared[documentId]!.hash,candidate.hash);assert.notEqual(changed.candidates[documentId]!.hash,candidate.hash);
     await assert.rejects(call('export-draft',{id:wid,patientId:patient,version,documentId,candidateHash:candidate.hash,confirmed:true}),{status:409});
+    await assert.rejects(call('editor-draft',handoff),{status:409});
     assert.equal((await db.withActor(owner,tx=>tx.query('SELECT notes FROM public.patient_notes WHERE id=$1',[noteId]))).rows[0].notes,quote);
+  });
+  it('refuses overlong instruction imports without truncating the reviewed text',async()=>{
+    const original=payload,rows=Array.from({length:20},()=>({...payload.rows[0]!,id:randomUUID(),problem:'x'.repeat(2000)}));
+    payload={...payload,rows,documents:[{...payload.documents[0]!,kind:'instructions',rowIds:rows.map(r=>r.id)}]};await save();
+    const candidate=(await read()).candidates[documentId]!;assert.ok(candidate.text.length>30000);await mutation('apply',{documentId,candidateHash:candidate.hash});await mutation('approve',{documentId,candidateHash:candidate.hash});
+    await assert.rejects(call('editor-draft',{id:wid,patientId:patient,version,documentId,candidateHash:candidate.hash,patientIdentityHash:identity,kind:'instructions',confirmed:true}),{status:413});
+    payload=original;await save();
   });
   it('creates immutable, searchable approved practice knowledge and rejects unapproved evidence',async()=>{
     const id=randomUUID(),body={id,familyId:id,previousVersion:0,kind:'evidence',name:'Synthetic evidence reference',practiceId:practice,approved:true,confirmed:true,content:{body:'Synthetic permitted evidence passage.',sourceUrl:'https://example.test/evidence',revision:'v1',province:'Ontario',owner:'Synthetic clinic',publishedOn:'2026-01-01',reviewBy:'2099-01-01',approvalReference:'Synthetic clinic attestation',permissionConfirmed:true,noPatientData:true,steps:[],requiredSources:[]}};
@@ -67,6 +80,11 @@ describe('clinical workbench — restricted database',{skip:!process.env.DATABAS
     await assert.rejects(call('read',{patientId:patient,id:wid},peer),{status:404});assert.equal((await db.withActor(peer,tx=>tx.query('SELECT id FROM public.patients WHERE id=$1',[patient]))).rowCount,0);
     const comment={id:body.id,commentId:randomUUID(),body:'Synthetic colleague comment',confirmed:true};await consult.workbenchConsultAction(peer,'comment',comment);await consult.workbenchConsultAction(peer,'comment',comment);
     const received=await consult.workbenchConsultAction(owner,'read',{id:body.id}) as {comments:unknown[]};assert.equal(received.comments.length,1);
+    const {inboxAction}=await import('./inbox.js');
+    const inbox=await inboxAction(owner,'list',{daily:true,kind:'workbench'}) as {items:{id:string}[]};assert.ok(inbox.items.some(r=>r.id===wid));
+    const peerInbox=await inboxAction(peer,'list',{daily:true,kind:'workbench_consult'}) as {items:{id:string;patient_id:null;title:string}[]};
+    assert.ok(peerInbox.items.some(r=>r.id===body.id&&r.patient_id===null&&r.title==='Selected consultation packet'));
+    assert.equal((await inboxAction(stranger,'list',{daily:true,kind:'workbench_consult'}) as {items:unknown[]}).items.length,0);
     await assert.rejects(consult.workbenchConsultAction(stranger,'read',{id:body.id}),{status:404});
     await save();await assert.rejects(consult.workbenchConsultAction(peer,'read',{id:body.id}),{status:404});await assert.rejects(consult.workbenchConsultAction(owner,'create',body),{status:409});
   });
@@ -114,5 +132,20 @@ describe('clinical workbench — restricted database',{skip:!process.env.DATABAS
     await assert.rejects(consult.workbenchConsultAction(peer,'read',{id:body.id}),{status:404});await assert.rejects(call('save',saveBody()),{status:409});
     await consult.workbenchConsultAction(owner,'revoke',{id:body.id,confirmed:true});
     assert.equal((await db.withActor(owner,tx=>tx.query('SELECT revoked FROM public.workbench_consults WHERE id=$1',[body.id]))).rows[0]?.revoked,true);
+  });
+  it('recovers the same workbench without laundering withdrawn history or consultation copies',async()=>{
+    const {workbenchReconcileAction:reconcile}=await import('./workbench-reconcile.js');
+    const scope={id:wid,patientId:patient,patientIdentityHash:identity};
+    await assert.rejects(reconcile(stranger,'preview',scope),{status:404});
+    const plan=await reconcile(owner,'preview',scope) as {version:number;previewHash:string;changes:{id:string}[]};assert.ok(plan.changes.some(c=>c.id===resource.id));
+    const body={...scope,version:plan.version,previewHash:plan.previewHash,mutationId:randomUUID(),reason:'Synthetic withdrawn reference recovery',confirmed:true};
+    await assert.rejects(reconcile(owner,'apply',{...body,previewHash:'0'.repeat(64)}),{status:409});
+    const saved=await reconcile(owner,'apply',body);assert.deepEqual(await reconcile(owner,'apply',body),saved);
+    const recovered=await read();assert.equal(recovered.unavailable,false);assert.equal(recovered.item.id,wid);assert.deepEqual(recovered.item.payload.rows,[]);assert.deepEqual(recovered.item.payload.documents,[]);assert.deepEqual(recovered.item.approvals,{});assert.deepEqual(recovered.item.prepared,{});
+    const history=await call('history',{id:wid,patientId:patient}) as {history:{version:number;snapshot:unknown;withheld:boolean}[]};assert.ok(history.history.some(v=>v.withheld&&v.snapshot===null));
+    const inaccessible=await db.withActor(owner,tx=>tx.query('SELECT id FROM public.workbench_consults WHERE workbench_id=$1 AND NOT public.workbench_consult_access(id)',[wid]));assert.ok(inaccessible.rows.length);
+    for(const packet of inaccessible.rows)await assert.rejects(consult.workbenchConsultAction(owner,'read',{id:packet.id}),{status:404});
+    const {collectPatientExport}=await import('../patient-export-data.js');const bundle=await db.withActor(owner,tx=>collectPatientExport(tx,owner.userId,patient));
+    assert.ok(!JSON.stringify(bundle).includes('Synthetic permitted evidence passage.'));
   });
 });

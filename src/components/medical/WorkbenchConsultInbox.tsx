@@ -1,4 +1,4 @@
-import {useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Button} from '@/components/ui/button';
 import {useAuth} from '@/hooks/useAuth';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
@@ -7,14 +7,16 @@ import {unsavedWork} from '@/lib/unsavedWork';
 import {useWorkflowClient} from '@/lib/connectedWorkflows';
 import {reviewColumns,type ReviewRow} from '@/lib/clinicalWorkbench';
 interface Packet {id:string;isOwner:boolean;expiresAt:string;revoked:boolean;packet:{patient:{first_name:string;last_name:string;date_of_birth:string|null};title:string;rows:ReviewRow[];questions:string[]};comments:{id:string;actor_id:string;body:string;created_at:string}[];before:{at:string;id:string}|null}
-export function WorkbenchConsultInbox(){const {user}=useAuth();return <Inbox key={user?.id}/>;}
-function Inbox(){
+export function WorkbenchConsultInbox({initialId}:{initialId?:string}){const {user}=useAuth();return <Inbox key={`${user?.id}:${initialId??''}`} initialId={initialId}/>;}
+function Inbox({initialId}:{initialId?:string}){
   const ui=useUiTranslation(),client=useWorkflowClient('workbench-consult-inbox');
   const [page,setPage]=useState<{items:{id:string;expires_at:string;is_owner:boolean;revoked:boolean}[];nextCursor:string|null}>({items:[],nextCursor:null});
   const [selected,setSelected]=useState<Packet|null>(null),[body,setBody]=useState(''),[confirmed,setConfirmed]=useState(false);
   const retry=useRef({signature:'',id:''});
   async function load(cursor?:string){setSelected(null);const data=await client.run<typeof page>('workbench-consults/list',cursor?{cursor}:{});if(data)setPage(data);else setPage({items:[],nextCursor:null});}
   async function open(id:string,before?:Packet['before']){setSelected(null);setConfirmed(false);const data=await client.run<Packet>('workbench-consults/read',{id,...(before?{before}:{})});if(data)setSelected(data);}
+  const openRef=useRef(open);openRef.current=open;
+  useEffect(()=>{if(initialId)void openRef.current(initialId);},[initialId]);
   async function save(){if(!selected||!confirmed)return false;const signature=JSON.stringify({id:selected.id,body});if(retry.current.signature!==signature)retry.current={signature,id:crypto.randomUUID()};
     if(!await client.run('workbench-consults/comment',{id:selected.id,commentId:retry.current.id,body,confirmed:true}))return false;
     setBody('');setConfirmed(false);await open(selected.id);return true;}

@@ -89,6 +89,8 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatClinicTime, formatDocumentCalendarDate, formatDocumentDate } from "@/lib/clinicTime";
 import { TranslatedInstructionsButton } from "@/components/medical/TranslatedInstructionsButton";
+import { WorkbenchDraftImport } from './WorkbenchDraftImport';
+import type { WorkbenchEditorSeed } from '@/lib/clinicalWorkbench';
 import {
   Collapsible,
   CollapsibleContent,
@@ -96,6 +98,7 @@ import {
 } from "@/components/ui/collapsible";
 
 interface NoteDetailViewProps {
+  workbenchSeed?: WorkbenchEditorSeed;
   note: PatientNote | null;
   /**
    * The charts a note may be filed against.
@@ -193,6 +196,7 @@ export function NoteDetailView({
   isNew = false,
   onNavigate,
   patients = [],
+  workbenchSeed,
 }: NoteDetailViewProps) {
   const ui = useUiTranslation();
   const interfaceLanguage = useUiLanguage();
@@ -799,7 +803,7 @@ export function NoteDetailView({
       setTurns(note.transcriptTurns ?? []);
       setShowTurns((note.transcriptTurns?.length ?? 0) > 0);
     } else {
-      setChartPatientId("");
+      setChartPatientId(workbenchSeed?.patientId??"");
       setLinkedVisitId("");
       savedTextRef.current = null;
       setFormData({
@@ -821,7 +825,7 @@ export function NoteDetailView({
     setAddendumReason("");
     setSaveState('clean');
     setPendingDraft(null);
-  }, [note]);
+  }, [note,workbenchSeed]);
 
   // The visits this note could document: this patient's, seen, on the note's
   // clinic day, with no other note. A signed note takes no link.
@@ -1494,6 +1498,7 @@ export function NoteDetailView({
 
   return (
     <div className="flex flex-col h-full animate-fade-in" onPointerDown={reviewClock.activity} onKeyDown={reviewClock.activity} onWheel={reviewClock.activity}>
+      {workbenchSeed&&!note&&<WorkbenchDraftImport seed={workbenchSeed} patientId={chartPatientId} empty={!formData.notes.trim()&&!formData.transcript.trim()&&!formData.chiefComplaint.trim()} busy={isLocked} onApply={text=>setFormData(previous=>previous.notes.trim()||previous.transcript.trim()||previous.chiefComplaint.trim()?previous:{...previous,notes:text,status:'draft',patientName:patients.find(p=>p.id===chartPatientId)?`${patients.find(p=>p.id===chartPatientId)!.firstName} ${patients.find(p=>p.id===chartPatientId)!.lastName}`:previous.patientName})}/>}
       {/* Header */}
       <div className="flex flex-col gap-3 p-4 md:p-6 border-b border-border sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-center gap-3 min-w-0">

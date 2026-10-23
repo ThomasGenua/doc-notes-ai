@@ -86,6 +86,7 @@ const schema = z.object({
   // Source extraction is not diagnosis, but still needs provider/clinician
   // qualification before patient records may be sent for these new prompts.
   AI_CARE_DRAFTS_ENABLED: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
+  AI_WORKBENCH_DRAFTS_ENABLED: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
   // Separate from the switch above on purpose. AI_CLINICAL_FUNCTIONS_ENABLED
   // is the pilot decision for authenticated clinical functions a clinician
   // reads. POST /public/symptom-checker has no account and no clinician in

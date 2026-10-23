@@ -196,6 +196,8 @@ export default function Index() {
     warningMinutes: 2,
   });
   const [currentView, setCurrentView] = useGuardedState<ViewType>("dashboard");
+  const [workbenchSeed,setWorkbenchSeed]=useGuardedState<import('@/lib/clinicalWorkbench').WorkbenchEditorSeed|null>(null);
+  useEffect(()=>{if(currentView!=='note-detail'&&currentView!=='referral-letter')setWorkbenchSeed(null);},[currentView,setWorkbenchSeed]);
   const [showShortcutsDialog, setShowShortcutsDialog] = useState(false);
   const [notes, setNotes] = useState<PatientNote[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
@@ -297,16 +299,18 @@ export default function Index() {
   }, [clearMessages, setCurrentView]);
 
   const handleNewNote = useCallback(() => {
+    setWorkbenchSeed(null);
     setSelectedNote(null);
     setIsNewNote(true);
     setCurrentView("note-detail");
-  }, [setSelectedNote, setIsNewNote, setCurrentView]);
+  }, [setSelectedNote, setIsNewNote, setCurrentView,setWorkbenchSeed]);
 
   const handleSelectNote = useCallback((note: PatientNote) => {
+    setWorkbenchSeed(null);
     setSelectedNote(note);
     setIsNewNote(false);
     setCurrentView("note-detail");
-  }, [setSelectedNote, setIsNewNote, setCurrentView]);
+  }, [setSelectedNote, setIsNewNote, setCurrentView,setWorkbenchSeed]);
 
   const handleSaveNote = useCallback(async (note: PatientNote, options?: { stay: boolean }): Promise<boolean> => {
     if (!user) return false;
@@ -760,7 +764,7 @@ export default function Index() {
             />
           )}
           {currentView === "note-detail" && (
-            <NoteDetailView note={selectedNote} onBack={handleBackFromNote} onSave={handleSaveNote} onDelete={handleDeleteNote} isNew={isNewNote} onNavigate={setCurrentView} patients={patients} />
+            <NoteDetailView key={workbenchSeed?.documentId??'note'} workbenchSeed={workbenchSeed?.kind==='note'?workbenchSeed:undefined} note={selectedNote} onBack={handleBackFromNote} onSave={handleSaveNote} onDelete={handleDeleteNote} isNew={isNewNote} onNavigate={setCurrentView} patients={patients} />
           )}
           {currentView === "patients" && (
             <PatientsListView onSelectPatient={handleSelectPatient} onNewPatient={handleNewPatient} />
@@ -776,6 +780,7 @@ export default function Index() {
               }}
               onOpenNote={handleOpenNoteById}
               onOpenLetter={(kind) => setCurrentView(kind === 'referral_letter' ? 'referral-letter' : 'work-note')}
+              onOpenWorkbenchDraft={seed=>{setWorkbenchSeed(seed);if(seed.kind==='note'){setSelectedNote(null);setIsNewNote(true);setCurrentView('note-detail');}else if(seed.kind==='referral')setCurrentView('referral-letter');}}
             />
           )}
           {currentView === "prescriptions" && (
@@ -803,7 +808,7 @@ export default function Index() {
           )}
           {currentView === "code-lookup" && <CodeLookupView />}
           {currentView === "drug-interactions" && <DrugInteractionView />}
-          {currentView === "referral-letter" && <ReferralLetterView />}
+          {currentView === "referral-letter" && <ReferralLetterView workbenchSeed={workbenchSeed?.kind==='referral'?workbenchSeed:undefined} />}
           {currentView === "work-note" && <WorkNoteView />}
           {currentView === "settings" && <ProfileSettingsView />}
           {currentView === "tasks" && <TasksView onNewTask={handleNewTask} onSelectTask={handleSelectTask} />}
