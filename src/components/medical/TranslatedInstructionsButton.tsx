@@ -16,7 +16,7 @@ import { InstructionEditor, InstructionHistory } from './InstructionEditor';
 import { instructionVersion, canReviewInstructions, instructionNumbersDiffer, isInstructionRow,
   printBilingualInstructions, type InstructionRow } from '@/lib/bilingualInstructions';
 
-interface Props { noteId?: string | null; patientId: string; patientName: string; defaultText?: string }
+interface Props { noteId?: string | null; patientId: string; patientName: string; defaultText?: string; open?:boolean; onOpenChange?:(value:boolean)=>void }
 
 // Changing charts resets the entire form/consent/review state before rendering.
 // A response to an old chart can never become the new chart's local review.
@@ -25,13 +25,15 @@ export function TranslatedInstructionsButton(props: Props) {
   return <Instructions key={(user?.id ?? 'demo') + ':' + props.patientId + ':' + (props.noteId ?? '')} {...props} />;
 }
 
-function Instructions({ noteId, patientId, patientName, defaultText }: Props) {
+function Instructions({ noteId, patientId, patientName, defaultText, open:controlledOpen, onOpenChange }: Props) {
   const { user } = useAuth();
   const { isDemoMode } = useDemoMode();
   const effectiveUser = isDemoMode ? DEMO_USER : user;
   const { toast } = useToast();
   const ui = useUiTranslation();
-  const [open, setOpen] = useState(false);
+  const [localOpen, setLocalOpen] = useState(false);
+  const open=controlledOpen??localOpen;
+  const setOpen=(value:boolean)=>{setLocalOpen(value);onOpenChange?.(value);};
   const [rows, setRows] = useState<InstructionRow[]>([]);
   const [loading, setLoading] = useState(false);
   const draft = useInstructionDraft(patientId, noteId, open && !isDemoMode && !!user, defaultText);

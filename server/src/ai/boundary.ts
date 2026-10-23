@@ -88,6 +88,7 @@ export function boundaryPublicState(): {
    * fail; the client hides them instead (useAiClinicalFunctions).
    */
   clinicalFunctionsEnabled: boolean;
+  careDraftsEnabled: boolean;
 } {
   const host = gatewayHost();
   const consentKind: ConsentKind = gatewayResidesInCanada() ? 'in-canada' : 'cross-border';
@@ -100,5 +101,6 @@ export function boundaryPublicState(): {
     consentNotice: consentNotice(consentKind),
     consentNoticeVersion: AI_CONSENT_NOTICE_VERSION,
     clinicalFunctionsEnabled: config.AI_CLINICAL_FUNCTIONS_ENABLED,
+    careDraftsEnabled: config.AI_CARE_DRAFTS_ENABLED,
   };
 }

@@ -453,6 +453,8 @@ export type AiBoundary = {
   consentNoticeVersion: string;
   /** False in the pilot: the server refuses the clinical-decision AI functions. */
   clinicalFunctionsEnabled: boolean;
+  /** Missing on older servers is treated as disabled. */
+  careDraftsEnabled?: boolean;
 };
 
 /** Where inference actually goes — the scribe uses this to name the transfer. */

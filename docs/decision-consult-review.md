@@ -2,6 +2,8 @@
 
 Implemented 2026-10-23. These are clinician-operated workspaces, not autonomous clinical decision support. They reuse the owned, versioned `care_cases` API, source lineage, daily worklist, task lifecycle and patient export.
 
+Follow-on: [guided visit finish and source-linked drafts](visit-finish-drafts.md) adds optional, default-off passage extraction. The manual workflow and safeguards below remain; the statements about no model calls describe this original release, not the separately gated follow-on.
+
 ## Clinical decision memory
 
 Open a patient → Clinical workflows → Clinical decision memory → New workspace.
