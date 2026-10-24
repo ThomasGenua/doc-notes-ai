@@ -46,17 +46,19 @@ export async function letterDraftAction(actor: Actor, action: string, body: Reco
       const rows = (await tx.query(
         `SELECT d.id, d.patient_id, d.kind, d.title, d.recipient, d.updated_at,
                 p.last_name, p.first_name,
+                (d.updated_at AT TIME ZONE $2)::date = (now() AT TIME ZONE $2)::date AS updated_today,
                 CASE WHEN d.kind = 'work_note' AND d.fields->'form'->>'purpose' IN ('work', 'school', 'other')
                      THEN d.fields->'form'->>'purpose' END AS purpose
            FROM public.chart_letter_drafts d
            JOIN public.patients p ON p.id = d.patient_id AND p.physician_id = d.physician_id
           WHERE d.physician_id = $1 AND d.state = 'active' AND btrim(d.text) <> ''
-            AND (d.updated_at AT TIME ZONE $2)::date = (now() AT TIME ZONE $2)::date
           ORDER BY d.updated_at DESC, d.id DESC
-          LIMIT 50`,
+          LIMIT 51`,
         [actor.userId, config.CLINIC_TIME_ZONE])).rows;
+      const page = rows.slice(0, 50);
       return {
-        items: rows.map(row => ({
+        more: rows.length > 50,
+        items: page.map(row => ({
           id: row.id,
           patient_id: row.patient_id,
           patient_name: `${row.last_name}, ${row.first_name}`,
@@ -64,6 +66,7 @@ export async function letterDraftAction(actor: Actor, action: string, body: Reco
           title: row.title,
           recipient: row.recipient,
           updated_at: row.updated_at,
+          updated_today: row.updated_today,
           purpose: row.purpose,
         })),
       };
