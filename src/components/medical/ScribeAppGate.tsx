@@ -20,7 +20,7 @@ export default function ScribeAppGate({ revisit = false }: { revisit?: boolean }
   if (progress.isError && progress.data === undefined) return (
     <main className="max-w-lg mx-auto p-8 space-y-4">
       <h1 className="text-xl font-semibold">Setup could not be loaded</h1>
-      <p role="alert">Your saved progress has not been changed. Retry when your connection is available.</p>
+      <p role="alert">{progress.error instanceof Error ? progress.error.message : 'Your saved progress has not been changed. Retry when your connection is available.'}</p>
       <Button onClick={() => void progress.refetch()}>Retry setup</Button>
       <Button variant="outline" asChild><a href="/practice">Try the offline practice encounter</a></Button>
     </main>

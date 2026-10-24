@@ -29,10 +29,19 @@ class Forbidden extends Error {
   readonly status = 403;
 }
 
+/** Setup is account state, not a paid chart. A 402 here is shown as "Setup could not be loaded". */
+function allowSetupWithoutSubscription(request: Request, response: import('express').Response, next: import('express').NextFunction): void {
+  if (params(request).table === 'onboarding_progress') {
+    next();
+    return;
+  }
+  requirePaidSubscription(request, response, next);
+}
+
 export function dataRoutes(app: Express): void {
   const router = Router();
 
-  router.get('/data/:table', authenticate, requirePaidSubscription, async (request, response) => {
+  router.get('/data/:table', authenticate, allowSetupWithoutSubscription, async (request, response) => {
     const { table } = params(request);
     const query = request.query as RawQuery;
     const p = new ParamBuilder();
@@ -108,7 +117,7 @@ export function dataRoutes(app: Express): void {
     response.json(rows);
   });
 
-  router.post('/data/:table', authenticate, requirePaidSubscription, async (request, response) => {
+  router.post('/data/:table', authenticate, allowSetupWithoutSubscription, async (request, response) => {
     const { table } = params(request);
     if (table === 'patient_instructions') throw new Forbidden('Use the reviewed instruction workflow');
     const query = request.query as RawQuery;
@@ -193,7 +202,7 @@ export function dataRoutes(app: Express): void {
     }
   });
 
-  router.patch('/data/:table', authenticate, requirePaidSubscription, async (request, response) => {
+  router.patch('/data/:table', authenticate, allowSetupWithoutSubscription, async (request, response) => {
     const { table } = params(request);
     if (table === 'patient_instructions') throw new Forbidden('Use the reviewed instruction workflow');
     const query = request.query as RawQuery;
@@ -259,7 +268,7 @@ export function dataRoutes(app: Express): void {
     response.json(result);
   });
 
-  router.delete('/data/:table', authenticate, requirePaidSubscription, async (request, response) => {
+  router.delete('/data/:table', authenticate, allowSetupWithoutSubscription, async (request, response) => {
     const { table } = params(request);
     if (table === 'tasks') throw new Forbidden('Withdraw the reminder to preserve its history');
     if (table === 'patient_instructions') throw new Forbidden('Use the reviewed instruction workflow');
