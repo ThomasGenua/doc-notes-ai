@@ -153,14 +153,14 @@ describe('NoteDetailView — speaker turns', () => {
     renderNote(withTurns);
     // Presenting attribution without this invites reliance the data cannot
     // support: the turns come from reading the text, not the audio.
-    expect(screen.getByText(/inferred from the wording/i)).toBeTruthy();
+    expect(screen.getByText(/inferred from the conversation/i)).toBeTruthy();
   });
 
   it('discards turns when the transcript they describe is edited', async () => {
     renderNote(withTurns);
     expect(screen.getByText(/2 turns/i)).toBeTruthy();
 
-    const transcript = screen.getByPlaceholderText(/paste or edit the visit transcript/i);
+    const transcript = screen.getByPlaceholderText(/edit the consultation transcript/i);
     fireEvent.change(transcript, { target: { value: 'A completely different transcript.' } });
 
     // Turns that describe superseded text are worse than no turns — they read
@@ -172,7 +172,7 @@ describe('NoteDetailView — speaker turns', () => {
 describe('NoteDetailView — regeneration', () => {
   it('refuses to regenerate from a transcript too short to be one', async () => {
     renderNote({ ...baseNote, transcript: 'hi' });
-    fireEvent.click(screen.getByRole('button', { name: /regenerate soap/i }));
+    fireEvent.click(screen.getByRole('button', { name: /regenerate clinical note/i }));
     await waitFor(() => expect(invoke).not.toHaveBeenCalled());
   });
 
@@ -183,11 +183,11 @@ describe('NoteDetailView — regeneration', () => {
       transcriptTurns: [{ speaker: 'clinician', text: 'What brings you in today?' }],
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /regenerate soap/i }));
+    fireEvent.click(screen.getByRole('button', { name: /regenerate clinical note/i }));
 
     await waitFor(() => expect(invoke).toHaveBeenCalled());
     const body = invoke.mock.calls[0][1].body;
-    expect(body.transcript).toContain('Clinician:');
+    expect(body.transcript).toContain('Doctor:');
     expect(body.patientId).toBe('pat-1');
   });
 
@@ -195,7 +195,7 @@ describe('NoteDetailView — regeneration', () => {
     invoke.mockResolvedValue({ data: { soap: 'SUBJECTIVE: regenerated' }, error: null });
     renderNote(baseNote);
 
-    fireEvent.click(screen.getByRole('button', { name: /regenerate soap/i }));
+    fireEvent.click(screen.getByRole('button', { name: /regenerate clinical note/i }));
 
     await waitFor(() => expect(invoke).toHaveBeenCalled());
     expect(invoke.mock.calls[0][1].body.transcript).toBe(baseNote.transcript);
@@ -210,7 +210,7 @@ describe('NoteDetailView — regeneration', () => {
       invoke.mockResolvedValue({ data: payload, error: null });
       renderNote(baseNote);
 
-      fireEvent.click(screen.getByRole('button', { name: /regenerate soap/i }));
+      fireEvent.click(screen.getByRole('button', { name: /regenerate clinical note/i }));
       await waitFor(() => expect(screen.getByText(/soap diff/i)).toBeTruthy());
       cleanup();
     }
@@ -234,27 +234,21 @@ describe('NoteDetailView — signed lock', () => {
       />,
     );
 
-    expect(screen.queryByRole('button', { name: /save note/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /regenerate soap/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^approve$/i })).toBeNull();
-    expect(screen.getByText(/signed and cannot be edited/i)).toBeTruthy();
-    expect(screen.getByText('Approved')).toBeTruthy();
-    expect(screen.getByTitle('Download Note PDF')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /save changes/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /regenerate clinical note/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /approve and save/i })).toBeNull();
+    expect(screen.getByText(/finalized and cannot be edited/i)).toBeTruthy();
+    expect(screen.getAllByText(/Finalized/).length).toBeGreaterThan(0);
+    expect(screen.getByTitle('Download Note')).toBeTruthy();
   });
 });
 
 /**
- * A note has to be on somebody's chart.
+ * A consultation note does not need a patient chart.
  *
- * The manual note form asked for a patient by typing a name into a text box
- * and stored `patient_id: null`. What came out was a clinical note filed
- * against a string: not on any chart, invisible from the patient's record,
- * and indistinguishable from a note for a different person with a similar
- * name. A typo produced a note about nobody, and saving with the field blank
- * produced one titled "Unnamed Patient".
- *
- * The scribe never had this problem — it refuses to attach without a patient
- * — so every patientless note in the database came through this screen.
+ * GPTDoc stores an optional visit label on the note. A blank label is saved
+ * as "Consultation". When a chart is already linked, the chart's name is what
+ * the screen shows and what a save writes.
  */
 const PATIENTS = [
   {
@@ -279,27 +273,26 @@ const PATIENTS = [
   },
 ];
 
-describe('a note belongs to a chart', () => {
+describe('a consultation note does not need a chart', () => {
   it('offers no free-text patient name on a new note', () => {
     render(
       <NoteDetailView note={null} isNew onBack={noop} onSave={noop} patients={PATIENTS} />,
     );
-    // Typing a name is what produced notes attached to nobody. The chart is
-    // the only way to name a patient now.
     expect(screen.queryByLabelText(/patient name/i)).toBeNull();
-    expect(screen.getByLabelText(/^patient$/i)).toBeTruthy();
+    expect(screen.queryByLabelText(/^patient$/i)).toBeNull();
+    expect(screen.getByText(/Visit: Consultation/)).toBeTruthy();
   });
 
-  it('will not save a new note before a chart is chosen', async () => {
+  it('saves a new note without a chart', async () => {
     const onSave = vi.fn();
     render(
       <NoteDetailView note={null} isNew onBack={noop} onSave={onSave} patients={PATIENTS} />,
     );
-    fireEvent.change(screen.getByLabelText(/chief complaint/i), {
-      target: { value: 'Shoulder pain' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: /^save/i }));
-    await waitFor(() => expect(onSave).not.toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    const saved = onSave.mock.calls[0][0];
+    expect(saved.patientId).toBeNull();
+    expect(saved.patientName).toBe('Consultation');
   });
 
   it('does not let a saved note be moved to a different chart', () => {
@@ -308,7 +301,7 @@ describe('a note belongs to a chart', () => {
     // record between patients with no trace, which is the same hazard the
     // scribe's patient binding closes.
     expect(screen.queryByRole('combobox', { name: /^patient$/i })).toBeNull();
-    expect(screen.getAllByText(/A Patient/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Visit: A Patient/)).toBeTruthy();
   });
 
   it('names an editable note from its chart, not from stored text', async () => {
@@ -318,7 +311,7 @@ describe('a note belongs to a chart', () => {
     render(
       <NoteDetailView note={baseNote} onBack={noop} onSave={onSave} patients={PATIENTS} />,
     );
-    expect(screen.getAllByText('Ada Okoye').length).toBeGreaterThan(0);
+    expect(screen.getByText(/Visit: Ada Okoye/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /^save/i }));
     await waitFor(() => expect(onSave).toHaveBeenCalled());
@@ -338,15 +331,11 @@ describe('a note belongs to a chart', () => {
         patients={PATIENTS}
       />,
     );
-    expect(screen.getAllByText('A Patient').length).toBeGreaterThan(0);
-    expect(screen.queryByText('Ada Okoye')).toBeNull();
+    expect(screen.getByText(/Visit: A Patient/)).toBeTruthy();
+    expect(screen.queryByText(/Ada Okoye/)).toBeNull();
   });
 
-  it('asks a legacy note with no chart to be linked to one', () => {
-    // These exist: notes written before the rule. They are part of the record
-    // and are not rewritten, but the next edit has to say who they are for —
-    // otherwise the database constraint refuses the update and the clinician
-    // sees a raw 23514.
+  it('keeps a legacy note editable when it has no chart', () => {
     render(
       <NoteDetailView
         note={{ ...baseNote, patientId: undefined }}
@@ -355,10 +344,8 @@ describe('a note belongs to a chart', () => {
         patients={PATIENTS}
       />,
     );
-    expect(screen.getByLabelText(/^patient$/i)).toBeTruthy();
-    // The name it was written under is still shown, so the clinician knows
-    // which chart to pick.
-    expect(screen.getAllByText(/A Patient/).length).toBeGreaterThan(0);
+    expect(screen.queryByLabelText(/^patient$/i)).toBeNull();
+    expect(screen.getByText(/Visit: A Patient/)).toBeTruthy();
   });
 });
 

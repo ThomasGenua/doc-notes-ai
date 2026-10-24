@@ -11,7 +11,7 @@ export const CLINIC_TABS: ReadonlyArray<{
   icon: typeof LayoutDashboard;
 }> = [
   { id: "dashboard", label: "Today", icon: LayoutDashboard },
-  { id: "daily-schedule", label: "Schedule", icon: CalendarDays },
+  { id: "appointment-calendar", label: "Schedule", icon: CalendarDays },
   { id: "voice-notes", label: "Consult", icon: Stethoscope },
   { id: "notes", label: "Notes", icon: FileText },
   { id: "chat", label: "AI", icon: MessageSquare },
@@ -21,7 +21,7 @@ export function isClinicTabActive(tab: ViewType, current: ViewType): boolean {
   if (current === tab) return true;
   if (tab === "notes" && current === "note-detail") return true;
   if (tab === "voice-notes" && current === "voice-notes") return true;
-  if (tab === "daily-schedule" && current === "appointment-form") return true;
+  if (tab === "appointment-calendar" && (current === "appointment-form" || current === "daily-schedule" || current === "appointment-calendar")) return true;
   if (tab === "chat" && current === "chat") return true;
   return false;
 }

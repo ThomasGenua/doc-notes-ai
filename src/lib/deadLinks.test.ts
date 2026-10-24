@@ -145,7 +145,7 @@ describe('in-app navigation under the pilot gate', () => {
     expect(reachable.some((file) => file.split('\\').join('/').endsWith('src/components/medical/V1TodayView.tsx'))).toBe(true);
     // Rendered by Today rather than dispatched, which is the case a
     // hand-written file list would miss.
-    expect(reachable.some((file) => file.split('\\').join('/').endsWith('src/components/medical/OnboardingChecklist.tsx'))).toBe(true);
+    expect(reachable.some((file) => file.split('\\').join('/').endsWith('src/components/medical/NewConsultationDialog.tsx'))).toBe(true);
   });
 
   it('offers no route the gate would refuse', () => {

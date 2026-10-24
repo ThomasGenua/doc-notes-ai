@@ -37,6 +37,7 @@ interface BookAppointmentDialogProps {
   defaultType?: Appointment["appointmentType"];
   defaultColor?: string;
   onBooked: () => void;
+  onStartConsultation?: (appointment: Appointment) => void;
 }
 
 const APPOINTMENT_COLORS = [
@@ -56,10 +57,10 @@ const VISIT_TYPE_LABELS: Record<Appointment["appointmentType"], string> = {
   "annual-physical": "Annual physical",
 };
 
-const TIME_SLOTS = Array.from({ length: 24 }, (_, i) => {
+const TIME_SLOTS = Array.from({ length: 27 }, (_, i) => {
   const hour = Math.floor(i / 2) + 7;
   const minutes = (i % 2) * 30;
-  if (hour >= 19) return null;
+  if (hour > 20) return null;
   const value = `${String(hour).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
   const label = format(setMinutes(setHours(new Date(), hour), minutes), "h:mm a");
   return { value, label };
@@ -77,6 +78,7 @@ export function BookAppointmentDialog({
   defaultType,
   defaultColor,
   onBooked,
+  onStartConsultation,
 }: BookAppointmentDialogProps) {
   const { user } = useAuth();
   const { logAction } = useAuditLog();
@@ -350,8 +352,22 @@ export function BookAppointmentDialog({
         </div>
 
         <DialogFooter className="shrink-0 gap-2 border-t bg-background px-5 py-4 sm:flex-wrap sm:px-6 sm:space-x-0">
+          {appointment?.id && onStartConsultation && (
+            <Button
+              className="w-full sm:w-auto sm:mr-auto"
+              variant="medical"
+              onClick={() => {
+                if (!appointment?.id) return;
+                onStartConsultation(appointment);
+                onOpenChange(false);
+              }}
+              disabled={saving}
+            >
+              Start consultation
+            </Button>
+          )}
           {appointment && (
-            <Button className="w-full sm:w-auto sm:mr-auto" variant="destructive" onClick={() => void cancelAppointment()} disabled={saving}>
+            <Button className="w-full sm:w-auto" variant="destructive" onClick={() => void cancelAppointment()} disabled={saving}>
               Cancel Appointment
             </Button>
           )}

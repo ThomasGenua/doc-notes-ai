@@ -290,7 +290,6 @@ export default function Index() {
   useEffect(() => {
     if (user && hasActiveSubscription) {
       fetchNotes();
-      fetchPatients();
     }
   }, [user?.id, hasActiveSubscription]);
 
@@ -381,24 +380,20 @@ export default function Index() {
     setCurrentView("voice-notes");
   }, []);
 
-  const handleStartLightweightConsultation = useCallback((created: {
-    id: string;
-    firstName: string;
-    lastName: string;
-    externalReference?: string;
-  }) => {
-    const patient: Patient = {
-      id: created.id,
-      firstName: created.firstName,
-      lastName: created.lastName,
-      allergies: [],
-      medicalHistory: [],
-      currentMedications: [],
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
-    setPatients((current) => (current.some((item) => item.id === patient.id) ? current : [...current, patient]));
-    setActiveEncounter({ patient });
+  const handleStartLightweightConsultation = useCallback((started: { label: string }) => {
+    const label = started.label.trim() || "Consultation";
+    setActiveEncounter({
+      patient: {
+        id: "",
+        firstName: label,
+        lastName: "",
+        allergies: [],
+        medicalHistory: [],
+        currentMedications: [],
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
     setCurrentView("voice-notes");
   }, []);
 
@@ -428,8 +423,8 @@ export default function Index() {
       status: toDbStatus(note.status),
       transcript: note.transcript || null,
       transcript_turns: note.transcriptTurns?.length ? note.transcriptTurns : null,
-      audio_path: note.audioPath || null,
-      audio_duration_seconds: note.audioDurationSeconds ?? null,
+      audio_path: null,
+      audio_duration_seconds: null,
       rejection_reason: note.rejectionReason || null,
       regenerated_at: note.regeneratedAt ? note.regeneratedAt.toISOString() : null,
     };
@@ -557,14 +552,14 @@ export default function Index() {
 
   const handleNewPatient = useCallback(() => {
     setSelectedPatient(null);
-    setIsNewPatient(true);
-    setCurrentView("patient-detail");
+    setIsNewPatient(false);
+    setCurrentView("notes");
   }, []);
 
-  const handleSelectPatient = useCallback((patient: Patient) => {
-    setSelectedPatient(patient);
+  const handleSelectPatient = useCallback((_patient: Patient) => {
+    setSelectedPatient(null);
     setIsNewPatient(false);
-    setCurrentView("patient-detail");
+    setCurrentView("notes");
   }, []);
 
   const handleBackFromPatient = useCallback(() => {
@@ -624,11 +619,22 @@ export default function Index() {
   }, []);
 
   const handleStartEncounter = useCallback((appointment: Appointment) => {
-    const patient = patients.find((p) => p.id === appointment.patientId);
-    if (!patient) return;
-    setActiveEncounter({ appointmentId: appointment.id, patient });
+    const now = new Date();
+    setActiveEncounter({
+      appointmentId: appointment.id,
+      patient: {
+        id: "",
+        firstName: appointment.patientName?.trim() || "Consultation",
+        lastName: "",
+        allergies: [],
+        medicalHistory: [],
+        currentMedications: [],
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
     setCurrentView("voice-notes");
-  }, [patients]);
+  }, []);
 
   const handleStartPatientConsultation = useCallback((patient: Patient) => {
     setActiveEncounter({ patient });
@@ -681,23 +687,26 @@ export default function Index() {
   }, [toast]);
 
   /**
-   * Starting an encounter from the end-of-day queue, which knows the
-   * appointment and patient by id rather than holding the loaded objects.
-   *
-   * A patient that is not in the loaded list has been archived since the
-   * appointment was booked. The queue cannot open a scribe session for them,
-   * so it hands the clinician the schedule, where the appointment is, instead
-   * of doing nothing.
+   * Starting an encounter from the end-of-day queue. The queue knows the
+   * appointment id; a patient chart is not required to open the scribe.
    */
-  const handleStartEncounterById = useCallback((appointmentId: string, patientId: string | null) => {
-    const patient = patientId ? patients.find((p) => p.id === patientId) : undefined;
-    if (!patient) {
-      setCurrentView("daily-schedule");
-      return;
-    }
-    setActiveEncounter({ appointmentId, patient });
+  const handleStartEncounterById = useCallback((appointmentId: string, _patientId: string | null) => {
+    const now = new Date();
+    setActiveEncounter({
+      appointmentId,
+      patient: {
+        id: "",
+        firstName: "Consultation",
+        lastName: "",
+        allergies: [],
+        medicalHistory: [],
+        currentMedications: [],
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
     setCurrentView("voice-notes");
-  }, [patients]);
+  }, []);
 
   const handleOpenNoteById = useCallback((noteId: string) => {
     const note = notes.find((n) => n.id === noteId);
@@ -867,8 +876,8 @@ export default function Index() {
               patients={patients}
               notes={notes}
               consultationContext={activeEncounter || consultationWorkspace ? {
-                patientId: consultationWorkspace?.patientId || activeEncounter?.patient.id,
-                patientName: consultationWorkspace?.patientName || (activeEncounter ? `${activeEncounter.patient.firstName} ${activeEncounter.patient.lastName}`.trim() : undefined),
+                patientId: consultationWorkspace?.patientId || activeEncounter?.patient.id || undefined,
+                patientName: consultationWorkspace?.patientName || (activeEncounter ? activeEncounter.patient.firstName : undefined),
                 patientReference: activeEncounter?.patient.externalReference,
                 transcript: consultationWorkspace?.transcript || selectedNote?.transcript,
                 clinicalNote: consultationWorkspace?.clinicalNote || selectedNote?.notes,
@@ -955,7 +964,9 @@ export default function Index() {
           {currentView === "waitlist" && <WaitlistView patients={patients} onScheduleFromWaitlist={handleScheduleFromWaitlist} />}
           {currentView === "portal-messages" && <PortalMessagesView />}
           {currentView === "practice" && <PracticeManagementView />}
-          {currentView === "appointment-calendar" && <AppointmentCalendarView />}
+          {currentView === "appointment-calendar" && (
+            <AppointmentCalendarView onStartConsultation={handleStartEncounter} />
+          )}
           {currentView === "medication-favorites" && <MedicationFavoritesView />}
           {currentView === "worklist" && (
             <WorklistView onNavigate={(view, id) => {
@@ -1011,8 +1022,8 @@ export default function Index() {
                 return linked;
               }}
               patientContext={activeEncounter ? {
-                id: activeEncounter.patient.id,
-                name: `${activeEncounter.patient.firstName} ${activeEncounter.patient.lastName}`,
+                id: activeEncounter.patient.id || undefined,
+                name: activeEncounter.patient.firstName,
                 age: ageInYears(activeEncounter.patient.dateOfBirth),
                 allergies: activeEncounter.patient.allergies,
                 medications: activeEncounter.patient.currentMedications,

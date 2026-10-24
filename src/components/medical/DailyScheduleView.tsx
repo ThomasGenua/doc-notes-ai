@@ -49,14 +49,14 @@ export function DailyScheduleView({ patients, onStartEncounter }: DailyScheduleV
   const [icsImporting, setIcsImporting] = useState(false);
   const icsInputRef = useRef<HTMLInputElement>(null);
 
-  // Generate time slots from 7 AM to 7 PM
-  const timeSlots = Array.from({ length: 24 }, (_, i) => {
+  // Generate time slots from 7 AM to 8 PM
+  const timeSlots = Array.from({ length: 27 }, (_, i) => {
     const hour = Math.floor(i / 2) + 7;
     const minutes = (i % 2) * 30;
     return setMinutes(setHours(new Date(), hour), minutes);
   }).filter(time => {
     const hour = time.getHours();
-    return hour >= 7 && hour < 19;
+    return hour >= 7 && hour <= 20;
   });
 
   const fetchAppointments = useCallback(async () => {

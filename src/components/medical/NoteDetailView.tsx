@@ -214,7 +214,7 @@ export function NoteDetailView({
 
   const handlePrint = () => {
     const noteContent = `
-      <h2 style="margin-bottom: 8px;">Patient: ${formData.patientName}</h2>
+      <h2 style="margin-bottom: 8px;">Visit: ${formData.patientName}</h2>
       <p style="margin-bottom: 16px;"><strong>Chief Complaint:</strong> ${formData.chiefComplaint}</p>
       <div style="white-space: pre-wrap; line-height: 1.6;">${formData.notes}</div>
       ${note?.createdAt ? `<p style="margin-top: 24px; font-size: 12px; color: #666;">Created: ${note.createdAt.toLocaleString()}</p>` : ''}
@@ -255,7 +255,7 @@ export function NoteDetailView({
       id: note?.id || crypto.randomUUID(),
       patientId: notePatientId,
       appointmentId: note?.appointmentId,
-      patientName: chartPatientName.trim() || "Unnamed Patient",
+      patientName: chartPatientName.trim() || "Consultation",
       chiefComplaint: formData.chiefComplaint.trim() || "Not specified",
       notes: formData.notes.trim() || "No clinical notes entered.",
       diagnosis: note?.diagnosis,
@@ -361,7 +361,7 @@ export function NoteDetailView({
   const printAVS = () => {
     const content = `
       <h2 style="margin-bottom: 16px;">After-Visit Summary</h2>
-      <p style="margin-bottom: 8px;"><strong>Patient:</strong> ${formData.patientName}</p>
+      <p style="margin-bottom: 8px;"><strong>Visit:</strong> ${formData.patientName}</p>
       <p style="margin-bottom: 16px;"><strong>Visit Date:</strong> ${new Date().toLocaleDateString()}</p>
       <div style="white-space: pre-wrap; line-height: 1.8;">${avsContent}</div>
       <p style="margin-top: 24px; font-size: 12px; color: #666;">Questions? Contact your healthcare provider.</p>
@@ -488,7 +488,7 @@ export function NoteDetailView({
       id: note?.id || crypto.randomUUID(),
       patientId: notePatientId,
       appointmentId: note?.appointmentId,
-      patientName: chartPatientName.trim() || "Unnamed Patient",
+      patientName: chartPatientName.trim() || "Consultation",
       chiefComplaint: formData.chiefComplaint.trim() || "Not specified",
       notes: formData.notes.trim(),
       diagnosis: note?.diagnosis,
@@ -778,23 +778,6 @@ export function NoteDetailView({
 
   const handleSave = async () => {
     if (isLocked) return;
-    if (!notePatientId) {
-      toast({
-        title: "Choose a patient",
-        description:
-          "A note has to be on a chart. Without one it is filed against a name and appears on nobody's record.",
-        variant: "destructive",
-      });
-      return;
-    }
-    if (!formData.chiefComplaint.trim()) {
-      toast({
-        title: "Missing Information",
-        description: "Please fill in the chief complaint.",
-        variant: "destructive",
-      });
-      return;
-    }
 
     const savedNote = buildSaveNote();
     const ok = await onSave(savedNote);
@@ -814,7 +797,7 @@ export function NoteDetailView({
     setSaveState('clean');
     toast({
       title: isNew ? "Note Created" : "Note Saved",
-      description: `Patient note for ${savedNote.patientName} has been ${isNew ? "created" : "updated"}.`,
+      description: `Consultation note “${savedNote.patientName}” has been ${isNew ? "created" : "updated"}.`,
     });
   };
 
@@ -891,6 +874,9 @@ export function NoteDetailView({
             <h1 className="text-xl font-semibold text-foreground">
               {isNew ? "New Clinical Note" : isLocked ? "Finalized Note" : "Clinical Note"}
             </h1>
+            <p className="text-sm text-muted-foreground">
+              Visit: {chartPatientName.trim() || "Consultation"}
+            </p>
             <div className="flex items-center gap-2 mt-1">
               <Badge
                 variant="outline"

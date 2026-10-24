@@ -103,9 +103,9 @@ export function PinnedPatientsWidget({ onNavigate, onSelectPatient }: PinnedPati
           variant="ghost" 
           size="sm" 
           className="w-full mt-2" 
-          onClick={() => onNavigate('patients')}
+          onClick={() => onNavigate('notes')}
         >
-          View all patients
+          View notes
         </Button>
       </CardContent>
     </Card>

@@ -238,7 +238,7 @@ export function DashboardView({ onNavigate, onNewNote, onNewTask, onSelectPatien
       icon: Users,
       color: "text-info",
       bgColor: "bg-info/10",
-      onClick: () => onNavigate('patients'),
+      onClick: () => onNavigate('notes'),
     },
     {
       title: "Notes This Week",

@@ -8,7 +8,7 @@ import {
   CommandList,
   CommandSeparator,
 } from "@/components/ui/command";
-import { User, FileText, Calendar, Pill, FlaskConical, Plus, ExternalLink, History, Filter, X, Clock, Star, Bookmark } from "lucide-react";
+import { User, FileText, Calendar, Pill, FlaskConical, Plus, History, Filter, X, Star, Bookmark } from "lucide-react";
 import { api } from "@/lib/api/client";
 import {
   loadSavedSearches,
@@ -39,14 +39,13 @@ interface SearchResult {
  * looked like a way into the chart opened "not part of the pilot" instead.
  * Results that cannot be opened are no longer returned.
  *
- * Appointments open the daily schedule, not the full appointment form. The
- * form is still unreviewed and gated; the day's book is the pilot booking
- * path. Sending a hit at the form dropped it from search entirely.
+ * Appointments open the day-at-a-glance calendar. Search does not return
+ * patient charts — GPTDoc consultations are not filed on a patient list.
  */
 const VIEW_FOR_RESULT: Record<SearchResult['type'], ViewType> = {
-  patient: 'patient-detail',
+  patient: 'notes',
   note: 'note-detail',
-  appointment: 'daily-schedule',
+  appointment: 'appointment-calendar',
   prescription: 'prescriptions',
   lab: 'labs',
   immunization: 'immunizations',
@@ -54,8 +53,8 @@ const VIEW_FOR_RESULT: Record<SearchResult['type'], ViewType> = {
 };
 
 /** The two that open a specific record rather than a list. Appointments land on the day's board. */
-const RESULT_CARRIES_ID = new Set<SearchResult['type']>(['patient', 'note']);
-const V1_SEARCH_RESULT_TYPES = new Set<SearchResult['type']>(['patient', 'note', 'appointment']);
+const RESULT_CARRIES_ID = new Set<SearchResult['type']>(['note']);
+const V1_SEARCH_RESULT_TYPES = new Set<SearchResult['type']>(['note', 'appointment']);
 
 interface SavedSearch {
   query: string;
@@ -86,7 +85,6 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
   };
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
-  const [recentPatients, setRecentPatients] = useState<SearchResult[]>([]);
   const [searchHistory, setSearchHistory] = useState<string[]>([]);
   const [savedSearches, setSavedSearches] = useState<SavedSearch[]>([]);
   const [showFilters, setShowFilters] = useState(false);
@@ -111,33 +109,6 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
       setSavedSearches(await loadSavedSearches());
     })();
   }, [user?.id]);
-
-  // Fetch recent patients on mount
-  useEffect(() => {
-    if (user) {
-      fetchRecentPatients();
-    }
-  }, [user]);
-
-  const fetchRecentPatients = async () => {
-    if (!user) return;
-    
-    const { data } = await api
-      .from('patients')
-      .select('id, first_name, last_name, phone')
-      .eq('physician_id', user.id)
-      .order('updated_at', { ascending: false })
-      .limit(5);
-
-    if (data) {
-      setRecentPatients(data.map(p => ({
-        id: p.id,
-        type: 'patient' as const,
-        title: `${p.first_name} ${p.last_name}`,
-        subtitle: p.phone || 'Patient',
-      })));
-    }
-  };
 
   // Keyboard shortcut
   useEffect(() => {
@@ -200,28 +171,6 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
     const searchTerm = `%${searchQuery}%`;
     const allResults: SearchResult[] = [];
     const dateStart = getDateFilterStart();
-
-    // Search patients
-    if (typeFilter === 'all' || typeFilter === 'patient') {
-      const { data: patients } = await api
-        .from('patients')
-        .select('id, first_name, last_name, phone, created_at')
-        .eq('physician_id', user.id)
-        .or(`first_name.ilike.${searchTerm},last_name.ilike.${searchTerm}`)
-        .limit(5);
-
-      if (patients) {
-        allResults.push(...patients
-          .filter(p => !dateStart || new Date(p.created_at) >= dateStart)
-          .map(p => ({
-            id: p.id,
-            type: 'patient' as const,
-            title: `${p.first_name} ${p.last_name}`,
-            subtitle: p.phone || 'Patient',
-            date: new Date(p.created_at),
-          })));
-      }
-    }
 
     // Search notes
     if (typeFilter === 'all' || typeFilter === 'note') {
@@ -430,7 +379,7 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
     <CommandDialog open={open} onOpenChange={setOpen}>
       <div className="flex items-center border-b border-border px-3">
         <CommandInput 
-          placeholder="Search patients, notes, appointments... (⌘K)" 
+          placeholder="Search notes and schedule… (⌘K)" 
           value={query}
           onValueChange={setQuery}
           className="border-0"
@@ -468,7 +417,7 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
           </div>
           <div className="flex items-center gap-2">
             <span className="text-sm font-medium text-muted-foreground">Type:</span>
-            {(['all', 'patient', 'note', 'appointment'] as const).map(t => (
+            {(['all', 'note', 'appointment'] as const).map(t => (
               <Button
                 key={t}
                 variant={typeFilter === t ? "secondary" : "ghost"}
@@ -567,25 +516,6 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
           </>
         )}
 
-        {/* Recent Patients - show when no query */}
-        {!query && recentPatients.length > 0 && (
-          <>
-            <CommandSeparator />
-            <CommandGroup heading="Recent Patients">
-              {recentPatients.map((result) => (
-                <CommandItem key={result.id} onSelect={() => handleSelect(result)}>
-                  {getIcon(result.type)}
-                  <div className="ml-2 flex-1">
-                    <p className="font-medium">{result.title}</p>
-                    <p className="text-sm text-muted-foreground">{result.subtitle}</p>
-                  </div>
-                  <ExternalLink className="w-3 h-3 text-muted-foreground" />
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </>
-        )}
-
         {/* Save current search option */}
         {query && results.length > 0 && !savedSearches.find(s => s.query === query) && (
           <CommandGroup>
@@ -596,25 +526,6 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
           </CommandGroup>
         )}
         
-        {results.filter(r => r.type === 'patient').length > 0 && (
-          <CommandGroup heading="Patients">
-            {results.filter(r => r.type === 'patient').map((result) => (
-              <CommandItem key={result.id} onSelect={() => handleSelect(result)}>
-                {getIcon(result.type)}
-                <div className="ml-2 flex-1">
-                  <p className="font-medium">{result.title}</p>
-                  <p className="text-sm text-muted-foreground">{result.subtitle}</p>
-                </div>
-                {result.date && (
-                  <span className="text-xs text-muted-foreground">
-                    {format(result.date, 'MMM d')}
-                  </span>
-                )}
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        )}
-
         {results.filter(r => r.type === 'note').length > 0 && (
           <CommandGroup heading="Notes">
             {results.filter(r => r.type === 'note').map((result) => (

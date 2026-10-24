@@ -39,6 +39,26 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 
 const NOTE_LANGUAGE = "en";
 
+/** Visit labels are not patient names. Passing them to the scrubber replaces the label with `<name>`. */
+const GENERIC_VISIT_LABELS = new Set([
+  "consultation",
+  "follow-up",
+  "follow up",
+  "appointment",
+  "visit",
+  "new patient",
+  "urgent",
+  "telehealth",
+  "annual physical",
+]);
+
+function namesSafeToScrub(patientId: string | null, name: string | null): string[] {
+  if (!patientId || !name) return [];
+  const trimmed = name.trim();
+  if (!trimmed || GENERIC_VISIT_LABELS.has(trimmed.toLowerCase())) return [];
+  return [trimmed];
+}
+
 interface PatientContext {
   id?: string;
   name?: string;
@@ -131,11 +151,13 @@ export function VoiceNoteGenerator({
    */
   const boundPatient = patients.find((patient) => patient.id === selectedPatientId);
   const encounterPatientId = patientContext?.id ?? boundPatient?.id ?? null;
+  const visitBound = Boolean(patientContext) || Boolean(encounterPatientId) || Boolean(appointmentId);
   const encounterPatientName =
     patientContext?.name ??
     (boundPatient ? `${boundPatient.firstName} ${boundPatient.lastName}` : null);
-  /** True once the encounter is bound and cannot be pointed at someone else. */
-  const patientIsFixed = Boolean(patientContext?.id);
+  /** True once a visit is open. A chart id is optional. */
+  const patientIsFixed = visitBound;
+  const visitLabel = encounterPatientName?.trim() || "Consultation";
 
   useEffect(() => {
     onWorkspaceContext?.({
@@ -209,7 +231,7 @@ export function VoiceNoteGenerator({
    */
   const handleFlushSegment = useCallback(
     async (chunks: Int16Array[], durationSeconds: number): Promise<boolean> => {
-      if (!user || !encounterPatientId) return false;
+      if (!user || !visitBound) return false;
       let handle = recordingRef.current;
       if (!handle) {
         const opened = await openRecording({
@@ -238,7 +260,7 @@ export function VoiceNoteGenerator({
       setRecording(next);
       return true;
     },
-    [appointmentId, encounterPatientId, user],
+    [appointmentId, encounterPatientId, user, visitBound],
   );
 
   const {
@@ -416,16 +438,16 @@ export function VoiceNoteGenerator({
 
   const handleAttach = async () => {
     if (!user || !generatedNote) return;
-    const patientId = encounterPatientId;
-    const patientName = encounterPatientName;
-    if (!patientId || !patientName) {
+    if (!visitBound) {
       toast({
-        title: "Select a patient",
-        description: "A note has to be attached to a named patient on the chart.",
+        title: "Start a consultation first",
+        description: "Open a visit from Schedule or New Consultation, then save the note.",
         variant: "destructive",
       });
       return;
     }
+    const patientId = encounterPatientId;
+    const patientName = (encounterPatientName || "Consultation").trim() || "Consultation";
     setIsAttaching(true);
     try {
       // Only sections the template tagged with a role feed the structured
@@ -441,7 +463,7 @@ export function VoiceNoteGenerator({
 
       const { data, error } = await api.from("patient_notes").insert({
         physician_id: user.id,
-        patient_id: patientId,
+        patient_id: patientId || null,
         appointment_id: appointmentId ?? null,
         patient_name: patientName,
         status: toDbStatus("pending_review"),
@@ -451,7 +473,9 @@ export function VoiceNoteGenerator({
         treatment_plan: plan || null,
         // Retained so the note can be reviewed, re-generated, or corrected
         // against its source instead of being taken on trust.
-        transcript: transcript.trim() || null,
+        transcript: transcript.trim()
+          ? scrubIdentifiers(transcript.trim(), namesSafeToScrub(patientId, patientName))
+          : null,
         transcript_turns: turns.length ? turnsToJson(turns) : null,
         // Policy: never persist scribed audio with the note.
         audio_path: null,
@@ -539,7 +563,7 @@ export function VoiceNoteGenerator({
     if (text.trim().length < 20) return [];
     setIsDiarizing(true);
     try {
-      const knownNames = [encounterPatientName].filter(Boolean) as string[];
+      const knownNames = namesSafeToScrub(encounterPatientId, encounterPatientName);
       const { data, error } = await api.functions.invoke('diarize-transcript', {
         body: { transcript: scrubIdentifiers(text, knownNames), patientId: encounterPatientId, aiConsent: true },
       });
@@ -810,10 +834,10 @@ export function VoiceNoteGenerator({
       });
       return;
     }
-    if (!encounterPatientId) {
+    if (!visitBound) {
       toast({
         title: "Start a consultation first",
-        description: "Enter a patient reference before recording.",
+        description: "Open a visit from Schedule or New Consultation before recording.",
         variant: "destructive",
       });
       return;
@@ -830,7 +854,7 @@ export function VoiceNoteGenerator({
         setRecordingCountdown(remaining);
       }
     }, 1000);
-  }, [aiConsented, clearCountdown, encounterPatientId, isListening, recordingCountdown, toast, toggleListening]);
+  }, [aiConsented, clearCountdown, visitBound, isListening, recordingCountdown, toast, toggleListening]);
 
   useEffect(() => () => {
     if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
@@ -885,8 +909,8 @@ export function VoiceNoteGenerator({
           {patientIsFixed ? (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted px-3 py-2">
               <p className="min-w-0 text-sm">
-                <span className="text-muted-foreground">Patient</span>{" "}
-                <span className="font-medium text-foreground">{encounterPatientName}</span>
+                <span className="text-muted-foreground">Visit</span>{" "}
+                <span className="font-medium text-foreground">{visitLabel}</span>
                 {patientContext?.age ? ` (${patientContext.age}y)` : ""}
                 {patientContext?.externalReference ? (
                   <span className="text-muted-foreground"> · Ref {patientContext.externalReference}</span>
@@ -894,18 +918,18 @@ export function VoiceNoteGenerator({
               </p>
               {onReleaseEncounter && !sessionStarted ? (
                   <Button variant="ghost" size="sm" onClick={onReleaseEncounter}>
-                    This is a different patient
+                    Different visit
                   </Button>
               ) : (
-                <Badge variant="outline" className="font-normal">Patient locked</Badge>
+                <Badge variant="outline" className="font-normal">Visit in progress</Badge>
               )}
             </div>
           ) : (
             <div className="space-y-3 rounded-lg border border-dashed border-border p-4">
               <div>
-                <Label>Patient / reference</Label>
+                <Label>Consultation</Label>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Enter a patient number, name, or reference to start. You do not need a pre-created patient record.
+                  Start a consultation from Today or Schedule. GPTDoc does not ask for a patient name.
                 </p>
               </div>
               {onRequestNewConsultation ? (
@@ -934,7 +958,7 @@ export function VoiceNoteGenerator({
           <ScribeConsent
             patientId={encounterPatientId}
             consented={aiConsented}
-            disabled={isListening || busy || !encounterPatientId}
+            disabled={isListening || busy || !visitBound}
             onConsented={(value, kind) => {
               setAiConsented(value);
               aiConsentKindRef.current = kind;
@@ -972,7 +996,7 @@ export function VoiceNoteGenerator({
                 }
                 startRecordingWithCountdown();
               }}
-              disabled={!isListening && recordingCountdown === null && (!aiConsented || !encounterPatientId)}
+              disabled={!isListening && recordingCountdown === null && (!aiConsented || !visitBound)}
               className="gap-2 w-full min-h-11 sm:w-auto"
             >
               {isListening ? (
@@ -1223,7 +1247,7 @@ export function VoiceNoteGenerator({
                   variant="medical"
                   size="sm"
                   onClick={handleAttach}
-                  disabled={isAttaching || !!attachedId || !user || isDraft || !encounterPatientId}
+                  disabled={isAttaching || !!attachedId || !user || isDraft || !visitBound}
                   className="gap-1"
                 >
                   {isAttaching ? (

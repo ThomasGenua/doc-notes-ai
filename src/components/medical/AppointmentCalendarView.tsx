@@ -41,7 +41,7 @@ const QUICK_APPOINTMENTS: Array<{
   { label: "Annual physical", description: "Preventive health visit", type: "annual-physical", color: "#d97706", icon: Activity },
 ];
 
-const TIME_SLOTS = Array.from({ length: 24 }, (_, index) => {
+const TIME_SLOTS = Array.from({ length: 27 }, (_, index) => {
   const hour = 7 + Math.floor(index / 2);
   const minute = (index % 2) * 30;
   return { hour, minute, label: format(setMinutes(setHours(new Date(), hour), minute), "h:mm a") };
@@ -80,7 +80,11 @@ function appointmentColour(appointment: Appointment): string {
   return appointment.calendarColor || TYPE_COLOURS[appointment.appointmentType] || "#0f9f95";
 }
 
-export function AppointmentCalendarView() {
+export function AppointmentCalendarView({
+  onStartConsultation,
+}: {
+  onStartConsultation?: (appointment: Appointment) => void;
+} = {}) {
   const { user } = useAuth();
   const [mode, setMode] = useState<CalendarMode>("month");
   const [focusDate, setFocusDate] = useState(new Date());
@@ -464,7 +468,7 @@ export function AppointmentCalendarView() {
           <Card>
             <CardContent className="flex items-start gap-3 p-4 text-sm text-muted-foreground">
               <Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-              <p>Week and day views use 30-minute slots from 7:00 AM to 7:00 PM.</p>
+              <p>Week and day views use 30-minute slots from 7:00 AM to 8:00 PM.</p>
             </CardContent>
           </Card>
         </aside>
@@ -478,6 +482,7 @@ export function AppointmentCalendarView() {
         defaultType={defaultType}
         defaultColor={defaultColor}
         onBooked={() => void fetchAppointments()}
+        onStartConsultation={onStartConsultation}
       />
     </div>
   );

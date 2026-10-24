@@ -154,6 +154,9 @@ export function ChatView({
 
   return (
     <div className="flex flex-col h-full">
+      <div className="border-b border-border bg-muted/40 px-6 py-3 text-sm text-muted-foreground">
+        Medical guidance only. This assistant is not a care pathway and not an EMR. It does not record a decision or write to a chart.
+      </div>
       <div className="flex-1 overflow-y-auto p-6 space-y-6 scrollbar-thin">
         {effectiveContext && (
           <div className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm">
@@ -176,7 +179,7 @@ export function ChatView({
             </div>
             <h2 className="text-2xl font-semibold text-foreground mb-2">GPTDoc clinical AI Assistant</h2>
             <p className="text-muted-foreground max-w-md mb-8">
-              Ask medical and clinical questions. Non-clinical requests are declined. Inside a consultation, the assistant can use that encounter’s transcript and note.
+              Medical guidance only — not a care pathway and not an EMR. Ask clinical questions. Non-clinical requests are declined. Inside a consultation, the assistant can use that encounter’s transcript and note.
             </p>
             <div className="flex flex-wrap gap-2 justify-center max-w-lg">
               {activePrompts.map((prompt) => (
@@ -198,9 +201,13 @@ export function ChatView({
                     <ReactMarkdown
                       components={{
                         a: ({ href, children }) => (
-                          <a href={href} target="_blank" rel="noreferrer noopener" className="text-primary underline underline-offset-2">
-                            {children}
-                          </a>
+                          href && /^(https?:|mailto:)/i.test(href) ? (
+                            <a href={href} target="_blank" rel="noreferrer noopener" className="text-primary underline underline-offset-2">
+                              {children}
+                            </a>
+                          ) : (
+                            <span>{children}</span>
+                          )
                         ),
                       }}
                     >

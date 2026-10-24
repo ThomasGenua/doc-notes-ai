@@ -683,7 +683,7 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     // on that binding.
     const code = readFileSync('src/components/medical/VoiceNoteGenerator.tsx', 'utf8');
     expect(code).toContain('encounterPatientId');
-    expect(code).toContain('!aiConsented || !encounterPatientId');
+    expect(code).toContain('!aiConsented || !visitBound');
   });
 
   it('lets a wrong binding be released, but only before anything is captured', async () => {
@@ -695,7 +695,7 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     const props = { ...bound, onReleaseEncounter };
     const { rerender } = render(<VoiceNoteGenerator {...props} />);
 
-    const escape = screen.getByRole('button', { name: /different patient/i });
+    const escape = screen.getByRole('button', { name: /different visit/i });
     await act(async () => { fireEvent.click(escape); });
     expect(onReleaseEncounter).toHaveBeenCalled();
 
@@ -707,7 +707,7 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
       });
     });
     rerender(<VoiceNoteGenerator {...props} />);
-    expect(screen.queryByRole('button', { name: /different patient/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /different visit/i })).toBeNull();
   });
 
   it('keeps the microphone gate even though consent already blocks it', () => {
@@ -717,17 +717,15 @@ describe('VoiceNoteGenerator — one encounter, one patient', () => {
     // is what still stops a recording with no chart behind it. Asserted at the
     // source because the UI cannot distinguish it.
     const code = readFileSync('src/components/medical/VoiceNoteGenerator.tsx', 'utf8');
-    expect(code).toContain('!aiConsented || !encounterPatientId');
+    expect(code).toContain('!aiConsented || !visitBound');
   });
 
-  it('still refuses to file a note with no patient, below the UI', () => {
-    // The attach guard is now unreachable by clicking: consent needs a
-    // patient, recording needs consent, and a note needs a transcript. It
-    // stays as the last line anyway, because the button is not the only thing
-    // that has ever called this handler. Asserted at the source, since there
-    // is no longer a route to it through the screen.
+  it('still refuses to file a note with no visit, below the UI', () => {
+    // The attach guard stays even though the button is also disabled. A chart
+    // id is not required; an open visit is. Audio is never stored on the note.
     const code = readFileSync('src/components/medical/VoiceNoteGenerator.tsx', 'utf8');
-    expect(code).toContain('if (!patientId || !patientName) {');
+    expect(code).toContain('if (!visitBound)');
+    expect(code).toContain('audio_path: null');
   });
 
   it('has exactly one expression that answers "which patient"', () => {

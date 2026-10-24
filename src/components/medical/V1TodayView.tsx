@@ -9,12 +9,7 @@ import { NewConsultationDialog } from "./NewConsultationDialog";
 
 interface V1TodayViewProps {
   onNavigate: (view: ViewType) => void;
-  onStartNewConsultation: (patient: {
-    id: string;
-    firstName: string;
-    lastName: string;
-    externalReference?: string;
-  }) => void;
+  onStartNewConsultation: (consultation: { label: string }) => void;
   onOpenAssistant: () => void;
   onReplayTour?: () => void;
 }
