@@ -5,6 +5,7 @@ import type {PacketSources} from '@/lib/visitPacket';
 import type {ExistingTask} from '@/lib/followUpReview';
 import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {ChartLetterHistory} from './ChartLetterHistory';
+import {NoteLetterFollowThrough} from './NoteLetterFollowThrough';
 
 const steps=['Review note','Patient instructions','Referral review','Follow-up review','Export and filing'] as const;
 interface Props{noteId:string;patientId:string;refreshKey:string;hasUnsavedEdits:boolean;signed:boolean;onReviewNote:()=>void;onSign:()=>void;onInstructions:()=>void;onReferral?:()=>void;onWorkNote?:()=>void;onOpenLetter?:(kind:'referral_letter'|'work_note')=>void;onFollowUp:()=>void;onTasks:()=>void;onPacket:()=>void;onHandoff:()=>void}
@@ -57,7 +58,10 @@ function Guide(p:Props){
       </fieldset>
     </>}
     {/* Once opened, keep the history mounted even when the guide collapses. */}
-    <fieldset disabled={p.hasUnsavedEdits} hidden={!open||step!==2}>{lettersOpened&&<ChartLetterHistory patientId={p.patientId} onOpenLetter={p.onOpenLetter}/>}</fieldset>
+    <fieldset disabled={p.hasUnsavedEdits} hidden={!open||step!==2} className="space-y-4">{lettersOpened&&<>
+      <NoteLetterFollowThrough patientId={p.patientId} noteId={p.noteId} onOpenLetter={p.onOpenLetter}/>
+      <ChartLetterHistory patientId={p.patientId} onOpenLetter={p.onOpenLetter}/>
+    </>}</fieldset>
     {open&&<div className="flex gap-2"><Button variant="outline" disabled={step===0} onClick={()=>{setStep(s=>s-1);if(step===3)setLettersOpened(true);}}>{ui('Previous step')}</Button><Button variant="outline" disabled={step===steps.length-1} onClick={()=>{setStep(s=>s+1);if(step===1)setLettersOpened(true);}}>{ui('Next step')}</Button></div>}
   </section>;
 }
