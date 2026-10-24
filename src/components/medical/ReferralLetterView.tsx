@@ -222,12 +222,13 @@ export function ReferralLetterView({workbenchSeed}:{workbenchSeed?:import('@/lib
     return snapshots.current(chartCopy);
   };
 
-  const pendingDraft = useMemo(() => ({ id: null as string | null, letterId: null as string | null }), []);
+  const pendingDraft = useMemo(() => ({ id: null as string | null, letterId: null as string | null, sourceNoteId: null as string | null }), []);
   useEffect(() => {
     const handoff = takeLetterHandoff('referral_letter');
     if (!handoff) return;
     pendingDraft.id = handoff.draftId ?? null;
     pendingDraft.letterId = handoff.letterId ?? null;
+    pendingDraft.sourceNoteId = handoff.sourceNoteId ?? null;
     setForm(current => ({ ...current, patientId: handoff.patientId }));
   }, [pendingDraft]);
   useEffect(() => {
@@ -294,6 +295,30 @@ export function ReferralLetterView({workbenchSeed}:{workbenchSeed?:import('@/lib
     setSourceNoteId(noteId);
     applySignedNote(noteId, includeAssessment);
   };
+
+  // A signed visit can start the letter. Assessment stays off until the clinician ticks it. The plan is never copied.
+  useEffect(() => {
+    const id = pendingDraft.sourceNoteId;
+    if (!id || !patient) return;
+    if (notesError) { pendingDraft.sourceNoteId = null; return; }
+    if (!signedNotes.length) return;
+    const found = signedNotes.find((item) => item.id === id);
+    pendingDraft.sourceNoteId = null;
+    if (!found) return;
+    setIncludeAssessment(false);
+    setSourceNoteId(id);
+    const pulled = referralFromNote(found, { includeAssessment: false });
+    setForm((prev) => ({
+      ...prev,
+      reason: pulled.reason || prev.reason,
+      history: referralHistoryFromNote({
+        reported: pulled.reported,
+        assessment: '',
+        assessmentHeading: ui("Assessment from that note"),
+        chartHistory: patient.medicalHistory.join("; "),
+      }),
+    }));
+  }, [signedNotes, notesError, patient, pendingDraft, ui]);
 
   const specialtyName = form.specialty === OTHER ? form.specialtyOther.trim() : form.specialty;
   const senderName = profile?.fullName.trim() ?? "";

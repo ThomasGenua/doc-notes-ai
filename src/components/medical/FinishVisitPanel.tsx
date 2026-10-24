@@ -7,7 +7,7 @@ import {useUiTranslation} from '@/hooks/useUiTranslation';
 import {ChartLetterHistory} from './ChartLetterHistory';
 
 const steps=['Review note','Patient instructions','Referral review','Follow-up review','Export and filing'] as const;
-interface Props{noteId:string;patientId:string;refreshKey:string;hasUnsavedEdits:boolean;signed:boolean;onReviewNote:()=>void;onSign:()=>void;onInstructions:()=>void;onReferral?:()=>void;onOpenLetter?:(kind:'referral_letter'|'work_note')=>void;onFollowUp:()=>void;onTasks:()=>void;onPacket:()=>void;onHandoff:()=>void}
+interface Props{noteId:string;patientId:string;refreshKey:string;hasUnsavedEdits:boolean;signed:boolean;onReviewNote:()=>void;onSign:()=>void;onInstructions:()=>void;onReferral?:()=>void;onWorkNote?:()=>void;onOpenLetter?:(kind:'referral_letter'|'work_note')=>void;onFollowUp:()=>void;onTasks:()=>void;onPacket:()=>void;onHandoff:()=>void}
 export function FinishVisitPanel(props:Props){return <Guide key={`${props.patientId}:${props.noteId}`} {...props}/>;}
 function Guide(p:Props){
   const ui=useUiTranslation(),[open,setOpen]=useState(false),[step,setStep]=useState(0),[snapshot,setSnapshot]=useState<{sources:PacketSources;tasks:ExistingTask[]}|null>(null);
@@ -48,6 +48,9 @@ function Guide(p:Props){
       <div className="space-y-3" hidden={step!==1}><h3>{ui('Patient instructions')}</h3><Button onClick={p.onInstructions}>{ui('Review patient instructions')}</Button></div>
       <div className="space-y-3" hidden={step!==2}><h3>{ui('Referral review')}</h3><p>{ui('Letters below are chart-wide. Verify the visit, destination and sources; a saved letter is not a sent referral.')}</p>
         {p.onReferral&&<Button onClick={p.onReferral}>{ui('Prepare referral letter')}</Button>}
+        {p.onWorkNote&&<Button variant="outline" onClick={p.onWorkNote}>{ui('Prepare work or school note')}</Button>}
+        {p.signed&&<p className="text-sm text-muted-foreground">{ui('From this signed note. The plan is not copied. The assessment is included only if you tick it on the letter.')}</p>}
+        {p.signed&&<p className="text-sm text-muted-foreground">{ui('From this signed note. Only the seen-on day is used. Findings, assessment, and plan are not copied.')}</p>}
       </div>
       <div className="space-y-3" hidden={step!==3}><h3>{ui('Follow-up review')}</h3><Button onClick={p.onFollowUp}>{ui('Review follow-up actions')}</Button> <Button variant="outline" onClick={p.onTasks}>{ui('Open recorded tasks')}</Button></div>
       <div className="space-y-3" hidden={step!==4}><h3>{ui('Export and filing')}</h3><Button onClick={p.onPacket}>{ui('Open visit packet')}</Button> <Button variant="outline" disabled={!p.signed} onClick={p.onHandoff}>{ui('Open EMR handoff')}</Button><p>{ui('Downloading is not delivery. Confirm the destination and use the existing handoff controls.')}</p></div>

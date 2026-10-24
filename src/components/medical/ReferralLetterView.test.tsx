@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { unsavedWork } from '@/lib/unsavedWork';
+import { setLetterHandoff } from '@/lib/letterHandoff';
 
 /**
  * The referral letter screen.
@@ -424,6 +425,20 @@ describe('ReferralLetterView — one chart copy', () => {
     const started = apiCalls.list.find(call => call.url === '/clinical/letters/start-referral');
     expect(pdf?.body.id).toBe(saves[0]?.body.id);
     expect(started?.body.letterId).toBe(saves[0]?.body.id);
+  });
+});
+
+describe('ReferralLetterView — a signed visit starts the letter', () => {
+  it('copies the complaint and reported history, and leaves out the assessment and the plan', async () => {
+    setLetterHandoff({ patientId: 'p-1', kind: 'referral_letter', sourceNoteId: 'n-1' });
+    await ready();
+    await waitFor(() => expect((screen.getByLabelText('Reason for referral *') as HTMLTextAreaElement).value).toBe('Chest tightness on exertion'));
+    const history = (screen.getByLabelText('Relevant history') as HTMLTextAreaElement).value;
+    expect(history).toContain('Three weeks of exertional tightness.');
+    expect(history).toContain('Hypertension');
+    expect(history).not.toContain('Probable stable angina');
+    expect(history).not.toContain('Refer to cardiology');
+    expect((screen.getByLabelText('Include the assessment from that note') as HTMLInputElement).checked).toBe(false);
   });
 });
 

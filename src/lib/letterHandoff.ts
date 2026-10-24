@@ -4,6 +4,11 @@ export interface LetterHandoff {
   kind: 'referral_letter' | 'work_note';
   draftId?: string;
   letterId?: string;
+  /**
+   * A signed note on this chart. A referral copies the complaint and reported
+   * history only. A work note takes the clinic day only. The plan is never copied.
+   */
+  sourceNoteId?: string;
 }
 
 let pending: LetterHandoff | null = null;

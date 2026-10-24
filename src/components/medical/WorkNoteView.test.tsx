@@ -423,6 +423,20 @@ describe('WorkNoteView — the record and the dates', () => {
     expect(noteBox().value).not.toContain('Wheeze after dust');
   });
 
+  it('takes only the seen-on day when a signed visit starts the note', async () => {
+    signedNoteRows = [{
+      id: 'n-9', patient_id: 'p-1', patient_name: 'Margaret Adeyemi', chief_complaint: 'Wheeze after dust',
+      notes: 'Assessment:\nPrivate assessment.\n\nPlan:\nReturn if worse.',
+      created_at: '2026-09-20T16:00:00.000Z', updated_at: '2026-09-20T16:00:00.000Z', status: 'approved', signed_at: '2026-09-20T16:00:00.000Z',
+    }];
+    setLetterHandoff({ patientId: 'p-1', kind: 'work_note', sourceNoteId: 'n-9' });
+    render(<WorkNoteView />);
+    await waitFor(() => expect((screen.getByLabelText('Seen on *') as HTMLInputElement).value).toBe('2026-09-20'));
+    expect((screen.getByLabelText('Anything else to include (optional)') as HTMLTextAreaElement).value).toBe('');
+    expect(screen.queryByLabelText('Letter text')).toBeNull();
+    expect(screen.getByText(/None of that note is copied into this letter/)).toBeTruthy();
+  });
+
   it('warns when the absence starts before the visit', async () => {
     await ready();
     await choose('Select Patient', 'Adeyemi, Margaret');
