@@ -4,7 +4,7 @@ import { Helmet } from "react-helmet-async";
 import { Link, Navigate } from "react-router-dom";
 import { PatientNote, Patient, ViewType, Appointment, Task, Immunization, Vitals } from "@/types/medical";
 import { noteFromRow, type PatientNoteRow } from "@/lib/noteRow";
-import { fetchPatients as fetchActivePatients, type PatientsClient } from '@/lib/patientRows';
+import { fetchPatients as fetchActivePatients, patientFromRow, type PatientRowShape, type PatientsClient } from '@/lib/patientRows';
 import { useUiTranslation } from "@/hooks/useUiTranslation";
 import { PermissionsRefreshBanner } from "@/components/medical/PermissionsRefreshBanner";
 import { isViewEnabled } from "@/lib/viewReadiness";
@@ -657,20 +657,40 @@ export default function Index() {
   }, [setCurrentView]);
 
   const handleGlobalSearch = useCallback((view: ViewType, id?: string) => {
-    if (id) {
-      if (view === 'patient-detail') {
-        const patient = patients.find(p => p.id === id);
-        if (patient) handleSelectPatient(patient);
-      } else if (view === 'note-detail') {
-        const note = notes.find(n => n.id === id);
-        if (note) handleSelectNote(note);
-      } else {
-        setCurrentView(view);
+    if (id && view === 'patient-detail') {
+      const known = patients.find((p) => p.id === id);
+      if (known) {
+        handleSelectPatient(known);
+        return;
       }
-    } else {
-      setCurrentView(view);
+      void (async () => {
+        const { data, error } = await supabase
+          .from('patients')
+          .select('*')
+          .eq('id', id)
+          .is('archived_at', null)
+          .maybeSingle();
+        if (error || !data) {
+          toast({
+            title: ui('Chart not opened'),
+            description: error?.message ?? ui('That chart is not available.'),
+            variant: 'destructive',
+          });
+          return;
+        }
+        const patient = patientFromRow(data as PatientRowShape);
+        setPatients((current) => (current.some((item) => item.id === patient.id) ? current : [...current, patient]));
+        handleSelectPatient(patient);
+      })();
+      return;
     }
-  }, [patients, notes, handleSelectPatient, handleSelectNote, setCurrentView]);
+    if (id && view === 'note-detail') {
+      const note = notes.find(n => n.id === id);
+      if (note) handleSelectNote(note);
+      return;
+    }
+    setCurrentView(view);
+  }, [patients, notes, handleSelectPatient, handleSelectNote, setCurrentView, toast, ui]);
 
   // Require a Lovable Cloud session at the root route. Demo mode is opt-in only.
   if (authLoading) {

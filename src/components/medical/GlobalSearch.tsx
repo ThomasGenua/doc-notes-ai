@@ -21,6 +21,7 @@ import { ViewType } from "@/types/medical";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { format, subDays } from "date-fns";
+import { clinicianSearchPattern } from "@/lib/clinicianSearch";
 
 interface SearchResult {
   id: string;
@@ -39,11 +40,12 @@ interface SearchResult {
  * looked like a way into the chart opened "not part of the pilot" instead.
  * Results that cannot be opened are no longer returned.
  *
- * Appointments open the day-at-a-glance calendar. Search does not return
- * patient charts — GPTDoc consultations are not filed on a patient list.
+ * Charts open the patient record. Appointments open the day-at-a-glance
+ * calendar. A query shorter than two characters is not sent: `%` and a
+ * single letter would otherwise match every chart.
  */
 const VIEW_FOR_RESULT: Record<SearchResult['type'], ViewType> = {
-  patient: 'notes',
+  patient: 'patient-detail',
   note: 'note-detail',
   appointment: 'appointment-calendar',
   prescription: 'prescriptions',
@@ -53,8 +55,8 @@ const VIEW_FOR_RESULT: Record<SearchResult['type'], ViewType> = {
 };
 
 /** The two that open a specific record rather than a list. Appointments land on the day's board. */
-const RESULT_CARRIES_ID = new Set<SearchResult['type']>(['note']);
-const V1_SEARCH_RESULT_TYPES = new Set<SearchResult['type']>(['note', 'appointment']);
+const RESULT_CARRIES_ID = new Set<SearchResult['type']>(['patient', 'note']);
+const V1_SEARCH_RESULT_TYPES = new Set<SearchResult['type']>(['patient', 'note', 'appointment']);
 
 interface SavedSearch {
   query: string;
@@ -163,169 +165,161 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
 
   // Search function
   const search = useCallback(async (searchQuery: string) => {
-    if (!user || !searchQuery.trim()) {
+    const pattern = clinicianSearchPattern(searchQuery);
+    if (!user || !pattern) {
       setResults([]);
       return;
     }
 
-    const searchTerm = `%${searchQuery}%`;
     const allResults: SearchResult[] = [];
     const dateStart = getDateFilterStart();
 
+    const matches = async (
+      table: string,
+      columns: string[],
+      select: string,
+      map: (row: Record<string, any>) => SearchResult,
+      options?: { dateColumn?: string; dateValue?: string; archived?: boolean },
+    ) => {
+      const seen = new Set<string>();
+      for (const column of columns) {
+        let query = api.from(table).select(select).eq('physician_id', user.id).ilike(column, pattern);
+        if (options?.archived) query = query.is('archived_at', null);
+        if (options?.dateColumn && options.dateValue) query = query.gte(options.dateColumn, options.dateValue);
+        const { data } = await query.limit(5);
+        for (const row of data ?? []) {
+          const item = map(row);
+          if (seen.has(item.id)) continue;
+          seen.add(item.id);
+          allResults.push(item);
+        }
+      }
+    };
+
+    if (typeFilter === 'all' || typeFilter === 'patient') {
+      await matches(
+        'patients',
+        ['first_name', 'last_name'],
+        'id, first_name, last_name, phone, created_at',
+        (p) => ({
+          id: p.id,
+          type: 'patient' as const,
+          title: `${p.first_name} ${p.last_name}`.trim(),
+          subtitle: p.phone || 'Chart',
+          date: new Date(p.created_at),
+        }),
+        {
+          archived: true,
+          dateColumn: dateStart ? 'created_at' : undefined,
+          dateValue: dateStart ? dateStart.toISOString() : undefined,
+        },
+      );
+    }
+
     // Search notes
     if (typeFilter === 'all' || typeFilter === 'note') {
-      let notesQuery = api
-        .from('patient_notes')
-        .select('id, patient_name, chief_complaint, created_at')
-        .eq('physician_id', user.id)
-        .or(`patient_name.ilike.${searchTerm},chief_complaint.ilike.${searchTerm}`)
-        .limit(5);
-
-      if (dateStart) {
-        notesQuery = notesQuery.gte('created_at', dateStart.toISOString());
-      }
-
-      const { data: notes } = await notesQuery;
-
-      if (notes) {
-        allResults.push(...notes.map(n => ({
+      await matches(
+        'patient_notes',
+        ['patient_name', 'chief_complaint'],
+        'id, patient_name, chief_complaint, created_at',
+        (n) => ({
           id: n.id,
           type: 'note' as const,
           title: n.patient_name,
           subtitle: n.chief_complaint || 'Consultation note',
           date: new Date(n.created_at),
-        })));
-      }
+        }),
+        {
+          dateColumn: dateStart ? 'created_at' : undefined,
+          dateValue: dateStart ? dateStart.toISOString() : undefined,
+        },
+      );
     }
 
     // Search appointments
     if (typeFilter === 'all' || typeFilter === 'appointment') {
-      let apptQuery = api
-        .from('appointments')
-        .select('id, patient_name, appointment_type, scheduled_at')
-        .eq('physician_id', user.id)
-        .ilike('patient_name', searchTerm)
-        .limit(5);
-
-      if (dateStart) {
-        apptQuery = apptQuery.gte('scheduled_at', dateStart.toISOString());
-      }
-
-      const { data: appointments } = await apptQuery;
-
-      if (appointments) {
-        allResults.push(...appointments.map(a => ({
+      await matches(
+        'appointments',
+        ['patient_name'],
+        'id, patient_name, appointment_type, scheduled_at',
+        (a) => ({
           id: a.id,
           type: 'appointment' as const,
           title: a.patient_name,
           subtitle: `${a.appointment_type} - ${new Date(a.scheduled_at).toLocaleDateString()}`,
           date: new Date(a.scheduled_at),
-        })));
-      }
+        }),
+        {
+          dateColumn: dateStart ? 'scheduled_at' : undefined,
+          dateValue: dateStart ? dateStart.toISOString() : undefined,
+        },
+      );
     }
 
-    // Search prescriptions
     if (typeFilter === 'prescription') {
-      let rxQuery = api
-        .from('prescriptions')
-        .select('id, patient_name, medication_name, created_at')
-        .eq('physician_id', user.id)
-        .or(`patient_name.ilike.${searchTerm},medication_name.ilike.${searchTerm}`)
-        .limit(5);
-
-      if (dateStart) {
-        rxQuery = rxQuery.gte('created_at', dateStart.toISOString());
-      }
-
-      const { data: prescriptions } = await rxQuery;
-
-      if (prescriptions) {
-        allResults.push(...prescriptions.map(p => ({
+      await matches(
+        'prescriptions',
+        ['patient_name', 'medication_name'],
+        'id, patient_name, medication_name, created_at',
+        (p) => ({
           id: p.id,
           type: 'prescription' as const,
           title: p.medication_name,
           subtitle: `For ${p.patient_name}`,
           date: new Date(p.created_at),
-        })));
-      }
+        }),
+        { dateColumn: dateStart ? 'created_at' : undefined, dateValue: dateStart ? dateStart.toISOString() : undefined },
+      );
     }
 
-    // Search lab results
     if (typeFilter === 'lab') {
-      let labQuery = api
-        .from('lab_results')
-        .select('id, patient_name, test_name, test_date')
-        .eq('physician_id', user.id)
-        .or(`patient_name.ilike.${searchTerm},test_name.ilike.${searchTerm}`)
-        .limit(5);
-
-      if (dateStart) {
-        labQuery = labQuery.gte('test_date', dateStart.toISOString().split('T')[0]);
-      }
-
-      const { data: labs } = await labQuery;
-
-      if (labs) {
-        allResults.push(...labs.map(l => ({
+      const day = dateStart ? dateStart.toISOString().split('T')[0] : undefined;
+      await matches(
+        'lab_results',
+        ['patient_name', 'test_name'],
+        'id, patient_name, test_name, test_date',
+        (l) => ({
           id: l.id,
           type: 'lab' as const,
           title: l.test_name,
           subtitle: `For ${l.patient_name}`,
           date: new Date(l.test_date),
-        })));
-      }
+        }),
+        { dateColumn: day ? 'test_date' : undefined, dateValue: day },
+      );
     }
 
-    // Search immunizations
     if (typeFilter === 'immunization') {
-      let immQuery = api
-        .from('immunizations')
-        .select('id, patient_name, vaccine_name, administered_date')
-        .eq('physician_id', user.id)
-        .or(`patient_name.ilike.${searchTerm},vaccine_name.ilike.${searchTerm}`)
-        .limit(5);
-
-      if (dateStart) {
-        immQuery = immQuery.gte('administered_date', dateStart.toISOString().split('T')[0]);
-      }
-
-      const { data: immunizations } = await immQuery;
-
-      if (immunizations) {
-        allResults.push(...immunizations.map(i => ({
+      const day = dateStart ? dateStart.toISOString().split('T')[0] : undefined;
+      await matches(
+        'immunizations',
+        ['patient_name', 'vaccine_name'],
+        'id, patient_name, vaccine_name, administered_date',
+        (i) => ({
           id: i.id,
           type: 'immunization' as const,
           title: i.vaccine_name,
           subtitle: `For ${i.patient_name}`,
           date: new Date(i.administered_date),
-        })));
-      }
+        }),
+        { dateColumn: day ? 'administered_date' : undefined, dateValue: day },
+      );
     }
 
-    // Search documents
     if (typeFilter === 'document') {
-      let docQuery = api
-        .from('patient_documents')
-        .select('id, patient_name, file_name, uploaded_at')
-        .eq('physician_id', user.id)
-        .or(`patient_name.ilike.${searchTerm},file_name.ilike.${searchTerm}`)
-        .limit(5);
-
-      if (dateStart) {
-        docQuery = docQuery.gte('uploaded_at', dateStart.toISOString());
-      }
-
-      const { data: documents } = await docQuery;
-
-      if (documents) {
-        allResults.push(...documents.map(d => ({
+      await matches(
+        'patient_documents',
+        ['patient_name', 'file_name'],
+        'id, patient_name, file_name, uploaded_at',
+        (d) => ({
           id: d.id,
           type: 'document' as const,
           title: d.file_name,
           subtitle: `For ${d.patient_name}`,
           date: new Date(d.uploaded_at),
-        })));
-      }
+        }),
+        { dateColumn: dateStart ? 'uploaded_at' : undefined, dateValue: dateStart ? dateStart.toISOString() : undefined },
+      );
     }
 
     // Dropped rather than shown-and-refused. A search result is a promise that
@@ -379,7 +373,7 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
     <CommandDialog open={open} onOpenChange={setOpen}>
       <div className="flex items-center border-b border-border px-3">
         <CommandInput 
-          placeholder="Search notes and schedule… (⌘K)" 
+          placeholder="Search charts, notes, and schedule… (⌘K)" 
           value={query}
           onValueChange={setQuery}
           className="border-0"
@@ -417,7 +411,7 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
           </div>
           <div className="flex items-center gap-2">
             <span className="text-sm font-medium text-muted-foreground">Type:</span>
-            {(['all', 'note', 'appointment'] as const).map(t => (
+            {(['all', 'patient', 'note', 'appointment'] as const).map(t => (
               <Button
                 key={t}
                 variant={typeFilter === t ? "secondary" : "ghost"}
@@ -526,6 +520,20 @@ export function GlobalSearch({ onNavigate, onNewNote, onNewAppointment, onNewPre
           </CommandGroup>
         )}
         
+        {results.filter(r => r.type === 'patient').length > 0 && (
+          <CommandGroup heading="Charts">
+            {results.filter(r => r.type === 'patient').map((result) => (
+              <CommandItem key={result.id} onSelect={() => handleSelect(result)}>
+                {getIcon(result.type)}
+                <div className="ml-2 flex-1">
+                  <p className="font-medium">{result.title}</p>
+                  <p className="text-sm text-muted-foreground">{result.subtitle}</p>
+                </div>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+
         {results.filter(r => r.type === 'note').length > 0 && (
           <CommandGroup heading="Notes">
             {results.filter(r => r.type === 'note').map((result) => (
