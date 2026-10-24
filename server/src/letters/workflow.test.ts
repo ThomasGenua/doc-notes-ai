@@ -387,7 +387,12 @@ describe('document workflow under real RLS', { skip: !process.env.DATABASE_ADMIN
       assert.equal(row.kind, 'work_note');
       assert.equal(row.recipient, 'Northwind Logistics');
       assert.equal(row.purpose, 'school');
-      assert.ok(!listed.items.some((item: { id: string }) => item.id === stale));
+      assert.equal(row.updated_today, true);
+      const older = listed.items.find((item: { id: string }) => item.id === stale);
+      assert.ok(older);
+      assert.equal(older.updated_today, false);
+      assert.equal(older.recipient, 'Dr. Synthetic');
+      assert.equal(listed.more, false);
       const body = JSON.stringify(listed.items);
       assert.equal(body.includes('Private today'), false);
       assert.equal(body.includes('Private stale'), false);
