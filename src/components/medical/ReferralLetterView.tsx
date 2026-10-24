@@ -102,6 +102,7 @@ export function ReferralLetterView({workbenchSeed}:{workbenchSeed?:import('@/lib
   const { profile, error: profileError, reload: loadProfile } = useSenderProfile();
   const [signedNotes, setSignedNotes] = useState<PatientNote[]>([]);
   const [notesError, setNotesError] = useState<string | null>(null);
+  const [notesReady, setNotesReady] = useState(false);
   const [sourceNoteId, setSourceNoteId] = useState<string | null>(null);
   const pendingSavedSource = useRef<string | null>(null);
   const missingSourceCleared = useRef(false);
@@ -124,11 +125,13 @@ export function ReferralLetterView({workbenchSeed}:{workbenchSeed?:import('@/lib
   const referralKeys = useRef(new Map<string, string>());
 
   const patient = useMemo(() => patients?.find((p) => p.id === form.patientId) ?? null, [patients, form.patientId]);
+  const linkedNote = useMemo(() => signedNotes.find(note => note.id === sourceNoteId) ?? null, [signedNotes, sourceNoteId]);
 
   // The patient's signed notes, so a letter can start from a visit rather than a blank box.
   useEffect(() => {
     setSignedNotes([]);
     setNotesError(null);
+    setNotesReady(false);
     if (!form.patientId || !userId) return;
     let cancelled = false;
     void (async () => {
@@ -142,9 +145,11 @@ export function ReferralLetterView({workbenchSeed}:{workbenchSeed?:import('@/lib
       if (cancelled) return;
       if (error) {
         setNotesError(error.message);
+        setNotesReady(true);
         return;
       }
       setSignedNotes(((data ?? []) as PatientNoteRow[]).map(noteFromRow));
+      setNotesReady(true);
     })();
     return () => {
       cancelled = true;
@@ -445,7 +450,7 @@ export function ReferralLetterView({workbenchSeed}:{workbenchSeed?:import('@/lib
               {patient && (
                 <div className="space-y-2">
                   <Label htmlFor="referral-note">{ui("Fill the reason and history from a signed note (optional)")}</Label>
-                  <Select key={form.patientId} onValueChange={fillFromNote} disabled={signedNotes.length === 0}>
+                  <Select key={form.patientId} value={linkedNote?.id ?? ''} onValueChange={fillFromNote} disabled={signedNotes.length === 0}>
                     <SelectTrigger id="referral-note">
                       <SelectValue placeholder={signedNotes.length === 0 ? ui("No signed notes for this patient") : ui("Choose a signed note...")} />
                     </SelectTrigger>
@@ -459,6 +464,12 @@ export function ReferralLetterView({workbenchSeed}:{workbenchSeed?:import('@/lib
                   </Select>
                   {notesError && <p className="text-sm text-destructive" role="alert">{ui("Signed notes could not be loaded: {reason}", { reason: notesError })}</p>}
                   <p className="text-xs text-muted-foreground">{ui("The reason is the chief complaint. Reported history is copied. The assessment is included only when you tick the box. The plan is never copied.")}</p>
+                  {sourceNoteId && linkedNote && (
+                    <p className="text-sm text-muted-foreground">{ui("Started from the signed note of {date}. The plan is not copied.", { date: formatDocumentDate(linkedNote.createdAt) })}</p>
+                  )}
+                  {sourceNoteId && notesReady && !notesError && !linkedNote && (
+                    <p className="text-sm text-muted-foreground">{ui("Started from a signed note. The plan is not copied.")}</p>
+                  )}
                   <label className="flex items-start gap-2 text-sm">
                     <input
                       type="checkbox"

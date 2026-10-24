@@ -53,6 +53,10 @@ test('the chart list names the signed note a referral was started from', async (
   await page.getByLabel('Fill the reason and history from a signed note (optional)').click();
   await page.getByRole('option', { name: new RegExp(complaint) }).click();
   await expect(page.getByLabel('Reason for referral *')).toHaveValue(complaint);
+  const linked = page.getByText(`Started from the signed note of ${sourceDay}. The plan is not copied.`);
+  await expect(linked).toBeVisible();
+  await expect(linked).not.toContainText(complaint);
+  await expect(linked).not.toContainText(plan);
   await page.getByLabel('Refer to specialty *').click();
   await page.getByRole('option', { name: 'Cardiology' }).click();
   await page.getByRole('button', { name: 'Write the letter', exact: true }).click();
