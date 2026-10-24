@@ -66,6 +66,7 @@ import { NoteGroundingPanel } from "./NoteGroundingPanel";
 import { NoteFollowUpTasks } from "./NoteFollowUpTasks";
 import { VisitPacketPanel } from "./VisitPacketPanel";
 import { FinishVisitPanel } from './FinishVisitPanel';
+import { NoteLetterFollowThrough } from './NoteLetterFollowThrough';
 import { setLetterHandoff } from '@/lib/letterHandoff';
 import { CriticalFactsTray } from "./CriticalFactsTray";
 import { DocumentationPreferencesPanel } from './DocumentationPreferencesPanel';
@@ -1600,6 +1601,9 @@ export function NoteDetailView({
           )}
         </div>
       </div>
+
+      {isLocked&&note?.id&&note.patientId&&<NoteLetterFollowThrough patientId={note.patientId} noteId={note.id}
+        onOpenLetter={onNavigate?kind=>{void unsavedWork.request(()=>onNavigate(kind==='work_note'?'work-note':'referral-letter'));}:undefined}/>}
 
       {!isNew&&note?.id&&note.patientId&&<FinishVisitPanel noteId={note.id} patientId={note.patientId}
         refreshKey={`${note.version}:${note.signedAt}:${followUpTaskEpoch}:${noteAddenda.length}`}

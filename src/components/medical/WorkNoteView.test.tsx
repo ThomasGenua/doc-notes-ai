@@ -435,6 +435,25 @@ describe('WorkNoteView — the record and the dates', () => {
     expect((screen.getByLabelText('Anything else to include (optional)') as HTMLTextAreaElement).value).toBe('');
     expect(screen.queryByLabelText('Letter text')).toBeNull();
     expect(screen.getByText(/None of that note is copied into this letter/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open the signed note' })).toBeNull();
+  });
+
+  it('returns to the signed note without saving or copying it', async () => {
+    const onOpenNote = vi.fn();
+    signedNoteRows = [{
+      id: 'n-9', patient_id: 'p-1', patient_name: 'Margaret Adeyemi', chief_complaint: 'Wheeze after dust',
+      notes: 'Assessment:\nPrivate assessment.\n\nPlan:\nReturn if worse.',
+      created_at: '2026-09-20T16:00:00.000Z', updated_at: '2026-09-20T16:00:00.000Z', status: 'approved', signed_at: '2026-09-20T16:00:00.000Z',
+    }];
+    setLetterHandoff({ patientId: 'p-1', kind: 'work_note', sourceNoteId: 'n-9' });
+    render(<WorkNoteView onOpenNote={onOpenNote} />);
+    const open = await screen.findByRole('button', { name: 'Open the signed note' });
+    expect(open.textContent).not.toContain('Wheeze after dust');
+    expect(open.textContent).not.toContain('Private assessment');
+    fireEvent.click(open);
+    if (unsavedWork.getSnapshot().startsWith('true:')) await act(async () => { await unsavedWork.decide('discard'); });
+    await waitFor(() => expect(onOpenNote).toHaveBeenCalledWith('n-9'));
+    expect(apiCalls.list.some((call) => call.url === '/clinical/letters/save')).toBe(false);
   });
 
   it('warns when the absence starts before the visit', async () => {

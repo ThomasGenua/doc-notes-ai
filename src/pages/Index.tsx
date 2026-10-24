@@ -834,8 +834,8 @@ export default function Index() {
           )}
           {currentView === "code-lookup" && <CodeLookupView />}
           {currentView === "drug-interactions" && <DrugInteractionView />}
-          {currentView === "referral-letter" && <ReferralLetterView workbenchSeed={workbenchSeed?.kind==='referral'?workbenchSeed:undefined} />}
-          {currentView === "work-note" && <WorkNoteView />}
+          {currentView === "referral-letter" && <ReferralLetterView workbenchSeed={workbenchSeed?.kind==='referral'?workbenchSeed:undefined} onOpenNote={handleOpenNoteById} />}
+          {currentView === "work-note" && <WorkNoteView onOpenNote={handleOpenNoteById} />}
           {currentView === "settings" && <ProfileSettingsView />}
           {currentView === "subscription" && <SubscriptionView />}
           {currentView === "tasks" && <TasksView onNewTask={handleNewTask} onSelectTask={handleSelectTask} />}

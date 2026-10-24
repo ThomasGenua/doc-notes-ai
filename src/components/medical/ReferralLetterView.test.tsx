@@ -450,6 +450,7 @@ describe('ReferralLetterView — a signed visit starts the letter', () => {
     expect(linked.textContent).toContain('September 20, 2026');
     expect(linked.textContent).not.toContain('Chest tightness on exertion');
     expect(linked.textContent).not.toContain('Refer to cardiology');
+    expect(screen.queryByRole('button', { name: 'Open the signed note' })).toBeNull();
     fireEvent.click(screen.getByLabelText('Refer to specialty *'));
     fireEvent.click(await screen.findByRole('option', { name: 'Cardiology' }));
     write();
@@ -501,6 +502,20 @@ describe('ReferralLetterView — a signed visit starts the letter', () => {
     const linked = await screen.findByText('Started from a signed note. The plan is not copied.');
     expect(linked.textContent).not.toContain('Chest tightness on exertion');
     expect(screen.queryByText(/September 20, 2026/)).toBeNull();
+  });
+
+  it('returns to the signed note without saving or sending the letter', async () => {
+    const onOpenNote = vi.fn();
+    setLetterHandoff({ patientId: 'p-1', kind: 'referral_letter', sourceNoteId: 'n-1' });
+    render(<ReferralLetterView onOpenNote={onOpenNote} />);
+    const open = await screen.findByRole('button', { name: 'Open the signed note' });
+    expect(open.textContent).not.toContain('Chest tightness on exertion');
+    expect(open.textContent).not.toContain('Refer to cardiology');
+    fireEvent.click(open);
+    if (unsavedWork.getSnapshot().startsWith('true:')) await act(async () => { await unsavedWork.decide('discard'); });
+    await waitFor(() => expect(onOpenNote).toHaveBeenCalledWith('n-1'));
+    expect(onOpenNote).toHaveBeenCalledTimes(1);
+    expect(apiCalls.list.some(call => call.url === '/clinical/letters/save' || String(call.url).endsWith('/start-referral'))).toBe(false);
   });
 });
 
